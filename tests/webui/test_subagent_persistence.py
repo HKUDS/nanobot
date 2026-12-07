@@ -67,106 +67,6 @@ def gateway_for(manager, sessions, workspace):
     return gateway, SimpleNamespace(remote_address=("127.0.0.1", 12345)), Headers({"Authorization": f"Bearer {token}"})
 
 
-@pytest.mark.asyncio
-async def test_windowed_task_reads_limit_history_and_reconcile_active_work(tmp_path):
-    manager, sessions, runtime = manager_with_storage(tmp_path / "agent", tmp_path / "sessions")
-    await sessions.state.get("websocket:parent")
-    await sessions.state.get("websocket:other")
-
-    async def saved(task_id, owner, *, turn_id="turn-a"):
-        status = SubagentStatus(
-            task_id=task_id, label=task_id, task_description=task_id, owner=owner,
-            started_at=0, finished_at=1, state="done", completed_at=1,
-            origin_turn_id=turn_id,
-        )
-        await sessions.state.create_child(
-            owner, SubagentSessions.key(task_id),
-            metadata={SESSION_TYPE_KEY: SUBAGENT.name, TASK_METADATA_KEY: SubagentSessions._payload(status)},
-            content=task_id, policy=SessionPolicy(),
-        )
-
-    await saved("a", "websocket:parent")
-    await saved("b", "websocket:parent", turn_id="turn-b")
-    # A task with no origin is only reachable while the caller still tracks it.
-    await saved("unknown", "websocket:parent", turn_id=None)
-    await saved("foreign", "websocket:other")
-    entered = asyncio.Event()
-
-    async def blocked(spec):
-        entered.set()
-        await asyncio.Event().wait()
-
-    manager.runner.run = blocked
-    await manager.spawn("active", session_key="websocket:parent", runtime=runtime)
-    await asyncio.wait_for(entered.wait(), timeout=2)
-    active_id, = manager._tasks
-    gateway, connection, headers = gateway_for(manager, sessions, tmp_path / "agent")
-    path = "/api/sessions/websocket%3Aparent/subagents"
-    try:
-        response = await gateway.http.dispatch(
-            connection, Request(path + "?scope=window&turn_id=turn-a", headers),
-        )
-        assert response.status_code == 200
-        assert {task["task_id"] for task in json.loads(response.body)["tasks"]} == {"a", active_id}
-        tracked = await gateway.http.dispatch(
-            connection, Request(path + "?scope=window&track=b&track=foreign", headers),
-        )
-        # Live work is always included; tracked tasks outside the loaded turns come along.
-        assert {task["task_id"] for task in json.loads(tracked.body)["tasks"]} == {active_id, "b"}
-        legacy_read = await gateway.http.dispatch(connection, Request(path, headers))
-        assert {task["task_id"] for task in json.loads(legacy_read.body)["tasks"]} == {
-            "a", "b", "unknown", active_id,
-        }
-        for invalid in ("?scope=window&turn_id=", "?scope=everything"):
-            malformed = await gateway.http.dispatch(connection, Request(path + invalid, headers))
-            assert malformed.status_code == 400, invalid
-    finally:
-        await manager.close()
-
-
-@pytest.mark.asyncio
-async def test_windowed_task_read_opens_one_store_connection(tmp_path, monkeypatch):
-    manager, sessions, _runtime = manager_with_storage(tmp_path / "agent", tmp_path / "sessions")
-    await sessions.state.get("websocket:parent")
-    for task_id, turn_id in (
-        ("in-window", "turn-window"),
-        ("tracked-1", "turn-old"),
-        ("tracked-2", "turn-old"),
-        ("tracked-3", "turn-old"),
-    ):
-        status = SubagentStatus(
-            task_id=task_id, label=task_id, task_description=task_id, owner="websocket:parent",
-            started_at=0, finished_at=1, state="done", completed_at=1,
-            origin_turn_id=turn_id,
-        )
-        await sessions.state.create_child(
-            "websocket:parent", SubagentSessions.key(task_id),
-            metadata={SESSION_TYPE_KEY: SUBAGENT.name, TASK_METADATA_KEY: SubagentSessions._payload(status)},
-            content=task_id, policy=SessionPolicy(),
-        )
-
-    opened = 0
-    original = SqliteSessionStore._open_connection
-
-    def counting(self, *, worker: bool = False):
-        nonlocal opened
-        opened += 1
-        return original(self, worker=worker)
-
-    monkeypatch.setattr(SqliteSessionStore, "_open_connection", counting)
-    try:
-        statuses = await manager.read_statuses_for_session(
-            "websocket:parent", turns=["turn-window"],
-            tracked=["tracked-1", "tracked-2", "tracked-3"],
-        )
-        # Tracked work outside the window stays visible, and the whole read shares
-        # one connection instead of one per tracked task.
-        assert set(statuses) == {"in-window", "tracked-1", "tracked-2", "tracked-3"}
-        assert opened == 1
-    finally:
-        await manager.close()
-
-
 async def wait_for_model_requests(manager, task_id, requests, count):
     task = manager._running_tasks[task_id]
     for _ in range(count):
@@ -189,67 +89,148 @@ async def wait_for_model_requests(manager, task_id, requests, count):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("wait", [False, True])
-async def test_cancelled_task_creation_removes_committed_child(tmp_path, monkeypatch, wait):
-    manager, sessions, runtime = manager_with_storage(tmp_path / "agent", tmp_path / "sessions")
-    owner = "websocket:parent"
-    await sessions.state.get(owner)
-    entered, release = asyncio.Event(), threading.Event()
-    loop = asyncio.get_running_loop()
-    save = sessions._store.save
-    children = []
+async def test_windowed_task_reads_connection_budget_and_edge_states(tmp_path, monkeypatch):
+    # Windowed reads limit history, include tracked + active work, and reject malformed queries
+    case = tmp_path / "windowed"
+    manager, sessions, runtime = manager_with_storage(case / "agent", case / "sessions")
+    await sessions.state.get("websocket:parent")
+    await sessions.state.get("websocket:other")
 
-    def blocked_save(session, **kwargs):
-        save(session, **kwargs)
-        if session.key.startswith("subagent:"):
-            children.append(session.key)
-            loop.call_soon_threadsafe(entered.set)
-            assert release.wait(5), "test did not release child persistence"
+    async def saved(target_sessions, task_id, owner, *, turn_id="turn-a"):
+        status = SubagentStatus(
+            task_id=task_id, label=task_id, task_description=task_id, owner=owner,
+            started_at=0, finished_at=1, state="done", completed_at=1,
+            origin_turn_id=turn_id,
+        )
+        await target_sessions.state.create_child(
+            owner, SubagentSessions.key(task_id),
+            metadata={SESSION_TYPE_KEY: SUBAGENT.name, TASK_METADATA_KEY: SubagentSessions._payload(status)},
+            content=task_id, policy=SessionPolicy(),
+        )
 
-    monkeypatch.setattr(sessions._store, "save", blocked_save)
-    manager.runner.run = AsyncMock()
+    await saved(sessions, "a", "websocket:parent")
+    await saved(sessions, "b", "websocket:parent", turn_id="turn-b")
+    # A task with no origin is only reachable while the caller still tracks it.
+    await saved(sessions, "unknown", "websocket:parent", turn_id=None)
+    await saved(sessions, "foreign", "websocket:other")
+    entered = asyncio.Event()
 
-    async def create():
-        with request_context(RequestContext(
-            channel="websocket", chat_id="parent", session_key=owner,
-            runtime=runtime, can_receive_background_results=True,
-        )):
-            return await SubagentTool(manager).execute(action="create", task="Inspect config", wait=wait)
+    async def blocked(spec):
+        entered.set()
+        await asyncio.Event().wait()
 
-    task = asyncio.create_task(create())
+    manager.runner.run = blocked
+    await manager.spawn("active", session_key="websocket:parent", runtime=runtime)
+    await asyncio.wait_for(entered.wait(), timeout=2)
+    active_id, = manager._tasks
+    gateway, connection, headers = gateway_for(manager, sessions, case / "agent")
+    path = "/api/sessions/websocket%3Aparent/subagents"
     try:
-        await asyncio.wait_for(entered.wait(), 5)
-        task.cancel()
-        release.set()
-        with pytest.raises(asyncio.CancelledError):
-            await asyncio.wait_for(task, 5)
-        assert len(children) == 1
-        assert await sessions.state.read(children[0]) is None
-        assert sessions.child_session_keys(owner) == []
-        assert manager.statuses_for_session(owner) == {}
-        assert manager.get_running_count() == 0
-        manager.runner.run.assert_not_awaited()
-        assert await sessions.state.read(owner) is not None
+        response = await gateway.http.dispatch(
+            connection, Request(path + "?scope=window&turn_id=turn-a", headers),
+        )
+        assert response.status_code == 200
+        assert {task["task_id"] for task in json.loads(response.body)["tasks"]} == {"a", active_id}
+        tracked = await gateway.http.dispatch(
+            connection, Request(path + "?scope=window&track=b&track=foreign", headers),
+        )
+        # Live work is always included; tracked tasks outside the loaded turns come along.
+        assert {task["task_id"] for task in json.loads(tracked.body)["tasks"]} == {active_id, "b"}
+        legacy_read = await gateway.http.dispatch(connection, Request(path, headers))
+        assert {task["task_id"] for task in json.loads(legacy_read.body)["tasks"]} == {
+            "a", "b", "unknown", active_id,
+        }
+        for invalid in ("?scope=window&turn_id=", "?scope=everything"):
+            malformed = await gateway.http.dispatch(connection, Request(path + invalid, headers))
+            assert malformed.status_code == 400, invalid
     finally:
-        release.set()
-        if not task.done():
-            task.cancel()
-        await asyncio.gather(task, return_exceptions=True)
         await manager.close()
-        await sessions.state.aclose()
+
+    # Windowed task read opens one store connection across turns and tracked tasks
+    conn_case = tmp_path / "single_conn"
+    manager, sessions, _runtime = manager_with_storage(conn_case / "agent", conn_case / "sessions")
+    await sessions.state.get("websocket:parent")
+    for task_id, turn_id in (
+        ("in-window", "turn-window"),
+        ("tracked-1", "turn-old"),
+        ("tracked-2", "turn-old"),
+        ("tracked-3", "turn-old"),
+    ):
+        await saved(sessions, task_id, "websocket:parent", turn_id=turn_id)
+
+    opened = 0
+    original = SqliteSessionStore._open_connection
+
+    def counting(self, *, worker: bool = False):
+        nonlocal opened
+        opened += 1
+        return original(self, worker=worker)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(SqliteSessionStore, "_open_connection", counting)
+        try:
+            statuses = await manager.read_statuses_for_session(
+                "websocket:parent", turns=["turn-window"],
+                tracked=["tracked-1", "tracked-2", "tracked-3"],
+            )
+            # Tracked work outside the window stays visible, and the whole read shares
+            # one connection instead of one per tracked task.
+            assert set(statuses) == {"in-window", "tracked-1", "tracked-2", "tracked-3"}
+            assert opened == 1
+        finally:
+            await manager.close()
+
+    # New unsaved parent returns an empty task collection without creating metadata
+    unsaved_case = tmp_path / "unsaved_parent"
+    workspace = unsaved_case / "agent"
+    manager, sessions, _ = manager_with_storage(workspace, unsaved_case / "sessions")
+    gateway, connection, headers = gateway_for(manager, sessions, workspace)
+    key = "websocket:new-chat"
+    try:
+        response = await gateway.http.dispatch(
+            connection, Request(f"/api/sessions/{quote(key, safe='')}/subagents", headers),
+        )
+        assert response.status_code == 200
+        assert json.loads(response.body) == {"tasks": []}
+        assert response.headers["Cache-Control"] == "no-store"
+        assert sessions.read_session_metadata(key) is None
+    finally:
+        await manager.close()
+
+    # Unreadable/corrupted task history returns 503 rather than an empty list
+    corrupt_case = tmp_path / "corrupt"
+    manager, sessions, runtime = manager_with_storage(corrupt_case / "agent", corrupt_case / "sessions")
+    parent = sessions.get_or_create("websocket:parent")
+    sessions.save(parent)
+    manager.runner.run = AsyncMock(return_value=AgentRunResult(messages=[], final_content="Verified"))
+    await manager.run_inline("inspect", session_key=parent.key, runtime=runtime)
+    task_id, = manager.statuses_for_session(parent.key)
+    child = sessions.get_existing(SubagentSessions.key(task_id))
+    child.metadata[TASK_METADATA_KEY] = "damaged"
+    await sessions.state.update_metadata(child.key, {TASK_METADATA_KEY: "damaged"})
+    gateway, connection, headers = gateway_for(manager, sessions, corrupt_case / "agent")
+    try:
+        path = f"/api/sessions/{quote(parent.key, safe='')}/subagents"
+        response = await gateway.http.dispatch(connection, Request(path, headers))
+        assert response.status_code == 503
+        assert "task history unavailable" in response.body.decode()
+    finally:
+        await manager.close()
 
 
 @pytest.mark.asyncio
-async def test_child_thread_reads_real_session_through_parent_without_new_persistence(tmp_path):
-    workspace, root = tmp_path / "agent", tmp_path / "sessions"
-    workspace.mkdir()
+async def test_child_thread_replay_tool_diffs_and_hosted_activity(tmp_path):
+    # Child thread reads through parent without new persistence, enforces auth/scoping, and replays after restart
+    case = tmp_path / "thread"
+    workspace, root = case / "agent", case / "sessions"
+    workspace.mkdir(parents=True)
     (workspace / "config.txt").write_text("configured value", encoding="utf-8")
     manager, sessions, runtime = manager_with_storage(workspace, root)
     model_requests, release = asyncio.Queue(), asyncio.Event()
     final_text = ("## Findings\n\n" + "Verified configuration.\n" * 1000).rstrip()
     calls = 0
 
-    async def respond(**_kwargs):
+    async def respond_basic(**_kwargs):
         nonlocal calls
         calls += 1
         model_requests.put_nowait(None)
@@ -260,7 +241,7 @@ async def test_child_thread_reads_real_session_through_parent_without_new_persis
         await release.wait()
         return LLMResponse(content=final_text)
 
-    runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=respond)
+    runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=respond_basic)
     gateway, connection, headers = gateway_for(manager, sessions, workspace)
     try:
         await manager.spawn("Inspect configuration", session_key="websocket:parent", runtime=runtime)
@@ -315,29 +296,10 @@ async def test_child_thread_reads_real_session_through_parent_without_new_persis
         release.set()
         await manager.close()
 
-
-@pytest.mark.asyncio
-async def test_new_unsaved_parent_has_an_empty_task_collection(tmp_path):
-    workspace = tmp_path / "agent"
-    manager, sessions, _ = manager_with_storage(workspace, tmp_path / "sessions")
-    gateway, connection, headers = gateway_for(manager, sessions, workspace)
-    key = "websocket:new-chat"
-    try:
-        response = await gateway.http.dispatch(
-            connection, Request(f"/api/sessions/{quote(key, safe='')}/subagents", headers),
-        )
-        assert response.status_code == 200
-        assert json.loads(response.body) == {"tasks": []}
-        assert response.headers["Cache-Control"] == "no-store"
-        assert sessions.read_session_metadata(key) is None
-    finally:
-        await manager.close()
-
-
-@pytest.mark.asyncio
-async def test_child_activity_replays_real_tool_errors_and_file_diffs(tmp_path):
-    workspace, root = tmp_path / "agent", tmp_path / "sessions"
-    workspace.mkdir()
+    # Child activity replays real tool errors and file diffs even after edited file is removed
+    diff_case = tmp_path / "diffs"
+    workspace, root = diff_case / "agent", diff_case / "sessions"
+    workspace.mkdir(parents=True)
     (workspace / "example.txt").write_text("before\n", encoding="utf-8")
     manager, sessions, runtime = manager_with_storage(workspace, root)
     model_requests = asyncio.Queue()
@@ -359,7 +321,7 @@ async def test_child_activity_replays_real_tool_errors_and_file_diffs(tmp_path):
         ]),
     ])
 
-    async def respond(**kwargs):
+    async def respond_diffs(**kwargs):
         for message in kwargs["messages"]:
             assert not ({"tool_events", "file_edit_events"} & message.keys())
         response = next(responses, None)
@@ -369,7 +331,7 @@ async def test_child_activity_replays_real_tool_errors_and_file_diffs(tmp_path):
         await release.wait()
         return LLMResponse(content="Edited the file; the other file does not exist.")
 
-    runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=respond)
+    runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=respond_diffs)
     gateway, connection, headers = gateway_for(manager, sessions, workspace)
     try:
         await manager.spawn("Edit and inspect files", session_key="websocket:parent", runtime=runtime)
@@ -377,9 +339,9 @@ async def test_child_activity_replays_real_tool_errors_and_file_diffs(tmp_path):
         await wait_for_model_requests(manager, task_id, model_requests, 5)
         path = f"/api/sessions/websocket%3Aparent/subagents/{task_id}/webui-thread"
 
-        async def assert_activity(gateway, connection, headers):
+        async def assert_activity(gw, conn, hdrs):
             before = {file.name: file.read_bytes() for file in root.glob("*.jsonl")}
-            response = await gateway.http.dispatch(connection, Request(path, headers))
+            response = await gw.http.dispatch(conn, Request(path, hdrs))
             assert response.status_code == 200
             thread = json.loads(response.body)
             tools = [tool for event in thread["events"] for tool in event.get("tool_events", [])]
@@ -412,15 +374,14 @@ async def test_child_activity_replays_real_tool_errors_and_file_diffs(tmp_path):
         release.set()
         await manager.close()
 
-
-@pytest.mark.asyncio
-async def test_provider_hosted_activity_is_visible_before_response_and_replays_in_order(tmp_path):
-    workspace, root = tmp_path / "agent", tmp_path / "sessions"
-    workspace.mkdir()
+    # Provider-hosted tool activity is visible before response and replays in order
+    hosted_case = tmp_path / "hosted"
+    workspace, root = hosted_case / "agent", hosted_case / "sessions"
+    workspace.mkdir(parents=True)
     manager, sessions, runtime = manager_with_storage(workspace, root)
     entered, release = asyncio.Event(), asyncio.Event()
 
-    async def respond(*, on_tool_call_delta, messages, **_kwargs):
+    async def respond_hosted(*, on_tool_call_delta, messages, **_kwargs):
         assert all(not ({"tool_events", "file_edit_events"} & message.keys()) for message in messages)
         activity = {
             "kind": "hosted_tool", "call_id": "hosted-search", "name": "web_search",
@@ -432,7 +393,7 @@ async def test_provider_hosted_activity_is_visible_before_response_and_replays_i
         await on_tool_call_delta({**activity, "phase": "end", "result": "Found documentation"})
         return LLMResponse(content="## Findings\n\nFound documentation.")
 
-    runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=respond)
+    runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=respond_hosted)
     gateway, connection, headers = gateway_for(manager, sessions, workspace)
     try:
         await manager.spawn("Search documentation", session_key="websocket:parent", runtime=runtime)
@@ -469,9 +430,11 @@ async def test_provider_hosted_activity_is_visible_before_response_and_replays_i
 
 
 @pytest.mark.asyncio
-async def test_task_changes_use_parent_chat_events_and_saved_child_observations(tmp_path):
-    manager, sessions, runtime = manager_with_storage(tmp_path / "agent", tmp_path / "sessions")
-    gateway, _, _ = gateway_for(manager, sessions, tmp_path / "agent")
+async def test_task_change_routing_and_parent_deletion_lifecycle(tmp_path):
+    # Task changes route through parent chat events and suppress queued events after parent deletion
+    route_case = tmp_path / "routing"
+    manager, sessions, runtime = manager_with_storage(route_case / "agent", route_case / "sessions")
+    gateway, _, _ = gateway_for(manager, sessions, route_case / "agent")
     channel = WebSocketChannel(WebSocketConfig(), manager.bus, gateway=gateway)
     channel._safe_send_to = AsyncMock()
     parent_connection, other_connection = MagicMock(), MagicMock()
@@ -555,12 +518,131 @@ async def test_task_changes_use_parent_chat_events_and_saved_child_observations(
         await channel._cleanup_connection(parent_connection)
         await channel._cleanup_connection(other_connection)
 
+    # WebUI deletion cancels running parent work and removes child sessions
+    delete_case = tmp_path / "webui_delete"
+    manager, sessions, runtime = manager_with_storage(delete_case / "agent", delete_case / "sessions")
+    entered_del = asyncio.Event()
+
+    async def held_del(_spec):
+        entered_del.set()
+        await asyncio.Event().wait()
+
+    manager.runner.run = held_del
+    await manager.spawn("inspect", session_key="websocket:parent", runtime=runtime)
+    await entered_del.wait()
+    task_id, = manager.statuses_for_session("websocket:parent")
+    child_key = SubagentSessions.key(task_id)
+    gateway, connection, _ = gateway_for(manager, sessions, delete_case / "agent")
+
+    async def discard(key):
+        assert sessions.read_session_file(key) is not None
+        await manager.cancel_by_session(key)
+
+    gateway.http.discard_session = AsyncMock(side_effect=discard)
+    try:
+        response = await gateway.http.dispatch_webui_mutation(
+            connection, "session.delete", {"key": "websocket:parent"},
+        )
+        assert response.status_code == 200
+        assert response.result == {"deleted": True}
+        gateway.http.discard_session.assert_awaited_once_with("websocket:parent")
+        assert sessions.read_session_file("websocket:parent") is None
+        assert sessions.read_session_file(child_key) is None
+        assert manager.bus.inbound_size == 0
+        assert manager.get_running_count() == 0
+    finally:
+        await manager.close()
+
+    # History outlives runtime cache eviction, stays excluded from forks, and follows parent deletion
+    hist_case = tmp_path / "history_eviction"
+    manager, sessions, runtime = manager_with_storage(hist_case / "agent", hist_case / "sessions")
+    manager.MAX_TERMINAL = 1
+    manager.runner.run = AsyncMock(return_value=AgentRunResult(messages=[], final_content="Verified"))
+    try:
+        for name in ("first", "second"):
+            await manager.run_inline(name, session_key="websocket:parent", origin_turn_id="turn-1", runtime=runtime)
+        tasks = manager.statuses_for_session("websocket:parent")
+        assert len(tasks) == 2
+        assert len(manager.runtime_statuses()) == 1
+        assert len(manager.statuses_for_session("websocket:parent", include_history=False)) == 1
+        first_task = next(status for status in tasks.values() if status.task_description == "first")
+        assert manager.check(first_task.task_id, "websocket:parent").result == "Verified"
+        fork = await sessions.state.fork("websocket:parent", "websocket:fork", 0)
+        assert TASK_METADATA_KEY not in fork.metadata
+        assert sessions.child_session_keys(fork.key) == []
+        child_keys = [SubagentSessions.key(tid) for tid in tasks]
+        assert all(sessions.read_session_file(key) is not None for key in child_keys)
+        assert await sessions.state.delete("websocket:parent")
+        assert all(sessions.read_session_file(key) is None for key in child_keys)
+        assert manager.statuses_for_session("websocket:parent") == {}
+        with pytest.raises(SubagentControlError):
+            manager.check(first_task.task_id, "websocket:parent")
+        assert not await manager.sessions.save(first_task)
+        assert sessions.read_session_file("websocket:parent") is None
+        assert all(sessions.read_session_file(key) is None for key in child_keys)
+    finally:
+        await manager.close()
+
 
 @pytest.mark.asyncio
-async def test_abrupt_process_exit_preserves_terminal_records_and_interrupts_pending_work(tmp_path):
-    workspace, sessions_root = tmp_path / "agent", tmp_path / "sessions"
-    script = tmp_path / "host.py"
-    result_path = tmp_path / "ids.json"
+async def test_cancelled_creation_and_abrupt_exit_recovery(tmp_path, monkeypatch):
+    # Cancelling task creation removes committed child for both wait=False and wait=True
+    for wait in (False, True):
+        cancel_case = tmp_path / f"cancel_{wait}"
+        manager, sessions, runtime = manager_with_storage(cancel_case / "agent", cancel_case / "sessions")
+        owner = "websocket:parent"
+        await sessions.state.get(owner)
+        entered, release = asyncio.Event(), threading.Event()
+        loop = asyncio.get_running_loop()
+        save = sessions._store.save
+        children = []
+
+        def blocked_save(session, **kwargs):
+            save(session, **kwargs)
+            if session.key.startswith("subagent:"):
+                children.append(session.key)
+                loop.call_soon_threadsafe(entered.set)
+                assert release.wait(5), "test did not release child persistence"
+
+        with monkeypatch.context() as mp:
+            mp.setattr(sessions._store, "save", blocked_save)
+            manager.runner.run = AsyncMock()
+
+            async def create():
+                with request_context(RequestContext(
+                    channel="websocket", chat_id="parent", session_key=owner,
+                    runtime=runtime, can_receive_background_results=True,
+                )):
+                    return await SubagentTool(manager).execute(action="create", task="Inspect config", wait=wait)
+
+            task = asyncio.create_task(create())
+            try:
+                await asyncio.wait_for(entered.wait(), 5)
+                task.cancel()
+                release.set()
+                with pytest.raises(asyncio.CancelledError):
+                    await asyncio.wait_for(task, 5)
+                assert len(children) == 1, f"wait={wait}"
+                assert await sessions.state.read(children[0]) is None, f"wait={wait}"
+                assert sessions.child_session_keys(owner) == [], f"wait={wait}"
+                assert manager.statuses_for_session(owner) == {}, f"wait={wait}"
+                assert manager.get_running_count() == 0, f"wait={wait}"
+                manager.runner.run.assert_not_awaited()
+                assert await sessions.state.read(owner) is not None, f"wait={wait}"
+            finally:
+                release.set()
+                if not task.done():
+                    task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+                await manager.close()
+                await sessions.state.aclose()
+
+    # Abrupt process exit preserves terminal records and interrupts running/queued work on recovery
+    exit_case = tmp_path / "abrupt_exit"
+    exit_case.mkdir()
+    workspace, sessions_root = exit_case / "agent", exit_case / "sessions"
+    script = exit_case / "host.py"
+    result_path = exit_case / "ids.json"
     script.write_text(textwrap.dedent('''
         import asyncio, json, os, sys
         from pathlib import Path
@@ -650,8 +732,10 @@ async def test_abrupt_process_exit_preserves_terminal_records_and_interrupts_pen
 
 
 @pytest.mark.asyncio
-async def test_child_preserves_transcript_provider_state_and_summary_in_common_session(tmp_path):
-    manager, sessions, runtime = manager_with_storage(tmp_path / "agent", tmp_path / "sessions")
+async def test_child_session_isolation_transcript_and_parent_checkpoint_integrity(tmp_path):
+    # Child preserves transcript, provider_state, and summary in common session while hiding delegation tools
+    case = tmp_path / "transcript"
+    manager, sessions, runtime = manager_with_storage(case / "agent", case / "sessions")
     provider_state = ProviderConversationState(
         kind="openai_responses", provider="openai:test", model="test", version=1,
         payload={"response_id": "child-response"},
@@ -680,7 +764,7 @@ async def test_child_preserves_transcript_provider_state_and_summary_in_common_s
     try:
         await manager.run_inline("Inspect the config", session_key="websocket:parent", runtime=runtime)
         task_id, = manager.statuses_for_session("websocket:parent")
-        reopened, restored, _ = manager_with_storage(tmp_path / "agent", tmp_path / "sessions")
+        reopened, restored, _ = manager_with_storage(case / "agent", case / "sessions")
         child = restored.get_existing(SubagentSessions.key(task_id))
         assert child.metadata[SESSION_TYPE_KEY] == SUBAGENT.name
         assert child.metadata[PARENT_SESSION_KEY] == "websocket:parent"
@@ -693,10 +777,9 @@ async def test_child_preserves_transcript_provider_state_and_summary_in_common_s
     finally:
         await manager.close()
 
-
-@pytest.mark.asyncio
-async def test_child_is_unavailable_to_public_session_tools(tmp_path):
-    manager, sessions, runtime = manager_with_storage(tmp_path / "agent", tmp_path / "sessions")
+    # Child session is unavailable to public session search/read/message tools
+    pub_case = tmp_path / "public_tools"
+    manager, sessions, runtime = manager_with_storage(pub_case / "agent", pub_case / "sessions")
     sessions.save(sessions.get_or_create("websocket:other"))
     manager.runner.run = AsyncMock(return_value=AgentRunResult(messages=[], final_content="Private findings"))
     try:
@@ -716,10 +799,36 @@ async def test_child_is_unavailable_to_public_session_tools(tmp_path):
     finally:
         await manager.close()
 
+    # Task progress does not rewrite parent history or invalidate parent checkpoint / provider_state
+    ckpt_case = tmp_path / "parent_checkpoint"
+    manager, sessions, runtime = manager_with_storage(ckpt_case / "agent", ckpt_case / "sessions")
+    parent = sessions.get_or_create("websocket:parent")
+    parent.add_message("user", "Inspect config", webui_turn_id="turn-1")
+    sessions.save(parent)
+    parent = await sessions.state.read(parent.key)
+    parent.provider_state = ProviderConversationState(
+        kind="openai_responses", provider="openai:test", model="test", version=1,
+        payload={"response_id": "private-response"},
+    )
+    await sessions.state.checkpoint_view(parent, {"phase": "tools_completed"})
+    before = sessions.read_session_file(parent.key)
+    manager.runner.run = AsyncMock(return_value=AgentRunResult(messages=[], final_content="Verified"))
+    try:
+        await manager.run_inline("check", session_key=parent.key, runtime=runtime)
+        assert sessions.read_session_file(parent.key) == before
+        restored = SessionManager(ckpt_case / "agent", sessions_root=ckpt_case / "sessions").get_or_create(parent.key)
+        assert restored.metadata["runtime_checkpoint"]["phase"] == "tools_completed"
+        assert restored.provider_state.payload == {"response_id": "private-response"}
+        assert len(manager.statuses_for_session(parent.key)) == 1
+    finally:
+        await manager.close()
+
 
 @pytest.mark.asyncio
-async def test_constructing_another_reader_does_not_interrupt_running_work(tmp_path):
-    workspace, root = tmp_path / "agent", tmp_path / "sessions"
+async def test_panel_metadata_reads_off_loop_concurrency_and_reader_isolation(tmp_path, monkeypatch):
+    # Constructing another reader does not interrupt running work or mutate child session file
+    reader_case = tmp_path / "reader"
+    workspace, root = reader_case / "agent", reader_case / "sessions"
     manager, sessions, runtime = manager_with_storage(workspace, root)
     entered, release = asyncio.Event(), asyncio.Event()
 
@@ -747,108 +856,15 @@ async def test_constructing_another_reader_does_not_interrupt_running_work(tmp_p
         release.set()
         await manager.close()
 
-
-@pytest.mark.asyncio
-async def test_webui_deletion_cancels_parent_work_and_removes_child_sessions(tmp_path):
-    manager, sessions, runtime = manager_with_storage(tmp_path / "agent", tmp_path / "sessions")
-    entered = asyncio.Event()
-
-    async def held(_spec):
-        entered.set()
-        await asyncio.Event().wait()
-
-    manager.runner.run = held
-    await manager.spawn("inspect", session_key="websocket:parent", runtime=runtime)
-    await entered.wait()
-    task_id, = manager.statuses_for_session("websocket:parent")
-    child_key = SubagentSessions.key(task_id)
-    gateway, connection, _ = gateway_for(manager, sessions, tmp_path / "agent")
-
-    async def discard(key):
-        assert sessions.read_session_file(key) is not None
-        await manager.cancel_by_session(key)
-
-    gateway.http.discard_session = AsyncMock(side_effect=discard)
-    try:
-        response = await gateway.http.dispatch_webui_mutation(
-            connection, "session.delete", {"key": "websocket:parent"},
-        )
-        assert response.status_code == 200
-        assert response.result == {"deleted": True}
-        gateway.http.discard_session.assert_awaited_once_with("websocket:parent")
-        assert sessions.read_session_file("websocket:parent") is None
-        assert sessions.read_session_file(child_key) is None
-        assert manager.bus.inbound_size == 0
-        assert manager.get_running_count() == 0
-    finally:
-        await manager.close()
-
-
-@pytest.mark.asyncio
-async def test_history_outlives_the_runtime_cache_and_follows_parent_deletion(tmp_path):
-    manager, sessions, runtime = manager_with_storage(tmp_path / "agent", tmp_path / "sessions")
-    manager.MAX_TERMINAL = 1
-    manager.runner.run = AsyncMock(return_value=AgentRunResult(messages=[], final_content="Verified"))
-    try:
-        for name in ("first", "second"):
-            await manager.run_inline(name, session_key="websocket:parent", origin_turn_id="turn-1", runtime=runtime)
-        tasks = manager.statuses_for_session("websocket:parent")
-        assert len(tasks) == 2
-        assert len(manager.runtime_statuses()) == 1
-        assert len(manager.statuses_for_session("websocket:parent", include_history=False)) == 1
-        first = next(status for status in tasks.values() if status.task_description == "first")
-        assert manager.check(first.task_id, "websocket:parent").result == "Verified"
-        fork = await sessions.state.fork("websocket:parent", "websocket:fork", 0)
-        assert TASK_METADATA_KEY not in fork.metadata
-        assert sessions.child_session_keys(fork.key) == []
-        child_keys = [SubagentSessions.key(task_id) for task_id in tasks]
-        assert all(sessions.read_session_file(key) is not None for key in child_keys)
-        assert await sessions.state.delete("websocket:parent")
-        assert all(sessions.read_session_file(key) is None for key in child_keys)
-        assert manager.statuses_for_session("websocket:parent") == {}
-        with pytest.raises(SubagentControlError):
-            manager.check(first.task_id, "websocket:parent")
-        assert not await manager.sessions.save(first)
-        assert sessions.read_session_file("websocket:parent") is None
-        assert all(sessions.read_session_file(key) is None for key in child_keys)
-    finally:
-        await manager.close()
-
-
-@pytest.mark.asyncio
-async def test_task_progress_does_not_rewrite_parent_history_or_invalidate_checkpoint(tmp_path):
-    manager, sessions, runtime = manager_with_storage(tmp_path / "agent", tmp_path / "sessions")
-    parent = sessions.get_or_create("websocket:parent")
-    parent.add_message("user", "Inspect config", webui_turn_id="turn-1")
-    sessions.save(parent)
-    parent = await sessions.state.read(parent.key)
-    parent.provider_state = ProviderConversationState(
-        kind="openai_responses", provider="openai:test", model="test", version=1,
-        payload={"response_id": "private-response"},
-    )
-    await sessions.state.checkpoint_view(parent, {"phase": "tools_completed"})
-    before = sessions.read_session_file(parent.key)
-    manager.runner.run = AsyncMock(return_value=AgentRunResult(messages=[], final_content="Verified"))
-    try:
-        await manager.run_inline("check", session_key=parent.key, runtime=runtime)
-        assert sessions.read_session_file(parent.key) == before
-        restored = SessionManager(tmp_path / "agent", sessions_root=tmp_path / "sessions").get_or_create(parent.key)
-        assert restored.metadata["runtime_checkpoint"]["phase"] == "tools_completed"
-        assert restored.provider_state.payload == {"response_id": "private-response"}
-        assert len(manager.statuses_for_session(parent.key)) == 1
-    finally:
-        await manager.close()
-
-
-@pytest.mark.asyncio
-async def test_task_control_and_panel_do_not_read_parent_or_child_history(tmp_path, monkeypatch):
-    manager, sessions, runtime = manager_with_storage(tmp_path / "agent", tmp_path / "sessions")
+    # Task control and panel reads query child metadata directly without reading history or listing all sessions
+    meta_case = tmp_path / "meta_only"
+    manager, sessions, runtime = manager_with_storage(meta_case / "agent", meta_case / "sessions")
     parent = sessions.get_or_create("websocket:parent")
     parent.add_message("user", "Inspect configuration.")
     sessions.save(parent)
     await sessions.state.read(parent.key)
     manager.runner.run = AsyncMock(return_value=AgentRunResult(messages=[], final_content="Verified"))
-    gateway, connection, headers = gateway_for(manager, sessions, tmp_path / "agent")
+    gateway, connection, headers = gateway_for(manager, sessions, meta_case / "agent")
     try:
         assert await manager.run_inline("check", session_key=parent.key, runtime=runtime) == "Verified"
         status, = manager.statuses_for_session(parent.key).values()
@@ -859,28 +875,28 @@ async def test_task_control_and_panel_do_not_read_parent_or_child_history(tmp_pa
         def all_sessions_unavailable(*_args, **_kwargs):
             pytest.fail("task panels must query their own child metadata directly")
 
-        monkeypatch.setattr(sessions, "get_cached", history_unavailable)
-        monkeypatch.setattr(sessions._store, "list_metadata", all_sessions_unavailable)
-        assert manager.sessions.exists(parent.key)
-        assert manager.sessions.contains(status.task_id, parent.key)
-        assert not manager.sessions.contains(status.task_id, "websocket:other")
-        metadata = sessions.get_cached_metadata(SubagentSessions.key(status.task_id))
-        assert metadata[TASK_METADATA_KEY]["state"] == "done"
-        assert metadata[TASK_METADATA_KEY]["revision"] == status.revision
-        assert manager.check(status.task_id, parent.key).result == "Verified"
-        response = await gateway.http.dispatch(
-            connection, Request("/api/sessions/websocket%3Aparent/subagents", headers),
-        )
-        assert response.status_code == 200
-        assert [task["task_id"] for task in json.loads(response.body)["tasks"]] == [status.task_id]
+        with monkeypatch.context() as mp:
+            mp.setattr(sessions, "get_cached", history_unavailable)
+            mp.setattr(sessions._store, "list_metadata", all_sessions_unavailable)
+            assert manager.sessions.exists(parent.key)
+            assert manager.sessions.contains(status.task_id, parent.key)
+            assert not manager.sessions.contains(status.task_id, "websocket:other")
+            metadata = sessions.get_cached_metadata(SubagentSessions.key(status.task_id))
+            assert metadata[TASK_METADATA_KEY]["state"] == "done"
+            assert metadata[TASK_METADATA_KEY]["revision"] == status.revision
+            assert manager.check(status.task_id, parent.key).result == "Verified"
+            response = await gateway.http.dispatch(
+                connection, Request("/api/sessions/websocket%3Aparent/subagents", headers),
+            )
+            assert response.status_code == 200
+            assert [task["task_id"] for task in json.loads(response.body)["tasks"]] == [status.task_id]
     finally:
         await manager.close()
 
-
-@pytest.mark.asyncio
-async def test_task_panel_reads_storage_off_loop_and_keeps_newer_completion(tmp_path, monkeypatch):
-    manager, sessions, runtime = manager_with_storage(tmp_path / "agent", tmp_path / "sessions")
-    gateway, connection, headers = gateway_for(manager, sessions, tmp_path / "agent")
+    # Task panel reads storage off the event loop and preserves newer completion revision
+    offloop_case = tmp_path / "offloop"
+    manager, sessions, runtime = manager_with_storage(offloop_case / "agent", offloop_case / "sessions")
+    gateway, connection, headers = gateway_for(manager, sessions, offloop_case / "agent")
     runner_entered, finish_task = asyncio.Event(), asyncio.Event()
     history_entered = asyncio.Event()
     release_history = threading.Event()
@@ -889,7 +905,7 @@ async def test_task_panel_reads_storage_off_loop_and_keeps_newer_completion(tmp_
     original_load = manager.sessions.load
     request_task = None
 
-    async def run(_spec):
+    async def run_offloop(_spec):
         runner_entered.set()
         await finish_task.wait()
         return AgentRunResult(messages=[], final_content="Verified")
@@ -900,40 +916,44 @@ async def test_task_panel_reads_storage_off_loop_and_keeps_newer_completion(tmp_
         assert release_history.wait(5), "task panel history read was not released"
         return original_load(owner)
 
-    manager.runner.run = run
-    try:
-        await manager.spawn("check", session_key="websocket:parent", runtime=runtime)
-        await asyncio.wait_for(runner_entered.wait(), 5)
-        task_id, = manager.statuses_for_session("websocket:parent")
-        previous_revision = manager.check(task_id, "websocket:parent").revision
-        execution = manager._running_tasks[task_id]
-        monkeypatch.setattr(manager.sessions, "load", paused_history)
-        request_task = asyncio.create_task(gateway.http.dispatch(
-            connection, Request("/api/sessions/websocket%3Aparent/subagents", headers),
-        ))
-        await asyncio.wait_for(history_entered.wait(), 5)
-        finish_task.set()
-        await asyncio.wait_for(execution, 5)
-        release_history.set()
+    manager.runner.run = run_offloop
+    with monkeypatch.context() as mp:
+        try:
+            await manager.spawn("check", session_key="websocket:parent", runtime=runtime)
+            await asyncio.wait_for(runner_entered.wait(), 5)
+            task_id, = manager.statuses_for_session("websocket:parent")
+            previous_revision = manager.check(task_id, "websocket:parent").revision
+            execution = manager._running_tasks[task_id]
+            mp.setattr(manager.sessions, "load", paused_history)
+            request_task = asyncio.create_task(gateway.http.dispatch(
+                connection, Request("/api/sessions/websocket%3Aparent/subagents", headers),
+            ))
+            await asyncio.wait_for(history_entered.wait(), 5)
+            finish_task.set()
+            await asyncio.wait_for(execution, 5)
+            release_history.set()
 
-        response = await asyncio.wait_for(request_task, 5)
-        assert response.status_code == 200
-        task, = json.loads(response.body)["tasks"]
-        assert task["task_id"] == task_id and task["state"] == "done"
-        assert task["revision"] > previous_revision
-    finally:
-        release_history.set()
-        finish_task.set()
-        if request_task is not None:
-            request_task.cancel()
-            await asyncio.gather(request_task, return_exceptions=True)
-        await manager.close()
+            response = await asyncio.wait_for(request_task, 5)
+            assert response.status_code == 200
+            task, = json.loads(response.body)["tasks"]
+            assert task["task_id"] == task_id and task["state"] == "done"
+            assert task["revision"] > previous_revision
+        finally:
+            release_history.set()
+            finish_task.set()
+            if request_task is not None:
+                request_task.cancel()
+                await asyncio.gather(request_task, return_exceptions=True)
+            await manager.close()
 
 
 @pytest.mark.asyncio
-async def test_temporary_parent_never_persists_task_content(tmp_path, monkeypatch):
-    manager, sessions, runtime = manager_with_storage(tmp_path / "agent", tmp_path / "sessions")
+async def test_temporary_parent_non_persistence_and_legacy_jsonl_migration(tmp_path, monkeypatch):
+    # Temporary parent never persists task content and respects metadata-only access
+    temp_case = tmp_path / "temporary"
+    manager, sessions, runtime = manager_with_storage(temp_case / "agent", temp_case / "sessions")
     parent = await sessions.state.register_transient("websocket:temporary")
+
     async def run(_spec):
         assert current_request_context().log_content is False
         return AgentRunResult(messages=[], final_content="Private findings")
@@ -951,20 +971,20 @@ async def test_temporary_parent_never_persists_task_content(tmp_path, monkeypatc
         def history_unavailable(*_args, **_kwargs):
             pytest.fail("temporary task control must not request conversation history")
 
-        monkeypatch.setattr(sessions, "get_cached", history_unavailable)
-        assert sessions.get_cached_metadata(child.key)[TASK_METADATA_KEY]["state"] == "done"
-        assert manager.check(task_id, parent.key).result == "Private findings"
-        assert len(manager.statuses_for_session(parent.key)) == 1
-        reopened, _, _ = manager_with_storage(tmp_path / "agent", tmp_path / "sessions")
+        with monkeypatch.context() as mp:
+            mp.setattr(sessions, "get_cached", history_unavailable)
+            assert sessions.get_cached_metadata(child.key)[TASK_METADATA_KEY]["state"] == "done"
+            assert manager.check(task_id, parent.key).result == "Private findings"
+            assert len(manager.statuses_for_session(parent.key)) == 1
+        reopened, _, _ = manager_with_storage(temp_case / "agent", temp_case / "sessions")
         assert reopened.statuses_for_session(parent.key) == {}
         await reopened.close()
     finally:
         await manager.close()
 
-
-@pytest.mark.asyncio
-async def test_child_sessions_migrate_from_legacy_jsonl_and_reopen(tmp_path):
-    workspace, root = tmp_path / "agent", tmp_path / "sessions"
+    # Child sessions migrate cleanly from legacy JSONL with intact backups and survive reopen
+    mig_case = tmp_path / "legacy_migration"
+    workspace, root = mig_case / "agent", mig_case / "sessions"
     parent_key, task_id = "websocket:parent", "legacy-inspection"
     child_key = SubagentSessions.key(task_id)
     task_metadata = {
@@ -1017,24 +1037,3 @@ async def test_child_sessions_migrate_from_legacy_jsonl_and_reopen(tmp_path):
                     for path in backups.glob("*.jsonl")} == source_hashes
         finally:
             await manager.close()
-
-
-@pytest.mark.asyncio
-async def test_unreadable_task_history_is_not_an_empty_list(tmp_path):
-    manager, sessions, runtime = manager_with_storage(tmp_path / "agent", tmp_path / "sessions")
-    parent = sessions.get_or_create("websocket:parent")
-    sessions.save(parent)
-    manager.runner.run = AsyncMock(return_value=AgentRunResult(messages=[], final_content="Verified"))
-    await manager.run_inline("inspect", session_key=parent.key, runtime=runtime)
-    task_id, = manager.statuses_for_session(parent.key)
-    child = sessions.get_existing(SubagentSessions.key(task_id))
-    child.metadata[TASK_METADATA_KEY] = "damaged"
-    await sessions.state.update_metadata(child.key, {TASK_METADATA_KEY: "damaged"})
-    gateway, connection, headers = gateway_for(manager, sessions, tmp_path / "agent")
-    try:
-        path = f"/api/sessions/{quote(parent.key, safe='')}/subagents"
-        response = await gateway.http.dispatch(connection, Request(path, headers))
-        assert response.status_code == 503
-        assert "task history unavailable" in response.body.decode()
-    finally:
-        await manager.close()

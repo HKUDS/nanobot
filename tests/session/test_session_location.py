@@ -44,144 +44,130 @@ def _write_legacy_session(
     return path
 
 
-def test_sessions_are_stored_outside_workspace(tmp_path: Path) -> None:
-    workspace = tmp_path / "workspace"
+def test_session_storage_isolation_and_config_root(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Stored outside workspace with workspace-id marker and reloadable messages.
+    workspace = tmp_path / "outside" / "workspace"
     manager = SessionManager(workspace=workspace)
-
     session = manager.get_or_create("telegram:1")
     session.add_message("user", "hello")
     manager.save(session)
 
     workspace_sessions = workspace / "sessions"
     assert not workspace_sessions.exists() or not any(workspace_sessions.glob("*.jsonl"))
-
     marker = manager.sessions_dir / ".workspace"
     assert marker.read_text(encoding="utf-8").strip() == str(workspace.resolve())
     workspace_id = (workspace / ".nanobot" / "workspace-id").read_text(encoding="utf-8").strip()
     assert manager.sessions_dir.name == workspace_id
     assert manager.sessions_dir.parent.name == "sessions"
-
     reloaded = SessionManager(workspace=workspace).get_or_create("telegram:1")
     assert reloaded.messages[-1]["content"] == "hello"
 
-
-def test_workspace_identity_marker_contains_no_session_content(tmp_path: Path) -> None:
-    workspace = tmp_path / "workspace"
+    # Workspace identity marker and files contain no session content.
+    secret_ws = tmp_path / "secret" / "workspace"
     secret = f"session-secret-{uuid.uuid4()}"
-    manager = SessionManager(workspace=workspace)
-    session = manager.get_or_create("telegram:secret")
-    session.add_message("user", secret)
-    manager.save(session)
-
-    marker = workspace / ".nanobot" / "workspace-id"
-    assert marker.read_text(encoding="utf-8").strip() == manager.sessions_dir.name
-    assert secret not in marker.read_text(encoding="utf-8")
+    secret_mgr = SessionManager(workspace=secret_ws)
+    secret_session = secret_mgr.get_or_create("telegram:secret")
+    secret_session.add_message("user", secret)
+    secret_mgr.save(secret_session)
+    id_marker = secret_ws / ".nanobot" / "workspace-id"
+    assert id_marker.read_text(encoding="utf-8").strip() == secret_mgr.sessions_dir.name
+    assert secret not in id_marker.read_text(encoding="utf-8")
     assert not any(
         secret in path.read_text(encoding="utf-8")
-        for path in workspace.rglob("*")
+        for path in secret_ws.rglob("*")
         if path.is_file()
     )
 
-
-def test_different_workspaces_are_isolated(tmp_path: Path) -> None:
-    workspace_a = tmp_path / "ws_a"
-    workspace_b = tmp_path / "ws_b"
-
+    # Different workspaces are isolated.
+    workspace_a = tmp_path / "iso" / "ws_a"
+    workspace_b = tmp_path / "iso" / "ws_b"
     manager_a = SessionManager(workspace=workspace_a)
-    session = manager_a.get_or_create("telegram:1")
-    session.add_message("user", "secret-for-a")
-    manager_a.save(session)
-
+    session_a = manager_a.get_or_create("telegram:1")
+    session_a.add_message("user", "secret-for-a")
+    manager_a.save(session_a)
     assert manager_a.sessions_dir != SessionManager(workspace=workspace_b).sessions_dir
-    in_b = SessionManager(workspace=workspace_b).get_or_create("telegram:1")
-    assert in_b.messages == []
+    assert SessionManager(workspace=workspace_b).get_or_create("telegram:1").messages == []
 
-
-def test_sessions_follow_active_custom_config_data_root(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    custom_instance = tmp_path / "instance-b"
+    # Sessions follow active custom config data root without touching default HOME.
+    custom_dir = tmp_path / "custom_root"
+    custom_instance = custom_dir / "instance-b"
     custom_config = custom_instance / "config.json"
-    default_home = tmp_path / "read-only-home"
-    default_home.mkdir()
+    default_home = custom_dir / "read-only-home"
+    default_home.mkdir(parents=True)
     default_home.chmod(0o500)
-    monkeypatch.setenv("HOME", str(default_home))
-    config = load_config(custom_config)
-    data_dir = config.runtime_data_dir
-    assert data_dir == custom_instance
+    with monkeypatch.context() as mp:
+        mp.setenv("HOME", str(default_home))
+        config = load_config(custom_config)
+        data_dir = config.runtime_data_dir
+        assert data_dir == custom_instance
+        custom_mgr = SessionManager(
+            workspace=custom_dir / "workspace-b",
+            sessions_root=data_dir / "sessions",
+        )
+        custom_session = custom_mgr.get_or_create("telegram:custom")
+        custom_session.add_message("user", "custom-instance")
+        custom_mgr.save(custom_session)
+        assert custom_mgr.sessions_dir.parent == custom_instance / "sessions"
+        assert (custom_mgr.sessions_dir / "sessions.sqlite3").exists()
+        assert not (default_home / ".nanobot" / "sessions").exists()
 
-    manager = SessionManager(
-        workspace=tmp_path / "workspace-b",
-        sessions_root=data_dir / "sessions",
-    )
-    session = manager.get_or_create("telegram:custom")
-    session.add_message("user", "custom-instance")
-    manager.save(session)
-
-    assert manager.sessions_dir.parent == custom_instance / "sessions"
-    assert (manager.sessions_dir / "sessions.sqlite3").exists()
-    assert not (default_home / ".nanobot" / "sessions").exists()
-
-
-def test_session_root_inside_workspace_fails_closed(tmp_path: Path) -> None:
-    workspace = tmp_path / "workspace"
-
+    # Session root inside workspace fails closed.
+    bad_ws = tmp_path / "fail_closed" / "workspace"
     with pytest.raises(RuntimeError, match="must be outside the agent workspace"):
-        SessionManager(workspace=workspace, sessions_root=workspace / "sessions")
+        SessionManager(workspace=bad_ws, sessions_root=bad_ws / "sessions")
 
 
-def test_workspace_move_preserves_session_identity(tmp_path: Path) -> None:
-    original = tmp_path / "project-old"
+def test_workspace_lifecycle_move_cleanup_and_copy(tmp_path: Path) -> None:
+    # Moving workspace preserves session identity and updates .workspace pointer.
+    move_root = tmp_path / "move"
+    original = move_root / "project-old"
     manager = SessionManager(workspace=original)
     session = manager.get_or_create("telegram:1")
     session.add_message("user", "survives-move")
     manager.save(session)
 
-    moved = tmp_path / "project-new"
+    moved = move_root / "project-new"
     original.rename(moved)
     reloaded = SessionManager(workspace=moved)
-
     assert reloaded.sessions_dir == manager.sessions_dir
     assert reloaded.get_or_create("telegram:1").messages[-1]["content"] == "survives-move"
     assert (reloaded.sessions_dir / ".workspace").read_text(encoding="utf-8").strip() == str(
         moved.resolve()
     )
 
-
-def test_deleted_workspace_identity_marker_is_recovered(tmp_path: Path) -> None:
-    workspace = tmp_path / "project"
-    manager = SessionManager(workspace=workspace)
-    session = manager.get_or_create("telegram:1")
-    session.add_message("user", "survives-cleanup")
-    manager.save(session)
-
-    shutil.rmtree(workspace / ".nanobot")
-    reloaded = SessionManager(workspace=workspace)
-
-    assert reloaded.sessions_dir == manager.sessions_dir
-    assert reloaded.get_or_create("telegram:1").messages[-1]["content"] == "survives-cleanup"
-    assert (workspace / ".nanobot" / "workspace-id").read_text(encoding="utf-8").strip() == (
-        manager.sessions_dir.name
+    # Deleting .nanobot marker recovers existing session store and recreates marker.
+    cleanup_ws = tmp_path / "cleanup" / "project"
+    cleanup_mgr = SessionManager(workspace=cleanup_ws)
+    cleanup_session = cleanup_mgr.get_or_create("telegram:1")
+    cleanup_session.add_message("user", "survives-cleanup")
+    cleanup_mgr.save(cleanup_session)
+    shutil.rmtree(cleanup_ws / ".nanobot")
+    recovered = SessionManager(workspace=cleanup_ws)
+    assert recovered.sessions_dir == cleanup_mgr.sessions_dir
+    assert recovered.get_or_create("telegram:1").messages[-1]["content"] == "survives-cleanup"
+    assert (cleanup_ws / ".nanobot" / "workspace-id").read_text(encoding="utf-8").strip() == (
+        cleanup_mgr.sessions_dir.name
     )
 
+    # Copying workspace allocates an isolated session identity.
+    copy_root = tmp_path / "copy"
+    src_ws = copy_root / "project-a"
+    src_ws.mkdir(parents=True)
+    src_mgr = SessionManager(workspace=src_ws)
+    src_session = src_mgr.get_or_create("telegram:1")
+    src_session.add_message("user", "secret-for-a")
+    src_mgr.save(src_session)
 
-def test_copied_workspace_gets_isolated_session_identity(tmp_path: Path) -> None:
-    original = tmp_path / "project-a"
-    original.mkdir()
-    manager = SessionManager(workspace=original)
-    session = manager.get_or_create("telegram:1")
-    session.add_message("user", "secret-for-a")
-    manager.save(session)
-
-    copied = tmp_path / "project-b"
-    shutil.copytree(original, copied)
+    copied = copy_root / "project-b"
+    shutil.copytree(src_ws, copied)
     copied_manager = SessionManager(workspace=copied)
-
-    assert copied_manager.sessions_dir != manager.sessions_dir
+    assert copied_manager.sessions_dir != src_mgr.sessions_dir
     assert copied_manager.get_or_create("telegram:1").messages == []
     assert (copied / ".nanobot" / "workspace-id").read_text(encoding="utf-8") != (
-        original / ".nanobot" / "workspace-id"
+        src_ws / ".nanobot" / "workspace-id"
     ).read_text(encoding="utf-8")
 
 
@@ -213,43 +199,45 @@ def test_equivalent_workspace_paths_share_one_store(tmp_path: Path) -> None:
     assert via_link.messages[-1]["content"] == "via-real"
 
 
-def test_migration_rejects_symlinked_session_file(tmp_path, create_symlink):
-    workspace = tmp_path / "workspace"
-    path = _write_legacy_session(workspace / "sessions", "cli:test", "original")
-    target = tmp_path / "outside.jsonl"
+def test_migration_rejects_symlinks_in_source_file_dir_and_backup(tmp_path, create_symlink):
+    # Symlinked session file inside legacy sessions directory.
+    case_file = tmp_path / "symlink_file"
+    ws_file = case_file / "workspace"
+    path = _write_legacy_session(ws_file / "sessions", "cli:test", "original")
+    target = case_file / "outside.jsonl"
     path.rename(target)
     create_symlink(path, target)
     with pytest.raises(RuntimeError, match="migration failed"):
-        SessionManager(workspace)
+        SessionManager(ws_file)
     assert "original" in target.read_text()
 
-
-def test_migration_rejects_symlinked_source_directory(tmp_path, create_symlink):
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
-    outside = tmp_path / "outside"
-    outside.mkdir()
-    create_symlink(workspace / "sessions", outside, target_is_directory=True)
+    # Symlinked legacy sessions source directory.
+    case_dir = tmp_path / "symlink_dir"
+    ws_dir = case_dir / "workspace"
+    ws_dir.mkdir(parents=True)
+    outside_dir = case_dir / "outside"
+    outside_dir.mkdir()
+    create_symlink(ws_dir / "sessions", outside_dir, target_is_directory=True)
     with pytest.raises(ValueError, match="symlink"):
-        SessionManager(workspace)
+        SessionManager(ws_dir)
 
-
-def test_workspace_migration_rejects_symlinked_backup_directory(tmp_path, create_symlink):
-    workspace = tmp_path / "workspace"
-    root = tmp_path / "root"
-    source = _write_legacy_session(workspace / "sessions", "cli:test", "original")
+    # Symlinked backup directory rejects migration until removed, then succeeds.
+    case_backup = tmp_path / "symlink_backup"
+    ws_backup = case_backup / "workspace"
+    root = case_backup / "root"
+    source = _write_legacy_session(ws_backup / "sessions", "cli:test", "original")
     original = source.read_bytes()
-    location = SessionLocation(workspace, sessions_root=root)
-    outside = tmp_path / "outside"
-    outside.mkdir()
+    location = SessionLocation(ws_backup, sessions_root=root)
+    outside_backup = case_backup / "outside"
+    outside_backup.mkdir()
     backup = location.sessions_dir / WORKSPACE_BACKUP_DIR
-    create_symlink(backup, outside, target_is_directory=True)
+    create_symlink(backup, outside_backup, target_is_directory=True)
 
     with pytest.raises(RuntimeError, match="Could not move legacy sessions"):
-        SessionManager(workspace, sessions_root=root)
+        SessionManager(ws_backup, sessions_root=root)
     assert source.read_bytes() == original
-    assert list(outside.iterdir()) == []
+    assert list(outside_backup.iterdir()) == []
     backup.unlink()
-    manager = SessionManager(workspace, sessions_root=root)
+    manager = SessionManager(ws_backup, sessions_root=root)
     assert not source.exists()
     assert (manager.sessions_dir / WORKSPACE_BACKUP_DIR / source.name).read_bytes() == original

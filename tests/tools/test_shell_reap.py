@@ -70,22 +70,21 @@ async def _cleanup_session(session: _ExecSession) -> None:
     )
 
 
-def test_reap_pid_noops_without_waitpid():
+def test_reap_pid_handles_platform_availability_and_errors():
+    # No-op when waitpid/WNOHANG are absent (e.g. Windows).
     with patch("nanobot.execution.processes.os") as mock_os:
         mock_os.waitpid = None
         mock_os.WNOHANG = None
         processes._reap_pid(12345)
 
-
-def test_reap_pid_calls_waitpid_wnohang():
+    # Calls waitpid with WNOHANG when available.
     with patch("nanobot.execution.processes.os") as mock_os:
         mock_os.waitpid = MagicMock(return_value=(12345, 0))
         mock_os.WNOHANG = 1
         processes._reap_pid(12345)
         mock_os.waitpid.assert_called_once_with(12345, 1)
 
-
-def test_reap_pid_swallows_already_reaped_errors():
+    # Swallows ChildProcessError and ProcessLookupError for already-reaped PIDs.
     with patch("nanobot.execution.processes.os") as mock_os:
         mock_os.WNOHANG = 1
         mock_os.waitpid = MagicMock(side_effect=ChildProcessError("no child"))
@@ -96,7 +95,8 @@ def test_reap_pid_swallows_already_reaped_errors():
 
 
 @pytest.mark.asyncio
-async def test_execute_reaps_after_normal_completion():
+async def test_execute_reaps_across_normal_timeout_and_post_exit_errors():
+    # Normal completion reaps without killing.
     process = _MockProcess(pid=1001, returncode=0, stdout=b"ok\n")
     manager = ExecSessionManager()
     with (
@@ -107,7 +107,6 @@ async def test_execute_reaps_after_normal_completion():
             result = await ExecTool(session_manager=manager).execute(command="echo ok")
         finally:
             await manager.close_all()
-
     assert not is_tool_error_result(result)
     assert "ok" in result
     assert "Exit code: 0" in result
@@ -115,9 +114,7 @@ async def test_execute_reaps_after_normal_completion():
     process.kill.assert_not_called()
     reap.assert_called_with(1001)
 
-
-@pytest.mark.asyncio
-async def test_execute_timeout_kills_and_reaps():
+    # Timeout kills the process tree and reaps the PID.
     process = _MockProcess(pid=1002, returncode=None)
     manager = ExecSessionManager()
     with (
@@ -133,7 +130,6 @@ async def test_execute_timeout_kills_and_reaps():
             )
         finally:
             await manager.close_all()
-
     assert is_tool_error_result(result)
     assert "timed out" in result.lower()
     assert "Reason: max_runtime" in result
@@ -143,9 +139,37 @@ async def test_execute_timeout_kills_and_reaps():
     reap.assert_any_call(1002)
     spawn.assert_awaited_once()
 
+    # Post-exit formatting error does not raise when cleaning up an already-dead process.
+    process = _MockProcess(pid=1003, returncode=0, stdout=b"out\n")
+    process.kill.side_effect = ProcessLookupError("already dead")
+    manager = ExecSessionManager()
+    with (
+        patch.object(processes, "spawn_process_tree", return_value=_fake_tree(process)),
+        patch("nanobot.execution.processes._reap_pid") as reap,
+        patch(
+            "nanobot.agent.tools.shell.format_session_poll",
+            side_effect=RuntimeError("boom after exit"),
+        ) as formatter,
+    ):
+        try:
+            result = await ExecTool(session_manager=manager).execute(command="echo out")
+        finally:
+            await manager.close_all()
+    assert is_tool_error_result(result)
+    assert "Error executing command" in result
+    assert "boom after exit" in result
+    poll = formatter.call_args.args[1]
+    assert poll.done is True
+    assert poll.exit_code == 0
+    assert poll.output == "out\n"
+    process.wait.assert_awaited()
+    process.kill.assert_not_called()
+    reap.assert_called_with(1003)
+
 
 @pytest.mark.asyncio
-async def test_execute_cancellation_kills_process_tree():
+async def test_cancellation_kills_exec_tool_but_not_session_wait_observer():
+    # Cancelling ExecTool.execute kills and reaps the spawned process tree.
     process = _MockProcess(pid=1005, returncode=None)
     manager = ExecSessionManager()
     waiting = asyncio.Event()
@@ -174,16 +198,14 @@ async def test_execute_cancellation_kills_process_tree():
             execution.cancel()
             await asyncio.gather(execution, return_exceptions=True)
             await manager.close_all()
-
     process.kill.assert_called_once()
     process.wait.assert_awaited()
     assert process.returncode == -9
     reap.assert_any_call(1005)
     spawn.assert_awaited_once()
 
-
-@pytest.mark.asyncio
-async def test_exec_session_wait_cancellation_does_not_kill_process_tree():
+    # Cancelling an ExecSessionTool wait observer leaves the background session running
+    # until explicitly terminated.
     process = _MockProcess(pid=1007, returncode=None)
     manager = ExecSessionManager()
     session_tool = ExecSessionTool(manager=manager)
@@ -220,148 +242,13 @@ async def test_exec_session_wait_cancellation_does_not_kill_process_tree():
                 observer.cancel()
                 await asyncio.gather(observer, return_exceptions=True)
             await manager.close_all()
-
     process.kill.assert_called_once()
     reap.assert_any_call(1007)
 
 
 @pytest.mark.asyncio
-async def test_execute_exception_after_success_does_not_raise_on_dead_process():
-    process = _MockProcess(pid=1003, returncode=0, stdout=b"out\n")
-    process.kill.side_effect = ProcessLookupError("already dead")
-    manager = ExecSessionManager()
-    with (
-        patch.object(processes, "spawn_process_tree", return_value=_fake_tree(process)),
-        patch("nanobot.execution.processes._reap_pid") as reap,
-        patch(
-            "nanobot.agent.tools.shell.format_session_poll",
-            side_effect=RuntimeError("boom after exit"),
-        ) as formatter,
-    ):
-        try:
-            result = await ExecTool(session_manager=manager).execute(command="echo out")
-        finally:
-            await manager.close_all()
-
-    assert is_tool_error_result(result)
-    assert "Error executing command" in result
-    assert "boom after exit" in result
-    poll = formatter.call_args.args[1]
-    assert poll.done is True
-    assert poll.exit_code == 0
-    assert poll.output == "out\n"
-    process.wait.assert_awaited()
-    process.kill.assert_not_called()
-    reap.assert_called_with(1003)
-
-
-@pytest.mark.asyncio
-async def test_execute_stream_read_error_kills_live_process(tmp_path):
-    manager = ExecSessionManager()
-    tool = ExecTool(working_dir=str(tmp_path), session_manager=manager)
-    spawn_process = processes.spawn_process_tree
-    tree = None
-
-    async def spawn_with_broken_stdout(*args, **kwargs):
-        nonlocal tree
-        tree = await spawn_process(*args, **kwargs)
-        process = tree.process
-        assert process.returncode is None
-        assert process.stdout is not None
-        process.stdout.set_exception(OSError("pipe broken"))
-        return tree
-
-    with (
-        patch.object(processes, "spawn_process_tree", side_effect=spawn_with_broken_stdout),
-        patch.object(processes, "_reap_pid", wraps=processes._reap_pid) as reap,
-    ):
-        try:
-            result = await asyncio.wait_for(tool.execute(
-                command=[sys.executable, "-u", "-c", "import time; time.sleep(30)"],
-            ), timeout=10)
-        finally:
-            try:
-                await manager.close_all()
-            finally:
-                if tree is not None and tree.process.returncode is None:
-                    await tree.terminate()
-
-    assert is_tool_error_result(result)
-    assert "pipe broken" in result
-    assert "Reason: execution_error" in result
-    assert "output may be incomplete" in result
-    assert "Process running" not in result
-    assert tree is not None
-    assert tree.process.returncode is not None and tree.process.returncode != 0
-    reap.assert_any_call(tree.process.pid)
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="requires Unix process groups")
-@pytest.mark.asyncio
-async def test_execute_timeout_kills_background_process_tree(tmp_path):
-    marker = tmp_path / "child-survived"
-    command = f"(sleep 2; touch {shlex.quote(str(marker))}) >/dev/null 2>&1 & sleep 30"
-
-    result = await ExecTool(working_dir=str(tmp_path), timeout=1).execute(
-        command=command,
-        timeout=1,
-        yield_time_ms=5000,
-    )
-
-    assert "timed out" in result.lower()
-    await asyncio.sleep(2.5)
-    assert not marker.exists()
-
-
-@pytest.mark.asyncio
-async def test_kill_process_tree_kills_descendant_after_root_exits(tmp_path):
-    marker = tmp_path / "child-survived-root"
-    started = tmp_path / "child-started"
-    release = tmp_path / "release-child"
-    child_code = (
-        "import pathlib,time\n"
-        f"started=pathlib.Path({str(started)!r})\n"
-        f"release=pathlib.Path({str(release)!r})\n"
-        f"marker=pathlib.Path({str(marker)!r})\n"
-        "started.write_text('ready')\n"
-        "while not release.exists():\n"
-        "    time.sleep(0.01)\n"
-        "marker.write_text('alive')\n"
-    )
-    child_payload = base64.b64encode(child_code.encode()).decode()
-    # Do not let the descendant keep the root's captured pipes open; the test
-    # must observe root exit independently from descendant lifetime.
-    parent_code = (
-        "import base64,subprocess,sys; "
-        f"child=base64.b64decode('{child_payload}').decode(); "
-        "subprocess.Popen([sys.executable, '-c', child], "
-        "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)"
-    )
-    tool = ExecTool(working_dir=str(tmp_path), timeout=10)
-    tree = await processes.spawn_process_tree(
-        _python_command(parent_code),
-        str(tmp_path),
-        tool._build_env(),
-    )
-    process = tree.process
-    try:
-        await asyncio.wait_for(process.wait(), timeout=10)
-        assert process.returncode == 0
-        async with asyncio.timeout(10):
-            while not started.exists():
-                await asyncio.sleep(0.01)
-
-        await tree.terminate()
-        await asyncio.wait_for(process.communicate(), timeout=5)
-        release.write_text("go")
-        await asyncio.sleep(1)
-        assert not marker.exists()
-    finally:
-        await tree.terminate()
-
-
-@pytest.mark.asyncio
-async def test_exec_session_kill_reaps():
+async def test_exec_session_kill_and_poll_reap_and_drain_readers():
+    # Direct session.kill() terminates and reaps the process.
     process = _MockProcess(pid=2001, returncode=None)
     session = _ExecSession(
         session_id="abc",
@@ -383,9 +270,7 @@ async def test_exec_session_kill_reaps():
     finally:
         await _cleanup_session(session)
 
-
-@pytest.mark.asyncio
-async def test_exec_session_kill_reaps_if_process_exits_before_kill():
+    # session.kill() still waits and reaps if the process exits right before kill.
     process = _MockProcess(pid=2002, returncode=None)
 
     def raced_exit() -> None:
@@ -412,9 +297,7 @@ async def test_exec_session_kill_reaps_if_process_exits_before_kill():
     finally:
         await _cleanup_session(session)
 
-
-@pytest.mark.asyncio
-async def test_exec_session_kill_waits_for_reader_tasks():
+    # session.kill() waits for stdout/stderr reader tasks to drain before finishing.
     process = _MockProcess(pid=2003, returncode=None, stdout=b"head\n")
     # OS exit can be observed before the readers have consumed the final pipe bytes.
     process.kill.side_effect = lambda: process.exit(-9, close_streams=False)
@@ -452,9 +335,7 @@ async def test_exec_session_kill_waits_for_reader_tasks():
         await asyncio.gather(stopping, return_exceptions=True)
         await _cleanup_session(session)
 
-
-@pytest.mark.asyncio
-async def test_exec_session_poll_reaps_after_exit():
+    # Normal exit + poll reaps without calling kill.
     process = _MockProcess(pid=2004, returncode=0, stdout=b"hi\n")
     session = _ExecSession(
         session_id="def",
@@ -478,12 +359,120 @@ async def test_exec_session_poll_reaps_after_exit():
         await _cleanup_session(session)
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="zombie reaping is a Unix waitpid concern")
 @pytest.mark.asyncio
-async def test_real_timeout_leaves_no_zombie(tmp_path):
+async def test_live_process_tree_cleanup_on_stream_error_and_root_exit(tmp_path):
+    # Stream read error kills and reaps a live child process.
+    stream_dir = tmp_path / "stream_error"
+    stream_dir.mkdir()
+    manager = ExecSessionManager()
+    tool = ExecTool(working_dir=str(stream_dir), session_manager=manager)
+    spawn_process = processes.spawn_process_tree
+    tree = None
+
+    async def spawn_with_broken_stdout(*args, **kwargs):
+        nonlocal tree
+        tree = await spawn_process(*args, **kwargs)
+        process = tree.process
+        assert process.returncode is None
+        assert process.stdout is not None
+        process.stdout.set_exception(OSError("pipe broken"))
+        return tree
+
+    with (
+        patch.object(processes, "spawn_process_tree", side_effect=spawn_with_broken_stdout),
+        patch.object(processes, "_reap_pid", wraps=processes._reap_pid) as reap,
+    ):
+        try:
+            result = await asyncio.wait_for(tool.execute(
+                command=[sys.executable, "-u", "-c", "import time; time.sleep(30)"],
+            ), timeout=10)
+        finally:
+            try:
+                await manager.close_all()
+            finally:
+                if tree is not None and tree.process.returncode is None:
+                    await tree.terminate()
+
+    assert is_tool_error_result(result)
+    assert "pipe broken" in result
+    assert "Reason: execution_error" in result
+    assert "output may be incomplete" in result
+    assert "Process running" not in result
+    assert tree is not None
+    assert tree.process.returncode is not None and tree.process.returncode != 0
+    reap.assert_any_call(tree.process.pid)
+
+    # Terminating a ProcessTree kills surviving descendants even after the root process exits.
+    tree_dir = tmp_path / "descendant"
+    tree_dir.mkdir()
+    marker = tree_dir / "child-survived-root"
+    started = tree_dir / "child-started"
+    release = tree_dir / "release-child"
+    child_code = (
+        "import pathlib,time\n"
+        f"started=pathlib.Path({str(started)!r})\n"
+        f"release=pathlib.Path({str(release)!r})\n"
+        f"marker=pathlib.Path({str(marker)!r})\n"
+        "started.write_text('ready')\n"
+        "while not release.exists():\n"
+        "    time.sleep(0.01)\n"
+        "marker.write_text('alive')\n"
+    )
+    child_payload = base64.b64encode(child_code.encode()).decode()
+    # Do not let the descendant keep the root's captured pipes open; the test
+    # must observe root exit independently from descendant lifetime.
+    parent_code = (
+        "import base64,subprocess,sys; "
+        f"child=base64.b64decode('{child_payload}').decode(); "
+        "subprocess.Popen([sys.executable, '-c', child], "
+        "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)"
+    )
+    tool = ExecTool(working_dir=str(tree_dir), timeout=10)
+    desc_tree = await processes.spawn_process_tree(
+        _python_command(parent_code),
+        str(tree_dir),
+        tool._build_env(),
+    )
+    process = desc_tree.process
+    try:
+        await asyncio.wait_for(process.wait(), timeout=10)
+        assert process.returncode == 0
+        async with asyncio.timeout(10):
+            while not started.exists():
+                await asyncio.sleep(0.01)
+
+        await desc_tree.terminate()
+        await asyncio.wait_for(process.communicate(), timeout=5)
+        release.write_text("go")
+        await asyncio.sleep(1)
+        assert not marker.exists()
+    finally:
+        await desc_tree.terminate()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="requires Unix process groups and waitpid")
+@pytest.mark.asyncio
+async def test_unix_timeout_kills_background_process_tree_without_zombies(tmp_path):
     import os
 
-    tool = ExecTool(working_dir=str(tmp_path), timeout=1)
+    # Timeout kills background descendants spawned in the same process group.
+    bg_dir = tmp_path / "bg"
+    bg_dir.mkdir()
+    marker = bg_dir / "child-survived"
+    command = f"(sleep 2; touch {shlex.quote(str(marker))}) >/dev/null 2>&1 & sleep 30"
+    result = await ExecTool(working_dir=str(bg_dir), timeout=1).execute(
+        command=command,
+        timeout=1,
+        yield_time_ms=5000,
+    )
+    assert "timed out" in result.lower()
+    await asyncio.sleep(2.5)
+    assert not marker.exists()
+
+    # Timeout leaves no unreaped zombie children behind.
+    zombie_dir = tmp_path / "zombie"
+    zombie_dir.mkdir()
+    tool = ExecTool(working_dir=str(zombie_dir), timeout=1)
     result = await tool.execute(command="sleep 30", timeout=1, yield_time_ms=5000)
     assert "timed out" in result.lower()
 

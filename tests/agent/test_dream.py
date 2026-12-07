@@ -1,10 +1,16 @@
+import subprocess
+from copy import deepcopy
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from agent.session_helpers import make_agent_loop
+from nanobot.agent.dream import run_dream
+from nanobot.agent.hook import AgentHook
 from nanobot.agent.memory import MemoryStore
+from nanobot.bus.queue import MessageBus
 from nanobot.config.schema import Config, ModelPresetConfig
-from nanobot.providers.base import LLMResponse
+from nanobot.providers.base import GenerationSettings, LLMResponse, ToolCallRequest
 from nanobot.security.workspace_access import (
     bind_workspace_scope,
     default_workspace_scope,
@@ -13,49 +19,82 @@ from nanobot.security.workspace_access import (
 from nanobot.utils.prompt_templates import render_template
 
 
-@pytest.fixture
-def store(tmp_path):
-    s = MemoryStore(tmp_path)
+def _make_store(workspace):
+    workspace.mkdir(parents=True, exist_ok=True)
+    s = MemoryStore(workspace)
     s.write_soul("# Soul\n- Helpful")
     s.write_memory("# Memory\n- Project X active")
     return s
 
 
-class TestBuildDreamPrompt:
-    def test_returns_none_when_no_history(self, store):
-        assert store.build_dream_prompt() is None
+def _make_loop(workspace, *, hooks=None):
+    """Build a minimal AgentLoop with mocked deps."""
+    workspace.mkdir(parents=True, exist_ok=True)
+    store = MemoryStore(workspace)
+    store.write_soul("# Soul")
+    store.write_memory("# Memory")
 
-    def test_prompt_includes_skill_creator_path(self, store):
-        store.append_history("test")
-        result = store.build_dream_prompt()
+    bus = MessageBus()
+    provider = MagicMock()
+    provider.get_default_model.return_value = "test-model"
+    provider.supports_tools = True
+    provider.generation = MagicMock(max_tokens=4096)
+    provider.estimate_prompt_tokens.return_value = (100, "test")
+    provider.chat_stream_with_retry = AsyncMock(
+        return_value=LLMResponse(content="done", tool_calls=[], finish_reason="stop", usage=None)
+    )
+
+    kwargs = {
+        "bus": bus,
+        "provider": provider,
+        "workspace": workspace,
+        "context_window_tokens": 32_000,
+    }
+    if hooks is not None:
+        kwargs["hooks"] = hooks
+
+    with patch("nanobot.agent.loop.SubagentManager") as mock_sub:
+        mock_sub.return_value.cancel_by_session = AsyncMock(return_value=0)
+        loop = make_agent_loop(**kwargs)
+
+    return loop, store
+
+
+@pytest.fixture
+def store(tmp_path):
+    return _make_store(tmp_path)
+
+
+class TestBuildDreamPrompt:
+    def test_prompt_defaults_overrides_and_tags(self, tmp_path):
+        # Empty history returns None; with history, default prompt includes skill-creator.
+        s = _make_store(tmp_path / "default")
+        assert s.build_dream_prompt() is None
+        s.append_history("test")
+        result = s.build_dream_prompt()
         assert result is not None
         prompt, _ = result
         assert "skill-creator" in prompt
 
-    def test_workspace_dream_prompt_overrides_default(self, store):
-        store.dream_prompt_file.parent.mkdir(parents=True)
-        store.dream_prompt_file.write_text(
-            "Custom Dream prompt.",
-            encoding="utf-8",
-        )
-        store.append_history("keep this fact")
-
-        result = store.build_dream_prompt()
-
+        # Workspace dream prompt overrides default.
+        s_override = _make_store(tmp_path / "override")
+        s_override.dream_prompt_file.parent.mkdir(parents=True)
+        s_override.dream_prompt_file.write_text("Custom Dream prompt.", encoding="utf-8")
+        s_override.append_history("keep this fact")
+        result = s_override.build_dream_prompt()
         assert result is not None
         prompt, _ = result
         assert prompt.startswith("Custom Dream prompt.")
         assert "## Conversation History" in prompt
-        assert f"History file: {store.history_file.resolve()}" in prompt
+        assert f"History file: {s_override.history_file.resolve()}" in prompt
         assert "Read lines 1-1" in prompt
 
-    def test_workspace_dream_prompt_override_is_capped(self, store):
-        store.dream_prompt_file.parent.mkdir(parents=True)
-        store.dream_prompt_file.write_text("x" * 40_000, encoding="utf-8")
-        store.append_history("keep this fact")
-
-        result = store.build_dream_prompt()
-
+        # Oversized workspace dream prompt override is capped.
+        s_capped = _make_store(tmp_path / "capped")
+        s_capped.dream_prompt_file.parent.mkdir(parents=True)
+        s_capped.dream_prompt_file.write_text("x" * 40_000, encoding="utf-8")
+        s_capped.append_history("keep this fact")
+        result = s_capped.build_dream_prompt()
         assert result is not None
         prompt, _ = result
         assert "x" * 40_000 not in prompt
@@ -63,45 +102,55 @@ class TestBuildDreamPrompt:
         assert "## Conversation History" in prompt
         assert "Read lines 1-1" in prompt
 
-    def test_empty_workspace_dream_prompt_uses_default(self, store):
-        store.dream_prompt_file.parent.mkdir(parents=True)
-        store.dream_prompt_file.write_text("  \n", encoding="utf-8")
-        store.append_history("test")
-
-        result = store.build_dream_prompt()
-
+        # Whitespace-only workspace dream prompt falls back to default.
+        s_blank = _make_store(tmp_path / "blank")
+        s_blank.dream_prompt_file.parent.mkdir(parents=True)
+        s_blank.dream_prompt_file.write_text("  \n", encoding="utf-8")
+        s_blank.append_history("test")
+        result = s_blank.build_dream_prompt()
         assert result is not None
         prompt, _ = result
-        assert prompt.startswith(store.default_dream_prompt() + "\n\n## Conversation History\n")
+        assert prompt.startswith(s_blank.default_dream_prompt() + "\n\n## Conversation History\n")
 
-    def test_range_covers_all_pending_records_after_history_retention(self, store):
+        # Rendered dream template consumes consolidator attribute tags.
+        rendered = render_template(
+            "agent/dream.md",
+            strip=True,
+            skill_creator_path="skills/skill-creator/SKILL.md",
+        )
+        assert "History attribute tags" in rendered
+        assert "[skip]: audit-only" in rendered
+        assert "[correction]: replace the older conflicting fact" in rendered
+        assert "Always strip these bracketed tags from saved memory content" in rendered
+
+    def test_history_range_retention_and_malformed_entries(self, tmp_path):
+        # Range covers all pending records after history retention compaction.
+        s_ret = _make_store(tmp_path / "retention")
         for i in range(35):
-            store.append_history(f"entry-{i + 1:02d}")
-        store.set_last_dream_cursor(10)
-        store.max_history_entries = 30
-        store.compact_history()
+            s_ret.append_history(f"entry-{i + 1:02d}")
+        s_ret.set_last_dream_cursor(10)
+        s_ret.max_history_entries = 30
+        s_ret.compact_history()
 
-        result = store.build_dream_prompt()
+        result = s_ret.build_dream_prompt()
         assert result is not None
         prompt, cursor = result
-
         assert cursor == 35
         assert "Read lines 6-30 (inclusive): 25 pending records" in prompt
         assert "10 < cursor <= 35" in prompt
-        assert store.get_last_dream_cursor() == 10
-        store.set_last_dream_cursor(cursor)
-        assert store.build_dream_prompt() is None
+        assert s_ret.get_last_dream_cursor() == 10
+        s_ret.set_last_dream_cursor(cursor)
+        assert s_ret.build_dream_prompt() is None
 
-    def test_skips_malformed_history_entries(self, store):
-        store.history_file.write_text(
+        # Malformed history entries are skipped without corrupting line offsets.
+        s_bad = _make_store(tmp_path / "malformed")
+        s_bad.history_file.write_text(
             '{"cursor": 1, "timestamp": "2026-04-01 10:00"}\n'
             '\nnot-json\n'
             '{"cursor": 2, "timestamp": "2026-04-01 10:01", "content": "usable memory"}\n',
             encoding="utf-8",
         )
-
-        result = store.build_dream_prompt()
-
+        result = s_bad.build_dream_prompt()
         assert result is not None
         prompt, cursor = result
         assert cursor == 2
@@ -120,18 +169,6 @@ class TestBuildDreamPrompt:
         assert '"cursor": 2' in result
         assert '4| record"}' in result
 
-    def test_dream_prompt_consumes_consolidator_attribute_tags(self):
-        prompt = render_template(
-            "agent/dream.md",
-            strip=True,
-            skill_creator_path="skills/skill-creator/SKILL.md",
-        )
-
-        assert "History attribute tags" in prompt
-        assert "[skip]: audit-only" in prompt
-        assert "[correction]: replace the older conflicting fact" in prompt
-        assert "Always strip these bracketed tags from saved memory content" in prompt
-
 
 class TestDreamRunCompletion:
 
@@ -139,20 +176,11 @@ class TestDreamRunCompletion:
         def __init__(self, stop_reason: str = "completed") -> None:
             self.metadata = {"_stop_reason": stop_reason}
 
-    def test_completed_stop_reason_completes(self):
+    def test_completion_status_and_incompletion_reasons(self):
         assert MemoryStore.dream_run_completed(self._Resp())
-
-    @pytest.mark.parametrize(
-        "stop_reason",
-        ["error", "tool_error", "max_iterations", "cancelled"],
-    )
-    def test_non_completed_stop_reason_blocks(self, stop_reason: str):
-        assert not MemoryStore.dream_run_completed(self._Resp(stop_reason))
-
-    def test_missing_response_metadata_blocks(self):
+        for stop_reason in ("error", "tool_error", "max_iterations", "cancelled"):
+            assert not MemoryStore.dream_run_completed(self._Resp(stop_reason)), stop_reason
         assert not MemoryStore.dream_run_completed(None)
-
-    def test_incompletion_reason_names_the_cause(self):
         assert MemoryStore.dream_incompletion_reason(
             self._Resp("max_iterations")
         ) == "stop_reason: max_iterations"
@@ -162,19 +190,12 @@ class TestDreamRunCompletion:
 
 
 class TestDreamTools:
-    def test_dream_tools_are_restricted_to_file_edits(self, store):
-        tools = store.build_dream_tools()
-
-        assert set(tools.tool_names) == {
-            "apply_patch",
-            "read_file",
-            "write_file",
-        }
-
     @pytest.mark.asyncio
-    async def test_dream_can_edit_canonical_memory_files(self, store):
+    async def test_dream_tools_allowlist_and_permitted_edits(self, store):
         tools = store.build_dream_tools()
+        assert set(tools.tool_names) == {"apply_patch", "read_file", "write_file"}
 
+        # Canonical memory files
         patch_result = await tools.execute(
             "apply_patch",
             {
@@ -196,51 +217,45 @@ class TestDreamTools:
                 "content": "# User Profile\n\n- **Name**: Ada\n",
             },
         )
-
         assert "Patch applied" in patch_result
         assert "Successfully wrote" in user_result
         assert "Project Y active" in store.memory_file.read_text(encoding="utf-8")
         assert "Precise" in store.soul_file.read_text(encoding="utf-8")
         assert "**Name**: Ada" in store.user_file.read_text(encoding="utf-8")
 
-    @pytest.mark.asyncio
-    async def test_dream_can_create_and_update_wiki_pages(self, store):
-        tools = store.build_dream_tools()
-        path = "memory/wiki/projects/example.md"
+        # Wiki pages
+        wiki_path = "memory/wiki/projects/example.md"
         assert "Successfully wrote" in await tools.execute(
-            "write_file", {"path": path, "content": "# Example\nRegion east\n"},
+            "write_file", {"path": wiki_path, "content": "# Example\nRegion east\n"},
         )
-        assert "Region east" in await tools.execute("read_file", {"path": path})
+        assert "Region east" in await tools.execute("read_file", {"path": wiki_path})
         assert "Patch applied" in await tools.execute("apply_patch", {"edits": [{
-            "path": path, "action": "replace", "old_text": "Region east", "new_text": "Region west",
+            "path": wiki_path, "action": "replace", "old_text": "Region east", "new_text": "Region west",
         }]})
-        assert "Region west" in (store.workspace / path).read_text(encoding="utf-8")
+        assert "Region west" in (store.workspace / wiki_path).read_text(encoding="utf-8")
 
-    @pytest.mark.asyncio
-    async def test_dream_can_write_workspace_skills(self, store):
-        tools = store.build_dream_tools()
-        target = store.workspace / "skills" / "demo" / "SKILL.md"
-
-        result = await tools.execute(
+        # Workspace skills
+        skill_target = store.workspace / "skills" / "demo" / "SKILL.md"
+        skill_result = await tools.execute(
             "write_file",
             {
                 "path": "skills/demo/SKILL.md",
                 "content": "---\nname: demo\ndescription: Demo skill.\n---\n\nUse when needed.\n",
             },
         )
-
-        assert "Successfully wrote" in result
-        assert target.read_text(encoding="utf-8").startswith("---\nname: demo")
+        assert "Successfully wrote" in skill_result
+        assert skill_target.read_text(encoding="utf-8").startswith("---\nname: demo")
 
     @pytest.mark.asyncio
-    async def test_dream_tools_keep_internal_write_scope_under_full_access(self, store):
+    async def test_dream_tools_enforce_write_boundaries(self, store):
         tools = store.build_dream_tools()
+
+        # Keeps internal write scope even under unrestricted workspace scope.
         scope = default_workspace_scope(store.workspace, restrict_to_workspace=False)
         outside = store.workspace.parent / f"{store.workspace.name}-outside"
         outside.mkdir()
         outside_target = outside / "escape.txt"
         skill_target = store.workspace / "skills" / "scoped" / "SKILL.md"
-
         token = bind_workspace_scope(scope)
         try:
             outside_result = await tools.execute(
@@ -261,18 +276,14 @@ class TestDreamTools:
             )
         finally:
             reset_workspace_scope(token)
-
         assert "outside allowed directory" in outside_result
         assert not outside_target.exists()
         assert "Patch applied" in skill_result
         assert skill_target.read_text(encoding="utf-8").startswith("---\nname: scoped")
 
-    @pytest.mark.asyncio
-    async def test_dream_cannot_modify_memory_internal_files(self, store):
-        tools = store.build_dream_tools()
+        # Cannot modify memory internal files.
         store.history_file.write_text("before\n", encoding="utf-8")
         store._dream_cursor_file.write_text("1", encoding="utf-8")
-
         history_result = await tools.execute(
             "apply_patch",
             {
@@ -292,22 +303,15 @@ class TestDreamTools:
         )
         history_write_result = await tools.execute(
             "write_file",
-            {
-                "path": "memory/history.jsonl",
-                "content": "after\n",
-            },
+            {"path": "memory/history.jsonl", "content": "after\n"},
         )
-
         assert "outside allowed directory" in history_result
         assert "outside allowed directory" in cursor_result
         assert "outside allowed directory" in history_write_result
         assert store.history_file.read_text(encoding="utf-8") == "before\n"
         assert store._dream_cursor_file.read_text(encoding="utf-8") == "1"
 
-    @pytest.mark.asyncio
-    async def test_dream_cannot_create_children_under_canonical_files(self, store):
-        tools = store.build_dream_tools()
-
+        # Cannot create children under canonical files.
         memory_child = store.memory_file / "evil.txt"
         user_child = store.user_file / "evil.txt"
         memory_result = await tools.execute(
@@ -324,12 +328,8 @@ class TestDreamTools:
         )
         user_result = await tools.execute(
             "write_file",
-            {
-                "path": "USER.md/evil.txt",
-                "content": "owned",
-            },
+            {"path": "USER.md/evil.txt", "content": "owned"},
         )
-
         assert "outside allowed directory" in memory_result
         assert "outside allowed directory" in user_result
         assert not memory_child.exists()
@@ -338,43 +338,9 @@ class TestDreamTools:
 
 class TestEphemeralDirect:
 
-    @pytest.fixture
-    def _make_loop(self, tmp_path):
-        """Factory fixture that builds a minimal AgentLoop with mocked deps."""
-        from unittest.mock import AsyncMock, MagicMock, patch
-
-        from nanobot.agent.memory import MemoryStore
-        from nanobot.bus.queue import MessageBus
-
-        store = MemoryStore(tmp_path)
-        store.write_soul("# Soul")
-        store.write_memory("# Memory")
-
-        bus = MessageBus()
-        provider = MagicMock()
-        provider.get_default_model.return_value = "test-model"
-        provider.supports_tools = True
-        provider.generation = MagicMock(max_tokens=4096)
-        provider.estimate_prompt_tokens.return_value = (100, "test")
-        provider.chat_stream_with_retry = AsyncMock(
-            return_value=LLMResponse(content="done", tool_calls=[], finish_reason="stop", usage=None)
-        )
-
-        with (
-            patch("nanobot.agent.loop.SubagentManager") as mock_sub,
-        ):
-            mock_sub.return_value.cancel_by_session = AsyncMock(return_value=0)
-            loop = make_agent_loop(
-                bus=bus,
-                provider=provider,
-                workspace=tmp_path,
-                context_window_tokens=32_000,
-            )
-
-        return loop, store
-
-    def test_dream_runtime_uses_preset_without_changing_default(self, _make_loop):
-        loop, _ = _make_loop
+    async def test_dream_runtime_preset_and_budget_guard(self, tmp_path):
+        # Dream runtime uses model preset without changing default loop model/preset.
+        loop, _ = _make_loop(tmp_path / "preset")
         loop.runtime_resolver._model_presets = {
             "dream": ModelPresetConfig(model="dream-model"),
         }
@@ -384,57 +350,67 @@ class TestEphemeralDirect:
         assert loop.settings_store.apply_config(saved, paths) == paths
 
         runtime = loop.dream_runtime()
-
         assert runtime is not None
         assert runtime.model == "dream-model"
         assert runtime.model_preset == "dream"
         assert loop.model == "test-model"
         assert loop.model_preset is None
 
-    async def test_dream_stays_pending_when_initial_request_cannot_fit(self, _make_loop):
-        from nanobot.agent.dream import run_dream
-
-        loop, _ = _make_loop
-        store = loop.context.memory
+        # Dream stays pending when initial request exceeds context budget.
+        loop_budget, _ = _make_loop(tmp_path / "budget")
+        store = loop_budget.context.memory
         checkpoint = "[durable] Project knowledge.\n" * 500 + "TAIL: current decision"
         cursor = store.append_history(checkpoint)
-        loop.provider.estimate_prompt_tokens.return_value = (100_000, "test-provider")
+        loop_budget.provider.estimate_prompt_tokens.return_value = (100_000, "test-provider")
 
-        result = await run_dream(loop, commit_prefix="dream: manual run")
-
+        result = await run_dream(loop_budget, commit_prefix="dream: manual run")
         assert result.error and "context budget" in result.error
         assert store.get_last_dream_cursor() == 0
         assert store.read_unprocessed_history(0)[0]["cursor"] == cursor
-        measured = loop.provider.estimate_prompt_tokens.call_args.args[0]
+        measured = loop_budget.provider.estimate_prompt_tokens.call_args.args[0]
         assert any("Read lines 1-1" in str(message.get("content")) for message in measured)
-        loop.provider.chat_stream_with_retry.assert_not_awaited()
+        loop_budget.provider.chat_stream_with_retry.assert_not_awaited()
 
-    async def test_ephemeral_turn_leaves_dream_journal_unchanged(self, _make_loop):
-        loop, _ = _make_loop
-        store = loop.context.memory
+    async def test_ephemeral_vs_normal_turn_flags_journal_and_snapshots(self, tmp_path):
+        # Ephemeral turn sets ctx.ephemeral=True and leaves dream journal unchanged.
+        loop_eph, _ = _make_loop(tmp_path / "ephemeral")
+        store = loop_eph.context.memory
         before = store.read_unprocessed_history(0)
-        await loop.process_direct("test", session_key="dream:test", ephemeral=True)
+        captured_eph = {}
+        original_save = loop_eph._persist_turn
+
+        async def patched_save_eph(ctx):
+            captured_eph["ephemeral"] = ctx.ephemeral
+            return await original_save(ctx)
+
+        with patch.object(loop_eph, "_persist_turn", side_effect=patched_save_eph):
+            await loop_eph.process_direct("test", session_key="dream:test", ephemeral=True)
+        assert captured_eph.get("ephemeral") is True
         assert store.read_unprocessed_history(0) == before
 
-    async def test_non_ephemeral_runs_normally(self, tmp_path, _make_loop):
-        loop, store = _make_loop
-        response = await loop.process_direct("test", session_key="cli:normal")
+        # Non-ephemeral turn defaults ctx.ephemeral=False and runs normally.
+        loop_norm, _ = _make_loop(tmp_path / "normal")
+        captured_norm = {}
+        original_save_norm = loop_norm._persist_turn
 
+        async def patched_save_norm(ctx):
+            captured_norm["ephemeral"] = ctx.ephemeral
+            return await original_save_norm(ctx)
+
+        with patch.object(loop_norm, "_persist_turn", side_effect=patched_save_norm):
+            response = await loop_norm.process_direct("test", session_key="cli:normal")
+        assert captured_norm.get("ephemeral") is False
         assert response is not None
         assert response.content == "done"
-        loop.provider.chat_stream_with_retry.assert_awaited()
+        loop_norm.provider.chat_stream_with_retry.assert_awaited()
 
-    async def test_dream_progress_only_turn_skips_run_transcript_snapshots(self, tmp_path):
-        from copy import deepcopy
-        from unittest.mock import AsyncMock, MagicMock, patch
-
-        from nanobot.bus.queue import MessageBus
-        from nanobot.providers.base import GenerationSettings
-
-        store = MemoryStore(tmp_path)
-        store.write_memory("# Memory")
-        store.append_history("Dream input")
-        dream_prompt = store.build_dream_prompt()
+        # Progress-only dream turn skips run transcript snapshots.
+        snap_ws = tmp_path / "snapshots"
+        snap_ws.mkdir()
+        snap_store = MemoryStore(snap_ws)
+        snap_store.write_memory("# Memory")
+        snap_store.append_history("Dream input")
+        dream_prompt = snap_store.build_dream_prompt()
         assert dream_prompt is not None
         prompt, _ = dream_prompt
         provider = MagicMock()
@@ -443,8 +419,8 @@ class TestEphemeralDirect:
         provider.generation = GenerationSettings()
         provider.estimate_prompt_tokens.return_value = (100, "test")
         provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="done"))
-        loop = make_agent_loop(
-            bus=MessageBus(), provider=provider, workspace=tmp_path,
+        loop_snap = make_agent_loop(
+            bus=MessageBus(), provider=provider, workspace=snap_ws,
             context_window_tokens=32_000,
         )
 
@@ -452,9 +428,9 @@ class TestEphemeralDirect:
             pass
 
         with patch("nanobot.agent.runner.deepcopy", wraps=deepcopy) as copy_state:
-            response = await loop.process_direct(
+            response = await loop_snap.process_direct(
                 prompt, session_key=MemoryStore.dream_session_key(), ephemeral=True,
-                tools=store.build_dream_tools(), on_progress=_silent,
+                tools=snap_store.build_dream_tools(), on_progress=_silent,
             )
 
         assert response is not None
@@ -467,66 +443,23 @@ class TestEphemeralDirect:
         ]
         assert len(transcript_copies) == 0
 
-    async def test_ephemeral_sets_ctx_flag(self, tmp_path, _make_loop):
-        from unittest.mock import patch
-
-        loop, store = _make_loop
-
-        captured = {}
-
-        original_save = loop._persist_turn
-
-        async def patched_save(ctx):
-            captured["ephemeral"] = ctx.ephemeral
-            return await original_save(ctx)
-
-        with patch.object(loop, "_persist_turn", side_effect=patched_save):
-            await loop.process_direct(
-                "test", session_key="dream:check", ephemeral=True,
-            )
-
-        assert captured.get("ephemeral") is True
-
-    async def test_default_ephemeral_is_false(self, tmp_path, _make_loop):
-        from unittest.mock import patch
-
-        loop, store = _make_loop
-
-        captured = {}
-
-        original_save = loop._persist_turn
-
-        async def patched_save(ctx):
-            captured["ephemeral"] = ctx.ephemeral
-            return await original_save(ctx)
-
-        with patch.object(loop, "_persist_turn", side_effect=patched_save):
-            await loop.process_direct("test", session_key="cli:normal")
-
-        assert captured.get("ephemeral") is False
-
-    async def test_ephemeral_response_reports_stop_reason(self, tmp_path, _make_loop):
-        loop, store = _make_loop
-        loop.provider.chat_stream_with_retry.return_value = LLMResponse(
+    async def test_ephemeral_stop_reasons_and_recovered_tool_error(self, tmp_path):
+        # Provider error reports stop_reason='error' and marks dream incomplete.
+        loop_err, _ = _make_loop(tmp_path / "provider_error")
+        loop_err.provider.chat_stream_with_retry.return_value = LLMResponse(
             content="provider error",
             finish_reason="error",
         )
-
-        resp = await loop.process_direct(
+        resp = await loop_err.process_direct(
             "test", session_key="dream:error", ephemeral=True,
         )
-
         assert resp is not None
         assert resp.metadata["_stop_reason"] == "error"
         assert MemoryStore.dream_run_completed(resp) is False
 
-    async def test_completed_response_after_tool_error_is_success(self, _make_loop):
-        from unittest.mock import AsyncMock
-
-        from nanobot.providers.base import ToolCallRequest
-
-        loop, store = _make_loop
-        loop.provider.chat_stream_with_retry = AsyncMock(side_effect=[
+        # Completed response after a recoverable tool error is still a success.
+        loop_ok, store_ok = _make_loop(tmp_path / "tool_error_recovered")
+        loop_ok.provider.chat_stream_with_retry = AsyncMock(side_effect=[
             LLMResponse(
                 content="trying an edit",
                 finish_reason="tool_calls",
@@ -544,100 +477,77 @@ class TestEphemeralDirect:
             ),
             LLMResponse(content="done", finish_reason="stop", tool_calls=[], usage=None),
         ])
-
-        resp = await loop.process_direct(
+        resp = await loop_ok.process_direct(
             "test",
             session_key="dream:handled-tool-error",
             ephemeral=True,
-            tools=store.build_dream_tools(),
+            tools=store_ok.build_dream_tools(),
         )
-
         assert resp is not None
         assert resp.metadata["_stop_reason"] == "completed"
         assert MemoryStore.dream_run_completed(resp) is True
-        second_request = loop.provider.chat_stream_with_retry.await_args_list[1].kwargs["messages"]
+        second_request = loop_ok.provider.chat_stream_with_retry.await_args_list[1].kwargs["messages"]
         tool_result = next(message for message in second_request if message["role"] == "tool")
         assert "Error" in tool_result["content"]
 
 
 class TestEphemeralHooks:
 
-    @pytest.fixture
-    def _make_loop_with_spy(self, tmp_path):
-        """Build an AgentLoop with a spy hook to verify hook firing behavior."""
-        from unittest.mock import AsyncMock, MagicMock, patch
-
-        from nanobot.agent.hook import AgentHook
-        from nanobot.bus.queue import MessageBus
-        from nanobot.providers.base import LLMResponse
-
-        bus = MessageBus()
-        provider = MagicMock()
-        provider.get_default_model.return_value = "test-model"
-        provider.supports_tools = True
-        provider.generation = MagicMock(max_tokens=4096)
-        provider.estimate_prompt_tokens.return_value = (100, "test")
-        provider.chat_stream_with_retry = AsyncMock(
-            return_value=LLMResponse(
-                content="done", finish_reason="stop", tool_calls=[], usage=None,
-            )
-        )
-
+    @staticmethod
+    def _make_spy():
         spy = MagicMock(spec=AgentHook)
         spy.wants_streaming.return_value = False
         spy.finalize_content.side_effect = lambda context, content: content
         spy.before_iteration = AsyncMock(return_value=None)
         spy.after_iteration = AsyncMock(return_value=None)
+        return spy
 
-        with (
-            patch("nanobot.agent.loop.SubagentManager") as mock_sub,
-        ):
-            mock_sub.return_value.cancel_by_session = AsyncMock(return_value=0)
-            loop = make_agent_loop(
-                bus=bus,
-                provider=provider,
-                workspace=tmp_path,
-                context_window_tokens=32_000,
-                hooks=[spy],
-            )
+    async def test_extra_hooks_skipped_for_ephemeral_and_fired_for_normal(self, tmp_path):
+        spy_eph = self._make_spy()
+        loop_eph, _ = _make_loop(tmp_path / "ephemeral", hooks=[spy_eph])
+        await loop_eph.process_direct("test", session_key="dream:hook-test", ephemeral=True)
+        spy_eph.before_iteration.assert_not_called()
+        spy_eph.after_iteration.assert_not_called()
 
-        return loop, spy
+        spy_norm = self._make_spy()
+        loop_norm, _ = _make_loop(tmp_path / "normal", hooks=[spy_norm])
+        await loop_norm.process_direct("test", session_key="cli:normal")
+        spy_norm.before_iteration.assert_called()
 
-    async def test_extra_hooks_skipped_when_ephemeral(self, tmp_path, _make_loop_with_spy):
-        loop, spy = _make_loop_with_spy
-
-        await loop.process_direct(
-            "test", session_key="dream:hook-test", ephemeral=True,
-        )
-        spy.before_iteration.assert_not_called()
-        spy.after_iteration.assert_not_called()
-
-    async def test_extra_hooks_fire_for_normal_sessions(self, tmp_path, _make_loop_with_spy):
-        loop, spy = _make_loop_with_spy
-
-        await loop.process_direct("test", session_key="cli:normal")
-        spy.before_iteration.assert_called()
 
 class TestDreamCommitMessage:
-    def test_commit_message_reflects_real_diff_not_narrative(self, tmp_path):
+    def test_commit_message_formatting_and_diff_fidelity(self, tmp_path):
         """The Dream commit message must mirror the real git diff and ignore the
         LLM's narrative, so ``/dream-log`` can never lie.
 
         Regression for the hallucinated-commit bug: commit ``a72ca2a`` claimed a
         "Medical Research" section that never reached the diff.
         """
-        import subprocess
+        # Pure formatting: ignores None/empty/whitespace body.
+        assert MemoryStore.build_dream_commit_message("dream: x", "") == "dream: x"
+        assert MemoryStore.build_dream_commit_message("dream: x", None) == "dream: x"
+        assert MemoryStore.build_dream_commit_message("dream: x", "  ") == "dream: x"
+        assert (
+            MemoryStore.build_dream_commit_message("dream: x", "SOUL.md: +1 -0")
+            == "dream: x\n\nSOUL.md: +1 -0"
+        )
 
-        store = MemoryStore(tmp_path)
-        store.write_soul("# Soul")
-        store.write_memory("# Memory")
-        store.git.init()
-        store.git.auto_commit("initial state")
+        # Bare prefix when no tracked changes exist.
+        s = MemoryStore(tmp_path)
+        s.write_soul("# Soul")
+        s.write_memory("# Memory")
+        s.git.init()
+        s.git.auto_commit("initial state")
 
-        store.write_memory("# Memory\n- DMSO research notes")
+        assert s.dream_content_diff() == ""
+        assert MemoryStore.build_dream_commit_message(
+            "dream: manual run", s.dream_content_diff(),
+        ) == "dream: manual run"
 
+        # Real edit reflected in diff and git commit log, never hallucinated narrative.
+        s.write_memory("# Memory\n- DMSO research notes")
         lying = "Added a Medical Research section (Mastic Gum, DMSO) to MEMORY.md"
-        diff_body = store.dream_content_diff()
+        diff_body = s.dream_content_diff()
         assert diff_body, "real edit must be detected"
         assert "DMSO research notes" in diff_body
         assert lying not in diff_body
@@ -648,7 +558,7 @@ class TestDreamCommitMessage:
         assert lying not in msg
         assert "DMSO research notes" in msg
 
-        sha = store.git.auto_commit(msg)
+        sha = s.git.auto_commit(msg)
         assert sha is not None
         log = subprocess.check_output(
             ["git", "log", "-1", "--format=%B"],
@@ -658,97 +568,63 @@ class TestDreamCommitMessage:
         assert "DMSO research notes" in log
         assert lying not in log
 
-    def test_commit_message_is_bare_prefix_when_no_changes(self, tmp_path):
-        store = MemoryStore(tmp_path)
-        store.write_soul("# Soul")
-        store.write_memory("# Memory")
-        store.git.init()
-        store.git.auto_commit("initial state")
-
-        assert store.dream_content_diff() == ""
-        msg = MemoryStore.build_dream_commit_message(
-            "dream: manual run", store.dream_content_diff(),
-        )
-        assert msg == "dream: manual run"
-
-    def test_build_commit_message_ignores_none_and_empty_body(self):
-        assert MemoryStore.build_dream_commit_message("dream: x", "") == "dream: x"
-        assert MemoryStore.build_dream_commit_message("dream: x", None) == "dream: x"
-        assert MemoryStore.build_dream_commit_message("dream: x", "  ") == "dream: x"
-        assert (
-            MemoryStore.build_dream_commit_message("dream: x", "SOUL.md: +1 -0")
-            == "dream: x\n\nSOUL.md: +1 -0"
-        )
-
 
 class TestDreamContentDiff:
 
-    def test_empty_when_git_not_initialized(self, store):
-        assert store.dream_content_diff() == ""
+    def test_content_diff_git_state_edits_and_line_endings(self, tmp_path, monkeypatch):
+        # Empty when git is not initialized.
+        s_uninit = _make_store(tmp_path / "uninit")
+        assert s_uninit.dream_content_diff() == ""
 
-    def test_empty_when_no_tracked_changes(self, store):
-        store.git.init()
-        store.git.auto_commit("initial")
-        assert store.dream_content_diff() == ""
+        # Empty when clean or after cursor-only changes; reflects real content edits.
+        s_edits = _make_store(tmp_path / "edits")
+        s_edits.git.init()
+        s_edits.git.auto_commit("initial")
+        assert s_edits.dream_content_diff() == ""
 
-    def test_ignores_platform_line_ending_normalization(self, store, monkeypatch):
-        import subprocess
+        s_edits.set_last_dream_cursor(99)
+        assert s_edits.dream_content_diff() == ""
 
-        system_config = store.workspace / "system.gitconfig"
-        global_config = store.workspace / "global.gitconfig"
-        system_config.touch()
-        global_config.touch()
-        subprocess.run(
-            [
-                "git", "config", "--file", str(system_config),
-                "core.autocrlf", "false",
-            ],
-            check=True,
-            capture_output=True,
-        )
-        monkeypatch.delenv("GIT_CONFIG_NOSYSTEM", raising=False)
-        monkeypatch.setenv("GIT_CONFIG_SYSTEM", str(system_config))
-        monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(global_config))
-
-        store.soul_file.write_bytes(b"# Soul\r\n- Helpful")
-        store.memory_file.write_bytes(b"# Memory\r\n- Project X active")
-        store.git.init()
-
-        status = subprocess.check_output(
-            ["git", "status", "--porcelain", "--", "SOUL.md", "memory/MEMORY.md"],
-            cwd=store.workspace,
-            text=True,
-        )
-        assert status == ""
-        assert store.dream_content_diff() == ""
-
-    @pytest.mark.parametrize(
-        ("before", "after", "changed"),
-        [
-            (b"# Memory\r\n", b"# Memory\n", False),
-            (b"# Memory\n", b"# Memory", True),
-            (b"# Memory\r", b"# Memory\n", True),
-        ],
-    )
-    def test_only_ignores_crlf_lf_changes(self, store, before, after, changed):
-        store.memory_file.write_bytes(before)
-        store.git.init()
-
-        store.memory_file.write_bytes(after)
-
-        assert bool(store.dream_content_diff()) is changed
-
-    def test_reflects_real_content_edits(self, store):
-        store.git.init()
-        store.git.auto_commit("initial")
-        store.write_memory("# Memory\n- DMSO research notes")
-        diff = store.dream_content_diff()
+        s_edits.write_memory("# Memory\n- DMSO research notes")
+        diff = s_edits.dream_content_diff()
         assert diff
         assert "memory/MEMORY.md" in diff
         assert "DMSO research notes" in diff
 
-    def test_ignores_cursor_only_changes(self, store):
-        store.git.init()
-        store.git.auto_commit("initial")
-        store.set_last_dream_cursor(99)
-        assert store.dream_content_diff() == ""
+        # Ignores platform line-ending normalization even when system gitconfig disables autocrlf.
+        s_norm = _make_store(tmp_path / "norm")
+        system_config = s_norm.workspace / "system.gitconfig"
+        global_config = s_norm.workspace / "global.gitconfig"
+        system_config.touch()
+        global_config.touch()
+        subprocess.run(
+            ["git", "config", "--file", str(system_config), "core.autocrlf", "false"],
+            check=True,
+            capture_output=True,
+        )
+        with monkeypatch.context() as mp:
+            mp.delenv("GIT_CONFIG_NOSYSTEM", raising=False)
+            mp.setenv("GIT_CONFIG_SYSTEM", str(system_config))
+            mp.setenv("GIT_CONFIG_GLOBAL", str(global_config))
+            s_norm.soul_file.write_bytes(b"# Soul\r\n- Helpful")
+            s_norm.memory_file.write_bytes(b"# Memory\r\n- Project X active")
+            s_norm.git.init()
+            status = subprocess.check_output(
+                ["git", "status", "--porcelain", "--", "SOUL.md", "memory/MEMORY.md"],
+                cwd=s_norm.workspace,
+                text=True,
+            )
+            assert status == ""
+            assert s_norm.dream_content_diff() == ""
+
+        # Only ignores CRLF <-> LF changes, not missing newline or bare CR changes.
+        for idx, (before, after, changed) in enumerate([
+            (b"# Memory\r\n", b"# Memory\n", False),
+            (b"# Memory\n", b"# Memory", True),
+            (b"# Memory\r", b"# Memory\n", True),
+        ]):
+            s_eol = _make_store(tmp_path / f"eol_{idx}")
+            s_eol.memory_file.write_bytes(before)
+            s_eol.git.init()
+            s_eol.memory_file.write_bytes(after)
+            assert bool(s_eol.dream_content_diff()) is changed, f"case {idx}: {before!r} -> {after!r}"

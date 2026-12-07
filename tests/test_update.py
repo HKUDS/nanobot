@@ -24,9 +24,8 @@ def git(root: Path, *args: str) -> str:
     ).stdout.strip()
 
 
-@pytest.fixture
-def checkout(tmp_path, monkeypatch):
-    upstream = tmp_path / "upstream"
+def _create_checkout(base_dir: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
+    upstream = base_dir / "upstream"
     upstream.mkdir()
     git(upstream, "init", "--initial-branch=main")
     git(upstream, "config", "user.name", "Update test")
@@ -34,50 +33,10 @@ def checkout(tmp_path, monkeypatch):
     (upstream / "file").write_text("first", encoding="utf-8")
     git(upstream, "add", ".")
     git(upstream, "commit", "-m", "first")
-    root = tmp_path / "checkout"
-    git(tmp_path, "clone", str(upstream), str(root))
+    root = base_dir / "checkout"
+    git(base_dir, "clone", str(upstream), str(root))
     monkeypatch.setattr(update, "source_checkout", lambda: root)
     return root, upstream
-
-
-def test_source_update_fast_forwards_current_branch(checkout):
-    root, upstream = checkout
-    (upstream / "file").write_text("second", encoding="utf-8")
-    git(upstream, "commit", "-am", "second")
-    assert update._prepare_source(lambda _: None) == root
-    assert git(root, "rev-parse", "HEAD") == git(upstream, "rev-parse", "HEAD")
-    assert git(root, "branch", "--show-current") == "main"
-
-
-def test_release_install_gets_a_managed_source_checkout(checkout, tmp_path, monkeypatch):
-    _, upstream = checkout
-    monkeypatch.setattr(update, "source_checkout", lambda: None)
-    monkeypatch.setattr(Path, "home", lambda: tmp_path)
-    monkeypatch.setattr(update, "_SOURCE_URL", str(upstream))
-    root = update._prepare_source(lambda _: None)
-    assert root == tmp_path / ".nanobot/src" / installation_id()[:16]
-    assert git(root, "rev-parse", "HEAD") == git(upstream, "rev-parse", "HEAD")
-    assert update._prepare_source(lambda _: None) == root
-
-
-def test_source_update_preserves_local_changes(checkout):
-    root, _ = checkout
-    (root / "file").write_text("my edits", encoding="utf-8")
-    before = git(root, "rev-parse", "HEAD")
-    with pytest.raises(update.UpdateError, match="local changes"):
-        update._prepare_source(lambda _: None)
-    assert (root / "file").read_text() == "my edits"
-    assert git(root, "rev-parse", "HEAD") == before
-
-
-def test_source_update_refuses_local_commits(checkout):
-    root, _ = checkout
-    git(root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
-        "commit", "--allow-empty", "-m", "local")
-    before = git(root, "rev-parse", "HEAD")
-    with pytest.raises(update.UpdateError, match="cannot fast-forward"):
-        update._prepare_source(lambda _: None)
-    assert git(root, "rev-parse", "HEAD") == before
 
 
 @pytest.fixture
@@ -96,232 +55,188 @@ def isolated_update(tmp_path, monkeypatch):
     return install
 
 
-def test_release_update_replaces_same_version_editable_only(isolated_update, monkeypatch):
-    monkeypatch.setattr(update, "_is_editable", lambda: True)
-    result = update.update_installation(output=lambda _: None)
-    assert result == {"version": "0.3.5", "source": "pypi", "requires_restart": True}
-    assert isolated_update.call_args_list[0].args == (["nanobot-ai==0.3.5"],)
-    assert isolated_update.call_args_list[1].args == (
-        ["--force-reinstall", "--no-deps", "nanobot-ai==0.3.5"],
-    )
+def test_source_checkout_update_and_safety_guards(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 1. Source update fast-forwards the current branch.
+    ff_dir = tmp_path / "fast_forward"
+    ff_dir.mkdir()
+    with monkeypatch.context() as mp:
+        root, upstream = _create_checkout(ff_dir, mp)
+        (upstream / "file").write_text("second", encoding="utf-8")
+        git(upstream, "commit", "-am", "second")
+        assert update._prepare_source(lambda _: None) == root
+        assert git(root, "rev-parse", "HEAD") == git(upstream, "rev-parse", "HEAD")
+        assert git(root, "branch", "--show-current") == "main"
+
+    # 2. Release install clones a managed source checkout and reuses it on repeat update.
+    managed_dir = tmp_path / "managed"
+    managed_dir.mkdir()
+    with monkeypatch.context() as mp:
+        _, upstream = _create_checkout(managed_dir, mp)
+        mp.setattr(update, "source_checkout", lambda: None)
+        mp.setattr(Path, "home", lambda: managed_dir)
+        mp.setattr(update, "_SOURCE_URL", str(upstream))
+        root = update._prepare_source(lambda _: None)
+        assert root == managed_dir / ".nanobot/src" / installation_id()[:16]
+        assert git(root, "rev-parse", "HEAD") == git(upstream, "rev-parse", "HEAD")
+        assert update._prepare_source(lambda _: None) == root
+
+    # 3. Local uncommitted changes are preserved and dev preflight failure does not mark incomplete.
+    dirty_dir = tmp_path / "dirty"
+    dirty_dir.mkdir()
+    with monkeypatch.context() as mp:
+        root, _ = _create_checkout(dirty_dir, mp)
+        (root / "file").write_text("my edits", encoding="utf-8")
+        before = git(root, "rev-parse", "HEAD")
+        with pytest.raises(update.UpdateError, match="local changes"):
+            update._prepare_source(lambda _: None)
+        assert (root / "file").read_text() == "my edits"
+        assert git(root, "rev-parse", "HEAD") == before
+
+        if not Path("/.dockerenv").exists():
+            mp.setattr(Path, "home", lambda: dirty_dir)
+            mp.delenv("RENDER", raising=False)
+            mp.setattr(update, "update_blocked_reason", lambda **kwargs: "")
+            mp.setattr(update, "ensure_bun", lambda **kwargs: "bun")
+            mp.setattr(update, "_install", Mock())
+            with pytest.raises(update.UpdateError, match="local changes") as error:
+                update.update_installation(dev=True)
+            assert not error.value.needs_repair
+            assert not update.incomplete_update()
+
+    # 4. Local commits prevent fast-forward and leave HEAD untouched.
+    local_commit_dir = tmp_path / "local_commit"
+    local_commit_dir.mkdir()
+    with monkeypatch.context() as mp:
+        root, _ = _create_checkout(local_commit_dir, mp)
+        git(root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+            "commit", "--allow-empty", "-m", "local")
+        before = git(root, "rev-parse", "HEAD")
+        with pytest.raises(update.UpdateError, match="cannot fast-forward"):
+            update._prepare_source(lambda _: None)
+        assert git(root, "rev-parse", "HEAD") == before
 
 
-def test_release_update_does_not_force_reinstall_wheel(isolated_update, monkeypatch):
-    monkeypatch.setattr(update, "_is_editable", lambda: False)
-    update.update_installation(output=lambda _: None)
-    isolated_update.assert_called_once_with(["nanobot-ai==0.3.5"], upgrade=True)
+def test_release_update_editable_wheel_noop_and_downgrade_policies(
+    isolated_update: Mock, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 1. Editable installation performs second force-reinstall pass for same version.
+    with monkeypatch.context() as mp:
+        mp.setattr(update, "_is_editable", lambda: True)
+        result = update.update_installation(output=lambda _: None)
+        assert result == {"version": "0.3.5", "source": "pypi", "requires_restart": True}
+        assert isolated_update.call_args_list[0].args == (["nanobot-ai==0.3.5"],)
+        assert isolated_update.call_args_list[1].args == (
+            ["--force-reinstall", "--no-deps", "nanobot-ai==0.3.5"],
+        )
+
+    # 2. Wheel installation upgrades once without force-reinstall.
+    isolated_update.reset_mock()
+    with monkeypatch.context() as mp:
+        mp.setattr(update, "_is_editable", lambda: False)
+        update.update_installation(output=lambda _: None)
+        isolated_update.assert_called_once_with(["nanobot-ai==0.3.5"], upgrade=True)
+
+    # 3. Same-version wheel is a no-op that does not install or require restart.
+    isolated_update.reset_mock()
+    with monkeypatch.context() as mp:
+        mp.setattr(update, "__version__", "0.3.5")
+        mp.setattr(update, "_is_editable", lambda: False)
+        assert not update.update_installation()["requires_restart"]
+        isolated_update.assert_not_called()
+        assert not update.incomplete_update()
+
+    # 4. Preview version refuses silent downgrade to stable unless allow_downgrade=True.
+    isolated_update.reset_mock()
+    with monkeypatch.context() as mp:
+        mp.setattr(update, "__version__", "0.3.6.dev2026101001")
+        with pytest.raises(update.UpdateError, match="allow-downgrade"):
+            update.update_installation()
+        isolated_update.assert_not_called()
+        assert not update.incomplete_update()
+        mp.setattr(update, "_is_editable", lambda: False)
+        assert update.update_installation(allow_downgrade=True)["requires_restart"]
+        assert not update.incomplete_update()
 
 
-@pytest.mark.parametrize("updating", [False, True], ids=["live-runtime", "another-updater"])
-def test_release_update_does_not_modify_an_in_use_installation(isolated_update, updating):
-    with installation_access(updating=updating):
-        with pytest.raises(update.UpdateError, match="installation is in use"):
+def test_release_update_locks_markers_verification_and_retry(
+    isolated_update: Mock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 1. In-use installation (live runtime or another updater) is never modified.
+    for updating, label in ((False, "live-runtime"), (True, "another-updater")):
+        case_dir = tmp_path / label
+        case_dir.mkdir()
+        isolated_update.reset_mock()
+        with monkeypatch.context() as mp:
+            mp.setattr(Path, "home", lambda d=case_dir: d)
+            with installation_access(updating=updating):
+                with pytest.raises(update.UpdateError, match="installation is in use"):
+                    update.update_installation(output=lambda _: None)
+            isolated_update.assert_not_called()
+            assert not update.incomplete_update()
+
+    # 2. Post-install verification runs in fresh interpreter (-I -c then -c) and detects mismatch.
+    verify_dir = tmp_path / "verify_mismatch"
+    verify_dir.mkdir()
+    isolated_update.reset_mock()
+    with monkeypatch.context() as mp:
+        mp.setattr(Path, "home", lambda: verify_dir)
+        mp.setattr(update, "_is_editable", lambda: False)
+        checked = Mock(return_value=json.dumps(["0.3.4", "/env/nanobot/__init__.py"]))
+        mp.setattr(update, "_checked", checked)
+        with pytest.raises(update.UpdateError, match="expected 0.3.5"):
             update.update_installation(output=lambda _: None)
-    isolated_update.assert_not_called()
-    assert not update.incomplete_update()
+        assert checked.call_args_list[0].args[0][:3] == [sys.executable, "-I", "-c"]
+        assert checked.call_args_list[1].args[0][:2] == [sys.executable, "-c"]
 
+    # 3. Shadowed restart path is rejected even with matching version metadata.
+    shadow_dir = tmp_path / "shadowed"
+    shadow_dir.mkdir()
+    isolated_update.reset_mock()
+    with monkeypatch.context() as mp:
+        mp.setattr(Path, "home", lambda: shadow_dir)
+        mp.setattr(update, "_is_editable", lambda: False)
+        mp.setattr(update, "_checked", Mock(side_effect=[
+            json.dumps(["0.3.5", "/env/nanobot/__init__.py"]),
+            json.dumps(["0.3.5", "/checkout/nanobot/__init__.py"]),
+        ]))
+        with pytest.raises(update.UpdateError, match="restart would load a different") as error:
+            update.update_installation(output=lambda _: None)
+        assert error.value.needs_repair
+        assert update.incomplete_update()
 
-def test_update_verifies_in_fresh_interpreter(isolated_update, monkeypatch):
-    monkeypatch.setattr(update, "_is_editable", lambda: False)
-    checked = Mock(return_value=json.dumps(["0.3.4", "/env/nanobot/__init__.py"]))
-    monkeypatch.setattr(update, "_checked", checked)
-    with pytest.raises(update.UpdateError, match="expected 0.3.5"):
-        update.update_installation(output=lambda _: None)
-    assert checked.call_args_list[0].args[0][:3] == [sys.executable, "-I", "-c"]
-    assert checked.call_args_list[1].args[0][:2] == [sys.executable, "-c"]
-
-
-@pytest.mark.parametrize("has_uv", [False, True])
-def test_installer_bootstraps_only_when_pip_is_missing(monkeypatch, has_uv):
-    calls = []
-
-    def run(command, **kwargs):
-        calls.append(command)
-        if len(calls) == 1:
-            return subprocess.CompletedProcess(command, 1, "", "No module named pip")
-        return subprocess.CompletedProcess(command, 0, "", "")
-
-    monkeypatch.setattr("nanobot.optional_features.shutil.which", lambda _: "uv" if has_uv else None)
-    result = install_packages(["--force-reinstall", "--no-deps", "nanobot-ai==0.3.5"], "update", runner=run)
-    assert result.ok
-    if has_uv:
-        assert calls[1][:5] == ["uv", "pip", "install", "--python", sys.executable]
-        assert "--reinstall" in calls[1]
-        assert "--force-reinstall" not in calls[1]
-        assert "--no-deps" in calls[1]
-    else:
-        assert calls[1] == [sys.executable, "-m", "ensurepip", "--upgrade"]
-        assert calls[2] == calls[0]
-
-
-def test_installer_preserves_satisfied_dependencies():
-    runner = Mock(return_value=subprocess.CompletedProcess([], 0, "", ""))
-    assert install_packages(["nanobot-ai==0.3.5"], "update", upgrade=True, runner=runner).ok
-    command = runner.call_args.args[0]
-    assert command[:4] == [sys.executable, "-m", "pip", "install"]
-    assert command[command.index("--upgrade-strategy") + 1] == "only-if-needed"
-    assert "--force-reinstall" not in command
-
-
-def test_cli_check_is_read_only(monkeypatch):
-    monkeypatch.setattr(update, "latest_release", lambda: "9.0.0")
-    install = Mock()
-    monkeypatch.setattr(update, "update_installation", install)
-    app = typer.Typer()
-    app.command()(update_command)
-    result = CliRunner().invoke(app, ["--check"])
-    assert result.exit_code == 0
-    assert "Latest release: 9.0.0" in result.stdout
-    install.assert_not_called()
-
-
-def test_windows_launchers_are_replaced_without_overwriting_running_file(monkeypatch, tmp_path):
-    monkeypatch.setattr(sys, "platform", "win32")
-    monkeypatch.setattr(update.sysconfig, "get_path", lambda _: str(tmp_path))
-    launcher = tmp_path / "nanobot.exe"
-    launcher.write_bytes(b"old")
-    with update._release_windows_launchers():
-        assert not launcher.exists()
-        assert (tmp_path / ".nanobot.exe.update-backup").read_bytes() == b"old"
-        launcher.write_bytes(b"new")
-    assert launcher.read_bytes() == b"new"
-    assert not (tmp_path / ".nanobot.exe.update-backup").exists()
-
-
-def test_windows_launchers_are_restored_after_failed_or_noop_install(monkeypatch, tmp_path):
-    monkeypatch.setattr(sys, "platform", "win32")
-    monkeypatch.setattr(update.sysconfig, "get_path", lambda _: str(tmp_path))
-    launcher = tmp_path / "nanobot.exe"
-    launcher.write_bytes(b"old")
-    with pytest.raises(update.UpdateError):
-        with update._release_windows_launchers():
-            raise update.UpdateError("offline")
-    assert launcher.read_bytes() == b"old"
-
-
-def test_windows_recovers_launcher_left_by_interrupted_update(monkeypatch, tmp_path):
-    monkeypatch.setattr(sys, "platform", "win32")
-    monkeypatch.setattr(update.sysconfig, "get_path", lambda _: str(tmp_path))
-    (tmp_path / ".nanobot.exe.update-backup").write_bytes(b"old")
-    with update._release_windows_launchers():
-        pass
-    assert (tmp_path / "nanobot.exe").read_bytes() == b"old"
-
-
-@pytest.mark.parametrize("flag", ["--dev", "--update-dev"])
-def test_cli_dev_is_explicit(monkeypatch, flag):
-    install = Mock(return_value={"version": "0.3.5", "requires_restart": True})
-    monkeypatch.setattr(update, "update_installation", install)
-    app = typer.Typer()
-    app.command()(update_command)
-    assert CliRunner().invoke(app, [flag]).exit_code == 0
-    assert install.call_args.kwargs["dev"] is True
-
-
-def test_update_rejects_shadowed_restart_even_with_matching_metadata(isolated_update, monkeypatch):
-    monkeypatch.setattr(update, "_is_editable", lambda: False)
-    monkeypatch.setattr(update, "_checked", Mock(side_effect=[
-        json.dumps(["0.3.5", "/env/nanobot/__init__.py"]),
-        json.dumps(["0.3.5", "/checkout/nanobot/__init__.py"]),
-    ]))
-    with pytest.raises(update.UpdateError, match="restart would load a different") as error:
-        update.update_installation(output=lambda _: None)
-    assert error.value.needs_repair
-    assert update.incomplete_update()
-
-
-def test_source_release_switch_is_blocked_before_any_install(checkout, monkeypatch):
-    monkeypatch.setattr(sys, "prefix", "/test/venv")
-    monkeypatch.setattr(sys, "base_prefix", "/test/python")
-    assert "outside the checkout" in update.update_blocked_reason()
-    assert update.update_blocked_reason(dev=True) == ""
-
-
-@pytest.mark.parametrize("receipt,command", [
-    ("uv-receipt.toml", "uv tool upgrade"),
-    ("pipx_metadata.json", "pipx upgrade"),
-])
-def test_tool_manager_environment_is_not_overwritten(tmp_path, monkeypatch, receipt, command):
-    (tmp_path / receipt).write_text("owned by installer", encoding="utf-8")
-    monkeypatch.setattr(sys, "prefix", str(tmp_path))
-    assert command in update.update_blocked_reason()
-    assert command in update.update_blocked_reason(dev=True)
-
-
-@pytest.mark.parametrize("dev", [False, True])
-def test_application_owned_runtime_refuses_package_updates_before_discovery(tmp_path, monkeypatch, dev):
-    if Path("/.dockerenv").exists():
-        pytest.skip("Container deployment takes precedence")
-    marker = tmp_path / "nanobot-application"
-    marker.write_text("Update through the application.\n")
-    # A desktop installer can use uv to build its private runtime.
-    (tmp_path / "uv-receipt.toml").touch()
-    monkeypatch.setattr(sys, "prefix", str(tmp_path))
-    monkeypatch.delenv("RENDER", raising=False)
-    discovery = Mock()
-    installer = Mock()
-    monkeypatch.setattr(update, "latest_release", discovery)
-    monkeypatch.setattr(update, "_install", installer)
-    with pytest.raises(update.UpdateError, match="belongs to the desktop app"):
-        update.update_installation(dev=dev)
-    discovery.assert_not_called()
-    installer.assert_not_called()
-    assert marker.read_text() == "Update through the application.\n"
-
-
-def test_update_noop_does_not_install_or_require_restart(isolated_update, monkeypatch):
-    monkeypatch.setattr(update, "__version__", "0.3.5")
-    monkeypatch.setattr(update, "_is_editable", lambda: False)
-    assert not update.update_installation()["requires_restart"]
-    isolated_update.assert_not_called()
-    assert not update.incomplete_update()
-
-
-def test_preview_does_not_silently_downgrade_to_stable(isolated_update, monkeypatch):
-    monkeypatch.setattr(update, "__version__", "0.3.6.dev2026101001")
-    with pytest.raises(update.UpdateError, match="allow-downgrade"):
+    # 4. Failed install retains incomplete marker until a successful retry clears it.
+    retry_dir = tmp_path / "retry"
+    retry_dir.mkdir()
+    isolated_update.reset_mock()
+    with monkeypatch.context() as mp:
+        mp.setattr(Path, "home", lambda: retry_dir)
+        mp.setattr(update, "_is_editable", lambda: False)
+        isolated_update.side_effect = update.UpdateError("package install failed")
+        with pytest.raises(update.UpdateError, match="No automatic rollback") as error:
+            update.update_installation()
+        assert error.value.needs_repair
+        assert update.incomplete_update()
+        isolated_update.side_effect = None
         update.update_installation()
-    isolated_update.assert_not_called()
-    assert not update.incomplete_update()
-    monkeypatch.setattr(update, "_is_editable", lambda: False)
-    assert update.update_installation(allow_downgrade=True)["requires_restart"]
-    assert not update.incomplete_update()
+        assert not update.incomplete_update()
+
+    # 5. Legacy retry cannot overwrite an exact schema v2 worker job marker.
+    worker_dir = tmp_path / "worker_job"
+    worker_dir.mkdir()
+    isolated_update.reset_mock()
+    with monkeypatch.context() as mp:
+        mp.setattr(Path, "home", lambda: worker_dir)
+        marker = pending_update_path()
+        marker.parent.mkdir(parents=True)
+        marker.write_text('{"schema_version":2,"job_id":"an-exact-job","version":"0.3.5"}')
+        with pytest.raises(update.UpdateError, match="saved update job") as error:
+            update.update_installation()
+        assert error.value.needs_repair
+        isolated_update.assert_not_called()
+        assert marker.exists()
 
 
-def test_failed_install_retains_marker_until_successful_retry(isolated_update, monkeypatch):
-    monkeypatch.setattr(update, "_is_editable", lambda: False)
-    isolated_update.side_effect = update.UpdateError("package install failed")
-    with pytest.raises(update.UpdateError, match="No automatic rollback") as error:
-        update.update_installation()
-    assert error.value.needs_repair
-    assert update.incomplete_update()
-    isolated_update.side_effect = None
-    update.update_installation()
-    assert not update.incomplete_update()
-
-
-def test_legacy_retry_cannot_replace_an_exact_worker_job(isolated_update):
-    marker = pending_update_path()
-    marker.parent.mkdir(parents=True)
-    marker.write_text('{"schema_version":2,"job_id":"an-exact-job","version":"0.3.5"}')
-    with pytest.raises(update.UpdateError, match="saved update job") as error:
-        update.update_installation()
-    assert error.value.needs_repair
-    isolated_update.assert_not_called()
-    assert marker.exists()
-
-
-def test_source_preflight_failure_does_not_mark_installation_modified(checkout, isolated_update, monkeypatch):
-    root, _ = checkout
-    (root / "file").write_text("my edits", encoding="utf-8")
-    monkeypatch.setattr(update, "ensure_bun", lambda **kwargs: "bun")
-    with pytest.raises(update.UpdateError, match="local changes") as error:
-        update.update_installation(dev=True)
-    assert not error.value.needs_repair
-    assert not update.incomplete_update()
-
-
-def test_real_python_restart_resolution_detects_cwd_shadowing(tmp_path, monkeypatch):
+def test_real_python_restart_resolution_detects_cwd_shadowing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import venv
 
     env = tmp_path / "env"
@@ -343,6 +258,152 @@ def test_real_python_restart_resolution_detects_cwd_shadowing(tmp_path, monkeypa
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("PYTHONPATH", raising=False)
     update._verify_installation("0.3.5", "pypi")
+
+
+def test_installer_bootstrap_and_dependency_preservation(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 1. Bootstraps via uv (translating --force-reinstall -> --reinstall) or ensurepip only when pip is missing.
+    for has_uv in (False, True):
+        calls: list[list[str]] = []
+
+        def run(command, _calls=calls, **kwargs):
+            _calls.append(command)
+            if len(_calls) == 1:
+                return subprocess.CompletedProcess(command, 1, "", "No module named pip")
+            return subprocess.CompletedProcess(command, 0, "", "")
+
+        with monkeypatch.context() as mp:
+            mp.setattr("nanobot.optional_features.shutil.which", lambda _, u=has_uv: "uv" if u else None)
+            result = install_packages(["--force-reinstall", "--no-deps", "nanobot-ai==0.3.5"], "update", runner=run)
+            assert result.ok
+            if has_uv:
+                assert calls[1][:5] == ["uv", "pip", "install", "--python", sys.executable]
+                assert "--reinstall" in calls[1]
+                assert "--force-reinstall" not in calls[1]
+                assert "--no-deps" in calls[1]
+            else:
+                assert calls[1] == [sys.executable, "-m", "ensurepip", "--upgrade"]
+                assert calls[2] == calls[0]
+
+    # 2. Preserves satisfied dependencies with --upgrade-strategy only-if-needed.
+    runner = Mock(return_value=subprocess.CompletedProcess([], 0, "", ""))
+    assert install_packages(["nanobot-ai==0.3.5"], "update", upgrade=True, runner=runner).ok
+    command = runner.call_args.args[0]
+    assert command[:4] == [sys.executable, "-m", "pip", "install"]
+    assert command[command.index("--upgrade-strategy") + 1] == "only-if-needed"
+    assert "--force-reinstall" not in command
+
+
+def test_cli_update_check_and_dev_flags(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = typer.Typer()
+    app.command()(update_command)
+
+    # 1. --check is read-only.
+    with monkeypatch.context() as mp:
+        mp.setattr(update, "latest_release", lambda: "9.0.0")
+        install = Mock()
+        mp.setattr(update, "update_installation", install)
+        result = CliRunner().invoke(app, ["--check"])
+        assert result.exit_code == 0
+        assert "Latest release: 9.0.0" in result.stdout
+        install.assert_not_called()
+
+    # 2. --dev and --update-dev explicitly pass dev=True.
+    for flag in ("--dev", "--update-dev"):
+        with monkeypatch.context() as mp:
+            install = Mock(return_value={"version": "0.3.5", "requires_restart": True})
+            mp.setattr(update, "update_installation", install)
+            assert CliRunner().invoke(app, [flag]).exit_code == 0, flag
+            assert install.call_args.kwargs["dev"] is True
+
+
+def test_windows_launcher_backup_restore_and_recovery(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    # 1. Replaces running launcher via backup file and cleans backup on success.
+    replace_dir = tmp_path / "replace"
+    replace_dir.mkdir()
+    with monkeypatch.context() as mp:
+        mp.setattr(sys, "platform", "win32")
+        mp.setattr(update.sysconfig, "get_path", lambda _: str(replace_dir))
+        launcher = replace_dir / "nanobot.exe"
+        launcher.write_bytes(b"old")
+        with update._release_windows_launchers():
+            assert not launcher.exists()
+            assert (replace_dir / ".nanobot.exe.update-backup").read_bytes() == b"old"
+            launcher.write_bytes(b"new")
+        assert launcher.read_bytes() == b"new"
+        assert not (replace_dir / ".nanobot.exe.update-backup").exists()
+
+    # 2. Restores original launcher after a failed install.
+    restore_dir = tmp_path / "restore"
+    restore_dir.mkdir()
+    with monkeypatch.context() as mp:
+        mp.setattr(sys, "platform", "win32")
+        mp.setattr(update.sysconfig, "get_path", lambda _: str(restore_dir))
+        launcher = restore_dir / "nanobot.exe"
+        launcher.write_bytes(b"old")
+        with pytest.raises(update.UpdateError):
+            with update._release_windows_launchers():
+                raise update.UpdateError("offline")
+        assert launcher.read_bytes() == b"old"
+
+    # 3. Recovers orphaned launcher backup left by an interrupted update.
+    recover_dir = tmp_path / "recover"
+    recover_dir.mkdir()
+    with monkeypatch.context() as mp:
+        mp.setattr(sys, "platform", "win32")
+        mp.setattr(update.sysconfig, "get_path", lambda _: str(recover_dir))
+        (recover_dir / ".nanobot.exe.update-backup").write_bytes(b"old")
+        with update._release_windows_launchers():
+            pass
+        assert (recover_dir / "nanobot.exe").read_bytes() == b"old"
+
+
+def test_blocked_environments_refuse_in_place_updates(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 1. Source checkout blocks release switch while permitting dev update.
+    checkout_dir = tmp_path / "source_block"
+    checkout_dir.mkdir()
+    with monkeypatch.context() as mp:
+        _create_checkout(checkout_dir, mp)
+        mp.setattr(sys, "prefix", "/test/venv")
+        mp.setattr(sys, "base_prefix", "/test/python")
+        assert "outside the checkout" in update.update_blocked_reason()
+        assert update.update_blocked_reason(dev=True) == ""
+
+    # 2. Tool manager environments (uv tool, pipx) are never overwritten.
+    for receipt, command in (
+        ("uv-receipt.toml", "uv tool upgrade"),
+        ("pipx_metadata.json", "pipx upgrade"),
+    ):
+        tool_dir = tmp_path / receipt.replace(".", "_")
+        tool_dir.mkdir()
+        (tool_dir / receipt).write_text("owned by installer", encoding="utf-8")
+        with monkeypatch.context() as mp:
+            mp.setattr(sys, "prefix", str(tool_dir))
+            assert command in update.update_blocked_reason()
+            assert command in update.update_blocked_reason(dev=True)
+
+    # 3. Application-owned runtime refuses package updates before discovery for both release and dev.
+    if not Path("/.dockerenv").exists():
+        for dev in (False, True):
+            app_dir = tmp_path / f"app_owned_{dev}"
+            app_dir.mkdir()
+            marker = app_dir / "nanobot-application"
+            marker.write_text("Update through the application.\n")
+            # A desktop installer can use uv to build its private runtime.
+            (app_dir / "uv-receipt.toml").touch()
+            discovery = Mock()
+            installer = Mock()
+            with monkeypatch.context() as mp:
+                mp.setattr(sys, "prefix", str(app_dir))
+                mp.delenv("RENDER", raising=False)
+                mp.setattr(update, "latest_release", discovery)
+                mp.setattr(update, "_install", installer)
+                with pytest.raises(update.UpdateError, match="belongs to the desktop app"):
+                    update.update_installation(dev=dev)
+                discovery.assert_not_called()
+                installer.assert_not_called()
+                assert marker.read_text() == "Update through the application.\n"
 
 
 @pytest.fixture
@@ -392,34 +453,34 @@ def installed_release(tmp_path, monkeypatch, create_integration_env):
     return site / "nanobot/web/dist/index.html"
 
 
-def test_retry_restores_missing_same_version_package_files(installed_release):
-    asset = installed_release
-    asset.unlink()
+def test_installed_release_retry_downgrade_and_external_update(
+    installed_release: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 1. Old gateway cannot silently downgrade a newer shared installation.
+    with monkeypatch.context() as mp:
+        mp.setattr(update, "__version__", "0.3.3")
+        mp.setattr(update, "latest_release", lambda: "0.3.4")
+        install = Mock(wraps=update._install)
+        mp.setattr(update, "_install", install)
+        with pytest.raises(update.UpdateError, match="allow-downgrade"):
+            update.update_installation(output=lambda _: None)
+        install.assert_not_called()
+        assert installed_release.is_file()
+        assert not update.incomplete_update()
+
+    # 2. Old gateway detects newer installed package and requires restart without reinstalling.
+    with monkeypatch.context() as mp:
+        mp.setattr(update, "__version__", "0.3.4")
+        install = Mock()
+        mp.setattr(update, "_install", install)
+        result = update.update_installation(output=lambda _: None)
+        assert result["version"] == "0.3.5" and result["requires_restart"]
+        install.assert_not_called()
+
+    # 3. Retry after incomplete update restores missing same-version package files.
+    installed_release.unlink()
     update._mark_installing()
-
     result = update.update_installation(output=lambda _: None)
-
-    assert asset.read_text() == "<html>bundled UI</html>"
+    assert installed_release.read_text() == "<html>bundled UI</html>"
     assert result["requires_restart"]
     assert not update.incomplete_update()
-
-
-def test_old_gateway_cannot_downgrade_a_newer_shared_installation(installed_release, monkeypatch):
-    monkeypatch.setattr(update, "__version__", "0.3.3")
-    monkeypatch.setattr(update, "latest_release", lambda: "0.3.4")
-    install = Mock(wraps=update._install)
-    monkeypatch.setattr(update, "_install", install)
-    with pytest.raises(update.UpdateError, match="allow-downgrade"):
-        update.update_installation(output=lambda _: None)
-    install.assert_not_called()
-    assert installed_release.is_file()
-    assert not update.incomplete_update()
-
-
-def test_old_gateway_requires_restart_after_external_update(installed_release, monkeypatch):
-    monkeypatch.setattr(update, "__version__", "0.3.4")
-    install = Mock()
-    monkeypatch.setattr(update, "_install", install)
-    result = update.update_installation(output=lambda _: None)
-    assert result["version"] == "0.3.5" and result["requires_restart"]
-    install.assert_not_called()

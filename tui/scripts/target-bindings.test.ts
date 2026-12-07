@@ -55,7 +55,7 @@ console.log(JSON.stringify({ image: new Resvg("<svg/>", options), asyncImage: aw
   return { value: JSON.parse(stdout), inputs: Object.keys(result.metafile?.inputs ?? {}).map((path) => path.replaceAll("\\", "/")) }
 }
 
-test("cross-target binding selection excludes installed host payloads and preserves the public wrapper", async () => {
+test("cross-target binding selection excludes host payloads, preserves public wrapper, and handles Linux libc variants", async () => {
   const root = await fixture()
   const original = await bundle(root)
   const selected = await bundle(root, "win32-x64")
@@ -66,20 +66,18 @@ test("cross-target binding selection excludes installed host payloads and preser
     image: { binding: "resvg-js-win32-x64-msvc", svg: "<svg/>", options: { fitTo: { mode: "width", value: 321 } } },
     asyncImage: { svg: "<svg/>", options: { fitTo: { mode: "width", value: 321 } } },
   })
-})
 
-for (const libc of ["gnu", "musl"] as const) {
-  test(`Linux target retains both native variants and selects ${libc}`, async () => {
-    const root = await fixture()
-    const result = await bundle(root, "linux-x64", libc)
+  for (const libc of ["gnu", "musl"] as const) {
+    const linuxRoot = await fixture()
+    const result = await bundle(linuxRoot, "linux-x64", libc)
     expect(result.value.image.binding).toBe(`resvg-js-linux-x64-${libc}`)
     expect(result.inputs.filter((path) => /resvg-js-linux-x64-.*\/index\.js$/.test(path))).toHaveLength(2)
     expect(nativePackages(targetPlan("linux-x64"))).toEqual([
       "@opentui/core-linux-x64", "@resvg/resvg-js-linux-x64-gnu",
       "@opentui/core-linux-x64-musl", "@resvg/resvg-js-linux-x64-musl",
     ])
-  })
-}
+  }
+}, 20_000)
 
 test("dependency loader changes require an explicit build-adapter review", async () => {
   const root = await fixture()

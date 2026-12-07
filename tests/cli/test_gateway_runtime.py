@@ -69,42 +69,6 @@ class _TrackingMCPProvider(MCPProvider):
         self.connect_calls += 1
 
 
-def test_gateway_readiness_is_degraded_when_required_websocket_is_unavailable() -> None:
-    channels = type(
-        "Channels",
-        (),
-        {
-            "enabled_channels": ["websocket"],
-            "get_status": lambda self: {
-                "websocket": {
-                    "enabled": True,
-                    "running": False,
-                    "state": "starting",
-                }
-            },
-        },
-    )()
-
-    ready, payload = _gateway_readiness_payload(channels)
-
-    assert ready is False
-    assert payload == {
-        "status": "degraded",
-        "process": "alive",
-        "ready": False,
-        "websocket": "starting",
-    }
-
-
-async def test_mcp_readiness_hook_delegates_to_application_provider() -> None:
-    provider = _TrackingMCPProvider()
-    hook = _MCPReadinessHook(provider)
-
-    await hook.before_run(AgentRunHookContext(messages=[]))
-
-    assert provider.connect_calls == 1
-
-
 async def _cancellable_task(events: list[str]) -> None:
     try:
         await asyncio.sleep(3600)
@@ -123,7 +87,55 @@ async def _stubborn_task(events: list[str]) -> None:
         await asyncio.sleep(3600)
 
 
-async def test_runtime_tasks_cancelled_before_resources_closed() -> None:
+async def test_readiness_mcp_hook_and_health_status_publication(tmp_path) -> None:
+    from nanobot.gateway import GatewayRuntime, GatewayRuntimePaths, GatewayStartOptions
+
+    # Degraded readiness when required websocket channel is not running
+    channels = type(
+        "Channels",
+        (),
+        {
+            "enabled_channels": ["websocket"],
+            "get_status": lambda self: {
+                "websocket": {
+                    "enabled": True,
+                    "running": False,
+                    "state": "starting",
+                }
+            },
+        },
+    )()
+    ready, payload = _gateway_readiness_payload(channels)
+    assert ready is False
+    assert payload == {
+        "status": "degraded",
+        "process": "alive",
+        "ready": False,
+        "websocket": "starting",
+    }
+
+    # MCP readiness hook delegates before_run to provider.connect
+    provider = _TrackingMCPProvider()
+    hook = _MCPReadinessHook(provider)
+    await hook.before_run(AgentRunHookContext(messages=[]))
+    assert provider.connect_calls == 1
+
+    # publish_health_host records webui endpoint for gateway status
+    paths = GatewayRuntimePaths.for_instance(data_dir=tmp_path)
+    runtime = GatewayRuntime(paths=paths)
+    options = GatewayStartOptions(port=18790, config_path=str(tmp_path / "config.json"))
+    with runtime.foreground_instance(options):
+        runtime.publish_health_host("127.0.0.1", webui_endpoint=("0.0.0.0", 8765))
+        status = runtime.status()
+    assert status.running is True
+    assert status.port == 18790
+    assert status.health_host == "127.0.0.1"
+    assert status.webui_host == "0.0.0.0"
+    assert status.webui_port == 8765
+
+
+async def test_close_gateway_runtime_cancels_tasks_drains_work_and_handles_gather_states() -> None:
+    # 1. Runtime tasks cancelled before resources closed
     events: list[str] = []
     agent = _FakeAgent(events)
     provider = _FakeMCPProvider(events)
@@ -132,14 +144,12 @@ async def test_runtime_tasks_cancelled_before_resources_closed() -> None:
     await asyncio.sleep(0)  # let the task start (cancellation pre-start skips its body)
 
     await _close_gateway_runtime(agent, provider, channels, [task], None)
-
     assert events == ["cancelled", "aclose", "mcp_closed"]
     assert channels.stopped == 1
     assert agent.close_calls == 1
     assert task.cancelled()
 
-
-async def test_pending_background_work_is_drained_before_close_returns() -> None:
+    # 2. Pending background work is drained before close returns
     agent = _FakeAgent()
     provider = _FakeMCPProvider()
     channels = _FakeChannels()
@@ -150,14 +160,41 @@ async def test_pending_background_work_is_drained_before_close_returns() -> None
         done["done"] = True
 
     agent.background = asyncio.create_task(background_work())
-
     await _close_gateway_runtime(agent, provider, channels, [], None)
-
     assert done["done"] is True
     assert agent.close_calls == 1
 
+    # 3. Finished runtime_tasks gather is retrieved cleanly
+    agent = _FakeAgent()
+    provider = _FakeMCPProvider()
+    channels = _FakeChannels()
+    finished = asyncio.get_running_loop().create_future()
+    finished.set_result(None)
+    runtime_tasks = asyncio.gather(finished)
+    await asyncio.sleep(0)
 
-async def test_stubborn_task_does_not_block_past_wait_timeout() -> None:
+    await _close_gateway_runtime(agent, provider, channels, [], runtime_tasks)
+    assert runtime_tasks.done()
+    assert agent.close_calls == 1
+    assert provider.close_calls == 1
+
+    # 4. Cancelled runtime_tasks gather does not raise
+    agent = _FakeAgent()
+    provider = _FakeMCPProvider()
+    channels = _FakeChannels()
+    runtime_tasks = asyncio.gather(asyncio.sleep(3600))
+    runtime_tasks.cancel()
+
+    await _close_gateway_runtime(agent, provider, channels, [], runtime_tasks)
+    with suppress(asyncio.CancelledError):
+        await runtime_tasks
+    assert runtime_tasks.done()
+    assert agent.close_calls == 1
+    assert provider.close_calls == 1
+
+
+async def test_close_gateway_runtime_bounds_stubborn_tasks_and_close_failures() -> None:
+    # 1. Stubborn task does not block past wait timeout
     agent = _FakeAgent()
     provider = _FakeMCPProvider()
     channels = _FakeChannels()
@@ -186,8 +223,7 @@ async def test_stubborn_task_does_not_block_past_wait_timeout() -> None:
     assert provider.close_calls == 1
     assert elapsed < 1.0
 
-
-async def test_hanging_close_is_bounded_and_does_not_raise() -> None:
+    # 2. Hanging close is bounded and does not raise
     agent = _FakeAgent()
     provider = _FakeMCPProvider()
     agent.hang_on_close = True
@@ -209,65 +245,13 @@ async def test_hanging_close_is_bounded_and_does_not_raise() -> None:
     assert channels.stopped == 1
     assert elapsed < 1.0
 
-
-async def test_failing_close_is_logged_but_shutdown_proceeds() -> None:
+    # 3. Failing close is logged but shutdown proceeds
     agent = _FakeAgent()
     provider = _FakeMCPProvider()
     agent.raise_on_close = True
     channels = _FakeChannels()
 
     await _close_gateway_runtime(agent, provider, channels, [], None)
-
     assert agent.close_calls == 1
     assert provider.close_calls == 1
     assert channels.stopped == 1
-
-
-async def test_finished_runtime_tasks_gather_is_retrieved() -> None:
-    agent = _FakeAgent()
-    provider = _FakeMCPProvider()
-    channels = _FakeChannels()
-    finished = asyncio.get_running_loop().create_future()
-    finished.set_result(None)
-    runtime_tasks = asyncio.gather(finished)
-    await asyncio.sleep(0)
-
-    await _close_gateway_runtime(agent, provider, channels, [], runtime_tasks)
-
-    assert runtime_tasks.done()
-    assert agent.close_calls == 1
-    assert provider.close_calls == 1
-
-
-async def test_cancelled_runtime_tasks_gather_does_not_raise() -> None:
-    agent = _FakeAgent()
-    provider = _FakeMCPProvider()
-    channels = _FakeChannels()
-    runtime_tasks = asyncio.gather(asyncio.sleep(3600))
-    runtime_tasks.cancel()
-
-    await _close_gateway_runtime(agent, provider, channels, [], runtime_tasks)
-    with suppress(asyncio.CancelledError):
-        await runtime_tasks
-
-    assert runtime_tasks.done()
-    assert agent.close_calls == 1
-    assert provider.close_calls == 1
-
-
-def test_publish_health_host_records_webui_endpoint_for_gateway_status(tmp_path) -> None:
-    from nanobot.gateway import GatewayRuntime, GatewayRuntimePaths, GatewayStartOptions
-
-    paths = GatewayRuntimePaths.for_instance(data_dir=tmp_path)
-    runtime = GatewayRuntime(paths=paths)
-    options = GatewayStartOptions(port=18790, config_path=str(tmp_path / "config.json"))
-
-    with runtime.foreground_instance(options):
-        runtime.publish_health_host("127.0.0.1", webui_endpoint=("0.0.0.0", 8765))
-        status = runtime.status()
-
-    assert status.running is True
-    assert status.port == 18790
-    assert status.health_host == "127.0.0.1"
-    assert status.webui_host == "0.0.0.0"
-    assert status.webui_port == 8765

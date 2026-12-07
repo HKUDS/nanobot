@@ -1,4 +1,4 @@
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -162,6 +162,29 @@ async function flushStreamFrame() {
   });
 }
 
+function resetScenario() {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+}
+
+function runSyncScenario(fn: () => void) {
+  try {
+    fn();
+  } finally {
+    resetScenario();
+  }
+}
+
+async function runScenario(fn: () => void | Promise<void>) {
+  try {
+    await fn();
+  } finally {
+    resetScenario();
+  }
+}
+
 describe("useNanobotStream", () => {
   it("refreshes an edited transcript without losing live replies received before the read completes", async () => {
     const { client, receive } = createStreamClient();
@@ -229,287 +252,280 @@ describe("useNanobotStream", () => {
     expect(execSessionCommands(result.current.execSourceMessages).has(id)).toBe(false);
   });
 
-  it.each([true, false])("keeps temporary and new persistent streams separate when the history key is absent (temporary=%s)", (temporary) => {
-    const fake = fakeClient();
-    const cache = new ThreadMessageCache(() => temporary);
-    const options = { key: null, cache, temporary };
-    const first = renderHook(() => useNanobotStream("checkpoint", EMPTY_MESSAGES, false,
-      undefined, undefined, [], options), { wrapper: wrap(fake.client) });
-    act(() => {
-      fake.emit("checkpoint", { event: "delta", chat_id: "checkpoint", turn_id: "turn", stream_id: "answer", turn_seq: 1, text: "First " });
+  it("restores cached thread checkpoints across temporary/persistent streams, merge_next reasoning, pre-paint coalescing, and side-channel ownership", async () => {
+    for (const temporary of [true, false]) {
+      runSyncScenario(() => {
+        const fake = fakeClient();
+        const cache = new ThreadMessageCache(() => temporary);
+        const options = { key: null, cache, temporary };
+        const first = renderHook(() => useNanobotStream("checkpoint", EMPTY_MESSAGES, false,
+          undefined, undefined, [], options), { wrapper: wrap(fake.client) });
+        act(() => {
+          fake.emit("checkpoint", { event: "delta", chat_id: "checkpoint", turn_id: "turn", stream_id: "answer", turn_seq: 1, text: "First " });
+        });
+        first.unmount();
+        const snapshot = cache.get("checkpoint")!;
+        expect(snapshot.live, `temporary=${temporary}`).toHaveLength(temporary ? 0 : 1);
+        expect(snapshot.projection.messages[0].content, `temporary=${temporary}`).toBe("First ");
+        const restored = renderHook(() => useNanobotStream("checkpoint", EMPTY_MESSAGES, false,
+          undefined, undefined, [], options), { wrapper: wrap(fake.client) });
+        act(() => {
+          fake.emit("checkpoint", { event: "stream_end", chat_id: "checkpoint", turn_id: "turn", stream_id: "answer", turn_seq: 2, text: "First ", resuming: true, merge_next: true });
+          fake.emit("checkpoint", { event: "delta", chat_id: "checkpoint", turn_id: "turn", stream_id: "answer", turn_seq: 3, text: "last" });
+          fake.emit("checkpoint", { event: "stream_end", chat_id: "checkpoint", turn_id: "turn", stream_id: "answer", turn_seq: 4, text: "First last" });
+        });
+        expect(restored.result.current.messages[0].content, `temporary=${temporary}`).toBe("First last");
+        restored.unmount();
+        if (temporary) expect(cache.get("checkpoint")!.live).toEqual([]);
+      });
+    }
+
+    // Resumes a merge_next cached snapshot including reasoning queued before detach.
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const cache = new ThreadMessageCache(() => false);
+      const first = renderHook(() => useNanobotStream("checkpoint", EMPTY_MESSAGES, false,
+        undefined, undefined, [], { key: null, cache }), { wrapper: wrap(fake.client) });
+      act(() => {
+        fake.emit("checkpoint", { event: "delta", chat_id: "checkpoint", turn_id: "turn", stream_id: "answer", turn_seq: 1, text: "First " });
+        fake.emit("checkpoint", { event: "stream_end", chat_id: "checkpoint", turn_id: "turn", stream_id: "answer", turn_seq: 2, text: "First ", resuming: true, merge_next: true });
+        fake.emit("checkpoint", { event: "reasoning_delta", chat_id: "checkpoint", turn_id: "turn", stream_id: "answer", turn_seq: 3, text: "Queued " });
+      });
+      first.unmount();
+      const snapshot = cache.get("checkpoint")!;
+      expect(snapshot.projection.messages[0].reasoning).toBe("Queued ");
+      const restored = renderHook(() => useNanobotStream("checkpoint", EMPTY_MESSAGES, false,
+        undefined, undefined, [], { key: null, cache }), { wrapper: wrap(fake.client) });
+      act(() => {
+        fake.emit("checkpoint", { event: "reasoning_delta", chat_id: "checkpoint", turn_id: "turn", stream_id: "answer", turn_seq: 4, text: "Continue reasoning" });
+        fake.emit("checkpoint", { event: "reasoning_end", chat_id: "checkpoint", turn_id: "turn", stream_id: "answer", turn_seq: 5 });
+        fake.emit("checkpoint", { event: "delta", chat_id: "checkpoint", turn_id: "turn", stream_id: "answer", turn_seq: 6, text: "last" });
+        fake.emit("checkpoint", { event: "stream_end", chat_id: "checkpoint", turn_id: "turn", stream_id: "answer", turn_seq: 7, text: "First last" });
+      });
+      expect(restored.result.current.messages).toHaveLength(1);
+      expect(restored.result.current.messages[0]).toMatchObject({
+        content: "First last", reasoning: "Queued Continue reasoning", streamId: "answer", reasoningStreamId: "answer",
+        projectionStartSeq: 1, turnSeq: 7,
+      });
+      expect(snapshot.projection.messages[0].content).toBe("First ");
+      expect(snapshot.projection.messages[0].reasoning).toBe("Queued ");
     });
-    first.unmount();
-    const snapshot = cache.get("checkpoint")!;
-    expect(snapshot.live).toHaveLength(temporary ? 0 : 1);
-    expect(snapshot.projection.messages[0].content).toBe("First ");
-    const restored = renderHook(() => useNanobotStream("checkpoint", EMPTY_MESSAGES, false,
-      undefined, undefined, [], options), { wrapper: wrap(fake.client) });
-    act(() => {
-      fake.emit("checkpoint", { event: "stream_end", chat_id: "checkpoint", turn_id: "turn", stream_id: "answer", turn_seq: 2, text: "First ", resuming: true, merge_next: true });
-      fake.emit("checkpoint", { event: "delta", chat_id: "checkpoint", turn_id: "turn", stream_id: "answer", turn_seq: 3, text: "last" });
-      fake.emit("checkpoint", { event: "stream_end", chat_id: "checkpoint", turn_id: "turn", stream_id: "answer", turn_seq: 4, text: "First last" });
+
+    // Captures the first sequence of coalesced chunks before a paint.
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const cache = new ThreadMessageCache(() => false);
+      const first = renderHook(() => useNanobotStream("checkpoint", EMPTY_MESSAGES, false,
+        undefined, undefined, [], { key: null, cache }), { wrapper: wrap(fake.client) });
+      act(() => {
+        fake.emit("checkpoint", { event: "delta", chat_id: "checkpoint", turn_id: "turn", stream_id: "answer", turn_seq: 1, text: "First " });
+        fake.emit("checkpoint", { event: "delta", chat_id: "checkpoint", turn_id: "turn", stream_id: "answer", turn_seq: 2, text: "last" });
+      });
+      expect(first.result.current.messages).toHaveLength(0);
+      first.unmount();
+      const snapshot = cache.get("checkpoint")!;
+      expect(snapshot.projection.messages).toHaveLength(1);
+      expect(snapshot.projection.messages[0]).toMatchObject({
+        content: "First last", streamId: "answer", projectionStartSeq: 1, turnSeq: 2,
+      });
+      const restored = renderHook(() => useNanobotStream("checkpoint", EMPTY_MESSAGES, false,
+        undefined, undefined, [], { key: null, cache }), { wrapper: wrap(fake.client) });
+      act(() => {
+        fake.emit("checkpoint", { event: "stream_end", chat_id: "checkpoint", turn_id: "turn", stream_id: "answer", turn_seq: 3, response_sources: [] });
+      });
+      expect(restored.result.current.messages[0]).toMatchObject({ projectionStartSeq: 1, turnSeq: 3 });
+      expect(snapshot.projection.closedAssistantIds.size).toBe(0);
+      expect(snapshot.projection.closedAnswerStreamIds.size).toBe(0);
+      restored.unmount();
+      const closed = cache.get("checkpoint")!.projection;
+      expect(closed.closedAssistantIds.size).toBe(1);
+      expect(closed.closedAnswerStreamIds.size).toBe(1);
     });
-    expect(restored.result.current.messages[0].content).toBe("First last");
-    restored.unmount();
-    if (temporary) expect(cache.get("checkpoint")!.live).toEqual([]);
+
+    // Retains side-channel ownership when restoring an active answer from cache.
+    await runScenario(async () => {
+      const fake = fakeClient();
+      const cache = new ThreadMessageCache(() => false);
+      const first = renderHook(() => useNanobotStream("checkpoint", EMPTY_MESSAGES, false,
+        undefined, undefined, [], { key: null, cache }), { wrapper: wrap(fake.client) });
+      act(() => {
+        fake.emit("checkpoint", { event: "delta", chat_id: "checkpoint", turn_id: "turn", stream_id: "answer", text: "Active answer" });
+      });
+      await flushStreamFrame();
+      act(() => { first.result.current.send("/model", undefined, { sideChannel: true }); });
+      const commandTurn = fake.client.sendMessage.mock.calls.at(-1)![3]!.turnId!;
+      first.unmount();
+      const snapshot = cache.get("checkpoint")!;
+      expect(snapshot.sideChannelTurnIds.has(commandTurn)).toBe(true);
+      const restored = renderHook(() => useNanobotStream("checkpoint", EMPTY_MESSAGES, false,
+        undefined, undefined, [], { key: null, cache }), { wrapper: wrap(fake.client) });
+      act(() => {
+        fake.emit("checkpoint", { event: "message", chat_id: "checkpoint", turn_id: commandTurn, text: "Current model" });
+        fake.emit("checkpoint", { event: "delta", chat_id: "checkpoint", turn_id: "turn", stream_id: "answer", text: " continued" });
+        fake.emit("checkpoint", { event: "stream_end", chat_id: "checkpoint", turn_id: "turn", stream_id: "answer" });
+      });
+      expect(restored.result.current.messages.filter((message) => message.role === "assistant").map((message) => message.content))
+        .toEqual(["Active answer continued", "Current model"]);
+      expect(snapshot.sideChannelTurnIds.has(commandTurn)).toBe(true);
+      restored.unmount();
+      expect(cache.get("checkpoint")!.sideChannelTurnIds.has(commandTurn)).toBe(false);
+    });
   });
 
-  it("resumes a merge_next cached snapshot including reasoning queued before detach", () => {
-    const fake = fakeClient();
-    const cache = new ThreadMessageCache(() => false);
-    const first = renderHook(() => useNanobotStream("checkpoint", EMPTY_MESSAGES, false,
-      undefined, undefined, [], { key: null, cache }), { wrapper: wrap(fake.client) });
-    act(() => {
-      fake.emit("checkpoint", { event: "delta", chat_id: "checkpoint", turn_id: "turn", stream_id: "answer", turn_seq: 1, text: "First " });
-      fake.emit("checkpoint", { event: "stream_end", chat_id: "checkpoint", turn_id: "turn", stream_id: "answer", turn_seq: 2, text: "First ", resuming: true, merge_next: true });
-      fake.emit("checkpoint", { event: "reasoning_delta", chat_id: "checkpoint", turn_id: "turn", stream_id: "answer", turn_seq: 3, text: "Queued " });
+  it("tracks invocation response_sources across streaming, recovery, completion, reload, and ambiguous merges", async () => {
+    await runScenario(async () => {
+      const fake = fakeClient();
+      const a = { provider: "openai_codex", model: "gpt", preset: "writer", fallback: false };
+      const b = { provider: "xai", model: "grok", preset: "reviewer", fallback: true };
+      const { result, unmount } = renderHook(() => useNanobotStream("sources", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
+      });
+      act(() => fake.emit("sources", { event: "delta", chat_id: "sources", text: "First", response_sources: [a] }));
+      await flushStreamFrame();
+      expect(result.current.messages[0].responseSources).toEqual([a]);
+      act(() => {
+        fake.emit("sources", { event: "stream_end", chat_id: "sources", resuming: true, response_sources: [a] });
+        fake.emit("sources", { event: "delta", chat_id: "sources", text: "Recovered", response_sources: [b] });
+        fake.emit("sources", { event: "stream_end", chat_id: "sources", response_sources: [b] });
+        fake.emit("sources", { event: "turn_end", chat_id: "sources" });
+      });
+      expect(result.current.messages.map(m => m.responseSources)).toEqual([[a], [b]]);
+      const history = result.current.messages;
+      unmount();
+      const reloaded = renderHook(() => useNanobotStream("sources", history), { wrapper: wrap(fake.client) });
+      expect(reloaded.result.current.messages.map(m => m.responseSources)).toEqual([[a], [b]]);
     });
-    first.unmount();
-    const snapshot = cache.get("checkpoint")!;
-    expect(snapshot.projection.messages[0].reasoning).toBe("Queued ");
-    const restored = renderHook(() => useNanobotStream("checkpoint", EMPTY_MESSAGES, false,
-      undefined, undefined, [], { key: null, cache }), { wrapper: wrap(fake.client) });
-    act(() => {
-      fake.emit("checkpoint", { event: "reasoning_delta", chat_id: "checkpoint", turn_id: "turn", stream_id: "answer", turn_seq: 4, text: "Continue reasoning" });
-      fake.emit("checkpoint", { event: "reasoning_end", chat_id: "checkpoint", turn_id: "turn", stream_id: "answer", turn_seq: 5 });
-      fake.emit("checkpoint", { event: "delta", chat_id: "checkpoint", turn_id: "turn", stream_id: "answer", turn_seq: 6, text: "last" });
-      fake.emit("checkpoint", { event: "stream_end", chat_id: "checkpoint", turn_id: "turn", stream_id: "answer", turn_seq: 7, text: "First last" });
+
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const a = { provider: "openai", model: "shared-model", preset: "primary", fallback: false };
+      const b = { provider: "openai", model: "shared-model", preset: "backup", fallback: true };
+      const { result } = renderHook(() => useNanobotStream("sources", EMPTY_MESSAGES), { wrapper: wrap(fake.client) });
+      act(() => {
+        fake.emit("sources", { event: "message", chat_id: "sources", text: "Complete", response_sources: [b] });
+        fake.emit("sources", { event: "stream_end", chat_id: "sources", text: "Mixed", response_sources: [a, b], resuming: true, merge_next: true });
+      });
+      expect(result.current.messages.map(m => m.responseSources)).toEqual([[b], [a, b]]);
+      act(() => fake.emit("sources", { event: "stream_end", chat_id: "sources", response_sources: [] }));
+      expect(result.current.messages[1].responseSources).toEqual([]);
     });
-    expect(restored.result.current.messages).toHaveLength(1);
-    expect(restored.result.current.messages[0]).toMatchObject({
-      content: "First last", reasoning: "Queued Continue reasoning", streamId: "answer", reasoningStreamId: "answer",
-      projectionStartSeq: 1, turnSeq: 7,
-    });
-    expect(snapshot.projection.messages[0].content).toBe("First ");
-    expect(snapshot.projection.messages[0].reasoning).toBe("Queued ");
   });
 
-  it.each([true, false])("keeps answer segments across a provider-tool boundary (snapshot: %s)", (snapshot) => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("hosted-tool", EMPTY_MESSAGES), { wrapper: wrap(fake.client) });
-    act(() => {
-      fake.emit("hosted-tool", { event: "delta", chat_id: "hosted-tool", turn_id: "turn", stream_id: "answer", turn_seq: 1, text: "First " });
-      fake.emit("hosted-tool", { event: "stream_end", chat_id: "hosted-tool", turn_id: "turn", stream_id: "answer", turn_seq: 2, ...(snapshot ? { text: "First " } : {}), resuming: true });
-      fake.emit("hosted-tool", { event: "message", chat_id: "hosted-tool", turn_id: "turn", turn_seq: 3, kind: "tool_hint", text: "web_search(query)" });
-      fake.emit("hosted-tool", { event: "delta", chat_id: "hosted-tool", turn_id: "turn", stream_id: "after-tool", turn_seq: 4, text: "second" });
-      fake.emit("hosted-tool", { event: "stream_end", chat_id: "hosted-tool", turn_id: "turn", stream_id: "after-tool", turn_seq: 5, ...(snapshot ? { text: "second" } : {}), resuming: true, merge_next: true });
+  it("updates one stable compaction row through terminal phases and keeps hydrated terminal compactions", () => {
+    for (const phase of ["succeeded", "failed", "cancelled"] as const) {
+      runSyncScenario(() => {
+        const fake = fakeClient();
+        const { result } = renderHook(
+          () => useNanobotStream("chat-compaction", EMPTY_MESSAGES),
+          { wrapper: wrap(fake.client) },
+        );
+
+        act(() => {
+          fake.emit("chat-compaction", {
+            event: "context_compaction",
+            chat_id: "chat-compaction",
+            compaction_id: "compact-1",
+            phase: "started",
+            reason: "idle",
+          });
+        });
+
+        expect(result.current.messages, `phase=${phase}`).toHaveLength(1);
+        const createdAt = result.current.messages[0].createdAt;
+        expect(result.current.messages[0], `phase=${phase}`).toMatchObject({
+          id: "compaction-compact-1",
+          kind: "compaction",
+          compaction: {
+            id: "compact-1",
+            phase: "started",
+            reason: "idle",
+            announce: true,
+          },
+        });
+
+        act(() => {
+          fake.emit("chat-compaction", {
+            event: "context_compaction",
+            chat_id: "chat-compaction",
+            compaction_id: "compact-1",
+            phase,
+            reason: "idle",
+          });
+        });
+
+        expect(result.current.messages, `phase=${phase}`).toHaveLength(1);
+        expect(result.current.messages[0], `phase=${phase}`).toMatchObject({
+          id: "compaction-compact-1",
+          createdAt,
+          compaction: {
+            phase,
+            reason: "idle",
+            announce: true,
+          },
+        });
+      });
+    }
+
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const initial = [{ id: "compaction-c1", role: "assistant" as const, content: "",
+        kind: "compaction" as const, createdAt: 123,
+        compaction: { id: "c1", phase: "succeeded" as const } }];
+      const { result } = renderHook(() => useNanobotStream("chat", initial), {
+        wrapper: wrap(fake.client),
+      });
+      act(() => fake.emit("chat", { event: "context_compaction", chat_id: "chat",
+        compaction_id: "c1", phase: "started" }));
+      expect(result.current.messages).toEqual(initial);
     });
-    expect(result.current.messages.map((message) => message.content)).toEqual(["First ", "web_search(query)", "second"]);
-    act(() => {
-      fake.emit("hosted-tool", { event: "delta", chat_id: "hosted-tool", turn_id: "turn", stream_id: "after-tool", turn_seq: 6, text: " last" });
-      fake.emit("hosted-tool", { event: "stream_end", chat_id: "hosted-tool", turn_id: "turn", stream_id: "after-tool", turn_seq: 7, ...(snapshot ? { text: "second last" } : {}), response_sources: [] });
-    });
-    expect(result.current.messages.map((message) => message.content)).toEqual(["First ", "web_search(query)", "second last"]);
-    expect(result.current.messages[0].projectionStartSeq).toBe(1);
-    expect(result.current.messages[2].projectionStartSeq).toBe(4);
   });
 
-  it("captures the first sequence of coalesced chunks before a paint", () => {
-    const fake = fakeClient();
-    const cache = new ThreadMessageCache(() => false);
-    const first = renderHook(() => useNanobotStream("checkpoint", EMPTY_MESSAGES, false,
-      undefined, undefined, [], { key: null, cache }), { wrapper: wrap(fake.client) });
-    act(() => {
-      fake.emit("checkpoint", { event: "delta", chat_id: "checkpoint", turn_id: "turn", stream_id: "answer", turn_seq: 1, text: "First " });
-      fake.emit("checkpoint", { event: "delta", chat_id: "checkpoint", turn_id: "turn", stream_id: "answer", turn_seq: 2, text: "last" });
-    });
-    expect(first.result.current.messages).toHaveLength(0);
-    first.unmount();
-    const snapshot = cache.get("checkpoint")!;
-    expect(snapshot.projection.messages).toHaveLength(1);
-    expect(snapshot.projection.messages[0]).toMatchObject({
-      content: "First last", streamId: "answer", projectionStartSeq: 1, turnSeq: 2,
-    });
-    const restored = renderHook(() => useNanobotStream("checkpoint", EMPTY_MESSAGES, false,
-      undefined, undefined, [], { key: null, cache }), { wrapper: wrap(fake.client) });
-    act(() => {
-      fake.emit("checkpoint", { event: "stream_end", chat_id: "checkpoint", turn_id: "turn", stream_id: "answer", turn_seq: 3, response_sources: [] });
-    });
-    expect(restored.result.current.messages[0]).toMatchObject({ projectionStartSeq: 1, turnSeq: 3 });
-    expect(snapshot.projection.closedAssistantIds.size).toBe(0);
-    expect(snapshot.projection.closedAnswerStreamIds.size).toBe(0);
-    restored.unmount();
-    const closed = cache.get("checkpoint")!.projection;
-    expect(closed.closedAssistantIds.size).toBe(1);
-    expect(closed.closedAnswerStreamIds.size).toBe(1);
-  });
+  it("batches answer deltas into one animation frame, paces visible updates, and flushes final ordered text", async () => {
+    await runScenario(async () => {
+      const fake = fakeClient();
+      const requestFrame = vi.spyOn(window, "requestAnimationFrame");
+      const { result } = renderHook(() => useNanobotStream("chat-batch", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
+      });
 
-  it("retains side-channel ownership when restoring an active answer from cache", async () => {
-    const fake = fakeClient();
-    const cache = new ThreadMessageCache(() => false);
-    const first = renderHook(() => useNanobotStream("checkpoint", EMPTY_MESSAGES, false,
-      undefined, undefined, [], { key: null, cache }), { wrapper: wrap(fake.client) });
-    act(() => {
-      fake.emit("checkpoint", { event: "delta", chat_id: "checkpoint", turn_id: "turn", stream_id: "answer", text: "Active answer" });
-    });
-    await flushStreamFrame();
-    act(() => { first.result.current.send("/model", undefined, { sideChannel: true }); });
-    const commandTurn = fake.client.sendMessage.mock.calls.at(-1)![3]!.turnId!;
-    first.unmount();
-    const snapshot = cache.get("checkpoint")!;
-    expect(snapshot.sideChannelTurnIds.has(commandTurn)).toBe(true);
-    const restored = renderHook(() => useNanobotStream("checkpoint", EMPTY_MESSAGES, false,
-      undefined, undefined, [], { key: null, cache }), { wrapper: wrap(fake.client) });
-    act(() => {
-      fake.emit("checkpoint", { event: "message", chat_id: "checkpoint", turn_id: commandTurn, text: "Current model" });
-      fake.emit("checkpoint", { event: "delta", chat_id: "checkpoint", turn_id: "turn", stream_id: "answer", text: " continued" });
-      fake.emit("checkpoint", { event: "stream_end", chat_id: "checkpoint", turn_id: "turn", stream_id: "answer" });
-    });
-    expect(restored.result.current.messages.filter((message) => message.role === "assistant").map((message) => message.content))
-      .toEqual(["Active answer continued", "Current model"]);
-    expect(snapshot.sideChannelTurnIds.has(commandTurn)).toBe(true);
-    restored.unmount();
-    expect(cache.get("checkpoint")!.sideChannelTurnIds.has(commandTurn)).toBe(false);
-  });
+      act(() => {
+        fake.emit("chat-batch", {
+          event: "delta",
+          chat_id: "chat-batch",
+          text: "Hello",
+        });
+        fake.emit("chat-batch", {
+          event: "delta",
+          chat_id: "chat-batch",
+          text: " world",
+        });
+      });
 
-  it("keeps invocation snapshots across streaming, recovery segments, completion and reload", async () => {
-    const fake = fakeClient();
-    const a = { provider: "openai_codex", model: "gpt", preset: "writer", fallback: false };
-    const b = { provider: "xai", model: "grok", preset: "reviewer", fallback: true };
-    const { result, unmount } = renderHook(() => useNanobotStream("sources", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-    act(() => fake.emit("sources", { event: "delta", chat_id: "sources", text: "First", response_sources: [a] }));
-    await flushStreamFrame();
-    expect(result.current.messages[0].responseSources).toEqual([a]);
-    act(() => {
-      fake.emit("sources", { event: "stream_end", chat_id: "sources", resuming: true, response_sources: [a] });
-      fake.emit("sources", { event: "delta", chat_id: "sources", text: "Recovered", response_sources: [b] });
-      fake.emit("sources", { event: "stream_end", chat_id: "sources", response_sources: [b] });
-      fake.emit("sources", { event: "turn_end", chat_id: "sources" });
-    });
-    expect(result.current.messages.map(m => m.responseSources)).toEqual([[a], [b]]);
-    const history = result.current.messages;
-    unmount();
-    const reloaded = renderHook(() => useNanobotStream("sources", history), { wrapper: wrap(fake.client) });
-    expect(reloaded.result.current.messages.map(m => m.responseSources)).toEqual([[a], [b]]);
-  });
+      expect(requestFrame).toHaveBeenCalledTimes(1);
+      expect(result.current.messages).toHaveLength(0);
 
-  it("honors complete and end-only sources and clears an ambiguous merged attribution", () => {
-    const fake = fakeClient();
-    const a = { provider: "openai", model: "shared-model", preset: "primary", fallback: false };
-    const b = { provider: "openai", model: "shared-model", preset: "backup", fallback: true };
-    const { result } = renderHook(() => useNanobotStream("sources", EMPTY_MESSAGES), { wrapper: wrap(fake.client) });
-    act(() => {
-      fake.emit("sources", { event: "message", chat_id: "sources", text: "Complete", response_sources: [b] });
-      fake.emit("sources", { event: "stream_end", chat_id: "sources", text: "Mixed", response_sources: [a, b], resuming: true, merge_next: true });
-    });
-    expect(result.current.messages.map(m => m.responseSources)).toEqual([[b], [a, b]]);
-    act(() => fake.emit("sources", { event: "stream_end", chat_id: "sources", response_sources: [] }));
-    expect(result.current.messages[1].responseSources).toEqual([]);
-  });
-  it.each(["succeeded", "failed", "cancelled"] as const)("updates one stable compaction row to %s", (phase) => {
-    const fake = fakeClient();
-    const { result } = renderHook(
-      () => useNanobotStream("chat-compaction", EMPTY_MESSAGES),
-      { wrapper: wrap(fake.client) },
-    );
+      await flushStreamFrame();
 
-    act(() => {
-      fake.emit("chat-compaction", {
-        event: "context_compaction",
-        chat_id: "chat-compaction",
-        compaction_id: "compact-1",
-        phase: "started",
-        reason: "idle",
+      expect(result.current.messages).toHaveLength(1);
+      expect(result.current.messages[0]).toMatchObject({
+        role: "assistant",
+        content: "Hello world",
+        isStreaming: true,
       });
     });
 
-    expect(result.current.messages).toHaveLength(1);
-    const createdAt = result.current.messages[0].createdAt;
-    expect(result.current.messages[0]).toMatchObject({
-      id: "compaction-compact-1",
-      kind: "compaction",
-      compaction: {
-        id: "compact-1",
-        phase: "started",
-        reason: "idle",
-        announce: true,
-      },
-    });
-
-    act(() => {
-      fake.emit("chat-compaction", {
-        event: "context_compaction",
-        chat_id: "chat-compaction",
-        compaction_id: "compact-1",
-        phase,
-        reason: "idle",
+    runSyncScenario(() => {
+      vi.useFakeTimers();
+      const now = vi.spyOn(performance, "now").mockReturnValue(1_000);
+      const frames: FrameRequestCallback[] = [];
+      vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+        frames.push(callback);
+        return frames.length;
       });
-    });
-
-    expect(result.current.messages).toHaveLength(1);
-    expect(result.current.messages[0]).toMatchObject({
-      id: "compaction-compact-1",
-      createdAt,
-      compaction: {
-        phase,
-        reason: "idle",
-        announce: true,
-      },
-    });
-  });
-
-  it("keeps a hydrated terminal compaction when a queued start arrives", () => {
-    const fake = fakeClient();
-    const initial = [{ id: "compaction-c1", role: "assistant" as const, content: "",
-      kind: "compaction" as const, createdAt: 123,
-      compaction: { id: "c1", phase: "succeeded" as const } }];
-    const { result } = renderHook(() => useNanobotStream("chat", initial), {
-      wrapper: wrap(fake.client),
-    });
-    act(() => fake.emit("chat", { event: "context_compaction", chat_id: "chat",
-      compaction_id: "c1", phase: "started" }));
-    expect(result.current.messages).toEqual(initial);
-  });
-
-  it("batches answer deltas into one animation-frame update", async () => {
-    const fake = fakeClient();
-    const requestFrame = vi.spyOn(window, "requestAnimationFrame");
-    const { result } = renderHook(() => useNanobotStream("chat-batch", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    act(() => {
-      fake.emit("chat-batch", {
-        event: "delta",
-        chat_id: "chat-batch",
-        text: "Hello",
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("paced", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
       });
-      fake.emit("chat-batch", {
-        event: "delta",
-        chat_id: "chat-batch",
-        text: " world",
-      });
-    });
-
-    expect(requestFrame).toHaveBeenCalledTimes(1);
-    expect(result.current.messages).toHaveLength(0);
-
-    await flushStreamFrame();
-
-    expect(result.current.messages).toHaveLength(1);
-    expect(result.current.messages[0]).toMatchObject({
-      role: "assistant",
-      content: "Hello world",
-      isStreaming: true,
-    });
-    requestFrame.mockRestore();
-  });
-
-  it("paces visible updates and immediately flushes the final ordered text", () => {
-    vi.useFakeTimers();
-    const now = vi.spyOn(performance, "now").mockReturnValue(1_000);
-    const frames: FrameRequestCallback[] = [];
-    const requestFrame = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
-      frames.push(callback);
-      return frames.length;
-    });
-    const fake = fakeClient();
-    const { result, unmount } = renderHook(() => useNanobotStream("paced", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-    try {
       act(() => fake.emit("paced", { event: "delta", chat_id: "paced", text: "first" }));
       expect(frames).toHaveLength(1);
       act(() => frames.shift()!(1_000));
@@ -534,116 +550,109 @@ describe("useNanobotStream", () => {
       act(() => fake.emit("paced", { event: "turn_end", chat_id: "paced" }));
       expect(result.current.messages[0].isStreaming).toBe(false);
       expect(vi.getTimerCount()).toBe(0);
-    } finally {
-      unmount();
-      requestFrame.mockRestore();
-      now.mockRestore();
-      vi.useRealTimers();
-    }
+    });
   });
 
-  it.each(["frame", "timer"] as const)("moves a pending visible %s to background cadence and flushes on return", (pending) => {
-    vi.useFakeTimers();
-    const descriptor = Object.getOwnPropertyDescriptor(document, "visibilityState");
-    const now = vi.spyOn(performance, "now").mockReturnValue(1_000);
-    const frames: FrameRequestCallback[] = [];
-    const requestFrame = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
-      frames.push(callback);
-      return frames.length;
-    });
-    const fake = fakeClient();
-    const { result, unmount } = renderHook(() => useNanobotStream("visibility", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-    const visibility = (value: string) => {
-      Object.defineProperty(document, "visibilityState", { configurable: true, value });
-      document.dispatchEvent(new Event("visibilitychange"));
-    };
-    try {
-      act(() => fake.emit("visibility", { event: "delta", chat_id: "visibility", text: "first" }));
-      if (pending === "timer") act(() => frames.shift()!(1_000));
-      act(() => {
-        fake.emit("visibility", { event: "delta", chat_id: "visibility", text: " hidden" });
-        visibility("hidden");
-        vi.advanceTimersByTime(999);
+  it("coalesces and buffers deltas for hidden tabs and hidden chat views and flushes on return", () => {
+    for (const pending of ["frame", "timer"] as const) {
+      runSyncScenario(() => {
+        vi.useFakeTimers();
+        const descriptor = Object.getOwnPropertyDescriptor(document, "visibilityState");
+        vi.spyOn(performance, "now").mockReturnValue(1_000);
+        const frames: FrameRequestCallback[] = [];
+        vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+          frames.push(callback);
+          return frames.length;
+        });
+        const fake = fakeClient();
+        const { result } = renderHook(() => useNanobotStream("visibility", EMPTY_MESSAGES), {
+          wrapper: wrap(fake.client),
+        });
+        const visibility = (value: string) => {
+          Object.defineProperty(document, "visibilityState", { configurable: true, value });
+          document.dispatchEvent(new Event("visibilitychange"));
+        };
+        try {
+          act(() => fake.emit("visibility", { event: "delta", chat_id: "visibility", text: "first" }));
+          if (pending === "timer") act(() => frames.shift()!(1_000));
+          act(() => {
+            fake.emit("visibility", { event: "delta", chat_id: "visibility", text: " hidden" });
+            visibility("hidden");
+            vi.advanceTimersByTime(999);
+          });
+          expect(result.current.messages[0]?.content, `pending=${pending}`).toBe(pending === "timer" ? "first" : undefined);
+          act(() => vi.advanceTimersByTime(1));
+          expect(result.current.messages[0].content, `pending=${pending}`).toBe("first hidden");
+          act(() => {
+            fake.emit("visibility", { event: "delta", chat_id: "visibility", text: " returned" });
+            visibility("visible");
+          });
+          expect(result.current.messages[0].content, `pending=${pending}`).toBe("first hidden returned");
+          expect(vi.getTimerCount(), `pending=${pending}`).toBe(0);
+        } finally {
+          if (descriptor) Object.defineProperty(document, "visibilityState", descriptor);
+          else Reflect.deleteProperty(document, "visibilityState");
+        }
       });
-      expect(result.current.messages[0]?.content).toBe(pending === "timer" ? "first" : undefined);
-      act(() => vi.advanceTimersByTime(1));
-      expect(result.current.messages[0].content).toBe("first hidden");
-      act(() => {
-        fake.emit("visibility", { event: "delta", chat_id: "visibility", text: " returned" });
-        visibility("visible");
-      });
-      expect(result.current.messages[0].content).toBe("first hidden returned");
-      expect(vi.getTimerCount()).toBe(0);
-    } finally {
-      unmount();
-      requestFrame.mockRestore();
-      now.mockRestore();
-      if (descriptor) Object.defineProperty(document, "visibilityState", descriptor);
-      else Reflect.deleteProperty(document, "visibilityState");
-      vi.useRealTimers();
     }
-  });
 
-  it("coalesces hidden-tab deltas without scheduling paint frames", () => {
-    vi.useFakeTimers();
-    const visibilityDescriptor = Object.getOwnPropertyDescriptor(document, "visibilityState");
-    Object.defineProperty(document, "visibilityState", {
-      configurable: true,
-      value: "hidden",
-    });
-    const requestFrame = vi.spyOn(window, "requestAnimationFrame");
-
-    try {
-      const fake = fakeClient();
-      const { result } = renderHook(
-        () => useNanobotStream("chat-background", EMPTY_MESSAGES),
-        { wrapper: wrap(fake.client) },
-      );
-
-      act(() => {
-        fake.emit("chat-background", {
-          event: "delta",
-          chat_id: "chat-background",
-          text: "Quiet",
-        });
-        fake.emit("chat-background", {
-          event: "delta",
-          chat_id: "chat-background",
-          text: " background",
-        });
+    // Coalesces hidden-tab deltas without scheduling paint frames.
+    runSyncScenario(() => {
+      vi.useFakeTimers();
+      const visibilityDescriptor = Object.getOwnPropertyDescriptor(document, "visibilityState");
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        value: "hidden",
       });
+      const requestFrame = vi.spyOn(window, "requestAnimationFrame");
 
-      expect(requestFrame).not.toHaveBeenCalled();
-      expect(result.current.messages).toHaveLength(0);
+      try {
+        const fake = fakeClient();
+        const { result } = renderHook(
+          () => useNanobotStream("chat-background", EMPTY_MESSAGES),
+          { wrapper: wrap(fake.client) },
+        );
 
-      act(() => vi.advanceTimersByTime(1_000));
+        act(() => {
+          fake.emit("chat-background", {
+            event: "delta",
+            chat_id: "chat-background",
+            text: "Quiet",
+          });
+          fake.emit("chat-background", {
+            event: "delta",
+            chat_id: "chat-background",
+            text: " background",
+          });
+        });
 
-      expect(result.current.messages[0]).toMatchObject({
-        content: "Quiet background",
-        isStreaming: true,
-      });
-    } finally {
-      requestFrame.mockRestore();
-      if (visibilityDescriptor) {
-        Object.defineProperty(document, "visibilityState", visibilityDescriptor);
-      } else {
-        Reflect.deleteProperty(document, "visibilityState");
+        expect(requestFrame).not.toHaveBeenCalled();
+        expect(result.current.messages).toHaveLength(0);
+
+        act(() => vi.advanceTimersByTime(1_000));
+
+        expect(result.current.messages[0]).toMatchObject({
+          content: "Quiet background",
+          isStreaming: true,
+        });
+      } finally {
+        if (visibilityDescriptor) {
+          Object.defineProperty(document, "visibilityState", visibilityDescriptor);
+        } else {
+          Reflect.deleteProperty(document, "visibilityState");
+        }
       }
-      vi.useRealTimers();
-    }
-  });
-
-  it("buffers a hidden chat view and flushes its ordered deltas on return", () => {
-    vi.useFakeTimers();
-    const fake = fakeClient();
-    const Client = wrap(fake.client);
-    let visible = false;
-    const { result, rerender, unmount } = renderHook(() => useNanobotStream("hidden-view", EMPTY_MESSAGES), {
-      wrapper: ({ children }) => <Client><ThreadVisibilityContext.Provider value={visible}>{children}</ThreadVisibilityContext.Provider></Client>,
     });
-    try {
+
+    // Buffers a hidden chat view and flushes its ordered deltas on return.
+    runSyncScenario(() => {
+      vi.useFakeTimers();
+      const fake = fakeClient();
+      const Client = wrap(fake.client);
+      let visible = false;
+      const { result, rerender } = renderHook(() => useNanobotStream("hidden-view", EMPTY_MESSAGES), {
+        wrapper: ({ children }) => <Client><ThreadVisibilityContext.Provider value={visible}>{children}</ThreadVisibilityContext.Provider></Client>,
+      });
       act(() => {
         for (let seq = 1; seq <= 100; seq++) fake.emit("hidden-view", {
           event: "delta", chat_id: "hidden-view", text: "x", turn_id: "turn", turn_seq: seq,
@@ -653,149 +662,165 @@ describe("useNanobotStream", () => {
       visible = true;
       rerender();
       expect(result.current.messages[0]).toMatchObject({ content: "x".repeat(100), turnSeq: 100 });
-    } finally {
-      unmount();
-      vi.useRealTimers();
-    }
-  });
-
-  it("keeps the turn pending on disconnect without breaking a resumed stream", async () => {
-    const fake = fakeClient();
-    const { result } = renderHook(
-      () => useNanobotStream("chat-reconnect", EMPTY_MESSAGES),
-      { wrapper: wrap(fake.client) },
-    );
-
-    act(() => {
-      fake.emit("chat-reconnect", {
-        event: "goal_status",
-        chat_id: "chat-reconnect",
-        status: "running",
-        started_at: 1_700,
-      });
-      fake.emit("chat-reconnect", {
-        event: "delta",
-        chat_id: "chat-reconnect",
-        text: "partial",
-      });
-    });
-    await flushStreamFrame();
-    const assistantId = result.current.messages[0].id;
-    expect(result.current.isStreaming).toBe(true);
-
-    act(() => fake.emitStatus("reconnecting"));
-    expect(result.current.runStartedAt).toBe(1_700);
-    expect(result.current.isStreaming).toBe(true);
-    expect(result.current.messages[0]).toMatchObject({
-      id: assistantId,
-      content: "partial",
-      isStreaming: true,
-    });
-
-    act(() => {
-      fake.emitStatus("open");
-      fake.emit("chat-reconnect", {
-        event: "goal_status",
-        chat_id: "chat-reconnect",
-        status: "running",
-        started_at: 1_800,
-      });
-      fake.emit("chat-reconnect", {
-        event: "delta",
-        chat_id: "chat-reconnect",
-        text: " resumed",
-      });
-    });
-    await flushStreamFrame();
-
-    expect(result.current.runStartedAt).toBe(1_800);
-    expect(result.current.isStreaming).toBe(true);
-    expect(result.current.messages[0]).toMatchObject({
-      id: assistantId,
-      content: "partial resumed",
-      isStreaming: true,
     });
   });
 
-  it("clears stale stream state when the transport resets a run", async () => {
-    const fake = fakeClient();
-    const { result } = renderHook(
-      () => useNanobotStream("chat-reconnect-reset", EMPTY_MESSAGES),
-      { wrapper: wrap(fake.client) },
-    );
+  it("keeps the turn pending across reconnects and clears stale stream state when the transport resets a run", async () => {
+    await runScenario(async () => {
+      const fake = fakeClient();
+      const { result } = renderHook(
+        () => useNanobotStream("chat-reconnect", EMPTY_MESSAGES),
+        { wrapper: wrap(fake.client) },
+      );
 
-    act(() => {
-      fake.emit("chat-reconnect-reset", {
-        event: "goal_status",
-        chat_id: "chat-reconnect-reset",
-        status: "running",
-        started_at: 1_700,
+      act(() => {
+        fake.emit("chat-reconnect", {
+          event: "goal_status",
+          chat_id: "chat-reconnect",
+          status: "running",
+          started_at: 1_700,
+        });
+        fake.emit("chat-reconnect", {
+          event: "delta",
+          chat_id: "chat-reconnect",
+          text: "partial",
+        });
       });
-      fake.emit("chat-reconnect-reset", {
-        event: "delta",
-        chat_id: "chat-reconnect-reset",
-        text: "partial",
+      await flushStreamFrame();
+      const assistantId = result.current.messages[0].id;
+      expect(result.current.isStreaming).toBe(true);
+
+      act(() => fake.emitStatus("reconnecting"));
+      expect(result.current.runStartedAt).toBe(1_700);
+      expect(result.current.isStreaming).toBe(true);
+      expect(result.current.messages[0]).toMatchObject({
+        id: assistantId,
+        content: "partial",
+        isStreaming: true,
+      });
+
+      act(() => {
+        fake.emitStatus("open");
+        fake.emit("chat-reconnect", {
+          event: "goal_status",
+          chat_id: "chat-reconnect",
+          status: "running",
+          started_at: 1_800,
+        });
+        fake.emit("chat-reconnect", {
+          event: "delta",
+          chat_id: "chat-reconnect",
+          text: " resumed",
+        });
+      });
+      await flushStreamFrame();
+
+      expect(result.current.runStartedAt).toBe(1_800);
+      expect(result.current.isStreaming).toBe(true);
+      expect(result.current.messages[0]).toMatchObject({
+        id: assistantId,
+        content: "partial resumed",
+        isStreaming: true,
       });
     });
-    await flushStreamFrame();
-    expect(result.current.isStreaming).toBe(true);
 
-    act(() => fake.emitRunStatus("chat-reconnect-reset", null));
+    await runScenario(async () => {
+      const fake = fakeClient();
+      const { result } = renderHook(
+        () => useNanobotStream("chat-reconnect-reset", EMPTY_MESSAGES),
+        { wrapper: wrap(fake.client) },
+      );
 
-    expect(result.current.runStartedAt).toBeNull();
-    expect(result.current.isStreaming).toBe(false);
-    expect(result.current.messages[0]).toMatchObject({
-      content: "partial",
-      isStreaming: false,
+      act(() => {
+        fake.emit("chat-reconnect-reset", {
+          event: "goal_status",
+          chat_id: "chat-reconnect-reset",
+          status: "running",
+          started_at: 1_700,
+        });
+        fake.emit("chat-reconnect-reset", {
+          event: "delta",
+          chat_id: "chat-reconnect-reset",
+          text: "partial",
+        });
+      });
+      await flushStreamFrame();
+      expect(result.current.isStreaming).toBe(true);
+
+      act(() => fake.emitRunStatus("chat-reconnect-reset", null));
+
+      expect(result.current.runStartedAt).toBeNull();
+      expect(result.current.isStreaming).toBe(false);
+      expect(result.current.messages[0]).toMatchObject({
+        content: "partial",
+        isStreaming: false,
+      });
     });
   });
 
-  it("flushes pending delta text before turn_end finalizes the turn", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-flush", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    act(() => {
-      fake.emit("chat-flush", {
-        event: "delta",
-        chat_id: "chat-flush",
-        text: "final chunk",
+  it("flushes pending delta text on turn_end and stamps usage, context window, completion time, and latency", () => {
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-flush", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
       });
-      fake.emit("chat-flush", {
-        event: "turn_end",
-        chat_id: "chat-flush",
+
+      act(() => {
+        fake.emit("chat-flush", {
+          event: "delta",
+          chat_id: "chat-flush",
+          text: "final chunk",
+        });
+        fake.emit("chat-flush", {
+          event: "turn_end",
+          chat_id: "chat-flush",
+        });
       });
-    });
 
-    expect(result.current.messages).toHaveLength(1);
-    expect(result.current.messages[0]).toMatchObject({
-      role: "assistant",
-      content: "final chunk",
-      isStreaming: false,
-    });
-    expect(result.current.isStreaming).toBe(false);
-  });
-
-  it("stamps provider usage and latest context on the completed answer", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-usage", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    act(() => {
-      fake.emit("chat-usage", {
-        event: "delta",
-        chat_id: "chat-usage",
-        text: "done",
-        turn_id: "turn-usage",
+      expect(result.current.messages).toHaveLength(1);
+      expect(result.current.messages[0]).toMatchObject({
+        role: "assistant",
+        content: "final chunk",
+        isStreaming: false,
       });
-      fake.emit("chat-usage", {
-        event: "turn_end",
-        chat_id: "chat-usage",
-        turn_id: "turn-usage",
-        latency_ms: 18_200,
-        context_window_tokens: 128_000,
+      expect(result.current.isStreaming).toBe(false);
+    });
+
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-usage", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
+      });
+
+      act(() => {
+        fake.emit("chat-usage", {
+          event: "delta",
+          chat_id: "chat-usage",
+          text: "done",
+          turn_id: "turn-usage",
+        });
+        fake.emit("chat-usage", {
+          event: "turn_end",
+          chat_id: "chat-usage",
+          turn_id: "turn-usage",
+          latency_ms: 18_200,
+          context_window_tokens: 128_000,
+          usage: {
+            prompt_tokens: 12_400,
+            completion_tokens: 823,
+            cached_tokens: 9_672,
+            context_tokens: 8_100,
+            request_count: 3,
+          },
+        });
+      });
+
+      expect(result.current.messages).toHaveLength(1);
+      expect(result.current.messages[0]).toMatchObject({
+        content: "done",
+        isStreaming: false,
+        latencyMs: 18_200,
+        contextWindowTokens: 128_000,
         usage: {
           prompt_tokens: 12_400,
           completion_tokens: 823,
@@ -806,1356 +831,1572 @@ describe("useNanobotStream", () => {
       });
     });
 
-    expect(result.current.messages).toHaveLength(1);
-    expect(result.current.messages[0]).toMatchObject({
-      content: "done",
-      isStreaming: false,
-      latencyMs: 18_200,
-      contextWindowTokens: 128_000,
-      usage: {
-        prompt_tokens: 12_400,
-        completion_tokens: 823,
-        cached_tokens: 9_672,
-        context_tokens: 8_100,
-        request_count: 3,
-      },
+    runSyncScenario(() => {
+      const completedAt = Date.UTC(2026, 6, 25, 12, 34, 56);
+      vi.spyOn(Date, "now").mockReturnValue(completedAt);
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-lat", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
+      });
+
+      act(() => {
+        fake.emit("chat-lat", {
+          event: "delta",
+          chat_id: "chat-lat",
+          text: "Hi",
+        });
+      });
+
+      act(() => {
+        fake.emit("chat-lat", {
+          event: "turn_end",
+          chat_id: "chat-lat",
+          latency_ms: 2400,
+        });
+      });
+
+      const lastAssistant = [...result.current.messages]
+        .reverse()
+        .find((m) => m.role === "assistant");
+      expect(lastAssistant?.latencyMs).toBe(2400);
+      expect(lastAssistant?.completedAt).toBe(completedAt);
     });
   });
 
-  it("exposes typed recovery state and validates actions with its recovery id", async () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-recovery", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    act(() => {
-      fake.emit("chat-recovery", {
-        event: "goal_status",
-        chat_id: "chat-recovery",
-        status: "running",
-        started_at: 1_700,
+  it("exposes typed recovery state, validates continue actions, and keeps saved-reply facts consistent", async () => {
+    await runScenario(async () => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-recovery", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
       });
-    });
-    expect(result.current.runStartedAt).toBe(1_700);
 
-    act(() => {
-      fake.emit("chat-recovery", {
-        event: "recovery_state",
-        chat_id: "chat-recovery",
+      act(() => {
+        fake.emit("chat-recovery", {
+          event: "goal_status",
+          chat_id: "chat-recovery",
+          status: "running",
+          started_at: 1_700,
+        });
+      });
+      expect(result.current.runStartedAt).toBe(1_700);
+
+      act(() => {
+        fake.emit("chat-recovery", {
+          event: "recovery_state",
+          chat_id: "chat-recovery",
+          recovery_id: "recovery-1",
+          status: "awaiting_user",
+          reason: "tool_state_uncertain",
+          can_continue: false,
+        });
+      });
+
+      expect(result.current.recoveryState).toEqual({
         recovery_id: "recovery-1",
         status: "awaiting_user",
         reason: "tool_state_uncertain",
         can_continue: false,
       });
-    });
+      expect(result.current.isStreaming).toBe(false);
+      expect(result.current.runStartedAt).toBeNull();
+      expect(fake.client.getRunState("chat-recovery").active).toBe(false);
 
-    expect(result.current.recoveryState).toEqual({
-      recovery_id: "recovery-1",
-      status: "awaiting_user",
-      reason: "tool_state_uncertain",
-      can_continue: false,
-    });
-    expect(result.current.isStreaming).toBe(false);
-    expect(result.current.runStartedAt).toBeNull();
-    expect(fake.client.getRunState("chat-recovery").active).toBe(false);
-
-    act(() => {
-      fake.emit("chat-recovery", {
-        event: "recovery_state",
-        chat_id: "chat-recovery",
-        recovery_id: "recovery-1",
-        status: "awaiting_user",
-        reason: "tool_state_uncertain",
-        can_continue: true,
-      });
-    });
-
-    await act(async () => result.current.continueRecovery());
-    expect(fake.requestMutation).toHaveBeenCalledWith("recovery.continue", {
-      chat_id: "chat-recovery",
-      recovery_id: "recovery-1",
-    });
-
-    act(() => {
-      fake.emit("chat-recovery", {
-        event: "recovery_state",
-        chat_id: "chat-recovery",
-        recovery_id: "recovery-1",
-        status: "recovered",
-      });
-    });
-    expect(result.current.isStreaming).toBe(false);
-    expect(fake.client.getRunState("chat-recovery").active).toBe(false);
-  });
-
-  it.each(["awaiting_user", "resuming"] as const)(
-    "reconciles a missed model recovery event after reconnecting to %s",
-    (status) => {
-      const fake = fakeClient();
-      const { result } = renderHook(() => useNanobotStream("chat-recovery", EMPTY_MESSAGES), {
-        wrapper: wrap(fake.client),
-      });
       act(() => {
         fake.emit("chat-recovery", {
-          event: "turn_end", chat_id: "chat-recovery",
-          outcome: "failed", failure_kind: "model", failure_error_kind: "connection",
+          event: "recovery_state",
+          chat_id: "chat-recovery",
+          recovery_id: "recovery-1",
+          status: "awaiting_user",
+          reason: "tool_state_uncertain",
+          can_continue: true,
         });
       });
-      expect(result.current.streamError?.kind).toBe("model_request_failed");
+
+      await act(async () => result.current.continueRecovery());
+      expect(fake.requestMutation).toHaveBeenCalledWith("recovery.continue", {
+        chat_id: "chat-recovery",
+        recovery_id: "recovery-1",
+      });
+
       act(() => {
         fake.emit("chat-recovery", {
-          event: "attached", chat_id: "chat-recovery",
+          event: "recovery_state",
+          chat_id: "chat-recovery",
+          recovery_id: "recovery-1",
+          status: "recovered",
+        });
+      });
+      expect(result.current.isStreaming).toBe(false);
+      expect(fake.client.getRunState("chat-recovery").active).toBe(false);
+    });
+
+    for (const preserved of [true, false, undefined]) {
+      runSyncScenario(() => {
+        const fake = fakeClient();
+        const { result } = renderHook(() => useNanobotStream("chat-preserved", EMPTY_MESSAGES), {
+          wrapper: wrap(fake.client),
+        });
+        const state = {
+          recovery_id: "preserved-1", status: "awaiting_user" as const,
+          reason: "model_request_failed", failure_error_kind: "connection",
+          ...(preserved === undefined ? {} : { reply_preserved: preserved }),
+        };
+        act(() => fake.emit("chat-preserved", {
+          event: "recovery_state", chat_id: "chat-preserved", ...state,
+        }));
+        expect(result.current.recoveryState, `preserved=${String(preserved)}`).toEqual(state);
+        act(() => fake.emit("chat-preserved", {
+          event: "attached", chat_id: "chat-preserved", recovery_state: state,
+        }));
+        expect(result.current.recoveryState, `preserved=${String(preserved)}`).toEqual(state);
+      });
+    }
+  });
+
+  it("reconciles missed model recovery state on attach without letting historical recovered state clear an active turn", () => {
+    for (const status of ["awaiting_user", "resuming"] as const) {
+      runSyncScenario(() => {
+        const fake = fakeClient();
+        const { result } = renderHook(() => useNanobotStream("chat-recovery", EMPTY_MESSAGES), {
+          wrapper: wrap(fake.client),
+        });
+        act(() => {
+          fake.emit("chat-recovery", {
+            event: "turn_end", chat_id: "chat-recovery",
+            outcome: "failed", failure_kind: "model", failure_error_kind: "connection",
+          });
+        });
+        expect(result.current.streamError?.kind, `status=${status}`).toBe("model_request_failed");
+        act(() => {
+          fake.emit("chat-recovery", {
+            event: "attached", chat_id: "chat-recovery",
+            recovery_state: {
+              recovery_id: "recovery-1", status,
+              reason: status === "resuming" ? "user_confirmed" : "model_request_failed",
+              failure_error_kind: "connection",
+            },
+          });
+        });
+        expect(result.current.streamError, `status=${status}`).toBeNull();
+        expect(result.current.recoveryState?.status, `status=${status}`).toBe(status);
+        expect(result.current.isStreaming, `status=${status}`).toBe(status === "resuming");
+      });
+    }
+
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(
+        () => useNanobotStream("chat-recovered-history", EMPTY_MESSAGES),
+        { wrapper: wrap(fake.client) },
+      );
+
+      act(() => {
+        fake.emit("chat-recovered-history", {
+          event: "goal_status",
+          chat_id: "chat-recovered-history",
+          status: "running",
+          started_at: 1_700,
+        });
+        fake.emit("chat-recovered-history", {
+          event: "attached",
+          chat_id: "chat-recovered-history",
           recovery_state: {
-            recovery_id: "recovery-1", status,
-            reason: status === "resuming" ? "user_confirmed" : "model_request_failed",
-            failure_error_kind: "connection",
+            recovery_id: "old-recovery",
+            status: "recovered",
           },
         });
       });
-      expect(result.current.streamError).toBeNull();
-      expect(result.current.recoveryState?.status).toBe(status);
-      expect(result.current.isStreaming).toBe(status === "resuming");
-    },
-  );
 
-  it.each([true, false, undefined])("keeps saved-reply facts consistent live and on attach (%s)", (preserved) => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-preserved", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
+      expect(result.current.isStreaming).toBe(true);
+      expect(result.current.runStartedAt).toBe(1_700);
+      expect(fake.client.finishRunLocally).not.toHaveBeenCalled();
     });
-    const state = {
-      recovery_id: "preserved-1", status: "awaiting_user" as const,
-      reason: "model_request_failed", failure_error_kind: "connection",
-      ...(preserved === undefined ? {} : { reply_preserved: preserved }),
-    };
-    act(() => fake.emit("chat-preserved", {
-      event: "recovery_state", chat_id: "chat-preserved", ...state,
-    }));
-    expect(result.current.recoveryState).toEqual(state);
-    act(() => fake.emit("chat-preserved", {
-      event: "attached", chat_id: "chat-preserved", recovery_state: state,
-    }));
-    expect(result.current.recoveryState).toEqual(state);
   });
 
-  it("does not let historical recovered state clear a later active turn", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(
-      () => useNanobotStream("chat-recovered-history", EMPTY_MESSAGES),
-      { wrapper: wrap(fake.client) },
-    );
-
-    act(() => {
-      fake.emit("chat-recovered-history", {
-        event: "goal_status",
-        chat_id: "chat-recovered-history",
-        status: "running",
-        started_at: 1_700,
+  it("preserves proactive automation source metadata on complete, streamed, and stream_end-only assistant messages", () => {
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-cron", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
       });
-      fake.emit("chat-recovered-history", {
-        event: "attached",
-        chat_id: "chat-recovered-history",
-        recovery_state: {
-          recovery_id: "old-recovery",
-          status: "recovered",
-        },
+
+      act(() => {
+        fake.emit("chat-cron", {
+          event: "message",
+          chat_id: "chat-cron",
+          text: "Time to drink water.",
+          source: { kind: "cron", label: "drink water" },
+        });
       });
-    });
 
-    expect(result.current.isStreaming).toBe(true);
-    expect(result.current.runStartedAt).toBe(1_700);
-    expect(fake.client.finishRunLocally).not.toHaveBeenCalled();
-  });
-
-  it("preserves proactive automation source metadata on complete assistant messages", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-cron", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    act(() => {
-      fake.emit("chat-cron", {
-        event: "message",
-        chat_id: "chat-cron",
-        text: "Time to drink water.",
+      expect(result.current.messages[0]).toMatchObject({
+        role: "assistant",
+        content: "Time to drink water.",
         source: { kind: "cron", label: "drink water" },
       });
     });
 
-    expect(result.current.messages[0]).toMatchObject({
-      role: "assistant",
-      content: "Time to drink water.",
-      source: { kind: "cron", label: "drink water" },
-    });
-  });
-
-  it("preserves proactive automation source metadata on streamed assistant messages", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-cron-stream", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-    const source = { kind: "cron", label: "Repo check" };
-
-    act(() => {
-      fake.emit("chat-cron-stream", {
-        event: "delta",
-        chat_id: "chat-cron-stream",
-        text: "Repo ",
-        source,
-      });
-      fake.emit("chat-cron-stream", {
-        event: "stream_end",
-        chat_id: "chat-cron-stream",
-        source,
-      });
-      fake.emit("chat-cron-stream", {
-        event: "turn_end",
-        chat_id: "chat-cron-stream",
-      });
-    });
-
-    expect(result.current.messages[0]).toMatchObject({
-      role: "assistant",
-      content: "Repo ",
-      isStreaming: false,
-      source,
-    });
-  });
-
-  it("preserves proactive automation source metadata on stream_end final text", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-cron-stream-end", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-    const source = { kind: "cron", label: "Repo check" };
-
-    act(() => {
-      fake.emit("chat-cron-stream-end", {
-        event: "stream_end",
-        chat_id: "chat-cron-stream-end",
-        text: "Repo clean.",
-        source,
-      });
-    });
-
-    expect(result.current.messages[0]).toMatchObject({
-      role: "assistant",
-      content: "Repo clean.",
-      isStreaming: true,
-      source,
-    });
-  });
-
-  it("does not start streaming from completed trailing activity after an answer", () => {
-    const fake = fakeClient();
-    const initialMessages = [
-      {
-        id: "a1",
-        role: "assistant" as const,
-        content: "Cron test",
-        turnId: "cron:run",
-        createdAt: Date.now(),
-      },
-      {
-        id: "t1",
-        role: "tool" as const,
-        kind: "trace" as const,
-        content: "message({})",
-        traces: ["message({})"],
-        turnId: "cron:run",
-        createdAt: Date.now(),
-      },
-    ];
-
-    const { result } = renderHook(
-      () => useNanobotStream("chat-cron-done", initialMessages),
-      { wrapper: wrap(fake.client) },
-    );
-
-    expect(result.current.messages.at(-1)?.kind).toBe("trace");
-    expect(result.current.isStreaming).toBe(false);
-  });
-
-  it("restores cached tool activity according to each conversation's completed turns", () => {
-    const fake = fakeClient();
-    const initialMessages: UIMessage[] = [{
-      id: "cached-tool-activity", role: "tool", kind: "trace", content: "exec(…)",
-      traces: ["exec(…)"], turnId: "completed-tool-turn", isStreaming: true, createdAt: 1,
-    }];
-    const initialProps = {
-      chatId: "completed-tools",
-      initialMessages,
-      completedTurnIds: ["completed-tool-turn"],
-    };
-    const { result, rerender } = renderHook((props: typeof initialProps) => useNanobotStream(
-      props.chatId, props.initialMessages, false, undefined, undefined, props.completedTurnIds,
-    ), { wrapper: wrap(fake.client), initialProps });
-    expect(result.current.isStreaming).toBe(false);
-    rerender({
-      chatId: "active-tools",
-      initialMessages: [{ ...initialMessages[0], turnId: "active-tool-turn" }],
-      completedTurnIds: [],
-    });
-    expect(result.current.isStreaming).toBe(true);
-    rerender(initialProps);
-    expect(result.current.isStreaming).toBe(false);
-  });
-
-  it("drops pending stream work when switching chats", async () => {
-    const fake = fakeClient();
-    const { result, rerender } = renderHook(
-      ({ chatId }: { chatId: string }) => useNanobotStream(chatId, EMPTY_MESSAGES),
-      {
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-cron-stream", EMPTY_MESSAGES), {
         wrapper: wrap(fake.client),
-        initialProps: { chatId: "chat-old" },
-      },
-    );
-    expect(result.current.messagesKey).toBe("chat-old");
+      });
+      const source = { kind: "cron", label: "Repo check" };
 
-    act(() => {
-      fake.emit("chat-old", {
-        event: "delta",
-        chat_id: "chat-old",
-        text: "stale",
+      act(() => {
+        fake.emit("chat-cron-stream", {
+          event: "delta",
+          chat_id: "chat-cron-stream",
+          text: "Repo ",
+          source,
+        });
+        fake.emit("chat-cron-stream", {
+          event: "stream_end",
+          chat_id: "chat-cron-stream",
+          source,
+        });
+        fake.emit("chat-cron-stream", {
+          event: "turn_end",
+          chat_id: "chat-cron-stream",
+        });
+      });
+
+      expect(result.current.messages[0]).toMatchObject({
+        role: "assistant",
+        content: "Repo ",
+        isStreaming: false,
+        source,
       });
     });
 
-    rerender({ chatId: "chat-new" });
-    expect(result.current.messagesKey).toBe("chat-new");
-
-    act(() => {
-      fake.emit("chat-new", {
-        event: "delta",
-        chat_id: "chat-new",
-        text: "fresh",
-      });
-    });
-    await flushStreamFrame();
-
-    expect(result.current.messages).toHaveLength(1);
-    expect(result.current.messages[0]).toMatchObject({
-      role: "assistant",
-      content: "fresh",
-    });
-  });
-
-  it("starts in streaming mode when history shows pending tool calls", () => {
-    const fake = fakeClient();
-    const initialMessages = [{
-      id: "m1",
-      role: "assistant" as const,
-      content: "Using tools",
-      createdAt: Date.now(),
-    }];
-    const { result } = renderHook(
-      () => useNanobotStream("chat-p", initialMessages, true),
-      {
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-cron-stream-end", EMPTY_MESSAGES), {
         wrapper: wrap(fake.client),
-      },
-    );
+      });
+      const source = { kind: "cron", label: "Repo check" };
 
-    expect(result.current.isStreaming).toBe(true);
+      act(() => {
+        fake.emit("chat-cron-stream-end", {
+          event: "stream_end",
+          chat_id: "chat-cron-stream-end",
+          text: "Repo clean.",
+          source,
+        });
+      });
+
+      expect(result.current.messages[0]).toMatchObject({
+        role: "assistant",
+        content: "Repo clean.",
+        isStreaming: true,
+        source,
+      });
+    });
   });
 
-  it("collapses consecutive tool_hint frames into one trace row", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-t", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    act(() => {
-      fake.emit("chat-t", {
-        event: "message",
-        chat_id: "chat-t",
-        text: 'weather("get")',
-        kind: "tool_hint",
-      });
-      fake.emit("chat-t", {
-        event: "message",
-        chat_id: "chat-t",
-        text: 'search "hk weather"',
-        kind: "tool_hint",
-      });
-    });
-
-    expect(result.current.messages).toHaveLength(1);
-    expect(result.current.messages[0].kind).toBe("trace");
-    expect(result.current.messages[0].role).toBe("tool");
-    expect(result.current.messages[0].traces).toEqual([
-      'weather("get")',
-      'search "hk weather"',
-    ]);
-
-    act(() => {
-      fake.emit("chat-t", {
-        event: "message",
-        chat_id: "chat-t",
-        text: "## Summary",
-      });
-    });
-
-    expect(result.current.messages).toHaveLength(2);
-    expect(result.current.messages[1].role).toBe("assistant");
-    expect(result.current.messages[1].kind).toBeUndefined();
-  });
-
-  it("treats progress with arbitrary agent_ui like ordinary trace text", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-au", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-    act(() => {
-      fake.emit("chat-au", {
-        event: "message",
-        chat_id: "chat-au",
-        text: "progress · panel tick",
-        kind: "progress",
-        agent_ui: {
-          kind: "panel",
-          data: { version: 1, event: "tick", id: "x1" },
+  it("initializes streaming state from hydrated history and completed turns and drops pending work when switching chats", async () => {
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const initialMessages = [
+        {
+          id: "a1",
+          role: "assistant" as const,
+          content: "Cron test",
+          turnId: "cron:run",
+          createdAt: Date.now(),
         },
+        {
+          id: "t1",
+          role: "tool" as const,
+          kind: "trace" as const,
+          content: "message({})",
+          traces: ["message({})"],
+          turnId: "cron:run",
+          createdAt: Date.now(),
+        },
+      ];
+
+      const { result } = renderHook(
+        () => useNanobotStream("chat-cron-done", initialMessages),
+        { wrapper: wrap(fake.client) },
+      );
+
+      expect(result.current.messages.at(-1)?.kind).toBe("trace");
+      expect(result.current.isStreaming).toBe(false);
+    });
+
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const initialMessages: UIMessage[] = [{
+        id: "cached-tool-activity", role: "tool", kind: "trace", content: "exec(…)",
+        traces: ["exec(…)"], turnId: "completed-tool-turn", isStreaming: true, createdAt: 1,
+      }];
+      const initialProps = {
+        chatId: "completed-tools",
+        initialMessages,
+        completedTurnIds: ["completed-tool-turn"],
+      };
+      const { result, rerender } = renderHook((props: typeof initialProps) => useNanobotStream(
+        props.chatId, props.initialMessages, false, undefined, undefined, props.completedTurnIds,
+      ), { wrapper: wrap(fake.client), initialProps });
+      expect(result.current.isStreaming).toBe(false);
+      rerender({
+        chatId: "active-tools",
+        initialMessages: [{ ...initialMessages[0], turnId: "active-tool-turn" }],
+        completedTurnIds: [],
+      });
+      expect(result.current.isStreaming).toBe(true);
+      rerender(initialProps);
+      expect(result.current.isStreaming).toBe(false);
+    });
+
+    await runScenario(async () => {
+      const fake = fakeClient();
+      const { result, rerender } = renderHook(
+        ({ chatId }: { chatId: string }) => useNanobotStream(chatId, EMPTY_MESSAGES),
+        {
+          wrapper: wrap(fake.client),
+          initialProps: { chatId: "chat-old" },
+        },
+      );
+      expect(result.current.messagesKey).toBe("chat-old");
+
+      act(() => {
+        fake.emit("chat-old", {
+          event: "delta",
+          chat_id: "chat-old",
+          text: "stale",
+        });
+      });
+
+      rerender({ chatId: "chat-new" });
+      expect(result.current.messagesKey).toBe("chat-new");
+
+      act(() => {
+        fake.emit("chat-new", {
+          event: "delta",
+          chat_id: "chat-new",
+          text: "fresh",
+        });
+      });
+      await flushStreamFrame();
+
+      expect(result.current.messages).toHaveLength(1);
+      expect(result.current.messages[0]).toMatchObject({
+        role: "assistant",
+        content: "fresh",
       });
     });
-    expect(result.current.messages).toHaveLength(1);
-    expect(result.current.messages[0].kind).toBe("trace");
-    expect(result.current.messages[0].content).toContain("panel tick");
+
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const initialMessages = [{
+        id: "m1",
+        role: "assistant" as const,
+        content: "Using tools",
+        createdAt: Date.now(),
+      }];
+      const { result } = renderHook(
+        () => useNanobotStream("chat-p", initialMessages, true),
+        { wrapper: wrap(fake.client) },
+      );
+
+      expect(result.current.isStreaming).toBe(true);
+    });
   });
 
-  it("renders live tool traces from structured tool events", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-tool-events", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    act(() => {
-      fake.emit("chat-tool-events", {
-        event: "message",
-        chat_id: "chat-tool-events",
-        text: 'search "hermes"',
-        kind: "tool_hint",
-        tool_events: [
-          {
-            phase: "start",
-            name: "web_search",
-            arguments: { query: "NousResearch hermes-agent", count: 8 },
-          },
-          {
-            phase: "start",
-            name: "web_search",
-            arguments: { query: "hermes-agent GitHub stars", count: 8 },
-          },
-        ],
+  it("collapses tool hints, agent_ui progress, and structured tool_events into trace rows", () => {
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-t", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
       });
+
+      act(() => {
+        fake.emit("chat-t", {
+          event: "message",
+          chat_id: "chat-t",
+          text: 'weather("get")',
+          kind: "tool_hint",
+        });
+        fake.emit("chat-t", {
+          event: "message",
+          chat_id: "chat-t",
+          text: 'search "hk weather"',
+          kind: "tool_hint",
+        });
+      });
+
+      expect(result.current.messages).toHaveLength(1);
+      expect(result.current.messages[0].kind).toBe("trace");
+      expect(result.current.messages[0].role).toBe("tool");
+      expect(result.current.messages[0].traces).toEqual([
+        'weather("get")',
+        'search "hk weather"',
+      ]);
+
+      act(() => {
+        fake.emit("chat-t", {
+          event: "message",
+          chat_id: "chat-t",
+          text: "## Summary",
+        });
+      });
+
+      expect(result.current.messages).toHaveLength(2);
+      expect(result.current.messages[1].role).toBe("assistant");
+      expect(result.current.messages[1].kind).toBeUndefined();
     });
 
-    expect(result.current.messages).toHaveLength(1);
-    expect(result.current.messages[0].traces).toEqual([
-      'web_search({"query":"NousResearch hermes-agent","count":8})',
-      'web_search({"query":"hermes-agent GitHub stars","count":8})',
-    ]);
-    expect(result.current.messages[0].content).toBe(
-      'web_search({"query":"hermes-agent GitHub stars","count":8})',
-    );
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-au", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
+      });
+      act(() => {
+        fake.emit("chat-au", {
+          event: "message",
+          chat_id: "chat-au",
+          text: "progress · panel tick",
+          kind: "progress",
+          agent_ui: {
+            kind: "panel",
+            data: { version: 1, event: "tick", id: "x1" },
+          },
+        });
+      });
+      expect(result.current.messages).toHaveLength(1);
+      expect(result.current.messages[0].kind).toBe("trace");
+      expect(result.current.messages[0].content).toContain("panel tick");
+    });
+
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-tool-events", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
+      });
+
+      act(() => {
+        fake.emit("chat-tool-events", {
+          event: "message",
+          chat_id: "chat-tool-events",
+          text: 'search "hermes"',
+          kind: "tool_hint",
+          tool_events: [
+            {
+              phase: "start",
+              name: "web_search",
+              arguments: { query: "NousResearch hermes-agent", count: 8 },
+            },
+            {
+              phase: "start",
+              name: "web_search",
+              arguments: { query: "hermes-agent GitHub stars", count: 8 },
+            },
+          ],
+        });
+      });
+
+      expect(result.current.messages).toHaveLength(1);
+      expect(result.current.messages[0].traces).toEqual([
+        'web_search({"query":"NousResearch hermes-agent","count":8})',
+        'web_search({"query":"hermes-agent GitHub stars","count":8})',
+      ]);
+      expect(result.current.messages[0].content).toBe(
+        'web_search({"query":"hermes-agent GitHub stars","count":8})',
+      );
+    });
   });
 
-  it("dedupes finish-phase tool events after their start trace", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-tool-finish", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    act(() => {
-      fake.emit("chat-tool-finish", {
-        event: "message",
-        chat_id: "chat-tool-finish",
-        text: 'exec({"cmd":"ls"})',
-        kind: "tool_hint",
-        tool_events: [{
-          phase: "start",
-          call_id: "call-exec",
-          name: "exec",
-          arguments: { cmd: "ls" },
-        }],
+  it("dedupes finish/error tool events, preserves phase updates, and upgrades hosted search placeholders", () => {
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-tool-finish", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
       });
-      fake.emit("chat-tool-finish", {
-        event: "message",
-        chat_id: "chat-tool-finish",
-        text: "",
-        kind: "progress",
-        tool_events: [
-          {
-            phase: "end",
+
+      act(() => {
+        fake.emit("chat-tool-finish", {
+          event: "message",
+          chat_id: "chat-tool-finish",
+          text: 'exec({"cmd":"ls"})',
+          kind: "tool_hint",
+          tool_events: [{
+            phase: "start",
             call_id: "call-exec",
             name: "exec",
             arguments: { cmd: "ls" },
-            result: "ok",
-          },
-          {
+          }],
+        });
+        fake.emit("chat-tool-finish", {
+          event: "message",
+          chat_id: "chat-tool-finish",
+          text: "",
+          kind: "progress",
+          tool_events: [
+            {
+              phase: "end",
+              call_id: "call-exec",
+              name: "exec",
+              arguments: { cmd: "ls" },
+              result: "ok",
+            },
+            {
+              phase: "error",
+              call_id: "call-read",
+              name: "read_file",
+              arguments: { path: "notes.md" },
+              error: "missing",
+            },
+          ],
+        });
+      });
+
+      expect(result.current.messages).toHaveLength(1);
+      expect(result.current.messages[0].traces).toEqual([
+        'exec({"cmd":"ls"})',
+        'read_file({"path":"notes.md"})',
+      ]);
+      expect(result.current.messages[0].toolEvents).toMatchObject([
+        { phase: "end", call_id: "call-exec", name: "exec" },
+        { phase: "error", call_id: "call-read", name: "read_file", error: "missing" },
+      ]);
+    });
+
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-hosted-search", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
+      });
+
+      act(() => {
+        fake.emit("chat-hosted-search", {
+          event: "message",
+          chat_id: "chat-hosted-search",
+          text: "web_search()",
+          kind: "tool_hint",
+          tool_events: [{
+            phase: "start",
+            call_id: "ws-1",
+            name: "web_search",
+            arguments: {},
+          }],
+        });
+        fake.emit("chat-hosted-search", {
+          event: "message",
+          chat_id: "chat-hosted-search",
+          text: "",
+          kind: "progress",
+          tool_events: [{
+            phase: "end",
+            call_id: "ws-1",
+            name: "web_search",
+            arguments: { query: "nanobot news" },
+            result: { status: "completed" },
+          }],
+        });
+      });
+
+      expect(result.current.messages).toHaveLength(1);
+      expect(result.current.messages[0].traces).toEqual([
+        'web_search({"query":"nanobot news"})',
+      ]);
+      expect(result.current.messages[0].toolEvents).toMatchObject([{
+        phase: "end",
+        call_id: "ws-1",
+        arguments: { query: "nanobot news" },
+      }]);
+    });
+
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-tool-phase", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
+      });
+
+      const args = { name: "github", args: ["repo", "view"], json: "true" };
+      act(() => {
+        fake.emit("chat-tool-phase", {
+          event: "message",
+          chat_id: "chat-tool-phase",
+          text: "",
+          kind: "tool_hint",
+          tool_events: [{
+            phase: "start",
+            call_id: "call-cli",
+            name: "run_cli_app",
+            arguments: args,
+          }],
+        });
+        fake.emit("chat-tool-phase", {
+          event: "message",
+          chat_id: "chat-tool-phase",
+          text: "",
+          kind: "progress",
+          tool_events: [{
             phase: "error",
-            call_id: "call-read",
-            name: "read_file",
-            arguments: { path: "notes.md" },
-            error: "missing",
-          },
-        ],
+            call_id: "call-cli",
+            name: "run_cli_app",
+            arguments: args,
+            error: "Error: CLI app 'github' not found",
+          }],
+        });
       });
-    });
 
-    expect(result.current.messages).toHaveLength(1);
-    expect(result.current.messages[0].traces).toEqual([
-      'exec({"cmd":"ls"})',
-      'read_file({"path":"notes.md"})',
-    ]);
-    expect(result.current.messages[0].toolEvents).toMatchObject([
-      { phase: "end", call_id: "call-exec", name: "exec" },
-      { phase: "error", call_id: "call-read", name: "read_file", error: "missing" },
-    ]);
-  });
-
-  it("replaces a hosted search placeholder when its query arrives", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-hosted-search", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    act(() => {
-      fake.emit("chat-hosted-search", {
-        event: "message",
-        chat_id: "chat-hosted-search",
-        text: "web_search()",
-        kind: "tool_hint",
-        tool_events: [{
-          phase: "start",
-          call_id: "ws-1",
-          name: "web_search",
-          arguments: {},
-        }],
-      });
-      fake.emit("chat-hosted-search", {
-        event: "message",
-        chat_id: "chat-hosted-search",
-        text: "",
-        kind: "progress",
-        tool_events: [{
-          phase: "end",
-          call_id: "ws-1",
-          name: "web_search",
-          arguments: { query: "nanobot news" },
-          result: { status: "completed" },
-        }],
-      });
-    });
-
-    expect(result.current.messages).toHaveLength(1);
-    expect(result.current.messages[0].traces).toEqual([
-      'web_search({"query":"nanobot news"})',
-    ]);
-    expect(result.current.messages[0].toolEvents).toMatchObject([{
-      phase: "end",
-      call_id: "ws-1",
-      arguments: { query: "nanobot news" },
-    }]);
-  });
-
-  it("keeps phase updates when a tool event trace line is deduped", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-tool-phase", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    const args = { name: "github", args: ["repo", "view"], json: "true" };
-    act(() => {
-      fake.emit("chat-tool-phase", {
-        event: "message",
-        chat_id: "chat-tool-phase",
-        text: "",
-        kind: "tool_hint",
-        tool_events: [{
-          phase: "start",
-          call_id: "call-cli",
-          name: "run_cli_app",
-          arguments: args,
-        }],
-      });
-      fake.emit("chat-tool-phase", {
-        event: "message",
-        chat_id: "chat-tool-phase",
-        text: "",
-        kind: "progress",
-        tool_events: [{
+      expect(result.current.messages[0].traces).toEqual([
+        'run_cli_app({"name":"github","args":["repo","view"],"json":"true"})',
+      ]);
+      expect(result.current.messages[0].toolEvents).toMatchObject([
+        {
           phase: "error",
           call_id: "call-cli",
           name: "run_cli_app",
-          arguments: args,
           error: "Error: CLI app 'github' not found",
-        }],
-      });
+        },
+      ]);
     });
-
-    expect(result.current.messages[0].traces).toEqual([
-      'run_cli_app({"name":"github","args":["repo","view"],"json":"true"})',
-    ]);
-    expect(result.current.messages[0].toolEvents).toMatchObject([
-      {
-        phase: "error",
-        call_id: "call-cli",
-        name: "run_cli_app",
-        error: "Error: CLI app 'github' not found",
-      },
-    ]);
   });
 
-  it("renders live file_edit events as their own activity trace", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-file-edit", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
+  it("renders live file_edit activity separately from non-file tool traces and replaces matching file tool events", () => {
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-file-edit", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
+      });
 
-    act(() => {
-      fake.emit("chat-file-edit", {
-        event: "message",
-        chat_id: "chat-file-edit",
-        text: 'write_file({"path":"foo.txt"})',
-        kind: "tool_hint",
+      act(() => {
+        fake.emit("chat-file-edit", {
+          event: "message",
+          chat_id: "chat-file-edit",
+          text: 'write_file({"path":"foo.txt"})',
+          kind: "tool_hint",
+        });
+        fake.emit("chat-file-edit", {
+          event: "file_edit",
+          chat_id: "chat-file-edit",
+          edits: [{
+            call_id: "call-write",
+            tool: "write_file",
+            path: "foo.txt",
+            phase: "start",
+            added: 1,
+            deleted: 0,
+            approximate: true,
+            status: "editing",
+          }],
+        });
+        fake.emit("chat-file-edit", {
+          event: "file_edit",
+          chat_id: "chat-file-edit",
+          edits: [{
+            call_id: "call-write",
+            tool: "write_file",
+            path: "foo.txt",
+            phase: "end",
+            added: 3,
+            deleted: 1,
+            approximate: false,
+            status: "done",
+          }],
+        });
       });
-      fake.emit("chat-file-edit", {
-        event: "file_edit",
-        chat_id: "chat-file-edit",
-        edits: [{
-          call_id: "call-write",
-          tool: "write_file",
-          path: "foo.txt",
-          phase: "start",
-          added: 1,
-          deleted: 0,
-          approximate: true,
-          status: "editing",
-        }],
+
+      expect(result.current.messages).toHaveLength(2);
+      expect(result.current.messages[0]).toMatchObject({
+        role: "tool",
+        kind: "trace",
+        traces: ['write_file({"path":"foo.txt"})'],
       });
-      fake.emit("chat-file-edit", {
-        event: "file_edit",
-        chat_id: "chat-file-edit",
-        edits: [{
+      expect(result.current.messages[1]).toMatchObject({
+        role: "tool",
+        kind: "trace",
+        fileEdits: [{
           call_id: "call-write",
-          tool: "write_file",
-          path: "foo.txt",
-          phase: "end",
+          status: "done",
           added: 3,
           deleted: 1,
           approximate: false,
-          status: "done",
         }],
       });
+      expect(result.current.messages[1].activitySegmentId).toBeTruthy();
+      expect(result.current.messages[1].activitySegmentId).not.toBe(
+        result.current.messages[0].activitySegmentId,
+      );
     });
 
-    expect(result.current.messages).toHaveLength(2);
-    expect(result.current.messages[0]).toMatchObject({
-      role: "tool",
-      kind: "trace",
-      traces: ['write_file({"path":"foo.txt"})'],
-    });
-    expect(result.current.messages[1]).toMatchObject({
-      role: "tool",
-      kind: "trace",
-      fileEdits: [{
-        call_id: "call-write",
-        status: "done",
-        added: 3,
-        deleted: 1,
-        approximate: false,
-      }],
-    });
-    expect(result.current.messages[1].activitySegmentId).toBeTruthy();
-    expect(result.current.messages[1].activitySegmentId).not.toBe(
-      result.current.messages[0].activitySegmentId,
-    );
-  });
-
-  it("replaces matching write_file tool events with live file edit activity", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-file-edit-events", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    act(() => {
-      fake.emit("chat-file-edit-events", {
-        event: "message",
-        chat_id: "chat-file-edit-events",
-        text: 'write_file({"path":"foo.txt"})',
-        kind: "tool_hint",
-        tool_events: [{
-          phase: "start",
-          call_id: "call-write",
-          name: "write_file",
-          arguments: { path: "foo.txt", content: "hello\n" },
-        }],
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-file-edit-events", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
       });
-      fake.emit("chat-file-edit-events", {
-        event: "file_edit",
-        chat_id: "chat-file-edit-events",
-        edits: [{
-          call_id: "call-write",
-          tool: "write_file",
-          path: "foo.txt",
-          phase: "start",
-          added: 1,
-          deleted: 0,
-          approximate: true,
-          status: "editing",
-        }],
-      });
-      fake.emit("chat-file-edit-events", {
-        event: "message",
-        chat_id: "chat-file-edit-events",
-        text: "",
-        kind: "progress",
-        tool_events: [{
-          phase: "end",
-          call_id: "call-write",
-          name: "write_file",
-          arguments: { path: "foo.txt", content: "hello\n" },
-          result: "ok",
-        }],
-      });
-    });
 
-    expect(result.current.messages).toHaveLength(1);
-    expect(result.current.messages[0]).toMatchObject({
-      role: "tool",
-      kind: "trace",
-      traces: [],
-      fileEdits: [{
-        call_id: "call-write",
-        tool: "write_file",
-        path: "foo.txt",
-        status: "editing",
-      }],
-    });
-    expect(result.current.messages[0].toolEvents).toBeUndefined();
-  });
-
-  it("keeps live file edits separate from mixed non-file tool traces", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-file-edit-mixed-tools", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    act(() => {
-      fake.emit("chat-file-edit-mixed-tools", {
-        event: "message",
-        chat_id: "chat-file-edit-mixed-tools",
-        text: "",
-        kind: "tool_hint",
-        tool_events: [
-          {
-            phase: "start",
-            call_id: "call-read",
-            name: "read_file",
-            arguments: { path: "quicksort.py" },
-          },
-          {
+      act(() => {
+        fake.emit("chat-file-edit-events", {
+          event: "message",
+          chat_id: "chat-file-edit-events",
+          text: 'write_file({"path":"foo.txt"})',
+          kind: "tool_hint",
+          tool_events: [{
             phase: "start",
             call_id: "call-write",
             name: "write_file",
-            arguments: { path: "sorting/quicksort.py", content: "def quicksort():\n" },
-          },
-        ],
+            arguments: { path: "foo.txt", content: "hello\n" },
+          }],
+        });
+        fake.emit("chat-file-edit-events", {
+          event: "file_edit",
+          chat_id: "chat-file-edit-events",
+          edits: [{
+            call_id: "call-write",
+            tool: "write_file",
+            path: "foo.txt",
+            phase: "start",
+            added: 1,
+            deleted: 0,
+            approximate: true,
+            status: "editing",
+          }],
+        });
+        fake.emit("chat-file-edit-events", {
+          event: "message",
+          chat_id: "chat-file-edit-events",
+          text: "",
+          kind: "progress",
+          tool_events: [{
+            phase: "end",
+            call_id: "call-write",
+            name: "write_file",
+            arguments: { path: "foo.txt", content: "hello\n" },
+            result: "ok",
+          }],
+        });
       });
-      fake.emit("chat-file-edit-mixed-tools", {
-        event: "file_edit",
-        chat_id: "chat-file-edit-mixed-tools",
-        edits: [{
+
+      expect(result.current.messages).toHaveLength(1);
+      expect(result.current.messages[0]).toMatchObject({
+        role: "tool",
+        kind: "trace",
+        traces: [],
+        fileEdits: [{
+          call_id: "call-write",
+          tool: "write_file",
+          path: "foo.txt",
+          status: "editing",
+        }],
+      });
+      expect(result.current.messages[0].toolEvents).toBeUndefined();
+    });
+
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-file-edit-mixed-tools", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
+      });
+
+      act(() => {
+        fake.emit("chat-file-edit-mixed-tools", {
+          event: "message",
+          chat_id: "chat-file-edit-mixed-tools",
+          text: "",
+          kind: "tool_hint",
+          tool_events: [
+            {
+              phase: "start",
+              call_id: "call-read",
+              name: "read_file",
+              arguments: { path: "quicksort.py" },
+            },
+            {
+              phase: "start",
+              call_id: "call-write",
+              name: "write_file",
+              arguments: { path: "sorting/quicksort.py", content: "def quicksort():\n" },
+            },
+          ],
+        });
+        fake.emit("chat-file-edit-mixed-tools", {
+          event: "file_edit",
+          chat_id: "chat-file-edit-mixed-tools",
+          edits: [{
+            call_id: "call-write",
+            tool: "write_file",
+            path: "sorting/quicksort.py",
+            phase: "end",
+            added: 3,
+            deleted: 0,
+            approximate: false,
+            status: "done",
+          }],
+        });
+      });
+
+      expect(result.current.messages).toHaveLength(2);
+      expect(result.current.messages[0]).toMatchObject({
+        role: "tool",
+        kind: "trace",
+        traces: ['read_file({"path":"quicksort.py"})'],
+      });
+      expect(result.current.messages[0].toolEvents?.map((event) => event.name)).toEqual(["read_file"]);
+      expect(result.current.messages[0].fileEdits).toBeUndefined();
+      expect(result.current.messages[1]).toMatchObject({
+        role: "tool",
+        kind: "trace",
+        traces: [],
+        fileEdits: [{
           call_id: "call-write",
           tool: "write_file",
           path: "sorting/quicksort.py",
-          phase: "end",
-          added: 3,
-          deleted: 0,
-          approximate: false,
           status: "done",
         }],
       });
+      expect(result.current.messages[1].toolEvents).toBeUndefined();
+    });
+  });
+
+  it("handles multi-file apply_patch, pending file_edit placeholder upgrades, and updates after interleaved progress", () => {
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-apply-patch-many", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
+      });
+
+      act(() => {
+        fake.emit("chat-apply-patch-many", {
+          event: "message",
+          chat_id: "chat-apply-patch-many",
+          text: "apply_patch()",
+          kind: "tool_hint",
+          tool_events: [{
+            phase: "start",
+            call_id: "call-patch",
+            name: "apply_patch",
+            arguments: { edits: [] },
+          }],
+        });
+        fake.emit("chat-apply-patch-many", {
+          event: "file_edit",
+          chat_id: "chat-apply-patch-many",
+          edits: [
+            {
+              call_id: "call-patch",
+              tool: "apply_patch",
+              path: "USER.md",
+              phase: "end",
+              added: 0,
+              deleted: 3,
+              approximate: false,
+              status: "done",
+            },
+            {
+              call_id: "call-patch",
+              tool: "apply_patch",
+              path: "MEMORY.md",
+              phase: "end",
+              added: 0,
+              deleted: 4,
+              approximate: false,
+              status: "done",
+            },
+          ],
+        });
+      });
+
+      expect(result.current.messages).toHaveLength(1);
+      expect(result.current.messages[0].traces).toEqual([]);
+      expect(result.current.messages[0].toolEvents).toBeUndefined();
+      expect(result.current.messages[0].fileEdits?.map((edit) => edit.path)).toEqual([
+        "USER.md",
+        "MEMORY.md",
+      ]);
     });
 
-    expect(result.current.messages).toHaveLength(2);
-    expect(result.current.messages[0]).toMatchObject({
-      role: "tool",
-      kind: "trace",
-      traces: ['read_file({"path":"quicksort.py"})'],
-    });
-    expect(result.current.messages[0].toolEvents?.map((event) => event.name)).toEqual(["read_file"]);
-    expect(result.current.messages[0].fileEdits).toBeUndefined();
-    expect(result.current.messages[1]).toMatchObject({
-      role: "tool",
-      kind: "trace",
-      traces: [],
-      fileEdits: [{
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-file-edit-pending", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
+      });
+
+      act(() => {
+        fake.emit("chat-file-edit-pending", {
+          event: "file_edit",
+          chat_id: "chat-file-edit-pending",
+          edits: [{
+            call_id: "call-write",
+            tool: "write_file",
+            path: "",
+            phase: "start",
+            added: 1,
+            deleted: 0,
+            approximate: true,
+            status: "editing",
+            pending: true,
+          }],
+        });
+        fake.emit("chat-file-edit-pending", {
+          event: "file_edit",
+          chat_id: "chat-file-edit-pending",
+          edits: [{
+            call_id: "call-write",
+            tool: "write_file",
+            path: "foo.txt",
+            phase: "start",
+            added: 12,
+            deleted: 0,
+            approximate: true,
+            status: "editing",
+          }],
+        });
+      });
+
+      const fileEditMessages = result.current.messages.filter((message) => message.fileEdits?.length);
+      expect(fileEditMessages).toHaveLength(1);
+      expect(fileEditMessages[0].fileEdits).toEqual([{
         call_id: "call-write",
         tool: "write_file",
-        path: "sorting/quicksort.py",
+        path: "foo.txt",
+        phase: "start",
+        added: 12,
+        deleted: 0,
+        approximate: true,
+        status: "editing",
+      }]);
+    });
+
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-file-edit-progress", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
+      });
+
+      act(() => {
+        fake.emit("chat-file-edit-progress", {
+          event: "message",
+          chat_id: "chat-file-edit-progress",
+          text: 'write_file({"path":"foo.txt"})',
+          kind: "tool_hint",
+        });
+        fake.emit("chat-file-edit-progress", {
+          event: "file_edit",
+          chat_id: "chat-file-edit-progress",
+          edits: [{
+            call_id: "call-write",
+            tool: "write_file",
+            path: "foo.txt",
+            phase: "start",
+            added: 12,
+            deleted: 0,
+            approximate: true,
+            status: "editing",
+          }],
+        });
+        fake.emit("chat-file-edit-progress", {
+          event: "message",
+          chat_id: "chat-file-edit-progress",
+          text: "still working",
+          kind: "progress",
+        });
+        fake.emit("chat-file-edit-progress", {
+          event: "file_edit",
+          chat_id: "chat-file-edit-progress",
+          edits: [{
+            call_id: "call-write",
+            tool: "write_file",
+            path: "foo.txt",
+            phase: "end",
+            added: 30,
+            deleted: 0,
+            approximate: false,
+            status: "done",
+          }],
+        });
+      });
+
+      const fileEditMessages = result.current.messages.filter((message) => message.fileEdits?.length);
+      expect(fileEditMessages).toHaveLength(1);
+      expect(fileEditMessages[0].fileEdits).toEqual([{
+        call_id: "call-write",
+        tool: "write_file",
+        path: "foo.txt",
+        phase: "end",
+        added: 30,
+        deleted: 0,
+        approximate: false,
         status: "done",
-      }],
-    });
-    expect(result.current.messages[1].toolEvents).toBeUndefined();
-  });
-
-  it("keeps every file from one apply_patch call", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-apply-patch-many", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    act(() => {
-      fake.emit("chat-apply-patch-many", {
-        event: "message",
-        chat_id: "chat-apply-patch-many",
-        text: "apply_patch()",
-        kind: "tool_hint",
-        tool_events: [{
-          phase: "start",
-          call_id: "call-patch",
-          name: "apply_patch",
-          arguments: { edits: [] },
-        }],
-      });
-      fake.emit("chat-apply-patch-many", {
-        event: "file_edit",
-        chat_id: "chat-apply-patch-many",
-        edits: [
-          {
-            call_id: "call-patch",
-            tool: "apply_patch",
-            path: "USER.md",
-            phase: "end",
-            added: 0,
-            deleted: 3,
-            approximate: false,
-            status: "done",
-          },
-          {
-            call_id: "call-patch",
-            tool: "apply_patch",
-            path: "MEMORY.md",
-            phase: "end",
-            added: 0,
-            deleted: 4,
-            approximate: false,
-            status: "done",
-          },
-        ],
-      });
-    });
-
-    expect(result.current.messages).toHaveLength(1);
-    expect(result.current.messages[0].traces).toEqual([]);
-    expect(result.current.messages[0].toolEvents).toBeUndefined();
-    expect(result.current.messages[0].fileEdits?.map((edit) => edit.path)).toEqual([
-      "USER.md",
-      "MEMORY.md",
-    ]);
-  });
-
-  it("upgrades pending file_edit placeholders when the path arrives", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-file-edit-pending", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    act(() => {
-      fake.emit("chat-file-edit-pending", {
-        event: "file_edit",
-        chat_id: "chat-file-edit-pending",
-        edits: [{
-          call_id: "call-write",
-          tool: "write_file",
-          path: "",
-          phase: "start",
-          added: 1,
-          deleted: 0,
-          approximate: true,
-          status: "editing",
-          pending: true,
-        }],
-      });
-      fake.emit("chat-file-edit-pending", {
-        event: "file_edit",
-        chat_id: "chat-file-edit-pending",
-        edits: [{
-          call_id: "call-write",
-          tool: "write_file",
-          path: "foo.txt",
-          phase: "start",
-          added: 12,
-          deleted: 0,
-          approximate: true,
-          status: "editing",
-        }],
-      });
-    });
-
-    const fileEditMessages = result.current.messages.filter((message) => message.fileEdits?.length);
-    expect(fileEditMessages).toHaveLength(1);
-    expect(fileEditMessages[0].fileEdits).toEqual([{
-      call_id: "call-write",
-      tool: "write_file",
-      path: "foo.txt",
-      phase: "start",
-      added: 12,
-      deleted: 0,
-      approximate: true,
-      status: "editing",
-    }]);
-  });
-
-  it("merges file_edit updates after interleaved progress events", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-file-edit-progress", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    act(() => {
-      fake.emit("chat-file-edit-progress", {
-        event: "message",
-        chat_id: "chat-file-edit-progress",
-        text: 'write_file({"path":"foo.txt"})',
-        kind: "tool_hint",
-      });
-      fake.emit("chat-file-edit-progress", {
-        event: "file_edit",
-        chat_id: "chat-file-edit-progress",
-        edits: [{
-          call_id: "call-write",
-          tool: "write_file",
-          path: "foo.txt",
-          phase: "start",
-          added: 12,
-          deleted: 0,
-          approximate: true,
-          status: "editing",
-        }],
-      });
-      fake.emit("chat-file-edit-progress", {
-        event: "message",
-        chat_id: "chat-file-edit-progress",
-        text: "still working",
-        kind: "progress",
-      });
-      fake.emit("chat-file-edit-progress", {
-        event: "file_edit",
-        chat_id: "chat-file-edit-progress",
-        edits: [{
-          call_id: "call-write",
-          tool: "write_file",
-          path: "foo.txt",
-          phase: "end",
-          added: 30,
-          deleted: 0,
-          approximate: false,
-          status: "done",
-        }],
-      });
-    });
-
-    const fileEditMessages = result.current.messages.filter((message) => message.fileEdits?.length);
-    expect(fileEditMessages).toHaveLength(1);
-    expect(fileEditMessages[0].fileEdits).toEqual([{
-      call_id: "call-write",
-      tool: "write_file",
-      path: "foo.txt",
-      phase: "end",
-      added: 30,
-      deleted: 0,
-      approximate: false,
-      status: "done",
-    }]);
-  });
-
-  it("keeps interrupted pre-tool text as assistant output before activity", async () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-stream-segments", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    act(() => {
-      fake.emit("chat-stream-segments", {
-        event: "delta",
-        chat_id: "chat-stream-segments",
-        text: "I created the files.",
-      });
-      fake.emit("chat-stream-segments", {
-        event: "stream_end",
-        chat_id: "chat-stream-segments",
-      });
-      fake.emit("chat-stream-segments", {
-        event: "message",
-        chat_id: "chat-stream-segments",
-        text: 'write_file({"path":"minecraft-fps/options.txt"})',
-        kind: "tool_hint",
-      });
-      fake.emit("chat-stream-segments", {
-        event: "delta",
-        chat_id: "chat-stream-segments",
-        text: "Now I will summarize the edits.",
-      });
-    });
-
-    await flushStreamFrame();
-
-    expect(result.current.messages).toHaveLength(3);
-    expect(result.current.messages[0]).toMatchObject({
-      role: "assistant",
-      content: "I created the files.",
-    });
-    expect(result.current.messages[1]).toMatchObject({
-      role: "tool",
-      kind: "trace",
-      traces: ['write_file({"path":"minecraft-fps/options.txt"})'],
-    });
-    expect(result.current.messages[2]).toMatchObject({
-      role: "assistant",
-      content: "Now I will summarize the edits.",
+      }]);
     });
   });
 
-  it("does not replace interrupted pre-tool text with final stream_end text", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-stream-end-final", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
+  it("separates and orders reasoning and file edit activity segments", async () => {
+    await runScenario(async () => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-file-segments", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
+      });
+
+      act(() => {
+        fake.emit("chat-file-segments", {
+          event: "reasoning_delta",
+          chat_id: "chat-file-segments",
+          text: "Plan.",
+        });
+        fake.emit("chat-file-segments", {
+          event: "reasoning_end",
+          chat_id: "chat-file-segments",
+        });
+        fake.emit("chat-file-segments", {
+          event: "message",
+          chat_id: "chat-file-segments",
+          text: 'edit_file({"path":"foo.txt"})',
+          kind: "tool_hint",
+        });
+        fake.emit("chat-file-segments", {
+          event: "file_edit",
+          chat_id: "chat-file-segments",
+          edits: [{
+            call_id: "call-edit",
+            tool: "edit_file",
+            path: "foo.txt",
+            phase: "start",
+            added: 1,
+            deleted: 1,
+            approximate: true,
+            status: "editing",
+          }],
+        });
+        fake.emit("chat-file-segments", {
+          event: "reasoning_delta",
+          chat_id: "chat-file-segments",
+          text: "Review result.",
+        });
+      });
+
+      await flushStreamFrame();
+
+      expect(result.current.messages).toHaveLength(4);
+      const firstSegment = result.current.messages[0].activitySegmentId;
+      expect(firstSegment).toBeTruthy();
+      expect(result.current.messages[1].activitySegmentId).toBe(firstSegment);
+      expect(result.current.messages[2].activitySegmentId).toBeTruthy();
+      expect(result.current.messages[2].activitySegmentId).not.toBe(firstSegment);
+      expect(result.current.messages[3].activitySegmentId).toBeTruthy();
+      expect(result.current.messages[3].activitySegmentId).not.toBe(result.current.messages[2].activitySegmentId);
     });
 
-    act(() => {
-      fake.emit("chat-stream-end-final", {
-        event: "delta",
-        chat_id: "chat-stream-end-final",
-        text: "I will inspect the project first.",
+    await runScenario(async () => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-file-order", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
       });
-      fake.emit("chat-stream-end-final", {
-        event: "stream_end",
-        chat_id: "chat-stream-end-final",
-      });
-      fake.emit("chat-stream-end-final", {
-        event: "message",
-        chat_id: "chat-stream-end-final",
-        text: 'exec({"cmd":"ls"})',
-        kind: "tool_hint",
-      });
-      fake.emit("chat-stream-end-final", {
-        event: "stream_end",
-        chat_id: "chat-stream-end-final",
-        text: "Done. Open index.html to play.",
-      });
-    });
 
-    expect(result.current.messages).toHaveLength(3);
-    expect(result.current.messages[0]).toMatchObject({
-      role: "assistant",
-      content: "I will inspect the project first.",
-    });
-    expect(result.current.messages[1]).toMatchObject({
-      role: "tool",
-      kind: "trace",
-      traces: ['exec({"cmd":"ls"})'],
-    });
-    expect(result.current.messages[2]).toMatchObject({
-      role: "assistant",
-      content: "Done. Open index.html to play.",
-      isStreaming: true,
+      act(() => {
+        fake.emit("chat-file-order", {
+          event: "file_edit",
+          chat_id: "chat-file-order",
+          edits: [{
+            call_id: "call-one",
+            tool: "write_file",
+            path: "one.txt",
+            phase: "start",
+            added: 10,
+            deleted: 0,
+            approximate: true,
+            status: "editing",
+          }],
+        });
+        fake.emit("chat-file-order", {
+          event: "reasoning_delta",
+          chat_id: "chat-file-order",
+          text: "Check the next file.",
+        });
+      });
+
+      await flushStreamFrame();
+
+      act(() => {
+        fake.emit("chat-file-order", {
+          event: "file_edit",
+          chat_id: "chat-file-order",
+          edits: [{
+            call_id: "call-two",
+            tool: "write_file",
+            path: "two.txt",
+            phase: "start",
+            added: 20,
+            deleted: 0,
+            approximate: true,
+            status: "editing",
+          }],
+        });
+      });
+
+      expect(result.current.messages.map((message) => message.fileEdits?.[0]?.path ?? message.reasoning)).toEqual([
+        "one.txt",
+        "Check the next file.",
+        "two.txt",
+      ]);
+      const fileEditSegments = result.current.messages
+        .filter((message) => message.fileEdits?.length)
+        .map((message) => message.activitySegmentId);
+      expect(fileEditSegments).toHaveLength(2);
+      expect(fileEditSegments[0]).not.toBe(fileEditSegments[1]);
     });
   });
 
-  it("splits live assistant output around tool hints without moving it into reasoning", async () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-live-segments", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
+  it("preserves and splits assistant answer segments around tool hints and provider-tool boundaries", async () => {
+    for (const snapshot of [true, false]) {
+      runSyncScenario(() => {
+        const fake = fakeClient();
+        const { result } = renderHook(() => useNanobotStream("hosted-tool", EMPTY_MESSAGES), { wrapper: wrap(fake.client) });
+        act(() => {
+          fake.emit("hosted-tool", { event: "delta", chat_id: "hosted-tool", turn_id: "turn", stream_id: "answer", turn_seq: 1, text: "First " });
+          fake.emit("hosted-tool", { event: "stream_end", chat_id: "hosted-tool", turn_id: "turn", stream_id: "answer", turn_seq: 2, ...(snapshot ? { text: "First " } : {}), resuming: true });
+          fake.emit("hosted-tool", { event: "message", chat_id: "hosted-tool", turn_id: "turn", turn_seq: 3, kind: "tool_hint", text: "web_search(query)" });
+          fake.emit("hosted-tool", { event: "delta", chat_id: "hosted-tool", turn_id: "turn", stream_id: "after-tool", turn_seq: 4, text: "second" });
+          fake.emit("hosted-tool", { event: "stream_end", chat_id: "hosted-tool", turn_id: "turn", stream_id: "after-tool", turn_seq: 5, ...(snapshot ? { text: "second" } : {}), resuming: true, merge_next: true });
+        });
+        expect(result.current.messages.map((message) => message.content), `snapshot=${snapshot}`).toEqual(["First ", "web_search(query)", "second"]);
+        act(() => {
+          fake.emit("hosted-tool", { event: "delta", chat_id: "hosted-tool", turn_id: "turn", stream_id: "after-tool", turn_seq: 6, text: " last" });
+          fake.emit("hosted-tool", { event: "stream_end", chat_id: "hosted-tool", turn_id: "turn", stream_id: "after-tool", turn_seq: 7, ...(snapshot ? { text: "second last" } : {}), response_sources: [] });
+        });
+        expect(result.current.messages.map((message) => message.content), `snapshot=${snapshot}`).toEqual(["First ", "web_search(query)", "second last"]);
+        expect(result.current.messages[0].projectionStartSeq, `snapshot=${snapshot}`).toBe(1);
+        expect(result.current.messages[2].projectionStartSeq, `snapshot=${snapshot}`).toBe(4);
+      });
+    }
+
+    await runScenario(async () => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-stream-segments", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
+      });
+
+      act(() => {
+        fake.emit("chat-stream-segments", {
+          event: "delta",
+          chat_id: "chat-stream-segments",
+          text: "I created the files.",
+        });
+        fake.emit("chat-stream-segments", {
+          event: "stream_end",
+          chat_id: "chat-stream-segments",
+        });
+        fake.emit("chat-stream-segments", {
+          event: "message",
+          chat_id: "chat-stream-segments",
+          text: 'write_file({"path":"minecraft-fps/options.txt"})',
+          kind: "tool_hint",
+        });
+        fake.emit("chat-stream-segments", {
+          event: "delta",
+          chat_id: "chat-stream-segments",
+          text: "Now I will summarize the edits.",
+        });
+      });
+
+      await flushStreamFrame();
+
+      expect(result.current.messages).toHaveLength(3);
+      expect(result.current.messages[0]).toMatchObject({
+        role: "assistant",
+        content: "I created the files.",
+      });
+      expect(result.current.messages[1]).toMatchObject({
+        role: "tool",
+        kind: "trace",
+        traces: ['write_file({"path":"minecraft-fps/options.txt"})'],
+      });
+      expect(result.current.messages[2]).toMatchObject({
+        role: "assistant",
+        content: "Now I will summarize the edits.",
+      });
     });
 
-    act(() => {
-      fake.emit("chat-live-segments", {
-        event: "delta",
-        chat_id: "chat-live-segments",
-        text: "Lint passed; now rendering the video.",
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-stream-end-final", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
       });
-      fake.emit("chat-live-segments", {
-        event: "message",
-        chat_id: "chat-live-segments",
-        text: 'exec({"cmd":"hyperframes render"})',
-        kind: "tool_hint",
+
+      act(() => {
+        fake.emit("chat-stream-end-final", {
+          event: "delta",
+          chat_id: "chat-stream-end-final",
+          text: "I will inspect the project first.",
+        });
+        fake.emit("chat-stream-end-final", {
+          event: "stream_end",
+          chat_id: "chat-stream-end-final",
+        });
+        fake.emit("chat-stream-end-final", {
+          event: "message",
+          chat_id: "chat-stream-end-final",
+          text: 'exec({"cmd":"ls"})',
+          kind: "tool_hint",
+        });
+        fake.emit("chat-stream-end-final", {
+          event: "stream_end",
+          chat_id: "chat-stream-end-final",
+          text: "Done. Open index.html to play.",
+        });
       });
-      fake.emit("chat-live-segments", {
-        event: "delta",
-        chat_id: "chat-live-segments",
-        text: "Rendered successfully.",
+
+      expect(result.current.messages).toHaveLength(3);
+      expect(result.current.messages[0]).toMatchObject({
+        role: "assistant",
+        content: "I will inspect the project first.",
+      });
+      expect(result.current.messages[1]).toMatchObject({
+        role: "tool",
+        kind: "trace",
+        traces: ['exec({"cmd":"ls"})'],
+      });
+      expect(result.current.messages[2]).toMatchObject({
+        role: "assistant",
+        content: "Done. Open index.html to play.",
+        isStreaming: true,
       });
     });
 
-    await flushStreamFrame();
+    await runScenario(async () => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-live-segments", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
+      });
 
-    expect(result.current.messages).toHaveLength(3);
-    expect(result.current.messages[0]).toMatchObject({
-      role: "assistant",
-      content: "Lint passed; now rendering the video.",
+      act(() => {
+        fake.emit("chat-live-segments", {
+          event: "delta",
+          chat_id: "chat-live-segments",
+          text: "Lint passed; now rendering the video.",
+        });
+        fake.emit("chat-live-segments", {
+          event: "message",
+          chat_id: "chat-live-segments",
+          text: 'exec({"cmd":"hyperframes render"})',
+          kind: "tool_hint",
+        });
+        fake.emit("chat-live-segments", {
+          event: "delta",
+          chat_id: "chat-live-segments",
+          text: "Rendered successfully.",
+        });
+      });
+
+      await flushStreamFrame();
+
+      expect(result.current.messages).toHaveLength(3);
+      expect(result.current.messages[0]).toMatchObject({
+        role: "assistant",
+        content: "Lint passed; now rendering the video.",
+      });
+      expect(result.current.messages[0].reasoning).toBeUndefined();
+      expect(result.current.messages[1]).toMatchObject({
+        role: "tool",
+        kind: "trace",
+        traces: ['exec({"cmd":"hyperframes render"})'],
+      });
+      expect(result.current.messages[2]).toMatchObject({
+        role: "assistant",
+        content: "Rendered successfully.",
+      });
+      expect(result.current.messages[2].reasoning).toBeUndefined();
     });
-    expect(result.current.messages[0].reasoning).toBeUndefined();
-    expect(result.current.messages[1]).toMatchObject({
-      role: "tool",
-      kind: "trace",
-      traces: ['exec({"cmd":"hyperframes render"})'],
-    });
-    expect(result.current.messages[2]).toMatchObject({
-      role: "assistant",
-      content: "Rendered successfully.",
-    });
-    expect(result.current.messages[2].reasoning).toBeUndefined();
   });
 
-  it("opens a new activity segment for reasoning after file edit activity", async () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-file-segments", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
+  it("handles stream_end final text, stream_end-only bubbles, length-recovery merges, and post-stream_end tool activity", async () => {
+    await runScenario(async () => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-length", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
+      });
+
+      act(() => {
+        result.current.send("give a long answer");
+      });
+      const activeTurnId = fake.client.sendMessage.mock.calls.at(-1)![3]?.turnId;
+
+      act(() => {
+        fake.emit("chat-length", {
+          event: "delta",
+          chat_id: "chat-length",
+          text: "first ",
+          turn_id: activeTurnId,
+        });
+      });
+      await flushStreamFrame();
+      const assistantId = result.current.messages[1].id;
+
+      act(() => {
+        fake.emit("chat-length", {
+          event: "stream_end",
+          chat_id: "chat-length",
+          text: "first ",
+          resuming: true,
+          merge_next: true,
+          turn_id: activeTurnId,
+        });
+      });
+
+      expect(result.current.messages).toHaveLength(2);
+      expect(result.current.messages[1]).toMatchObject({
+        id: assistantId,
+        content: "first ",
+        isStreaming: true,
+      });
+
+      act(() => {
+        fake.emit("chat-length", {
+          event: "delta",
+          chat_id: "chat-length",
+          text: "second",
+          turn_id: activeTurnId,
+        });
+      });
+      await flushStreamFrame();
+
+      expect(result.current.messages).toHaveLength(2);
+      expect(result.current.messages[1]).toMatchObject({
+        id: assistantId,
+        content: "first second",
+        isStreaming: true,
+      });
+
+      act(() => {
+        fake.emit("chat-length", {
+          event: "turn_end",
+          chat_id: "chat-length",
+          turn_id: activeTurnId,
+        });
+      });
+
+      expect(result.current.messages).toHaveLength(2);
+      expect(result.current.messages[1]).toMatchObject({
+        id: assistantId,
+        content: "first second",
+        isStreaming: false,
+      });
     });
 
-    act(() => {
-      fake.emit("chat-file-segments", {
-        event: "reasoning_delta",
-        chat_id: "chat-file-segments",
-        text: "Plan.",
+    await runScenario(async () => {
+      const fake = fakeClient();
+      const onTurnEnd = vi.fn();
+      const { result } = renderHook(() => useNanobotStream("chat-s", EMPTY_MESSAGES, false, onTurnEnd), {
+        wrapper: wrap(fake.client),
       });
-      fake.emit("chat-file-segments", {
-        event: "reasoning_end",
-        chat_id: "chat-file-segments",
+
+      act(() => {
+        fake.emit("chat-s", {
+          event: "delta",
+          chat_id: "chat-s",
+          text: "Hello",
+        });
       });
-      fake.emit("chat-file-segments", {
-        event: "message",
-        chat_id: "chat-file-segments",
-        text: 'edit_file({"path":"foo.txt"})',
-        kind: "tool_hint",
+
+      await flushStreamFrame();
+
+      expect(result.current.isStreaming).toBe(true);
+      expect(result.current.messages[0]).toMatchObject({
+        role: "assistant",
+        content: "Hello",
+        isStreaming: true,
       });
-      fake.emit("chat-file-segments", {
-        event: "file_edit",
-        chat_id: "chat-file-segments",
-        edits: [{
-          call_id: "call-edit",
-          tool: "edit_file",
-          path: "foo.txt",
-          phase: "start",
-          added: 1,
-          deleted: 1,
-          approximate: true,
-          status: "editing",
-        }],
+
+      act(() => {
+        fake.emit("chat-s", {
+          event: "stream_end",
+          chat_id: "chat-s",
+        });
       });
-      fake.emit("chat-file-segments", {
-        event: "reasoning_delta",
-        chat_id: "chat-file-segments",
-        text: "Review result.",
+
+      expect(result.current.isStreaming).toBe(true);
+      expect(result.current.messages[0].isStreaming).toBe(true);
+
+      act(() => {
+        fake.emit("chat-s", {
+          event: "message",
+          chat_id: "chat-s",
+          kind: "progress",
+          text: "Calling tool",
+        });
+      });
+
+      expect(result.current.isStreaming).toBe(true);
+      expect(result.current.messages.at(-1)).toMatchObject({
+        role: "tool",
+        content: "Calling tool",
+      });
+
+      act(() => {
+        fake.emit("chat-s", {
+          event: "turn_end",
+          chat_id: "chat-s",
+        });
+      });
+
+      expect(result.current.isStreaming).toBe(false);
+      expect(result.current.messages.every((message) => !message.isStreaming)).toBe(true);
+      expect(onTurnEnd).toHaveBeenCalledTimes(1);
+    });
+
+    await runScenario(async () => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-stream-final", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
+      });
+
+      act(() => {
+        fake.emit("chat-stream-final", {
+          event: "delta",
+          chat_id: "chat-stream-final",
+          text: "![Diagram](diagram.png)",
+        });
+      });
+
+      await flushStreamFrame();
+
+      act(() => {
+        fake.emit("chat-stream-final", {
+          event: "stream_end",
+          chat_id: "chat-stream-final",
+          text: "![Diagram](/api/media/sig/payload)",
+        });
+      });
+
+      expect(result.current.messages).toHaveLength(1);
+      expect(result.current.messages[0]).toMatchObject({
+        role: "assistant",
+        content: "![Diagram](/api/media/sig/payload)",
+        isStreaming: true,
       });
     });
 
-    await flushStreamFrame();
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-stream-end-only", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
+      });
 
-    expect(result.current.messages).toHaveLength(4);
-    const firstSegment = result.current.messages[0].activitySegmentId;
-    expect(firstSegment).toBeTruthy();
-    expect(result.current.messages[1].activitySegmentId).toBe(firstSegment);
-    expect(result.current.messages[2].activitySegmentId).toBeTruthy();
-    expect(result.current.messages[2].activitySegmentId).not.toBe(firstSegment);
-    expect(result.current.messages[3].activitySegmentId).toBeTruthy();
-    expect(result.current.messages[3].activitySegmentId).not.toBe(result.current.messages[2].activitySegmentId);
+      act(() => {
+        fake.emit("chat-stream-end-only", {
+          event: "stream_end",
+          chat_id: "chat-stream-end-only",
+          text: "![Diagram](/api/media/sig/payload)",
+        });
+      });
+
+      expect(result.current.messages).toHaveLength(1);
+      expect(result.current.messages[0]).toMatchObject({
+        role: "assistant",
+        content: "![Diagram](/api/media/sig/payload)",
+        isStreaming: true,
+      });
+    });
   });
 
-  it("keeps file edit blocks ordered across a new reasoning phase", async () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-file-order", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    act(() => {
-      fake.emit("chat-file-order", {
-        event: "file_edit",
-        chat_id: "chat-file-order",
-        edits: [{
-          call_id: "call-one",
-          tool: "write_file",
-          path: "one.txt",
-          phase: "start",
-          added: 10,
-          deleted: 0,
-          approximate: true,
-          status: "editing",
-        }],
+  it("handles reasoning_delta accumulation, empty frames, legacy reasoning messages, answer absorption, and thought latency", async () => {
+    await runScenario(async () => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-r", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
       });
-      fake.emit("chat-file-order", {
-        event: "reasoning_delta",
-        chat_id: "chat-file-order",
-        text: "Check the next file.",
+
+      act(() => {
+        fake.emit("chat-r", {
+          event: "reasoning_delta",
+          chat_id: "chat-r",
+          text: "Let me think ",
+        });
+        fake.emit("chat-r", {
+          event: "reasoning_delta",
+          chat_id: "chat-r",
+          text: "step by step.",
+        });
       });
-    });
 
-    await flushStreamFrame();
+      await flushStreamFrame();
 
-    act(() => {
-      fake.emit("chat-file-order", {
-        event: "file_edit",
-        chat_id: "chat-file-order",
-        edits: [{
-          call_id: "call-two",
-          tool: "write_file",
-          path: "two.txt",
-          phase: "start",
-          added: 20,
-          deleted: 0,
-          approximate: true,
-          status: "editing",
-        }],
+      expect(result.current.messages).toHaveLength(1);
+      expect(result.current.messages[0].role).toBe("assistant");
+      expect(result.current.messages[0].reasoning).toBe("Let me think step by step.");
+      expect(result.current.messages[0].reasoningStreaming).toBe(true);
+
+      act(() => {
+        fake.emit("chat-r", { event: "reasoning_end", chat_id: "chat-r" });
       });
+
+      expect(result.current.messages[0].reasoningStreaming).toBe(false);
+      expect(result.current.messages[0].reasoning).toBe("Let me think step by step.");
     });
 
-    expect(result.current.messages.map((message) => message.fileEdits?.[0]?.path ?? message.reasoning)).toEqual([
-      "one.txt",
-      "Check the next file.",
-      "two.txt",
-    ]);
-    const fileEditSegments = result.current.messages
-      .filter((message) => message.fileEdits?.length)
-      .map((message) => message.activitySegmentId);
-    expect(fileEditSegments).toHaveLength(2);
-    expect(fileEditSegments[0]).not.toBe(fileEditSegments[1]);
-  });
-
-  it("accumulates reasoning_delta chunks on a placeholder until reasoning_end", async () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-r", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    act(() => {
-      fake.emit("chat-r", {
-        event: "reasoning_delta",
-        chat_id: "chat-r",
-        text: "Let me think ",
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-r2", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
       });
-      fake.emit("chat-r", {
-        event: "reasoning_delta",
-        chat_id: "chat-r",
-        text: "step by step.",
+
+      act(() => {
+        fake.emit("chat-r2", {
+          event: "reasoning_delta",
+          chat_id: "chat-r2",
+          text: "Plan first.",
+        });
+        fake.emit("chat-r2", { event: "reasoning_end", chat_id: "chat-r2" });
+        fake.emit("chat-r2", {
+          event: "delta",
+          chat_id: "chat-r2",
+          text: "The answer is 42.",
+        });
+        fake.emit("chat-r2", { event: "stream_end", chat_id: "chat-r2" });
       });
+
+      expect(result.current.messages).toHaveLength(1);
+      expect(result.current.messages[0].content).toBe("The answer is 42.");
+      expect(result.current.messages[0].reasoning).toBe("Plan first.");
+      expect(result.current.messages[0].reasoningStreaming).toBe(false);
     });
 
-    await flushStreamFrame();
-
-    expect(result.current.messages).toHaveLength(1);
-    expect(result.current.messages[0].role).toBe("assistant");
-    expect(result.current.messages[0].reasoning).toBe("Let me think step by step.");
-    expect(result.current.messages[0].reasoningStreaming).toBe(true);
-
-    act(() => {
-      fake.emit("chat-r", { event: "reasoning_end", chat_id: "chat-r" });
-    });
-
-    expect(result.current.messages[0].reasoningStreaming).toBe(false);
-    expect(result.current.messages[0].reasoning).toBe("Let me think step by step.");
-  });
-
-  it("absorbs a streaming reasoning placeholder into the answer turn that follows", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-r2", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    act(() => {
-      fake.emit("chat-r2", {
-        event: "reasoning_delta",
-        chat_id: "chat-r2",
-        text: "Plan first.",
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-r3", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
       });
-      fake.emit("chat-r2", { event: "reasoning_end", chat_id: "chat-r2" });
-      fake.emit("chat-r2", {
-        event: "delta",
-        chat_id: "chat-r2",
-        text: "The answer is 42.",
+
+      act(() => {
+        fake.emit("chat-r3", {
+          event: "reasoning_delta",
+          chat_id: "chat-r3",
+          text: "",
+        });
       });
-      fake.emit("chat-r2", { event: "stream_end", chat_id: "chat-r2" });
+
+      expect(result.current.messages).toHaveLength(0);
     });
 
-    expect(result.current.messages).toHaveLength(1);
-    expect(result.current.messages[0].content).toBe("The answer is 42.");
-    expect(result.current.messages[0].reasoning).toBe("Plan first.");
-    expect(result.current.messages[0].reasoningStreaming).toBe(false);
-  });
-
-  it("ignores empty reasoning_delta frames", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-r3", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    act(() => {
-      fake.emit("chat-r3", {
-        event: "reasoning_delta",
-        chat_id: "chat-r3",
-        text: "",
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-r4", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
       });
-    });
 
-    expect(result.current.messages).toHaveLength(0);
-  });
-
-  it("treats legacy kind=reasoning messages as a complete delta + end pair", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-r4", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    act(() => {
-      fake.emit("chat-r4", {
-        event: "message",
-        chat_id: "chat-r4",
-        text: "one-shot reasoning",
-        kind: "reasoning",
+      act(() => {
+        fake.emit("chat-r4", {
+          event: "message",
+          chat_id: "chat-r4",
+          text: "one-shot reasoning",
+          kind: "reasoning",
+        });
       });
+
+      expect(result.current.messages).toHaveLength(1);
+      expect(result.current.messages[0].reasoning).toBe("one-shot reasoning");
+      expect(result.current.messages[0].reasoningStreaming).toBe(false);
     });
 
-    expect(result.current.messages).toHaveLength(1);
-    expect(result.current.messages[0].reasoning).toBe("one-shot reasoning");
-    expect(result.current.messages[0].reasoningStreaming).toBe(false);
-  });
-
-  it("starts a new Thought block when reasoning arrives after visible output", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-r5", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    act(() => {
-      fake.emit("chat-r5", {
-        event: "delta",
-        chat_id: "chat-r5",
-        text: "hi~",
-      });
-      fake.emit("chat-r5", { event: "stream_end", chat_id: "chat-r5" });
-      fake.emit("chat-r5", {
-        event: "reasoning_delta",
-        chat_id: "chat-r5",
-        text: "This reasoning arrived after the answer stream.",
-      });
-      fake.emit("chat-r5", { event: "reasoning_end", chat_id: "chat-r5" });
-    });
-
-    expect(result.current.messages).toHaveLength(2);
-    expect(result.current.messages[0].content).toBe("hi~");
-    expect(result.current.messages[0].reasoning).toBeUndefined();
-    expect(result.current.messages[1].content).toBe("");
-    expect(result.current.messages[1].reasoning).toBe(
-      "This reasoning arrived after the answer stream.",
-    );
-    expect(result.current.messages[1].reasoningStreaming).toBe(false);
-  });
-
-  it("stamps completed live Thought blocks with their own latency", async () => {
-    const dateNow = vi.spyOn(Date, "now");
-    let now = Date.UTC(2026, 5, 1, 0, 0, 0);
-    dateNow.mockImplementation(() => now);
-    try {
+    await runScenario(async () => {
+      const dateNow = vi.spyOn(Date, "now");
+      let now = Date.UTC(2026, 5, 1, 0, 0, 0);
+      dateNow.mockImplementation(() => now);
       const fake = fakeClient();
       const { result } = renderHook(() => useNanobotStream("chat-r5-lat", EMPTY_MESSAGES), {
         wrapper: wrap(fake.client),
@@ -2169,9 +2410,7 @@ describe("useNanobotStream", () => {
           text: "Thinking through the tests.",
         });
       });
-      await act(async () => {
-        await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
-      });
+      await flushStreamFrame();
 
       expect(result.current.messages[0].createdAt).toBe(now);
       now += 2100;
@@ -2181,1200 +2420,1336 @@ describe("useNanobotStream", () => {
 
       expect(result.current.messages[0].reasoningStreaming).toBe(false);
       expect(result.current.messages[0].latencyMs).toBe(2100);
-    } finally {
-      dateNow.mockRestore();
+    });
+  });
+
+  it("separates reasoning across visible output, alternating deltas, user turns, and tool trace boundaries", async () => {
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-r5", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
+      });
+
+      act(() => {
+        fake.emit("chat-r5", {
+          event: "delta",
+          chat_id: "chat-r5",
+          text: "hi~",
+        });
+        fake.emit("chat-r5", { event: "stream_end", chat_id: "chat-r5" });
+        fake.emit("chat-r5", {
+          event: "reasoning_delta",
+          chat_id: "chat-r5",
+          text: "This reasoning arrived after the answer stream.",
+        });
+        fake.emit("chat-r5", { event: "reasoning_end", chat_id: "chat-r5" });
+      });
+
+      expect(result.current.messages).toHaveLength(2);
+      expect(result.current.messages[0].content).toBe("hi~");
+      expect(result.current.messages[0].reasoning).toBeUndefined();
+      expect(result.current.messages[1].content).toBe("");
+      expect(result.current.messages[1].reasoning).toBe(
+        "This reasoning arrived after the answer stream.",
+      );
+      expect(result.current.messages[1].reasoningStreaming).toBe(false);
+    });
+
+    await runScenario(async () => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-r5b", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
+      });
+
+      act(() => {
+        fake.emit("chat-r5b", {
+          event: "reasoning_delta",
+          chat_id: "chat-r5b",
+          text: "Plan first.",
+        });
+        fake.emit("chat-r5b", {
+          event: "delta",
+          chat_id: "chat-r5b",
+          text: "Visible progress.",
+        });
+        fake.emit("chat-r5b", {
+          event: "reasoning_delta",
+          chat_id: "chat-r5b",
+          text: "Think again.",
+        });
+        fake.emit("chat-r5b", {
+          event: "delta",
+          chat_id: "chat-r5b",
+          text: "Final visible text.",
+        });
+      });
+
+      await flushStreamFrame();
+
+      expect(result.current.messages).toHaveLength(2);
+      expect(result.current.messages[0]).toMatchObject({
+        role: "assistant",
+        reasoning: "Plan first.",
+        content: "Visible progress.",
+      });
+      expect(result.current.messages[1]).toMatchObject({
+        role: "assistant",
+        reasoning: "Think again.",
+        content: "Final visible text.",
+      });
+      expect(result.current.messages[1].activitySegmentId).not.toBe(
+        result.current.messages[0].activitySegmentId,
+      );
+    });
+
+    await runScenario(async () => {
+      const fake = fakeClient();
+      const initialMessages = [
+        {
+          id: "a-prev",
+          role: "assistant" as const,
+          content: "Previous answer.",
+          reasoning: "Previous thought.",
+          createdAt: Date.now(),
+        },
+        {
+          id: "u-next",
+          role: "user" as const,
+          content: "Next question",
+          createdAt: Date.now(),
+        },
+      ];
+      const { result } = renderHook(
+        () => useNanobotStream("chat-r6", initialMessages),
+        { wrapper: wrap(fake.client) },
+      );
+
+      act(() => {
+        fake.emit("chat-r6", {
+          event: "reasoning_delta",
+          chat_id: "chat-r6",
+          text: "New turn thinking.",
+        });
+      });
+
+      await flushStreamFrame();
+
+      expect(result.current.messages).toHaveLength(3);
+      expect(result.current.messages[0].reasoning).toBe("Previous thought.");
+      expect(result.current.messages[2].role).toBe("assistant");
+      expect(result.current.messages[2].content).toBe("");
+      expect(result.current.messages[2].reasoning).toBe("New turn thinking.");
+      expect(result.current.messages[2].reasoningStreaming).toBe(true);
+    });
+
+    await runScenario(async () => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-r7", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
+      });
+
+      act(() => {
+        fake.emit("chat-r7", {
+          event: "reasoning_delta",
+          chat_id: "chat-r7",
+          text: "First reasoning.",
+        });
+        fake.emit("chat-r7", { event: "reasoning_end", chat_id: "chat-r7" });
+        fake.emit("chat-r7", {
+          event: "message",
+          chat_id: "chat-r7",
+          text: "web_search({\"query\":\"OpenClaw\"})",
+          kind: "tool_hint",
+        });
+        fake.emit("chat-r7", {
+          event: "reasoning_delta",
+          chat_id: "chat-r7",
+          text: "Second reasoning.",
+        });
+      });
+
+      await flushStreamFrame();
+
+      expect(result.current.messages).toHaveLength(3);
+      expect(result.current.messages.map((m) => m.kind ?? "message")).toEqual([
+        "message",
+        "trace",
+        "message",
+      ]);
+      expect(result.current.messages[0].reasoning).toBe("First reasoning.");
+      expect(result.current.messages[1].traces).toEqual([
+        "web_search({\"query\":\"OpenClaw\"})",
+      ]);
+      expect(result.current.messages[2].reasoning).toBe("Second reasoning.");
+    });
+  });
+
+  it("preserves closed and reasoning-only slices, tool-call reasoning order, non-streamed answer absorption, and next-turn sends", async () => {
+    await runScenario(async () => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-r8", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
+      });
+
+      act(() => {
+        fake.emit("chat-r8", {
+          event: "reasoning_delta",
+          chat_id: "chat-r8",
+          text: "First reasoning.",
+          turn_id: "turn-r8",
+          turn_phase: "reasoning",
+          turn_seq: 1,
+        });
+        fake.emit("chat-r8", {
+          event: "reasoning_end",
+          chat_id: "chat-r8",
+          turn_id: "turn-r8",
+          turn_phase: "reasoning",
+          turn_seq: 2,
+        });
+        fake.emit("chat-r8", {
+          event: "reasoning_delta",
+          chat_id: "chat-r8",
+          text: "Second reasoning.",
+          turn_id: "turn-r8",
+          turn_phase: "reasoning",
+          turn_seq: 3,
+        });
+        fake.emit("chat-r8", {
+          event: "reasoning_end",
+          chat_id: "chat-r8",
+          turn_id: "turn-r8",
+          turn_phase: "reasoning",
+          turn_seq: 4,
+        });
+        fake.emit("chat-r8", {
+          event: "message",
+          chat_id: "chat-r8",
+          text: "Final answer.",
+          turn_id: "turn-r8",
+          turn_phase: "answer",
+          turn_seq: 5,
+        });
+        fake.emit("chat-r8", {
+          event: "turn_end",
+          chat_id: "chat-r8",
+          turn_id: "turn-r8",
+          turn_phase: "complete",
+          turn_seq: 6,
+        });
+      });
+
+      await flushStreamFrame();
+
+      expect(result.current.messages.map((message) => ({
+        reasoning: message.reasoning,
+        content: message.content,
+      }))).toEqual([
+        { reasoning: "First reasoning.", content: "" },
+        { reasoning: "Second reasoning.", content: "Final answer." },
+      ]);
+
+      const units = normalizeActivityTimeline(result.current.messages);
+      expect(units).toHaveLength(2);
+      expect(units[0].type === "activity" ? units[0].messages.map((message) => (
+        message.reasoning || message.traces?.[0]
+      )) : []).toEqual([
+        "First reasoning.",
+        "Second reasoning.",
+      ]);
+      expect(units[1]).toMatchObject({
+        type: "message",
+        message: { content: "Final answer." },
+      });
+    });
+
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-tool-reasoning", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
+      });
+
+      act(() => {
+        fake.emit("chat-tool-reasoning", {
+          event: "reasoning_delta",
+          chat_id: "chat-tool-reasoning",
+          text: "I should search first.",
+        });
+        fake.emit("chat-tool-reasoning", {
+          event: "reasoning_end",
+          chat_id: "chat-tool-reasoning",
+        });
+        fake.emit("chat-tool-reasoning", {
+          event: "message",
+          chat_id: "chat-tool-reasoning",
+          text: "web_search({\"query\":\"hermes\"})",
+          kind: "tool_hint",
+        });
+        fake.emit("chat-tool-reasoning", {
+          event: "turn_end",
+          chat_id: "chat-tool-reasoning",
+        });
+      });
+
+      expect(result.current.messages).toHaveLength(2);
+      expect(result.current.messages[0]).toMatchObject({
+        role: "assistant",
+        content: "",
+        reasoning: "I should search first.",
+        reasoningStreaming: false,
+        isStreaming: false,
+      });
+      expect(result.current.messages[1]).toMatchObject({
+        role: "tool",
+        kind: "trace",
+        traces: ["web_search({\"query\":\"hermes\"})"],
+      });
+    });
+
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-final-reasoning", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
+      });
+
+      act(() => {
+        fake.emit("chat-final-reasoning", {
+          event: "message",
+          chat_id: "chat-final-reasoning",
+          text: "web_search({\"query\":\"hermes\"})",
+          kind: "tool_hint",
+        });
+        fake.emit("chat-final-reasoning", {
+          event: "reasoning_delta",
+          chat_id: "chat-final-reasoning",
+          text: "Got results; now summarize.",
+        });
+        fake.emit("chat-final-reasoning", {
+          event: "reasoning_end",
+          chat_id: "chat-final-reasoning",
+        });
+        fake.emit("chat-final-reasoning", {
+          event: "message",
+          chat_id: "chat-final-reasoning",
+          text: "Hermes is an open-source agent project.",
+        });
+        fake.emit("chat-final-reasoning", {
+          event: "turn_end",
+          chat_id: "chat-final-reasoning",
+        });
+      });
+
+      expect(result.current.messages).toHaveLength(2);
+      expect(result.current.messages[0]).toMatchObject({
+        role: "tool",
+        kind: "trace",
+      });
+      expect(result.current.messages[1]).toMatchObject({
+        role: "assistant",
+        content: "Hermes is an open-source agent project.",
+        reasoning: "Got results; now summarize.",
+        reasoningStreaming: false,
+        isStreaming: false,
+      });
+    });
+
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-empty-thinking", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
+      });
+
+      act(() => {
+        fake.emit("chat-empty-thinking", {
+          event: "reasoning_delta",
+          chat_id: "chat-empty-thinking",
+          text: "thinking without final text",
+        });
+        fake.emit("chat-empty-thinking", {
+          event: "reasoning_end",
+          chat_id: "chat-empty-thinking",
+        });
+        fake.emit("chat-empty-thinking", {
+          event: "turn_end",
+          chat_id: "chat-empty-thinking",
+        });
+      });
+
+      expect(result.current.messages).toHaveLength(1);
+      expect(result.current.messages[0]).toMatchObject({
+        role: "assistant",
+        content: "",
+        reasoning: "thinking without final text",
+        reasoningStreaming: false,
+        isStreaming: false,
+      });
+      expect(result.current.isStreaming).toBe(false);
+    });
+
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const initialMessages = [
+        {
+          id: "stale-thinking",
+          role: "assistant" as const,
+          content: "",
+          reasoning: "leftover thinking",
+          reasoningStreaming: false,
+          createdAt: Date.now(),
+        },
+      ];
+      const { result } = renderHook(
+        () => useNanobotStream("chat-stale-thinking", initialMessages),
+        { wrapper: wrap(fake.client) },
+      );
+
+      act(() => {
+        result.current.send("fine");
+      });
+
+      expect(result.current.messages).toHaveLength(2);
+      expect(result.current.messages[0]).toMatchObject({
+        role: "assistant",
+        reasoning: "leftover thinking",
+      });
+      expect(result.current.messages[1].role).toBe("user");
+      expect(result.current.messages[1].content).toBe("fine");
+      expect(result.current.messages[1].turnId).toEqual(expect.any(String));
+      expect(result.current.messages[1].turnPhase).toBe("user");
+      expect(result.current.messages[1].deliveryStatus).toBe("sending");
+    });
+  });
+
+  it("submits optimistic user turns with turn identity, acceptance acks, quoted context, and outbound-only automation intent", () => {
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(
+        () => useNanobotStream("chat-submitted-turn", EMPTY_MESSAGES),
+        { wrapper: wrap(fake.client) },
+      );
+
+      const submitted: { current: ReturnType<typeof result.current.send> } = { current: null };
+      act(() => {
+        submitted.current = result.current.send("bind the camera");
+      });
+
+      expect(submitted.current).not.toBeNull();
+      expect(submitted.current?.sideChannel).toBe(false);
+      expect(result.current.messages[0]).toMatchObject({
+        id: submitted.current?.userMessageId,
+        turnId: submitted.current?.turnId,
+        role: "user",
+      });
+      expect(fake.client.sendMessage).toHaveBeenCalledWith(
+        "chat-submitted-turn",
+        "bind the camera",
+        undefined,
+        expect.objectContaining({ turnId: submitted.current?.turnId }),
+      );
+    });
+
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(
+        () => useNanobotStream("chat-accept-one", EMPTY_MESSAGES),
+        { wrapper: wrap(fake.client) },
+      );
+      let submitted: ReturnType<typeof result.current.send> = null;
+      act(() => {
+        submitted = result.current.send("hello");
+      });
+
+      act(() => {
+        fake.emit("chat-accept-one", {
+          event: "message_accepted",
+          chat_id: "chat-accept-one",
+          turn_id: submitted!.turnId,
+        });
+      });
+
+      expect(result.current.messages).toEqual([
+        expect.objectContaining({
+          id: submitted!.userMessageId,
+          deliveryStatus: "accepted",
+        }),
+      ]);
+    });
+
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-quote", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
+      });
+
+      act(() => {
+        result.current.send("What about this?", undefined, {
+          quotedContext: "selected assistant excerpt",
+        });
+      });
+
+      const expectedContent = "> [!QUOTE]\n> selected assistant excerpt\n\nWhat about this?";
+      expect(result.current.messages[0].content).toBe(expectedContent);
+      const outbound = fake.client.sendMessage.mock.calls.at(-1)!;
+      expect(outbound[1]).toBe(expectedContent);
+      expect(outbound[3]).not.toHaveProperty("quotedContext");
+    });
+
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-automation", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
+      });
+      act(() => {
+        result.current.send("每天八点提醒我喝水", undefined, { intent: "create_automation" });
+      });
+      expect(result.current.messages[0].content).toBe("每天八点提醒我喝水");
+      expect(result.current.messages[0]).not.toHaveProperty("intent");
+      expect(fake.client.sendMessage).toHaveBeenCalledWith(
+        "chat-automation",
+        "每天八点提醒我喝水",
+        undefined,
+        expect.objectContaining({ intent: "create_automation", turnId: expect.any(String) }),
+      );
+    });
+  });
+
+  it("tracks live waiting_for_model hints through request consumption, stop, cancellation, and disconnect", () => {
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const chat = "chat-processing";
+      const { result } = renderHook(() => useNanobotStream(chat, EMPTY_MESSAGES), { wrapper: wrap(fake.client) });
+      const peerInput = (id: string, waiting = false) => fake.emit(chat, {
+        event: "user_message", chat_id: chat, turn_id: id, input_id: `user:${id}`,
+        starts_turn: !waiting, text: "identical prompt", ...(waiting ? { waiting_for_model: true } : {}),
+      });
+      let sequence = 0;
+      const request = (id: string, phase: "started" | "completed" = "started") => fake.emit(chat, {
+        event: "model_request", chat_id: chat, turn_id: "first", request_id: id, run_id: "run",
+        sequence: ++sequence, phase, response_input_ids: [`user:${id}`],
+      });
+      const state = (id: string) => result.current.messages.find((row) => row.inputId === `user:${id}`)?.processingStatus;
+      act(() => {
+        peerInput("first");
+        peerInput("followup", true);
+        request("first");
+        request("first", "completed");
+      });
+      expect(state("first")).toBeUndefined();
+      expect(state("followup")).toBe("pending");
+      act(() => request("followup"));
+      expect(state("followup")).toBe("consumed");
+
+      act(() => {
+        request("late-echo");
+        peerInput("late-echo", true);
+      });
+      expect(state("late-echo")).toBeUndefined();
+    });
+
+    for (const event of ["stop", "cancelled by another tab", "disconnect"] as const) {
+      runSyncScenario(() => {
+        const fake = fakeClient();
+        const chat = "chat-processing";
+        const { result } = renderHook(() => useNanobotStream(chat, EMPTY_MESSAGES), { wrapper: wrap(fake.client) });
+        let turnId = "";
+        act(() => { turnId = result.current.send("follow-up")!.turnId; });
+        act(() => fake.emit(chat, {
+          event: "message_accepted", chat_id: chat, turn_id: turnId, active_turn_id: "active", waiting_for_model: true,
+        }));
+        expect(result.current.messages[0], `event=${event}`).toMatchObject({ processingStatus: "pending", deliveryStatus: "accepted" });
+        act(() => {
+          if (event === "stop") result.current.stop();
+          else if (event === "disconnect") fake.emitStatus("reconnecting");
+          else fake.emit(chat, { event: "turn_end", chat_id: chat, turn_id: "active", outcome: "cancelled" });
+        });
+        expect(result.current.messages[0], `event=${event}`).toMatchObject({ content: "follow-up", deliveryStatus: "accepted" });
+        expect(result.current.messages[0].processingStatus, `event=${event}`).toBe(event === "stop" ? "pending" : undefined);
+      });
     }
   });
 
-  it("keeps alternating reasoning and answer deltas in separate ordered blocks", async () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-r5b", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    act(() => {
-      fake.emit("chat-r5b", {
-        event: "reasoning_delta",
-        chat_id: "chat-r5b",
-        text: "Plan first.",
-      });
-      fake.emit("chat-r5b", {
-        event: "delta",
-        chat_id: "chat-r5b",
-        text: "Visible progress.",
-      });
-      fake.emit("chat-r5b", {
-        event: "reasoning_delta",
-        chat_id: "chat-r5b",
-        text: "Think again.",
-      });
-      fake.emit("chat-r5b", {
-        event: "delta",
-        chat_id: "chat-r5b",
-        text: "Final visible text.",
-      });
-    });
-
-    await flushStreamFrame();
-
-    expect(result.current.messages).toHaveLength(2);
-    expect(result.current.messages[0]).toMatchObject({
-      role: "assistant",
-      reasoning: "Plan first.",
-      content: "Visible progress.",
-    });
-    expect(result.current.messages[1]).toMatchObject({
-      role: "assistant",
-      reasoning: "Think again.",
-      content: "Final visible text.",
-    });
-    expect(result.current.messages[1].activitySegmentId).not.toBe(
-      result.current.messages[0].activitySegmentId,
-    );
-  });
-
-  it("does not attach a new turn's reasoning across the latest user boundary", async () => {
-    const fake = fakeClient();
-    const initialMessages = [
-      {
-        id: "a-prev",
-        role: "assistant" as const,
-        content: "Previous answer.",
-        reasoning: "Previous thought.",
-        createdAt: Date.now(),
-      },
-      {
-        id: "u-next",
-        role: "user" as const,
-        content: "Next question",
-        createdAt: Date.now(),
-      },
-    ];
-    const { result } = renderHook(
-      () => useNanobotStream("chat-r6", initialMessages),
-      { wrapper: wrap(fake.client) },
-    );
-
-    act(() => {
-      fake.emit("chat-r6", {
-        event: "reasoning_delta",
-        chat_id: "chat-r6",
-        text: "New turn thinking.",
-      });
-    });
-
-    await flushStreamFrame();
-
-    expect(result.current.messages).toHaveLength(3);
-    expect(result.current.messages[0].reasoning).toBe("Previous thought.");
-    expect(result.current.messages[2].role).toBe("assistant");
-    expect(result.current.messages[2].content).toBe("");
-    expect(result.current.messages[2].reasoning).toBe("New turn thinking.");
-    expect(result.current.messages[2].reasoningStreaming).toBe(true);
-  });
-
-  it("does not attach reasoning across a tool trace boundary", async () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-r7", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    act(() => {
-      fake.emit("chat-r7", {
-        event: "reasoning_delta",
-        chat_id: "chat-r7",
-        text: "First reasoning.",
-      });
-      fake.emit("chat-r7", { event: "reasoning_end", chat_id: "chat-r7" });
-      fake.emit("chat-r7", {
-        event: "message",
-        chat_id: "chat-r7",
-        text: "web_search({\"query\":\"OpenClaw\"})",
-        kind: "tool_hint",
-      });
-      fake.emit("chat-r7", {
-        event: "reasoning_delta",
-        chat_id: "chat-r7",
-        text: "Second reasoning.",
-      });
-    });
-
-    await flushStreamFrame();
-
-    expect(result.current.messages).toHaveLength(3);
-    expect(result.current.messages.map((m) => m.kind ?? "message")).toEqual([
-      "message",
-      "trace",
-      "message",
-    ]);
-    expect(result.current.messages[0].reasoning).toBe("First reasoning.");
-    expect(result.current.messages[1].traces).toEqual([
-      "web_search({\"query\":\"OpenClaw\"})",
-    ]);
-    expect(result.current.messages[2].reasoning).toBe("Second reasoning.");
-  });
-
-  it("preserves closed reasoning slices when the tool trace is unavailable", async () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-r8", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    act(() => {
-      fake.emit("chat-r8", {
-        event: "reasoning_delta",
-        chat_id: "chat-r8",
-        text: "First reasoning.",
-        turn_id: "turn-r8",
-        turn_phase: "reasoning",
-        turn_seq: 1,
-      });
-      fake.emit("chat-r8", {
-        event: "reasoning_end",
-        chat_id: "chat-r8",
-        turn_id: "turn-r8",
-        turn_phase: "reasoning",
-        turn_seq: 2,
-      });
-      fake.emit("chat-r8", {
-        event: "reasoning_delta",
-        chat_id: "chat-r8",
-        text: "Second reasoning.",
-        turn_id: "turn-r8",
-        turn_phase: "reasoning",
-        turn_seq: 3,
-      });
-      fake.emit("chat-r8", {
-        event: "reasoning_end",
-        chat_id: "chat-r8",
-        turn_id: "turn-r8",
-        turn_phase: "reasoning",
-        turn_seq: 4,
-      });
-      fake.emit("chat-r8", {
-        event: "message",
-        chat_id: "chat-r8",
-        text: "Final answer.",
-        turn_id: "turn-r8",
-        turn_phase: "answer",
-        turn_seq: 5,
-      });
-      fake.emit("chat-r8", {
-        event: "turn_end",
-        chat_id: "chat-r8",
-        turn_id: "turn-r8",
-        turn_phase: "complete",
-        turn_seq: 6,
-      });
-    });
-
-    await flushStreamFrame();
-
-    expect(result.current.messages.map((message) => ({
-      reasoning: message.reasoning,
-      content: message.content,
-    }))).toEqual([
-      { reasoning: "First reasoning.", content: "" },
-      { reasoning: "Second reasoning.", content: "Final answer." },
-    ]);
-
-    const units = normalizeActivityTimeline(result.current.messages);
-    expect(units).toHaveLength(2);
-    expect(units[0].type === "activity" ? units[0].messages.map((message) => (
-      message.reasoning || message.traces?.[0]
-    )) : []).toEqual([
-      "First reasoning.",
-      "Second reasoning.",
-    ]);
-    expect(units[1]).toMatchObject({
-      type: "message",
-      message: { content: "Final answer." },
-    });
-  });
-
-  it("keeps tool-call reasoning before the matching live tool trace", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-tool-reasoning", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    act(() => {
-      fake.emit("chat-tool-reasoning", {
-        event: "reasoning_delta",
-        chat_id: "chat-tool-reasoning",
-        text: "I should search first.",
-      });
-      fake.emit("chat-tool-reasoning", {
-        event: "reasoning_end",
-        chat_id: "chat-tool-reasoning",
-      });
-      fake.emit("chat-tool-reasoning", {
-        event: "message",
-        chat_id: "chat-tool-reasoning",
-        text: "web_search({\"query\":\"hermes\"})",
-        kind: "tool_hint",
-      });
-      fake.emit("chat-tool-reasoning", {
-        event: "turn_end",
-        chat_id: "chat-tool-reasoning",
-      });
-    });
-
-    expect(result.current.messages).toHaveLength(2);
-    expect(result.current.messages[0]).toMatchObject({
-      role: "assistant",
-      content: "",
-      reasoning: "I should search first.",
-      reasoningStreaming: false,
-      isStreaming: false,
-    });
-    expect(result.current.messages[1]).toMatchObject({
-      role: "tool",
-      kind: "trace",
-      traces: ["web_search({\"query\":\"hermes\"})"],
-    });
-  });
-
-  it("absorbs non-streamed final answers into the preceding reasoning placeholder", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-final-reasoning", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    act(() => {
-      fake.emit("chat-final-reasoning", {
-        event: "message",
-        chat_id: "chat-final-reasoning",
-        text: "web_search({\"query\":\"hermes\"})",
-        kind: "tool_hint",
-      });
-      fake.emit("chat-final-reasoning", {
-        event: "reasoning_delta",
-        chat_id: "chat-final-reasoning",
-        text: "Got results; now summarize.",
-      });
-      fake.emit("chat-final-reasoning", {
-        event: "reasoning_end",
-        chat_id: "chat-final-reasoning",
-      });
-      fake.emit("chat-final-reasoning", {
-        event: "message",
-        chat_id: "chat-final-reasoning",
-        text: "Hermes is an open-source agent project.",
-      });
-      fake.emit("chat-final-reasoning", {
-        event: "turn_end",
-        chat_id: "chat-final-reasoning",
-      });
-    });
-
-    expect(result.current.messages).toHaveLength(2);
-    expect(result.current.messages[0]).toMatchObject({
-      role: "tool",
-      kind: "trace",
-    });
-    expect(result.current.messages[1]).toMatchObject({
-      role: "assistant",
-      content: "Hermes is an open-source agent project.",
-      reasoning: "Got results; now summarize.",
-      reasoningStreaming: false,
-      isStreaming: false,
-    });
-  });
-
-  it("preserves reasoning-only output when a turn ends without an answer", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-empty-thinking", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    act(() => {
-      fake.emit("chat-empty-thinking", {
-        event: "reasoning_delta",
-        chat_id: "chat-empty-thinking",
-        text: "thinking without final text",
-      });
-      fake.emit("chat-empty-thinking", {
-        event: "reasoning_end",
-        chat_id: "chat-empty-thinking",
-      });
-      fake.emit("chat-empty-thinking", {
-        event: "turn_end",
-        chat_id: "chat-empty-thinking",
-      });
-    });
-
-    expect(result.current.messages).toHaveLength(1);
-    expect(result.current.messages[0]).toMatchObject({
-      role: "assistant",
-      content: "",
-      reasoning: "thinking without final text",
-      reasoningStreaming: false,
-      isStreaming: false,
-    });
-    expect(result.current.isStreaming).toBe(false);
-  });
-
-  it("keeps earlier reasoning before sending the next user turn", () => {
-    const fake = fakeClient();
-    const initialMessages = [
-      {
-        id: "stale-thinking",
-        role: "assistant" as const,
-        content: "",
-        reasoning: "leftover thinking",
-        reasoningStreaming: false,
-        createdAt: Date.now(),
-      },
-    ];
-    const { result } = renderHook(
-      () => useNanobotStream("chat-stale-thinking", initialMessages),
-      { wrapper: wrap(fake.client) },
-    );
-
-    act(() => {
-      result.current.send("fine");
-    });
-
-    expect(result.current.messages).toHaveLength(2);
-    expect(result.current.messages[0]).toMatchObject({
-      role: "assistant",
-      reasoning: "leftover thinking",
-    });
-    expect(result.current.messages[1].role).toBe("user");
-    expect(result.current.messages[1].content).toBe("fine");
-    expect(result.current.messages[1].turnId).toEqual(expect.any(String));
-    expect(result.current.messages[1].turnPhase).toBe("user");
-    expect(result.current.messages[1].deliveryStatus).toBe("sending");
-  });
-
-  it("returns the submitted turn identity used by the optimistic row and wire frame", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(
-      () => useNanobotStream("chat-submitted-turn", EMPTY_MESSAGES),
-      { wrapper: wrap(fake.client) },
-    );
-
-    const submitted: { current: ReturnType<typeof result.current.send> } = { current: null };
-    act(() => {
-      submitted.current = result.current.send("bind the camera");
-    });
-
-    expect(submitted.current).not.toBeNull();
-    expect(submitted.current?.sideChannel).toBe(false);
-    expect(result.current.messages[0]).toMatchObject({
-      id: submitted.current?.userMessageId,
-      turnId: submitted.current?.turnId,
-      role: "user",
-    });
-    expect(fake.client.sendMessage).toHaveBeenCalledWith(
-      "chat-submitted-turn",
-      "bind the camera",
-      undefined,
-      expect.objectContaining({ turnId: submitted.current?.turnId }),
-    );
-  });
-
-  it("marks an optimistic turn accepted when its acknowledgement arrives", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(
-      () => useNanobotStream("chat-accept-one", EMPTY_MESSAGES),
-      { wrapper: wrap(fake.client) },
-    );
-    let submitted: ReturnType<typeof result.current.send> = null;
-    act(() => {
-      submitted = result.current.send("hello");
-    });
-
-    act(() => {
-      fake.emit("chat-accept-one", {
-        event: "message_accepted",
-        chat_id: "chat-accept-one",
-        turn_id: submitted!.turnId,
-      });
-    });
-
-    expect(result.current.messages).toEqual([
-      expect.objectContaining({
-        id: submitted!.userMessageId,
-        deliveryStatus: "accepted",
-      }),
-    ]);
-  });
-
-  it("ends the live waiting hint only when a request starts for that input", () => {
-    const fake = fakeClient();
-    const chat = "chat-processing";
-    const { result } = renderHook(() => useNanobotStream(chat, EMPTY_MESSAGES), { wrapper: wrap(fake.client) });
-    const peerInput = (id: string, waiting = false) => fake.emit(chat, {
-      event: "user_message", chat_id: chat, turn_id: id, input_id: `user:${id}`,
-      starts_turn: !waiting, text: "identical prompt", ...(waiting ? { waiting_for_model: true } : {}),
-    });
-    let sequence = 0;
-    const request = (id: string, phase: "started" | "completed" = "started") => fake.emit(chat, {
-      event: "model_request", chat_id: chat, turn_id: "first", request_id: id, run_id: "run",
-      sequence: ++sequence, phase, response_input_ids: [`user:${id}`],
-    });
-    const state = (id: string) => result.current.messages.find((row) => row.inputId === `user:${id}`)?.processingStatus;
-    act(() => {
-      peerInput("first");
-      peerInput("followup", true);
-      request("first");
-      request("first", "completed");
-    });
-    expect(state("first")).toBeUndefined();
-    expect(state("followup")).toBe("pending");
-    act(() => request("followup"));
-    expect(state("followup")).toBe("consumed");
-
-    act(() => {
-      request("late-echo");
-      peerInput("late-echo", true);
-    });
-    expect(state("late-echo")).toBeUndefined();
-  });
-
-  it.each(["stop", "cancelled by another tab", "disconnect"])("keeps the waiting hint until cancellation or disconnect (%s)", (event) => {
-    const fake = fakeClient();
-    const chat = "chat-processing";
-    const { result } = renderHook(() => useNanobotStream(chat, EMPTY_MESSAGES), { wrapper: wrap(fake.client) });
-    let turnId = "";
-    act(() => { turnId = result.current.send("follow-up")!.turnId; });
-    act(() => fake.emit(chat, {
-      event: "message_accepted", chat_id: chat, turn_id: turnId, active_turn_id: "active", waiting_for_model: true,
-    }));
-    expect(result.current.messages[0]).toMatchObject({ processingStatus: "pending", deliveryStatus: "accepted" });
-    act(() => {
-      if (event === "stop") result.current.stop();
-      else if (event === "disconnect") fake.emitStatus("reconnecting");
-      else fake.emit(chat, { event: "turn_end", chat_id: chat, turn_id: "active", outcome: "cancelled" });
-    });
-    expect(result.current.messages[0]).toMatchObject({ content: "follow-up", deliveryStatus: "accepted" });
-    expect(result.current.messages[0].processingStatus).toBe(event === "stop" ? "pending" : undefined);
-  });
-
-  it("projects a user turn submitted from another attached client exactly once", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(
-      () => useNanobotStream("chat-shared", EMPTY_MESSAGES),
-      { wrapper: wrap(fake.client) },
-    );
-    const event: InboundEvent = {
-      event: "user_message",
-      chat_id: "chat-shared",
-      text: "hello from terminal A",
-      turn_id: "remote-turn",
-      active_turn_id: "remote-turn",
-      starts_turn: true,
-      started_at: 1_700_000_000,
-      media_urls: [{ kind: "file", url: "/api/media/sig/report", name: "report.pdf" }],
-      cli_apps: [{ name: "drawio", display_name: "Draw.io" }],
-      mcp_presets: [{ name: "github", display_name: "GitHub" }],
-      session_mentions: [{
-        name: "pricing",
-        session_key: "websocket:pricing",
-        title: "Pricing",
-      }],
-    };
-
-    act(() => {
-      fake.emit("chat-shared", event);
-      fake.emit("chat-shared", event);
-    });
-
-    expect(result.current.messages).toEqual([
-      expect.objectContaining({
-        role: "user",
-        content: "hello from terminal A",
-        turnId: "remote-turn",
-        deliveryStatus: "accepted",
-        createdAt: expect.any(Number),
-        media: [{ kind: "file", url: "/api/media/sig/report", name: "report.pdf" }],
-        cliApps: [{ name: "drawio", display_name: "Draw.io" }],
-        mcpPresets: [{ name: "github", display_name: "GitHub" }],
-        sessionMentions: [{
+  it("projects remote and cross-session user inputs once without interrupting an active answer stream", () => {
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(
+        () => useNanobotStream("chat-shared", EMPTY_MESSAGES),
+        { wrapper: wrap(fake.client) },
+      );
+      const event: InboundEvent = {
+        event: "user_message",
+        chat_id: "chat-shared",
+        text: "hello from terminal A",
+        turn_id: "remote-turn",
+        active_turn_id: "remote-turn",
+        starts_turn: true,
+        started_at: 1_700_000_000,
+        media_urls: [{ kind: "file", url: "/api/media/sig/report", name: "report.pdf" }],
+        cli_apps: [{ name: "drawio", display_name: "Draw.io" }],
+        mcp_presets: [{ name: "github", display_name: "GitHub" }],
+        session_mentions: [{
           name: "pricing",
           session_key: "websocket:pricing",
           title: "Pricing",
         }],
-      }),
-    ]);
-    expect(result.current.isStreaming).toBe(true);
-    expect(result.current.runStartedAt).toBe(1_700_000_000);
-  });
+      };
 
-  it("keeps an existing answer stream open when an ordinary input arrives", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-live-input", EMPTY_MESSAGES),
-      { wrapper: wrap(fake.client) });
-    act(() => {
-      fake.emit("chat-live-input", { event: "delta", chat_id: "chat-live-input", stream_id: "answer", text: "first" });
-      fake.emit("chat-live-input", { event: "user_message", chat_id: "chat-live-input", turn_id: "queued", text: "next", starts_turn: false });
-      fake.emit("chat-live-input", { event: "delta", chat_id: "chat-live-input", stream_id: "answer", text: " second" });
-      fake.emit("chat-live-input", { event: "stream_end", chat_id: "chat-live-input", stream_id: "answer", resuming: true });
+      act(() => {
+        fake.emit("chat-shared", event);
+        fake.emit("chat-shared", event);
+      });
+
+      expect(result.current.messages).toEqual([
+        expect.objectContaining({
+          role: "user",
+          content: "hello from terminal A",
+          turnId: "remote-turn",
+          deliveryStatus: "accepted",
+          createdAt: expect.any(Number),
+          media: [{ kind: "file", url: "/api/media/sig/report", name: "report.pdf" }],
+          cliApps: [{ name: "drawio", display_name: "Draw.io" }],
+          mcpPresets: [{ name: "github", display_name: "GitHub" }],
+          sessionMentions: [{
+            name: "pricing",
+            session_key: "websocket:pricing",
+            title: "Pricing",
+          }],
+        }),
+      ]);
+      expect(result.current.isStreaming).toBe(true);
+      expect(result.current.runStartedAt).toBe(1_700_000_000);
     });
-    expect(result.current.messages.filter((row) => row.role === "assistant").map((row) => row.content)).toEqual(["first second"]);
-    expect(result.current.messages.filter((row) => row.role === "user").map((row) => row.content)).toEqual(["next"]);
-  });
 
-  it("projects a cross-session input once without interrupting the answer being streamed", () => {
-    const fake = fakeClient();
-    const original: UIMessage[] = [{ id: "original", inputId: "user:original", role: "user", content: "original", createdAt: 1 }];
-    const { result } = renderHook(
-      () => useNanobotStream("chat-target", original),
-      { wrapper: wrap(fake.client) },
-    );
-    const event: InboundEvent = {
-      event: "user_message",
-      chat_id: "chat-target",
-      text: "Please review this.",
-      input_id: "session-message:message-1",
-      created_at_ms: 1_700_000_000_123,
-      starts_turn: false,
-      provenance: {
-        session_message: {
-          message_id: "message-1",
-          session: {
-            id: "handle_0123456789abcdef0123456789abcdef",
-            name: "mira-0123456789",
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-live-input", EMPTY_MESSAGES),
+        { wrapper: wrap(fake.client) });
+      act(() => {
+        fake.emit("chat-live-input", { event: "delta", chat_id: "chat-live-input", stream_id: "answer", text: "first" });
+        fake.emit("chat-live-input", { event: "user_message", chat_id: "chat-live-input", turn_id: "queued", text: "next", starts_turn: false });
+        fake.emit("chat-live-input", { event: "delta", chat_id: "chat-live-input", stream_id: "answer", text: " second" });
+        fake.emit("chat-live-input", { event: "stream_end", chat_id: "chat-live-input", stream_id: "answer", resuming: true });
+      });
+      expect(result.current.messages.filter((row) => row.role === "assistant").map((row) => row.content)).toEqual(["first second"]);
+      expect(result.current.messages.filter((row) => row.role === "user").map((row) => row.content)).toEqual(["next"]);
+    });
+
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const original: UIMessage[] = [{ id: "original", inputId: "user:original", role: "user", content: "original", createdAt: 1 }];
+      const { result } = renderHook(
+        () => useNanobotStream("chat-target", original),
+        { wrapper: wrap(fake.client) },
+      );
+      const event: InboundEvent = {
+        event: "user_message",
+        chat_id: "chat-target",
+        text: "Please review this.",
+        input_id: "session-message:message-1",
+        created_at_ms: 1_700_000_000_123,
+        starts_turn: false,
+        provenance: {
+          session_message: {
+            message_id: "message-1",
+            session: {
+              id: "handle_0123456789abcdef0123456789abcdef",
+              name: "mira-0123456789",
+            },
           },
         },
-      },
-    };
+      };
 
-    act(() => {
-      fake.emit("chat-target", { event: "delta", chat_id: "chat-target", text: "Original",
-        stream_id: "original-answer", response_input_ids: ["user:original"] });
-      fake.emit("chat-target", event);
-      fake.emit("chat-target", event);
-      fake.emit("chat-target", { event: "delta", chat_id: "chat-target", text: " answer",
-        stream_id: "original-answer", response_input_ids: ["user:original"] });
-      fake.emit("chat-target", { event: "stream_end", chat_id: "chat-target", stream_id: "original-answer",
-        response_input_ids: ["user:original"], resuming: true });
+      act(() => {
+        fake.emit("chat-target", { event: "delta", chat_id: "chat-target", text: "Original",
+          stream_id: "original-answer", response_input_ids: ["user:original"] });
+        fake.emit("chat-target", event);
+        fake.emit("chat-target", event);
+        fake.emit("chat-target", { event: "delta", chat_id: "chat-target", text: " answer",
+          stream_id: "original-answer", response_input_ids: ["user:original"] });
+        fake.emit("chat-target", { event: "stream_end", chat_id: "chat-target", stream_id: "original-answer",
+          response_input_ids: ["user:original"], resuming: true });
+      });
+      expect(userPromptAnchors(result.current.messages).map((prompt) => prompt.answerPreview)).toEqual(["Original answer", ""]);
+      expect(result.current.messages.filter((row) => row.role === "assistant")).toHaveLength(1);
+      expect(result.current.messages.filter((row) => row.sessionMessage)).toEqual([expect.objectContaining({
+        id: "session-message:message-1",
+        inputId: "session-message:message-1",
+        role: "user",
+        content: "Please review this.",
+        createdAt: 1_700_000_000_123,
+        sessionMessage: event.provenance?.session_message,
+      })]);
+      expect(result.current.isStreaming).toBe(true);
+      act(() => fake.emit("chat-target", { event: "message", chat_id: "chat-target", text: "Review answer",
+        response_input_ids: ["session-message:message-1"] }));
+      expect(userPromptAnchors(result.current.messages).map((prompt) => prompt.answerPreview)).toEqual(["Original answer", "Review answer"]);
     });
-    expect(userPromptAnchors(result.current.messages).map((prompt) => prompt.answerPreview)).toEqual(["Original answer", ""]);
-    expect(result.current.messages.filter((row) => row.role === "assistant")).toHaveLength(1);
-    expect(result.current.messages.filter((row) => row.sessionMessage)).toEqual([expect.objectContaining({
-      id: "session-message:message-1",
-      inputId: "session-message:message-1",
-      role: "user",
-      content: "Please review this.",
-      createdAt: 1_700_000_000_123,
-      sessionMessage: event.provenance?.session_message,
-    })]);
-    expect(result.current.isStreaming).toBe(true);
-    act(() => fake.emit("chat-target", { event: "message", chat_id: "chat-target", text: "Review answer",
-      response_input_ids: ["session-message:message-1"] }));
-    expect(userPromptAnchors(result.current.messages).map((prompt) => prompt.answerPreview)).toEqual(["Original answer", "Review answer"]);
   });
 
-  it("marks only the optimistic turn named by a correlated rejection as failed", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(
-      () => useNanobotStream("chat-reject-one", EMPTY_MESSAGES),
-      { wrapper: wrap(fake.client) },
-    );
-    let first: ReturnType<typeof result.current.send> = null;
-    let second: ReturnType<typeof result.current.send> = null;
-    act(() => {
-      first = result.current.send("first");
-      second = result.current.send("second");
-    });
-    fake.setUnsettled("chat-reject-one", true);
+  it("handles correlated turn rejections for queued, newer, sole, and replayed error frames", async () => {
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(
+        () => useNanobotStream("chat-reject-one", EMPTY_MESSAGES),
+        { wrapper: wrap(fake.client) },
+      );
+      let first: ReturnType<typeof result.current.send> = null;
+      let second: ReturnType<typeof result.current.send> = null;
+      act(() => {
+        first = result.current.send("first");
+        second = result.current.send("second");
+        fake.setUnsettled("chat-reject-one", true);
+      });
 
-    act(() => {
-      fake.emitError({
+      act(() => {
+        fake.emitError({
+          kind: "turn_rejected",
+          detail: "message_rejected",
+          chatId: "chat-reject-one",
+          turnId: first!.turnId,
+        });
+      });
+
+      expect(result.current.messages).toEqual([
+        expect.objectContaining({
+          id: first!.userMessageId,
+          turnId: first!.turnId,
+          content: "first",
+          deliveryStatus: "failed",
+          deliveryErrorKind: "turn_rejected",
+        }),
+        expect.objectContaining({
+          id: second!.userMessageId,
+          turnId: second!.turnId,
+          content: "second",
+          deliveryStatus: "sending",
+        }),
+      ]);
+      expect(result.current.isStreaming).toBe(true);
+      expect(result.current.streamError).toMatchObject({
         kind: "turn_rejected",
-        detail: "message_rejected",
-        chatId: "chat-reject-one",
         turnId: first!.turnId,
       });
     });
 
-    expect(result.current.messages).toEqual([
-      expect.objectContaining({
-        id: first!.userMessageId,
-        turnId: first!.turnId,
-        content: "first",
-        deliveryStatus: "failed",
-        deliveryErrorKind: "turn_rejected",
-      }),
-      expect.objectContaining({
-        id: second!.userMessageId,
-        turnId: second!.turnId,
-        content: "second",
-        deliveryStatus: "sending",
-      }),
-    ]);
-    expect(result.current.isStreaming).toBe(true);
-    expect(result.current.streamError).toMatchObject({
-      kind: "turn_rejected",
-      turnId: first!.turnId,
-    });
-  });
-
-  it("falls back to the previous running turn when the newer turn is rejected", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(
-      () => useNanobotStream("chat-reject-new", EMPTY_MESSAGES),
-      { wrapper: wrap(fake.client) },
-    );
-    let first: ReturnType<typeof result.current.send> = null;
-    let second: ReturnType<typeof result.current.send> = null;
-    act(() => {
-      first = result.current.send("first");
-      fake.emit("chat-reject-new", {
-        event: "goal_status",
-        chat_id: "chat-reject-new",
-        status: "running",
-        started_at: 1234,
-        turn_id: first!.turnId,
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(
+        () => useNanobotStream("chat-reject-new", EMPTY_MESSAGES),
+        { wrapper: wrap(fake.client) },
+      );
+      let first: ReturnType<typeof result.current.send> = null;
+      let second: ReturnType<typeof result.current.send> = null;
+      act(() => {
+        first = result.current.send("first");
+        fake.emit("chat-reject-new", {
+          event: "goal_status",
+          chat_id: "chat-reject-new",
+          status: "running",
+          started_at: 1234,
+          turn_id: first!.turnId,
+        });
+        second = result.current.send("second");
       });
-      second = result.current.send("second");
+
+      act(() => {
+        fake.emitError({
+          kind: "turn_rejected",
+          detail: "attachment_rejected",
+          chatId: "chat-reject-new",
+          turnId: second!.turnId,
+        });
+      });
+
+      expect(result.current.messages).toEqual([
+        expect.objectContaining({
+          id: first!.userMessageId,
+          turnId: first!.turnId,
+          deliveryStatus: "accepted",
+        }),
+        expect.objectContaining({
+          id: second!.userMessageId,
+          turnId: second!.turnId,
+          deliveryStatus: "failed",
+        }),
+      ]);
+      expect(result.current.runStartedAt).toBe(1234);
+      expect(result.current.isStreaming).toBe(true);
     });
 
-    act(() => {
-      fake.emitError({
+    await runScenario(async () => {
+      const fake = fakeClient();
+      const { result } = renderHook(
+        () => useNanobotStream("chat-reject-only", EMPTY_MESSAGES),
+        { wrapper: wrap(fake.client) },
+      );
+      let submitted: ReturnType<typeof result.current.send> = null;
+      act(() => {
+        submitted = result.current.send("only");
+        fake.emit("chat-reject-only", {
+          event: "delta",
+          chat_id: "chat-reject-only",
+          turn_id: submitted!.turnId,
+          text: "must not survive",
+        });
+      });
+
+      act(() => {
+        fake.emitError({
+          kind: "turn_rejected",
+          detail: "access_denied",
+          chatId: "chat-reject-only",
+          turnId: submitted!.turnId,
+        });
+      });
+      await flushStreamFrame();
+
+      expect(result.current.messages).toEqual([
+        expect.objectContaining({
+          id: submitted!.userMessageId,
+          deliveryStatus: "failed",
+          deliveryErrorKind: "turn_rejected",
+        }),
+      ]);
+      expect(result.current.runStartedAt).toBeNull();
+      expect(result.current.isStreaming).toBe(false);
+    });
+
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(
+        () => useNanobotStream("chat-replayed-reject", EMPTY_MESSAGES),
+        { wrapper: wrap(fake.client) },
+      );
+      let submitted: ReturnType<typeof result.current.send> = null;
+      act(() => {
+        submitted = result.current.send("queued optimistic row");
+      });
+
+      act(() => {
+        fake.emit("chat-replayed-reject", {
+          event: "error",
+          detail: "message_rejected",
+          reason: "policy",
+          chat_id: "chat-replayed-reject",
+          turn_id: submitted!.turnId,
+        });
+      });
+
+      expect(result.current.messages).toEqual([
+        expect.objectContaining({
+          id: submitted!.userMessageId,
+          deliveryStatus: "failed",
+        }),
+      ]);
+      expect(result.current.streamError).toMatchObject({
         kind: "turn_rejected",
-        detail: "attachment_rejected",
-        chatId: "chat-reject-new",
-        turnId: second!.turnId,
-      });
-    });
-
-    expect(result.current.messages).toEqual([
-      expect.objectContaining({
-        id: first!.userMessageId,
-        turnId: first!.turnId,
-        deliveryStatus: "accepted",
-      }),
-      expect.objectContaining({
-        id: second!.userMessageId,
-        turnId: second!.turnId,
-        deliveryStatus: "failed",
-      }),
-    ]);
-    expect(result.current.runStartedAt).toBe(1234);
-    expect(result.current.isStreaming).toBe(true);
-  });
-
-  it("ends the spinner and drops pending stream work when the only turn is rejected", async () => {
-    const fake = fakeClient();
-    const { result } = renderHook(
-      () => useNanobotStream("chat-reject-only", EMPTY_MESSAGES),
-      { wrapper: wrap(fake.client) },
-    );
-    let submitted: ReturnType<typeof result.current.send> = null;
-    act(() => {
-      submitted = result.current.send("only");
-      fake.emit("chat-reject-only", {
-        event: "delta",
-        chat_id: "chat-reject-only",
-        turn_id: submitted!.turnId,
-        text: "must not survive",
-      });
-    });
-
-    act(() => {
-      fake.emitError({
-        kind: "turn_rejected",
-        detail: "access_denied",
-        chatId: "chat-reject-only",
+        chatId: "chat-replayed-reject",
         turnId: submitted!.turnId,
       });
     });
-    await flushStreamFrame();
-
-    expect(result.current.messages).toEqual([
-      expect.objectContaining({
-        id: submitted!.userMessageId,
-        deliveryStatus: "failed",
-        deliveryErrorKind: "turn_rejected",
-      }),
-    ]);
-    expect(result.current.runStartedAt).toBeNull();
-    expect(result.current.isStreaming).toBe(false);
   });
 
-  it("applies a correlated rejection replayed through the chat event queue", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(
-      () => useNanobotStream("chat-replayed-reject", EMPTY_MESSAGES),
-      { wrapper: wrap(fake.client) },
-    );
-    let submitted: ReturnType<typeof result.current.send> = null;
-    act(() => {
-      submitted = result.current.send("queued optimistic row");
-    });
-
-    act(() => {
-      fake.emit("chat-replayed-reject", {
-        event: "error",
-        detail: "message_rejected",
-        reason: "policy",
-        chat_id: "chat-replayed-reject",
-        turn_id: submitted!.turnId,
+  it("scopes cross-chat, uncorrelated 1009, and side-channel rejection errors without disrupting active runs", () => {
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(
+        () => useNanobotStream("chat-visible", EMPTY_MESSAGES),
+        { wrapper: wrap(fake.client) },
+      );
+      let submitted: ReturnType<typeof result.current.send> = null;
+      act(() => {
+        submitted = result.current.send("stay");
       });
-    });
 
-    expect(result.current.messages).toEqual([
-      expect.objectContaining({
-        id: submitted!.userMessageId,
-        deliveryStatus: "failed",
-      }),
-    ]);
-    expect(result.current.streamError).toMatchObject({
-      kind: "turn_rejected",
-      chatId: "chat-replayed-reject",
-      turnId: submitted!.turnId,
-    });
-  });
-
-  it("does not show or apply an error correlated to another chat", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(
-      () => useNanobotStream("chat-visible", EMPTY_MESSAGES),
-      { wrapper: wrap(fake.client) },
-    );
-    let submitted: ReturnType<typeof result.current.send> = null;
-    act(() => {
-      submitted = result.current.send("stay");
-    });
-
-    act(() => {
-      fake.emitError({
-        kind: "turn_rejected",
-        detail: "message_rejected",
-        chatId: "chat-background",
-        turnId: submitted!.turnId,
+      act(() => {
+        fake.emitError({
+          kind: "turn_rejected",
+          detail: "message_rejected",
+          chatId: "chat-background",
+          turnId: submitted!.turnId,
+        });
       });
+
+      expect(result.current.messages).toHaveLength(1);
+      expect(result.current.messages[0].content).toBe("stay");
+      expect(result.current.streamError).toBeNull();
     });
 
-    expect(result.current.messages).toHaveLength(1);
-    expect(result.current.messages[0].content).toBe("stay");
-    expect(result.current.streamError).toBeNull();
-  });
-
-  it("shows an uncorrelated 1009 fault without rolling back the current turn", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(
-      () => useNanobotStream("chat-generic-1009", EMPTY_MESSAGES),
-      { wrapper: wrap(fake.client) },
-    );
-    act(() => {
-      result.current.send("stay visible");
-      fake.emitError({ kind: "message_too_big" });
-    });
-
-    expect(result.current.messages).toEqual([
-      expect.objectContaining({ role: "user", content: "stay visible" }),
-    ]);
-    expect(result.current.streamError).toEqual({ kind: "message_too_big" });
-  });
-
-  it("marks rejected side-channel guidance failed without stopping the main run", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(
-      () => useNanobotStream("chat-side-reject", EMPTY_MESSAGES),
-      { wrapper: wrap(fake.client) },
-    );
-    let main: ReturnType<typeof result.current.send> = null;
-    let side: ReturnType<typeof result.current.send> = null;
-    act(() => {
-      main = result.current.send("main");
-      fake.emit("chat-side-reject", {
-        event: "goal_status",
-        chat_id: "chat-side-reject",
-        status: "running",
-        started_at: 9876,
-        turn_id: main!.turnId,
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(
+        () => useNanobotStream("chat-generic-1009", EMPTY_MESSAGES),
+        { wrapper: wrap(fake.client) },
+      );
+      act(() => {
+        result.current.send("stay visible");
+        fake.emitError({ kind: "message_too_big" });
       });
-      side = result.current.send("guidance", undefined, { sideChannel: true });
+
+      expect(result.current.messages).toEqual([
+        expect.objectContaining({ role: "user", content: "stay visible" }),
+      ]);
+      expect(result.current.streamError).toEqual({ kind: "message_too_big" });
     });
 
-    act(() => {
-      fake.emitError({
-        kind: "turn_rejected",
-        detail: "message_rejected",
-        chatId: "chat-side-reject",
-        turnId: side!.turnId,
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(
+        () => useNanobotStream("chat-side-reject", EMPTY_MESSAGES),
+        { wrapper: wrap(fake.client) },
+      );
+      let main: ReturnType<typeof result.current.send> = null;
+      let side: ReturnType<typeof result.current.send> = null;
+      act(() => {
+        main = result.current.send("main");
+        fake.emit("chat-side-reject", {
+          event: "goal_status",
+          chat_id: "chat-side-reject",
+          status: "running",
+          started_at: 9876,
+          turn_id: main!.turnId,
+        });
+        side = result.current.send("guidance", undefined, { sideChannel: true });
       });
-    });
 
-    expect(result.current.messages).toEqual([
-      expect.objectContaining({
-        id: main!.userMessageId,
-        turnId: main!.turnId,
-        deliveryStatus: "accepted",
-      }),
-      expect.objectContaining({
-        id: side!.userMessageId,
-        turnId: side!.turnId,
-        deliveryStatus: "failed",
-      }),
-    ]);
-    expect(result.current.runStartedAt).toBe(9876);
-    expect(result.current.isStreaming).toBe(true);
-  });
-
-  it("adds optimistic user file attachments as media", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-file-send", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-    const attachment = {
-      media: {
-        data_url: "data:application/pdf;base64,JVBERi0xLjQ=",
-        name: "report.pdf",
-      },
-      preview: {
-        kind: "file" as const,
-        url: "data:application/pdf;base64,JVBERi0xLjQ=",
-        name: "report.pdf",
-      },
-    };
-
-    act(() => {
-      result.current.send("summarize", [attachment]);
-    });
-
-    expect(result.current.messages[0].media).toEqual([attachment.preview]);
-    expect(result.current.messages[0].images).toBeUndefined();
-    expect(fake.client.sendAttachments).toHaveBeenCalledWith(
-      "chat-file-send",
-      "summarize",
-      [attachment.media],
-      expect.objectContaining({ turnId: expect.any(String) }),
-    );
-  });
-
-  it("uses the accepted upload URL instead of retaining an encoded video in message state", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("uploaded-video", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-    act(() => {
-      result.current.send("watch", [{
-        media: { data_url: "data:video/webm;base64,AAAA", name: "clip.webm" },
-        preview: { kind: "video", url: "data:video/webm;base64,AAAA", name: "clip.webm" },
-      }]);
-    });
-    const optimistic = result.current.messages[0];
-    expect(optimistic.media).toEqual([{ kind: "video", name: "clip.webm" }]);
-    const media = [{ kind: "video" as const, url: "/api/media/sig/upload", name: "clip.webm" }];
-    act(() => fake.emit("uploaded-video", {
-      event: "message_accepted", chat_id: "uploaded-video",
-      turn_id: optimistic.turnId!, starts_turn: true, media_urls: media,
-    }));
-    expect(result.current.messages).toHaveLength(1);
-    expect(result.current.messages[0]).toMatchObject({ id: optimistic.id, media, deliveryStatus: "accepted" });
-  });
-
-  it("replaces a local reference's optimistic preview with the gateway's session URL", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("local-video", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-    act(() => {
-      result.current.send("watch", [{
-        media: { path: "/project/video.mp4", name: "video.mp4" },
-        preview: { kind: "video", url: "", name: "video.mp4" },
-      }]);
-    });
-    const optimistic = result.current.messages[0];
-    const media = [{ kind: "video" as const, url: "/api/media/sig/local-video", name: "video.mp4" }];
-    act(() => fake.emit("local-video", {
-      event: "user_message", chat_id: "local-video", text: "watch",
-      turn_id: optimistic.turnId!, starts_turn: true, media_urls: media,
-    }));
-    expect(result.current.messages).toHaveLength(1);
-    expect(result.current.messages[0]).toMatchObject({ id: optimistic.id, media, deliveryStatus: "accepted" });
-  });
-
-  it("inlines quoted context into the optimistic and outbound user message", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-quote", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    act(() => {
-      result.current.send("What about this?", undefined, {
-        quotedContext: "selected assistant excerpt",
+      act(() => {
+        fake.emitError({
+          kind: "turn_rejected",
+          detail: "message_rejected",
+          chatId: "chat-side-reject",
+          turnId: side!.turnId,
+        });
       });
-    });
 
-    const expectedContent = "> [!QUOTE]\n> selected assistant excerpt\n\nWhat about this?";
-    expect(result.current.messages[0].content).toBe(expectedContent);
-    const outbound = fake.client.sendMessage.mock.calls.at(-1)!;
-    expect(outbound[1]).toBe(expectedContent);
-    expect(outbound[3]).not.toHaveProperty("quotedContext");
+      expect(result.current.messages).toEqual([
+        expect.objectContaining({
+          id: main!.userMessageId,
+          turnId: main!.turnId,
+          deliveryStatus: "accepted",
+        }),
+        expect.objectContaining({
+          id: side!.userMessageId,
+          turnId: side!.turnId,
+          deliveryStatus: "failed",
+        }),
+      ]);
+      expect(result.current.runStartedAt).toBe(9876);
+      expect(result.current.isStreaming).toBe(true);
+    });
   });
 
-  it("keeps automation intent out of the optimistic user message", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-automation", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
+  it("tracks optimistic user file/video attachments and reconciles accepted upload and local reference URLs", () => {
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-file-send", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
+      });
+      const attachment = {
+        media: {
+          data_url: "data:application/pdf;base64,JVBERi0xLjQ=",
+          name: "report.pdf",
+        },
+        preview: {
+          kind: "file" as const,
+          url: "data:application/pdf;base64,JVBERi0xLjQ=",
+          name: "report.pdf",
+        },
+      };
+
+      act(() => {
+        result.current.send("summarize", [attachment]);
+      });
+
+      expect(result.current.messages[0].media).toEqual([attachment.preview]);
+      expect(result.current.messages[0].images).toBeUndefined();
+      expect(fake.client.sendAttachments).toHaveBeenCalledWith(
+        "chat-file-send",
+        "summarize",
+        [attachment.media],
+        expect.objectContaining({ turnId: expect.any(String) }),
+      );
     });
-    act(() => {
-      result.current.send("每天八点提醒我喝水", undefined, { intent: "create_automation" });
+
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("uploaded-video", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
+      });
+      act(() => {
+        result.current.send("watch", [{
+          media: { data_url: "data:video/webm;base64,AAAA", name: "clip.webm" },
+          preview: { kind: "video", url: "data:video/webm;base64,AAAA", name: "clip.webm" },
+        }]);
+      });
+      const optimistic = result.current.messages[0];
+      expect(optimistic.media).toEqual([{ kind: "video", name: "clip.webm" }]);
+      const media = [{ kind: "video" as const, url: "/api/media/sig/upload", name: "clip.webm" }];
+      act(() => fake.emit("uploaded-video", {
+        event: "message_accepted", chat_id: "uploaded-video",
+        turn_id: optimistic.turnId!, starts_turn: true, media_urls: media,
+      }));
+      expect(result.current.messages).toHaveLength(1);
+      expect(result.current.messages[0]).toMatchObject({ id: optimistic.id, media, deliveryStatus: "accepted" });
     });
-    expect(result.current.messages[0].content).toBe("每天八点提醒我喝水");
-    expect(result.current.messages[0]).not.toHaveProperty("intent");
-    expect(fake.client.sendMessage).toHaveBeenCalledWith(
-      "chat-automation",
-      "每天八点提醒我喝水",
-      undefined,
-      expect.objectContaining({ intent: "create_automation", turnId: expect.any(String) }),
-    );
+
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("local-video", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
+      });
+      act(() => {
+        result.current.send("watch", [{
+          media: { path: "/project/video.mp4", name: "video.mp4" },
+          preview: { kind: "video", url: "", name: "video.mp4" },
+        }]);
+      });
+      const optimistic = result.current.messages[0];
+      const media = [{ kind: "video" as const, url: "/api/media/sig/local-video", name: "video.mp4" }];
+      act(() => fake.emit("local-video", {
+        event: "user_message", chat_id: "local-video", text: "watch",
+        turn_id: optimistic.turnId!, starts_turn: true, media_urls: media,
+      }));
+      expect(result.current.messages).toHaveLength(1);
+      expect(result.current.messages[0]).toMatchObject({ id: optimistic.id, media, deliveryStatus: "accepted" });
+    });
   });
 
-  it("attaches assistant media_urls to complete messages", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-m", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    act(() => {
-      fake.emit("chat-m", {
-        event: "message",
-        chat_id: "chat-m",
-        text: "video ready",
-        media_urls: [{ url: "/api/media/sig/payload", name: "demo.mp4" }],
+  it("attaches and classifies assistant media_urls and keeps subsequent streamed confirmations separate", () => {
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-m", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
       });
+
+      act(() => {
+        fake.emit("chat-m", {
+          event: "message",
+          chat_id: "chat-m",
+          text: "video ready",
+          media_urls: [{ url: "/api/media/sig/payload", name: "demo.mp4" }],
+        });
+      });
+
+      expect(result.current.messages).toHaveLength(1);
+      expect(result.current.messages[0].media).toEqual([
+        { kind: "video", url: "/api/media/sig/payload", name: "demo.mp4" },
+      ]);
     });
 
-    expect(result.current.messages).toHaveLength(1);
-    expect(result.current.messages[0].media).toEqual([
-      { kind: "video", url: "/api/media/sig/payload", name: "demo.mp4" },
-    ]);
+    for (const { name, kind, url } of [
+      { name: "index.html", kind: "file", url: "/api/media/sig/html" },
+      { name: "growth.svg", kind: "image", url: "/api/media/sig/svg" },
+    ]) {
+      runSyncScenario(() => {
+        const fake = fakeClient();
+        const { result } = renderHook(() => useNanobotStream("chat-media", EMPTY_MESSAGES), {
+          wrapper: wrap(fake.client),
+        });
+
+        act(() => {
+          fake.emit("chat-media", {
+            event: "message",
+            chat_id: "chat-media",
+            text: "media ready",
+            media_urls: [{ url, name }],
+          });
+        });
+
+        expect(result.current.messages[0].media, `name=${name}`).toEqual([{ kind, url, name }]);
+      });
+    }
+
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-mislabelled-html", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
+      });
+
+      // Some peers include a kind hint in addition to the message envelope's URL.
+      const media = {
+        kind: "image", url: "/api/media/sig/html", name: "index.html",
+      } satisfies UIMediaAttachment;
+      act(() => {
+        fake.emit("chat-mislabelled-html", {
+          event: "message",
+          chat_id: "chat-mislabelled-html",
+          text: "file ready",
+          media_urls: [media],
+        });
+      });
+
+      expect(result.current.messages[0].media).toEqual([
+        { kind: "file", url: "/api/media/sig/html", name: "index.html" },
+      ]);
+    });
+
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-img-result", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
+      });
+
+      act(() => {
+        fake.emit("chat-img-result", {
+          event: "message",
+          chat_id: "chat-img-result",
+          text: "image ready",
+          media_urls: [{ url: "/api/media/sig/image", name: "generated.png" }],
+        });
+        fake.emit("chat-img-result", {
+          event: "delta",
+          chat_id: "chat-img-result",
+          text: "发送成功",
+        });
+        fake.emit("chat-img-result", {
+          event: "stream_end",
+          chat_id: "chat-img-result",
+        });
+        fake.emit("chat-img-result", {
+          event: "turn_end",
+          chat_id: "chat-img-result",
+        });
+      });
+
+      expect(result.current.messages.map((row) => row.content)).toEqual(["image ready", "发送成功"]);
+      expect(result.current.messages[0].media).toHaveLength(1);
+    });
   });
 
-  it.each([
-    { name: "index.html", kind: "file", url: "/api/media/sig/html" },
-    { name: "growth.svg", kind: "image", url: "/api/media/sig/svg" },
-  ])("classifies assistant $name media as $kind", ({ name, kind, url }) => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-media", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    act(() => {
-      fake.emit("chat-media", {
-        event: "message",
-        chat_id: "chat-media",
-        text: "media ready",
-        media_urls: [{ url, name }],
+  it("handles stop deduplication, bang user-shell output, and guided continueActiveTurn runs", async () => {
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-stop", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
       });
+
+      act(() => {
+        result.current.send("long task");
+      });
+      expect(result.current.messages).toHaveLength(1);
+      expect(result.current.isStreaming).toBe(true);
+
+      act(() => {
+        result.current.stop();
+      });
+
+      expect(fake.client.sendMessage).toHaveBeenLastCalledWith("chat-stop", "/stop");
+      expect(result.current.stopPending).toBe(true);
+      expect(result.current.isStreaming).toBe(true);
+      act(() => result.current.stop());
+      expect(fake.client.sendMessage.mock.calls.filter(([, content]) => content === "/stop")).toHaveLength(1);
+      const turnId = result.current.messages[0].turnId!;
+      act(() => fake.emit("chat-stop", { event: "turn_end", chat_id: "chat-stop", turn_id: turnId, outcome: "cancelled" }));
+      expect(result.current.stopPending).toBe(false);
+      expect(result.current.isStreaming).toBe(false);
+      expect(result.current.messages).toHaveLength(1);
+      expect(result.current.messages[0].content).toBe("long task");
     });
 
-    expect(result.current.messages[0].media).toEqual([{ kind, url, name }]);
+    await runScenario(async () => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("shell", EMPTY_MESSAGES), { wrapper: wrap(fake.client) });
+      act(() => { result.current.send("long task"); });
+      const activeTurnId = fake.client.sendMessage.mock.calls.at(-1)![3]!.turnId!;
+      act(() => { fake.emit("shell", { event: "delta", chat_id: "shell", text: "first ", turn_id: activeTurnId, stream_id: "answer" }); });
+      await flushStreamFrame();
+      const answerId = result.current.messages.find((row) => row.role === "assistant")!.id;
+      let shell!: ReturnType<typeof result.current.send>;
+      act(() => { shell = result.current.send("!pwd", undefined, { sideChannel: true, userShell: true }); });
+      expect(fake.client.sendUserShellCommand).toHaveBeenCalledWith("shell", "!pwd", expect.objectContaining({ turnId: shell!.turnId, startsNewRun: false }));
+      expect(fake.client.sendMessage).toHaveBeenCalledOnce();
+      act(() => {
+        fake.emit("shell", { event: "message_accepted", chat_id: "shell", turn_id: shell!.turnId, starts_turn: false, active_turn_id: activeTurnId });
+        fake.emit("shell", { event: "message", chat_id: "shell", text: "```text\nPath\n----\n```", turn_id: shell!.turnId });
+      });
+      await shell!.delivery;
+      expect(result.current.isStreaming).toBe(true);
+      act(() => { fake.emit("shell", { event: "delta", chat_id: "shell", text: "last", turn_id: activeTurnId, stream_id: "answer" }); });
+      await flushStreamFrame();
+      expect(result.current.messages.find((row) => row.id === answerId)).toMatchObject({ content: "first last", isStreaming: true });
+      const shellAnswer = result.current.messages.find((row) => row.turnId === shell!.turnId && row.role === "assistant");
+      expect(shellAnswer).toMatchObject({ content: "```text\nPath\n----\n```" });
+      expect(Boolean(shellAnswer!.isStreaming)).toBe(false);
+      act(() => { fake.emit("shell", { event: "turn_end", chat_id: "shell", turn_id: activeTurnId }); });
+      expect(result.current.isStreaming).toBe(false);
+    });
+
+    await runScenario(async () => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-guide", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
+      });
+
+      act(() => {
+        result.current.send("research this");
+      });
+      const activeTurnId = fake.client.sendMessage.mock.calls.at(-1)![3]?.turnId;
+
+      act(() => {
+        fake.emit("chat-guide", {
+          event: "delta",
+          chat_id: "chat-guide",
+          text: "Initial findings",
+          turn_id: activeTurnId,
+        });
+      });
+      await flushStreamFrame();
+
+      act(() => {
+        result.current.send("focus on primary sources", undefined, {
+          continueActiveTurn: true,
+        });
+      });
+
+      const guideCall = fake.client.sendMessage.mock.calls.at(-1)!;
+      expect(guideCall[3]).not.toHaveProperty("continueActiveTurn");
+      expect(guideCall[3]).toMatchObject({ startsNewRun: false });
+      expect(result.current.messages.map((message) => message.content)).toEqual([
+        "research this",
+        "Initial findings",
+        "focus on primary sources",
+      ]);
+
+      act(() => {
+        fake.emit("chat-guide", {
+          event: "stream_end",
+          chat_id: "chat-guide",
+          text: "Initial findings",
+          resuming: true,
+          turn_id: activeTurnId,
+        });
+      });
+
+      expect(result.current.isStreaming).toBe(true);
+      expect(result.current.messages).toHaveLength(3);
+      expect(result.current.messages[1]).toMatchObject({
+        content: "Initial findings",
+        isStreaming: true,
+      });
+
+      act(() => {
+        fake.emit("chat-guide", {
+          event: "delta",
+          chat_id: "chat-guide",
+          text: "Updated with primary sources",
+          turn_id: activeTurnId,
+        });
+      });
+      await flushStreamFrame();
+
+      expect(result.current.messages.map((message) => message.content)).toEqual([
+        "research this",
+        "Initial findings",
+        "focus on primary sources",
+        "Updated with primary sources",
+      ]);
+      expect(result.current.messages[3]).toMatchObject({ isStreaming: true });
+
+      act(() => {
+        fake.emit("chat-guide", {
+          event: "turn_end",
+          chat_id: "chat-guide",
+          turn_id: activeTurnId,
+        });
+      });
+
+      expect(result.current.isStreaming).toBe(false);
+      expect(result.current.messages.every((message) => !message.isStreaming)).toBe(true);
+    });
   });
 
-  it("corrects explicit image media when the name is a non-image file", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-mislabelled-html", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    // Some peers include a kind hint in addition to the message envelope's URL.
-    const media = {
-      kind: "image", url: "/api/media/sig/html", name: "index.html",
-    } satisfies UIMediaAttachment;
-    act(() => {
-      fake.emit("chat-mislabelled-html", {
-        event: "message",
-        chat_id: "chat-mislabelled-html",
-        text: "file ready",
-        media_urls: [media],
+  it("handles side-channel slash commands, finalizeActiveTurn, mid-turn replies, and deferred side-channel completions", async () => {
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-status", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
       });
-    });
 
-    expect(result.current.messages[0].media).toEqual([
-      { kind: "file", url: "/api/media/sig/html", name: "index.html" },
-    ]);
-  });
-
-  it("keeps a streamed confirmation as a separate answer after assistant media", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-img-result", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    act(() => {
-      fake.emit("chat-img-result", {
-        event: "message",
-        chat_id: "chat-img-result",
-        text: "image ready",
-        media_urls: [{ url: "/api/media/sig/image", name: "generated.png" }],
+      act(() => {
+        result.current.send("/status", undefined, { sideChannel: true });
       });
-      fake.emit("chat-img-result", {
-        event: "delta",
-        chat_id: "chat-img-result",
-        text: "发送成功",
+
+      const call = fake.client.sendMessage.mock.calls.at(-1)!;
+      const turnId = call[3]?.turnId;
+      expect(call[3]).not.toHaveProperty("sideChannel");
+      expect(call[3]).toMatchObject({ startsNewRun: false });
+      expect(result.current.isStreaming).toBe(false);
+
+      act(() => {
+        fake.emit("chat-status", {
+          event: "message",
+          chat_id: "chat-status",
+          text: "status reply",
+          turn_id: turnId,
+        });
       });
-      fake.emit("chat-img-result", {
-        event: "stream_end",
-        chat_id: "chat-img-result",
+
+      expect(result.current.isStreaming).toBe(false);
+      expect(result.current.messages.map((message) => message.content)).toEqual([
+        "/status",
+        "status reply",
+      ]);
+    });
+
+    await runScenario(async () => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-new", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
       });
-      fake.emit("chat-img-result", {
-        event: "turn_end",
-        chat_id: "chat-img-result",
+
+      act(() => {
+        result.current.send("long task");
       });
-    });
+      const activeTurnId = fake.client.sendMessage.mock.calls.at(-1)![3]?.turnId;
 
-    expect(result.current.messages.map((row) => row.content)).toEqual(["image ready", "发送成功"]);
-    expect(result.current.messages[0].media).toHaveLength(1);
-  });
-
-  it("stops the active turn without adding a user slash command bubble", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-stop", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    act(() => {
-      result.current.send("long task");
-    });
-    expect(result.current.messages).toHaveLength(1);
-    expect(result.current.isStreaming).toBe(true);
-
-    act(() => {
-      result.current.stop();
-    });
-
-    expect(fake.client.sendMessage).toHaveBeenLastCalledWith("chat-stop", "/stop");
-    expect(result.current.stopPending).toBe(true);
-    expect(result.current.isStreaming).toBe(true);
-    act(() => result.current.stop());
-    expect(fake.client.sendMessage.mock.calls.filter(([, content]) => content === "/stop")).toHaveLength(1);
-    const turnId = result.current.messages[0].turnId!;
-    act(() => fake.emit("chat-stop", { event: "turn_end", chat_id: "chat-stop", turn_id: turnId, outcome: "cancelled" }));
-    expect(result.current.stopPending).toBe(false);
-    expect(result.current.isStreaming).toBe(false);
-    expect(result.current.messages).toHaveLength(1);
-    expect(result.current.messages[0].content).toBe("long task");
-  });
-
-  it("delivers bang output separately while the active Agent answer continues", async () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("shell", EMPTY_MESSAGES), { wrapper: wrap(fake.client) });
-    act(() => { result.current.send("long task"); });
-    const activeTurnId = fake.client.sendMessage.mock.calls.at(-1)![3]!.turnId!;
-    act(() => { fake.emit("shell", { event: "delta", chat_id: "shell", text: "first ", turn_id: activeTurnId, stream_id: "answer" }); });
-    await flushStreamFrame();
-    const answerId = result.current.messages.find((row) => row.role === "assistant")!.id;
-    let shell!: ReturnType<typeof result.current.send>;
-    act(() => { shell = result.current.send("!pwd", undefined, { sideChannel: true, userShell: true }); });
-    expect(fake.client.sendUserShellCommand).toHaveBeenCalledWith("shell", "!pwd", expect.objectContaining({ turnId: shell!.turnId, startsNewRun: false }));
-    expect(fake.client.sendMessage).toHaveBeenCalledOnce();
-    act(() => {
-      fake.emit("shell", { event: "message_accepted", chat_id: "shell", turn_id: shell!.turnId, starts_turn: false, active_turn_id: activeTurnId });
-      fake.emit("shell", { event: "message", chat_id: "shell", text: "```text\nPath\n----\n```", turn_id: shell!.turnId });
-    });
-    await shell!.delivery;
-    expect(result.current.isStreaming).toBe(true);
-    act(() => { fake.emit("shell", { event: "delta", chat_id: "shell", text: "last", turn_id: activeTurnId, stream_id: "answer" }); });
-    await flushStreamFrame();
-    expect(result.current.messages.find((row) => row.id === answerId)).toMatchObject({ content: "first last", isStreaming: true });
-    const shellAnswer = result.current.messages.find((row) => row.turnId === shell!.turnId && row.role === "assistant");
-    expect(shellAnswer).toMatchObject({ content: "```text\nPath\n----\n```" });
-    expect(Boolean(shellAnswer!.isStreaming)).toBe(false);
-    act(() => { fake.emit("shell", { event: "turn_end", chat_id: "shell", turn_id: activeTurnId }); });
-    expect(result.current.isStreaming).toBe(false);
-  });
-
-  it("does not mark side-channel slash commands as streaming", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-status", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    act(() => {
-      result.current.send("/status", undefined, { sideChannel: true });
-    });
-
-    const call = fake.client.sendMessage.mock.calls.at(-1)!;
-    const turnId = call[3]?.turnId;
-    expect(call[3]).not.toHaveProperty("sideChannel");
-    expect(call[3]).toMatchObject({ startsNewRun: false });
-    expect(result.current.isStreaming).toBe(false);
-
-    act(() => {
-      fake.emit("chat-status", {
-        event: "message",
-        chat_id: "chat-status",
-        text: "status reply",
-        turn_id: turnId,
+      act(() => {
+        fake.emit("chat-new", {
+          event: "delta",
+          chat_id: "chat-new",
+          text: "partial answer",
+          turn_id: activeTurnId,
+        });
       });
-    });
+      await flushStreamFrame();
 
-    expect(result.current.isStreaming).toBe(false);
-    expect(result.current.messages.map((message) => message.content)).toEqual([
-      "/status",
-      "status reply",
-    ]);
-  });
+      expect(result.current.isStreaming).toBe(true);
+      expect(result.current.messages.find((message) => message.content === "partial answer"))
+        .toMatchObject({ isStreaming: true });
 
-  it("finalizes active streaming before turn-ending side-channel commands", async () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-new", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    act(() => {
-      result.current.send("long task");
-    });
-    const activeTurnId = fake.client.sendMessage.mock.calls.at(-1)![3]?.turnId;
-
-    act(() => {
-      fake.emit("chat-new", {
-        event: "delta",
-        chat_id: "chat-new",
-        text: "partial answer",
-        turn_id: activeTurnId,
+      act(() => {
+        result.current.send("/new", undefined, {
+          sideChannel: true,
+          finalizeActiveTurn: true,
+        });
       });
-    });
-    await flushStreamFrame();
 
-    expect(result.current.isStreaming).toBe(true);
-    expect(result.current.messages.find((message) => message.content === "partial answer"))
-      .toMatchObject({ isStreaming: true });
+      const newCall = fake.client.sendMessage.mock.calls.at(-1)!;
+      expect(newCall[3]).not.toHaveProperty("sideChannel");
+      expect(newCall[3]).not.toHaveProperty("finalizeActiveTurn");
+      expect(result.current.isStreaming).toBe(false);
+      expect(result.current.messages.find((message) => message.content === "partial answer"))
+        .toMatchObject({ isStreaming: false });
 
-    act(() => {
-      result.current.send("/new", undefined, {
-        sideChannel: true,
-        finalizeActiveTurn: true,
+      act(() => {
+        fake.emit("chat-new", {
+          event: "message",
+          chat_id: "chat-new",
+          text: "New session started.",
+          turn_id: newCall[3]?.turnId,
+        });
       });
+
+      expect(result.current.isStreaming).toBe(false);
+      expect(result.current.messages.map((message) => message.content)).toEqual([
+        "long task",
+        "partial answer",
+        "/new",
+        "New session started.",
+      ]);
     });
 
-    const newCall = fake.client.sendMessage.mock.calls.at(-1)!;
-    expect(newCall[3]).not.toHaveProperty("sideChannel");
-    expect(newCall[3]).not.toHaveProperty("finalizeActiveTurn");
-    expect(result.current.isStreaming).toBe(false);
-    expect(result.current.messages.find((message) => message.content === "partial answer"))
-      .toMatchObject({ isStreaming: false });
-
-    act(() => {
-      fake.emit("chat-new", {
-        event: "message",
-        chat_id: "chat-new",
-        text: "New session started.",
-        turn_id: newCall[3]?.turnId,
-      });
-    });
-
-    expect(result.current.isStreaming).toBe(false);
-    expect(result.current.messages.map((message) => message.content)).toEqual([
-      "long task",
-      "partial answer",
-      "/new",
-      "New session started.",
-    ]);
-  });
-
-  it("keeps the turn active after stream_end while side-channel replies arrive", () => {
-    vi.useFakeTimers();
-    try {
+    runSyncScenario(() => {
+      vi.useFakeTimers();
       const fake = fakeClient();
       const { result } = renderHook(() => useNanobotStream("chat-status-loop", EMPTY_MESSAGES), {
         wrapper: wrap(fake.client),
@@ -3431,623 +3806,321 @@ describe("useNanobotStream", () => {
       expect(result.current.messages.find((message) => message.content === "done")).toMatchObject({
         isStreaming: false,
       });
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("keeps streaming when a deferred Dream reply arrives after its command has ended", async () => {
-    const fake = fakeClient();
-    const chatId = "chat-dream";
-    const { result } = renderHook(() => useNanobotStream(chatId, EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
     });
 
-    act(() => { result.current.send("/dream", undefined, { sideChannel: true }); });
-    const dreamTurnId = fake.client.sendMessage.mock.calls.at(-1)![3]?.turnId;
-    act(() => {
-      fake.emit(chatId, { event: "message", chat_id: chatId, text: "Dreaming...",
-        turn_id: dreamTurnId, turn_seq: 1, side_channel: true });
-      fake.emit(chatId, { event: "turn_end", chat_id: chatId, turn_id: dreamTurnId, turn_seq: 2 });
-    });
-    act(() => { result.current.send("write normally"); });
-    const answerTurnId = fake.client.sendMessage.mock.calls.at(-1)![3]?.turnId;
-    act(() => {
-      fake.emit(chatId, { event: "delta", chat_id: chatId, text: "First half",
-        turn_id: answerTurnId, turn_seq: 1, stream_id: "answer-1" });
-    });
-    await flushStreamFrame();
-    const answerId = result.current.messages.find((message) => message.content === "First half")?.id;
-    expect(answerId).toBeDefined();
-
-    act(() => {
-      fake.emit(chatId, { event: "message", chat_id: chatId, text: "Dream completed.",
-        turn_id: "command-result:completion", turn_seq: 1, side_channel: true });
-      fake.emit(chatId, { event: "delta", chat_id: chatId, text: " and second half",
-        turn_id: answerTurnId, turn_seq: 2, stream_id: "answer-1" });
-    });
-    await flushStreamFrame();
-
-    expect(result.current.messages.find((message) => message.id === answerId)?.content)
-      .toBe("First half and second half");
-    expect(result.current.messages.map((message) => message.content)).toContain("Dream completed.");
-  });
-
-  it("keeps guided output in place while the active turn resumes", async () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-guide", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    act(() => {
-      result.current.send("research this");
-    });
-    const activeTurnId = fake.client.sendMessage.mock.calls.at(-1)![3]?.turnId;
-
-    act(() => {
-      fake.emit("chat-guide", {
-        event: "delta",
-        chat_id: "chat-guide",
-        text: "Initial findings",
-        turn_id: activeTurnId,
-      });
-    });
-    await flushStreamFrame();
-
-    act(() => {
-      result.current.send("focus on primary sources", undefined, {
-        continueActiveTurn: true,
-      });
-    });
-
-    const guideCall = fake.client.sendMessage.mock.calls.at(-1)!;
-    expect(guideCall[3]).not.toHaveProperty("continueActiveTurn");
-    expect(guideCall[3]).toMatchObject({ startsNewRun: false });
-    expect(result.current.messages.map((message) => message.content)).toEqual([
-      "research this",
-      "Initial findings",
-      "focus on primary sources",
-    ]);
-
-    act(() => {
-      fake.emit("chat-guide", {
-        event: "stream_end",
-        chat_id: "chat-guide",
-        text: "Initial findings",
-        resuming: true,
-        turn_id: activeTurnId,
-      });
-    });
-
-    expect(result.current.isStreaming).toBe(true);
-    expect(result.current.messages).toHaveLength(3);
-    expect(result.current.messages[1]).toMatchObject({
-      content: "Initial findings",
-      isStreaming: true,
-    });
-
-    act(() => {
-      fake.emit("chat-guide", {
-        event: "delta",
-        chat_id: "chat-guide",
-        text: "Updated with primary sources",
-        turn_id: activeTurnId,
-      });
-    });
-    await flushStreamFrame();
-
-    expect(result.current.messages.map((message) => message.content)).toEqual([
-      "research this",
-      "Initial findings",
-      "focus on primary sources",
-      "Updated with primary sources",
-    ]);
-    expect(result.current.messages[3]).toMatchObject({ isStreaming: true });
-
-    act(() => {
-      fake.emit("chat-guide", {
-        event: "turn_end",
-        chat_id: "chat-guide",
-        turn_id: activeTurnId,
-      });
-    });
-
-    expect(result.current.isStreaming).toBe(false);
-    expect(result.current.messages.every((message) => !message.isStreaming)).toBe(true);
-  });
-
-  it("keeps length-recovery segments in one assistant message", async () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-length", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    act(() => {
-      result.current.send("give a long answer");
-    });
-    const activeTurnId = fake.client.sendMessage.mock.calls.at(-1)![3]?.turnId;
-
-    act(() => {
-      fake.emit("chat-length", {
-        event: "delta",
-        chat_id: "chat-length",
-        text: "first ",
-        turn_id: activeTurnId,
-      });
-    });
-    await flushStreamFrame();
-    const assistantId = result.current.messages[1].id;
-
-    act(() => {
-      fake.emit("chat-length", {
-        event: "stream_end",
-        chat_id: "chat-length",
-        text: "first ",
-        resuming: true,
-        merge_next: true,
-        turn_id: activeTurnId,
-      });
-    });
-
-    expect(result.current.messages).toHaveLength(2);
-    expect(result.current.messages[1]).toMatchObject({
-      id: assistantId,
-      content: "first ",
-      isStreaming: true,
-    });
-
-    act(() => {
-      fake.emit("chat-length", {
-        event: "delta",
-        chat_id: "chat-length",
-        text: "second",
-        turn_id: activeTurnId,
-      });
-    });
-    await flushStreamFrame();
-
-    expect(result.current.messages).toHaveLength(2);
-    expect(result.current.messages[1]).toMatchObject({
-      id: assistantId,
-      content: "first second",
-      isStreaming: true,
-    });
-
-    act(() => {
-      fake.emit("chat-length", {
-        event: "turn_end",
-        chat_id: "chat-length",
-        turn_id: activeTurnId,
-      });
-    });
-
-    expect(result.current.messages).toHaveLength(2);
-    expect(result.current.messages[1]).toMatchObject({
-      id: assistantId,
-      content: "first second",
-      isStreaming: false,
-    });
-  });
-
-  it("keeps streaming alive across stream_end when tool activity follows", async () => {
-    const fake = fakeClient();
-    const onTurnEnd = vi.fn();
-    const { result } = renderHook(() => useNanobotStream("chat-s", EMPTY_MESSAGES, false, onTurnEnd), {
-      wrapper: wrap(fake.client),
-    });
-
-    act(() => {
-      fake.emit("chat-s", {
-        event: "delta",
-        chat_id: "chat-s",
-        text: "Hello",
-      });
-    });
-
-    await flushStreamFrame();
-
-    expect(result.current.isStreaming).toBe(true);
-    expect(result.current.messages[0]).toMatchObject({
-      role: "assistant",
-      content: "Hello",
-      isStreaming: true,
-    });
-
-    act(() => {
-      fake.emit("chat-s", {
-        event: "stream_end",
-        chat_id: "chat-s",
-      });
-    });
-
-    expect(result.current.isStreaming).toBe(true);
-    expect(result.current.messages[0].isStreaming).toBe(true);
-
-    act(() => {
-      fake.emit("chat-s", {
-        event: "message",
-        chat_id: "chat-s",
-        kind: "progress",
-        text: "Calling tool",
-      });
-    });
-
-    expect(result.current.isStreaming).toBe(true);
-    expect(result.current.messages.at(-1)).toMatchObject({
-      role: "tool",
-      content: "Calling tool",
-    });
-
-    act(() => {
-      fake.emit("chat-s", {
-        event: "turn_end",
-        chat_id: "chat-s",
-      });
-    });
-
-    expect(result.current.isStreaming).toBe(false);
-    expect(result.current.messages.every((message) => !message.isStreaming)).toBe(true);
-    expect(onTurnEnd).toHaveBeenCalledTimes(1);
-  });
-
-  it("replaces streamed content with final stream_end text when provided", async () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-stream-final", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    act(() => {
-      fake.emit("chat-stream-final", {
-        event: "delta",
-        chat_id: "chat-stream-final",
-        text: "![Diagram](diagram.png)",
-      });
-    });
-
-    await flushStreamFrame();
-
-    act(() => {
-      fake.emit("chat-stream-final", {
-        event: "stream_end",
-        chat_id: "chat-stream-final",
-        text: "![Diagram](/api/media/sig/payload)",
-      });
-    });
-
-    expect(result.current.messages).toHaveLength(1);
-    expect(result.current.messages[0]).toMatchObject({
-      role: "assistant",
-      content: "![Diagram](/api/media/sig/payload)",
-      isStreaming: true,
-    });
-  });
-
-  it("creates an assistant bubble from final stream_end text without prior delta", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-stream-end-only", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    act(() => {
-      fake.emit("chat-stream-end-only", {
-        event: "stream_end",
-        chat_id: "chat-stream-end-only",
-        text: "![Diagram](/api/media/sig/payload)",
-      });
-    });
-
-    expect(result.current.messages).toHaveLength(1);
-    expect(result.current.messages[0]).toMatchObject({
-      role: "assistant",
-      content: "![Diagram](/api/media/sig/payload)",
-      isStreaming: true,
-    });
-  });
-
-  it("stamps completion time and latency on the last assistant bubble from turn_end", () => {
-    const completedAt = Date.UTC(2026, 6, 25, 12, 34, 56);
-    const dateNow = vi.spyOn(Date, "now").mockReturnValue(completedAt);
-    try {
+    await runScenario(async () => {
       const fake = fakeClient();
-      const { result } = renderHook(() => useNanobotStream("chat-lat", EMPTY_MESSAGES), {
+      const chatId = "chat-dream";
+      const { result } = renderHook(() => useNanobotStream(chatId, EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
+      });
+
+      act(() => { result.current.send("/dream", undefined, { sideChannel: true }); });
+      const dreamTurnId = fake.client.sendMessage.mock.calls.at(-1)![3]?.turnId;
+      act(() => {
+        fake.emit(chatId, { event: "message", chat_id: chatId, text: "Dreaming...",
+          turn_id: dreamTurnId, turn_seq: 1, side_channel: true });
+        fake.emit(chatId, { event: "turn_end", chat_id: chatId, turn_id: dreamTurnId, turn_seq: 2 });
+      });
+      act(() => { result.current.send("write normally"); });
+      const answerTurnId = fake.client.sendMessage.mock.calls.at(-1)![3]?.turnId;
+      act(() => {
+        fake.emit(chatId, { event: "delta", chat_id: chatId, text: "First half",
+          turn_id: answerTurnId, turn_seq: 1, stream_id: "answer-1" });
+      });
+      await flushStreamFrame();
+      const answerId = result.current.messages.find((message) => message.content === "First half")?.id;
+      expect(answerId).toBeDefined();
+
+      act(() => {
+        fake.emit(chatId, { event: "message", chat_id: chatId, text: "Dream completed.",
+          turn_id: "command-result:completion", turn_seq: 1, side_channel: true });
+        fake.emit(chatId, { event: "delta", chat_id: chatId, text: " and second half",
+          turn_id: answerTurnId, turn_seq: 2, stream_id: "answer-1" });
+      });
+      await flushStreamFrame();
+
+      expect(result.current.messages.find((message) => message.id === answerId)?.content)
+        .toBe("First half and second half");
+      expect(result.current.messages.map((message) => message.content)).toContain("Dream completed.");
+    });
+  });
+
+  it("tracks goal_status and goal_state per chat across idle, turn_end, and session switches", () => {
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-g", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
+      });
+
+      expect(result.current.runStartedAt).toBeNull();
+      expect(result.current.isStreaming).toBe(false);
+
+      act(() => {
+        fake.emit("chat-g", {
+          event: "goal_status",
+          chat_id: "chat-g",
+          status: "running",
+          started_at: 1700,
+        });
+      });
+      expect(result.current.runStartedAt).toBe(1700);
+      expect(result.current.isStreaming).toBe(true);
+
+      act(() => {
+        fake.emit("chat-g", {
+          event: "goal_status",
+          chat_id: "chat-g",
+          status: "idle",
+        });
+      });
+      expect(result.current.runStartedAt).toBeNull();
+      expect(result.current.isStreaming).toBe(false);
+    });
+
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-g", EMPTY_MESSAGES), {
         wrapper: wrap(fake.client),
       });
 
       act(() => {
-        fake.emit("chat-lat", {
-          event: "delta",
-          chat_id: "chat-lat",
-          text: "Hi",
+        fake.emit("chat-g", {
+          event: "goal_status",
+          chat_id: "chat-g",
+          status: "running",
+          started_at: 1700,
         });
       });
+      expect(result.current.runStartedAt).toBe(1700);
+      expect(result.current.isStreaming).toBe(true);
 
       act(() => {
-        fake.emit("chat-lat", {
+        fake.emit("chat-g", {
           event: "turn_end",
-          chat_id: "chat-lat",
-          latency_ms: 2400,
+          chat_id: "chat-g",
+        });
+      });
+      expect(result.current.runStartedAt).toBeNull();
+      expect(result.current.isStreaming).toBe(false);
+    });
+
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result, rerender } = renderHook(
+        ({ chatId }: { chatId: string }) => useNanobotStream(chatId, EMPTY_MESSAGES),
+        {
+          wrapper: wrap(fake.client),
+          initialProps: { chatId: "chat-a" },
+        },
+      );
+
+      act(() => {
+        fake.emit("chat-a", {
+          event: "goal_status",
+          chat_id: "chat-a",
+          status: "running",
+          started_at: 4242,
+        });
+      });
+      expect(result.current.runStartedAt).toBe(4242);
+      expect(result.current.isStreaming).toBe(true);
+
+      rerender({ chatId: "chat-b" });
+      expect(result.current.runStartedAt).toBeNull();
+      expect(result.current.isStreaming).toBe(false);
+
+      act(() => {
+        fake.emit("chat-a", {
+          event: "goal_status",
+          chat_id: "chat-a",
+          status: "running",
+          started_at: 9001,
         });
       });
 
-      const lastAssistant = [...result.current.messages]
-        .reverse()
-        .find((m) => m.role === "assistant");
-      expect(lastAssistant?.latencyMs).toBe(2400);
-      expect(lastAssistant?.completedAt).toBe(completedAt);
-    } finally {
-      dateNow.mockRestore();
-    }
-  });
-
-  it("tracks goal_status running and clears on idle", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-g", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
+      rerender({ chatId: "chat-a" });
+      expect(result.current.runStartedAt).toBe(9001);
+      expect(result.current.isStreaming).toBe(true);
     });
 
-    expect(result.current.runStartedAt).toBeNull();
-    expect(result.current.isStreaming).toBe(false);
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result, rerender } = renderHook(
+        ({ chatId }: { chatId: string }) => useNanobotStream(chatId, EMPTY_MESSAGES),
+        {
+          wrapper: wrap(fake.client),
+          initialProps: { chatId: "chat-a" },
+        },
+      );
 
-    act(() => {
-      fake.emit("chat-g", {
-        event: "goal_status",
-        chat_id: "chat-g",
-        status: "running",
-        started_at: 1700,
+      act(() => {
+        fake.emit("chat-a", {
+          event: "goal_state",
+          chat_id: "chat-a",
+          goal_state: { active: true, ui_summary: "Alpha" },
+        });
       });
-    });
-    expect(result.current.runStartedAt).toBe(1700);
-    expect(result.current.isStreaming).toBe(true);
+      expect(result.current.goalState).toEqual({ active: true, ui_summary: "Alpha" });
 
-    act(() => {
-      fake.emit("chat-g", {
-        event: "goal_status",
-        chat_id: "chat-g",
-        status: "idle",
+      act(() => {
+        fake.emit("chat-b", {
+          event: "goal_state",
+          chat_id: "chat-b",
+          goal_state: { active: true, objective: "Beta task" },
+        });
       });
+
+      rerender({ chatId: "chat-b" });
+      expect(result.current.goalState).toEqual({ active: true, objective: "Beta task" });
+
+      rerender({ chatId: "chat-a" });
+      expect(result.current.goalState).toEqual({ active: true, ui_summary: "Alpha" });
+
+      act(() => {
+        fake.emit("chat-a", {
+          event: "goal_state",
+          chat_id: "chat-a",
+          goal_state: { active: false },
+        });
+      });
+      expect(result.current.goalState).toEqual({ active: false });
     });
-    expect(result.current.runStartedAt).toBeNull();
-    expect(result.current.isStreaming).toBe(false);
   });
 
   it("clears retry status and exposes a terminal model failure at turn end", () => {
-    const dateNow = vi.spyOn(Date, "now").mockReturnValue(120_000);
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-retry", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
+    runSyncScenario(() => {
+      vi.spyOn(Date, "now").mockReturnValue(120_000);
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("chat-retry", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
+      });
 
-    act(() => {
-      fake.emit("chat-retry", {
-        event: "retry_status",
-        chat_id: "chat-retry",
-        turn_id: "turn-1",
+      act(() => {
+        fake.emit("chat-retry", {
+          event: "retry_status",
+          chat_id: "chat-retry",
+          turn_id: "turn-1",
+          state: "waiting",
+          attempt: 2,
+          max_attempts: 4,
+          error_kind: "connection",
+          retry_after_s: 3.5,
+        });
+      });
+      expect(result.current.retryStatus).toEqual({
         state: "waiting",
         attempt: 2,
         max_attempts: 4,
         error_kind: "connection",
-        retry_after_s: 3.5,
-      });
-    });
-    expect(result.current.retryStatus).toEqual({
-      state: "waiting",
-      attempt: 2,
-      max_attempts: 4,
-      error_kind: "connection",
-      next_retry_at: 123.5,
-      turn_id: "turn-1",
-    });
-    expect(result.current.isStreaming).toBe(true);
-
-    act(() => {
-      fake.emit("chat-retry", {
-        event: "retry_status",
-        chat_id: "chat-retry",
+        next_retry_at: 123.5,
         turn_id: "turn-1",
-        state: "cleared",
-        attempt: 2,
-        max_attempts: 4,
-        error_kind: "connection",
       });
-    });
-    expect(result.current.retryStatus).toBeNull();
+      expect(result.current.isStreaming).toBe(true);
 
-    act(() => {
-      fake.emit("chat-retry", {
-        event: "turn_end",
-        chat_id: "chat-retry",
-        turn_id: "turn-1",
-        outcome: "failed",
-        failure_kind: "model",
-        failure_error_kind: "connection",
-        failure_attempts: 4,
-        failure_message: "Unlocalized server failure",
+      act(() => {
+        fake.emit("chat-retry", {
+          event: "retry_status",
+          chat_id: "chat-retry",
+          turn_id: "turn-1",
+          state: "cleared",
+          attempt: 2,
+          max_attempts: 4,
+          error_kind: "connection",
+        });
+      });
+      expect(result.current.retryStatus).toBeNull();
+
+      act(() => {
+        fake.emit("chat-retry", {
+          event: "turn_end",
+          chat_id: "chat-retry",
+          turn_id: "turn-1",
+          outcome: "failed",
+          failure_kind: "model",
+          failure_error_kind: "connection",
+          failure_attempts: 4,
+          failure_message: "Unlocalized server failure",
+        });
+      });
+      expect(result.current.retryStatus).toBeNull();
+      expect(result.current.isStreaming).toBe(false);
+      expect(result.current.streamError).toEqual({
+        kind: "model_request_failed",
+        chatId: "chat-retry",
+        turnId: "turn-1",
+        errorKind: "connection",
+        attempts: 4,
       });
     });
-    expect(result.current.retryStatus).toBeNull();
-    expect(result.current.isStreaming).toBe(false);
-    expect(result.current.streamError).toEqual({
-      kind: "model_request_failed",
-      chatId: "chat-retry",
-      turnId: "turn-1",
-      errorKind: "connection",
-      attempts: 4,
-    });
-    dateNow.mockRestore();
   });
-
-  it("clears runStartedAt on turn_end even without idle", () => {
-    const fake = fakeClient();
-    const { result } = renderHook(() => useNanobotStream("chat-g", EMPTY_MESSAGES), {
-      wrapper: wrap(fake.client),
-    });
-
-    act(() => {
-      fake.emit("chat-g", {
-        event: "goal_status",
-        chat_id: "chat-g",
-        status: "running",
-        started_at: 1700,
-      });
-    });
-    expect(result.current.runStartedAt).toBe(1700);
-    expect(result.current.isStreaming).toBe(true);
-
-    act(() => {
-      fake.emit("chat-g", {
-        event: "turn_end",
-        chat_id: "chat-g",
-      });
-    });
-    expect(result.current.runStartedAt).toBeNull();
-    expect(result.current.isStreaming).toBe(false);
-  });
-
-  it("restores runStartedAt after switching away and back when goal_status was recorded without a subscriber", () => {
-    const fake = fakeClient();
-    const { result, rerender } = renderHook(
-      ({ chatId }: { chatId: string }) => useNanobotStream(chatId, EMPTY_MESSAGES),
-      {
-        wrapper: wrap(fake.client),
-        initialProps: { chatId: "chat-a" },
-      },
-    );
-
-    act(() => {
-      fake.emit("chat-a", {
-        event: "goal_status",
-        chat_id: "chat-a",
-        status: "running",
-        started_at: 4242,
-      });
-    });
-    expect(result.current.runStartedAt).toBe(4242);
-    expect(result.current.isStreaming).toBe(true);
-
-    rerender({ chatId: "chat-b" });
-    expect(result.current.runStartedAt).toBeNull();
-    expect(result.current.isStreaming).toBe(false);
-
-    act(() => {
-      fake.emit("chat-a", {
-        event: "goal_status",
-        chat_id: "chat-a",
-        status: "running",
-        started_at: 9001,
-      });
-    });
-
-    rerender({ chatId: "chat-a" });
-    expect(result.current.runStartedAt).toBe(9001);
-    expect(result.current.isStreaming).toBe(true);
-  });
-
-  it("tracks goal_state per chat and restores after switching sessions", () => {
-    const fake = fakeClient();
-    const { result, rerender } = renderHook(
-      ({ chatId }: { chatId: string }) => useNanobotStream(chatId, EMPTY_MESSAGES),
-      {
-        wrapper: wrap(fake.client),
-        initialProps: { chatId: "chat-a" },
-      },
-    );
-
-    act(() => {
-      fake.emit("chat-a", {
-        event: "goal_state",
-        chat_id: "chat-a",
-        goal_state: { active: true, ui_summary: "Alpha" },
-      });
-    });
-    expect(result.current.goalState).toEqual({ active: true, ui_summary: "Alpha" });
-
-    act(() => {
-      fake.emit("chat-b", {
-        event: "goal_state",
-        chat_id: "chat-b",
-        goal_state: { active: true, objective: "Beta task" },
-      });
-    });
-
-    rerender({ chatId: "chat-b" });
-    expect(result.current.goalState).toEqual({ active: true, objective: "Beta task" });
-
-    rerender({ chatId: "chat-a" });
-    expect(result.current.goalState).toEqual({ active: true, ui_summary: "Alpha" });
-
-    act(() => {
-      fake.emit("chat-a", {
-        event: "goal_state",
-        chat_id: "chat-a",
-        goal_state: { active: false },
-      });
-    });
-    expect(result.current.goalState).toEqual({ active: false });
-  });
-
 });
 
 describe("live canonical event projection", () => {
-  it.each(PROJECTION_FIXTURE_CASES)("matches the shared $name fixture", (fixtureCase) => {
-    // Keep client-only elapsed-time estimates out of the transport contract.
-    const clock = vi.spyOn(Date, "now").mockReturnValue(0);
-    try {
-      const fake = fakeClient();
-      const { result } = renderHook(
-        () => useNanobotStream(fixtureCase.chat_id, fixtureCase.initial_messages),
-        { wrapper: wrap(fake.client) },
-      );
+  it("matches all shared live canonical event projection fixtures", () => {
+    for (const fixtureCase of PROJECTION_FIXTURE_CASES) {
+      runSyncScenario(() => {
+        // Keep client-only elapsed-time estimates out of the transport contract.
+        vi.spyOn(Date, "now").mockReturnValue(0);
+        const fake = fakeClient();
+        const { result } = renderHook(
+          () => useNanobotStream(fixtureCase.chat_id, fixtureCase.initial_messages),
+          { wrapper: wrap(fake.client) },
+        );
 
-      for (const event of fixtureCase.live_events) {
-        act(() => {
-          // Projection fixtures omit lifecycle admission between their turns.
-          if ("turn_id" in event && event.turn_id
-            && fake.client.getRunTurnId(fixtureCase.chat_id) !== event.turn_id) {
-            fake.emit(fixtureCase.chat_id, {
-              event: "goal_status", chat_id: fixtureCase.chat_id,
-              turn_id: event.turn_id, status: "running", started_at: 0,
-            });
-          }
-          fake.emit(fixtureCase.chat_id, event);
-        });
-      }
+        for (const event of fixtureCase.live_events) {
+          act(() => {
+            // Projection fixtures omit lifecycle admission between their turns.
+            if ("turn_id" in event && event.turn_id
+              && fake.client.getRunTurnId(fixtureCase.chat_id) !== event.turn_id) {
+              fake.emit(fixtureCase.chat_id, {
+                event: "goal_status", chat_id: fixtureCase.chat_id,
+                turn_id: event.turn_id, status: "running", started_at: 0,
+              });
+            }
+            fake.emit(fixtureCase.chat_id, event);
+          });
+        }
 
-      expect(normalizeProjection(result.current.messages)).toEqual(fixtureCase.expected);
-    } finally {
-      clock.mockRestore();
+        expect(normalizeProjection(result.current.messages), `fixture=${fixtureCase.name}`)
+          .toEqual(fixtureCase.expected);
+      });
     }
   });
 
-  it.each([true, false])("keeps continuation reasoning before its answer across frames (text snapshots: %s)", async (snapshots) => {
+  it("keeps continuation reasoning before its answer across frames with and without text snapshots", async () => {
     const fixture = PROJECTION_FIXTURE_CASES.find(
       (candidate) => candidate.name === "length_continuation_reasoning_then_new_recovery_turn",
     )!;
-    const fake = fakeClient();
-    const { result } = renderHook(
-      () => useNanobotStream(fixture.chat_id, fixture.initial_messages),
-      { wrapper: wrap(fake.client) },
-    );
-    for (const event of fixture.live_events) {
-      act(() => {
-        fake.emit(fixture.chat_id, event.event === "stream_end" && !snapshots
-          ? { ...event, text: undefined }
-          : event);
+    for (const snapshots of [true, false]) {
+      await runScenario(async () => {
+        const fake = fakeClient();
+        const { result } = renderHook(
+          () => useNanobotStream(fixture.chat_id, fixture.initial_messages),
+          { wrapper: wrap(fake.client) },
+        );
+        for (const event of fixture.live_events) {
+          act(() => {
+            fake.emit(fixture.chat_id, event.event === "stream_end" && !snapshots
+              ? { ...event, text: undefined }
+              : event);
+          });
+          await flushStreamFrame();
+        }
+        const units = normalizeActivityTimeline(result.current.messages);
+        expect(units.map((unit) => unit.type === "activity"
+          ? unit.messages.map((message) => message.reasoning).join("")
+          : unit.message.content), `snapshots=${snapshots}`).toEqual([
+          "Write long code.",
+          "Plan.\n\nContinue code.\n\nFinish code.",
+          "```python\nfirst\nsecond",
+          "Recover.\n\nContinue recovery.",
+          "Recovered answer.",
+        ]);
       });
-      await flushStreamFrame();
     }
-    const units = normalizeActivityTimeline(result.current.messages);
-    expect(units.map((unit) => unit.type === "activity"
-      ? unit.messages.map((message) => message.reasoning).join("")
-      : unit.message.content)).toEqual([
-      "Write long code.",
-      "Plan.\n\nContinue code.\n\nFinish code.",
-      "```python\nfirst\nsecond",
-      "Recover.\n\nContinue recovery.",
-      "Recovered answer.",
-    ]);
   });
 });
-
 
 it("projects active model usage without ending the turn and ignores late usage after stop", () => {
   const fake = fakeClient();

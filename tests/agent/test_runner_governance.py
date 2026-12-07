@@ -18,9 +18,15 @@ from nanobot.agent.context_governance import (
     ModelRequestState,
     _request_extends_measured,
 )
+from nanobot.agent.hook import AgentHook, AgentHookContext
+from nanobot.agent.loop import AgentLoop
 from nanobot.agent.runner import AgentRunner, AgentRunSpec
+from nanobot.agent.tools.filesystem import ReadFileTool
+from nanobot.agent.tools.registry import ToolRegistry
+from nanobot.bus.events import InboundMessage
+from nanobot.bus.queue import MessageBus
 from nanobot.config.schema import AgentDefaults, ModelPresetConfig
-from nanobot.events import ContextCompactionEvent, EventSink
+from nanobot.events import AgentEvent, ContextCompactionEvent, EventSink
 from nanobot.providers.base import (
     GenerationSettings,
     LLMProvider,
@@ -32,6 +38,7 @@ from nanobot.providers.base import (
 from nanobot.providers.conversation_state import ProviderConversationStateController
 from nanobot.providers.fallback_provider import FallbackProvider
 from nanobot.runtime_context import public_history_message
+from nanobot.session.manager import SessionManager
 from nanobot.session.summary import SUMMARY_CONTINUATION_TEXT
 
 _MAX_TOOL_RESULT_CHARS = AgentDefaults().max_tool_result_chars
@@ -75,9 +82,14 @@ def _compaction_state(spec: AgentRunSpec) -> ContextCompactionState:
     )
 
 
-async def test_provider_can_emit_without_an_event_specific_runner_callback():
-    from nanobot.events import AgentEvent
+def _empty_tools() -> MagicMock:
+    tools = MagicMock()
+    tools.get_definitions.return_value = []
+    return tools
 
+
+async def test_runner_event_emission_and_governance_error_propagation():
+    # 1. Provider can emit events through provider_context.events without a runner-specific callback.
     event = AgentEvent()
     received = []
 
@@ -90,147 +102,89 @@ async def test_provider_can_emit_without_an_event_specific_runner_callback():
 
     provider = MagicMock(spec=LLMProvider)
     provider.chat_stream_with_retry = request
-    tools = MagicMock()
-    tools.get_definitions.return_value = []
     await AgentRunner().run(make_run_spec(
-        provider, model="test-model", tools=tools, max_iterations=1,
+        provider, model="test-model", tools=_empty_tools(), max_iterations=1,
         max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
         initial_messages=[{"role": "user", "content": "hello"}],
         events=EventSink(observe),
     ))
     assert received.count(event) == 1
 
-
-async def test_runner_propagates_context_governance_failure():
-    from nanobot.agent.runner import AgentRunner
-
-    provider = MagicMock()
-    provider.chat_stream_with_retry = AsyncMock()
-    tools = MagicMock()
-    tools.get_definitions.return_value = []
-    initial_messages = [
-        {"role": "system", "content": "system"},
-        {"role": "user", "content": "hello"},
-    ]
-
+    # 2. Context governance failures propagate and prevent calling the provider.
+    failing_provider = MagicMock()
+    failing_provider.chat_stream_with_retry = AsyncMock()
     runner = AgentRunner()
     runner.context_governor.prepare_for_model = MagicMock(  # type: ignore[method-assign]
         side_effect=RuntimeError("boom")
     )
     with pytest.raises(RuntimeError, match="boom"):
-        await runner.run(make_run_spec(provider,
-            initial_messages=initial_messages,
-            tools=tools,
+        await runner.run(make_run_spec(
+            failing_provider,
+            initial_messages=[
+                {"role": "system", "content": "system"},
+                {"role": "user", "content": "hello"},
+            ],
+            tools=_empty_tools(),
             model="test-model",
             max_iterations=1,
             max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
         ))
-
-    provider.chat_stream_with_retry.assert_not_awaited()
-
-
-async def test_runner_summarizes_history_and_preserves_current_input(monkeypatch):
-    provider = MagicMock(spec=LLMProvider)
-    provider.can_resume_conversation_state.return_value = True
-    prior_state = ProviderConversationState(
-        kind="openai_responses",
-        provider="openai:test",
-        model="test-model",
-        version=1,
-        payload={"items": [{"type": "message", "role": "assistant"}]},
-    )
-    candidate_state = ProviderConversationState(
-        kind="openai_responses",
-        provider="openai:test",
-        model="test-model",
-        version=1,
-        payload={"items": [{"type": "message", "role": "assistant", "fresh": True}]},
-    )
-    requests: list[tuple[list[dict], object]] = []
-
-    async def request(*, messages, provider_context, **_kwargs):
-        requests.append((messages, provider_context))
-        return LLMResponse(content="done", provider_state=candidate_state)
-
-    provider.chat_stream_with_retry = request
-    tools = MagicMock()
-    tools.get_definitions.return_value = []
-    old_answer = "old answer " * 2_000
-    monkeypatch.setattr(
-        "nanobot.agent.context_governance.estimate_prompt_tokens_chain",
-        lambda _provider, _model, messages, _tools: (
-            (600, "test-counter")
-            if any(message.get("content") == old_answer for message in messages)
-            else (100, "test-counter")
-        ),
-    )
-    consolidate = AsyncMock(return_value="fresh checkpoint")
-    previous = {"text": "existing checkpoint", "last_active": "2026-08-30T00:00:00"}
-
-    result = await AgentRunner().run(make_run_spec(
-        provider,
-        initial_messages=None,
-        transcript_input=TranscriptInput(
-            history=[
-                {"role": "user", "content": "old question"},
-                {"role": "assistant", "content": old_answer},
-            ],
-            current_message="continue the current task",
-            session_summary=previous,
-        ),
-        transcript_builder=_build_transcript,
-        consolidate_history=consolidate,
-        provider_state=prior_state,
-        tools=tools,
-        model="test-model",
-        context_window_tokens=1_624,
-        max_tokens=100,
-        max_iterations=1,
-        max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
-    ))
-
-    consolidate.assert_awaited_once_with(
-        [
-            {"role": "system", "content": "existing checkpoint"},
-            {"role": "user", "content": "old question"},
-            {"role": "assistant", "content": old_answer},
-        ],
-        "existing checkpoint", None,
-    )
-    assert requests[0][0] == [
-        {"role": "system", "content": "fresh checkpoint"},
-        {"role": "user", "content": "continue the current task"},
-    ]
-    assert requests[0][1].conversation_state is None
-    assert result.provider_state == candidate_state
-    assert result.summary_checkpoint is not None
-    assert result.summary_checkpoint.summary == "fresh checkpoint"
-    assert result.summary_checkpoint.transcript_boundary == 3
-    assert any(message.get("content") == old_answer for message in result.messages)
+    failing_provider.chat_stream_with_retry.assert_not_awaited()
 
 
-async def test_runner_rejects_oversized_delta_without_summarizable_history(monkeypatch):
-    provider = MagicMock(spec=LLMProvider)
-    provider.chat_stream_with_retry = AsyncMock()
-    tools = MagicMock()
-    tools.get_definitions.return_value = []
-    monkeypatch.setattr(
-        "nanobot.agent.context_governance.estimate_prompt_tokens_chain",
-        lambda *_args, **_kwargs: (600, "test-counter"),
-    )
-    consolidate = AsyncMock(return_value=None)
+async def test_runner_history_summarization_and_governance_boundaries(monkeypatch):
+    # 1. Summarizes prior history, clears resumed conversation_state, and preserves current input.
+    with monkeypatch.context() as mp:
+        provider = MagicMock(spec=LLMProvider)
+        provider.can_resume_conversation_state.return_value = True
+        prior_state = ProviderConversationState(
+            kind="openai_responses",
+            provider="openai:test",
+            model="test-model",
+            version=1,
+            payload={"items": [{"type": "message", "role": "assistant"}]},
+        )
+        candidate_state = ProviderConversationState(
+            kind="openai_responses",
+            provider="openai:test",
+            model="test-model",
+            version=1,
+            payload={"items": [{"type": "message", "role": "assistant", "fresh": True}]},
+        )
+        requests: list[tuple[list[dict], object]] = []
 
-    with pytest.raises(ContextWindowExceededError):
-        await AgentRunner().run(make_run_spec(
+        async def request(*, messages, provider_context, **_kwargs):
+            requests.append((messages, provider_context))
+            return LLMResponse(content="done", provider_state=candidate_state)
+
+        provider.chat_stream_with_retry = request
+        old_answer = "old answer " * 2_000
+        mp.setattr(
+            "nanobot.agent.context_governance.estimate_prompt_tokens_chain",
+            lambda _provider, _model, messages, _tools: (
+                (600, "test-counter")
+                if any(message.get("content") == old_answer for message in messages)
+                else (100, "test-counter")
+            ),
+        )
+        consolidate = AsyncMock(return_value="fresh checkpoint")
+        previous = {"text": "existing checkpoint", "last_active": "2026-08-30T00:00:00"}
+
+        result = await AgentRunner().run(make_run_spec(
             provider,
             initial_messages=None,
             transcript_input=TranscriptInput(
-                history=[],
-                current_message="current input is the entire oversized delta",
+                history=[
+                    {"role": "user", "content": "old question"},
+                    {"role": "assistant", "content": old_answer},
+                ],
+                current_message="continue the current task",
+                session_summary=previous,
             ),
             transcript_builder=_build_transcript,
             consolidate_history=consolidate,
-            tools=tools,
+            provider_state=prior_state,
+            tools=_empty_tools(),
             model="test-model",
             context_window_tokens=1_624,
             max_tokens=100,
@@ -238,758 +192,1020 @@ async def test_runner_rejects_oversized_delta_without_summarizable_history(monke
             max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
         ))
 
-    consolidate.assert_awaited_once_with(
-        [{"role": "system", "content": "system"}],
-        None, None,
-    )
-    provider.chat_stream_with_retry.assert_not_awaited()
-
-
-async def test_runner_governs_history_before_summarizing_it(monkeypatch):
-    provider = MagicMock(spec=LLMProvider)
-    provider.can_resume_conversation_state.return_value = False
-    provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="done"))
-    tools = MagicMock()
-    tools.get_definitions.return_value = []
-    monkeypatch.setattr(
-        "nanobot.agent.context_governance.estimate_prompt_tokens_chain",
-        lambda _provider, _model, messages, _tools: (
-            (100, "test-counter")
-            if messages[0].get("content") == "fresh checkpoint"
-            else (600, "test-counter")
-        ),
-    )
-    consolidate = AsyncMock(return_value="fresh checkpoint")
-
-    await AgentRunner().run(make_run_spec(
-        provider,
-        initial_messages=None,
-        transcript_input=TranscriptInput(
-            history=[
-                {"role": "user", "content": "inspect"},
-                {
-                    "role": "assistant",
-                    "content": "",
-                    "tool_calls": [{
-                        "id": "call-missing",
-                        "type": "function",
-                        "function": {"name": "inspect", "arguments": "{}"},
-                    }],
-                },
+        consolidate.assert_awaited_once_with(
+            [
+                {"role": "system", "content": "existing checkpoint"},
+                {"role": "user", "content": "old question"},
+                {"role": "assistant", "content": old_answer},
             ],
-            current_message="continue",
-        ),
-        transcript_builder=_build_transcript,
-        consolidate_history=consolidate,
-        tools=tools,
-        model="test-model",
-        context_window_tokens=1_624,
-        max_tokens=100,
-        max_iterations=1,
-        max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
-    ))
+            "existing checkpoint", None,
+        )
+        assert requests[0][0] == [
+            {"role": "system", "content": "fresh checkpoint"},
+            {"role": "user", "content": "continue the current task"},
+        ]
+        assert requests[0][1].conversation_state is None
+        assert result.provider_state == candidate_state
+        assert result.summary_checkpoint is not None
+        assert result.summary_checkpoint.summary == "fresh checkpoint"
+        assert result.summary_checkpoint.transcript_boundary == 3
+        assert any(message.get("content") == old_answer for message in result.messages)
 
-    summarized = consolidate.await_args.args[0]
-    assert [message["role"] for message in summarized] == [
-        "system", "user", "assistant", "tool",
-    ]
-    assert summarized[-1]["tool_call_id"] == "call-missing"
-    assert summarized[-1]["content"] == BACKFILL_CONTENT
+    # 2. Governs (backfills missing tool results in) history before summarizing it.
+    with monkeypatch.context() as mp:
+        provider = MagicMock(spec=LLMProvider)
+        provider.can_resume_conversation_state.return_value = False
+        provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="done"))
+        mp.setattr(
+            "nanobot.agent.context_governance.estimate_prompt_tokens_chain",
+            lambda _provider, _model, messages, _tools: (
+                (100, "test-counter")
+                if messages[0].get("content") == "fresh checkpoint"
+                else (600, "test-counter")
+            ),
+        )
+        consolidate = AsyncMock(return_value="fresh checkpoint")
+
+        await AgentRunner().run(make_run_spec(
+            provider,
+            initial_messages=None,
+            transcript_input=TranscriptInput(
+                history=[
+                    {"role": "user", "content": "inspect"},
+                    {
+                        "role": "assistant",
+                        "content": "",
+                        "tool_calls": [{
+                            "id": "call-missing",
+                            "type": "function",
+                            "function": {"name": "inspect", "arguments": "{}"},
+                        }],
+                    },
+                ],
+                current_message="continue",
+            ),
+            transcript_builder=_build_transcript,
+            consolidate_history=consolidate,
+            tools=_empty_tools(),
+            model="test-model",
+            context_window_tokens=1_624,
+            max_tokens=100,
+            max_iterations=1,
+            max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
+        ))
+
+        summarized = consolidate.await_args.args[0]
+        assert [message["role"] for message in summarized] == [
+            "system", "user", "assistant", "tool",
+        ]
+        assert summarized[-1]["tool_call_id"] == "call-missing"
+        assert summarized[-1]["content"] == BACKFILL_CONTENT
+
+    # 3. Keeps the active tool exchange outside the summarized prefix and preserves full tool result.
+    with monkeypatch.context() as mp:
+        provider = MagicMock(spec=LLMProvider)
+        provider.can_resume_conversation_state.return_value = False
+        responses = [
+            LLMResponse(
+                content=None, usage=LLMUsage.reported(input_tokens=100, output_tokens=4),
+                tool_calls=[ToolCallRequest(id="call-1", name="inspect", arguments={})],
+            ),
+            LLMResponse(content="done"),
+        ]
+        tool_requests: list[list[dict]] = []
+
+        async def record_request(*, messages, **_kwargs):
+            tool_requests.append(messages)
+            return responses.pop(0)
+
+        provider.chat_stream_with_retry = record_request
+        tools = _empty_tools()
+        full_result = "tool-result:" + ("x" * 4_000)
+        tools.execute = AsyncMock(return_value=full_result)
+
+        def estimate_tool(_provider, _model, messages, _tools):
+            has_tool_result = any(message.get("role") == "tool" for message in messages)
+            has_old_system = any(
+                message.get("role") == "system" and message.get("content") == "system"
+                for message in messages
+            )
+            return (600 if has_tool_result and has_old_system else 100, "test-counter")
+
+        mp.setattr(
+            "nanobot.agent.context_governance.estimate_prompt_tokens_chain",
+            estimate_tool,
+        )
+        consolidate = AsyncMock(return_value="fresh checkpoint")
+
+        result = await AgentRunner().run(make_run_spec(
+            provider,
+            initial_messages=None,
+            transcript_input=TranscriptInput(history=[], current_message="inspect the project"),
+            transcript_builder=_build_transcript,
+            consolidate_history=consolidate,
+            tools=tools,
+            model="test-model",
+            context_window_tokens=1_624,
+            max_tokens=100,
+            max_iterations=2,
+            max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
+        ))
+
+        consolidate.assert_awaited_once()
+        history, _, prefix = consolidate.await_args.args
+        assert history == prefix.messages == tool_requests[0]
+        assert prefix.input_tokens == 100
+        assert [m["role"] for m in history] == ["system", "user"]
+        assert [message["role"] for message in tool_requests[1]] == [
+            "system", "user", "assistant", "tool",
+        ]
+        assert tool_requests[1][1]["content"] == SUMMARY_CONTINUATION_TEXT
+        assert tool_requests[1][-1]["content"] == full_result
+        assert result.summary_checkpoint is not None
+        assert result.summary_checkpoint.transcript_boundary == 2
+        assert any(message.get("content") == full_result for message in result.messages)
+
+    # 4. Repeated context pressure advances summary boundary and emits distinct compaction IDs.
+    with monkeypatch.context() as mp:
+        provider = MagicMock(spec=LLMProvider)
+        provider.can_resume_conversation_state.return_value = False
+        provider.chat_stream_with_retry = AsyncMock(side_effect=[
+            LLMResponse(
+                content=None,
+                tool_calls=[ToolCallRequest(id="call-1", name="inspect", arguments={})],
+            ),
+            LLMResponse(
+                content=None,
+                tool_calls=[ToolCallRequest(id="call-2", name="inspect", arguments={})],
+            ),
+            LLMResponse(content="done"),
+        ])
+        tools = _empty_tools()
+        tools.execute = AsyncMock(side_effect=["result-1", "result-2"])
+
+        def estimate_repeated(_provider, _model, messages, _tools):
+            system = messages[0].get("content")
+            contents = {message.get("content") for message in messages}
+            if "result-2" in contents:
+                return (100 if system == "checkpoint-2" else 600, "test-counter")
+            if "result-1" in contents:
+                return (100 if system == "checkpoint-1" else 600, "test-counter")
+            return 100, "test-counter"
+
+        mp.setattr(
+            "nanobot.agent.context_governance.estimate_prompt_tokens_chain",
+            estimate_repeated,
+        )
+        consolidate = AsyncMock(side_effect=["checkpoint-1", "checkpoint-2"])
+        compaction_events: list[ContextCompactionEvent] = []
+
+        async def observe_compaction(event: ContextCompactionEvent) -> None:
+            if isinstance(event, ContextCompactionEvent):
+                compaction_events.append(event)
+
+        result = await AgentRunner().run(make_run_spec(
+            provider,
+            initial_messages=None,
+            transcript_input=TranscriptInput(history=[], current_message="inspect"),
+            transcript_builder=_build_transcript,
+            consolidate_history=consolidate,
+            tools=tools,
+            model="test-model",
+            context_window_tokens=1_624,
+            max_tokens=100,
+            max_iterations=3,
+            max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
+            events=EventSink(observe_compaction),
+        ))
+
+        assert consolidate.await_count == 2
+        assert consolidate.await_args_list[0].args[1] is None
+        assert consolidate.await_args_list[1].args[1] == "checkpoint-1"
+        second_prefix = consolidate.await_args_list[1].args[0]
+        assert second_prefix[0]["content"] == "checkpoint-1"
+        assert any(message.get("content") == "result-1" for message in second_prefix)
+        assert result.final_content == "done"
+        assert result.summary_checkpoint is not None
+        assert result.summary_checkpoint.summary == "checkpoint-2"
+        assert result.summary_checkpoint.transcript_boundary == 4
+        assert [event.phase for event in compaction_events] == [
+            "started", "succeeded", "started", "succeeded",
+        ]
+        assert all(event.reason == "context_pressure" for event in compaction_events)
+        first_id, second_id = compaction_events[0].compaction_id, compaction_events[2].compaction_id
+        assert first_id == compaction_events[1].compaction_id
+        assert second_id == compaction_events[3].compaction_id
+        assert first_id != second_id
 
 
-@pytest.mark.parametrize(
-    ("scope", "expected_contents", "expected_boundary"),
-    [
+async def test_runner_rejects_unfit_context_windows_and_hook_mutations(monkeypatch):
+    # 1. Oversized delta without summarizable history raises ContextWindowExceededError.
+    with monkeypatch.context() as mp:
+        provider = MagicMock(spec=LLMProvider)
+        provider.chat_stream_with_retry = AsyncMock()
+        mp.setattr(
+            "nanobot.agent.context_governance.estimate_prompt_tokens_chain",
+            lambda *_args, **_kwargs: (600, "test-counter"),
+        )
+        consolidate = AsyncMock(return_value=None)
+
+        with pytest.raises(ContextWindowExceededError):
+            await AgentRunner().run(make_run_spec(
+                provider,
+                initial_messages=None,
+                transcript_input=TranscriptInput(
+                    history=[],
+                    current_message="current input is the entire oversized delta",
+                ),
+                transcript_builder=_build_transcript,
+                consolidate_history=consolidate,
+                tools=_empty_tools(),
+                model="test-model",
+                context_window_tokens=1_624,
+                max_tokens=100,
+                max_iterations=1,
+                max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
+            ))
+
+        consolidate.assert_awaited_once_with(
+            [{"role": "system", "content": "system"}],
+            None, None,
+        )
+        provider.chat_stream_with_retry.assert_not_awaited()
+
+    # 2. Refuses checkpoint that still cannot fit alongside intact current delta.
+    with monkeypatch.context() as mp:
+        provider = MagicMock(spec=LLMProvider)
+        provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="unexpected"))
+        old_answer = "old answer"
+        current_input = "current input must remain intact"
+
+        def estimate_unfit(_provider, _model, messages, _tools):
+            contents = {message.get("content") for message in messages}
+            if old_answer in contents or current_input in contents:
+                return 600, "test-counter"
+            return 100, "test-counter"
+
+        mp.setattr(
+            "nanobot.agent.context_governance.estimate_prompt_tokens_chain",
+            estimate_unfit,
+        )
+        consolidate = AsyncMock(return_value="small checkpoint")
+
+        with pytest.raises(ContextWindowExceededError):
+            await AgentRunner().run(make_run_spec(
+                provider,
+                initial_messages=None,
+                transcript_input=TranscriptInput(
+                    history=[{"role": "assistant", "content": old_answer}],
+                    current_message=current_input,
+                ),
+                transcript_builder=_build_transcript,
+                consolidate_history=consolidate,
+                tools=_empty_tools(),
+                model="test-model",
+                context_window_tokens=1_624,
+                max_tokens=100,
+                max_iterations=1,
+                max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
+            ))
+
+        summarized = consolidate.await_args.args[0]
+        assert all(message.get("content") != current_input for message in summarized)
+        provider.chat_stream_with_retry.assert_not_awaited()
+
+    # 3. Governs oversized messages injected by a before_iteration hook.
+    with monkeypatch.context() as mp:
+        provider = MagicMock(spec=LLMProvider)
+        provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="unexpected"))
+        oversized = "hook-added-oversized-message"
+        mp.setattr(
+            "nanobot.agent.context_governance.estimate_prompt_tokens_chain",
+            lambda _provider, _model, messages, _tools: (
+                (2_000, "test-counter")
+                if any(oversized in str(message.get("content")) for message in messages)
+                else (100, "test-counter")
+            ),
+        )
+
+        class MutatingHook(AgentHook):
+            async def before_iteration(self, context: AgentHookContext) -> None:
+                context.messages.append({"role": "user", "content": oversized})
+
+        with pytest.raises(ContextWindowExceededError):
+            await AgentRunner().run(make_run_spec(
+                provider,
+                initial_messages=[{"role": "user", "content": "hello"}],
+                tools=_empty_tools(),
+                model="local-model",
+                context_window_tokens=1_624,
+                max_tokens=100,
+                max_iterations=1,
+                max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
+                hook=MutatingHook(),
+            ))
+        provider.chat_stream_with_retry.assert_not_awaited()
+
+    # 4. Refuses oversized resumed provider state when no compactor is configured.
+    with monkeypatch.context() as mp:
+        provider = MagicMock(spec=LLMProvider)
+        provider.can_resume_conversation_state.return_value = True
+        captured_contexts = []
+
+        async def chat_stream_with_retry(*, provider_context=None, **_kwargs):
+            captured_contexts.append(provider_context)
+            return LLMResponse(
+                content="done",
+                usage=LLMUsage.reported(input_tokens=100, output_tokens=10),
+            )
+
+        provider.chat_stream_with_retry = chat_stream_with_retry
+        current_message = {"role": "user", "content": "new delta"}
+        saved_state = ProviderConversationState(
+            kind="openai_responses",
+            provider="openai:test",
+            model="local-model",
+            version=1,
+            payload={
+                "items": [{"type": "reasoning", "encrypted_content": "opaque"}],
+                "context_tokens": 450,
+            },
+            pending_messages=[current_message],
+        )
+        mp.setattr(
+            "nanobot.agent.context_governance.estimate_prompt_tokens_chain",
+            lambda *_args, **_kwargs: (100, "test-counter"),
+        )
+        mp.setattr(
+            "nanobot.providers.conversation_state.estimate_prompt_tokens_chain",
+            lambda *_args, **_kwargs: (100, "test-counter"),
+        )
+
+        with pytest.raises(ContextWindowExceededError) as exc_info:
+            await AgentRunner().run(make_run_spec(
+                provider,
+                initial_messages=[current_message],
+                tools=_empty_tools(),
+                model="local-model",
+                context_window_tokens=1_624,
+                max_tokens=100,
+                max_iterations=1,
+                max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
+                provider_state=saved_state,
+            ))
+
+        assert exc_info.value.estimated_tokens == 550
+        assert exc_info.value.source == "resumed provider state plus pending messages"
+        assert captured_contexts == []
+
+    # 5. Refuses oversized requests without compactor and reports exact input_budget (including 0 clamp).
+    for context_window_tokens, expected_budget in ((1_624, 500), (1_000, 0)):
+        with monkeypatch.context() as mp:
+            provider = MagicMock(spec=LLMProvider)
+            provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="unexpected"))
+            mp.setattr(
+                "nanobot.agent.context_governance.estimate_prompt_tokens_chain",
+                lambda *_args, **_kwargs: (2_000, "test-counter"),
+            )
+
+            with pytest.raises(ContextWindowExceededError) as exc_info:
+                await AgentRunner().run(make_run_spec(
+                    provider,
+                    initial_messages=[
+                        {"role": "system", "content": "oversized system"},
+                        {"role": "user", "content": "oversized user"},
+                    ],
+                    tools=_empty_tools(),
+                    model="local-model",
+                    context_window_tokens=context_window_tokens,
+                    max_tokens=100,
+                    max_iterations=1,
+                    max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
+                ))
+
+            assert exc_info.value.estimated_tokens == 2_000
+            assert exc_info.value.input_budget == expected_budget, f"window={context_window_tokens}"
+            provider.chat_stream_with_retry.assert_not_awaited()
+
+
+async def test_native_provider_compaction_boundaries_and_failure_semantics(monkeypatch):
+    # 1. Native compaction honors provider_compaction_scope boundary and event deduplication.
+    for scope, expected_contents, expected_boundary in (
         ("prior_context", ["system", "accepted question", "accepted answer"], 3),
         (
             "current_request",
             ["system", "accepted question", "accepted answer", "inspect the project"],
             4,
         ),
-    ],
-)
-async def test_native_compaction_uses_provider_request_boundary(
-    monkeypatch,
-    scope,
-    expected_contents,
-    expected_boundary,
-):
+    ):
+        with monkeypatch.context() as mp:
+            provider = MagicMock(spec=LLMProvider)
+            provider.can_resume_conversation_state.return_value = False
+            compacted_state = ProviderConversationState(
+                kind="openai_responses",
+                provider="openai:test",
+                model="test-model",
+                version=1,
+                payload={"items": [{"type": "compaction", "encrypted_content": "opaque"}]},
+            )
+            provider.chat_stream_with_retry = AsyncMock(side_effect=[
+                LLMResponse(
+                    content=None,
+                    tool_calls=[ToolCallRequest(id="call-1", name="inspect", arguments={})],
+                    provider_compaction_applied=True,
+                    provider_compaction_state=compacted_state,
+                    provider_compaction_scope=scope,
+                    provider_compaction_event_id="native-already-reported" if scope == "prior_context" else None,
+                ),
+                LLMResponse(content="done"),
+            ])
+            tools = _empty_tools()
+            tools.execute = AsyncMock(return_value="complete tool result")
+            mp.setattr(
+                "nanobot.agent.context_governance.estimate_prompt_tokens_chain",
+                lambda *_args: (100, "test-counter"),
+            )
+            consolidate = AsyncMock(return_value="portable checkpoint")
+            consolidate_native = AsyncMock(return_value="portable checkpoint")
+            compaction_events: list[ContextCompactionEvent] = []
+
+            async def observe_compaction(event: ContextCompactionEvent, _events=compaction_events) -> None:
+                if isinstance(event, ContextCompactionEvent):
+                    _events.append(event)
+
+            result = await AgentRunner().run(make_run_spec(
+                provider,
+                initial_messages=None,
+                transcript_input=TranscriptInput(
+                    history=[
+                        {"role": "user", "content": "accepted question"},
+                        {"role": "assistant", "content": "accepted answer"},
+                    ],
+                    current_message="inspect the project",
+                ),
+                transcript_builder=_build_transcript,
+                consolidate_history=consolidate,
+                consolidate_provider_compaction=consolidate_native,
+                tools=tools,
+                model="test-model",
+                context_window_tokens=1_624,
+                max_tokens=100,
+                max_iterations=2,
+                max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
+                events=EventSink(observe_compaction),
+            ))
+
+            consolidate.assert_not_awaited()
+            consolidate_native.assert_awaited_once()
+            assert consolidate_native.await_args.args[0] == compacted_state, f"scope={scope}"
+            assert [
+                message["content"] for message in consolidate_native.await_args.args[1]
+            ] == expected_contents, f"scope={scope}"
+            assert consolidate_native.await_args.args[2] is None
+            assert result.summary_checkpoint is not None
+            assert result.summary_checkpoint.transcript_boundary == expected_boundary
+            assert result.provider_compaction_applied is True
+            assert any(message.get("content") == "inspect the project" for message in result.messages)
+            assert any(message.get("content") == "complete tool result" for message in result.messages)
+            assert [event.phase for event in compaction_events] == (
+                [] if scope == "prior_context" else ["succeeded"]
+            )
+            assert all(event.reason == "provider_native" for event in compaction_events)
+
+    # 2. Failure or cancellation during native checkpoint consolidation never relabels completed compaction.
+    for error in (RuntimeError("checkpoint failed"), asyncio.CancelledError()):
+        with monkeypatch.context() as mp:
+            provider = MagicMock(spec=LLMProvider)
+            provider.can_resume_conversation_state.return_value = False
+            compacted = ProviderConversationState(
+                kind="openai_responses", provider="openai:test", model="test-model", version=1,
+                payload={"items": [{"type": "compaction", "encrypted_content": "opaque"}]},
+            )
+            provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
+                content="done", provider_compaction_applied=True,
+                provider_compaction_state=compacted, provider_compaction_scope="current_request",
+            ))
+            mp.setattr(
+                "nanobot.agent.context_governance.estimate_prompt_tokens_chain",
+                lambda *_args: (100, "test-counter"),
+            )
+            notices: list[ContextCompactionEvent] = []
+
+            async def observe(event, _notices=notices) -> None:
+                if isinstance(event, ContextCompactionEvent):
+                    _notices.append(event)
+
+            async def fail_consolidate(*_args, _notices=notices, _err=error):
+                assert [notice.phase for notice in _notices] == ["succeeded"]
+                raise _err
+
+            with pytest.raises(type(error)):
+                await AgentRunner().run(make_run_spec(
+                    provider, initial_messages=None,
+                    transcript_input=TranscriptInput(history=[], current_message="question"),
+                    transcript_builder=_build_transcript, consolidate_provider_compaction=fail_consolidate,
+                    tools=_empty_tools(), model="test-model", context_window_tokens=1_624,
+                    max_tokens=100, max_iterations=1, max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
+                    events=EventSink(observe),
+                ))
+            assert [notice.phase for notice in notices] == ["succeeded"]
+            assert all(notice.reason == "provider_native" for notice in notices)
+
+    # 3. Provider compaction invalidates cached request usage while non-compacted responses retain it.
     provider = MagicMock(spec=LLMProvider)
-    provider.can_resume_conversation_state.return_value = False
-    compacted_state = ProviderConversationState(
-        kind="openai_responses",
-        provider="openai:test",
-        model="test-model",
-        version=1,
-        payload={"items": [{"type": "compaction", "encrypted_content": "opaque"}]},
-    )
-    provider.chat_stream_with_retry = AsyncMock(side_effect=[
-        LLMResponse(
-            content=None,
-            tool_calls=[ToolCallRequest(id="call-1", name="inspect", arguments={})],
-            provider_compaction_applied=True,
-            provider_compaction_state=compacted_state,
-            provider_compaction_scope=scope,
-            provider_compaction_event_id="native-already-reported" if scope == "prior_context" else None,
-        ),
-        LLMResponse(content="done"),
-    ])
-    tools = MagicMock()
-    tools.get_definitions.return_value = []
-    tools.execute = AsyncMock(return_value="complete tool result")
-    monkeypatch.setattr(
-        "nanobot.agent.context_governance.estimate_prompt_tokens_chain",
-        lambda *_args: (100, "test-counter"),
-    )
-    consolidate = AsyncMock(return_value="portable checkpoint")
-    consolidate_native = AsyncMock(
-        return_value="portable checkpoint"
-    )
-    compaction_events: list[ContextCompactionEvent] = []
-
-    async def observe_compaction(event: ContextCompactionEvent) -> None:
-        if isinstance(event, ContextCompactionEvent):
-            compaction_events.append(event)
-
-    result = await AgentRunner().run(make_run_spec(
-        provider,
-        initial_messages=None,
-        transcript_input=TranscriptInput(
-            history=[
-                {"role": "user", "content": "accepted question"},
-                {"role": "assistant", "content": "accepted answer"},
-            ],
-            current_message="inspect the project",
-        ),
-        transcript_builder=_build_transcript,
-        consolidate_history=consolidate,
-        consolidate_provider_compaction=consolidate_native,
-        tools=tools,
-        model="test-model",
-        context_window_tokens=1_624,
-        max_tokens=100,
-        max_iterations=2,
-        max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
-        events=EventSink(observe_compaction),
-    ))
-
-    consolidate.assert_not_awaited()
-    consolidate_native.assert_awaited_once()
-    assert consolidate_native.await_args.args[0] == compacted_state
-    assert [
-        message["content"] for message in consolidate_native.await_args.args[1]
-    ] == expected_contents
-    assert consolidate_native.await_args.args[2] is None
-    assert result.summary_checkpoint is not None
-    assert result.summary_checkpoint.transcript_boundary == expected_boundary
-    assert result.provider_compaction_applied is True
-    assert any(message.get("content") == "inspect the project" for message in result.messages)
-    assert any(message.get("content") == "complete tool result" for message in result.messages)
-    assert [event.phase for event in compaction_events] == ([] if scope == "prior_context" else ["succeeded"])
-    assert all(event.reason == "provider_native" for event in compaction_events)
-
-
-@pytest.mark.parametrize("error", [RuntimeError("checkpoint failed"), asyncio.CancelledError()])
-async def test_native_checkpoint_failure_does_not_relabel_completed_compaction(monkeypatch, error):
-    provider = MagicMock(spec=LLMProvider)
-    provider.can_resume_conversation_state.return_value = False
-    compacted = ProviderConversationState(
-        kind="openai_responses", provider="openai:test", model="test-model", version=1,
-        payload={"items": [{"type": "compaction", "encrypted_content": "opaque"}]},
-    )
-    provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
-        content="done", provider_compaction_applied=True,
-        provider_compaction_state=compacted, provider_compaction_scope="current_request",
-    ))
-    tools = MagicMock()
-    tools.get_definitions.return_value = []
-    monkeypatch.setattr("nanobot.agent.context_governance.estimate_prompt_tokens_chain", lambda *_args: (100, "test-counter"))
-    notices: list[ContextCompactionEvent] = []
-
-    async def observe(event) -> None:
-        if isinstance(event, ContextCompactionEvent):
-            notices.append(event)
-
-    async def consolidate(*_args):
-        assert [notice.phase for notice in notices] == ["succeeded"]
-        raise error
-
-    with pytest.raises(type(error)):
-        await AgentRunner().run(make_run_spec(
-            provider, initial_messages=None,
-            transcript_input=TranscriptInput(history=[], current_message="question"),
-            transcript_builder=_build_transcript, consolidate_provider_compaction=consolidate,
-            tools=tools, model="test-model", context_window_tokens=1_624,
-            max_tokens=100, max_iterations=1, max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
-            events=EventSink(observe),
-        ))
-    assert [notice.phase for notice in notices] == ["succeeded"]
-    assert all(notice.reason == "provider_native" for notice in notices)
-
-
-async def test_runner_keeps_current_tool_exchange_outside_summary(monkeypatch):
-    provider = MagicMock(spec=LLMProvider)
-    provider.can_resume_conversation_state.return_value = False
-    responses = [
-        LLMResponse(
-            content=None, usage=LLMUsage.reported(input_tokens=100, output_tokens=4),
-            tool_calls=[ToolCallRequest(id="call-1", name="inspect", arguments={})],
-        ),
-        LLMResponse(content="done"),
-    ]
-    requests: list[list[dict]] = []
-
-    async def request(*, messages, **_kwargs):
-        requests.append(messages)
-        return responses.pop(0)
-
-    provider.chat_stream_with_retry = request
-    tools = MagicMock()
-    tools.get_definitions.return_value = []
-    full_result = "tool-result:" + ("x" * 4_000)
-    tools.execute = AsyncMock(return_value=full_result)
-
-    def estimate(_provider, _model, messages, _tools):
-        has_tool_result = any(message.get("role") == "tool" for message in messages)
-        has_old_system = any(
-            message.get("role") == "system" and message.get("content") == "system"
-            for message in messages
-        )
-        return (600 if has_tool_result and has_old_system else 100, "test-counter")
-
-    monkeypatch.setattr(
-        "nanobot.agent.context_governance.estimate_prompt_tokens_chain",
-        estimate,
-    )
-    consolidate = AsyncMock(return_value="fresh checkpoint")
-
-    result = await AgentRunner().run(make_run_spec(
-        provider,
-        initial_messages=None,
-        transcript_input=TranscriptInput(history=[], current_message="inspect the project"),
-        transcript_builder=_build_transcript,
-        consolidate_history=consolidate,
-        tools=tools,
-        model="test-model",
-        context_window_tokens=1_624,
-        max_tokens=100,
-        max_iterations=2,
-        max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
-    ))
-
-    consolidate.assert_awaited_once()
-    history, _, prefix = consolidate.await_args.args
-    assert history == prefix.messages == requests[0]
-    assert prefix.input_tokens == 100
-    assert [m["role"] for m in history] == ["system", "user"]
-    assert [message["role"] for message in requests[1]] == [
-        "system", "user", "assistant", "tool",
-    ]
-    assert requests[1][1]["content"] == SUMMARY_CONTINUATION_TEXT
-    assert requests[1][-1]["content"] == full_result
-    assert result.summary_checkpoint is not None
-    assert result.summary_checkpoint.transcript_boundary == 2
-    assert any(message.get("content") == full_result for message in result.messages)
-
-
-async def test_repeated_pressure_advances_summary_boundary(monkeypatch):
-    provider = MagicMock(spec=LLMProvider)
-    provider.can_resume_conversation_state.return_value = False
-    provider.chat_stream_with_retry = AsyncMock(side_effect=[
-        LLMResponse(
-            content=None,
-            tool_calls=[ToolCallRequest(id="call-1", name="inspect", arguments={})],
-        ),
-        LLMResponse(
-            content=None,
-            tool_calls=[ToolCallRequest(id="call-2", name="inspect", arguments={})],
-        ),
-        LLMResponse(content="done"),
-    ])
-    tools = MagicMock()
-    tools.get_definitions.return_value = []
-    tools.execute = AsyncMock(side_effect=["result-1", "result-2"])
-
-    def estimate(_provider, _model, messages, _tools):
-        system = messages[0].get("content")
-        contents = {message.get("content") for message in messages}
-        if "result-2" in contents:
-            return (100 if system == "checkpoint-2" else 600, "test-counter")
-        if "result-1" in contents:
-            return (100 if system == "checkpoint-1" else 600, "test-counter")
-        return 100, "test-counter"
-
-    monkeypatch.setattr(
-        "nanobot.agent.context_governance.estimate_prompt_tokens_chain",
-        estimate,
-    )
-    consolidate = AsyncMock(side_effect=[
-        "checkpoint-1",
-        "checkpoint-2",
-    ])
-    compaction_events: list[ContextCompactionEvent] = []
-
-    async def observe_compaction(event: ContextCompactionEvent) -> None:
-        if isinstance(event, ContextCompactionEvent):
-            compaction_events.append(event)
-
-    result = await AgentRunner().run(make_run_spec(
-        provider,
-        initial_messages=None,
-        transcript_input=TranscriptInput(history=[], current_message="inspect"),
-        transcript_builder=_build_transcript,
-        consolidate_history=consolidate,
-        tools=tools,
-        model="test-model",
-        context_window_tokens=1_624,
-        max_tokens=100,
-        max_iterations=3,
-        max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
-        events=EventSink(observe_compaction),
-    ))
-
-    assert consolidate.await_count == 2
-    assert consolidate.await_args_list[0].args[1] is None
-    assert consolidate.await_args_list[1].args[1] == "checkpoint-1"
-    second_prefix = consolidate.await_args_list[1].args[0]
-    assert second_prefix[0]["content"] == "checkpoint-1"
-    assert any(message.get("content") == "result-1" for message in second_prefix)
-    assert result.final_content == "done"
-    assert result.summary_checkpoint is not None
-    assert result.summary_checkpoint.summary == "checkpoint-2"
-    assert result.summary_checkpoint.transcript_boundary == 4
-    assert [event.phase for event in compaction_events] == [
-        "started", "succeeded", "started", "succeeded",
-    ]
-    assert all(event.reason == "context_pressure" for event in compaction_events)
-    first_id, second_id = compaction_events[0].compaction_id, compaction_events[2].compaction_id
-    assert first_id == compaction_events[1].compaction_id
-    assert second_id == compaction_events[3].compaction_id
-    assert first_id != second_id
-
-
-async def test_runner_refuses_checkpoint_that_cannot_fit_with_delta(monkeypatch):
-    provider = MagicMock(spec=LLMProvider)
-    provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="unexpected"))
-    tools = MagicMock()
-    tools.get_definitions.return_value = []
-    old_answer = "old answer"
-    current_input = "current input must remain intact"
-
-    def estimate(_provider, _model, messages, _tools):
-        contents = {message.get("content") for message in messages}
-        if old_answer in contents or current_input in contents:
-            return 600, "test-counter"
-        return 100, "test-counter"
-
-    monkeypatch.setattr(
-        "nanobot.agent.context_governance.estimate_prompt_tokens_chain",
-        estimate,
-    )
-    consolidate = AsyncMock(return_value="small checkpoint")
-
-    with pytest.raises(ContextWindowExceededError):
-        await AgentRunner().run(make_run_spec(
+    tools = _empty_tools()
+    for applied, expected_usage in ((True, None), (False, 900)):
+        spec = make_run_spec(
             provider,
+            initial_messages=[{"role": "user", "content": "previous request"}],
+            tools=tools,
+            model="local-model",
+            max_iterations=1,
+            max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
+        )
+        state = ModelRequestState(
+            config=_governance_config(provider, tools, spec),
+            conversation=ProviderConversationStateController(
+                provider=provider, model=spec.runtime.model, messages=spec.initial_messages,
+            ),
+            compaction=_compaction_state(spec),
+            messages=spec.initial_messages,
+            tool_definitions=[],
+        )
+        usage = await AgentRunner()._record_request_usage(
+            spec,
+            state,
+            LLMResponse(
+                content="done",
+                usage=LLMUsage.reported(input_tokens=900, output_tokens=10),
+                provider_compaction_applied=applied,
+            ),
+        )
+        assert usage.input_tokens == 900
+        if expected_usage is None:
+            assert state.usage is None
+        else:
+            assert state.usage is not None
+            assert state.usage.input_tokens == expected_usage
+
+
+async def test_runner_recovers_oversized_file_read_delta(tmp_path, monkeypatch, byte_encoding):
+    cases = (
+        (200_000, 1, True),
+        (100_000, 2, True),
+        (40_000, 2, False),
+    )
+    for index, (context_window, omitted_count, use_bytes) in enumerate(cases):
+        case_dir = tmp_path / f"case_{index}"
+        case_dir.mkdir()
+        with monkeypatch.context() as mp:
+            encoding = byte_encoding if use_bytes else tiktoken.get_encoding("cl100k_base")
+            mp.setattr("nanobot.utils.token_encoding._encoding", encoding)
+            paths = [case_dir / f"result-{file_idx}.json" for file_idx in range(3)]
+            for path in paths:
+                path.write_text("record, " * 10_000, encoding="utf-8")
+            tools = ToolRegistry()
+            tools.register(ReadFileTool(workspace=case_dir, allowed_dir=case_dir))
+            provider = MagicMock(spec=LLMProvider)
+            provider.can_resume_conversation_state.return_value = True
+            provider_state = ProviderConversationState(
+                kind="openai_responses", provider="openai:test", model="test-model",
+                version=1, payload={"items": []},
+            )
+            calls = [
+                ToolCallRequest(id=f"read-{file_idx}", name="read_file", arguments={
+                    "path": str(path), "limit": 20,
+                })
+                for file_idx, path in enumerate(paths)
+            ]
+            provider.chat_stream_with_retry = AsyncMock(side_effect=[
+                LLMResponse(content=None, tool_calls=calls, provider_state=provider_state),
+                LLMResponse(content=None, tool_calls=[ToolCallRequest(
+                    id="reread", name="read_file", arguments=calls[0].arguments,
+                )], provider_state=provider_state),
+                LLMResponse(content="done"),
+            ])
+            consolidate = AsyncMock(return_value="small checkpoint")
+            phases: list[str] = []
+
+            async def observe(event, _phases=phases):
+                if isinstance(event, ContextCompactionEvent):
+                    _phases.append(event.phase)
+
+            result = await AgentRunner().run(make_run_spec(
+                provider, tools=tools, model="test-model", workspace=case_dir,
+                initial_messages=None,
+                transcript_input=TranscriptInput(history=[], current_message="inspect the files"),
+                transcript_builder=_build_transcript,
+                consolidate_history=consolidate,
+                context_window_tokens=context_window, max_tokens=8192, max_iterations=3,
+                max_tool_result_chars=16_000, concurrent_tools=True,
+                events=EventSink(observe),
+            ))
+
+            ctx = f"window={context_window}, omitted={omitted_count}, use_bytes={use_bytes}"
+            assert result.final_content == "done", ctx
+            requests = provider.chat_stream_with_retry.await_args_list
+            delivered = [m for m in requests[1].kwargs["messages"] if m["role"] == "tool"]
+            assert all("read_file result was not sent" in m["content"] for m in delivered[:omitted_count]), ctx
+            assert "offset" in delivered[0]["content"] and "JSON" in delivered[0]["content"], ctx
+            assert all("record, " * 10_000 in m["content"] for m in delivered[omitted_count:]), ctx
+            assert all(r.kwargs["provider_context"].conversation_state is None for r in requests[1:]), ctx
+            assert "record, " * 10_000 in requests[2].kwargs["messages"][-1]["content"], ctx
+            saved_results = [m for m in result.messages if m["role"] == "tool"]
+            assert [m["content"] for m in saved_results[:3]] == [m["content"] for m in delivered], ctx
+            assert "record, " * 10_000 in saved_results[3]["content"], ctx
+            assert phases == ["started", "succeeded", "started", "succeeded"], ctx
+            assert consolidate.await_count == 2, ctx
+            assert not any(m["role"] == "tool" for m in consolidate.await_args_list[0].args[0]), ctx
+            assert all(path.read_text(encoding="utf-8") == "record, " * 10_000 for path in paths), ctx
+            assert not (case_dir / ".nanobot" / "tool-results").exists(), ctx
+
+
+async def test_file_reads_that_fit_each_round_are_not_omitted(tmp_path, monkeypatch, byte_encoding):
+    cases = (
+        (False, True, 200_000),
+        (False, False, 40_000),
+        (True, False, 200_000),
+    )
+    for index, (use_bytes, same_round, context_window) in enumerate(cases):
+        case_dir = tmp_path / f"case_{index}"
+        case_dir.mkdir()
+        with monkeypatch.context() as mp:
+            encoding = byte_encoding if use_bytes else tiktoken.get_encoding("cl100k_base")
+            mp.setattr("nanobot.utils.token_encoding._encoding", encoding)
+            paths = [case_dir / f"result-{file_idx}.json" for file_idx in range(3)]
+            for path in paths:
+                path.write_text("record, " * 10_000, encoding="utf-8")
+            tools = ToolRegistry()
+            tools.register(ReadFileTool(workspace=case_dir, allowed_dir=case_dir))
+            calls = [
+                ToolCallRequest(id=f"read-{file_idx}", name="read_file", arguments={"path": str(path)})
+                for file_idx, path in enumerate(paths)
+            ]
+            provider = MagicMock(spec=LLMProvider)
+            provider.chat_stream_with_retry = AsyncMock(side_effect=[
+                *(LLMResponse(content=None, tool_calls=batch)
+                  for batch in ([calls] if same_round else [[call] for call in calls])),
+                LLMResponse(content="done"),
+            ])
+            result = await AgentRunner().run(make_run_spec(
+                provider, tools=tools, model="test-model", workspace=case_dir,
+                initial_messages=None,
+                transcript_input=TranscriptInput(history=[], current_message="inspect the files"),
+                transcript_builder=_build_transcript,
+                consolidate_history=AsyncMock(return_value="small checkpoint"),
+                context_window_tokens=context_window, max_tokens=8192, max_iterations=4,
+                max_tool_result_chars=16_000,
+            ))
+            ctx = f"use_bytes={use_bytes}, same_round={same_round}, window={context_window}"
+            assert result.final_content == "done", ctx
+            delivered = [
+                message
+                for request in provider.chat_stream_with_retry.await_args_list
+                for message in request.kwargs["messages"]
+                if message["role"] == "tool"
+            ]
+            assert {message["tool_call_id"] for message in delivered} == {call.id for call in calls}, ctx
+            assert all("record, " * 10_000 in message["content"] for message in delivered), ctx
+            assert all("record, " * 10_000 in m["content"] for m in result.messages if m["role"] == "tool"), ctx
+            assert all(
+                request.kwargs["tools"] == tools.get_definitions()
+                for request in provider.chat_stream_with_retry.await_args_list
+            ), ctx
+
+
+async def test_recovered_file_read_results_survive_session_replay(tmp_path):
+    for structured_transcript in (True, False):
+        case_dir = tmp_path / f"structured_{structured_transcript}"
+        workspace = case_dir / "workspace"
+        workspace.mkdir(parents=True)
+        paths = [workspace / f"result-{index}.json" for index in range(3)]
+        for path in paths:
+            path.write_text("record, " * 10_000, encoding="utf-8")
+        tools = ToolRegistry()
+        tools.register(ReadFileTool(workspace=workspace, allowed_dir=workspace))
+        provider = MagicMock(spec=LLMProvider)
+        provider.chat_stream_with_retry = AsyncMock(side_effect=[
+            LLMResponse(content=None, tool_calls=[
+                ToolCallRequest(id=f"read-{index}", name="read_file", arguments={
+                    "path": str(path), "limit": 20,
+                })
+                for index, path in enumerate(paths)
+            ]),
+            LLMResponse(content="Please select one file to inspect first."),
+        ])
+        consolidate = AsyncMock(return_value="small checkpoint")
+        transcript = TranscriptInput(history=[], current_message="inspect the files")
+        result = await AgentRunner().run(make_run_spec(
+            provider, tools=tools, model="test-model", workspace=workspace,
+            initial_messages=None if structured_transcript else _build_transcript(transcript),
+            transcript_input=transcript if structured_transcript else None,
+            transcript_builder=_build_transcript if structured_transcript else None,
+            consolidate_history=consolidate,
+            context_window_tokens=200_000, max_tokens=8192, max_iterations=2,
+            max_tool_result_chars=16_000, concurrent_tools=True,
+        ))
+        assert result.final_content == "Please select one file to inspect first."
+        assert consolidate.await_count == 1
+        delivered = [
+            message for message in provider.chat_stream_with_retry.await_args.kwargs["messages"]
+            if message["role"] == "tool"
+        ]
+        assert "read_file result was not sent" in delivered[0]["content"]
+
+        sessions_root = case_dir / "sessions"
+        manager = SessionManager(workspace, sessions_root=sessions_root)
+        session = manager.get_or_create("test:file-replay")
+        AgentLoop.__new__(AgentLoop)._save_turn(
+            session, result.messages, skip=1, summary_checkpoint=result.summary_checkpoint,
+        )
+        manager.save(session)
+        reopened = SessionManager(workspace, sessions_root=sessions_root).get_existing(session.key)
+        assert reopened is not None
+        reopened.add_message("user", "which files are still pending?")
+        replayed = [message for message in reopened.get_history() if message["role"] == "tool"]
+        assert replayed == delivered
+        provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="ready"))
+        consolidate.reset_mock()
+        followup = await AgentRunner().run(make_run_spec(
+            provider, tools=tools, model="test-model", workspace=workspace,
             initial_messages=None,
             transcript_input=TranscriptInput(
-                history=[{"role": "assistant", "content": old_answer}],
-                current_message=current_input,
+                history=reopened.get_history(), current_message=None,
+                session_summary=reopened.metadata["_last_summary"],
             ),
             transcript_builder=_build_transcript,
             consolidate_history=consolidate,
-            tools=tools,
-            model="test-model",
-            context_window_tokens=1_624,
-            max_tokens=100,
-            max_iterations=1,
-            max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
+            context_window_tokens=200_000, max_tokens=8192, max_iterations=1,
+            max_tool_result_chars=16_000,
         ))
-
-    summarized = consolidate.await_args.args[0]
-    assert all(message.get("content") != current_input for message in summarized)
-    provider.chat_stream_with_retry.assert_not_awaited()
-
-
-@pytest.mark.parametrize("context_window, omitted_count, use_bytes", [
-    (200_000, 1, True), (100_000, 2, True), (40_000, 2, False),
-])
-async def test_runner_recovers_oversized_file_read_delta(
-    tmp_path, monkeypatch, context_window, omitted_count, use_bytes, byte_encoding,
-):
-    from nanobot.agent.tools.filesystem import ReadFileTool
-    from nanobot.agent.tools.registry import ToolRegistry
-
-    encoding = byte_encoding if use_bytes else tiktoken.get_encoding("cl100k_base")
-    monkeypatch.setattr("nanobot.utils.token_encoding._encoding", encoding)
-    paths = [tmp_path / f"result-{index}.json" for index in range(3)]
-    for path in paths:
-        path.write_text("record, " * 10_000, encoding="utf-8")
-    tools = ToolRegistry()
-    tools.register(ReadFileTool(workspace=tmp_path, allowed_dir=tmp_path))
-    provider = MagicMock(spec=LLMProvider)
-    provider.can_resume_conversation_state.return_value = True
-    provider_state = ProviderConversationState(
-        kind="openai_responses", provider="openai:test", model="test-model",
-        version=1, payload={"items": []},
-    )
-    calls = [
-        ToolCallRequest(id=f"read-{index}", name="read_file", arguments={
-            "path": str(path), "limit": 20,
-        })
-        for index, path in enumerate(paths)
-    ]
-    provider.chat_stream_with_retry = AsyncMock(side_effect=[
-        LLMResponse(content=None, tool_calls=calls, provider_state=provider_state),
-        LLMResponse(content=None, tool_calls=[ToolCallRequest(
-            id="reread", name="read_file", arguments=calls[0].arguments,
-        )], provider_state=provider_state),
-        LLMResponse(content="done"),
-    ])
-    consolidate = AsyncMock(return_value="small checkpoint")
-    phases = []
-
-    async def observe(event):
-        if isinstance(event, ContextCompactionEvent):
-            phases.append(event.phase)
-
-    result = await AgentRunner().run(make_run_spec(
-        provider, tools=tools, model="test-model", workspace=tmp_path,
-        initial_messages=None,
-        transcript_input=TranscriptInput(history=[], current_message="inspect the files"),
-        transcript_builder=_build_transcript,
-        consolidate_history=consolidate,
-        context_window_tokens=context_window, max_tokens=8192, max_iterations=3,
-        max_tool_result_chars=16_000, concurrent_tools=True,
-        events=EventSink(observe),
-    ))
-
-    assert result.final_content == "done"
-    requests = provider.chat_stream_with_retry.await_args_list
-    delivered = [m for m in requests[1].kwargs["messages"] if m["role"] == "tool"]
-    assert all("read_file result was not sent" in m["content"] for m in delivered[:omitted_count])
-    assert "offset" in delivered[0]["content"] and "JSON" in delivered[0]["content"]
-    assert all("record, " * 10_000 in m["content"] for m in delivered[omitted_count:])
-    assert all(r.kwargs["provider_context"].conversation_state is None for r in requests[1:])
-    assert "record, " * 10_000 in requests[2].kwargs["messages"][-1]["content"]
-    saved_results = [m for m in result.messages if m["role"] == "tool"]
-    assert [m["content"] for m in saved_results[:3]] == [m["content"] for m in delivered]
-    assert "record, " * 10_000 in saved_results[3]["content"]
-    assert phases == ["started", "succeeded", "started", "succeeded"]
-    assert consolidate.await_count == 2
-    assert not any(m["role"] == "tool" for m in consolidate.await_args_list[0].args[0])
-    assert all(path.read_text(encoding="utf-8") == "record, " * 10_000 for path in paths)
-    assert not (tmp_path / ".nanobot" / "tool-results").exists()
+        assert followup.final_content == "ready"
+        consolidate.assert_not_awaited()
+        request = provider.chat_stream_with_retry.await_args.kwargs
+        assert [m for m in request["messages"] if m["role"] == "tool"] == delivered
+        assert request["tools"] == tools.get_definitions()
+        assert all(path.read_text(encoding="utf-8") == "record, " * 10_000 for path in paths)
 
 
-@pytest.mark.parametrize("use_bytes, same_round, context_window", [
-    (False, True, 200_000),
-    (False, False, 40_000),
-    (True, False, 200_000),
-])
-async def test_file_reads_that_fit_each_round_are_not_omitted(
-    tmp_path, monkeypatch, byte_encoding, use_bytes, same_round, context_window,
-):
-    from nanobot.agent.tools.filesystem import ReadFileTool
-    from nanobot.agent.tools.registry import ToolRegistry
-
-    encoding = byte_encoding if use_bytes else tiktoken.get_encoding("cl100k_base")
-    monkeypatch.setattr("nanobot.utils.token_encoding._encoding", encoding)
-    paths = [tmp_path / f"result-{index}.json" for index in range(3)]
-    for path in paths:
-        path.write_text("record, " * 10_000, encoding="utf-8")
-    tools = ToolRegistry()
-    tools.register(ReadFileTool(workspace=tmp_path, allowed_dir=tmp_path))
-    calls = [
-        ToolCallRequest(id=f"read-{index}", name="read_file", arguments={"path": str(path)})
-        for index, path in enumerate(paths)
-    ]
-    provider = MagicMock(spec=LLMProvider)
-    provider.chat_stream_with_retry = AsyncMock(side_effect=[
-        *(LLMResponse(content=None, tool_calls=batch)
-          for batch in ([calls] if same_round else [[call] for call in calls])),
-        LLMResponse(content="done"),
-    ])
-    result = await AgentRunner().run(make_run_spec(
-        provider, tools=tools, model="test-model", workspace=tmp_path,
-        initial_messages=None,
-        transcript_input=TranscriptInput(history=[], current_message="inspect the files"),
-        transcript_builder=_build_transcript,
-        consolidate_history=AsyncMock(return_value="small checkpoint"),
-        context_window_tokens=context_window, max_tokens=8192, max_iterations=4,
-        max_tool_result_chars=16_000,
-    ))
-    assert result.final_content == "done"
-    delivered = [
-        message
-        for request in provider.chat_stream_with_retry.await_args_list
-        for message in request.kwargs["messages"]
-        if message["role"] == "tool"
-    ]
-    assert {message["tool_call_id"] for message in delivered} == {call.id for call in calls}
-    assert all("record, " * 10_000 in message["content"] for message in delivered)
-    assert all("record, " * 10_000 in m["content"] for m in result.messages if m["role"] == "tool")
-    assert all(request.kwargs["tools"] == tools.get_definitions()
-               for request in provider.chat_stream_with_retry.await_args_list)
-
-
-@pytest.mark.parametrize("structured_transcript", [True, False])
-async def test_recovered_file_read_results_survive_session_replay(
-    tmp_path, structured_transcript,
-):
-    from nanobot.agent.loop import AgentLoop
-    from nanobot.agent.tools.filesystem import ReadFileTool
-    from nanobot.agent.tools.registry import ToolRegistry
-    from nanobot.session.manager import SessionManager
-
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
-    paths = [workspace / f"result-{index}.json" for index in range(3)]
-    for path in paths:
-        path.write_text("record, " * 10_000, encoding="utf-8")
-    tools = ToolRegistry()
-    tools.register(ReadFileTool(workspace=workspace, allowed_dir=workspace))
-    provider = MagicMock(spec=LLMProvider)
-    provider.chat_stream_with_retry = AsyncMock(side_effect=[
-        LLMResponse(content=None, tool_calls=[
-            ToolCallRequest(id=f"read-{index}", name="read_file", arguments={
-                "path": str(path), "limit": 20,
-            })
-            for index, path in enumerate(paths)
-        ]),
-        LLMResponse(content="Please select one file to inspect first."),
-    ])
-    consolidate = AsyncMock(return_value="small checkpoint")
-    transcript = TranscriptInput(history=[], current_message="inspect the files")
-    result = await AgentRunner().run(make_run_spec(
-        provider, tools=tools, model="test-model", workspace=workspace,
-        initial_messages=None if structured_transcript else _build_transcript(transcript),
-        transcript_input=transcript if structured_transcript else None,
-        transcript_builder=_build_transcript if structured_transcript else None,
-        consolidate_history=consolidate,
-        context_window_tokens=200_000, max_tokens=8192, max_iterations=2,
-        max_tool_result_chars=16_000, concurrent_tools=True,
-    ))
-    assert result.final_content == "Please select one file to inspect first."
-    assert consolidate.await_count == 1
-    delivered = [
-        message for message in provider.chat_stream_with_retry.await_args.kwargs["messages"]
-        if message["role"] == "tool"
-    ]
-    assert "read_file result was not sent" in delivered[0]["content"]
-
-    manager = SessionManager(workspace, sessions_root=tmp_path / "sessions")
-    session = manager.get_or_create("test:file-replay")
-    AgentLoop.__new__(AgentLoop)._save_turn(
-        session, result.messages, skip=1, summary_checkpoint=result.summary_checkpoint,
-    )
-    manager.save(session)
-    reopened = SessionManager(workspace, sessions_root=tmp_path / "sessions").get_existing(session.key)
-    assert reopened is not None
-    reopened.add_message("user", "which files are still pending?")
-    replayed = [message for message in reopened.get_history() if message["role"] == "tool"]
-    assert replayed == delivered
-    provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="ready"))
-    consolidate.reset_mock()
-    followup = await AgentRunner().run(make_run_spec(
-        provider, tools=tools, model="test-model", workspace=workspace,
-        initial_messages=None,
-        transcript_input=TranscriptInput(
-            history=reopened.get_history(), current_message=None,
-            session_summary=reopened.metadata["_last_summary"],
-        ),
-        transcript_builder=_build_transcript,
-        consolidate_history=consolidate,
-        context_window_tokens=200_000, max_tokens=8192, max_iterations=1,
-        max_tool_result_chars=16_000,
-    ))
-    assert followup.final_content == "ready"
-    consolidate.assert_not_awaited()
-    request = provider.chat_stream_with_retry.await_args.kwargs
-    assert [m for m in request["messages"] if m["role"] == "tool"] == delivered
-    assert request["tools"] == tools.get_definitions()
-    assert all(path.read_text(encoding="utf-8") == "record, " * 10_000 for path in paths)
-
-
-@pytest.mark.asyncio
-async def test_runner_governs_messages_added_by_before_iteration_hook(monkeypatch):
-    from nanobot.agent.hook import AgentHook, AgentHookContext
-    from nanobot.agent.runner import AgentRunner
-
-    provider = MagicMock(spec=LLMProvider)
-    provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="unexpected"))
-    tools = MagicMock()
-    tools.get_definitions.return_value = []
-    oversized = "hook-added-oversized-message"
-
-    monkeypatch.setattr(
-        "nanobot.agent.context_governance.estimate_prompt_tokens_chain",
-        lambda _provider, _model, messages, _tools: (
-            (2_000, "test-counter")
-            if any(oversized in str(message.get("content")) for message in messages)
-            else (100, "test-counter")
-        ),
-    )
-
-    class MutatingHook(AgentHook):
-        async def before_iteration(self, context: AgentHookContext) -> None:
-            context.messages.append({"role": "user", "content": oversized})
-
-    with pytest.raises(ContextWindowExceededError):
-        await AgentRunner().run(make_run_spec(
+async def test_reported_usage_authority_floor_and_fallback_estimation(monkeypatch):
+    def _make_state(
+        initial_messages: list[dict],
+        *,
+        usage: LLMUsage | None,
+        measured_messages: list[dict],
+        consolidate=None,
+    ) -> tuple[MagicMock, MagicMock, AgentRunSpec, ModelRequestState]:
+        provider = MagicMock(spec=LLMProvider)
+        tools = _empty_tools()
+        spec = make_run_spec(
             provider,
-            initial_messages=[{"role": "user", "content": "hello"}],
+            initial_messages=initial_messages,
             tools=tools,
             model="local-model",
             context_window_tokens=1_624,
             max_tokens=100,
             max_iterations=1,
             max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
-            hook=MutatingHook(),
-        ))
+        )
+        compaction = (
+            ContextCompactionState.from_messages(spec.initial_messages, consolidate, None)
+            if consolidate is not None
+            else _compaction_state(spec)
+        )
+        state = ModelRequestState(
+            config=_governance_config(provider, tools, spec),
+            conversation=ProviderConversationStateController(
+                provider=provider, model=spec.runtime.model, messages=spec.initial_messages,
+            ),
+            compaction=compaction,
+            usage=usage,
+            messages=measured_messages,
+            tool_definitions=[],
+        )
+        return provider, tools, spec, state
 
-    provider.chat_stream_with_retry.assert_not_awaited()
+    # 1. Matching reported provider usage is authoritative and skips local estimation.
+    for input_tokens, expected_pressure in ((500, True), (100, False)):
+        with monkeypatch.context() as mp:
+            initial = [{"role": "user", "content": "hello"}]
+            _provider, tools, spec, state = _make_state(
+                initial,
+                usage=LLMUsage.reported(input_tokens=input_tokens, output_tokens=10),
+                measured_messages=initial,
+            )
+            mp.setattr(
+                "nanobot.agent.context_governance.estimate_prompt_tokens_chain",
+                lambda *_args, **_kwargs: (_ for _ in ()).throw(
+                    AssertionError("matching provider usage must be authoritative")
+                ),
+            )
+            governor = ContextGovernor()
+            if expected_pressure:
+                with pytest.raises(ContextWindowExceededError):
+                    await governor.prepare_request(
+                        state, spec.initial_messages, tool_definitions=tools.get_definitions(),
+                    )
+            else:
+                messages, _context = await governor.prepare_request(
+                    state, spec.initial_messages, tool_definitions=tools.get_definitions(),
+                )
+                assert messages == spec.initial_messages
 
-
-@pytest.mark.parametrize(
-    ("input_tokens", "expected_pressure"),
-    [(500, True), (100, False)],
-)
-async def test_matching_reported_provider_usage_avoids_local_estimate(
-    monkeypatch,
-    input_tokens,
-    expected_pressure,
-):
-    provider = MagicMock(spec=LLMProvider)
-    tools = MagicMock()
-    tools.get_definitions.return_value = []
-    spec = make_run_spec(
-        provider,
-        initial_messages=[{"role": "user", "content": "hello"}],
-        tools=tools,
-        model="local-model",
-        context_window_tokens=1_624,
-        max_tokens=100,
-        max_iterations=1,
-        max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
-    )
-    monkeypatch.setattr(
-        "nanobot.agent.context_governance.estimate_prompt_tokens_chain",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(
-            AssertionError("matching provider usage must be authoritative")
-        ),
-    )
-
-    governor = ContextGovernor()
-    state = ModelRequestState(
-        config=_governance_config(provider, tools, spec),
-        conversation=ProviderConversationStateController(
-            provider=provider, model=spec.runtime.model, messages=spec.initial_messages,
-        ),
-        compaction=_compaction_state(spec),
-        usage=LLMUsage.reported(input_tokens=input_tokens, output_tokens=10),
-        messages=spec.initial_messages,
-        tool_definitions=[],
-    )
-    if expected_pressure:
+    # 2. Changed messages fall back to local estimation after reported usage.
+    with monkeypatch.context() as mp:
+        _provider, tools, spec, state = _make_state(
+            [{"role": "user", "content": "new tool output"}],
+            usage=LLMUsage.reported(input_tokens=900, output_tokens=10),
+            measured_messages=[{"role": "user", "content": "previous request"}],
+        )
+        estimate = MagicMock(return_value=(600, "test-counter"))
+        mp.setattr("nanobot.agent.context_governance.estimate_prompt_tokens_chain", estimate)
         with pytest.raises(ContextWindowExceededError):
-            await governor.prepare_request(
+            await ContextGovernor().prepare_request(
+                state, spec.initial_messages, tool_definitions=tools.get_definitions(),
+            )
+        estimate.assert_called_once()
+
+    # 3. Reported usage floor triggers pressure on appended messages despite a low local estimate.
+    with monkeypatch.context() as mp:
+        initial = [{"role": "user", "content": "previous request"}]
+        _provider, tools, spec, state = _make_state(
+            initial,
+            usage=LLMUsage.reported(input_tokens=900, output_tokens=10),
+            measured_messages=initial,
+        )
+        estimate = MagicMock(return_value=(100, "test-counter"))
+        mp.setattr("nanobot.agent.context_governance.estimate_prompt_tokens_chain", estimate)
+        with pytest.raises(ContextWindowExceededError) as exc_info:
+            await ContextGovernor().prepare_request(
                 state,
-                spec.initial_messages,
+                [*spec.initial_messages, {"role": "assistant", "content": "appended response"}],
                 tool_definitions=tools.get_definitions(),
             )
-    else:
-        messages, _context = await governor.prepare_request(
+        estimate.assert_called_once()
+        assert exc_info.value.estimated_tokens == 900
+        assert exc_info.value.source == "prior provider usage plus pending messages"
+
+    # 4. Reported usage floor stays idle when below budget.
+    with monkeypatch.context() as mp:
+        initial = [{"role": "user", "content": "previous request"}]
+        _provider, tools, spec, state = _make_state(
+            initial,
+            usage=LLMUsage.reported(input_tokens=200, output_tokens=10),
+            measured_messages=initial,
+        )
+        estimate = MagicMock(return_value=(100, "test-counter"))
+        mp.setattr("nanobot.agent.context_governance.estimate_prompt_tokens_chain", estimate)
+        messages, _context = await ContextGovernor().prepare_request(
             state,
-            spec.initial_messages,
+            [*spec.initial_messages, {"role": "assistant", "content": "appended response"}],
             tool_definitions=tools.get_definitions(),
         )
-        assert messages == spec.initial_messages
+        estimate.assert_called_once()
+        assert messages == [
+            {"role": "user", "content": "previous request"},
+            {"role": "assistant", "content": "appended response"},
+        ]
 
-
-async def test_changed_messages_use_local_estimate_after_reported_usage(monkeypatch):
-    provider = MagicMock(spec=LLMProvider)
-    tools = MagicMock()
-    tools.get_definitions.return_value = []
-    spec = make_run_spec(
-        provider,
-        initial_messages=[{"role": "user", "content": "new tool output"}],
-        tools=tools,
-        model="local-model",
-        context_window_tokens=1_624,
-        max_tokens=100,
-        max_iterations=1,
-        max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
-    )
-    estimate = MagicMock(return_value=(600, "test-counter"))
-    monkeypatch.setattr(
-        "nanobot.agent.context_governance.estimate_prompt_tokens_chain",
-        estimate,
-    )
-
-    governor = ContextGovernor()
-    state = ModelRequestState(
-        config=_governance_config(provider, tools, spec),
-        conversation=ProviderConversationStateController(
-            provider=provider, model=spec.runtime.model, messages=spec.initial_messages,
-        ),
-        compaction=_compaction_state(spec),
-        usage=LLMUsage.reported(input_tokens=900, output_tokens=10),
-        messages=[{"role": "user", "content": "previous request"}],
-        tool_definitions=[],
-    )
-    with pytest.raises(ContextWindowExceededError):
-        await governor.prepare_request(
+    # 5. Estimated (non-reported) usage does not enforce a reported floor.
+    with monkeypatch.context() as mp:
+        initial = [{"role": "user", "content": "previous request"}]
+        consolidate = AsyncMock(return_value="checkpoint")
+        _provider, tools, spec, state = _make_state(
+            initial,
+            usage=LLMUsage.estimated(input_tokens=900, output_tokens=10),
+            measured_messages=initial,
+            consolidate=consolidate,
+        )
+        estimate = MagicMock(return_value=(100, "test-counter"))
+        mp.setattr("nanobot.agent.context_governance.estimate_prompt_tokens_chain", estimate)
+        messages, _context = await ContextGovernor().prepare_request(
             state,
-            spec.initial_messages,
+            [*spec.initial_messages, {"role": "assistant", "content": "appended response"}],
             tool_definitions=tools.get_definitions(),
         )
-    estimate.assert_called_once()
+        estimate.assert_called_once()
+        consolidate.assert_not_awaited()
+        assert messages == [
+            {"role": "user", "content": "previous request"},
+            {"role": "assistant", "content": "appended response"},
+        ]
+
+    # 6. Rewritten request does not inherit the prior reported usage floor.
+    with monkeypatch.context() as mp:
+        _provider, tools, spec, state = _make_state(
+            [{"role": "user", "content": "rewritten request"}],
+            usage=LLMUsage.reported(input_tokens=900, output_tokens=10),
+            measured_messages=[{"role": "user", "content": "previous request"}],
+        )
+        estimate = MagicMock(return_value=(100, "test-counter"))
+        mp.setattr("nanobot.agent.context_governance.estimate_prompt_tokens_chain", estimate)
+        messages, _context = await ContextGovernor().prepare_request(
+            state, spec.initial_messages, tool_definitions=tools.get_definitions(),
+        )
+        estimate.assert_called_once()
+        assert messages == [{"role": "user", "content": "rewritten request"}]
 
 
-async def test_reported_usage_floor_triggers_pressure_despite_low_estimate(monkeypatch):
-    provider = MagicMock(spec=LLMProvider)
-    tools = MagicMock()
-    tools.get_definitions.return_value = []
-    spec = make_run_spec(
-        provider,
-        initial_messages=[{"role": "user", "content": "previous request"}],
-        tools=tools,
-        model="local-model",
-        context_window_tokens=1_624,
-        max_tokens=100,
-        max_iterations=1,
-        max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
-    )
-    estimate = MagicMock(return_value=(100, "test-counter"))
-    monkeypatch.setattr(
-        "nanobot.agent.context_governance.estimate_prompt_tokens_chain",
-        estimate,
-    )
-
-    governor = ContextGovernor()
-    state = ModelRequestState(
-        config=_governance_config(provider, tools, spec),
-        conversation=ProviderConversationStateController(
-            provider=provider, model=spec.runtime.model, messages=spec.initial_messages,
+def test_request_pressure_prefix_and_resumed_context_estimation(monkeypatch):
+    # 1. _request_extends_measured handles exact, truncated, extended, and rewritten histories.
+    prefix_cases = (
+        (
+            [{"role": "user", "content": "question"}],
+            [{"role": "user", "content": "question"}],
+            True,
         ),
-        compaction=_compaction_state(spec),
-        usage=LLMUsage.reported(input_tokens=900, output_tokens=10),
-        messages=spec.initial_messages,
-        tool_definitions=[],
-    )
-    with pytest.raises(ContextWindowExceededError) as exc_info:
-        await governor.prepare_request(
-            state,
+        (
             [
-                *spec.initial_messages,
-                {"role": "assistant", "content": "appended response"},
+                {"role": "user", "content": "question"},
+                {"role": "assistant", "content": "answer"},
             ],
-            tool_definitions=tools.get_definitions(),
+            [{"role": "user", "content": "question"}],
+            False,
+        ),
+        (
+            [{"role": "user", "content": "question"}],
+            [
+                {"role": "user", "content": "question"},
+                {"role": "assistant", "content": "answer"},
+            ],
+            True,
+        ),
+        (
+            [
+                {"role": "user", "content": "question"},
+                {"role": "assistant", "content": "answer"},
+            ],
+            [
+                {"role": "user", "content": "question"},
+                {"role": "assistant", "content": "rewritten answer"},
+            ],
+            False,
+        ),
+    )
+    for measured, current, expected in prefix_cases:
+        assert _request_extends_measured(measured, current) is expected
+
+    # 2. Missing usage falls back to pure local token estimation.
+    for estimated_tokens, expected_pressure in ((100, None), (900, (900, "test-counter"))):
+        with monkeypatch.context() as mp:
+            provider = MagicMock(spec=LLMProvider)
+            tools = _empty_tools()
+            spec = make_run_spec(
+                provider,
+                initial_messages=[{"role": "user", "content": "hello"}],
+                tools=tools,
+                model="local-model",
+                context_window_tokens=1_624,
+                max_tokens=100,
+                max_iterations=1,
+                max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
+            )
+            estimate = MagicMock(return_value=(estimated_tokens, "test-counter"))
+            mp.setattr("nanobot.agent.context_governance.estimate_prompt_tokens_chain", estimate)
+
+            pressure = ContextGovernor().request_pressure(
+                _governance_config(provider, tools, spec),
+                spec.initial_messages,
+                None,
+                usage_matches_messages=False,
+                usage_prefixes_messages=True,
+                tool_definitions=tools.get_definitions(),
+            )
+            assert pressure == expected_pressure
+            estimate.assert_called_once()
+
+    # 3. Resumed provider context tokens are authoritative and skip full-transcript estimation.
+    with monkeypatch.context() as mp:
+        provider = MagicMock(spec=LLMProvider)
+        tools = _empty_tools()
+        spec = make_run_spec(
+            provider,
+            initial_messages=[{"role": "user", "content": "pending delta"}],
+            tools=tools,
+            model="local-model",
+            context_window_tokens=1_624,
+            max_tokens=100,
+            max_iterations=1,
+            max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
         )
-    estimate.assert_called_once()
-    assert exc_info.value.estimated_tokens == 900
-    assert exc_info.value.source == "prior provider usage plus pending messages"
+        mp.setattr(
+            "nanobot.agent.context_governance.estimate_prompt_tokens_chain",
+            lambda *_args, **_kwargs: (_ for _ in ()).throw(
+                AssertionError("resumed provider context must be authoritative")
+            ),
+        )
+        pressure = ContextGovernor().request_pressure(
+            _governance_config(provider, tools, spec),
+            spec.initial_messages,
+            LLMUsage.reported(input_tokens=900, output_tokens=10),
+            usage_matches_messages=False,
+            usage_prefixes_messages=False,
+            tool_definitions=tools.get_definitions(),
+            request_context_tokens=100,
+        )
+        assert pressure is None
 
 
 async def test_runner_does_not_compact_primary_request_from_fallback_usage(monkeypatch):
@@ -1050,395 +1266,9 @@ async def test_runner_does_not_compact_primary_request_from_fallback_usage(monke
     assert result.usage.input_tokens == 700
 
 
-async def test_reported_usage_floor_stays_idle_below_budget(monkeypatch):
-    provider = MagicMock(spec=LLMProvider)
-    tools = MagicMock()
-    tools.get_definitions.return_value = []
-    spec = make_run_spec(
-        provider,
-        initial_messages=[{"role": "user", "content": "previous request"}],
-        tools=tools,
-        model="local-model",
-        context_window_tokens=1_624,
-        max_tokens=100,
-        max_iterations=1,
-        max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
-    )
-    estimate = MagicMock(return_value=(100, "test-counter"))
-    monkeypatch.setattr(
-        "nanobot.agent.context_governance.estimate_prompt_tokens_chain",
-        estimate,
-    )
-
-    governor = ContextGovernor()
-    state = ModelRequestState(
-        config=_governance_config(provider, tools, spec),
-        conversation=ProviderConversationStateController(
-            provider=provider, model=spec.runtime.model, messages=spec.initial_messages,
-        ),
-        compaction=_compaction_state(spec),
-        usage=LLMUsage.reported(input_tokens=200, output_tokens=10),
-        messages=spec.initial_messages,
-        tool_definitions=[],
-    )
-    messages, _context = await governor.prepare_request(
-        state,
-        [
-            *spec.initial_messages,
-            {"role": "assistant", "content": "appended response"},
-        ],
-        tool_definitions=tools.get_definitions(),
-    )
-    estimate.assert_called_once()
-    assert messages == [
-        {"role": "user", "content": "previous request"},
-        {"role": "assistant", "content": "appended response"},
-    ]
-
-
-async def test_estimated_usage_does_not_apply_reported_floor(monkeypatch):
-    provider = MagicMock(spec=LLMProvider)
-    tools = MagicMock()
-    tools.get_definitions.return_value = []
-    spec = make_run_spec(
-        provider,
-        initial_messages=[{"role": "user", "content": "previous request"}],
-        tools=tools,
-        model="local-model",
-        context_window_tokens=1_624,
-        max_tokens=100,
-        max_iterations=1,
-        max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
-    )
-    estimate = MagicMock(return_value=(100, "test-counter"))
-    monkeypatch.setattr(
-        "nanobot.agent.context_governance.estimate_prompt_tokens_chain",
-        estimate,
-    )
-    consolidate = AsyncMock(return_value="checkpoint")
-
-    governor = ContextGovernor()
-    state = ModelRequestState(
-        config=_governance_config(provider, tools, spec),
-        conversation=ProviderConversationStateController(
-            provider=provider, model=spec.runtime.model, messages=spec.initial_messages,
-        ),
-        compaction=ContextCompactionState.from_messages(
-            spec.initial_messages, consolidate, None,
-        ),
-        usage=LLMUsage.estimated(input_tokens=900, output_tokens=10),
-        messages=spec.initial_messages,
-        tool_definitions=[],
-    )
-    messages, _context = await governor.prepare_request(
-        state,
-        [
-            *spec.initial_messages,
-            {"role": "assistant", "content": "appended response"},
-        ],
-        tool_definitions=tools.get_definitions(),
-    )
-    estimate.assert_called_once()
-    consolidate.assert_not_awaited()
-    assert messages == [
-        {"role": "user", "content": "previous request"},
-        {"role": "assistant", "content": "appended response"},
-    ]
-
-
-@pytest.mark.parametrize(
-    ("measured", "current", "expected"),
-    [
-        (
-            [{"role": "user", "content": "question"}],
-            [{"role": "user", "content": "question"}],
-            True,
-        ),
-        (
-            [
-                {"role": "user", "content": "question"},
-                {"role": "assistant", "content": "answer"},
-            ],
-            [{"role": "user", "content": "question"}],
-            False,
-        ),
-        (
-            [{"role": "user", "content": "question"}],
-            [
-                {"role": "user", "content": "question"},
-                {"role": "assistant", "content": "answer"},
-            ],
-            True,
-        ),
-        (
-            [
-                {"role": "user", "content": "question"},
-                {"role": "assistant", "content": "answer"},
-            ],
-            [
-                {"role": "user", "content": "question"},
-                {"role": "assistant", "content": "rewritten answer"},
-            ],
-            False,
-        ),
-    ],
-)
-def test_request_extends_measured_prefix_cases(measured, current, expected):
-    assert _request_extends_measured(measured, current) is expected
-
-
-@pytest.mark.parametrize(
-    ("estimated_tokens", "expected_pressure"),
-    [(100, None), (900, (900, "test-counter"))],
-)
-def test_missing_usage_falls_back_to_pure_estimate(monkeypatch, estimated_tokens, expected_pressure):
-    provider = MagicMock(spec=LLMProvider)
-    tools = MagicMock()
-    tools.get_definitions.return_value = []
-    spec = make_run_spec(
-        provider,
-        initial_messages=[{"role": "user", "content": "hello"}],
-        tools=tools,
-        model="local-model",
-        context_window_tokens=1_624,
-        max_tokens=100,
-        max_iterations=1,
-        max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
-    )
-    estimate = MagicMock(return_value=(estimated_tokens, "test-counter"))
-    monkeypatch.setattr(
-        "nanobot.agent.context_governance.estimate_prompt_tokens_chain",
-        estimate,
-    )
-
-    pressure = ContextGovernor().request_pressure(
-        _governance_config(provider, tools, spec),
-        spec.initial_messages,
-        None,
-        usage_matches_messages=False,
-        usage_prefixes_messages=True,
-        tool_definitions=tools.get_definitions(),
-    )
-
-    assert pressure == expected_pressure
-    estimate.assert_called_once()
-
-
-async def test_rewritten_request_does_not_inherit_reported_usage_floor(monkeypatch):
-    provider = MagicMock(spec=LLMProvider)
-    tools = MagicMock()
-    tools.get_definitions.return_value = []
-    spec = make_run_spec(
-        provider,
-        initial_messages=[{"role": "user", "content": "rewritten request"}],
-        tools=tools,
-        model="local-model",
-        context_window_tokens=1_624,
-        max_tokens=100,
-        max_iterations=1,
-        max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
-    )
-    estimate = MagicMock(return_value=(100, "test-counter"))
-    monkeypatch.setattr(
-        "nanobot.agent.context_governance.estimate_prompt_tokens_chain",
-        estimate,
-    )
-
-    governor = ContextGovernor()
-    state = ModelRequestState(
-        config=_governance_config(provider, tools, spec),
-        conversation=ProviderConversationStateController(
-            provider=provider, model=spec.runtime.model, messages=spec.initial_messages,
-        ),
-        compaction=_compaction_state(spec),
-        usage=LLMUsage.reported(input_tokens=900, output_tokens=10),
-        messages=[{"role": "user", "content": "previous request"}],
-        tool_definitions=[],
-    )
-    messages, _context = await governor.prepare_request(
-        state,
-        spec.initial_messages,
-        tool_definitions=tools.get_definitions(),
-    )
-    estimate.assert_called_once()
-    assert messages == [{"role": "user", "content": "rewritten request"}]
-
-
-async def test_provider_compaction_invalidates_cached_usage():
-    provider = MagicMock(spec=LLMProvider)
-    tools = MagicMock()
-    tools.get_definitions.return_value = []
-
-    for applied, expected_usage in ((True, None), (False, 900)):
-        spec = make_run_spec(
-            provider,
-            initial_messages=[{"role": "user", "content": "previous request"}],
-            tools=tools,
-            model="local-model",
-            max_iterations=1,
-            max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
-        )
-        state = ModelRequestState(
-            config=_governance_config(provider, tools, spec),
-            conversation=ProviderConversationStateController(
-                provider=provider, model=spec.runtime.model, messages=spec.initial_messages,
-            ),
-            compaction=_compaction_state(spec),
-            messages=spec.initial_messages,
-            tool_definitions=[],
-        )
-        usage = await AgentRunner()._record_request_usage(
-            spec,
-            state,
-            LLMResponse(
-                content="done",
-                usage=LLMUsage.reported(input_tokens=900, output_tokens=10),
-                provider_compaction_applied=applied,
-            ),
-        )
-        assert usage.input_tokens == 900
-        if expected_usage is None:
-            assert state.usage is None
-        else:
-            assert state.usage is not None
-            assert state.usage.input_tokens == expected_usage
-
-
-def test_resumed_provider_context_avoids_full_transcript_estimate(monkeypatch):
-    provider = MagicMock(spec=LLMProvider)
-    tools = MagicMock()
-    tools.get_definitions.return_value = []
-    spec = make_run_spec(
-        provider,
-        initial_messages=[{"role": "user", "content": "pending delta"}],
-        tools=tools,
-        model="local-model",
-        context_window_tokens=1_624,
-        max_tokens=100,
-        max_iterations=1,
-        max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
-    )
-    monkeypatch.setattr(
-        "nanobot.agent.context_governance.estimate_prompt_tokens_chain",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(
-            AssertionError("resumed provider context must be authoritative")
-        ),
-    )
-
-    pressure = ContextGovernor().request_pressure(
-        _governance_config(provider, tools, spec),
-        spec.initial_messages,
-        LLMUsage.reported(input_tokens=900, output_tokens=10),
-        usage_matches_messages=False,
-        usage_prefixes_messages=False,
-        tool_definitions=tools.get_definitions(),
-        request_context_tokens=100,
-    )
-
-    assert pressure is None
-
-
-@pytest.mark.asyncio
-async def test_runner_refuses_oversized_resumed_state_without_compactor(monkeypatch):
-    from nanobot.agent.runner import AgentRunner
-
-    provider = MagicMock(spec=LLMProvider)
-    provider.can_resume_conversation_state.return_value = True
-    captured_contexts = []
-
-    async def chat_stream_with_retry(*, provider_context=None, **_kwargs):
-        captured_contexts.append(provider_context)
-        return LLMResponse(
-            content="done",
-            usage=LLMUsage.reported(input_tokens=100, output_tokens=10),
-        )
-
-    provider.chat_stream_with_retry = chat_stream_with_retry
-    tools = MagicMock()
-    tools.get_definitions.return_value = []
-    current_message = {"role": "user", "content": "new delta"}
-    saved_state = ProviderConversationState(
-        kind="openai_responses",
-        provider="openai:test",
-        model="local-model",
-        version=1,
-        payload={
-            "items": [{"type": "reasoning", "encrypted_content": "opaque"}],
-            "context_tokens": 450,
-        },
-        pending_messages=[current_message],
-    )
-    monkeypatch.setattr(
-        "nanobot.agent.context_governance.estimate_prompt_tokens_chain",
-        lambda *_args, **_kwargs: (100, "test-counter"),
-    )
-    monkeypatch.setattr(
-        "nanobot.providers.conversation_state.estimate_prompt_tokens_chain",
-        lambda *_args, **_kwargs: (100, "test-counter"),
-    )
-
-    with pytest.raises(ContextWindowExceededError) as exc_info:
-        await AgentRunner().run(make_run_spec(
-            provider,
-            initial_messages=[current_message],
-            tools=tools,
-            model="local-model",
-            context_window_tokens=1_624,
-            max_tokens=100,
-            max_iterations=1,
-            max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
-            provider_state=saved_state,
-        ))
-
-    assert exc_info.value.estimated_tokens == 550
-    assert exc_info.value.source == "resumed provider state plus pending messages"
-    assert captured_contexts == []
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("context_window_tokens", "expected_budget"),
-    [(1_624, 500), (1_000, 0)],
-)
-async def test_runner_refuses_oversized_request_without_compactor(
-    monkeypatch,
-    context_window_tokens,
-    expected_budget,
-):
-    from nanobot.agent.runner import AgentRunner
-
-    provider = MagicMock(spec=LLMProvider)
-    provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="unexpected"))
-    tools = MagicMock()
-    tools.get_definitions.return_value = []
-    monkeypatch.setattr(
-        "nanobot.agent.context_governance.estimate_prompt_tokens_chain",
-        lambda *_args, **_kwargs: (2_000, "test-counter"),
-    )
-
-    with pytest.raises(ContextWindowExceededError) as exc_info:
-        await AgentRunner().run(make_run_spec(
-            provider,
-            initial_messages=[
-                {"role": "system", "content": "oversized system"},
-                {"role": "user", "content": "oversized user"},
-            ],
-            tools=tools,
-            model="local-model",
-            context_window_tokens=context_window_tokens,
-            max_tokens=100,
-            max_iterations=1,
-            max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
-        ))
-
-    assert exc_info.value.estimated_tokens == 2_000
-    assert exc_info.value.input_budget == expected_budget
-    provider.chat_stream_with_retry.assert_not_awaited()
-
-
-async def test_backfill_missing_tool_results_inserts_error():
-
-    messages = [
+async def test_tool_result_backfill_and_orphan_cleanup(tmp_path):
+    # 1. backfill_missing_tool_results inserts BACKFILL_CONTENT for unmatched calls and no-ops when complete.
+    incomplete = [
         {"role": "user", "content": "hi"},
         {
             "role": "assistant",
@@ -1450,17 +1280,30 @@ async def test_backfill_missing_tool_results_inserts_error():
         },
         {"role": "tool", "tool_call_id": "call_a", "name": "exec", "content": "ok"},
     ]
-    result = ContextGovernor.backfill_missing_tool_results(messages)
-    tool_msgs = [m for m in result if m.get("role") == "tool"]
+    repaired = ContextGovernor.backfill_missing_tool_results(incomplete)
+    tool_msgs = [m for m in repaired if m.get("role") == "tool"]
     assert len(tool_msgs) == 2
     backfilled = [m for m in tool_msgs if m.get("tool_call_id") == "call_b"]
     assert len(backfilled) == 1
     assert backfilled[0]["content"] == BACKFILL_CONTENT
     assert backfilled[0]["name"] == "read_file"
 
+    complete = [
+        {"role": "user", "content": "hi"},
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+                {"id": "call_x", "type": "function", "function": {"name": "exec", "arguments": "{}"}},
+            ],
+        },
+        {"role": "tool", "tool_call_id": "call_x", "name": "exec", "content": "done"},
+        {"role": "assistant", "content": "all good"},
+    ]
+    assert ContextGovernor.backfill_missing_tool_results(complete) is complete
 
-def test_drop_orphan_tool_results_removes_unmatched_tool_messages():
-    messages = [
+    # 2. drop_orphan_tool_results removes unmatched tool messages directly and before model requests.
+    with_orphan = [
         {"role": "system", "content": "system"},
         {"role": "user", "content": "old user"},
         {
@@ -1474,10 +1317,7 @@ def test_drop_orphan_tool_results_removes_unmatched_tool_messages():
         {"role": "tool", "tool_call_id": "call_orphan", "name": "exec", "content": "stale"},
         {"role": "assistant", "content": "after tool"},
     ]
-
-    cleaned = ContextGovernor.drop_orphan_tool_results(messages)
-
-    assert cleaned == [
+    assert ContextGovernor.drop_orphan_tool_results(with_orphan) == [
         {"role": "system", "content": "system"},
         {"role": "user", "content": "old user"},
         {
@@ -1491,42 +1331,16 @@ def test_drop_orphan_tool_results_removes_unmatched_tool_messages():
         {"role": "assistant", "content": "after tool"},
     ]
 
-
-@pytest.mark.asyncio
-async def test_backfill_noop_when_complete():
-    messages = [
-        {"role": "user", "content": "hi"},
-        {
-            "role": "assistant",
-            "content": "",
-            "tool_calls": [
-                {"id": "call_x", "type": "function", "function": {"name": "exec", "arguments": "{}"}},
-            ],
-        },
-        {"role": "tool", "tool_call_id": "call_x", "name": "exec", "content": "done"},
-        {"role": "assistant", "content": "all good"},
-    ]
-    result = ContextGovernor.backfill_missing_tool_results(messages)
-    assert result is messages
-
-
-@pytest.mark.asyncio
-async def test_runner_drops_orphan_tool_results_before_model_request():
-    from nanobot.agent.runner import AgentRunner
-
     provider = MagicMock()
     captured_messages: list[dict] = []
 
-    async def chat_stream_with_retry(*, messages, **kwargs):
+    async def capture_request(*, messages, **kwargs):
         captured_messages[:] = messages
         return LLMResponse(content="done", tool_calls=[], usage=None)
 
-    provider.chat_stream_with_retry = chat_stream_with_retry
-    tools = MagicMock()
-    tools.get_definitions.return_value = []
-
-    runner = AgentRunner()
-    result = await runner.run(make_run_spec(provider,
+    provider.chat_stream_with_retry = capture_request
+    orphan_result = await AgentRunner().run(make_run_spec(
+        provider,
         initial_messages=[
             {"role": "system", "content": "system"},
             {"role": "user", "content": "old user"},
@@ -1534,39 +1348,93 @@ async def test_runner_drops_orphan_tool_results_before_model_request():
             {"role": "assistant", "content": "after orphan"},
             {"role": "user", "content": "new prompt"},
         ],
-        tools=tools,
+        tools=_empty_tools(),
         model="test-model",
         max_iterations=1,
         max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
     ))
-
     assert all(
         message.get("tool_call_id") != "call_orphan"
         for message in captured_messages
         if message.get("role") == "tool"
     )
-    assert result.messages[2]["tool_call_id"] == "call_orphan"
-    assert result.final_content == "done"
+    assert orphan_result.messages[2]["tool_call_id"] == "call_orphan"
+    assert orphan_result.final_content == "done"
 
+    # 3. Runner backfill only mutates model context and not returned messages.
+    captured_messages.clear()
+    backfill_result = await AgentRunner().run(make_run_spec(
+        provider,
+        initial_messages=[
+            {"role": "system", "content": "system"},
+            {"role": "user", "content": "old user"},
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {
+                        "id": "call_missing",
+                        "type": "function",
+                        "function": {"name": "read_file", "arguments": "{}"},
+                    }
+                ],
+            },
+            {"role": "assistant", "content": "old tail"},
+            {"role": "user", "content": "new prompt"},
+        ],
+        tools=_empty_tools(),
+        model="test-model",
+        max_iterations=3,
+        max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
+    ))
+    synthetic = [
+        message
+        for message in captured_messages
+        if message.get("role") == "tool" and message.get("tool_call_id") == "call_missing"
+    ]
+    assert len(synthetic) == 1
+    assert synthetic[0]["content"] == BACKFILL_CONTENT
+    assert [
+        {
+            key: value
+            for key, value in message.items()
+            if key in {"role", "content", "tool_call_id", "name", "tool_calls"}
+        }
+        for message in backfill_result.messages
+    ] == [
+        {"role": "system", "content": "system"},
+        {"role": "user", "content": "old user"},
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+                {
+                    "id": "call_missing",
+                    "type": "function",
+                    "function": {"name": "read_file", "arguments": "{}"},
+                }
+            ],
+        },
+        {"role": "assistant", "content": "old tail"},
+        {"role": "user", "content": "new prompt"},
+        {"role": "assistant", "content": "done"},
+    ]
 
-@pytest.mark.asyncio
-async def test_backfill_repairs_model_context_without_shifting_save_turn_boundary(tmp_path):
-    from nanobot.bus.events import InboundMessage
-    from nanobot.bus.queue import MessageBus
-
-    provider = MagicMock()
-    provider.get_default_model.return_value = "test-model"
-    response = LLMResponse(content="new answer", tool_calls=[], usage=None)
-    provider.chat_stream_with_retry = AsyncMock(return_value=response)
-
+    # 4. Backfill repairs model context without shifting the AgentLoop save_turn boundary.
+    loop_dir = tmp_path / "save_boundary"
+    loop_dir.mkdir()
+    loop_provider = MagicMock()
+    loop_provider.get_default_model.return_value = "test-model"
+    loop_provider.chat_stream_with_retry = AsyncMock(
+        return_value=LLMResponse(content="new answer", tool_calls=[], usage=None)
+    )
     loop = make_agent_loop(
         bus=MessageBus(),
-        provider=provider,
-        workspace=tmp_path,
+        provider=loop_provider,
+        workspace=loop_dir,
         model="test-model",
     )
     loop.tools.get_definitions = MagicMock(return_value=[])
-
     session = loop.sessions.get_or_create("cli:test")
     session.messages = [
         {"role": "user", "content": "old user", "timestamp": "2026-01-01T00:00:00"},
@@ -1586,21 +1454,20 @@ async def test_backfill_repairs_model_context_without_shifting_save_turn_boundar
     ]
     loop.sessions.save(session)
 
-    result = await loop._process_message(
+    reply = await loop._process_message(
         InboundMessage(channel="cli", sender_id="user", chat_id="test", content="new prompt")
     )
+    assert reply is not None
+    assert reply.content == "new answer"
 
-    assert result is not None
-    assert result.content == "new answer"
-
-    request_messages = provider.chat_stream_with_retry.await_args.kwargs["messages"]
-    synthetic = [
+    request_messages = loop_provider.chat_stream_with_retry.await_args.kwargs["messages"]
+    synthetic_req = [
         message
         for message in request_messages
         if message.get("role") == "tool" and message.get("tool_call_id") == "call_missing"
     ]
-    assert len(synthetic) == 1
-    assert synthetic[0]["content"] == BACKFILL_CONTENT
+    assert len(synthetic_req) == 1
+    assert synthetic_req[0]["content"] == BACKFILL_CONTENT
 
     session_after = loop.sessions.get_or_create("cli:test")
     assert [
@@ -1629,90 +1496,12 @@ async def test_backfill_repairs_model_context_without_shifting_save_turn_boundar
     ]
 
 
-@pytest.mark.asyncio
-async def test_runner_backfill_only_mutates_model_context_not_returned_messages():
-    from nanobot.agent.runner import AgentRunner
-
-    provider = MagicMock()
-    captured_messages: list[dict] = []
-
-    async def chat_stream_with_retry(*, messages, **kwargs):
-        captured_messages[:] = messages
-        return LLMResponse(content="done", tool_calls=[], usage=None)
-
-    provider.chat_stream_with_retry = chat_stream_with_retry
-    tools = MagicMock()
-    tools.get_definitions.return_value = []
-
-    initial_messages = [
-        {"role": "system", "content": "system"},
-        {"role": "user", "content": "old user"},
-        {
-            "role": "assistant",
-            "content": "",
-            "tool_calls": [
-                {
-                    "id": "call_missing",
-                    "type": "function",
-                    "function": {"name": "read_file", "arguments": "{}"},
-                }
-            ],
-        },
-        {"role": "assistant", "content": "old tail"},
-        {"role": "user", "content": "new prompt"},
-    ]
-
-    runner = AgentRunner()
-    result = await runner.run(make_run_spec(provider,
-        initial_messages=initial_messages,
-        tools=tools,
-        model="test-model",
-        max_iterations=3,
-        max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
-    ))
-
-    synthetic = [
-        message
-        for message in captured_messages
-        if message.get("role") == "tool" and message.get("tool_call_id") == "call_missing"
-    ]
-    assert len(synthetic) == 1
-    assert synthetic[0]["content"] == BACKFILL_CONTENT
-
-    assert [
-        {
-            key: value
-            for key, value in message.items()
-            if key in {"role", "content", "tool_call_id", "name", "tool_calls"}
-        }
-        for message in result.messages
-    ] == [
-        {"role": "system", "content": "system"},
-        {"role": "user", "content": "old user"},
-        {
-            "role": "assistant",
-            "content": "",
-            "tool_calls": [
-                {
-                    "id": "call_missing",
-                    "type": "function",
-                    "function": {"name": "read_file", "arguments": "{}"},
-                }
-            ],
-        },
-        {"role": "assistant", "content": "old tail"},
-        {"role": "user", "content": "new prompt"},
-        {"role": "assistant", "content": "done"},
-    ]
-
-
 # Malformed tool_call name guard (missing/non-string name wedges the session
 # upstream: messages.content.N.tool_use.name: Input should be a valid string)
 
 
-def test_drop_malformed_tool_calls_trims_response():
-    from nanobot.agent.runner import AgentRunner
-
+def test_malformed_tool_call_response_and_history_sanitization():
+    # 1. _drop_malformed_tool_calls trims bad calls, clears provider_state, and keeps valid ones.
     candidate_state = ProviderConversationState(
         kind="openai_responses",
         provider="openai:test",
@@ -1720,7 +1509,7 @@ def test_drop_malformed_tool_calls_trims_response():
         version=1,
         payload={"items": [{"type": "function_call", "name": None}]},
     )
-    response = LLMResponse(
+    partial_response = LLMResponse(
         content=None,
         tool_calls=[
             ToolCallRequest(id="1", name=None, arguments={}),
@@ -1731,45 +1520,31 @@ def test_drop_malformed_tool_calls_trims_response():
         finish_reason="tool_calls",
         provider_state=candidate_state,
     )
-    dropped, all_dropped, orig = AgentRunner._drop_malformed_tool_calls(response)
-    assert [tc.name for tc in response.tool_calls] == ["read_file"]
-    assert response.provider_state is None
-    assert response.finish_reason == "tool_calls"
-    assert response.should_execute_tools is True
-    assert dropped == 3
-    assert all_dropped is False
-    assert orig == "tool_calls"
+    dropped, all_dropped, orig = AgentRunner._drop_malformed_tool_calls(partial_response)
+    assert [tc.name for tc in partial_response.tool_calls] == ["read_file"]
+    assert partial_response.provider_state is None
+    assert partial_response.finish_reason == "tool_calls"
+    assert partial_response.should_execute_tools is True
+    assert (dropped, all_dropped, orig) == (3, False, "tool_calls")
 
-
-def test_drop_malformed_tool_calls_all_bad_disables_execution():
-    from nanobot.agent.runner import AgentRunner
-
-    response = LLMResponse(
+    # 2. All-malformed tool calls disable tool execution and rewrite finish_reason to stop.
+    all_bad_response = LLMResponse(
         content="some text",
         tool_calls=[ToolCallRequest(id="1", name=None, arguments={})],
         finish_reason="tool_calls",
     )
-    dropped, all_dropped, orig = AgentRunner._drop_malformed_tool_calls(response)
-    assert response.tool_calls == []
-    assert response.finish_reason == "stop"
-    assert response.should_execute_tools is False
-    assert dropped == 1
-    assert all_dropped is True
-    assert orig == "tool_calls"
+    dropped, all_dropped, orig = AgentRunner._drop_malformed_tool_calls(all_bad_response)
+    assert all_bad_response.tool_calls == []
+    assert all_bad_response.finish_reason == "stop"
+    assert all_bad_response.should_execute_tools is False
+    assert (dropped, all_dropped, orig) == (1, True, "tool_calls")
 
+    # 3. Clean response with no tool calls returns (0, False, finish_reason).
+    no_calls_response = LLMResponse(content="hi", finish_reason="stop")
+    assert AgentRunner._drop_malformed_tool_calls(no_calls_response) == (0, False, "stop")
 
-def test_drop_malformed_returns_tuple_no_calls():
-    from nanobot.agent.runner import AgentRunner
-
-    response = LLMResponse(content="hi", finish_reason="stop")
-    dropped, all_dropped, orig = AgentRunner._drop_malformed_tool_calls(response)
-    assert dropped == 0
-    assert all_dropped is False
-    assert orig == "stop"
-
-
-def test_strip_malformed_tool_calls_keeps_valid_calls_in_history():
-    messages = [
+    # 4. strip_malformed_tool_calls copies and retains valid calls without mutating input.
+    mixed_history = [
         {"role": "user", "content": "hi"},
         {
             "role": "assistant",
@@ -1781,18 +1556,13 @@ def test_strip_malformed_tool_calls_keeps_valid_calls_in_history():
         },
         {"role": "tool", "tool_call_id": "ok", "name": "exec", "content": "done"},
     ]
-    result = ContextGovernor.strip_malformed_tool_calls(messages)
-    assert result is not messages
-    assert len(messages[1]["tool_calls"]) == 2
-    kept = result[1]["tool_calls"]
-    assert [tc["function"]["name"] for tc in kept] == ["exec"]
+    stripped_mixed = ContextGovernor.strip_malformed_tool_calls(mixed_history)
+    assert stripped_mixed is not mixed_history
+    assert len(mixed_history[1]["tool_calls"]) == 2
+    assert [tc["function"]["name"] for tc in stripped_mixed[1]["tool_calls"]] == ["exec"]
 
-
-def test_strip_malformed_tool_calls_drops_empty_assistant_turn():
-    """An assistant turn that is only a malformed call is removed entirely;
-    the existing orphan-result cleanup then drops its dangling tool result,
-    so a polluted session self-heals."""
-    messages = [
+    # 5. Assistant turn with only malformed calls is removed so orphan cleanup heals the session.
+    only_bad_history = [
         {"role": "user", "content": "hi"},
         {
             "role": "assistant",
@@ -1803,14 +1573,13 @@ def test_strip_malformed_tool_calls_drops_empty_assistant_turn():
         },
         {"role": "tool", "tool_call_id": "bad", "name": "", "content": "r"},
     ]
-    stripped = ContextGovernor.strip_malformed_tool_calls(messages)
-    assert [m["role"] for m in stripped] == ["user", "tool"]
-    healed = ContextGovernor.drop_orphan_tool_results(stripped)
+    stripped_bad = ContextGovernor.strip_malformed_tool_calls(only_bad_history)
+    assert [m["role"] for m in stripped_bad] == ["user", "tool"]
+    healed = ContextGovernor.drop_orphan_tool_results(stripped_bad)
     assert [m["role"] for m in healed] == ["user"]
 
-
-def test_strip_malformed_tool_calls_noop_when_clean():
-    messages = [
+    # 6. Clean history returns the original list object unchanged.
+    clean_history = [
         {"role": "user", "content": "hi"},
         {
             "role": "assistant",
@@ -1821,11 +1590,12 @@ def test_strip_malformed_tool_calls_noop_when_clean():
         },
         {"role": "tool", "tool_call_id": "ok", "name": "exec", "content": "done"},
     ]
-    assert ContextGovernor.strip_malformed_tool_calls(messages) is messages
+    assert ContextGovernor.strip_malformed_tool_calls(clean_history) is clean_history
 
 
-def test_strip_placeholder_assistant_messages_removes_omitted():
-    messages = [
+def test_strip_placeholder_assistant_messages():
+    # 1. Removes placeholder-only omitted assistant messages while preserving real responses.
+    with_placeholders = [
         {"role": "user", "content": "hi"},
         {"role": "assistant", "content": "real response"},
         {"role": "user", "content": "ok"},
@@ -1834,23 +1604,19 @@ def test_strip_placeholder_assistant_messages_removes_omitted():
         {"role": "assistant", "content": "[Previous assistant message omitted.]"},
         {"role": "user", "content": "hello"},
     ]
-    result = ContextGovernor.strip_placeholder_assistant_messages(messages)
-    assert [m["role"] for m in result] == [
-        "user", "assistant", "user", "user", "user",
-    ]
-    assert result[1]["content"] == "real response"
+    cleaned = ContextGovernor.strip_placeholder_assistant_messages(with_placeholders)
+    assert [m["role"] for m in cleaned] == ["user", "assistant", "user", "user", "user"]
+    assert cleaned[1]["content"] == "real response"
 
-
-def test_strip_placeholder_noop_when_clean():
-    messages = [
+    # 2. No-op when history has no placeholder messages.
+    clean = [
         {"role": "user", "content": "hi"},
         {"role": "assistant", "content": "hello back"},
     ]
-    assert ContextGovernor.strip_placeholder_assistant_messages(messages) is messages
+    assert ContextGovernor.strip_placeholder_assistant_messages(clean) is clean
 
-
-def test_strip_placeholder_keeps_assistant_with_tool_calls():
-    messages = [
+    # 3. Preserves assistant messages carrying tool_calls even if content is the placeholder text.
+    with_tools = [
         {"role": "user", "content": "hi"},
         {
             "role": "assistant",
@@ -1861,5 +1627,4 @@ def test_strip_placeholder_keeps_assistant_with_tool_calls():
         },
         {"role": "tool", "tool_call_id": "1", "name": "exec", "content": "done"},
     ]
-    result = ContextGovernor.strip_placeholder_assistant_messages(messages)
-    assert result is messages
+    assert ContextGovernor.strip_placeholder_assistant_messages(with_tools) is with_tools

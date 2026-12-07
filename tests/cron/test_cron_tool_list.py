@@ -29,109 +29,88 @@ def _bound_chat(chat_id: str = "chat-1") -> dict[str, str]:
     }
 
 
-def test_format_timing_cron_without_tz(tmp_path) -> None:
+def test_format_timing_and_state(tmp_path) -> None:
     tool = _make_tool(tmp_path)
-    s = CronSchedule(kind="cron", expr="*/5 * * * *")
-    assert tool._format_timing(s) == "cron: */5 * * * *"
+    utc_cron = CronSchedule(kind="cron", expr="0 9 * * *", tz="UTC")
 
+    # Timing formatting: cron without tz & fallback for bare 'every'
+    assert tool._format_timing(CronSchedule(kind="cron", expr="*/5 * * * *")) == "cron: */5 * * * *"
+    assert tool._format_timing(CronSchedule(kind="every")) == "every"
 
-def test_format_timing_fallback(tmp_path) -> None:
-    tool = _make_tool(tmp_path)
-    s = CronSchedule(kind="every")
-    assert tool._format_timing(s) == "every"
+    # State formatting: empty, ok, error, next_run only, both, unknown status
+    assert tool._format_state(CronJobState(), CronSchedule(kind="every")) == []
 
-
-def test_format_state_empty(tmp_path) -> None:
-    tool = _make_tool(tmp_path)
-    state = CronJobState()
-    assert tool._format_state(state, CronSchedule(kind="every")) == []
-
-
-def test_format_state_last_run_ok(tmp_path) -> None:
-    tool = _make_tool(tmp_path)
-    state = CronJobState(last_run_at_ms=1773673200000, last_status="ok")
-    lines = tool._format_state(state, CronSchedule(kind="cron", expr="0 9 * * *", tz="UTC"))
+    lines = tool._format_state(CronJobState(last_run_at_ms=1773673200000, last_status="ok"), utc_cron)
     assert len(lines) == 1
     assert "Last run:" in lines[0]
     assert "ok" in lines[0]
 
-
-def test_format_state_last_run_with_error(tmp_path) -> None:
-    tool = _make_tool(tmp_path)
-    state = CronJobState(last_run_at_ms=1773673200000, last_status="error", last_error="timeout")
-    lines = tool._format_state(state, CronSchedule(kind="cron", expr="0 9 * * *", tz="UTC"))
+    lines = tool._format_state(
+        CronJobState(last_run_at_ms=1773673200000, last_status="error", last_error="timeout"),
+        utc_cron,
+    )
     assert len(lines) == 1
     assert "error" in lines[0]
     assert "timeout" in lines[0]
 
-
-def test_format_state_next_run_only(tmp_path) -> None:
-    tool = _make_tool(tmp_path)
-    state = CronJobState(next_run_at_ms=1773684000000)
-    lines = tool._format_state(state, CronSchedule(kind="cron", expr="0 9 * * *", tz="UTC"))
+    lines = tool._format_state(CronJobState(next_run_at_ms=1773684000000), utc_cron)
     assert len(lines) == 1
     assert "Next run:" in lines[0]
 
-
-def test_format_state_both(tmp_path) -> None:
-    tool = _make_tool(tmp_path)
-    state = CronJobState(
-        last_run_at_ms=1773673200000, last_status="ok", next_run_at_ms=1773684000000
+    lines = tool._format_state(
+        CronJobState(last_run_at_ms=1773673200000, last_status="ok", next_run_at_ms=1773684000000),
+        utc_cron,
     )
-    lines = tool._format_state(state, CronSchedule(kind="cron", expr="0 9 * * *", tz="UTC"))
     assert len(lines) == 2
     assert "Last run:" in lines[0]
     assert "Next run:" in lines[1]
 
-
-def test_format_state_unknown_status(tmp_path) -> None:
-    tool = _make_tool(tmp_path)
-    state = CronJobState(last_run_at_ms=1773673200000, last_status=None)
-    lines = tool._format_state(state, CronSchedule(kind="cron", expr="0 9 * * *", tz="UTC"))
+    lines = tool._format_state(CronJobState(last_run_at_ms=1773673200000, last_status=None), utc_cron)
     assert "unknown" in lines[0]
 
 
-def test_list_empty(tmp_path) -> None:
-    tool = _make_tool(tmp_path)
-    assert tool._list_jobs() == "No scheduled jobs."
+def test_list_jobs_schedule_formats_and_filtering(tmp_path) -> None:
+    # Empty list
+    empty_dir = tmp_path / "empty"
+    empty_dir.mkdir()
+    assert _make_tool(empty_dir)._list_jobs() == "No scheduled jobs."
 
-
-def test_list_cron_job_shows_expression_and_timezone(tmp_path) -> None:
-    tool = _make_tool(tmp_path)
+    # Cron job with expression and timezone
+    cron_dir = tmp_path / "cron_tz"
+    cron_dir.mkdir()
+    tool = _make_tool(cron_dir)
     tool._cron.add_job(
         name="Morning scan",
         schedule=CronSchedule(kind="cron", expr="0 9 * * 1-5", tz="America/Denver"),
         message="scan",
         **_bound_chat(),
     )
-    result = tool._list_jobs()
-    assert "cron: 0 9 * * 1-5 (America/Denver)" in result
+    assert "cron: 0 9 * * 1-5 (America/Denver)" in tool._list_jobs()
 
+    # Human-readable 'every' intervals
+    interval_cases = [
+        ("minutes", 1_800_000, "every 30m"),
+        ("hours", 7_200_000, "every 2h"),
+        ("seconds", 30_000, "every 30s"),
+        ("non-minute-seconds", 90_000, "every 90s"),
+        ("milliseconds", 200, "every 200ms"),
+    ]
+    for label, every_ms, expected in interval_cases:
+        case_dir = tmp_path / f"every_{label}"
+        case_dir.mkdir()
+        tool = _make_tool(case_dir)
+        tool._cron.add_job(
+            name="Frequent check",
+            schedule=CronSchedule(kind="every", every_ms=every_ms),
+            message="check",
+            **_bound_chat(),
+        )
+        assert expected in tool._list_jobs(), label
 
-@pytest.mark.parametrize(
-    ("every_ms", "expected"),
-    [
-        pytest.param(1_800_000, "every 30m", id="minutes"),
-        pytest.param(7_200_000, "every 2h", id="hours"),
-        pytest.param(30_000, "every 30s", id="seconds"),
-        pytest.param(90_000, "every 90s", id="non-minute-seconds"),
-        pytest.param(200, "every 200ms", id="milliseconds"),
-    ],
-)
-def test_list_every_job_shows_human_interval(tmp_path, every_ms, expected) -> None:
-    tool = _make_tool(tmp_path)
-    tool._cron.add_job(
-        name="Frequent check",
-        schedule=CronSchedule(kind="every", every_ms=every_ms),
-        message="check",
-        **_bound_chat(),
-    )
-    result = tool._list_jobs()
-    assert expected in result
-
-
-def test_list_at_job_shows_iso_timestamp(tmp_path) -> None:
-    tool = _make_tool_with_tz(tmp_path, "Asia/Shanghai")
+    # One-shot 'at' job displays ISO timestamp in tool timezone
+    at_dir = tmp_path / "at_tz"
+    at_dir.mkdir()
+    tool = _make_tool_with_tz(at_dir, "Asia/Shanghai")
     tool._cron.add_job(
         name="One-shot",
         schedule=CronSchedule(kind="at", at_ms=1773684000000),
@@ -142,10 +121,27 @@ def test_list_at_job_shows_iso_timestamp(tmp_path) -> None:
     assert "at 2026-" in result
     assert "Asia/Shanghai" in result
 
+    # Disabled jobs are excluded from default listing
+    disabled_dir = tmp_path / "disabled"
+    disabled_dir.mkdir()
+    tool = _make_tool(disabled_dir)
+    job = tool._cron.add_job(
+        name="Paused job",
+        schedule=CronSchedule(kind="cron", expr="0 9 * * *", tz="UTC"),
+        message="test",
+    )
+    tool._cron.enable_job(job.id, enabled=False)
+    result = tool._list_jobs()
+    assert "Paused job" not in result
+    assert result == "No scheduled jobs."
+
 
 @pytest.mark.asyncio
-async def test_list_shows_last_run_state(tmp_path) -> None:
-    tool = _make_tool(tmp_path)
+async def test_list_jobs_run_state_and_errors(tmp_path) -> None:
+    # Shows last run ok state
+    ok_dir = tmp_path / "last_ok"
+    ok_dir.mkdir()
+    tool = _make_tool(ok_dir)
     tool._cron._running = True
     job = tool._cron.add_job(
         name="Stateful job",
@@ -156,15 +152,15 @@ async def test_list_shows_last_run_state(tmp_path) -> None:
     job.state.last_run_at_ms = 1773673200000
     job.state.last_status = "ok"
     tool._cron._save_store()
-
     result = tool._list_jobs()
     assert "Last run:" in result
     assert "ok" in result
     assert "(UTC)" in result
 
-@pytest.mark.asyncio
-async def test_list_shows_error_message(tmp_path) -> None:
-    tool = _make_tool(tmp_path)
+    # Shows last run error message
+    err_dir = tmp_path / "last_err"
+    err_dir.mkdir()
+    tool = _make_tool(err_dir)
     tool._cron._running = True
     job = tool._cron.add_job(
         name="Failed job",
@@ -176,14 +172,14 @@ async def test_list_shows_error_message(tmp_path) -> None:
     job.state.last_status = "error"
     job.state.last_error = "timeout"
     tool._cron._save_store()
-
     result = tool._list_jobs()
     assert "error" in result
     assert "timeout" in result
 
-
-def test_list_shows_next_run(tmp_path) -> None:
-    tool = _make_tool(tmp_path)
+    # Shows next run timestamp with timezone
+    next_dir = tmp_path / "next_run"
+    next_dir.mkdir()
+    tool = _make_tool(next_dir)
     tool._cron.add_job(
         name="Upcoming job",
         schedule=CronSchedule(kind="cron", expr="0 9 * * *", tz="UTC"),
@@ -195,7 +191,7 @@ def test_list_shows_next_run(tmp_path) -> None:
     assert "(UTC)" in result
 
 
-def test_list_includes_protected_dream_system_job_with_memory_purpose(tmp_path) -> None:
+def test_protected_dream_system_job_list_and_remove(tmp_path) -> None:
     tool = _make_tool(tmp_path)
     tool._cron.register_system_job(CronJob(
         id="dream",
@@ -204,125 +200,191 @@ def test_list_includes_protected_dream_system_job_with_memory_purpose(tmp_path) 
         payload=CronPayload(kind="system_event"),
     ))
 
-    result = tool._list_jobs()
+    listed = tool._list_jobs()
+    assert "- dream (id: dream, cron: 0 */2 * * * (UTC))" in listed
+    assert "Dream memory consolidation for long-term memory." in listed
+    assert "cannot be removed" in listed
 
-    assert "- dream (id: dream, cron: 0 */2 * * * (UTC))" in result
-    assert "Dream memory consolidation for long-term memory." in result
-    assert "cannot be removed" in result
-
-
-def test_remove_protected_dream_job_returns_clear_feedback(tmp_path) -> None:
-    tool = _make_tool(tmp_path)
-    tool._cron.register_system_job(CronJob(
-        id="dream",
-        name="dream",
-        schedule=CronSchedule(kind="cron", expr="0 */2 * * *", tz="UTC"),
-        payload=CronPayload(kind="system_event"),
-    ))
-
-    result = tool._remove_job("dream")
-
-    assert "Cannot remove job `dream`." in result
-    assert "Dream memory consolidation job for long-term memory" in result
-    assert "cannot be removed" in result
+    removed = tool._remove_job("dream")
+    assert "Cannot remove job `dream`." in removed
+    assert "Dream memory consolidation job for long-term memory" in removed
+    assert "cannot be removed" in removed
     assert tool._cron.get_job("dream") is not None
 
 
-def test_add_cron_job_defaults_to_tool_timezone(tmp_path) -> None:
-    tool = _make_tool_with_tz(tmp_path, "Asia/Shanghai")
-    with request_context(
-        RequestContext(channel="telegram", chat_id="chat-1", session_key="telegram:chat-1")
-    ):
+def test_add_job_timezone_and_at_datetime_validation(tmp_path, monkeypatch) -> None:
+    ctx = RequestContext(channel="telegram", chat_id="chat-1", session_key="telegram:chat-1")
+
+    # Cron job defaults to tool timezone
+    cron_dir = tmp_path / "cron_default_tz"
+    cron_dir.mkdir()
+    tool = _make_tool_with_tz(cron_dir, "Asia/Shanghai")
+    with request_context(ctx):
         result = tool._add_job(None, "Morning standup", None, "0 8 * * *", None, None)
-
     assert result.startswith("Created job")
-    job = tool._cron.list_jobs()[0]
-    assert job.schedule.tz == "Asia/Shanghai"
+    assert tool._cron.list_jobs()[0].schedule.tz == "Asia/Shanghai"
 
-
-def test_add_at_job_uses_default_timezone_for_naive_datetime(tmp_path) -> None:
-    tool = _make_tool_with_tz(tmp_path, "Asia/Shanghai")
+    # Naive 'at' datetime uses default tool timezone
+    naive_dir = tmp_path / "at_naive"
+    naive_dir.mkdir()
+    tool = _make_tool_with_tz(naive_dir, "Asia/Shanghai")
     naive = (datetime.now(timezone.utc) + timedelta(days=1)).replace(tzinfo=None)
-    with request_context(
-        RequestContext(channel="telegram", chat_id="chat-1", session_key="telegram:chat-1")
-    ):
+    with request_context(ctx):
         result = tool._add_job(None, "Morning reminder", None, None, None, naive.isoformat())
-
     assert result.startswith("Created job")
-    job = tool._cron.list_jobs()[0]
     expected = int(naive.replace(tzinfo=ZoneInfo("Asia/Shanghai")).timestamp() * 1000)
-    assert job.schedule.at_ms == expected
+    assert tool._cron.list_jobs()[0].schedule.at_ms == expected
 
-def test_add_at_job_rejects_past_datetime(tmp_path) -> None:
-    tool = _make_tool_with_tz(tmp_path, "Asia/Shanghai")
-    with request_context(
-        RequestContext(channel="telegram", chat_id="chat-1", session_key="telegram:chat-1")
-    ):
+    # Past datetime rejected
+    past_dir = tmp_path / "at_past"
+    past_dir.mkdir()
+    tool = _make_tool_with_tz(past_dir, "Asia/Shanghai")
+    with request_context(ctx):
         result = tool._add_job(None, "Old reminder", None, None, None, "2020-01-01T09:00:00")
-
     assert "not in the future" in result
     assert "2020-01-01T09:00:00" in result
     assert tool._cron.list_jobs() == []
 
-def test_add_at_job_rejects_datetime_equal_to_now(tmp_path, monkeypatch) -> None:
-    tool = _make_tool(tmp_path)
+    # Datetime equal to now rejected
+    now_dir = tmp_path / "at_now"
+    now_dir.mkdir()
+    tool = _make_tool(now_dir)
     fixed_now = 1_900_000_000.0
-    monkeypatch.setattr("nanobot.agent.tools.cron.time", SimpleNamespace(time=lambda: fixed_now))
-    at = datetime.fromtimestamp(fixed_now, tz=timezone.utc).isoformat()
-    with request_context(
-        RequestContext(channel="telegram", chat_id="chat-1", session_key="telegram:chat-1")
-    ):
-        result = tool._add_job(None, "Deadline reminder", None, None, None, at)
-
+    with monkeypatch.context() as mp:
+        mp.setattr("nanobot.agent.tools.cron.time", SimpleNamespace(time=lambda: fixed_now))
+        at = datetime.fromtimestamp(fixed_now, tz=timezone.utc).isoformat()
+        with request_context(ctx):
+            result = tool._add_job(None, "Deadline reminder", None, None, None, at)
     assert "not in the future" in result
     assert tool._cron.list_jobs() == []
 
-def test_add_at_job_accepts_future_datetime(tmp_path) -> None:
-    tool = _make_tool(tmp_path)
+    # Future datetime accepted
+    future_dir = tmp_path / "at_future"
+    future_dir.mkdir()
+    tool = _make_tool(future_dir)
     future = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
-    with request_context(
-        RequestContext(channel="telegram", chat_id="chat-1", session_key="telegram:chat-1")
-    ):
+    with request_context(ctx):
         result = tool._add_job(None, "Future reminder", None, None, None, future)
-
     assert result.startswith("Created job")
     job = tool._cron.list_jobs()[0]
     assert job.schedule.kind == "at"
     assert job.state.next_run_at_ms is not None
 
 
-def test_add_job_rejects_multiple_schedule_fields(tmp_path) -> None:
-    tool = _make_tool(tmp_path)
-    with request_context(
-        RequestContext(channel="telegram", chat_id="chat-1", session_key="telegram:chat-1")
-    ):
-        result = tool._add_job(None, "Morning standup", 60, "0 8 * * *", None, None)
+def test_add_job_schedule_and_message_validation(tmp_path) -> None:
+    ctx = RequestContext(channel="telegram", chat_id="chat-1", session_key="telegram:chat-1")
 
+    # Multiple schedule fields rejected
+    multi_dir = tmp_path / "multi"
+    multi_dir.mkdir()
+    tool = _make_tool(multi_dir)
+    with request_context(ctx):
+        result = tool._add_job(None, "Morning standup", 60, "0 8 * * *", None, None)
     assert result == "Error: exactly one of every_seconds, cron_expr, or at is required"
     assert tool._cron.list_jobs() == []
 
+    # Non-positive intervals rejected
+    for every_seconds in (0, -60):
+        case_dir = tmp_path / f"non_pos_{every_seconds}"
+        case_dir.mkdir()
+        tool = _make_tool(case_dir)
+        with request_context(ctx):
+            result = tool._add_job(None, "Morning standup", every_seconds, None, None, None)
+        assert result == "Error: every_seconds must be a positive integer", every_seconds
+        assert tool._cron.list_jobs(include_disabled=True) == [], every_seconds
 
-@pytest.mark.parametrize("every_seconds", [0, -60])
-def test_add_job_rejects_non_positive_interval(tmp_path, every_seconds: int) -> None:
+    # Empty message returns actionable error
+    empty_msg_dir = tmp_path / "empty_msg"
+    empty_msg_dir.mkdir()
+    tool = _make_tool(empty_msg_dir)
+    with request_context(ctx):
+        result = tool._add_job(None, "", 60, None, None, None)
+    assert "action='add' requires a non-empty 'message'" in result
+    assert "Retry including message=" in result
+
+
+def test_schema_and_param_validation(tmp_path) -> None:
     tool = _make_tool(tmp_path)
+
+    # Only ``action`` is required at the schema root — per-action requirements
+    # are enforced at runtime via ``validate_params`` and surfaced to the LLM
+    # through field descriptions. We intentionally do NOT set top-level
+    # ``oneOf``/``anyOf``/``allOf``/``enum``/``not``: OpenAI Codex/Responses
+    # reject those at the root of function parameters (#3265 regression).
+    assert tool.parameters["required"] == ["action"]
+    for disallowed in ("oneOf", "anyOf", "allOf", "not"):
+        assert disallowed not in tool.parameters, (
+            f"Top-level '{disallowed}' is rejected by OpenAI Codex/Responses tool schemas"
+        )
+    message_desc = tool.parameters["properties"]["message"]["description"]
+    assert "REQUIRED" in message_desc and "action='add'" in message_desc
+    job_id_desc = tool.parameters["properties"]["job_id"]["description"]
+    assert "REQUIRED" in job_id_desc and "action='remove'" in job_id_desc
+
+    # Action-specific required fields
+    assert "message is required when action='add'" in tool.validate_params({"action": "add"})
+    assert tool.validate_params({"action": "list"}) == []
+    assert "job_id is required when action='remove'" in tool.validate_params({"action": "remove"})
+
+    # Non-positive intervals rejected by parameter schema validation
+    for every_seconds in (0, -60):
+        errors = tool.validate_params(
+            {"action": "add", "message": "Morning standup", "every_seconds": every_seconds}
+        )
+        assert any("every_seconds" in error for error in errors), every_seconds
+
+
+def test_add_job_session_binding_and_origin_capture(tmp_path) -> None:
+    # Binds current session key without legacy delivery fields
+    bind_dir = tmp_path / "bind"
+    bind_dir.mkdir()
+    tool = _make_tool(bind_dir)
     with request_context(
         RequestContext(channel="telegram", chat_id="chat-1", session_key="telegram:chat-1")
     ):
-        result = tool._add_job(None, "Morning standup", every_seconds, None, None, None)
+        result = tool._add_job(None, "Morning standup", 60, None, None, None)
+    assert result.startswith("Created job")
+    job = tool._cron.list_jobs()[0]
+    assert job.payload.session_key == "telegram:chat-1"
+    assert job.payload.origin_channel == "telegram"
+    assert job.payload.origin_chat_id == "chat-1"
+    assert job.payload.origin_metadata == {}
+    assert job.payload.channel is None
+    assert job.payload.to is None
 
-    assert result == "Error: every_seconds must be a positive integer"
-    assert tool._cron.list_jobs(include_disabled=True) == []
+    # Rejects creation without a session_key
+    no_key_dir = tmp_path / "no_key"
+    no_key_dir.mkdir()
+    tool = _make_tool(no_key_dir)
+    with request_context(RequestContext(channel="telegram", chat_id="chat-1")):
+        result = tool._add_job(None, "Background refresh", 60, None, None, None)
+    assert result == "Error: scheduled cron jobs must be created from a chat session"
+    assert tool._cron.list_jobs() == []
 
-
-@pytest.mark.parametrize("every_seconds", [0, -60])
-def test_validate_params_rejects_non_positive_interval(tmp_path, every_seconds: int) -> None:
-    tool = _make_tool(tmp_path)
-
-    errors = tool.validate_params(
-        {"action": "add", "message": "Morning standup", "every_seconds": every_seconds}
-    )
-
-    assert any("every_seconds" in error for error in errors)
+    # Captures owner and origin metadata without legacy delivery fields
+    meta_dir = tmp_path / "meta"
+    meta_dir.mkdir()
+    tool = _make_tool(meta_dir)
+    meta = {"slack": {"thread_ts": "111.222", "channel_type": "channel"}}
+    with request_context(
+        RequestContext(
+            channel="slack",
+            chat_id="C99",
+            metadata=meta,
+            session_key="slack:C99:111.222",
+        )
+    ):
+        result = tool._add_job("test", "say hi", 60, None, None, None)
+    assert "Created job" in result
+    jobs = tool._cron.list_jobs()
+    assert len(jobs) == 1
+    assert jobs[0].payload.session_key == "slack:C99:111.222"
+    assert jobs[0].payload.origin_channel == "slack"
+    assert jobs[0].payload.origin_chat_id == "C99"
+    assert jobs[0].payload.origin_metadata == meta
+    assert jobs[0].payload.channel is None
+    assert jobs[0].payload.to is None
+    assert jobs[0].payload.channel_meta == {}
 
 
 @pytest.mark.asyncio
@@ -358,106 +420,3 @@ async def test_legacy_zero_interval_job_can_be_listed_repaired_and_removed(tmp_p
     )):
         await reloaded.execute(action="remove", job_id="legacy-zero")
     assert _make_tool(tmp_path)._cron.list_jobs(include_disabled=True) == []
-
-
-def test_add_job_binds_current_session_key(tmp_path) -> None:
-    tool = _make_tool(tmp_path)
-    with request_context(
-        RequestContext(channel="telegram", chat_id="chat-1", session_key="telegram:chat-1")
-    ):
-        result = tool._add_job(None, "Morning standup", 60, None, None, None)
-
-    assert result.startswith("Created job")
-    job = tool._cron.list_jobs()[0]
-    assert job.payload.session_key == "telegram:chat-1"
-    assert job.payload.origin_channel == "telegram"
-    assert job.payload.origin_chat_id == "chat-1"
-    assert job.payload.origin_metadata == {}
-    assert job.payload.channel is None
-    assert job.payload.to is None
-
-
-def test_add_job_requires_session_key(tmp_path) -> None:
-    tool = _make_tool(tmp_path)
-    with request_context(RequestContext(channel="telegram", chat_id="chat-1")):
-        result = tool._add_job(None, "Background refresh", 60, None, None, None)
-
-    assert result == "Error: scheduled cron jobs must be created from a chat session"
-    assert tool._cron.list_jobs() == []
-
-
-def test_cron_schema_advertises_action_specific_requirements(tmp_path) -> None:
-    tool = _make_tool(tmp_path)
-
-    # Only ``action`` is required at the schema root — per-action requirements
-    # are enforced at runtime via ``validate_params`` and surfaced to the LLM
-    # through field descriptions. We intentionally do NOT set top-level
-    # ``oneOf``/``anyOf``/``allOf``/``enum``/``not``: OpenAI Codex/Responses
-    # reject those at the root of function parameters (#3265 regression).
-    assert tool.parameters["required"] == ["action"]
-    for disallowed in ("oneOf", "anyOf", "allOf", "not"):
-        assert disallowed not in tool.parameters, (
-            f"Top-level '{disallowed}' is rejected by OpenAI Codex/Responses tool schemas"
-        )
-    message_desc = tool.parameters["properties"]["message"]["description"]
-    assert "REQUIRED" in message_desc and "action='add'" in message_desc
-    job_id_desc = tool.parameters["properties"]["job_id"]["description"]
-    assert "REQUIRED" in job_id_desc and "action='remove'" in job_id_desc
-
-
-def test_validate_params_requires_message_only_for_add(tmp_path) -> None:
-    tool = _make_tool(tmp_path)
-
-    assert "message is required when action='add'" in tool.validate_params({"action": "add"})
-    assert tool.validate_params({"action": "list"}) == []
-    assert "job_id is required when action='remove'" in tool.validate_params({"action": "remove"})
-
-
-def test_add_job_empty_message_returns_actionable_error(tmp_path) -> None:
-    tool = _make_tool(tmp_path)
-    with request_context(
-        RequestContext(channel="telegram", chat_id="chat-1", session_key="telegram:chat-1")
-    ):
-        result = tool._add_job(None, "", 60, None, None, None)
-
-    assert "action='add' requires a non-empty 'message'" in result
-    assert "Retry including message=" in result
-
-
-def test_add_job_captures_owner_and_origin_without_legacy_delivery_fields(tmp_path) -> None:
-    tool = _make_tool(tmp_path)
-    meta = {"slack": {"thread_ts": "111.222", "channel_type": "channel"}}
-    with request_context(
-        RequestContext(
-            channel="slack",
-            chat_id="C99",
-            metadata=meta,
-            session_key="slack:C99:111.222",
-        )
-    ):
-        result = tool._add_job("test", "say hi", 60, None, None, None)
-    assert "Created job" in result
-
-    jobs = tool._cron.list_jobs()
-    assert len(jobs) == 1
-    assert jobs[0].payload.session_key == "slack:C99:111.222"
-    assert jobs[0].payload.origin_channel == "slack"
-    assert jobs[0].payload.origin_chat_id == "C99"
-    assert jobs[0].payload.origin_metadata == meta
-    assert jobs[0].payload.channel is None
-    assert jobs[0].payload.to is None
-    assert jobs[0].payload.channel_meta == {}
-
-
-def test_list_excludes_disabled_jobs(tmp_path) -> None:
-    tool = _make_tool(tmp_path)
-    job = tool._cron.add_job(
-        name="Paused job",
-        schedule=CronSchedule(kind="cron", expr="0 9 * * *", tz="UTC"),
-        message="test",
-    )
-    tool._cron.enable_job(job.id, enabled=False)
-
-    result = tool._list_jobs()
-    assert "Paused job" not in result
-    assert result == "No scheduled jobs."

@@ -158,47 +158,53 @@ async def bootstrap(remote, headers=None):
     return response.json()
 
 
-@pytest.mark.parametrize("path,cacheable", [
-    ("/assets/index-AbcD1234.js", True), ("/assets/index-AbcD1234.css", True),
-    ("/assets/index.js", False), ("/", False),
-])
-async def test_only_local_assets_are_served_and_versioned_files_cached(remote, path, cacheable):
-    response = await remote.client.get(remote.proxy.origin + path)
-    assert response.status_code == 200
-    assert response.headers["cache-control"] == ("private, max-age=31536000, immutable" if cacheable else "no-cache")
-    assert response.headers["x-nanobot-ui"] == "local"
-    assert "set-cookie" not in response.headers
-    assert remote.seen == []
-    assert "local" in response.text.lower()
+async def test_local_assets_serving_and_missing_paths_never_reach_remote(remote):
+    for path, cacheable in (
+        ("/assets/index-AbcD1234.js", True),
+        ("/assets/index-AbcD1234.css", True),
+        ("/assets/index.js", False),
+        ("/", False),
+    ):
+        response = await remote.client.get(remote.proxy.origin + path)
+        assert response.status_code == 200, path
+        assert response.headers["cache-control"] == (
+            "private, max-age=31536000, immutable" if cacheable else "no-cache"
+        ), path
+        assert response.headers["x-nanobot-ui"] == "local", path
+        assert "set-cookie" not in response.headers, path
+        assert remote.seen == [], path
+        assert "local" in response.text.lower(), path
+
+    for missing_path in (
+        "/assets/remote-only-AbcD1234.js",
+        "/auth/callback",
+        "/missing",
+        "/assets/%2e%2e/config.json",
+        "/assets/%2e%2e/%2e%2e/config.json",
+        "/assets/foo%5cbar.js",
+    ):
+        assert (await remote.client.get(remote.proxy.origin + missing_path)).status_code == 404, missing_path
+        assert remote.seen == [], missing_path
 
 
-@pytest.mark.parametrize("path", ["/assets/remote-only-AbcD1234.js", "/auth/callback", "/missing",
-    "/assets/%2e%2e/config.json", "/assets/%2e%2e/%2e%2e/config.json", "/assets/foo%5cbar.js"])
-async def test_missing_local_files_never_fall_back_to_remote_html_or_code(remote, path):
-    assert (await remote.client.get(remote.proxy.origin + path)).status_code == 404
-    assert remote.seen == []
+async def test_static_and_compressed_symlinks_cannot_escape_local_bundle(remote, tmp_path):
+    outside_js = tmp_path / "private.js"
+    outside_js.write_text("not a UI asset", encoding="utf-8")
+    escape_link = remote.proxy.assets.directory / "assets" / "escape.js"
 
+    outside_gz = tmp_path / "private.gz"
+    outside_gz.write_bytes(b"not a UI asset")
+    gz_link = remote.proxy.assets.directory / "assets" / "index.js.gz"
 
-async def test_static_symlink_cannot_escape_local_bundle(remote, tmp_path):
-    outside = tmp_path / "private.js"
-    outside.write_text("not a UI asset", encoding="utf-8")
-    link = remote.proxy.assets.directory / "assets" / "escape.js"
     try:
-        link.symlink_to(outside)
+        escape_link.symlink_to(outside_js)
+        gz_link.symlink_to(outside_gz)
     except OSError:
         pytest.skip("This platform does not permit unprivileged symlinks")
+
     assert (await remote.client.get(remote.proxy.origin + "/assets/escape.js")).status_code == 404
     assert remote.seen == []
 
-
-async def test_compressed_sibling_cannot_escape_local_bundle(remote, tmp_path):
-    outside = tmp_path / "private.gz"
-    outside.write_bytes(b"not a UI asset")
-    link = remote.proxy.assets.directory / "assets" / "index.js.gz"
-    try:
-        link.symlink_to(outside)
-    except OSError:
-        pytest.skip("This platform does not permit unprivileged symlinks")
     response = await remote.client.get(remote.proxy.origin + "/assets/index.js", headers={
         "Accept-Encoding": "gzip",
     })
@@ -206,19 +212,43 @@ async def test_compressed_sibling_cannot_escape_local_bundle(remote, tmp_path):
     assert remote.seen == []
 
 
-@pytest.mark.parametrize("contract,error", [
-    (None, "webui_compatibility_unknown"),
-    ({**webui_contract(), "min_protocol": 2, "max_protocol": 2}, "client_update_required"),
-    ({**webui_contract(), "capabilities": []}, "host_update_required"),
-])
-async def test_bootstrap_rechecks_contract_before_issuing_local_credentials(remote, contract, error):
-    remote.state.contract = contract
-    response = await remote.client.get(remote.proxy.origin + "/webui/bootstrap",
-                                       headers={"X-Nanobot-Auth": remote.proxy.secret})
-    assert response.status_code == 409
-    assert response.json()["error"] == error
-    assert "token" not in response.json() and ROOT not in response.text
-    assert not remote.proxy._api and not remote.proxy._ws
+async def test_bootstrap_origin_contract_and_token_issuer_guards(remote):
+    for headers in (
+        {"Host": "evil.test"},
+        {"Origin": "https://evil.test"},
+        {"Origin": "null"},
+    ):
+        response = await remote.client.get(remote.proxy.origin + "/webui/bootstrap", headers={
+            "X-Nanobot-Auth": remote.proxy.secret, **headers,
+        })
+        assert response.status_code == 403, headers
+        assert remote.seen == [], headers
+
+    original_contract = remote.state.contract
+    for contract, error in (
+        (None, "webui_compatibility_unknown"),
+        ({**webui_contract(), "min_protocol": 2, "max_protocol": 2}, "client_update_required"),
+        ({**webui_contract(), "capabilities": []}, "host_update_required"),
+    ):
+        remote.state.contract = contract
+        response = await remote.client.get(remote.proxy.origin + "/webui/bootstrap",
+                                           headers={"X-Nanobot-Auth": remote.proxy.secret})
+        assert response.status_code == 409, error
+        assert response.json()["error"] == error
+        assert "token" not in response.json() and ROOT not in response.text
+        assert not remote.proxy._api and not remote.proxy._ws
+    remote.state.contract = original_contract
+
+    remote.services.http.config.token_issue_path = "/assets/token"
+    remote.proxy.resume(ROOT, remote.services.tokens.instance_id, "/assets/token")
+    issued = await bootstrap(remote)
+    for path in ("/assets/token", "/assets/token/", "/assets/token?token=" + issued["api_token"]):
+        response = await remote.client.get(remote.proxy.origin + path, headers={"X-Nanobot-Auth": remote.proxy.secret})
+        assert response.status_code == 403, path
+    remote.services.http.config.token_issue_path = "/webui/bootstrap"
+    assert (await remote.client.get(remote.proxy.origin + "/webui/bootstrap", headers={
+        "X-Nanobot-Auth": remote.proxy.secret,
+    })).status_code == 502
 
 
 async def test_preview_post_requires_api_auth_direct_and_through_remote_origin(remote, monkeypatch):
@@ -266,7 +296,7 @@ async def test_preview_post_requires_api_auth_direct_and_through_remote_origin(r
     assert fetched == [(url, None), (url, "http://proxy.test:3128")]
 
 
-async def test_remote_credentials_never_leave_the_backend(remote):
+async def test_remote_credentials_isolation_auth_parsing_and_redirects(remote):
     first, second = await asyncio.gather(bootstrap(remote), bootstrap(remote))
     assert first["token"] != second["token"]
     for issued in (first, second):
@@ -287,53 +317,33 @@ async def test_remote_credentials_never_leave_the_backend(remote):
         assert request.headers.get("X-Forwarded-Host") is None
         assert request.headers["Authorization"] != "Bearer " + issued["api_token"]
 
+    for query in ("?token={token}&token=evil", "?%74oken={token}&token=evil"):
+        response = await remote.client.get(
+            remote.proxy.origin + "/api/fixture" + query.format(token=first["api_token"])
+        )
+        assert response.status_code == 401, query
 
-async def test_public_websocket_url_does_not_redirect_the_ssh_proxy(remote):
-    public_url = "wss://public.test/custom/ws"
-    remote.services.http.config.public_ws_url = public_url
-    host = f"http://127.0.0.1:{remote.port}"
-    direct = await remote.client.get(host + "/webui/bootstrap", headers={"X-Nanobot-Auth": ROOT})
-    assert direct.status_code == 200 and direct.json()["ws_url"] == public_url
-
-    for attempt in range(2):
-        issued = await bootstrap(remote)
-        assert issued["ws_url"].startswith(f"ws://127.0.0.1:{remote.proxy.port}/remote-session/")
-        assert public_url not in json.dumps(issued)
-        async with connect(issued["ws_url"] + "?token=" + issued["token"], origin=remote.proxy.origin) as ws:
-            assert json.loads(await ws.recv())["ready"] is True
-            await ws.send(f'{{"synthetic_turn":{attempt}}}')
-            assert json.loads(await ws.recv())["synthetic_turn"] == attempt
-
-
-@pytest.mark.parametrize("query", ["?token={token}&token=evil", "?%74oken={token}&token=evil"])
-async def test_ambiguous_auth_aliases_are_rejected(remote, query):
-    issued = await bootstrap(remote)
-    response = await remote.client.get(remote.proxy.origin + "/api/fixture" + query.format(token=issued["api_token"]))
-    assert response.status_code == 401
-
-
-async def test_encoded_query_auth_and_case_insensitive_bearer(remote):
-    issued = await bootstrap(remote, {"authorization": "bearer " + remote.proxy.secret})
-    response = await remote.client.get(remote.proxy.origin + "/api/fixture?%74oken=" + issued["api_token"])
+    bearer_issued = await bootstrap(remote, {"authorization": "bearer " + remote.proxy.secret})
+    response = await remote.client.get(remote.proxy.origin + "/api/fixture?%74oken=" + bearer_issued["api_token"])
     assert response.status_code == 200
     assert "token=" not in remote.seen[-1].path
-    response = await remote.client.get(remote.proxy.origin + "/api/fixture?token=" + issued["api_token"],
-                                       headers={"Authorization": "Bearer " + issued["api_token"]})
+    response = await remote.client.get(remote.proxy.origin + "/api/fixture?token=" + bearer_issued["api_token"],
+                                       headers={"Authorization": "Bearer " + bearer_issued["api_token"]})
     assert response.status_code == 401
 
+    redirect_response = await remote.client.get(remote.proxy.origin + "/redirect")
+    assert redirect_response.status_code == 404
+    assert ROOT not in redirect_response.text and "location" not in redirect_response.headers
+    assert "set-cookie" not in redirect_response.headers
+    remote.state.ws_redirect = True
+    redirect_issued = await bootstrap(remote)
+    with pytest.raises(InvalidStatus) as rejected:
+        async with connect(redirect_issued["ws_url"] + "?token=" + redirect_issued["token"], proxy=None):
+            pass
+    assert rejected.value.response.status_code == 502
 
-@pytest.mark.parametrize("headers", [
-    {"Host": "evil.test"}, {"Origin": "https://evil.test"}, {"Origin": "null"},
-])
-async def test_foreign_browser_origin_rejected_even_with_local_secret(remote, headers):
-    response = await remote.client.get(remote.proxy.origin + "/webui/bootstrap", headers={
-        "X-Nanobot-Auth": remote.proxy.secret, **headers,
-    })
-    assert response.status_code == 403
-    assert remote.seen == []
 
-
-async def test_custom_ws_path_multiple_tabs_and_binary_upload(remote):
+async def test_websocket_custom_paths_public_url_tabs_and_binary_echo(remote):
     issued = await bootstrap(remote)
     url = issued["ws_url"] + "?token=" + issued["token"] + "&client_id=original-tab"
     async with connect(url, proxy=None, origin=remote.proxy.origin, max_size=64 * 1024 * 1024) as ws:
@@ -353,14 +363,77 @@ async def test_custom_ws_path_multiple_tabs_and_binary_upload(remote):
         async with connect(second["ws_url"] + "?token=" + second["token"], proxy=None) as other:
             assert json.loads(await other.recv())["ready"] is True
 
+    public_url = "wss://public.test/custom/ws"
+    remote.services.http.config.public_ws_url = public_url
+    host = f"http://127.0.0.1:{remote.port}"
+    direct = await remote.client.get(host + "/webui/bootstrap", headers={"X-Nanobot-Auth": ROOT})
+    assert direct.status_code == 200 and direct.json()["ws_url"] == public_url
+    for attempt in range(2):
+        proxied = await bootstrap(remote)
+        assert proxied["ws_url"].startswith(f"ws://127.0.0.1:{remote.proxy.port}/remote-session/")
+        assert public_url not in json.dumps(proxied)
+        async with connect(proxied["ws_url"] + "?token=" + proxied["token"], origin=remote.proxy.origin) as ws:
+            assert json.loads(await ws.recv())["ready"] is True
+            await ws.send(f'{{"synthetic_turn":{attempt}}}')
+            assert json.loads(await ws.recv())["synthetic_turn"] == attempt
+    remote.services.http.config.public_ws_url = None
 
-async def test_binary_http_upload_uses_a_live_local_capability(remote):
+    for path in ("/", "/custom/%61pi"):
+        remote.seen.clear()
+        remote.services.http.config.path = path
+        custom_issued = await bootstrap(remote)
+        async with connect(custom_issued["ws_url"] + "?token=" + custom_issued["token"], proxy=None) as ws:
+            assert json.loads(await ws.recv())["ready"] is True
+        assert any(urlsplit(request.path).path == path for request in remote.seen), path
+
+
+async def test_binary_http_upload_capability_framing_and_stall_recovery(remote, monkeypatch):
     remote.state.binary_upload = True
     issued = await bootstrap(remote)
     raw = b"x" * 1_453_245
     url = issued["ws_url"] + "?token=" + issued["token"]
+
+    async def chunks():
+        yield b"bytes"
+
     async with connect(url, proxy=None, origin=remote.proxy.origin) as ws:
         capability = json.loads(await ws.recv())["upload"]
+
+        for encoded in (False, True):
+            response = await remote.client.post(
+                remote.proxy.origin + capability["path"],
+                content=b"bytes" if encoded else chunks(),
+                headers={
+                    "Authorization": "Bearer " + capability["token"],
+                    "Content-Type": "image/png",
+                    **({"Content-Encoding": "gzip"} if encoded else {}),
+                },
+            )
+            assert response.status_code == 400, f"encoded={encoded}"
+            assert not remote.services.uploads.store._entries
+
+        with monkeypatch.context() as stalled_timeout:
+            stalled_timeout.setattr("nanobot.webui.remote_proxy.UPLOAD_IDLE_TIMEOUT_SECONDS", .1)
+            reader, writer = await asyncio.open_connection("127.0.0.1", remote.proxy.port)
+            try:
+                writer.write((
+                    f"POST /api/attachments HTTP/1.1\r\nHost: 127.0.0.1:{remote.proxy.port}\r\n"
+                    f"Authorization: Bearer {capability['token']}\r\nContent-Type: image/png\r\n"
+                    "Content-Length: 2\r\nConnection: close\r\n\r\nx"
+                ).encode())
+                await writer.drain()
+                stalled_response = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 2)
+                assert b"502 Bad Gateway" in stalled_response
+            finally:
+                writer.close()
+                await writer.wait_closed()
+        retry = await remote.client.post(
+            remote.proxy.origin + capability["path"],
+            content=b"xx",
+            headers={"Authorization": "Bearer " + capability["token"], "Content-Type": "image/png"},
+        )
+        assert retry.status_code == 201, retry.text
+
         headers = {"Authorization": "Bearer " + capability["token"],
                    "Content-Type": "image/png", "X-Attachment-Name": "clipboard.png"}
         response = await remote.client.post(remote.proxy.origin + capability["path"],
@@ -377,6 +450,7 @@ async def test_binary_http_upload_uses_a_live_local_capability(remote):
             headers={"Authorization": "Bearer " + issued["api_token"]})).status_code == 405
         assert (await remote.client.post(remote.proxy.origin + capability["path"], content=raw,
             headers={**headers, "Origin": "https://foreign.test"})).status_code == 403
+
     async with asyncio.timeout(5):
         while remote.services.uploads._tokens:
             await asyncio.sleep(.01)
@@ -385,52 +459,17 @@ async def test_binary_http_upload_uses_a_live_local_capability(remote):
     assert not remote.services.uploads.store._entries
 
 
-@pytest.mark.parametrize("encoded", [False, True], ids=["chunked", "compressed"])
-async def test_binary_upload_rejects_changed_body_framing(remote, encoded):
-    remote.state.binary_upload = True
-    issued = await bootstrap(remote)
+async def test_media_rewriting_range_eviction_and_capability_tampering(remote):
+    for prefix in ("https://images.example", "//cdn.example", "file:///tmp"):
+        remote.proxy._media_cache.clear()
+        external = prefix + MEDIA
+        text = f"![external]({external}) and ![local]({MEDIA})"
+        rewritten = remote.proxy._rewrite(text)
+        assert external in rewritten, prefix
+        assert rewritten.count("/api/media/local/") == 1, prefix
+        assert len(remote.proxy._media_cache) == 1, prefix
+    remote.proxy._media_cache.clear()
 
-    async def chunks():
-        yield b"bytes"
-
-    async with connect(issued["ws_url"] + "?token=" + issued["token"], proxy=None) as ws:
-        capability = json.loads(await ws.recv())["upload"]
-        response = await remote.client.post(remote.proxy.origin + capability["path"],
-            content=b"bytes" if encoded else chunks(), headers={
-                "Authorization": "Bearer " + capability["token"], "Content-Type": "image/png",
-                **({"Content-Encoding": "gzip"} if encoded else {}),
-            })
-        assert response.status_code == 400
-        assert not remote.services.uploads.store._entries
-
-
-async def test_stalled_binary_upload_is_bounded_and_retryable(remote, monkeypatch):
-    remote.state.binary_upload = True
-    issued = await bootstrap(remote)
-    async with connect(issued["ws_url"] + "?token=" + issued["token"], proxy=None) as ws:
-        capability = json.loads(await ws.recv())["upload"]
-        with monkeypatch.context() as stalled_timeout:
-            stalled_timeout.setattr("nanobot.webui.remote_proxy.UPLOAD_IDLE_TIMEOUT_SECONDS", .1)
-            reader, writer = await asyncio.open_connection("127.0.0.1", remote.proxy.port)
-            try:
-                writer.write((
-                    f"POST /api/attachments HTTP/1.1\r\nHost: 127.0.0.1:{remote.proxy.port}\r\n"
-                    f"Authorization: Bearer {capability['token']}\r\nContent-Type: image/png\r\n"
-                    "Content-Length: 2\r\nConnection: close\r\n\r\nx"
-                ).encode())
-                await writer.drain()
-                response = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 2)
-                assert b"502 Bad Gateway" in response
-            finally:
-                writer.close()
-                await writer.wait_closed()
-        response = await remote.client.post(remote.proxy.origin + capability["path"],
-            content=b"xx", headers={"Authorization": "Bearer " + capability["token"],
-                                    "Content-Type": "image/png"})
-        assert response.status_code == 201, response.text
-
-
-async def test_signed_media_wrapped_over_http_and_websocket_and_range_preserved(remote):
     issued = await bootstrap(remote)
     response = await remote.client.get(remote.proxy.origin + "/api/fixture", headers={
         "Authorization": "Bearer " + issued["api_token"],
@@ -449,22 +488,46 @@ async def test_signed_media_wrapped_over_http_and_websocket_and_range_preserved(
     assert remote.seen[-1].headers["Range"] == "bytes=0-4"
     assert (await remote.client.get(remote.proxy.origin + MEDIA)).status_code == 401
 
+    remote.proxy._media_cache.clear()
+    first = remote.proxy._rewrite(MEDIA)
+    for index in range(10001):
+        remote.proxy._rewrite(f"/api/media/BBBBBBBBBBBBBBBBBBBBBB/{index}")
+    assert len(remote.proxy._media_cache) == 10000
+    assert MEDIA not in remote.proxy._media_cache
+    assert (await remote.client.get(remote.proxy.origin + first)).status_code == 206
+    latest = remote.proxy._rewrite(MEDIA)
+    assert (await remote.client.get(remote.proxy.origin + latest)).status_code == 206
+    assert MEDIA.encode() not in base64.urlsafe_b64decode(first.rsplit("/", 1)[1])
+    await remote.proxy.pause()
+    remote.tunnel.resume(remote.profile, remote.port, None)
+    remote.proxy.resume(ROOT, remote.services.tokens.instance_id)
+    assert (await remote.client.get(remote.proxy.origin + first)).status_code == 206
 
-async def test_http_and_websocket_redirects_cannot_disclose_credentials(remote):
-    response = await remote.client.get(remote.proxy.origin + "/redirect")
-    assert response.status_code == 404
-    assert ROOT not in response.text and "location" not in response.headers
-    assert "set-cookie" not in response.headers
-    remote.state.ws_redirect = True
+    prefix, token = latest.rsplit("/", 1)
+    ciphertext = bytearray(base64.urlsafe_b64decode(token))
+    ciphertext[40] ^= 1
+    tampered = prefix + "/" + base64.urlsafe_b64encode(ciphertext).decode()
+    assert (await remote.client.get(remote.proxy.origin + tampered)).status_code == 401
+    remote.proxy.resume(ROOT, "replacement-gateway")
+    assert (await remote.client.get(remote.proxy.origin + latest)).status_code == 401
+
+
+async def test_token_expiry_pause_resume_and_restarts_lifecycle(remote):
     issued = await bootstrap(remote)
+    for grants, token in ((remote.proxy._api, issued["api_token"]), (remote.proxy._ws, issued["token"])):
+        grants[token] = replace(grants[token], expires=time.monotonic() - 1)
+    assert (await remote.client.get(remote.proxy.origin + "/api/fixture", headers={
+        "Authorization": "Bearer " + issued["api_token"],
+    })).status_code == 401
     with pytest.raises(InvalidStatus) as rejected:
         async with connect(issued["ws_url"] + "?token=" + issued["token"], proxy=None):
             pass
-    assert rejected.value.response.status_code == 502
+    assert rejected.value.response.status_code == 401
+    renewed = await bootstrap(remote)
+    assert (await remote.client.get(remote.proxy.origin + "/api/fixture", headers={
+        "Authorization": "Bearer " + renewed["api_token"],
+    })).status_code == 200
 
-
-async def test_pause_keeps_origin_and_revokes_grants_but_allows_renewal(remote):
-    issued = await bootstrap(remote)
     await remote.proxy.pause()
     with socket.socket() as competitor:
         competitor.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -475,9 +538,53 @@ async def test_pause_keeps_origin_and_revokes_grants_but_allows_renewal(remote):
     remote.tunnel.resume(remote.profile, remote.port, None)
     remote.proxy.resume(ROOT, remote.services.tokens.instance_id)
     assert (await remote.client.get(remote.proxy.origin + "/api/fixture", headers={
-        "Authorization": "Bearer " + issued["api_token"],
+        "Authorization": "Bearer " + renewed["api_token"],
     })).status_code == 401
-    assert (await bootstrap(remote))["ws_url"] == issued["ws_url"]
+    resumed = await bootstrap(remote)
+    assert resumed["ws_url"] == renewed["ws_url"]
+
+    assert (await remote.client.get(remote.proxy.origin + "/api/fixture", headers={
+        "Authorization": "Bearer " + resumed["api_token"],
+    })).status_code == 200
+    assert remote.proxy._media_cache
+    remote.proxy.resume(ROOT, "new-instance")
+    assert not remote.proxy._media_cache
+    assert remote.proxy._ws_path != resumed["ws_path"]
+
+    secret, port = remote.proxy.secret, remote.proxy.port
+    await remote.proxy.close()
+    tunnel = await open_tunnel(remote.profile, remote.port)
+    # A new origin also works on Windows while its old exclusive socket lingers.
+    remote.proxy = await RemoteProxy.open(tunnel, ROOT, remote.services.tokens.instance_id,
+                                          excluded_ports={port})
+    try:
+        assert (await remote.client.get(remote.proxy.origin + "/webui/bootstrap", headers={
+            "X-Nanobot-Auth": secret,
+        })).status_code == 401
+        assert (await remote.client.get(remote.proxy.origin + "/api/fixture", headers={
+            "Authorization": "Bearer " + resumed["api_token"],
+        })).status_code == 401
+        restarted = await bootstrap(remote)
+        assert urlsplit(restarted["ws_url"]).path != urlsplit(resumed["ws_url"]).path
+    finally:
+        await remote.proxy.close()
+
+
+async def test_shutdown_cancels_inflight_proxy_requests_before_closing_private_origin(remote):
+    issued = await bootstrap(remote)
+    pending = asyncio.create_task(remote.client.get(remote.proxy.origin + "/api/block", headers={
+        "Authorization": "Bearer " + issued["api_token"],
+    }))
+    await asyncio.wait_for(remote.state.entered.wait(), 3)
+    close = remote.tunnel.close
+
+    async def guarded_close():
+        assert not remote.proxy._tasks
+        await close()
+
+    remote.tunnel.close = guarded_close
+    await asyncio.wait_for(remote.proxy.close(), 5)
+    await asyncio.gather(pending, return_exceptions=True)
 
 
 @pytest.mark.skipif(hasattr(socket, "SO_EXCLUSIVEADDRUSE"), reason="Unix immediate port takeover; Windows keeps exclusive ownership until release")
@@ -504,128 +611,3 @@ async def test_shutdown_replay_contains_only_dead_local_capabilities(remote):
     assert not remote.services.tokens.check_api_token(Request("/api/fixture", Headers({
         "Authorization": "Bearer " + issued["api_token"],
     })))
-
-
-async def test_shutdown_cancels_inflight_proxy_requests_before_closing_private_origin(remote):
-    issued = await bootstrap(remote)
-    pending = asyncio.create_task(remote.client.get(remote.proxy.origin + "/api/block", headers={
-        "Authorization": "Bearer " + issued["api_token"],
-    }))
-    await asyncio.wait_for(remote.state.entered.wait(), 3)
-    close = remote.tunnel.close
-
-    async def guarded_close():
-        assert not remote.proxy._tasks
-        await close()
-
-    remote.tunnel.close = guarded_close
-    await asyncio.wait_for(remote.proxy.close(), 5)
-    await asyncio.gather(pending, return_exceptions=True)
-
-
-async def test_configured_token_issuer_cannot_be_used_through_proxy(remote):
-    remote.services.http.config.token_issue_path = "/assets/token"
-    remote.proxy.resume(ROOT, remote.services.tokens.instance_id, "/assets/token")
-    issued = await bootstrap(remote)
-    for path in ("/assets/token", "/assets/token/", "/assets/token?token=" + issued["api_token"]):
-        response = await remote.client.get(remote.proxy.origin + path, headers={"X-Nanobot-Auth": remote.proxy.secret})
-        assert response.status_code == 403
-    remote.services.http.config.token_issue_path = "/webui/bootstrap"
-    assert (await remote.client.get(remote.proxy.origin + "/webui/bootstrap", headers={
-        "X-Nanobot-Auth": remote.proxy.secret,
-    })).status_code == 502
-
-
-async def test_expired_local_tokens_fail_and_renewal_recovers(remote):
-    issued = await bootstrap(remote)
-    for grants, token in ((remote.proxy._api, issued["api_token"]), (remote.proxy._ws, issued["token"])):
-        grants[token] = replace(grants[token], expires=time.monotonic() - 1)
-    assert (await remote.client.get(remote.proxy.origin + "/api/fixture", headers={
-        "Authorization": "Bearer " + issued["api_token"],
-    })).status_code == 401
-    with pytest.raises(InvalidStatus) as rejected:
-        async with connect(issued["ws_url"] + "?token=" + issued["token"], proxy=None):
-            pass
-    assert rejected.value.response.status_code == 401
-    renewed = await bootstrap(remote)
-    assert (await remote.client.get(remote.proxy.origin + "/api/fixture", headers={
-        "Authorization": "Bearer " + renewed["api_token"],
-    })).status_code == 200
-
-
-async def test_local_restart_rejects_all_old_credentials_and_changes_cache_scope(remote):
-    issued = await bootstrap(remote)
-    secret, port = remote.proxy.secret, remote.proxy.port
-    await remote.proxy.close()
-    tunnel = await open_tunnel(remote.profile, remote.port)
-    # A new origin also works on Windows while its old exclusive socket lingers.
-    remote.proxy = await RemoteProxy.open(tunnel, ROOT, remote.services.tokens.instance_id,
-                                          excluded_ports={port})
-    try:
-        assert (await remote.client.get(remote.proxy.origin + "/webui/bootstrap", headers={
-            "X-Nanobot-Auth": secret,
-        })).status_code == 401
-        assert (await remote.client.get(remote.proxy.origin + "/api/fixture", headers={
-            "Authorization": "Bearer " + issued["api_token"],
-        })).status_code == 401
-        renewed = await bootstrap(remote)
-        assert urlsplit(renewed["ws_url"]).path != urlsplit(issued["ws_url"]).path
-    finally:
-        await remote.proxy.close()
-
-
-async def test_remote_restart_invalidates_media_and_cache_scope(remote):
-    issued = await bootstrap(remote)
-    await remote.client.get(remote.proxy.origin + "/api/fixture", headers={
-        "Authorization": "Bearer " + issued["api_token"],
-    })
-    assert remote.proxy._media_cache
-    remote.proxy.resume(ROOT, "new-instance")
-    assert not remote.proxy._media_cache
-    assert remote.proxy._ws_path != issued["ws_path"]
-
-
-@pytest.mark.parametrize("path", ["/", "/custom/%61pi"])
-async def test_custom_websocket_literal_paths_are_preserved(remote, path):
-    remote.services.http.config.path = path
-    issued = await bootstrap(remote)
-    async with connect(issued["ws_url"] + "?token=" + issued["token"], proxy=None) as ws:
-        assert json.loads(await ws.recv())["ready"] is True
-    assert any(urlsplit(request.path).path == path for request in remote.seen)
-
-
-@pytest.mark.parametrize("prefix", ["https://images.example", "//cdn.example", "file:///tmp"])
-async def test_external_media_like_urls_remain_unchanged(remote, prefix):
-    external = prefix + MEDIA
-    text = f"![external]({external}) and ![local]({MEDIA})"
-    rewritten = remote.proxy._rewrite(text)
-    assert external in rewritten
-    assert rewritten.count("/api/media/local/") == 1
-    assert len(remote.proxy._media_cache) == 1
-
-
-async def test_media_cache_eviction_preserves_old_links_and_new_media(remote):
-    first = remote.proxy._rewrite(MEDIA)
-    for index in range(10001):
-        remote.proxy._rewrite(f"/api/media/BBBBBBBBBBBBBBBBBBBBBB/{index}")
-    assert len(remote.proxy._media_cache) == 10000
-    assert MEDIA not in remote.proxy._media_cache
-    assert (await remote.client.get(remote.proxy.origin + first)).status_code == 206
-    latest = remote.proxy._rewrite(MEDIA)
-    assert (await remote.client.get(remote.proxy.origin + latest)).status_code == 206
-    assert MEDIA.encode() not in base64.urlsafe_b64decode(first.rsplit("/", 1)[1])
-    await remote.proxy.pause()
-    remote.tunnel.resume(remote.profile, remote.port, None)
-    remote.proxy.resume(ROOT, remote.services.tokens.instance_id)
-    assert (await remote.client.get(remote.proxy.origin + first)).status_code == 206
-
-
-async def test_media_capabilities_reject_tampering_and_other_proxy_keys(remote):
-    local = remote.proxy._rewrite(MEDIA)
-    prefix, token = local.rsplit("/", 1)
-    ciphertext = bytearray(base64.urlsafe_b64decode(token))
-    ciphertext[40] ^= 1
-    tampered = prefix + "/" + base64.urlsafe_b64encode(ciphertext).decode()
-    assert (await remote.client.get(remote.proxy.origin + tampered)).status_code == 401
-    remote.proxy.resume(ROOT, "replacement-gateway")
-    assert (await remote.client.get(remote.proxy.origin + local)).status_code == 401

@@ -19,11 +19,10 @@ import {
 } from "@/components/workbench/workbench-model";
 
 describe("workbench model", () => {
-  it("derives standalone panes without persisting virtual tabs", () => {
-    const match = workbenchTabForPane(EMPTY_WORKBENCH_STATE, "pane-a");
-
-    expect(match.tabKey).not.toBe("pane-a");
-    expect(match.tab).toEqual({
+  it("derives standalone panes, persists explicit groups, and handles detach and dissolve", () => {
+    const virtual = workbenchTabForPane(EMPTY_WORKBENCH_STATE, "pane-a");
+    expect(virtual.tabKey).not.toBe("pane-a");
+    expect(virtual.tab).toEqual({
       explicit: false,
       title: null,
       paneKeys: ["pane-a"],
@@ -32,26 +31,20 @@ describe("workbench model", () => {
       splitRatios: [],
     });
     expect(EMPTY_WORKBENCH_STATE.tabs).toEqual({});
-  });
 
-  it("persists only a visible singleton group", () => {
-    const state = createWorkbenchTab(EMPTY_WORKBENCH_STATE, "pane-a");
-    const match = workbenchTabForPane(state, "pane-a");
-
-    expect(workbenchTab(state, match.tabKey)).toMatchObject({
+    const singleton = createWorkbenchTab(EMPTY_WORKBENCH_STATE, "pane-a");
+    const singletonMatch = workbenchTabForPane(singleton, "pane-a");
+    expect(workbenchTab(singleton, singletonMatch.tabKey)).toMatchObject({
       explicit: true,
       paneKeys: ["pane-a"],
     });
-    expect(detachWorkbenchPane(state, match.tabKey, "pane-a").tabs).toEqual({});
-  });
+    expect(detachWorkbenchPane(singleton, singletonMatch.tabKey, "pane-a").tabs).toEqual({});
 
-  it("materializes a group when a pane is added", () => {
-    let state = addWorkbenchPane(EMPTY_WORKBENCH_STATE, "pane-a", "pane-b");
-    const tabKey = workbenchTabForPane(state, "pane-a").tabKey;
-    state = setWorkbenchLayout(state, tabKey, "main-stack");
-    state = renameWorkbenchTab(state, tabKey, "Research");
-
-    expect(workbenchTab(state, tabKey)).toEqual({
+    let named = addWorkbenchPane(EMPTY_WORKBENCH_STATE, "pane-a", "pane-b");
+    const namedTabKey = workbenchTabForPane(named, "pane-a").tabKey;
+    named = setWorkbenchLayout(named, namedTabKey, "main-stack");
+    named = renameWorkbenchTab(named, namedTabKey, "Research");
+    expect(workbenchTab(named, namedTabKey)).toEqual({
       explicit: true,
       title: "Research",
       paneKeys: ["pane-a", "pane-b"],
@@ -59,15 +52,12 @@ describe("workbench model", () => {
       layout: "main-stack",
       splitRatios: [],
     });
-  });
 
-  it("preserves a named group when a pane is detached", () => {
-    let state = addWorkbenchPane(EMPTY_WORKBENCH_STATE, "pane-a", "pane-b");
-    const tabKey = workbenchTabForPane(state, "pane-a").tabKey;
-    state = renameWorkbenchTab(state, tabKey, "Research");
-    state = detachWorkbenchPane(state, tabKey, "pane-b");
-
-    expect(workbenchTab(state, tabKey)).toEqual({
+    let namedAfterDetach = addWorkbenchPane(EMPTY_WORKBENCH_STATE, "pane-a", "pane-b");
+    const detachKey = workbenchTabForPane(namedAfterDetach, "pane-a").tabKey;
+    namedAfterDetach = renameWorkbenchTab(namedAfterDetach, detachKey, "Research");
+    namedAfterDetach = detachWorkbenchPane(namedAfterDetach, detachKey, "pane-b");
+    expect(workbenchTab(namedAfterDetach, detachKey)).toEqual({
       explicit: true,
       title: "Research",
       paneKeys: ["pane-a"],
@@ -75,81 +65,48 @@ describe("workbench model", () => {
       layout: "columns",
       splitRatios: [],
     });
-    expect(normalizeWorkbenchState(state)).toEqual(state);
-    expect(reconcileWorkbench(state, new Set(["pane-a"]))).toEqual(state);
-  });
+    expect(normalizeWorkbenchState(namedAfterDetach)).toEqual(namedAfterDetach);
+    expect(reconcileWorkbench(namedAfterDetach, new Set(["pane-a"]))).toEqual(namedAfterDetach);
 
-  it("detaches a pane without persisting its standalone projection", () => {
-    let state = addWorkbenchPane(EMPTY_WORKBENCH_STATE, "pane-a", "pane-b");
-    const tabKey = workbenchTabForPane(state, "pane-a").tabKey;
-    state = createWorkbenchTab(state, "pane-a");
-    state = addWorkbenchPane(state, "pane-a", "pane-c");
-    state = detachWorkbenchPane(state, tabKey, "pane-a");
+    let multi = addWorkbenchPane(EMPTY_WORKBENCH_STATE, "pane-a", "pane-b");
+    const multiKey = workbenchTabForPane(multi, "pane-a").tabKey;
+    multi = createWorkbenchTab(multi, "pane-a");
+    multi = addWorkbenchPane(multi, "pane-a", "pane-c");
+    multi = detachWorkbenchPane(multi, multiKey, "pane-a");
+    expect(workbenchTab(multi, multiKey)?.paneKeys).toEqual(["pane-b", "pane-c"]);
+    expect(workbenchTabForPane(multi, "pane-a").tab.paneKeys).toEqual(["pane-a"]);
+    expect(Object.values(multi.tabs).some((tab) => tab.paneKeys.includes("pane-a"))).toBe(false);
 
-    expect(workbenchTab(state, tabKey)?.paneKeys).toEqual(["pane-b", "pane-c"]);
-    expect(workbenchTabForPane(state, "pane-a").tab.paneKeys).toEqual(["pane-a"]);
-    expect(Object.values(state.tabs).some((tab) => tab.paneKeys.includes("pane-a"))).toBe(false);
-  });
-
-  it("dissolves a group into derived standalone panes", () => {
     const grouped = addWorkbenchPane(EMPTY_WORKBENCH_STATE, "pane-a", "pane-b");
-    const tabKey = workbenchTabForPane(grouped, "pane-a").tabKey;
-    const state = dissolveWorkbenchTab(grouped, tabKey);
-
-    expect(state.tabs).toEqual({});
-    expect(workbenchTabForPane(state, "pane-a").tab.paneKeys).toEqual(["pane-a"]);
-    expect(workbenchTabForPane(state, "pane-b").tab.paneKeys).toEqual(["pane-b"]);
+    const dissolved = dissolveWorkbenchTab(grouped, workbenchTabForPane(grouped, "pane-a").tabKey);
+    expect(dissolved.tabs).toEqual({});
+    expect(workbenchTabForPane(dissolved, "pane-a").tab.paneKeys).toEqual(["pane-a"]);
+    expect(workbenchTabForPane(dissolved, "pane-b").tab.paneKeys).toEqual(["pane-b"]);
   });
 
-  it("moves panes symmetrically and removes an implicit singleton source", () => {
-    let state = addWorkbenchPane(EMPTY_WORKBENCH_STATE, "pane-a", "pane-b");
-    const sourceTabKey = workbenchTabForPane(state, "pane-a").tabKey;
-    state = createWorkbenchTab(state, "pane-c");
-    const targetTabKey = workbenchTabForPane(state, "pane-c").tabKey;
+  it("moves panes symmetrically, keeps layout order independent, and caps groups at four panes", () => {
+    let moved = addWorkbenchPane(EMPTY_WORKBENCH_STATE, "pane-a", "pane-b");
+    const sourceTabKey = workbenchTabForPane(moved, "pane-a").tabKey;
+    moved = createWorkbenchTab(moved, "pane-c");
+    const targetTabKey = workbenchTabForPane(moved, "pane-c").tabKey;
+    moved = attachWorkbenchPane(moved, targetTabKey, "pane-a");
+    expect(workbenchTab(moved, sourceTabKey)).toBeNull();
+    expect(workbenchTab(moved, targetTabKey)?.paneKeys).toEqual(["pane-c", "pane-a"]);
+    moved = attachWorkbenchPane(moved, targetTabKey, "pane-b");
+    expect(workbenchTab(moved, targetTabKey)?.paneKeys).toEqual(["pane-c", "pane-a", "pane-b"]);
 
-    state = attachWorkbenchPane(state, targetTabKey, "pane-a");
-    expect(workbenchTab(state, sourceTabKey)).toBeNull();
-    expect(workbenchTab(state, targetTabKey)?.paneKeys).toEqual(["pane-c", "pane-a"]);
+    let ordered = addWorkbenchPane(EMPTY_WORKBENCH_STATE, "pane-a", "pane-b");
+    ordered = addWorkbenchPane(ordered, "pane-a", "pane-c");
+    const orderKey = workbenchTabForPane(ordered, "pane-a").tabKey;
+    ordered = setWorkbenchPaneLayoutOrder(ordered, orderKey, ["pane-b", "pane-c", "pane-a"]);
+    expect(workbenchTab(ordered, orderKey)?.paneKeys).toEqual(["pane-a", "pane-b", "pane-c"]);
+    expect(workbenchTab(ordered, orderKey)?.layoutPaneKeys).toEqual(["pane-b", "pane-c", "pane-a"]);
 
-    state = attachWorkbenchPane(state, targetTabKey, "pane-b");
-    expect(workbenchTab(state, targetTabKey)?.paneKeys).toEqual([
-      "pane-c",
-      "pane-a",
-      "pane-b",
-    ]);
-  });
-
-  it("keeps membership independent from workspace pane order", () => {
-    let state = addWorkbenchPane(EMPTY_WORKBENCH_STATE, "pane-a", "pane-b");
-    state = addWorkbenchPane(state, "pane-a", "pane-c");
-    const tabKey = workbenchTabForPane(state, "pane-a").tabKey;
-
-    state = setWorkbenchPaneLayoutOrder(state, tabKey, ["pane-b", "pane-c", "pane-a"]);
-    expect(workbenchTab(state, tabKey)?.paneKeys).toEqual(["pane-a", "pane-b", "pane-c"]);
-    expect(workbenchTab(state, tabKey)?.layoutPaneKeys).toEqual([
-      "pane-b",
-      "pane-c",
-      "pane-a",
-    ]);
-  });
-
-  it("stores resize ratios and resets them when geometry changes", () => {
-    let state = addWorkbenchPane(EMPTY_WORKBENCH_STATE, "pane-a", "pane-b");
-    const tabKey = workbenchTabForPane(state, "pane-a").tabKey;
-    state = setWorkbenchSplitRatios(state, tabKey, [0.35]);
-
-    expect(workbenchTab(state, tabKey)?.splitRatios).toEqual([0.35]);
-    state = setWorkbenchLayout(state, tabKey, "rows");
-    expect(workbenchTab(state, tabKey)?.splitRatios).toEqual([]);
-  });
-
-  it("caps a group at four panes", () => {
-    let state = addWorkbenchPane(EMPTY_WORKBENCH_STATE, "pane-a", "pane-1");
+    let capped = addWorkbenchPane(EMPTY_WORKBENCH_STATE, "pane-a", "pane-1");
     for (let index = 2; index <= MAX_WORKBENCH_PANES; index += 1) {
-      state = addWorkbenchPane(state, "pane-a", `pane-${index}`);
+      capped = addWorkbenchPane(capped, "pane-a", `pane-${index}`);
     }
-    const tabKey = workbenchTabForPane(state, "pane-a").tabKey;
-    expect(workbenchTab(state, tabKey)?.paneKeys).toEqual([
+    expect(workbenchTab(capped, workbenchTabForPane(capped, "pane-a").tabKey)?.paneKeys).toEqual([
       "pane-a",
       "pane-1",
       "pane-2",
@@ -157,7 +114,16 @@ describe("workbench model", () => {
     ]);
   });
 
-  it("repairs persisted groups without materializing missing sessions", () => {
+  it("stores resize ratios and resets them when geometry changes", () => {
+    let state = addWorkbenchPane(EMPTY_WORKBENCH_STATE, "pane-a", "pane-b");
+    const tabKey = workbenchTabForPane(state, "pane-a").tabKey;
+    state = setWorkbenchSplitRatios(state, tabKey, [0.35]);
+    expect(workbenchTab(state, tabKey)?.splitRatios).toEqual([0.35]);
+    state = setWorkbenchLayout(state, tabKey, "rows");
+    expect(workbenchTab(state, tabKey)?.splitRatios).toEqual([]);
+  });
+
+  it("repairs persisted groups and keeps state sparse across thousands of standalone sessions", () => {
     const state = normalizeWorkbenchState({
       version: 1,
       tabs: {
@@ -176,11 +142,7 @@ describe("workbench model", () => {
         },
       },
     });
-    const reconciled = reconcileWorkbench(
-      state,
-      new Set(["pane-a", "pane-b", "pane-c"]),
-    );
-
+    const reconciled = reconcileWorkbench(state, new Set(["pane-a", "pane-b", "pane-c"]));
     expect(workbenchTab(reconciled, "alpha")).toEqual({
       explicit: true,
       title: "Alpha",
@@ -191,12 +153,8 @@ describe("workbench model", () => {
     });
     expect(Object.keys(reconciled.tabs)).toEqual(["alpha"]);
     expect(workbenchTabForPane(reconciled, "pane-c").tab.paneKeys).toEqual(["pane-c"]);
-  });
 
-  it("keeps persisted state sparse with thousands of standalone sessions", () => {
     const sessionKeys = Array.from({ length: 2_000 }, (_, index) => `pane-${index}`);
-    const reconciled = reconcileWorkbench(EMPTY_WORKBENCH_STATE, new Set(sessionKeys));
-
-    expect(reconciled.tabs).toEqual({});
+    expect(reconcileWorkbench(EMPTY_WORKBENCH_STATE, new Set(sessionKeys)).tabs).toEqual({});
   });
 });

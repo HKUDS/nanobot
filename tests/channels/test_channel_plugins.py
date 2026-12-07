@@ -107,6 +107,60 @@ class _FakeMultiChannel(BaseChannel):
         pass
 
 
+class _StubResponse:
+    status_code = 200
+
+    def raise_for_status(self):
+        return None
+
+    def json(self):
+        return {"text": "hello"}
+
+
+class _ChannelWithAllowFrom(BaseChannel):
+    """Channel with configurable allow_from."""
+
+    name = "withallow"
+    display_name = "With Allow"
+
+    def __init__(self, config, bus, allow_from):
+        super().__init__(config, bus)
+        if isinstance(self.config, dict):
+            self.config["allow_from"] = allow_from
+        else:
+            self.config.allow_from = allow_from
+
+    async def start(self) -> None:
+        pass
+
+    async def stop(self) -> None:
+        pass
+
+    async def send(self, msg: OutboundMessage) -> None:
+        pass
+
+
+class _StartableChannel(BaseChannel):
+    """Channel that tracks start/stop calls."""
+
+    name = "startable"
+    display_name = "Startable"
+
+    def __init__(self, config, bus):
+        super().__init__(config, bus)
+        self.started = False
+        self.stopped = False
+
+    async def start(self) -> None:
+        self.started = True
+
+    async def stop(self) -> None:
+        self.stopped = True
+
+    async def send(self, msg: OutboundMessage) -> None:
+        pass
+
+
 def _fake_multi_instance_specs(section, *, enabled_only=True):
     instances = section.get("instances", []) if isinstance(section, dict) else []
     return [
@@ -204,8 +258,6 @@ def _stub_channel_packages(
     monkeypatch: pytest.MonkeyPatch,
     *names: str,
 ) -> None:
-    from nanobot.channels.plugin import load_channel_package
-
     plugins = [load_channel_package(name) for name in names]
     assert all(plugin is not None for plugin in plugins)
     _stub_channel_registry(monkeypatch, *(plugin for plugin in plugins if plugin is not None))
@@ -239,28 +291,55 @@ def _stub_optional_feature_cli(
         )
 
 
-def test_channels_config_accepts_unknown_keys():
-    cfg = ChannelsConfig.model_validate({
+def _stub_async_client(captured: dict[str, object]):
+    """Return an httpx.AsyncClient stub that records POST calls into *captured*."""
+
+    class _AsyncClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def post(self, url, headers=None, files=None, timeout=None):
+            captured["files"] = files
+            return _StubResponse()
+
+    return _AsyncClient()
+
+
+def _make_bare_manager(send_max_retries: int = 3) -> tuple[ChannelManager, SimpleNamespace]:
+    fake_config = SimpleNamespace(
+        channels=ChannelsConfig(send_max_retries=send_max_retries),
+        providers=SimpleNamespace(groq=SimpleNamespace(api_key="")),
+    )
+    mgr = ChannelManager.__new__(ChannelManager)
+    mgr.config = fake_config
+    mgr.bus = MessageBus()
+    mgr.channels = {}
+    mgr._dispatch_task = None
+    mgr._outbound_sends = asyncio.Semaphore(32)
+    return mgr, fake_config
+
+
+def test_channels_config_extras_and_delivery_defaults():
+    cfg_extra = ChannelsConfig.model_validate({
         "myplugin": {"enabled": True, "token": "abc"},
     })
-    extra = cfg.model_extra
+    extra = cfg_extra.model_extra
     assert extra is not None
     assert extra["myplugin"]["enabled"] is True
     assert extra["myplugin"]["token"] == "abc"
 
-
-def test_channels_config_getattr_returns_extra():
-    cfg = ChannelsConfig.model_validate({"myplugin": {"enabled": True}})
-    section = getattr(cfg, "myplugin", None)
+    cfg_getattr = ChannelsConfig.model_validate({"myplugin": {"enabled": True}})
+    section = getattr(cfg_getattr, "myplugin", None)
     assert isinstance(section, dict)
     assert section["enabled"] is True
 
-
-def test_channels_config_keeps_shared_delivery_defaults():
-    cfg = ChannelsConfig()
-    assert cfg.send_progress is True
-    assert cfg.send_tool_hints is True
-    assert cfg.extract_document_text is True
+    defaults = ChannelsConfig()
+    assert defaults.send_progress is True
+    assert defaults.send_tool_hints is True
+    assert defaults.extract_document_text is True
 
     opted_out = ChannelsConfig.model_validate({
         "sendToolHints": False,
@@ -270,9 +349,31 @@ def test_channels_config_keeps_shared_delivery_defaults():
     assert opted_out.extract_document_text is False
 
 
-@pytest.mark.parametrize(
-    "name",
-    [
+def test_channels_config_retries_and_transcription_language_validation():
+    from pydantic import ValidationError
+
+    cfg = ChannelsConfig()
+    assert hasattr(cfg, "send_max_retries")
+    assert cfg.send_max_retries == 3
+
+    for invalid_retries in (100, -1, 11):
+        with pytest.raises(ValidationError):
+            ChannelsConfig(send_max_retries=invalid_retries)
+    assert ChannelsConfig(send_max_retries=0).send_max_retries == 0
+    assert ChannelsConfig(send_max_retries=10).send_max_retries == 10
+
+    assert ChannelsConfig(transcription_language="en").transcription_language == "en"
+    assert ChannelsConfig(transcription_language="kor").transcription_language == "kor"
+    assert ChannelsConfig(transcription_language=None).transcription_language is None
+    for invalid_lang in ("EN", "english", "en-US"):
+        with pytest.raises(ValidationError):
+            ChannelsConfig(transcription_language=invalid_lang)
+
+
+def test_channel_packages_own_validation_connectors_and_onboarding_defaults():
+    from nanobot.channels.connect import ManagedChannelConnector
+
+    for name in (
         "websocket",
         "telegram",
         "discord",
@@ -284,36 +385,25 @@ def test_channels_config_keeps_shared_delivery_defaults():
         "weixin",
         "whatsapp",
         "whatsapp_agent",
-    ],
-)
-def test_special_setup_validation_is_owned_by_channel_package(name: str):
-    plugin = load_channel_package(name)
+    ):
+        plugin = load_channel_package(name)
+        assert plugin is not None, f"missing channel package: {name}"
+        assert plugin.setup is not None, f"missing setup spec: {name}"
+        assert plugin.setup.validator is not None, f"missing validator: {name}"
+        assert plugin.setup.validator.__module__ == f"nanobot.channels.{name}.validation"
 
-    assert plugin is not None
-    assert plugin.setup is not None
-    assert plugin.setup.validator is not None
-    assert plugin.setup.validator.__module__ == f"nanobot.channels.{name}.validation"
+    for name in ("feishu", "linear", "qq", "weixin", "whatsapp"):
+        plugin = load_channel_package(name)
+        assert plugin is not None, f"missing channel package: {name}"
+        assert plugin.connector is not None, f"missing connector: {name}"
+        assert plugin.connector.startswith(f"nanobot.channels.{name}.")
+        connector = plugin.load_connector()
+        assert connector.__class__.__module__ == f"nanobot.channels.{name}.connect"
+        assert isinstance(connector, ManagedChannelConnector)
+        assert connector.has_pending_work is False
 
-
-@pytest.mark.parametrize("name", ["feishu", "linear", "qq", "weixin", "whatsapp"])
-def test_interactive_connector_is_owned_by_channel_package(name: str):
-    from nanobot.channels.connect import ManagedChannelConnector
-
-    plugin = load_channel_package(name)
-
-    assert plugin is not None
-    assert plugin.connector is not None
-    assert plugin.connector.startswith(f"nanobot.channels.{name}.")
-    connector = plugin.load_connector()
-    assert connector.__class__.__module__ == f"nanobot.channels.{name}.connect"
-    assert isinstance(connector, ManagedChannelConnector)
-    assert connector.has_pending_work is False
-
-
-def test_descriptor_defaults_cover_onboarding_fields_without_runtime_import():
     qq = load_channel_package("qq")
     email = load_channel_package("email")
-
     assert qq is not None
     assert email is not None
     assert channel_default_config(qq)["msgFormat"] == "plain"
@@ -321,483 +411,9 @@ def test_descriptor_defaults_cover_onboarding_fields_without_runtime_import():
     assert channel_default_config(email)["smtpPort"] == 587
 
 
-def test_channel_manager_delegates_instance_expansion_to_channel(monkeypatch: pytest.MonkeyPatch):
-    _stub_channel_registry(monkeypatch, _channel_plugin(_FakeMultiChannel))
+def test_channel_manifest_validation_and_runtime_config_init():
+    from nanobot.channels.dingtalk.runtime import DingTalkChannel
 
-    cfg = Config.model_validate({
-        "channels": {
-            "multi": {
-                "enabled": True,
-                "instances": [
-                    {
-                        "id": "default",
-                        "enabled": True,
-                        "token": "default",
-                    },
-                    {
-                        "id": "product",
-                        "enabled": True,
-                        "token": "product",
-                    },
-                    {
-                        "id": "off",
-                        "enabled": False,
-                        "token": "off",
-                    },
-                ]
-            }
-        }
-    })
-
-    manager = ChannelManager(cfg, MessageBus())
-
-    assert set(manager.channels) == {"multi", "multi.product"}
-    assert manager.channels["multi"].name == "multi"
-    assert manager.channels["multi.product"].name == "multi.product"
-
-
-def test_channel_manager_loads_descriptor_but_not_disabled_runtime(monkeypatch):
-    load_calls: list[str] = []
-    plugin = ChannelPlugin(
-        name="fakeplugin",
-        display_name="Fake Plugin",
-        runtime="missing.fakeplugin.runtime:FakePlugin",
-    )
-    config = Config.model_validate({
-        "channels": {
-            "fakeplugin": {
-                "enabled": False,
-                "instances": [{"enabled": True}],
-            }
-        }
-    })
-
-    monkeypatch.setattr(
-        "nanobot.channels.registry._channel_package_names",
-        lambda: ["fakeplugin"],
-    )
-    monkeypatch.setattr(
-        "nanobot.channels.registry.load_channel_package",
-        lambda _name: load_calls.append("descriptor") or plugin,
-    )
-
-    manager = ChannelManager(config, MessageBus())
-
-    assert manager.channels == {}
-    assert load_calls == ["descriptor"]
-
-
-def test_feature_payload_uses_unified_instance_activation(monkeypatch):
-    from nanobot.optional_features import optional_features_payload
-
-    config = Config.model_validate({
-        "channels": {
-            "multi": {
-                "enabled": False,
-                "instances": [{"id": "default", "enabled": True}],
-            }
-        }
-    })
-    _stub_channel_registry(monkeypatch, _channel_plugin(_FakeMultiChannel))
-    monkeypatch.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
-
-    payload = optional_features_payload(config=config)
-
-    assert payload["features"][0]["enabled"] is True
-    assert payload["features"][0]["ready"] is True
-    assert payload["features"][0]["status"] == "enabled"
-    assert payload["enabled_count"] == 1
-
-
-def test_multi_plugin_action_defaults_to_default_instance(
-    monkeypatch,
-    tmp_path,
-):
-    from nanobot.config import loader
-    from nanobot.webui.nanobot_features_api import nanobot_features_action
-
-    class _ManagedMultiPlugin(_FakeMultiChannel):
-        name = "managedmulti"
-
-    config_path = tmp_path / "config.json"
-    config_path.write_text(
-        json.dumps({
-            "channels": {
-                "managedmulti": {
-                    "enabled": True,
-                    "instances": [
-                        {"id": "default", "enabled": True, "token": "default"},
-                        {"id": "product", "enabled": True, "token": "product"},
-                    ],
-                }
-            }
-        }),
-        encoding="utf-8",
-    )
-    monkeypatch.setattr(loader, "_current_config_path", config_path)
-    _stub_channel_registry(
-        monkeypatch,
-        _channel_plugin(_ManagedMultiPlugin, management=_fake_multi_management()),
-    )
-    monkeypatch.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
-
-    disabled = nanobot_features_action("disable", {"name": ["managedmulti"]})
-    saved = json.loads(config_path.read_text(encoding="utf-8"))["channels"]["managedmulti"]
-    assert saved["enabled"] is True
-    assert [item["enabled"] for item in saved["instances"]] == [False, True]
-    assert disabled["features"][0]["enabled"] is True
-
-    enabled = nanobot_features_action("enable", {"name": ["managedmulti"]})
-    saved = json.loads(config_path.read_text(encoding="utf-8"))["channels"]["managedmulti"]
-    assert saved["enabled"] is True
-    assert [item["enabled"] for item in saved["instances"]] == [True, True]
-    assert enabled["features"][0]["enabled"] is True
-
-    explicit = nanobot_features_action(
-        "disable",
-        {"name": ["managedmulti"], "instance_id": ["default"]},
-    )
-    saved = json.loads(config_path.read_text(encoding="utf-8"))["channels"]["managedmulti"]
-    assert saved["enabled"] is True
-    assert [item["enabled"] for item in saved["instances"]] == [False, True]
-    assert explicit["features"][0]["enabled"] is True
-
-
-async def test_single_channel_enable_applies_defaults_before_hot_reload(
-    monkeypatch,
-    tmp_path,
-):
-    from nanobot.config import loader
-    from nanobot.webui.nanobot_features_api import nanobot_features_action
-
-    class _SingleDefaultsPlugin(_FakePlugin):
-        name = "singleplugin"
-
-        @classmethod
-        def default_config(cls):
-            return {
-                "enabled": False,
-                "endpoint": "https://plugin.example/api",
-                "retries": 3,
-            }
-
-        def __init__(self, config, bus):
-            super().__init__(config, bus)
-            self.endpoint = config["endpoint"]
-            self.retries = config["retries"]
-
-    config_path = tmp_path / "config.json"
-    config_path.write_text(
-        json.dumps({"channels": {"singleplugin": {"enabled": False}}}),
-        encoding="utf-8",
-    )
-    monkeypatch.setattr(loader, "_current_config_path", config_path)
-    _stub_channel_registry(monkeypatch, _channel_plugin(_SingleDefaultsPlugin))
-    monkeypatch.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
-    manager = ChannelManager(
-        Config.model_validate({"channels": {"singleplugin": {"enabled": False}}}),
-        MessageBus(),
-    )
-
-    payload = nanobot_features_action("enable", {"name": ["singleplugin"]})
-    hot_reload = await manager.apply_channel_feature_action("enable", "singleplugin")
-
-    saved = json.loads(config_path.read_text(encoding="utf-8"))["channels"]["singleplugin"]
-    assert saved == {
-        "enabled": True,
-        "endpoint": "https://plugin.example/api",
-        "retries": 3,
-    }
-    assert payload["features"][0]["enabled"] is True
-    assert hot_reload["ok"] is True
-    assert hot_reload["requires_restart"] is False
-    assert set(manager.channels) == {"singleplugin"}
-    assert manager.channels["singleplugin"].endpoint == "https://plugin.example/api"
-    assert manager.channels["singleplugin"].retries == 3
-
-
-def test_channel_manager_preserves_single_instance_plugin_owned_instances(monkeypatch):
-    _stub_channel_registry(monkeypatch, _channel_plugin(_FakePlugin))
-    config = Config.model_validate({
-        "channels": {
-            "fakeplugin": {
-                "enabled": True,
-                "instances": ["plugin-owned-value"],
-            }
-        }
-    })
-
-    manager = ChannelManager(config, MessageBus())
-
-    assert set(manager.channels) == {"fakeplugin"}
-    assert manager.channels["fakeplugin"].config["instances"] == ["plugin-owned-value"]
-
-
-def test_discover_plugins_loads_package_descriptors():
-    from nanobot.channels.registry import discover_plugins
-
-    plugin = _channel_plugin(_FakeLine)
-    with (
-        patch("nanobot.channels.registry._channel_package_names", return_value=["line"]),
-        patch("nanobot.channels.registry.load_channel_package", return_value=plugin),
-    ):
-        result = discover_plugins()
-
-    assert "line" in result
-    assert isinstance(result["line"], ChannelPlugin)
-
-
-def test_plugin_setup_contract_drives_feature_payload(monkeypatch: pytest.MonkeyPatch):
-    from nanobot.optional_features import optional_features_payload
-
-    config = Config.model_validate({
-        "channels": {
-            "setupplugin": {
-                "enabled": False,
-                "token": "plugin-secret",
-                "region": "eu",
-            }
-        }
-    })
-    _stub_channel_registry(
-        monkeypatch,
-        _channel_plugin(_SetupPlugin, setup=_SETUP_PLUGIN_SPEC),
-    )
-    monkeypatch.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
-
-    payload = optional_features_payload(config=config)
-
-    feature = payload["features"][0]
-    assert feature["configured"] is True
-    assert feature["setup"] == {
-        "fields": [
-            {
-                "key": "channels.setupplugin.token",
-                "field": "token",
-                "kind": "secret",
-                "choices": [],
-                "required": True,
-            },
-            {
-                "key": "channels.setupplugin.region",
-                "field": "region",
-                "kind": "enum",
-                "choices": ["eu", "us"],
-                "required": False,
-            },
-        ],
-        "requirements": [
-            {"alternatives": [["channels.setupplugin.token"]]},
-        ],
-        "official_url": "https://plugin.example/setup",
-    }
-    assert feature["configured_fields"] == [
-        "channels.setupplugin.token",
-        "channels.setupplugin.region",
-    ]
-    assert feature["config_values"] == {"channels.setupplugin.region": "eu"}
-
-
-def test_plugin_contract_error_is_isolated_in_feature_payload(monkeypatch):
-    from nanobot.optional_features import optional_features_payload
-
-    class _BrokenPlugin(_FakePlugin):
-        name = "broken"
-        display_name = "Broken"
-
-    def broken_instance_specs(section, *, enabled_only=True):
-        raise ValueError("malformed plugin instance config")
-
-    config = Config.model_validate({
-        "channels": {
-            "broken": {"enabled": True},
-            "setupplugin": {"enabled": False, "token": "plugin-secret"},
-        }
-    })
-    _stub_channel_registry(
-        monkeypatch,
-        _channel_plugin(
-            _BrokenPlugin,
-            management=ChannelManagementSpec(
-                multi_instance=True,
-                instance_specs=broken_instance_specs,
-                update_instance_config=lambda section, values, *, instance_id="default": values,
-            ),
-        ),
-        _channel_plugin(_SetupPlugin, setup=_SETUP_PLUGIN_SPEC),
-    )
-    monkeypatch.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
-
-    payload = optional_features_payload(config=config)
-
-    features = {feature["name"]: feature for feature in payload["features"]}
-    assert features["broken"] == {
-        "name": "broken",
-        "display_name": "Broken",
-        "type": "channel",
-        "capabilities": [],
-        "settings_visible": True,
-        "setup": {"fields": [], "requirements": []},
-        "enabled": False,
-        "configured": False,
-        "installed": True,
-        "requires_dependencies": False,
-        "ready": False,
-        "status": "invalid_config",
-        "install_supported": True,
-        "requires_restart": True,
-        "error": "Channel configuration could not be inspected.",
-    }
-    assert features["setupplugin"]["configured"] is True
-
-
-def test_plugin_setup_contract_drives_save_and_validation(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-):
-    from nanobot.channels.validation import validate_channel_config
-    from nanobot.config import loader
-    from nanobot.webui.settings_routes import WebUISettingsRouter
-    from nanobot.webui.settings_services import WebUISettingsServices
-
-    config_path = tmp_path / "config.json"
-    save_config(Config(), config_path)
-    monkeypatch.setattr(loader, "_current_config_path", config_path)
-    _stub_channel_registry(
-        monkeypatch,
-        _channel_plugin(_SetupPlugin, setup=_SETUP_PLUGIN_SPEC),
-    )
-    router = object.__new__(WebUISettingsRouter)
-    router.settings = WebUISettingsServices.create(config_path)
-
-    saved = router._save_channel_config_values(
-        "setupplugin",
-        {
-            "channels.setupplugin.token": "plugin-secret",
-            "channels.setupplugin.region": "eu",
-        },
-    )
-    validation = validate_channel_config("setupplugin")
-
-    assert saved == [
-        "channels.setupplugin.token",
-        "channels.setupplugin.region",
-    ]
-    assert load_config(config_path).channels.setupplugin["token"] == "plugin-secret"
-    assert validation["status"] == "connected"
-    assert validation["checks"][0]["id"] == "plugin"
-
-
-def test_generic_plugin_validation_enforces_composite_requirements(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    from nanobot.channels.validation import validate_channel_config
-    from nanobot.config import loader
-
-    class _CompositeSetupPlugin(_FakePlugin):
-        name = "compositeplugin"
-
-    setup_spec = ChannelSetupSpec(
-        fields={
-            "password": ChannelFieldSpec(kind="secret"),
-            "accessToken": ChannelFieldSpec(kind="secret"),
-            "deviceId": ChannelFieldSpec(),
-        },
-        required=(
-            SetupRequirement.one_of(
-                ("password",),
-                ("accessToken", "deviceId"),
-            ),
-        ),
-    )
-
-    config_path = tmp_path / "config.json"
-    save_config(Config(), config_path)
-    monkeypatch.setattr(loader, "_current_config_path", config_path)
-    _stub_channel_registry(
-        monkeypatch,
-        _channel_plugin(_CompositeSetupPlugin, setup=setup_spec),
-    )
-
-    missing = validate_channel_config("compositeplugin")
-    partial = validate_channel_config(
-        "compositeplugin",
-        {"channels.compositeplugin.accessToken": "token"},
-    )
-    complete = validate_channel_config(
-        "compositeplugin",
-        {
-            "channels.compositeplugin.accessToken": "token",
-            "channels.compositeplugin.deviceId": "DEVICE",
-        },
-    )
-
-    assert missing["status"] == "needs_setup"
-    assert missing["can_enable"] is False
-    assert "password" in missing["missing_fields"]
-    assert partial["status"] == "needs_setup"
-    assert partial["can_enable"] is False
-    assert "deviceId" in partial["missing_fields"]
-    assert complete["status"] == "configured"
-    assert complete["can_enable"] is True
-
-
-def test_webui_save_rejects_duplicate_feishu_ids_without_writing(monkeypatch, tmp_path):
-    from nanobot.config import loader
-    from nanobot.webui.settings_api import WebUISettingsError
-    from nanobot.webui.settings_routes import WebUISettingsRouter
-    from nanobot.webui.settings_services import WebUISettingsServices
-
-    config_path = tmp_path / "config.json"
-    config_path.write_text(
-        json.dumps({
-            "channels": {
-                "feishu": {
-                    "instances": [
-                        {"id": "default", "enabled": True, "appId": "A"},
-                        {"id": "default", "enabled": False, "appId": "B"},
-                    ]
-                }
-            }
-        }),
-        encoding="utf-8",
-    )
-    before = config_path.read_text(encoding="utf-8")
-    monkeypatch.setattr(loader, "_current_config_path", config_path)
-    router = object.__new__(WebUISettingsRouter)
-    router.settings = WebUISettingsServices.create(config_path)
-
-    with pytest.raises(WebUISettingsError, match="duplicate Feishu instance id 'default'") as error:
-        router._save_channel_config_values(
-            "feishu",
-            {"channels.feishu.appId": "updated"},
-        )
-
-    assert error.value.status == 400
-    assert config_path.read_text(encoding="utf-8") == before
-
-
-def test_discover_plugins_skips_names_outside_enabled_set():
-    from nanobot.channels.registry import discover_plugins
-
-    loaded: list[str] = []
-
-    def _load_disabled(_name: str):
-        loaded.append("disabled")
-        return _channel_plugin(_FakePlugin)
-
-    with (
-        patch("nanobot.channels.registry._channel_package_names", return_value=["disabled"]),
-        patch("nanobot.channels.registry.load_channel_package", side_effect=_load_disabled),
-    ):
-        result = discover_plugins({"enabled"})
-
-    assert result == {}
-    assert loaded == []
-
-
-def test_channel_manifest_rejects_invalid_dependency_metadata():
     with pytest.raises(TypeError, match="tuple of requirements"):
         ChannelPlugin(
             name="broken",
@@ -813,9 +429,43 @@ def test_channel_manifest_rejects_invalid_dependency_metadata():
             dependencies=("not a requirement ???",),
         )
 
+    cfg = DingTalkChannel.default_config()
+    assert isinstance(cfg, dict)
+    assert cfg["enabled"] is False
+    assert "clientId" in cfg
 
-def test_discover_plugins_handles_load_error():
-    from nanobot.channels.registry import discover_plugins
+    ch = DingTalkChannel(
+        {"enabled": False, "clientId": "test-id", "allowFrom": ["*"]},
+        MessageBus(),
+    )
+    assert ch.config.client_id == "test-id"
+    assert ch.config.allow_from == ["*"]
+
+
+def test_discover_plugins_and_discover_all_package_filtering():
+    from nanobot.channels.registry import discover_all, discover_plugins
+
+    plugin = _channel_plugin(_FakeLine)
+    with (
+        patch("nanobot.channels.registry._channel_package_names", return_value=["line"]),
+        patch("nanobot.channels.registry.load_channel_package", return_value=plugin),
+    ):
+        result = discover_plugins()
+    assert "line" in result
+    assert isinstance(result["line"], ChannelPlugin)
+
+    loaded: list[str] = []
+
+    def _load_disabled(_name: str):
+        loaded.append("disabled")
+        return _channel_plugin(_FakePlugin)
+
+    with (
+        patch("nanobot.channels.registry._channel_package_names", return_value=["disabled"]),
+        patch("nanobot.channels.registry.load_channel_package", side_effect=_load_disabled),
+    ):
+        assert discover_plugins({"enabled"}) == {}
+    assert loaded == []
 
     def _boom(_name: str):
         raise RuntimeError("broken")
@@ -824,29 +474,15 @@ def test_discover_plugins_handles_load_error():
         patch("nanobot.channels.registry._channel_package_names", return_value=["broken"]),
         patch("nanobot.channels.registry.load_channel_package", side_effect=_boom),
     ):
-        result = discover_plugins()
+        assert "broken" not in discover_plugins()
 
-    assert "broken" not in result
-
-
-def test_discover_all_includes_available_channel_packages():
-    from nanobot.channels.registry import discover_all, discover_plugins
-
-    result = discover_all()
-
-    for name in result:
-        assert name in discover_plugins()
+    available = discover_plugins()
+    assert "_setup" not in available
+    for name in discover_all():
+        assert name in available
 
 
-def test_discover_plugins_excludes_internal_helpers():
-    from nanobot.channels.registry import discover_plugins
-
-    names = discover_plugins()
-
-    assert "_setup" not in names
-
-
-def test_discover_enabled_imports_only_enabled_packages():
+def test_discover_enabled_imports_only_enabled_and_warns_on_errors():
     from nanobot.channels.registry import discover_enabled
 
     class _EnabledPlugin(_FakePlugin):
@@ -860,16 +496,9 @@ def test_discover_enabled_imports_only_enabled_packages():
             runtime="missing.disabled.runtime:DisabledPlugin",
         ),
     }
+    assert discover_enabled({"enabled"}, _plugins=plugins) == {"enabled": _EnabledPlugin}
 
-    result = discover_enabled({"enabled"}, _plugins=plugins)
-
-    assert result == {"enabled": _EnabledPlugin}
-
-
-def test_discover_enabled_warns_for_enabled_package_import_errors():
-    from nanobot.channels.registry import discover_enabled
-
-    plugin = ChannelPlugin(
+    missing_plugin = ChannelPlugin(
         name="matrix",
         display_name="Matrix",
         runtime="missing.matrix.runtime:MatrixChannel",
@@ -877,10 +506,9 @@ def test_discover_enabled_warns_for_enabled_package_import_errors():
     with patch("nanobot.channels.registry.logger.warning") as warning:
         result = discover_enabled(
             {"matrix"},
-            _plugins={"matrix": plugin},
+            _plugins={"matrix": missing_plugin},
             warn_import_errors=True,
         )
-
     assert result == {}
     warning.assert_called_once()
     assert warning.call_args.args[0] == "Enabled channel '{}' runtime is not available: {}"
@@ -888,98 +516,156 @@ def test_discover_enabled_warns_for_enabled_package_import_errors():
     assert "missing" in str(warning.call_args.args[2])
 
 
-@pytest.mark.parametrize("proxy", ["", "http://127.0.0.1:7890"])
-def test_manager_loads_plugin_from_dict_config(monkeypatch, proxy):
-    from nanobot.channels.manager import ChannelManager
+def test_channel_manager_initialization_expansion_and_disabled_skipping(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    # Multi-instance expansion delegates to channel management spec.
+    with monkeypatch.context() as mp:
+        _stub_channel_registry(mp, _channel_plugin(_FakeMultiChannel))
+        cfg = Config.model_validate({
+            "channels": {
+                "multi": {
+                    "enabled": True,
+                    "instances": [
+                        {"id": "default", "enabled": True, "token": "default"},
+                        {"id": "product", "enabled": True, "token": "product"},
+                        {"id": "off", "enabled": False, "token": "off"},
+                    ],
+                }
+            }
+        })
+        manager = ChannelManager(cfg, MessageBus())
+        assert set(manager.channels) == {"multi", "multi.product"}
+        assert manager.channels["multi"].name == "multi"
+        assert manager.channels["multi.product"].name == "multi.product"
 
-    fake_config = Config.model_validate({
-        "network": {"proxy": proxy},
-        "channels": {
-            "fakeplugin": {"enabled": True, "allowFrom": ["*"]},
-        }
-    })
-    _stub_channel_registry(monkeypatch, _channel_plugin(_FakePlugin))
+    # Loads descriptor without importing disabled runtime.
+    with monkeypatch.context() as mp:
+        load_calls: list[str] = []
+        plugin = ChannelPlugin(
+            name="fakeplugin",
+            display_name="Fake Plugin",
+            runtime="missing.fakeplugin.runtime:FakePlugin",
+        )
+        config = Config.model_validate({
+            "channels": {
+                "fakeplugin": {
+                    "enabled": False,
+                    "instances": [{"enabled": True}],
+                }
+            }
+        })
+        mp.setattr("nanobot.channels.registry._channel_package_names", lambda: ["fakeplugin"])
+        mp.setattr(
+            "nanobot.channels.registry.load_channel_package",
+            lambda _name: load_calls.append("descriptor") or plugin,
+        )
+        manager = ChannelManager(config, MessageBus())
+        assert manager.channels == {}
+        assert load_calls == ["descriptor"]
 
-    mgr = ChannelManager(fake_config, MessageBus())
+    # Preserves single-instance plugin-owned "instances" config field.
+    with monkeypatch.context() as mp:
+        _stub_channel_registry(mp, _channel_plugin(_FakePlugin))
+        config = Config.model_validate({
+            "channels": {
+                "fakeplugin": {
+                    "enabled": True,
+                    "instances": ["plugin-owned-value"],
+                }
+            }
+        })
+        manager = ChannelManager(config, MessageBus())
+        assert set(manager.channels) == {"fakeplugin"}
+        assert manager.channels["fakeplugin"].config["instances"] == ["plugin-owned-value"]
 
-    assert "fakeplugin" in mgr.channels
-    assert isinstance(mgr.channels["fakeplugin"], _FakePlugin)
+    # Loads plugin from dict config with and without network proxy.
+    for proxy in ("", "http://127.0.0.1:7890"):
+        with monkeypatch.context() as mp:
+            fake_config = Config.model_validate({
+                "network": {"proxy": proxy},
+                "channels": {
+                    "fakeplugin": {"enabled": True, "allowFrom": ["*"]},
+                },
+            })
+            _stub_channel_registry(mp, _channel_plugin(_FakePlugin))
+            mgr = ChannelManager(fake_config, MessageBus())
+            assert "fakeplugin" in mgr.channels, f"proxy={proxy!r}"
+            assert isinstance(mgr.channels["fakeplugin"], _FakePlugin)
+
+    # _init_channels skips disabled channel packages.
+    with monkeypatch.context() as mp:
+        fake_config = SimpleNamespace(
+            channels=ChannelsConfig.model_validate({"fakeplugin": {"enabled": False}}),
+            providers=SimpleNamespace(groq=SimpleNamespace(api_key="")),
+        )
+        _stub_channel_registry(mp, _channel_plugin(_FakePlugin))
+        mgr = ChannelManager.__new__(ChannelManager)
+        mgr.config = fake_config
+        mgr.bus = MessageBus()
+        mgr.channels = {}
+        mgr._dispatch_task = None
+        mgr._init_channels()
+        assert "fakeplugin" not in mgr.channels
 
 
-def test_manager_installs_manifest_dependencies_before_loading_enabled_channel(monkeypatch):
+def test_channel_manager_manifest_dependency_install_and_failure_status(
+    monkeypatch: pytest.MonkeyPatch,
+):
     from nanobot.optional_features import InstallResult
 
-    plugin = _channel_plugin(
-        _FakePlugin,
-        dependencies=("fake-sdk>=1",),
-    )
-    _stub_channel_registry(monkeypatch, plugin)
-    installed = False
-    installs: list[tuple[str, list[str]]] = []
-
-    def extra_installed(_name: str, _dependencies: list[str] | None) -> bool:
-        return installed
-
-    def install_extra(name: str, dependencies: list[str], *, runner):
-        nonlocal installed
-        installs.append((name, dependencies))
-        installed = True
-        return InstallResult(True, name, ["pip"])
-
-    monkeypatch.setattr("nanobot.optional_features.extra_installed", extra_installed)
-    monkeypatch.setattr("nanobot.optional_features.install_extra", install_extra)
     config = Config.model_validate({
         "channels": {
             "websocket": {"enabled": False},
             "fakeplugin": {"enabled": True},
         }
     })
+    plugin = _channel_plugin(_FakePlugin, dependencies=("fake-sdk>=1",))
 
-    manager = ChannelManager(config, MessageBus())
+    # Installs missing manifest dependencies before loading enabled channel.
+    with monkeypatch.context() as mp:
+        _stub_channel_registry(mp, plugin)
+        installed = False
+        installs: list[tuple[str, list[str]]] = []
 
-    assert installs == [("fakeplugin", ["fake-sdk>=1"])]
-    assert "fakeplugin" in manager.channels
+        def extra_installed(_name: str, _dependencies: list[str] | None) -> bool:
+            return installed
 
+        def install_extra(name: str, dependencies: list[str], *, runner):
+            nonlocal installed
+            installs.append((name, dependencies))
+            installed = True
+            return InstallResult(True, name, ["pip"])
 
-def test_manager_reports_dependency_install_failure_as_runtime_failure(monkeypatch):
-    from nanobot.optional_features import InstallResult
+        mp.setattr("nanobot.optional_features.extra_installed", extra_installed)
+        mp.setattr("nanobot.optional_features.install_extra", install_extra)
 
-    plugin = _channel_plugin(
-        _FakePlugin,
-        dependencies=("fake-sdk>=1",),
-    )
-    _stub_channel_registry(monkeypatch, plugin)
-    monkeypatch.setattr(
-        "nanobot.optional_features.extra_installed",
-        lambda _name, _dependencies: False,
-    )
-    monkeypatch.setattr(
-        "nanobot.optional_features.install_extra",
-        lambda name, _dependencies, *, runner: InstallResult(False, name, ["pip"]),
-    )
-    config = Config.model_validate({
-        "channels": {
-            "websocket": {"enabled": False},
-            "fakeplugin": {"enabled": True},
+        manager = ChannelManager(config, MessageBus())
+        assert installs == [("fakeplugin", ["fake-sdk>=1"])]
+        assert "fakeplugin" in manager.channels
+
+    # Reports dependency install failure as runtime failure status.
+    with monkeypatch.context() as mp:
+        _stub_channel_registry(mp, plugin)
+        mp.setattr("nanobot.optional_features.extra_installed", lambda _name, _deps: False)
+        mp.setattr(
+            "nanobot.optional_features.install_extra",
+            lambda name, _deps, *, runner: InstallResult(False, name, ["pip"]),
+        )
+
+        manager = ChannelManager(config, MessageBus())
+        assert manager.channels == {}
+        assert manager.get_status()["fakeplugin"] == {
+            "enabled": True,
+            "running": False,
+            "state": "failed",
+            "owner": "fakeplugin",
+            "instance_id": "default",
+            "error": "Channel dependencies could not be installed. Check gateway logs.",
         }
-    })
-
-    manager = ChannelManager(config, MessageBus())
-
-    assert manager.channels == {}
-    assert manager.get_status()["fakeplugin"] == {
-        "enabled": True,
-        "running": False,
-        "state": "failed",
-        "owner": "fakeplugin",
-        "instance_id": "default",
-        "error": "Channel dependencies could not be installed. Check gateway logs.",
-    }
 
 
-def test_manager_loads_websocket_from_default_config():
-    from nanobot.channels.manager import ChannelManager
-
+def test_channel_manager_websocket_default_enabled_and_explicit_disable():
     class _FakeWebSocket(_FakePlugin):
         name = "websocket"
         display_name = "WebSocket"
@@ -995,574 +681,848 @@ def test_manager_loads_websocket_from_default_config():
     plugin = _channel_plugin(_FakeWebSocket, default_enabled=True)
     with patch("nanobot.channels.registry.discover_plugins", return_value={"websocket": plugin}):
         mgr = ChannelManager(Config(), MessageBus(), webui_static_dist=False)
-
     assert "websocket" in mgr.channels
     assert mgr.channels["websocket"].config["enabled"] is True
     assert mgr.channels["websocket"].config["host"] == "127.0.0.1"
 
-
-def test_manager_respects_explicitly_disabled_websocket_config():
-    from nanobot.channels.manager import ChannelManager
-
-    config = Config.model_validate({"channels": {"websocket": {"enabled": False}}})
-    plugin = ChannelPlugin(
+    disabled_config = Config.model_validate({"channels": {"websocket": {"enabled": False}}})
+    missing_plugin = ChannelPlugin(
         name="websocket",
         display_name="WebSocket",
         runtime="missing.websocket.runtime:WebSocketChannel",
         default_enabled=True,
     )
-    with patch("nanobot.channels.registry.discover_plugins", return_value={"websocket": plugin}):
-        mgr = ChannelManager(config, MessageBus(), webui_static_dist=False)
-
+    with patch(
+        "nanobot.channels.registry.discover_plugins",
+        return_value={"websocket": missing_plugin},
+    ):
+        mgr = ChannelManager(disabled_config, MessageBus(), webui_static_dist=False)
     assert "websocket" not in mgr.channels
 
 
+def test_plugin_setup_contract_drives_feature_payload_and_isolates_errors(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from nanobot.optional_features import optional_features_payload
+
+    # Valid setup contract populates feature payload metadata and masks secrets.
+    with monkeypatch.context() as mp:
+        config = Config.model_validate({
+            "channels": {
+                "setupplugin": {
+                    "enabled": False,
+                    "token": "plugin-secret",
+                    "region": "eu",
+                }
+            }
+        })
+        _stub_channel_registry(mp, _channel_plugin(_SetupPlugin, setup=_SETUP_PLUGIN_SPEC))
+        mp.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
+
+        payload = optional_features_payload(config=config)
+        feature = payload["features"][0]
+        assert feature["configured"] is True
+        assert feature["setup"] == {
+            "fields": [
+                {
+                    "key": "channels.setupplugin.token",
+                    "field": "token",
+                    "kind": "secret",
+                    "choices": [],
+                    "required": True,
+                },
+                {
+                    "key": "channels.setupplugin.region",
+                    "field": "region",
+                    "kind": "enum",
+                    "choices": ["eu", "us"],
+                    "required": False,
+                },
+            ],
+            "requirements": [
+                {"alternatives": [["channels.setupplugin.token"]]},
+            ],
+            "official_url": "https://plugin.example/setup",
+        }
+        assert feature["configured_fields"] == [
+            "channels.setupplugin.token",
+            "channels.setupplugin.region",
+        ]
+        assert feature["config_values"] == {"channels.setupplugin.region": "eu"}
+
+    # Contract error on one plugin is isolated without breaking sibling plugins.
+    with monkeypatch.context() as mp:
+        class _BrokenPlugin(_FakePlugin):
+            name = "broken"
+            display_name = "Broken"
+
+        def broken_instance_specs(section, *, enabled_only=True):
+            raise ValueError("malformed plugin instance config")
+
+        config = Config.model_validate({
+            "channels": {
+                "broken": {"enabled": True},
+                "setupplugin": {"enabled": False, "token": "plugin-secret"},
+            }
+        })
+        _stub_channel_registry(
+            mp,
+            _channel_plugin(
+                _BrokenPlugin,
+                management=ChannelManagementSpec(
+                    multi_instance=True,
+                    instance_specs=broken_instance_specs,
+                    update_instance_config=lambda section, values, *, instance_id="default": values,
+                ),
+            ),
+            _channel_plugin(_SetupPlugin, setup=_SETUP_PLUGIN_SPEC),
+        )
+        mp.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
+
+        payload = optional_features_payload(config=config)
+        features = {item["name"]: item for item in payload["features"]}
+        assert features["broken"] == {
+            "name": "broken",
+            "display_name": "Broken",
+            "type": "channel",
+            "capabilities": [],
+            "settings_visible": True,
+            "setup": {"fields": [], "requirements": []},
+            "enabled": False,
+            "configured": False,
+            "installed": True,
+            "requires_dependencies": False,
+            "ready": False,
+            "status": "invalid_config",
+            "install_supported": True,
+            "requires_restart": True,
+            "error": "Channel configuration could not be inspected.",
+        }
+        assert features["setupplugin"]["configured"] is True
+
+
+def test_plugin_setup_save_validation_and_duplicate_feishu_rejection(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+):
+    from nanobot.channels.validation import validate_channel_config
+    from nanobot.config import loader
+    from nanobot.webui.settings_api import WebUISettingsError
+    from nanobot.webui.settings_routes import WebUISettingsRouter
+    from nanobot.webui.settings_services import WebUISettingsServices
+
+    # Setup contract drives WebUI settings save and custom plugin validator.
+    with monkeypatch.context() as mp:
+        case_dir = tmp_path / "save_and_validate"
+        case_dir.mkdir()
+        config_path = case_dir / "config.json"
+        save_config(Config(), config_path)
+        mp.setattr(loader, "_current_config_path", config_path)
+        _stub_channel_registry(mp, _channel_plugin(_SetupPlugin, setup=_SETUP_PLUGIN_SPEC))
+        router = object.__new__(WebUISettingsRouter)
+        router.settings = WebUISettingsServices.create(config_path)
+
+        saved = router._save_channel_config_values(
+            "setupplugin",
+            {
+                "channels.setupplugin.token": "plugin-secret",
+                "channels.setupplugin.region": "eu",
+            },
+        )
+        validation = validate_channel_config("setupplugin")
+        assert saved == [
+            "channels.setupplugin.token",
+            "channels.setupplugin.region",
+        ]
+        assert load_config(config_path).channels.setupplugin["token"] == "plugin-secret"
+        assert validation["status"] == "connected"
+        assert validation["checks"][0]["id"] == "plugin"
+
+    # Generic plugin validation enforces composite one_of requirements.
+    with monkeypatch.context() as mp:
+        class _CompositeSetupPlugin(_FakePlugin):
+            name = "compositeplugin"
+
+        setup_spec = ChannelSetupSpec(
+            fields={
+                "password": ChannelFieldSpec(kind="secret"),
+                "accessToken": ChannelFieldSpec(kind="secret"),
+                "deviceId": ChannelFieldSpec(),
+            },
+            required=(
+                SetupRequirement.one_of(
+                    ("password",),
+                    ("accessToken", "deviceId"),
+                ),
+            ),
+        )
+        case_dir = tmp_path / "composite"
+        case_dir.mkdir()
+        config_path = case_dir / "config.json"
+        save_config(Config(), config_path)
+        mp.setattr(loader, "_current_config_path", config_path)
+        _stub_channel_registry(mp, _channel_plugin(_CompositeSetupPlugin, setup=setup_spec))
+
+        missing = validate_channel_config("compositeplugin")
+        partial = validate_channel_config(
+            "compositeplugin",
+            {"channels.compositeplugin.accessToken": "token"},
+        )
+        complete = validate_channel_config(
+            "compositeplugin",
+            {
+                "channels.compositeplugin.accessToken": "token",
+                "channels.compositeplugin.deviceId": "DEVICE",
+            },
+        )
+        assert missing["status"] == "needs_setup"
+        assert missing["can_enable"] is False
+        assert "password" in missing["missing_fields"]
+        assert partial["status"] == "needs_setup"
+        assert partial["can_enable"] is False
+        assert "deviceId" in partial["missing_fields"]
+        assert complete["status"] == "configured"
+        assert complete["can_enable"] is True
+
+    # WebUI save rejects duplicate Feishu instance ids without modifying disk.
+    with monkeypatch.context() as mp:
+        case_dir = tmp_path / "dup_feishu"
+        case_dir.mkdir()
+        config_path = case_dir / "config.json"
+        config_path.write_text(
+            json.dumps({
+                "channels": {
+                    "feishu": {
+                        "instances": [
+                            {"id": "default", "enabled": True, "appId": "A"},
+                            {"id": "default", "enabled": False, "appId": "B"},
+                        ]
+                    }
+                }
+            }),
+            encoding="utf-8",
+        )
+        before = config_path.read_text(encoding="utf-8")
+        mp.setattr(loader, "_current_config_path", config_path)
+        router = object.__new__(WebUISettingsRouter)
+        router.settings = WebUISettingsServices.create(config_path)
+
+        with pytest.raises(
+            WebUISettingsError,
+            match="duplicate Feishu instance id 'default'",
+        ) as error:
+            router._save_channel_config_values(
+                "feishu",
+                {"channels.feishu.appId": "updated"},
+            )
+        assert error.value.status == 400
+        assert config_path.read_text(encoding="utf-8") == before
+
+
 @pytest.mark.asyncio
-async def test_base_channel_reads_current_transcription_config_each_call(
-    tmp_path,
+async def test_base_channel_transcription_config_reload_and_disable(
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ):
     from nanobot.providers import transcription as transcription_mod
 
-    config_path = tmp_path / "config.json"
-    config = Config()
-    config.transcription.provider = "openai"
-    config.transcription.model = "whisper-custom"
-    config.transcription.language = "en"
-    config.providers.openai.api_key = "openai-key"
-    config.providers.openai.api_base = "http://openai.local/v1/audio/transcriptions"
-    save_config(config, config_path)
-    monkeypatch.setattr("nanobot.config.loader._current_config_path", config_path)
-
-    channel = _FakePlugin({"enabled": True, "allowFrom": ["*"]}, MessageBus())
-
-    calls: list[dict[str, object]] = []
-
-    class _StubOpenAI:
-        def __init__(self, api_key=None, api_base=None, language=None, model=None):
-            calls.append({
-                "provider": "openai",
-                "api_key": api_key,
-                "api_base": api_base,
-                "language": language,
-                "model": model,
-            })
-
-        async def transcribe(self, file_path):
-            return "openai-ok"
-
-    class _StubGroq:
-        def __init__(self, api_key=None, api_base=None, language=None, model=None):
-            calls.append({
-                "provider": "groq",
-                "api_key": api_key,
-                "api_base": api_base,
-                "language": language,
-                "model": model,
-            })
-
-        async def transcribe(self, file_path):
-            return "groq-ok"
-
-    with (
-        patch.object(transcription_mod, "OpenAITranscriptionProvider", _StubOpenAI),
-        patch.object(transcription_mod, "GroqTranscriptionProvider", _StubGroq),
-    ):
-        assert await channel.transcribe_audio("/tmp/does-not-matter.wav") == "openai-ok"
-
-        config.transcription.provider = "groq"
-        config.transcription.model = "whisper-large-v3-turbo"
-        config.transcription.language = "ko"
-        config.providers.groq.api_key = "groq-key"
-        config.providers.groq.api_base = "http://groq.local/v1/audio/transcriptions"
+    # Reads current transcription config from disk on every transcribe_audio call.
+    with monkeypatch.context() as mp:
+        case_dir = tmp_path / "reload"
+        case_dir.mkdir()
+        config_path = case_dir / "config.json"
+        config = Config()
+        config.transcription.provider = "openai"
+        config.transcription.model = "whisper-custom"
+        config.transcription.language = "en"
+        config.providers.openai.api_key = "openai-key"
+        config.providers.openai.api_base = "http://openai.local/v1/audio/transcriptions"
         save_config(config, config_path)
+        mp.setattr("nanobot.config.loader._current_config_path", config_path)
 
-        assert await channel.transcribe_audio("/tmp/does-not-matter.wav") == "groq-ok"
+        channel = _FakePlugin({"enabled": True, "allowFrom": ["*"]}, MessageBus())
+        calls: list[dict[str, object]] = []
 
-    assert calls == [
-        {
-            "provider": "openai",
-            "api_key": "openai-key",
-            "api_base": "http://openai.local/v1/audio/transcriptions",
-            "language": "en",
-            "model": "whisper-custom",
-        },
-        {
-            "provider": "groq",
-            "api_key": "groq-key",
-            "api_base": "http://groq.local/v1/audio/transcriptions",
-            "language": "ko",
-            "model": "whisper-large-v3-turbo",
-        },
-    ]
+        class _StubOpenAI:
+            def __init__(self, api_key=None, api_base=None, language=None, model=None):
+                calls.append({
+                    "provider": "openai",
+                    "api_key": api_key,
+                    "api_base": api_base,
+                    "language": language,
+                    "model": model,
+                })
+
+            async def transcribe(self, file_path):
+                return "openai-ok"
+
+        class _StubGroq:
+            def __init__(self, api_key=None, api_base=None, language=None, model=None):
+                calls.append({
+                    "provider": "groq",
+                    "api_key": api_key,
+                    "api_base": api_base,
+                    "language": language,
+                    "model": model,
+                })
+
+            async def transcribe(self, file_path):
+                return "groq-ok"
+
+        with (
+            patch.object(transcription_mod, "OpenAITranscriptionProvider", _StubOpenAI),
+            patch.object(transcription_mod, "GroqTranscriptionProvider", _StubGroq),
+        ):
+            assert await channel.transcribe_audio("/tmp/does-not-matter.wav") == "openai-ok"
+
+            config.transcription.provider = "groq"
+            config.transcription.model = "whisper-large-v3-turbo"
+            config.transcription.language = "ko"
+            config.providers.groq.api_key = "groq-key"
+            config.providers.groq.api_base = "http://groq.local/v1/audio/transcriptions"
+            save_config(config, config_path)
+
+            assert await channel.transcribe_audio("/tmp/does-not-matter.wav") == "groq-ok"
+
+        assert calls == [
+            {
+                "provider": "openai",
+                "api_key": "openai-key",
+                "api_base": "http://openai.local/v1/audio/transcriptions",
+                "language": "en",
+                "model": "whisper-custom",
+            },
+            {
+                "provider": "groq",
+                "api_key": "groq-key",
+                "api_base": "http://groq.local/v1/audio/transcriptions",
+                "language": "ko",
+                "model": "whisper-large-v3-turbo",
+            },
+        ]
+
+    # Respects disabled transcription config without instantiating provider.
+    with monkeypatch.context() as mp:
+        case_dir = tmp_path / "disabled"
+        case_dir.mkdir()
+        config_path = case_dir / "config.json"
+        config = Config()
+        config.transcription.enabled = False
+        config.providers.groq.api_key = "groq-key"
+        save_config(config, config_path)
+        mp.setattr("nanobot.config.loader._current_config_path", config_path)
+
+        channel = _FakePlugin({"enabled": True, "allowFrom": ["*"]}, MessageBus())
+        with patch("nanobot.providers.transcription.GroqTranscriptionProvider") as provider:
+            assert await channel.transcribe_audio("/tmp/does-not-matter.wav") == ""
+        provider.assert_not_called()
 
 
 @pytest.mark.asyncio
-async def test_base_channel_respects_disabled_transcription_config(
-    tmp_path,
+async def test_transcription_providers_api_base_and_language_handling(tmp_path: Path):
+    default_provider = _OpenAIProvider(api_key="k")
+    assert default_provider.api_url == "https://api.openai.com/v1/audio/transcriptions"
+
+    custom_provider = _OpenAIProvider(
+        api_key="k",
+        api_base="http://override/v1/audio/transcriptions",
+    )
+    assert custom_provider.api_url == "http://override/v1/audio/transcriptions"
+
+    for idx, (provider_cls, language) in enumerate(
+        [(_GroqProvider, "ko"), (_OpenAIProvider, "en")]
+    ):
+        case_dir = tmp_path / f"with_lang_{idx}"
+        case_dir.mkdir()
+        audio = case_dir / "sample.wav"
+        audio.write_bytes(b"audio")
+        captured: dict[str, object] = {}
+
+        with patch(
+            "nanobot.providers.transcription.httpx.AsyncClient",
+            return_value=_stub_async_client(captured),
+        ):
+            result = await provider_cls(api_key="k", language=language).transcribe(audio)
+
+        assert result == "hello", f"{provider_cls.__name__} language={language}"
+        assert captured["files"]["language"] == (None, language)
+
+    for idx, provider_cls in enumerate([_GroqProvider, _OpenAIProvider]):
+        case_dir = tmp_path / f"no_lang_{idx}"
+        case_dir.mkdir()
+        audio = case_dir / "sample.wav"
+        audio.write_bytes(b"audio")
+        captured = {}
+
+        with patch(
+            "nanobot.providers.transcription.httpx.AsyncClient",
+            return_value=_stub_async_client(captured),
+        ):
+            result = await provider_cls(api_key="k").transcribe(audio)
+
+        assert result == "hello", f"{provider_cls.__name__} without language"
+        assert "language" not in captured["files"]
+
+
+def test_cli_channels_login_and_status_with_custom_config(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+):
+    from typer.testing import CliRunner
+
+    from nanobot.cli.commands import app
+
+    runner = CliRunner()
+
+    # channels login invokes discovered plugin class with --force.
+    with monkeypatch.context() as mp:
+        seen: dict[str, object] = {}
+
+        class _LoginPlugin(_FakePlugin):
+            display_name = "Login Plugin"
+
+            async def login(self, force: bool = False) -> bool:
+                seen["force"] = force
+                seen["config"] = self.config
+                seen["bus"] = self.bus
+                return True
+
+        mp.setattr("nanobot.config.loader.load_config", lambda config_path=None: Config())
+        mp.setattr("nanobot.channels.registry.discover_all", lambda: {"fakeplugin": _LoginPlugin})
+
+        result = runner.invoke(app, ["channels", "login", "fakeplugin", "--force"])
+        assert result.exit_code == 0
+        assert seen["force"] is True
+        assert isinstance(seen["bus"], MessageBus)
+
+    # channels login honors --config and calls set_config_path.
+    with monkeypatch.context() as mp:
+        seen = {}
+        config_path = tmp_path / "login-config.json"
+
+        class _SimpleLoginPlugin(_FakePlugin):
+            async def login(self, force: bool = False) -> bool:
+                return True
+
+        mp.setattr("nanobot.config.loader.load_config", lambda config_path=None: Config())
+        mp.setattr(
+            "nanobot.config.loader.set_config_path",
+            lambda path: seen.__setitem__("config_path", path),
+        )
+        mp.setattr(
+            "nanobot.channels.registry.discover_all",
+            lambda: {"fakeplugin": _SimpleLoginPlugin},
+        )
+
+        result = runner.invoke(
+            app,
+            ["channels", "login", "fakeplugin", "--config", str(config_path)],
+        )
+        assert result.exit_code == 0
+        assert seen["config_path"] == config_path.resolve()
+
+    # channels status uses effective custom config for enabled/disabled markers.
+    status_cases = [
+        ({"feishu": {"instances": [{"id": "product", "enabled": True}]}}, "✓", "✓"),
+        (
+            {
+                "feishu": {"enabled": True, "instances": [{"id": "product", "enabled": False}]},
+                "websocket": {"enabled": False},
+            },
+            "✗",
+            "✗",
+        ),
+    ]
+    for idx, (channels, feishu_mark, websocket_mark) in enumerate(status_cases):
+        with monkeypatch.context() as mp:
+            seen = {}
+            case_dir = tmp_path / f"status_{idx}"
+            case_dir.mkdir()
+            config_path = case_dir / "custom-config.json"
+            config_path.write_text(json.dumps({"channels": channels}), encoding="utf-8")
+
+            mp.setattr(
+                "nanobot.config.loader.set_config_path",
+                lambda path: seen.__setitem__("config_path", path),
+            )
+            mp.setattr(
+                "nanobot.channels.registry.discover_all",
+                lambda: {
+                    "feishu": SimpleNamespace(display_name="Feishu"),
+                    "websocket": SimpleNamespace(display_name="WebSocket"),
+                },
+            )
+
+            result = runner.invoke(app, ["channels", "status", "--config", str(config_path)])
+            assert result.exit_code == 0, f"case {idx}"
+            assert seen["config_path"] == config_path.resolve()
+            assert feishu_mark in next(
+                line for line in result.output.splitlines() if "Feishu" in line
+            )
+            assert websocket_mark in next(
+                line for line in result.output.splitlines() if "WebSocket" in line
+            )
+
+
+def test_cli_plugins_list_features_and_multi_instance_without_runtime(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    config_path = tmp_path / "config.json"
-    config = Config()
-    config.transcription.enabled = False
-    config.providers.groq.api_key = "groq-key"
-    save_config(config, config_path)
-    monkeypatch.setattr("nanobot.config.loader._current_config_path", config_path)
-
-    channel = _FakePlugin({"enabled": True, "allowFrom": ["*"]}, MessageBus())
-
-    with patch("nanobot.providers.transcription.GroqTranscriptionProvider") as provider:
-        assert await channel.transcribe_audio("/tmp/does-not-matter.wav") == ""
-    provider.assert_not_called()
-
-
-def test_openai_transcription_provider_honors_api_base_argument():
-    from nanobot.providers.transcription import OpenAITranscriptionProvider
-
-    default = OpenAITranscriptionProvider(api_key="k")
-    assert default.api_url == "https://api.openai.com/v1/audio/transcriptions"
-
-    custom = OpenAITranscriptionProvider(
-        api_key="k", api_base="http://override/v1/audio/transcriptions"
-    )
-    assert custom.api_url == "http://override/v1/audio/transcriptions"
-
-
-class _StubResponse:
-    status_code = 200
-
-    def raise_for_status(self):
-        return None
-
-    def json(self):
-        return {"text": "hello"}
-
-
-def _stub_async_client(captured: dict[str, object]):
-    """Return an httpx.AsyncClient stub that records POST calls into *captured*."""
-    class _AsyncClient:
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, exc_type, exc, tb):
-            return False
-
-        async def post(self, url, headers=None, files=None, timeout=None):
-            captured["files"] = files
-            return _StubResponse()
-
-    return _AsyncClient()
-
-
-@pytest.mark.parametrize(
-    "provider_cls,language",
-    [(_GroqProvider, "ko"), (_OpenAIProvider, "en")],
-    ids=["groq", "openai"],
-)
-@pytest.mark.asyncio
-async def test_transcription_provider_includes_language(tmp_path, provider_cls, language):
-    audio = tmp_path / "sample.wav"
-    audio.write_bytes(b"audio")
-    captured: dict[str, object] = {}
-
-    with patch("nanobot.providers.transcription.httpx.AsyncClient", return_value=_stub_async_client(captured)):
-        provider = provider_cls(api_key="k", language=language)
-        result = await provider.transcribe(audio)
-
-    assert result == "hello"
-    assert captured["files"]["language"] == (None, language)
-
-
-@pytest.mark.parametrize(
-    "provider_cls",
-    [_GroqProvider, _OpenAIProvider],
-    ids=["groq", "openai"],
-)
-@pytest.mark.asyncio
-async def test_transcription_provider_omits_language_when_none(tmp_path, provider_cls):
-    audio = tmp_path / "sample.wav"
-    audio.write_bytes(b"audio")
-    captured: dict[str, object] = {}
-
-    with patch("nanobot.providers.transcription.httpx.AsyncClient", return_value=_stub_async_client(captured)):
-        provider = provider_cls(api_key="k")
-        result = await provider.transcribe(audio)
-
-    assert result == "hello"
-    assert "language" not in captured["files"]
-
-
-def test_channels_login_uses_discovered_plugin_class(monkeypatch):
-    from typer.testing import CliRunner
-
-    from nanobot.cli.commands import app
-    from nanobot.config.schema import Config
-
-    runner = CliRunner()
-    seen: dict[str, object] = {}
-
-    class _LoginPlugin(_FakePlugin):
-        display_name = "Login Plugin"
-
-        async def login(self, force: bool = False) -> bool:
-            seen["force"] = force
-            seen["config"] = self.config
-            seen["bus"] = self.bus
-            return True
-
-    monkeypatch.setattr("nanobot.config.loader.load_config", lambda config_path=None: Config())
-    monkeypatch.setattr(
-        "nanobot.channels.registry.discover_all",
-        lambda: {"fakeplugin": _LoginPlugin},
-    )
-
-    result = runner.invoke(app, ["channels", "login", "fakeplugin", "--force"])
-
-    assert result.exit_code == 0
-    assert seen["force"] is True
-    assert isinstance(seen["bus"], MessageBus)
-
-
-def test_channels_login_sets_custom_config_path(monkeypatch, tmp_path):
-    from typer.testing import CliRunner
-
-    from nanobot.cli.commands import app
-    from nanobot.config.schema import Config
-
-    runner = CliRunner()
-    seen: dict[str, object] = {}
-    config_path = tmp_path / "custom-config.json"
-
-    class _LoginPlugin(_FakePlugin):
-        async def login(self, force: bool = False) -> bool:
-            return True
-
-    monkeypatch.setattr("nanobot.config.loader.load_config", lambda config_path=None: Config())
-    monkeypatch.setattr(
-        "nanobot.config.loader.set_config_path",
-        lambda path: seen.__setitem__("config_path", path),
-    )
-    monkeypatch.setattr(
-        "nanobot.channels.registry.discover_all",
-        lambda: {"fakeplugin": _LoginPlugin},
-    )
-
-    result = runner.invoke(app, ["channels", "login", "fakeplugin", "--config", str(config_path)])
-
-    assert result.exit_code == 0
-    assert seen["config_path"] == config_path.resolve()
-
-
-@pytest.mark.parametrize("channels, feishu, websocket", [
-    ({"feishu": {"instances": [{"id": "product", "enabled": True}]}}, "✓", "✓"),
-    ({
-        "feishu": {"enabled": True, "instances": [{"id": "product", "enabled": False}]},
-        "websocket": {"enabled": False},
-    }, "✗", "✗"),
-])
-def test_channels_status_uses_effective_custom_config(monkeypatch, tmp_path, channels, feishu, websocket):
     from typer.testing import CliRunner
 
     from nanobot.cli.commands import app
 
     runner = CliRunner()
-    seen: dict[str, object] = {}
-    config_path = tmp_path / "custom-config.json"
-    config_path.write_text(json.dumps({"channels": channels}), encoding="utf-8")
 
-    monkeypatch.setattr(
-        "nanobot.config.loader.set_config_path",
-        lambda path: seen.__setitem__("config_path", path),
-    )
-    monkeypatch.setattr("nanobot.channels.registry.discover_all", lambda: {
-        "feishu": SimpleNamespace(display_name="Feishu"),
-        "websocket": SimpleNamespace(display_name="WebSocket"),
-    })
+    with monkeypatch.context() as mp:
+        config = Config.model_validate({"channels": {"weixin": {"enabled": True}}})
+        mp.setattr("nanobot.config.loader.load_config", lambda config_path=None: config)
+        _stub_channel_packages(mp, "weixin")
+        mp.setattr(
+            "nanobot.optional_features.optional_dependency_groups",
+            lambda: {"weixin": ["qrcode[pil]>=8.0"], "bedrock": ["boto3>=1.43.0"]},
+        )
 
-    result = runner.invoke(app, ["channels", "status", "--config", str(config_path)])
+        result = runner.invoke(app, ["plugins", "list"])
+        assert result.exit_code == 0
+        assert "Available Features" in result.stdout
+        assert "weixin" in result.stdout
+        assert "bedrock" in result.stdout
+        assert "channel" in result.stdout
+        assert "feature" in result.stdout
+        assert " - " not in result.stdout
 
-    assert result.exit_code == 0
-    assert seen["config_path"] == config_path.resolve()
-    assert feishu in next(line for line in result.output.splitlines() if "Feishu" in line)
-    assert websocket in next(line for line in result.output.splitlines() if "WebSocket" in line)
-
-
-def test_plugins_list_shows_available_features(monkeypatch):
-    from typer.testing import CliRunner
-
-    from nanobot.cli.commands import app
-    from nanobot.config.schema import Config
-
-    runner = CliRunner()
-    config = Config.model_validate({"channels": {"weixin": {"enabled": True}}})
-    monkeypatch.setattr("nanobot.config.loader.load_config", lambda config_path=None: config)
-    _stub_channel_packages(monkeypatch, "weixin")
-    monkeypatch.setattr(
-        "nanobot.optional_features.optional_dependency_groups",
-        lambda: {"weixin": ["qrcode[pil]>=8.0"], "bedrock": ["boto3>=1.43.0"]},
-    )
-
-    result = runner.invoke(app, ["plugins", "list"])
-
-    assert result.exit_code == 0
-    assert "Available Features" in result.stdout
-    assert "weixin" in result.stdout
-    assert "bedrock" in result.stdout
-    assert "channel" in result.stdout
-    assert "feature" in result.stdout
-    assert " - " not in result.stdout
-
-
-def test_plugins_list_reads_multi_instance_state_without_runtime(monkeypatch):
-    from typer.testing import CliRunner
-
-    from nanobot.cli.commands import app
-
-    plugin = ChannelPlugin(
-        name="managedmulti",
-        display_name="Managed multi",
-        runtime="missing.managedmulti.runtime:ManagedMultiChannel",
-        setup=ChannelSetupSpec(fields={}),
-        management=_fake_multi_management(),
-    )
-    config = Config.model_validate({
-        "channels": {
-            "managedmulti": {
-                "instances": [{"id": "default", "enabled": True}],
+    with monkeypatch.context() as mp:
+        plugin = ChannelPlugin(
+            name="managedmulti",
+            display_name="Managed multi",
+            runtime="missing.managedmulti.runtime:ManagedMultiChannel",
+            setup=ChannelSetupSpec(fields={}),
+            management=_fake_multi_management(),
+        )
+        config = Config.model_validate({
+            "channels": {
+                "managedmulti": {
+                    "instances": [{"id": "default", "enabled": True}],
+                }
             }
+        })
+        mp.setattr("nanobot.config.loader.load_config", lambda config_path=None: config)
+        _stub_channel_registry(mp, plugin)
+        mp.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
+
+        result = runner.invoke(app, ["plugins", "list"])
+        assert result.exit_code == 0
+        assert "managedmulti" in result.stdout
+        assert "yes" in result.stdout
+
+
+def test_cli_plugins_enable_channel_extras_logs_and_already_installed(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+):
+    from typer.testing import CliRunner
+
+    from nanobot.cli import commands as cli_commands
+    from nanobot.cli.commands import app
+
+    runner = CliRunner()
+
+    # Channel enable installs missing extra and writes defaults while preserving fields.
+    with monkeypatch.context() as mp:
+        class _WeixinChannel(_FakePlugin):
+            name = "weixin"
+            display_name = "Weixin"
+
+            @classmethod
+            def default_config(cls):
+                return {"enabled": False, "token": "", "allowFrom": []}
+
+        commands: list[list[str]] = []
+        case_dir = tmp_path / "enable_channel"
+        case_dir.mkdir()
+        config_path = case_dir / "config.json"
+        config_path.write_text(
+            json.dumps({"channels": {"weixin": {"enabled": False, "token": "keep"}}}),
+            encoding="utf-8",
+        )
+        _stub_optional_feature_cli(
+            mp,
+            extras={"weixin": ["qrcode[pil]>=8.0", "pycryptodome>=3.20.0"]},
+            installed=False,
+            commands=commands,
+            channels=["weixin"],
+            channel_cls=_WeixinChannel,
+        )
+
+        result = runner.invoke(
+            app,
+            ["plugins", "enable", "weixin", "--config", str(config_path)],
+        )
+        assert result.exit_code == 0
+        assert commands == [
+            [sys.executable, "-m", "pip", "install", "qrcode[pil]>=8.0", "pycryptodome>=3.20.0"]
+        ]
+        data = json.loads(config_path.read_text(encoding="utf-8"))
+        assert data["channels"]["weixin"]["enabled"] is True
+        assert data["channels"]["weixin"]["token"] == "keep"
+        assert data["channels"]["weixin"]["allowFrom"] == []
+
+    # Non-channel extra installs without creating config and suppresses logs by default.
+    with monkeypatch.context() as mp:
+        commands = []
+        log_flags: list[bool] = []
+        case_dir = tmp_path / "enable_extra"
+        case_dir.mkdir()
+        config_path = case_dir / "config.json"
+        original_set_logs = cli_commands._set_nanobot_logs
+
+        def _record_logs(enabled: bool) -> None:
+            log_flags.append(enabled)
+            original_set_logs(enabled)
+
+        _stub_optional_feature_cli(
+            mp,
+            extras={"bedrock": ["boto3>=1.43.0"]},
+            installed=False,
+            commands=commands,
+        )
+        mp.setattr("nanobot.cli.commands._set_nanobot_logs", _record_logs)
+
+        result = runner.invoke(
+            app,
+            ["plugins", "enable", "bedrock", "--config", str(config_path)],
+        )
+        assert result.exit_code == 0
+        assert log_flags == [False]
+        assert commands == [[sys.executable, "-m", "pip", "install", "boto3>=1.43.0"]]
+        assert "Installing optional feature" not in result.output
+        assert not config_path.exists()
+
+    # --logs option enables nanobot logs during plugins enable.
+    with monkeypatch.context() as mp:
+        log_flags = []
+        case_dir = tmp_path / "enable_logs"
+        case_dir.mkdir()
+        config_path = case_dir / "config.json"
+        original_set_logs = cli_commands._set_nanobot_logs
+
+        def _record_logs_on(enabled: bool) -> None:
+            log_flags.append(enabled)
+            original_set_logs(enabled)
+
+        _stub_optional_feature_cli(
+            mp,
+            extras={"bedrock": ["boto3>=1.43.0"]},
+            installed=False,
+            commands=[],
+        )
+        mp.setattr("nanobot.cli.commands._set_nanobot_logs", _record_logs_on)
+
+        result = runner.invoke(
+            app,
+            ["plugins", "enable", "bedrock", "--logs", "--config", str(config_path)],
+        )
+        assert result.exit_code == 0
+        assert log_flags == [True]
+        assert "Enabled feature 'bedrock'" in result.output
+
+    # Skips installation when optional extra is already present.
+    with monkeypatch.context() as mp:
+        commands = []
+        case_dir = tmp_path / "already_installed"
+        case_dir.mkdir()
+        config_path = case_dir / "config.json"
+        _stub_optional_feature_cli(
+            mp,
+            extras={"bedrock": ["boto3>=1.43.0"]},
+            installed=True,
+            commands=commands,
+        )
+
+        result = runner.invoke(
+            app,
+            ["plugins", "enable", "bedrock", "--config", str(config_path)],
+        )
+        assert result.exit_code == 0
+        assert commands == []
+        assert not config_path.exists()
+
+
+def test_cli_plugins_disable_channel_websocket_and_non_channel_rejection(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+):
+    from typer.testing import CliRunner
+
+    from nanobot.cli.commands import app
+
+    runner = CliRunner()
+
+    # Disabling a channel writes enabled=False while preserving existing keys.
+    with monkeypatch.context() as mp:
+        case_dir = tmp_path / "disable_channel"
+        case_dir.mkdir()
+        config_path = case_dir / "config.json"
+        config_path.write_text(
+            json.dumps({"channels": {"matrix": {"enabled": True, "homeserver": "keep"}}}),
+            encoding="utf-8",
+        )
+        _stub_channel_packages(mp, "matrix")
+        mp.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
+
+        result = runner.invoke(
+            app,
+            ["plugins", "disable", "matrix", "--config", str(config_path)],
+        )
+        assert result.exit_code == 0
+        assert "Disabled channel 'matrix'" in result.output
+        data = json.loads(config_path.read_text(encoding="utf-8"))
+        assert data["channels"]["matrix"]["enabled"] is False
+        assert data["channels"]["matrix"]["homeserver"] == "keep"
+
+    # Rejects disabling non-channel extra while allowing websocket disable.
+    with monkeypatch.context() as mp:
+        case_dir = tmp_path / "disable_non_channel_and_ws"
+        case_dir.mkdir()
+        config_path = case_dir / "config.json"
+        _stub_channel_packages(mp, "matrix", "websocket")
+        mp.setattr(
+            "nanobot.optional_features.optional_dependency_groups",
+            lambda: {"bedrock": ["boto3>=1.43.0"]},
+        )
+
+        non_channel = runner.invoke(
+            app,
+            ["plugins", "disable", "bedrock", "--config", str(config_path)],
+        )
+        websocket = runner.invoke(
+            app,
+            ["plugins", "disable", "websocket", "--config", str(config_path)],
+        )
+        assert non_channel.exit_code == 1
+        assert "Feature 'bedrock' cannot be disabled" in non_channel.output
+        assert websocket.exit_code == 0
+        assert "Disabled channel 'websocket'" in websocket.output
+        assert (
+            json.loads(config_path.read_text(encoding="utf-8"))["channels"]["websocket"]["enabled"]
+            is False
+        )
+
+
+def test_repository_dependency_installer_cli_selection_and_error_reporting(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    from scripts import install_channel_dependencies as dependencies
+
+    # --all-channels selects every discovered channel manifest.
+    with monkeypatch.context() as mp:
+        plugins = {
+            "second": ChannelPlugin(
+                name="second",
+                display_name="Second",
+                runtime="missing.second.runtime:SecondChannel",
+                dependencies=("second-sdk>=2",),
+            ),
+            "first": ChannelPlugin(
+                name="first",
+                display_name="First",
+                runtime="missing.first.runtime:FirstChannel",
+                dependencies=("first-sdk>=1",),
+            ),
         }
-    })
-    monkeypatch.setattr("nanobot.config.loader.load_config", lambda config_path=None: config)
-    _stub_channel_registry(monkeypatch, plugin)
-    monkeypatch.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
-
-    result = CliRunner().invoke(app, ["plugins", "list"])
-
-    assert result.exit_code == 0
-    assert "managedmulti" in result.stdout
-    assert "yes" in result.stdout
-
-
-def test_plugins_enable_channel_installs_extra_and_writes_config(monkeypatch, tmp_path):
-    from typer.testing import CliRunner
-
-    from nanobot.cli.commands import app
-
-    class _WeixinChannel(_FakePlugin):
-        name = "weixin"
-        display_name = "Weixin"
-
-        @classmethod
-        def default_config(cls):
-            return {"enabled": False, "token": "", "allowFrom": []}
-
-    commands: list[list[str]] = []
-    config_path = tmp_path / "config.json"
-    config_path.write_text(
-        json.dumps({"channels": {"weixin": {"enabled": False, "token": "keep"}}}),
-        encoding="utf-8",
-    )
-
-    runner = CliRunner()
-    _stub_optional_feature_cli(
-        monkeypatch,
-        extras={"weixin": ["qrcode[pil]>=8.0", "pycryptodome>=3.20.0"]},
-        installed=False,
-        commands=commands,
-        channels=["weixin"],
-        channel_cls=_WeixinChannel,
-    )
-
-    result = runner.invoke(app, ["plugins", "enable", "weixin", "--config", str(config_path)])
-
-    assert result.exit_code == 0
-    assert commands == [
-        [sys.executable, "-m", "pip", "install", "qrcode[pil]>=8.0", "pycryptodome>=3.20.0"]
-    ]
-    data = json.loads(config_path.read_text(encoding="utf-8"))
-    assert data["channels"]["weixin"]["enabled"] is True
-    assert data["channels"]["weixin"]["token"] == "keep"
-    assert data["channels"]["weixin"]["allowFrom"] == []
-
-
-def test_plugins_enable_extra_without_channel_only_installs(monkeypatch, tmp_path):
-    from typer.testing import CliRunner
-
-    from nanobot.cli import commands as cli_commands
-    from nanobot.cli.commands import app
-
-    commands: list[list[str]] = []
-    log_flags: list[bool] = []
-    config_path = tmp_path / "config.json"
-    original_set_logs = cli_commands._set_nanobot_logs
-
-    def _set_logs(enabled: bool) -> None:
-        log_flags.append(enabled)
-        original_set_logs(enabled)
-
-    runner = CliRunner()
-    _stub_optional_feature_cli(
-        monkeypatch,
-        extras={"bedrock": ["boto3>=1.43.0"]},
-        installed=False,
-        commands=commands,
-    )
-    monkeypatch.setattr("nanobot.cli.commands._set_nanobot_logs", _set_logs)
-
-    result = runner.invoke(app, ["plugins", "enable", "bedrock", "--config", str(config_path)])
-
-    assert result.exit_code == 0
-    assert log_flags == [False]
-    assert commands == [[sys.executable, "-m", "pip", "install", "boto3>=1.43.0"]]
-    assert "Installing optional feature" not in result.output
-    assert not config_path.exists()
-
-
-def test_plugins_enable_logs_option_enables_nanobot_logs(monkeypatch, tmp_path):
-    from typer.testing import CliRunner
-
-    from nanobot.cli import commands as cli_commands
-    from nanobot.cli.commands import app
-
-    config_path = tmp_path / "config.json"
-    log_flags: list[bool] = []
-    original_set_logs = cli_commands._set_nanobot_logs
-
-    def _set_logs(enabled: bool) -> None:
-        log_flags.append(enabled)
-        original_set_logs(enabled)
-
-    runner = CliRunner()
-    _stub_optional_feature_cli(
-        monkeypatch,
-        extras={"bedrock": ["boto3>=1.43.0"]},
-        installed=False,
-        commands=[],
-    )
-    monkeypatch.setattr("nanobot.cli.commands._set_nanobot_logs", _set_logs)
-
-    result = runner.invoke(
-        app,
-        ["plugins", "enable", "bedrock", "--logs", "--config", str(config_path)],
-    )
-
-    assert result.exit_code == 0
-    assert log_flags == [True]
-    assert "Enabled feature 'bedrock'" in result.output
-
-
-def test_plugins_enable_skips_install_when_extra_is_present(monkeypatch, tmp_path):
-    from typer.testing import CliRunner
-
-    from nanobot.cli.commands import app
-
-    commands: list[list[str]] = []
-    config_path = tmp_path / "config.json"
-
-    runner = CliRunner()
-    _stub_optional_feature_cli(
-        monkeypatch,
-        extras={"bedrock": ["boto3>=1.43.0"]},
-        installed=True,
-        commands=commands,
-    )
-
-    result = runner.invoke(app, ["plugins", "enable", "bedrock", "--config", str(config_path)])
-
-    assert result.exit_code == 0
-    assert commands == []
-    assert not config_path.exists()
-
-
-def test_repository_dependency_installer_selects_all_channel_manifests(monkeypatch):
-    from scripts import install_channel_dependencies as dependencies
-
-    plugins = {
-        "second": ChannelPlugin(
-            name="second",
-            display_name="Second",
-            runtime="missing.second.runtime:SecondChannel",
-            dependencies=("second-sdk>=2",),
-        ),
-        "first": ChannelPlugin(
-            name="first",
-            display_name="First",
-            runtime="missing.first.runtime:FirstChannel",
-            dependencies=("first-sdk>=1",),
-        ),
-    }
-    prepared: list[tuple[set[str], dict[str, ChannelPlugin]]] = []
-    monkeypatch.setattr(dependencies, "discover_plugins", lambda: plugins)
-    monkeypatch.setattr(
-        dependencies,
-        "ensure_repository_channel_dependencies",
-        lambda names, discovered: prepared.append((names, discovered)) or {},
-    )
-
-    assert dependencies.main(["--all-channels"]) == 0
-    assert prepared == [(set(plugins), plugins)]
-
-
-def test_repository_dependency_installer_batches_missing_manifests(monkeypatch):
-    from nanobot.optional_features import InstallResult
-    from scripts import install_channel_dependencies as dependencies
-
-    plugins = {
-        "second": ChannelPlugin(
-            name="second",
-            display_name="Second",
-            runtime="missing.second.runtime:SecondChannel",
-            dependencies=("shared-sdk>=1", "second-sdk>=2"),
-        ),
-        "first": ChannelPlugin(
-            name="first",
-            display_name="First",
-            runtime="missing.first.runtime:FirstChannel",
-            dependencies=("first-sdk>=1", "shared-sdk>=1"),
-        ),
-        "ready": ChannelPlugin(
-            name="ready",
-            display_name="Ready",
-            runtime="missing.ready.runtime:ReadyChannel",
-            dependencies=("ready-sdk>=1",),
-        ),
-    }
-    batch_installed = False
-    installs: list[tuple[str, list[str]]] = []
-
-    def extra_installed(name: str, _requirements: list[str]) -> bool:
-        return name == "ready" or batch_installed
-
-    def install_extra(name: str, requirements: list[str]) -> InstallResult:
-        nonlocal batch_installed
-        installs.append((name, requirements))
-        batch_installed = True
-        return InstallResult(True, name, ["pip"])
-
-    monkeypatch.setattr(dependencies, "extra_installed", extra_installed)
-    monkeypatch.setattr(dependencies, "install_extra", install_extra)
-    monkeypatch.setattr(
-        dependencies,
-        "ensure_enabled_channel_dependencies",
-        lambda _names, _plugins: pytest.fail("verified batch must not use the fallback"),
-    )
-
-    failures = dependencies.ensure_repository_channel_dependencies(set(plugins), plugins)
-
-    assert failures == {}
-    assert installs == [
-        (
-            "channel-dependencies",
-            ["first-sdk>=1", "shared-sdk>=1", "second-sdk>=2"],
+        prepared: list[tuple[set[str], dict[str, ChannelPlugin]]] = []
+        mp.setattr(dependencies, "discover_plugins", lambda: plugins)
+        mp.setattr(
+            dependencies,
+            "ensure_repository_channel_dependencies",
+            lambda names, discovered: prepared.append((names, discovered)) or {},
         )
-    ]
+        assert dependencies.main(["--all-channels"]) == 0
+        assert prepared == [(set(plugins), plugins)]
+        capsys.readouterr()
+
+    # Unknown channel exits 2 with stderr message.
+    with monkeypatch.context() as mp:
+        mp.setattr(dependencies, "discover_plugins", lambda: {})
+        assert dependencies.main(["missing"]) == 2
+        assert "Unknown channels: missing" in capsys.readouterr().err
+
+    # Install failure exits 1 and prints per-channel failure reason.
+    with monkeypatch.context() as mp:
+        plugin = ChannelPlugin(
+            name="demo",
+            display_name="Demo",
+            runtime="missing.demo.runtime:DemoChannel",
+        )
+        mp.setattr(dependencies, "discover_plugins", lambda: {"demo": plugin})
+        mp.setattr(
+            dependencies,
+            "ensure_repository_channel_dependencies",
+            lambda _names, _plugins: {"demo": "dependency install failed"},
+        )
+        assert dependencies.main(["demo"]) == 1
+        assert "demo: dependency install failed" in capsys.readouterr().err
 
 
-def test_repository_dependency_installer_falls_back_after_batch_failure(monkeypatch):
+def test_repository_dependency_installer_batch_recheck_fallback_and_conflicts(
+    monkeypatch: pytest.MonkeyPatch,
+):
     from nanobot.optional_features import InstallResult
     from scripts import install_channel_dependencies as dependencies
 
-    plugins = {
+    # Batches missing manifests, deduplicates shared deps, skips already-ready channel.
+    with monkeypatch.context() as mp:
+        plugins = {
+            "second": ChannelPlugin(
+                name="second",
+                display_name="Second",
+                runtime="missing.second.runtime:SecondChannel",
+                dependencies=("shared-sdk>=1", "second-sdk>=2"),
+            ),
+            "first": ChannelPlugin(
+                name="first",
+                display_name="First",
+                runtime="missing.first.runtime:FirstChannel",
+                dependencies=("first-sdk>=1", "shared-sdk>=1"),
+            ),
+            "ready": ChannelPlugin(
+                name="ready",
+                display_name="Ready",
+                runtime="missing.ready.runtime:ReadyChannel",
+                dependencies=("ready-sdk>=1",),
+            ),
+        }
+        batch_installed = False
+        installs: list[tuple[str, list[str]]] = []
+
+        def extra_installed(name: str, _requirements: list[str]) -> bool:
+            return name == "ready" or batch_installed
+
+        def install_extra(name: str, requirements: list[str]) -> InstallResult:
+            nonlocal batch_installed
+            installs.append((name, requirements))
+            batch_installed = True
+            return InstallResult(True, name, ["pip"])
+
+        mp.setattr(dependencies, "extra_installed", extra_installed)
+        mp.setattr(dependencies, "install_extra", install_extra)
+        mp.setattr(
+            dependencies,
+            "ensure_enabled_channel_dependencies",
+            lambda _names, _plugins: pytest.fail("verified batch must not use the fallback"),
+        )
+
+        failures = dependencies.ensure_repository_channel_dependencies(set(plugins), plugins)
+        assert failures == {}
+        assert installs == [
+            (
+                "channel-dependencies",
+                ["first-sdk>=1", "shared-sdk>=1", "second-sdk>=2"],
+            )
+        ]
+
+    two_plugins = {
         name: ChannelPlugin(
             name=name,
             display_name=name.title(),
@@ -1571,492 +1531,531 @@ def test_repository_dependency_installer_falls_back_after_batch_failure(monkeypa
         )
         for name in ("first", "second")
     }
-    fallbacks: list[set[str]] = []
-    fallback_finished = False
 
-    def extra_installed(name: str, _requirements: list[str]) -> bool:
-        return fallback_finished and name == "first"
+    # Falls back to per-channel install after batch failure.
+    with monkeypatch.context() as mp:
+        fallbacks: list[set[str]] = []
+        fallback_finished = False
 
-    def fallback(names: set[str], _plugins: dict[str, ChannelPlugin]) -> dict[str, str]:
-        nonlocal fallback_finished
-        fallbacks.append(names)
-        fallback_finished = True
-        return {"second": "install failed"}
+        def extra_installed_fb(name: str, _requirements: list[str]) -> bool:
+            return fallback_finished and name == "first"
 
-    monkeypatch.setattr(dependencies, "extra_installed", extra_installed)
-    monkeypatch.setattr(
-        dependencies,
-        "install_extra",
-        lambda name, _requirements: InstallResult(False, name, ["pip"]),
-    )
-    monkeypatch.setattr(
-        dependencies,
-        "ensure_enabled_channel_dependencies",
-        fallback,
-    )
+        def fallback_fail(names: set[str], _plugins: dict[str, ChannelPlugin]) -> dict[str, str]:
+            nonlocal fallback_finished
+            fallbacks.append(names)
+            fallback_finished = True
+            return {"second": "install failed"}
 
-    failures = dependencies.ensure_repository_channel_dependencies(set(plugins), plugins)
-
-    assert failures == {"second": "install failed"}
-    assert fallbacks == [set(plugins)]
-
-
-def test_repository_dependency_installer_rechecks_each_channel_after_batch(monkeypatch):
-    from nanobot.optional_features import InstallResult
-    from scripts import install_channel_dependencies as dependencies
-
-    plugins = {
-        name: ChannelPlugin(
-            name=name,
-            display_name=name.title(),
-            runtime=f"missing.{name}.runtime:Channel",
-            dependencies=(f"{name}-sdk>=1",),
+        mp.setattr(dependencies, "extra_installed", extra_installed_fb)
+        mp.setattr(
+            dependencies,
+            "install_extra",
+            lambda name, _requirements: InstallResult(False, name, ["pip"]),
         )
-        for name in ("first", "second")
-    }
-    batch_finished = False
-    fallback_finished = False
-    fallbacks: list[set[str]] = []
+        mp.setattr(dependencies, "ensure_enabled_channel_dependencies", fallback_fail)
 
-    def extra_installed(name: str, _requirements: list[str]) -> bool:
-        if fallback_finished:
-            return True
-        if batch_finished:
-            return name == "second"
-        return name == "first"
-
-    def install_extra(name: str, _requirements: list[str]) -> InstallResult:
-        nonlocal batch_finished
-        batch_finished = True
-        return InstallResult(True, name, ["pip"])
-
-    def fallback(names: set[str], _plugins: dict[str, ChannelPlugin]) -> dict[str, str]:
-        nonlocal fallback_finished
-        fallbacks.append(names)
-        fallback_finished = True
-        return {}
-
-    monkeypatch.setattr(dependencies, "extra_installed", extra_installed)
-    monkeypatch.setattr(dependencies, "install_extra", install_extra)
-    monkeypatch.setattr(
-        dependencies,
-        "ensure_enabled_channel_dependencies",
-        fallback,
-    )
-
-    failures = dependencies.ensure_repository_channel_dependencies(set(plugins), plugins)
-
-    assert failures == {}
-    assert fallbacks == [{"first"}]
-
-
-def test_repository_dependency_installer_reports_conflict_after_fallback(monkeypatch):
-    from nanobot.optional_features import InstallResult
-    from scripts import install_channel_dependencies as dependencies
-
-    plugins = {
-        name: ChannelPlugin(
-            name=name,
-            display_name=name.title(),
-            runtime=f"missing.{name}.runtime:Channel",
-            dependencies=(f"{name}-sdk>=1",),
+        failures = dependencies.ensure_repository_channel_dependencies(
+            set(two_plugins),
+            two_plugins,
         )
-        for name in ("first", "second")
-    }
-    fallback_finished = False
+        assert failures == {"second": "install failed"}
+        assert fallbacks == [set(two_plugins)]
 
-    def extra_installed(name: str, _requirements: list[str]) -> bool:
-        return fallback_finished and name == "second"
+    # Rechecks each channel after batch and falls back only for channels still missing.
+    with monkeypatch.context() as mp:
+        batch_finished = False
+        fallback_finished = False
+        fallbacks = []
 
-    def fallback(_names: set[str], _plugins: dict[str, ChannelPlugin]) -> dict[str, str]:
-        nonlocal fallback_finished
-        fallback_finished = True
-        return {}
+        def extra_installed_recheck(name: str, _requirements: list[str]) -> bool:
+            if fallback_finished:
+                return True
+            if batch_finished:
+                return name == "second"
+            return name == "first"
 
-    monkeypatch.setattr(dependencies, "extra_installed", extra_installed)
-    monkeypatch.setattr(
-        dependencies,
-        "install_extra",
-        lambda name, _requirements: InstallResult(False, name, ["pip"]),
-    )
-    monkeypatch.setattr(dependencies, "ensure_enabled_channel_dependencies", fallback)
+        def install_extra_batch(name: str, _requirements: list[str]) -> InstallResult:
+            nonlocal batch_finished
+            batch_finished = True
+            return InstallResult(True, name, ["pip"])
 
-    failures = dependencies.ensure_repository_channel_dependencies(set(plugins), plugins)
+        def fallback_ok(names: set[str], _plugins: dict[str, ChannelPlugin]) -> dict[str, str]:
+            nonlocal fallback_finished
+            fallbacks.append(names)
+            fallback_finished = True
+            return {}
 
-    assert failures == {
-        "first": "Channel dependencies could not be installed. Check gateway logs."
-    }
+        mp.setattr(dependencies, "extra_installed", extra_installed_recheck)
+        mp.setattr(dependencies, "install_extra", install_extra_batch)
+        mp.setattr(dependencies, "ensure_enabled_channel_dependencies", fallback_ok)
 
+        failures = dependencies.ensure_repository_channel_dependencies(
+            set(two_plugins),
+            two_plugins,
+        )
+        assert failures == {}
+        assert fallbacks == [{"first"}]
 
-def test_repository_dependency_installer_rejects_unknown_channel(monkeypatch, capsys):
-    from scripts import install_channel_dependencies as dependencies
+    # Reports conflict if a channel remains uninstalled after fallback returns empty failures.
+    with monkeypatch.context() as mp:
+        fallback_finished = False
 
-    monkeypatch.setattr(dependencies, "discover_plugins", lambda: {})
+        def extra_installed_conflict(name: str, _requirements: list[str]) -> bool:
+            return fallback_finished and name == "second"
 
-    assert dependencies.main(["missing"]) == 2
-    assert "Unknown channels: missing" in capsys.readouterr().err
+        def fallback_silent(
+            _names: set[str],
+            _plugins: dict[str, ChannelPlugin],
+        ) -> dict[str, str]:
+            nonlocal fallback_finished
+            fallback_finished = True
+            return {}
 
+        mp.setattr(dependencies, "extra_installed", extra_installed_conflict)
+        mp.setattr(
+            dependencies,
+            "install_extra",
+            lambda name, _requirements: InstallResult(False, name, ["pip"]),
+        )
+        mp.setattr(dependencies, "ensure_enabled_channel_dependencies", fallback_silent)
 
-def test_repository_dependency_installer_propagates_install_failure(monkeypatch, capsys):
-    from scripts import install_channel_dependencies as dependencies
-
-    plugin = ChannelPlugin(
-        name="demo",
-        display_name="Demo",
-        runtime="missing.demo.runtime:DemoChannel",
-    )
-    monkeypatch.setattr(dependencies, "discover_plugins", lambda: {"demo": plugin})
-    monkeypatch.setattr(
-        dependencies,
-        "ensure_repository_channel_dependencies",
-        lambda _names, _plugins: {"demo": "dependency install failed"},
-    )
-
-    assert dependencies.main(["demo"]) == 1
-    assert "demo: dependency install failed" in capsys.readouterr().err
-
-
-def test_plugins_disable_channel_writes_config(monkeypatch, tmp_path):
-    from typer.testing import CliRunner
-
-    from nanobot.cli.commands import app
-
-    config_path = tmp_path / "config.json"
-    config_path.write_text(
-        json.dumps({"channels": {"matrix": {"enabled": True, "homeserver": "keep"}}}),
-        encoding="utf-8",
-    )
-    runner = CliRunner()
-    _stub_channel_packages(monkeypatch, "matrix")
-    monkeypatch.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
-
-    result = runner.invoke(app, ["plugins", "disable", "matrix", "--config", str(config_path)])
-
-    assert result.exit_code == 0
-    assert "Disabled channel 'matrix'" in result.output
-    data = json.loads(config_path.read_text(encoding="utf-8"))
-    assert data["channels"]["matrix"]["enabled"] is False
-    assert data["channels"]["matrix"]["homeserver"] == "keep"
+        failures = dependencies.ensure_repository_channel_dependencies(
+            set(two_plugins),
+            two_plugins,
+        )
+        assert failures == {
+            "first": "Channel dependencies could not be installed. Check gateway logs."
+        }
 
 
-def test_plugins_disable_rejects_non_channel_and_allows_websocket(monkeypatch, tmp_path):
-    from typer.testing import CliRunner
+@pytest.mark.asyncio
+async def test_webui_features_actions_multi_instance_install_only_and_hot_reload(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+):
+    from nanobot.config import loader
+    from nanobot.optional_features import InstallResult
+    from nanobot.webui.nanobot_features_api import nanobot_features_action
 
-    from nanobot.cli.commands import app
+    # Multi-instance plugin actions default to the "default" instance.
+    with monkeypatch.context() as mp:
+        class _ManagedMultiPlugin(_FakeMultiChannel):
+            name = "managedmulti"
 
-    config_path = tmp_path / "config.json"
-    runner = CliRunner()
-    _stub_channel_packages(monkeypatch, "matrix", "websocket")
-    monkeypatch.setattr(
-        "nanobot.optional_features.optional_dependency_groups",
-        lambda: {"bedrock": ["boto3>=1.43.0"]},
-    )
+        case_dir = tmp_path / "multi_action"
+        case_dir.mkdir()
+        config_path = case_dir / "config.json"
+        config_path.write_text(
+            json.dumps({
+                "channels": {
+                    "managedmulti": {
+                        "enabled": True,
+                        "instances": [
+                            {"id": "default", "enabled": True, "token": "default"},
+                            {"id": "product", "enabled": True, "token": "product"},
+                        ],
+                    }
+                }
+            }),
+            encoding="utf-8",
+        )
+        mp.setattr(loader, "_current_config_path", config_path)
+        _stub_channel_registry(
+            mp,
+            _channel_plugin(_ManagedMultiPlugin, management=_fake_multi_management()),
+        )
+        mp.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
 
-    non_channel = runner.invoke(
-        app,
-        ["plugins", "disable", "bedrock", "--config", str(config_path)],
-    )
-    websocket = runner.invoke(
-        app,
-        ["plugins", "disable", "websocket", "--config", str(config_path)],
-    )
+        disabled = nanobot_features_action("disable", {"name": ["managedmulti"]})
+        saved = json.loads(config_path.read_text(encoding="utf-8"))["channels"]["managedmulti"]
+        assert saved["enabled"] is True
+        assert [item["enabled"] for item in saved["instances"]] == [False, True]
+        assert disabled["features"][0]["enabled"] is True
 
-    assert non_channel.exit_code == 1
-    assert "Feature 'bedrock' cannot be disabled" in non_channel.output
-    assert websocket.exit_code == 0
-    assert "Disabled channel 'websocket'" in websocket.output
-    assert json.loads(config_path.read_text(encoding="utf-8"))["channels"]["websocket"][
-        "enabled"
-    ] is False
+        enabled = nanobot_features_action("enable", {"name": ["managedmulti"]})
+        saved = json.loads(config_path.read_text(encoding="utf-8"))["channels"]["managedmulti"]
+        assert saved["enabled"] is True
+        assert [item["enabled"] for item in saved["instances"]] == [True, True]
+        assert enabled["features"][0]["enabled"] is True
+
+        explicit = nanobot_features_action(
+            "disable",
+            {"name": ["managedmulti"], "instance_id": ["default"]},
+        )
+        saved = json.loads(config_path.read_text(encoding="utf-8"))["channels"]["managedmulti"]
+        assert saved["enabled"] is True
+        assert [item["enabled"] for item in saved["instances"]] == [False, True]
+        assert explicit["features"][0]["enabled"] is True
+
+    # Single-channel enable writes default config before hot reload.
+    with monkeypatch.context() as mp:
+        class _SingleDefaultsPlugin(_FakePlugin):
+            name = "singleplugin"
+
+            @classmethod
+            def default_config(cls):
+                return {
+                    "enabled": False,
+                    "endpoint": "https://plugin.example/api",
+                    "retries": 3,
+                }
+
+            def __init__(self, config, bus):
+                super().__init__(config, bus)
+                self.endpoint = config["endpoint"]
+                self.retries = config["retries"]
+
+        case_dir = tmp_path / "single_hot_reload"
+        case_dir.mkdir()
+        config_path = case_dir / "config.json"
+        config_path.write_text(
+            json.dumps({"channels": {"singleplugin": {"enabled": False}}}),
+            encoding="utf-8",
+        )
+        mp.setattr(loader, "_current_config_path", config_path)
+        _stub_channel_registry(mp, _channel_plugin(_SingleDefaultsPlugin))
+        mp.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
+        manager = ChannelManager(
+            Config.model_validate({"channels": {"singleplugin": {"enabled": False}}}),
+            MessageBus(),
+        )
+
+        payload = nanobot_features_action("enable", {"name": ["singleplugin"]})
+        hot_reload = await manager.apply_channel_feature_action("enable", "singleplugin")
+
+        saved = json.loads(config_path.read_text(encoding="utf-8"))["channels"]["singleplugin"]
+        assert saved == {
+            "enabled": True,
+            "endpoint": "https://plugin.example/api",
+            "retries": 3,
+        }
+        assert payload["features"][0]["enabled"] is True
+        assert hot_reload["ok"] is True
+        assert hot_reload["requires_restart"] is False
+        assert set(manager.channels) == {"singleplugin"}
+        assert manager.channels["singleplugin"].endpoint == "https://plugin.example/api"
+        assert manager.channels["singleplugin"].retries == 3
+
+    # install_only adds channel dependency support without mutating config or enabling.
+    with monkeypatch.context() as mp:
+        case_dir = tmp_path / "install_only"
+        case_dir.mkdir()
+        config_path = case_dir / "config.json"
+        config_path.write_text(
+            json.dumps({"channels": {"fakeplugin": {"enabled": False, "marker": "keep"}}}),
+            encoding="utf-8",
+        )
+        before = config_path.read_bytes()
+        _stub_channel_registry(
+            mp,
+            _channel_plugin(_FakePlugin, dependencies=("fake-sdk>=1",)),
+        )
+        mp.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
+        installed = False
+
+        def extra_installed(_name: str, _dependencies: list[str] | None) -> bool:
+            return installed
+
+        def install_extra(name: str, dependencies: list[str], *, runner) -> InstallResult:
+            nonlocal installed
+            installed = True
+            return InstallResult(True, f"{name} support", ["pip", *dependencies])
+
+        mp.setattr("nanobot.optional_features.extra_installed", extra_installed)
+        mp.setattr("nanobot.optional_features.install_extra", install_extra)
+
+        payload = nanobot_features_action(
+            "enable",
+            {"name": ["fakeplugin"], "install_only": ["true"]},
+            config_path=config_path,
+        )
+        feature = payload["features"][0]
+        assert config_path.read_bytes() == before
+        assert feature["installed"] is True
+        assert feature["enabled"] is False
+        assert payload["requires_restart"] is True
 
 
-@pytest.mark.parametrize("bundled", [False, True], ids=["missing-dependency", "bundled-dependency"])
-def test_desktop_channel_enable_and_start_only_use_bundled_dependencies(monkeypatch, tmp_path, bundled):
+def test_desktop_and_disallowed_optional_feature_install_guards(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+):
     from nanobot.optional_features import (
         OptionalFeatureError,
         enable_optional_feature,
         ensure_enabled_channel_dependencies,
     )
 
-    (tmp_path / "nanobot-application").touch()
-    monkeypatch.setattr(sys, "prefix", str(tmp_path))
-    config_path = tmp_path / "config.json"
-    dependency = "packaging" if bundled else "nanobot-test-missing-sdk"
-    plugin = _channel_plugin(_FakePlugin, dependencies=(dependency,))
-    _stub_channel_registry(monkeypatch, plugin)
+    # Desktop runtime only permits bundled dependencies and never invokes a package manager.
+    for bundled in (False, True):
+        with monkeypatch.context() as mp:
+            case_dir = tmp_path / f"desktop_{'bundled' if bundled else 'missing'}"
+            case_dir.mkdir()
+            (case_dir / "nanobot-application").touch()
+            mp.setattr(sys, "prefix", str(case_dir))
+            config_path = case_dir / "config.json"
+            dependency = "packaging" if bundled else "nanobot-test-missing-sdk"
+            plugin = _channel_plugin(_FakePlugin, dependencies=(dependency,))
+            _stub_channel_registry(mp, plugin)
 
-    def no_install(*args, **kwargs):
-        pytest.fail("A channel must not start a package manager in the desktop runtime")
+            def no_install(*args, **kwargs):
+                pytest.fail("A channel must not start a package manager in the desktop runtime")
 
-    failures = ensure_enabled_channel_dependencies({plugin.name}, {plugin.name: plugin}, runner=no_install)
-    if bundled:
-        assert not failures
-        result = enable_optional_feature(plugin.name, config_path=config_path, runner=no_install)
-        assert result["last_action"]["enabled"]
-        assert json.loads(config_path.read_text())["channels"][plugin.name]["enabled"]
-    else:
-        assert "desktop app" in failures[plugin.name]
-        with pytest.raises(OptionalFeatureError, match="desktop app") as exc:
-            enable_optional_feature(plugin.name, config_path=config_path, runner=no_install)
-        assert exc.value.status == 409
+            failures = ensure_enabled_channel_dependencies(
+                {plugin.name},
+                {plugin.name: plugin},
+                runner=no_install,
+            )
+            if bundled:
+                assert not failures
+                result = enable_optional_feature(
+                    plugin.name,
+                    config_path=config_path,
+                    runner=no_install,
+                )
+                assert result["last_action"]["enabled"]
+                assert json.loads(config_path.read_text())["channels"][plugin.name]["enabled"]
+            else:
+                assert "desktop app" in failures[plugin.name]
+                with pytest.raises(OptionalFeatureError, match="desktop app") as exc:
+                    enable_optional_feature(
+                        plugin.name,
+                        config_path=config_path,
+                        runner=no_install,
+                    )
+                assert exc.value.status == 409
+                assert not config_path.exists()
+
+    # Blocks install with 403 when allow_install=False.
+    with monkeypatch.context() as mp:
+        case_dir = tmp_path / "disallowed"
+        case_dir.mkdir()
+        config_path = case_dir / "config.json"
+        mp.setattr("nanobot.config.loader._current_config_path", config_path)
+        _stub_channel_registry(mp)
+        mp.setattr(
+            "nanobot.optional_features.optional_dependency_groups",
+            lambda: {"bedrock": ["boto3>=1.43.0"]},
+        )
+        mp.setattr("nanobot.optional_features.extra_installed", lambda _name, _deps: False)
+
+        with pytest.raises(OptionalFeatureError) as exc:
+            enable_optional_feature("bedrock", config_path=config_path, allow_install=False)
+        assert exc.value.status == 403
+        assert "remote WebUI is disabled" in exc.value.message
         assert not config_path.exists()
 
 
-def test_enable_optional_feature_blocks_install_when_disallowed(monkeypatch, tmp_path):
-    from nanobot.optional_features import OptionalFeatureError, enable_optional_feature
-
-    config_path = tmp_path / "config.json"
-    monkeypatch.setattr("nanobot.config.loader._current_config_path", config_path)
-    _stub_channel_registry(monkeypatch)
-    monkeypatch.setattr(
-        "nanobot.optional_features.optional_dependency_groups",
-        lambda: {"bedrock": ["boto3>=1.43.0"]},
-    )
-    monkeypatch.setattr("nanobot.optional_features.extra_installed", lambda _name, _deps: False)
-
-    with pytest.raises(OptionalFeatureError) as exc:
-        enable_optional_feature("bedrock", config_path=config_path, allow_install=False)
-
-    assert exc.value.status == 403
-    assert "remote WebUI is disabled" in exc.value.message
-    assert not config_path.exists()
-
-
-@pytest.mark.parametrize("already_installed", [True, False], ids=["already-present", "new-install"])
-def test_bedrock_enable_requires_restart_only_for_a_new_install(
-    monkeypatch,
-    tmp_path,
-    already_installed,
+def test_enable_optional_feature_restart_semantics_and_install_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ):
-    from nanobot.optional_features import InstallResult, enable_optional_feature
-
-    config_path = tmp_path / "config.json"
-    install_calls: list[str] = []
-    monkeypatch.setattr("nanobot.config.loader._current_config_path", config_path)
-    _stub_channel_registry(monkeypatch)
-    monkeypatch.setattr(
-        "nanobot.optional_features.optional_dependency_groups",
-        lambda: {"bedrock": ["boto3>=1.43.0"]},
-    )
-    monkeypatch.setattr(
-        "nanobot.optional_features.extra_installed", lambda _name, _deps: already_installed or bool(install_calls),
-    )
-
-    def _install_extra(
-        name: str,
-        deps: list[str] | None,
-        *,
-        runner,
-    ) -> InstallResult:
-        install_calls.append(name)
-        return InstallResult(True, f"{name} support", ["python", "-m", "pip", "install", name])
-
-    monkeypatch.setattr("nanobot.optional_features.install_extra", _install_extra)
-
-    payload = enable_optional_feature("bedrock", config_path=config_path, allow_install=not already_installed)
-
-    assert install_calls == ([] if already_installed else ["bedrock"])
-    assert payload["last_action"]["message"] == "Enabled feature 'bedrock'"
-    assert payload["requires_restart"] is (not already_installed)
-    assert not config_path.exists()
-
-
-def test_enable_optional_feature_lazy_reader_does_not_require_restart(monkeypatch, tmp_path):
-    from nanobot.optional_features import enable_optional_feature
-
-    config_path = tmp_path / "config.json"
-    monkeypatch.setattr("nanobot.config.loader._current_config_path", config_path)
-    _stub_channel_registry(monkeypatch)
-    monkeypatch.setattr(
-        "nanobot.optional_features.optional_dependency_groups",
-        lambda: {"documents": ["pypdf>=5.0.0,<6.0.0"]},
-    )
-    monkeypatch.setattr("nanobot.optional_features.extra_installed", lambda _name, _deps: True)
-
-    payload = enable_optional_feature("documents", config_path=config_path)
-
-    assert payload["requires_restart"] is False
-    assert payload["last_action"]["message"] == "Feature 'documents' is included with nanobot"
-
-
-def test_enable_optional_feature_reports_install_failure(monkeypatch, tmp_path):
     from nanobot.optional_features import (
         InstallResult,
         OptionalFeatureError,
         enable_optional_feature,
     )
 
-    config_path = tmp_path / "config.json"
-    monkeypatch.setattr("nanobot.config.loader._current_config_path", config_path)
-    _stub_channel_registry(monkeypatch)
-    monkeypatch.setattr(
-        "nanobot.optional_features.optional_dependency_groups",
-        lambda: {"bedrock": ["boto3>=1.43.0"]},
-    )
-    monkeypatch.setattr("nanobot.optional_features.extra_installed", lambda _name, _deps: False)
-    monkeypatch.setattr(
-        "nanobot.optional_features.install_extra",
-        lambda _name, _deps, *, runner: InstallResult(
-            False,
-            "bedrock support",
-            ["python", "-m", "pip", "install", "boto3>=1.43.0"],
-            failed_cmd=["python", "-m", "pip", "install", "boto3>=1.43.0"],
-            output="network unavailable",
-        ),
-    )
+    # Bedrock requires restart only when a new install is performed.
+    for already_installed in (True, False):
+        with monkeypatch.context() as mp:
+            case_dir = tmp_path / f"bedrock_{'present' if already_installed else 'new'}"
+            case_dir.mkdir()
+            config_path = case_dir / "config.json"
+            install_calls: list[str] = []
+            mp.setattr("nanobot.config.loader._current_config_path", config_path)
+            _stub_channel_registry(mp)
+            mp.setattr(
+                "nanobot.optional_features.optional_dependency_groups",
+                lambda: {"bedrock": ["boto3>=1.43.0"]},
+            )
+            mp.setattr(
+                "nanobot.optional_features.extra_installed",
+                lambda _name, _deps, present=already_installed, calls=install_calls: (
+                    present or bool(calls)
+                ),
+            )
 
-    with pytest.raises(OptionalFeatureError) as exc:
-        enable_optional_feature("bedrock", config_path=config_path)
+            def _install_extra(
+                name: str,
+                deps: list[str] | None,
+                *,
+                runner,
+                calls: list[str] = install_calls,
+            ) -> InstallResult:
+                calls.append(name)
+                return InstallResult(
+                    True,
+                    f"{name} support",
+                    ["python", "-m", "pip", "install", name],
+                )
 
-    assert exc.value.status == 500
-    assert "Failed:" in exc.value.message
-    assert "network unavailable" in exc.value.message
-    assert not config_path.exists()
+            mp.setattr("nanobot.optional_features.install_extra", _install_extra)
+
+            payload = enable_optional_feature(
+                "bedrock",
+                config_path=config_path,
+                allow_install=not already_installed,
+            )
+            assert install_calls == ([] if already_installed else ["bedrock"])
+            assert payload["last_action"]["message"] == "Enabled feature 'bedrock'"
+            assert payload["requires_restart"] is (not already_installed)
+            assert not config_path.exists()
+
+    # Lazy reader feature (documents) never requires restart.
+    with monkeypatch.context() as mp:
+        case_dir = tmp_path / "documents"
+        case_dir.mkdir()
+        config_path = case_dir / "config.json"
+        mp.setattr("nanobot.config.loader._current_config_path", config_path)
+        _stub_channel_registry(mp)
+        mp.setattr(
+            "nanobot.optional_features.optional_dependency_groups",
+            lambda: {"documents": ["pypdf>=5.0.0,<6.0.0"]},
+        )
+        mp.setattr("nanobot.optional_features.extra_installed", lambda _name, _deps: True)
+
+        payload = enable_optional_feature("documents", config_path=config_path)
+        assert payload["requires_restart"] is False
+        assert payload["last_action"]["message"] == "Feature 'documents' is included with nanobot"
+
+    # Install failure raises 500 with command output and leaves config untouched.
+    with monkeypatch.context() as mp:
+        case_dir = tmp_path / "install_fail"
+        case_dir.mkdir()
+        config_path = case_dir / "config.json"
+        mp.setattr("nanobot.config.loader._current_config_path", config_path)
+        _stub_channel_registry(mp)
+        mp.setattr(
+            "nanobot.optional_features.optional_dependency_groups",
+            lambda: {"bedrock": ["boto3>=1.43.0"]},
+        )
+        mp.setattr("nanobot.optional_features.extra_installed", lambda _name, _deps: False)
+        mp.setattr(
+            "nanobot.optional_features.install_extra",
+            lambda _name, _deps, *, runner: InstallResult(
+                False,
+                "bedrock support",
+                ["python", "-m", "pip", "install", "boto3>=1.43.0"],
+                failed_cmd=["python", "-m", "pip", "install", "boto3>=1.43.0"],
+                output="network unavailable",
+            ),
+        )
+
+        with pytest.raises(OptionalFeatureError) as exc:
+            enable_optional_feature("bedrock", config_path=config_path)
+        assert exc.value.status == 500
+        assert "Failed:" in exc.value.message
+        assert "network unavailable" in exc.value.message
+        assert not config_path.exists()
 
 
-def test_install_only_adds_channel_support_without_enabling_it(monkeypatch, tmp_path):
-    from nanobot.optional_features import InstallResult
-    from nanobot.webui.nanobot_features_api import nanobot_features_action
-
-    config_path = tmp_path / "config.json"
-    config_path.write_text(
-        json.dumps({"channels": {"fakeplugin": {"enabled": False, "marker": "keep"}}}),
-        encoding="utf-8",
-    )
-    before = config_path.read_bytes()
-    _stub_channel_registry(
-        monkeypatch,
-        _channel_plugin(_FakePlugin, dependencies=("fake-sdk>=1",)),
-    )
-    monkeypatch.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
-    installed = False
-
-    def extra_installed(_name: str, _dependencies: list[str] | None) -> bool:
-        return installed
-
-    def install_extra(name: str, dependencies: list[str], *, runner) -> InstallResult:
-        nonlocal installed
-        installed = True
-        return InstallResult(True, f"{name} support", ["pip", *dependencies])
-
-    monkeypatch.setattr("nanobot.optional_features.extra_installed", extra_installed)
-    monkeypatch.setattr("nanobot.optional_features.install_extra", install_extra)
-
-    payload = nanobot_features_action(
-        "enable",
-        {"name": ["fakeplugin"], "install_only": ["true"]},
-        config_path=config_path,
-    )
-
-    feature = payload["features"][0]
-    assert config_path.read_bytes() == before
-    assert feature["installed"] is True
-    assert feature["enabled"] is False
-    assert payload["requires_restart"] is True
-
-
-def test_disable_optional_feature_rejects_unknown_features_and_non_channels(
-    monkeypatch,
-    tmp_path,
+def test_disable_optional_feature_and_feishu_duplicate_id_guard(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ):
-    from nanobot.optional_features import OptionalFeatureError, disable_optional_feature
-
-    config_path = tmp_path / "config.json"
-    monkeypatch.setattr("nanobot.config.loader._current_config_path", config_path)
-    _stub_channel_packages(monkeypatch, "matrix", "websocket")
-    monkeypatch.setattr(
-        "nanobot.optional_features.optional_dependency_groups",
-        lambda: {"bedrock": ["boto3>=1.43.0"]},
-    )
-
-    with pytest.raises(OptionalFeatureError) as unknown:
-        disable_optional_feature("missing", config_path=config_path)
-    assert unknown.value.status == 404
-    assert "Unknown feature: missing" in unknown.value.message
-
-    with pytest.raises(OptionalFeatureError) as non_channel:
-        disable_optional_feature("bedrock", config_path=config_path)
-    assert non_channel.value.status == 400
-    assert non_channel.value.message == "Feature 'bedrock' cannot be disabled"
-
-    assert not config_path.exists()
-
-
-def test_disable_optional_feature_writes_channel_disabled(monkeypatch, tmp_path):
-    from nanobot.optional_features import disable_optional_feature
-
-    config_path = tmp_path / "config.json"
-    monkeypatch.setattr("nanobot.config.loader._current_config_path", config_path)
-    config_path.write_text(
-        json.dumps({"channels": {"matrix": {"enabled": True, "homeserver": "keep"}}}),
-        encoding="utf-8",
-    )
-    _stub_channel_packages(monkeypatch, "matrix", "websocket")
-    monkeypatch.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
-
-    payload = disable_optional_feature("matrix", config_path=config_path)
-
-    data = json.loads(config_path.read_text(encoding="utf-8"))
-    assert data["channels"]["matrix"]["enabled"] is False
-    assert data["channels"]["matrix"]["homeserver"] == "keep"
-    assert payload["last_action"]["message"] == "Disabled channel 'matrix'"
-    assert payload["requires_restart"] is True
-
-    payload = disable_optional_feature("websocket", config_path=config_path)
-    data = json.loads(config_path.read_text(encoding="utf-8"))
-    assert data["channels"]["websocket"]["enabled"] is False
-    assert payload["last_action"]["message"] == "Disabled channel 'websocket'"
-
-
-def test_disable_multi_instance_channel_without_importing_runtime(monkeypatch, tmp_path):
-    from nanobot.optional_features import disable_optional_feature
-
-    plugin = ChannelPlugin(
-        name="managedmulti",
-        display_name="Managed multi",
-        runtime="missing.managedmulti.runtime:ManagedMultiChannel",
-        setup=ChannelSetupSpec(fields={}),
-        management=_fake_multi_management(),
-    )
-    config_path = tmp_path / "config.json"
-    config_path.write_text(
-        json.dumps({
-            "channels": {
-                "managedmulti": {
-                    "instances": [
-                        {"id": "default", "enabled": True},
-                        {"id": "product", "enabled": True},
-                    ]
-                }
-            }
-        }),
-        encoding="utf-8",
-    )
-    monkeypatch.setattr("nanobot.config.loader._current_config_path", config_path)
-    _stub_channel_registry(monkeypatch, plugin)
-    monkeypatch.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
-
-    payload = disable_optional_feature(
-        "managedmulti",
-        config_path=config_path,
-        instance_id="product",
-    )
-
-    saved = json.loads(config_path.read_text(encoding="utf-8"))
-    assert [item["enabled"] for item in saved["channels"]["managedmulti"]["instances"]] == [
-        True,
-        False,
-    ]
-    feature = payload["features"][0]
-    assert feature["enabled"] is True
-    assert [item["enabled"] for item in feature["instances"]] == [True, False]
-
-
-def test_feishu_enable_rejects_duplicate_instance_ids_without_writing(tmp_path):
     from nanobot.channels.registry import load_channel_plugin
-    from nanobot.optional_features import OptionalFeatureError, set_channel_config_enabled
+    from nanobot.optional_features import (
+        OptionalFeatureError,
+        disable_optional_feature,
+        set_channel_config_enabled,
+    )
 
-    config_path = tmp_path / "config.json"
+    # Rejects unknown features (404) and non-channel extras (400).
+    with monkeypatch.context() as mp:
+        case_dir = tmp_path / "rejects"
+        case_dir.mkdir()
+        config_path = case_dir / "config.json"
+        mp.setattr("nanobot.config.loader._current_config_path", config_path)
+        _stub_channel_packages(mp, "matrix", "websocket")
+        mp.setattr(
+            "nanobot.optional_features.optional_dependency_groups",
+            lambda: {"bedrock": ["boto3>=1.43.0"]},
+        )
+
+        with pytest.raises(OptionalFeatureError) as unknown:
+            disable_optional_feature("missing", config_path=config_path)
+        assert unknown.value.status == 404
+        assert "Unknown feature: missing" in unknown.value.message
+
+        with pytest.raises(OptionalFeatureError) as non_channel:
+            disable_optional_feature("bedrock", config_path=config_path)
+        assert non_channel.value.status == 400
+        assert non_channel.value.message == "Feature 'bedrock' cannot be disabled"
+        assert not config_path.exists()
+
+    # Disables matrix (preserving existing fields) and websocket.
+    with monkeypatch.context() as mp:
+        case_dir = tmp_path / "write_disabled"
+        case_dir.mkdir()
+        config_path = case_dir / "config.json"
+        mp.setattr("nanobot.config.loader._current_config_path", config_path)
+        config_path.write_text(
+            json.dumps({"channels": {"matrix": {"enabled": True, "homeserver": "keep"}}}),
+            encoding="utf-8",
+        )
+        _stub_channel_packages(mp, "matrix", "websocket")
+        mp.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
+
+        payload = disable_optional_feature("matrix", config_path=config_path)
+        data = json.loads(config_path.read_text(encoding="utf-8"))
+        assert data["channels"]["matrix"]["enabled"] is False
+        assert data["channels"]["matrix"]["homeserver"] == "keep"
+        assert payload["last_action"]["message"] == "Disabled channel 'matrix'"
+        assert payload["requires_restart"] is True
+
+        payload = disable_optional_feature("websocket", config_path=config_path)
+        data = json.loads(config_path.read_text(encoding="utf-8"))
+        assert data["channels"]["websocket"]["enabled"] is False
+        assert payload["last_action"]["message"] == "Disabled channel 'websocket'"
+
+    # Disables a specific multi-instance channel instance without importing runtime.
+    with monkeypatch.context() as mp:
+        plugin = ChannelPlugin(
+            name="managedmulti",
+            display_name="Managed multi",
+            runtime="missing.managedmulti.runtime:ManagedMultiChannel",
+            setup=ChannelSetupSpec(fields={}),
+            management=_fake_multi_management(),
+        )
+        case_dir = tmp_path / "multi_disable"
+        case_dir.mkdir()
+        config_path = case_dir / "config.json"
+        config_path.write_text(
+            json.dumps({
+                "channels": {
+                    "managedmulti": {
+                        "instances": [
+                            {"id": "default", "enabled": True},
+                            {"id": "product", "enabled": True},
+                        ]
+                    }
+                }
+            }),
+            encoding="utf-8",
+        )
+        mp.setattr("nanobot.config.loader._current_config_path", config_path)
+        _stub_channel_registry(mp, plugin)
+        mp.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
+
+        payload = disable_optional_feature(
+            "managedmulti",
+            config_path=config_path,
+            instance_id="product",
+        )
+        saved = json.loads(config_path.read_text(encoding="utf-8"))
+        assert [item["enabled"] for item in saved["channels"]["managedmulti"]["instances"]] == [
+            True,
+            False,
+        ]
+        feature = payload["features"][0]
+        assert feature["enabled"] is True
+        assert [item["enabled"] for item in feature["instances"]] == [True, False]
+
+    # set_channel_config_enabled rejects duplicate Feishu instance ids without writing.
+    case_dir = tmp_path / "dup_feishu_enable"
+    case_dir.mkdir()
+    config_path = case_dir / "config.json"
     config_path.write_text(
         json.dumps({
             "channels": {
@@ -2071,42 +2070,57 @@ def test_feishu_enable_rejects_duplicate_instance_ids_without_writing(tmp_path):
         encoding="utf-8",
     )
     before = config_path.read_text(encoding="utf-8")
-
     with pytest.raises(OptionalFeatureError, match="duplicate Feishu instance id 'default'"):
         set_channel_config_enabled(config_path, "feishu", load_channel_plugin("feishu"), True)
-
     assert config_path.read_text(encoding="utf-8") == before
 
 
-def test_optional_features_payload_counts_enabled_channel_with_missing_dependency(
-    monkeypatch,
+def test_optional_features_payload_activation_missing_deps_manifest_and_runtime_override(
+    monkeypatch: pytest.MonkeyPatch,
 ):
-    from nanobot.optional_features import optional_features_payload
+    from nanobot.optional_features import optional_features_payload, with_channel_runtime_status
 
-    config = Config.model_validate({"channels": {"matrix": {"enabled": True}}})
-    _stub_channel_packages(monkeypatch, "matrix")
-    monkeypatch.setattr(
-        "nanobot.optional_features.optional_dependency_groups",
-        lambda: {"matrix": ["matrix-nio>=0.25.2"]},
-    )
-    monkeypatch.setattr("nanobot.optional_features.extra_installed", lambda _name, _deps: False)
+    # Unified instance activation marks multi-instance feature enabled even if top-level is False.
+    with monkeypatch.context() as mp:
+        config = Config.model_validate({
+            "channels": {
+                "multi": {
+                    "enabled": False,
+                    "instances": [{"id": "default", "enabled": True}],
+                }
+            }
+        })
+        _stub_channel_registry(mp, _channel_plugin(_FakeMultiChannel))
+        mp.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
 
-    payload = optional_features_payload(config=config)
+        payload = optional_features_payload(config=config)
+        assert payload["features"][0]["enabled"] is True
+        assert payload["features"][0]["ready"] is True
+        assert payload["features"][0]["status"] == "enabled"
+        assert payload["enabled_count"] == 1
 
-    matrix = payload["features"][0]
-    assert matrix["name"] == "matrix"
-    assert matrix["enabled"] is True
-    assert matrix["installed"] is False
-    assert matrix["requires_dependencies"] is True
-    assert any(dep.startswith("matrix-nio") for dep in matrix["dependencies"])
-    assert matrix["ready"] is False
-    assert payload["enabled_count"] == 1
+    # Counts enabled channel even when optional dependency is missing.
+    with monkeypatch.context() as mp:
+        config = Config.model_validate({"channels": {"matrix": {"enabled": True}}})
+        _stub_channel_packages(mp, "matrix")
+        mp.setattr(
+            "nanobot.optional_features.optional_dependency_groups",
+            lambda: {"matrix": ["matrix-nio>=0.25.2"]},
+        )
+        mp.setattr("nanobot.optional_features.extra_installed", lambda _name, _deps: False)
 
+        payload = optional_features_payload(config=config)
+        matrix = payload["features"][0]
+        assert matrix["name"] == "matrix"
+        assert matrix["enabled"] is True
+        assert matrix["installed"] is False
+        assert matrix["requires_dependencies"] is True
+        assert any(dep.startswith("matrix-nio") for dep in matrix["dependencies"])
+        assert matrix["ready"] is False
+        assert payload["enabled_count"] == 1
 
-def test_live_runtime_status_overrides_enabled_configuration_for_webui():
-    from nanobot.optional_features import with_channel_runtime_status
-
-    payload = {
+    # Live runtime status overrides enabled configuration for WebUI.
+    base_payload = {
         "features": [{
             "name": "feishu",
             "type": "channel",
@@ -2130,9 +2144,7 @@ def test_live_runtime_status_overrides_enabled_configuration_for_webui():
             "error": "Channel failed to start. Check gateway logs.",
         }
     }
-
-    decorated = with_channel_runtime_status(payload, runtime_status)
-
+    decorated = with_channel_runtime_status(base_payload, runtime_status)
     feature = decorated["features"][0]
     assert feature["enabled"] is True
     assert feature["running"] is False
@@ -2142,518 +2154,485 @@ def test_live_runtime_status_overrides_enabled_configuration_for_webui():
     assert feature["instances"][0]["runtime_status"] == "failed"
     assert decorated["enabled_count"] == 0
 
+    # Package manifest metadata drives display_name, capabilities, webui, and dependency checks.
+    with monkeypatch.context() as mp:
+        plugin = ChannelPlugin(
+            name="demo",
+            display_name="Demo Chat",
+            runtime="demo.runtime:DemoChannel",
+            dependencies=("demo-sdk>=1",),
+            default_enabled=True,
+            capabilities=frozenset({"custom_ui"}),
+            webui="webui/entry.tsx",
+        )
+        config = Config.model_validate({"channels": {"demo": {"enabled": False}}})
+        checked_extras: list[tuple[str, list[str] | None]] = []
 
-def test_package_manifest_metadata_drives_optional_feature_payload(monkeypatch):
-    from nanobot.optional_features import optional_features_payload
+        _stub_channel_registry(mp, plugin)
+        mp.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
 
-    plugin = ChannelPlugin(
-        name="demo",
-        display_name="Demo Chat",
-        runtime="demo.runtime:DemoChannel",
-        dependencies=("demo-sdk>=1",),
-        default_enabled=True,
-        capabilities=frozenset({"custom_ui"}),
-        webui="webui/entry.tsx",
-    )
-    config = Config.model_validate({"channels": {"demo": {"enabled": False}}})
-    checked_extras: list[tuple[str, list[str] | None]] = []
+        def record_extra(extra: str, deps: list[str] | None) -> bool:
+            checked_extras.append((extra, deps))
+            return True
 
-    _stub_channel_registry(monkeypatch, plugin)
-    monkeypatch.setattr(
-        "nanobot.optional_features.optional_dependency_groups",
-        lambda: {},
-    )
+        mp.setattr("nanobot.optional_features.extra_installed", record_extra)
 
-    def record_extra(extra: str, deps: list[str] | None) -> bool:
-        checked_extras.append((extra, deps))
-        return True
-
-    monkeypatch.setattr("nanobot.optional_features.extra_installed", record_extra)
-
-    payload = optional_features_payload(config=config)
-
-    demo = next(feature for feature in payload["features"] if feature["name"] == "demo")
-    assert checked_extras == [("demo", ["demo-sdk>=1"])]
-    assert demo["display_name"] == "Demo Chat"
-    assert demo["capabilities"] == ["custom_ui"]
-    assert demo["webui"] == "webui/entry.tsx"
+        payload = optional_features_payload(config=config)
+        demo = next(item for item in payload["features"] if item["name"] == "demo")
+        assert checked_extras == [("demo", ["demo-sdk>=1"])]
+        assert demo["display_name"] == "Demo Chat"
+        assert demo["capabilities"] == ["custom_ui"]
+        assert demo["webui"] == "webui/entry.tsx"
 
 
-def test_optional_features_payload_reflects_saved_channel_config(monkeypatch):
-    from nanobot.optional_features import optional_features_payload
-
-    config = Config.model_validate({
-        "channels": {
-            "discord": {
-                "enabled": False,
-                "token": "discord-secret-token",
-                "allowChannels": ["123", "456"],
-                "groupPolicy": "open",
-            }
-        }
-    })
-    _stub_channel_packages(monkeypatch, "discord")
-    monkeypatch.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
-
-    payload = optional_features_payload(config=config)
-
-    discord = payload["features"][0]
-    assert discord["name"] == "discord"
-    assert discord["enabled"] is False
-    assert discord["configured"] is True
-    assert discord["config_values"] == {
-        "channels.discord.allowChannels": "123, 456",
-        "channels.discord.groupPolicy": "open",
-    }
-    assert discord["configured_fields"] == [
-        "channels.discord.token",
-        "channels.discord.allowChannels",
-        "channels.discord.groupPolicy",
-    ]
-    assert "discord-secret-token" not in json.dumps(payload)
-
-
-def test_optional_features_payload_marks_enabled_channel_missing_credentials(monkeypatch):
-    from nanobot.optional_features import optional_features_payload
-
-    config = Config.model_validate({"channels": {"discord": {"enabled": True}}})
-    _stub_channel_packages(monkeypatch, "discord")
-    monkeypatch.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
-
-    payload = optional_features_payload(config=config)
-
-    discord = payload["features"][0]
-    assert discord["enabled"] is True
-    assert discord["configured"] is False
-    assert "config_values" not in discord
-    assert "configured_fields" not in discord
-
-
-def test_optional_features_payload_detects_saved_weixin_login_state(tmp_path, monkeypatch):
-    from nanobot.optional_features import optional_features_payload
-
-    state_dir = tmp_path / "weixin-state"
-    state_dir.mkdir()
-    (state_dir / "account.json").write_text(
-        json.dumps({"token": "saved-weixin-token"}),
-        encoding="utf-8",
-    )
-    config = Config.model_validate({
-        "channels": {
-            "weixin": {
-                "enabled": True,
-                "stateDir": str(state_dir),
-            }
-        }
-    })
-    _stub_channel_packages(monkeypatch, "weixin")
-    monkeypatch.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
-
-    payload = optional_features_payload(config=config)
-
-    weixin = payload["features"][0]
-    assert weixin["enabled"] is True
-    assert weixin["configured"] is True
-
-
-def test_optional_features_payload_detects_legacy_default_weixin_state(tmp_path, monkeypatch):
+def test_optional_features_payload_discord_weixin_and_matrix_configuration_state(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+):
     from nanobot.config import loader
     from nanobot.optional_features import optional_features_payload
 
-    config_path = tmp_path / "config.json"
-    loader.save_config(Config(), config_path)
-    monkeypatch.setattr(loader, "_current_config_path", config_path)
-    state_dir = tmp_path / "weixin"
-    state_dir.mkdir()
-    (state_dir / "account.json").write_text(
-        json.dumps({"token": "legacy-weixin-token"}),
-        encoding="utf-8",
-    )
-    _stub_channel_packages(monkeypatch, "weixin")
-    monkeypatch.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
-
-    payload = optional_features_payload(config=Config())
-
-    weixin = payload["features"][0]
-    assert weixin["enabled"] is False
-    assert weixin["configured"] is True
-
-
-@pytest.mark.parametrize("device_id", ["", "DEVICE-ID"])
-def test_optional_features_payload_requires_matrix_device_id_for_token_login(
-    monkeypatch,
-    device_id,
-):
-    from nanobot.optional_features import optional_features_payload
-
-    config = Config.model_validate({
-        "channels": {
-            "matrix": {
-                "enabled": False,
-                "homeserver": "https://matrix.example",
-                "userId": "@nanobot:matrix.example",
-                "accessToken": "saved-token",
-                "deviceId": device_id,
+    # Discord: saved config populates values/fields while redacting secrets.
+    with monkeypatch.context() as mp:
+        config = Config.model_validate({
+            "channels": {
+                "discord": {
+                    "enabled": False,
+                    "token": "discord-secret-token",
+                    "allowChannels": ["123", "456"],
+                    "groupPolicy": "open",
+                }
             }
+        })
+        _stub_channel_packages(mp, "discord")
+        mp.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
+
+        payload = optional_features_payload(config=config)
+        discord = payload["features"][0]
+        assert discord["name"] == "discord"
+        assert discord["enabled"] is False
+        assert discord["configured"] is True
+        assert discord["config_values"] == {
+            "channels.discord.allowChannels": "123, 456",
+            "channels.discord.groupPolicy": "open",
         }
-    })
-    _stub_channel_packages(monkeypatch, "matrix")
-    monkeypatch.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
+        assert discord["configured_fields"] == [
+            "channels.discord.token",
+            "channels.discord.allowChannels",
+            "channels.discord.groupPolicy",
+        ]
+        assert "discord-secret-token" not in json.dumps(payload)
 
-    payload = optional_features_payload(config=config)
+    # Discord: enabled without credentials is marked unconfigured.
+    with monkeypatch.context() as mp:
+        config = Config.model_validate({"channels": {"discord": {"enabled": True}}})
+        _stub_channel_packages(mp, "discord")
+        mp.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
 
-    assert payload["features"][0]["configured"] is bool(device_id)
+        payload = optional_features_payload(config=config)
+        discord = payload["features"][0]
+        assert discord["enabled"] is True
+        assert discord["configured"] is False
+        assert "config_values" not in discord
+        assert "configured_fields" not in discord
 
+    # Weixin: detects saved login state in explicit stateDir.
+    with monkeypatch.context() as mp:
+        state_dir = tmp_path / "weixin-state"
+        state_dir.mkdir()
+        (state_dir / "account.json").write_text(
+            json.dumps({"token": "saved-weixin-token"}),
+            encoding="utf-8",
+        )
+        config = Config.model_validate({
+            "channels": {"weixin": {"enabled": True, "stateDir": str(state_dir)}}
+        })
+        _stub_channel_packages(mp, "weixin")
+        mp.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
 
-def test_optional_features_payload_marks_disabled_feishu_as_configured(monkeypatch):
-    from nanobot.optional_features import optional_features_payload
+        payload = optional_features_payload(config=config)
+        weixin = payload["features"][0]
+        assert weixin["enabled"] is True
+        assert weixin["configured"] is True
 
-    config = Config.model_validate({
-        "channels": {
-            "feishu": {
-                "enabled": False,
-                "appId": "cli_test",
-                "appSecret": "secret",
-            }
-        }
-    })
+    # Weixin: detects legacy default state directory next to config.json.
+    with monkeypatch.context() as mp:
+        legacy_dir = tmp_path / "weixin-legacy"
+        legacy_dir.mkdir()
+        config_path = legacy_dir / "config.json"
+        loader.save_config(Config(), config_path)
+        mp.setattr(loader, "_current_config_path", config_path)
+        state_dir = legacy_dir / "weixin"
+        state_dir.mkdir()
+        (state_dir / "account.json").write_text(
+            json.dumps({"token": "legacy-weixin-token"}),
+            encoding="utf-8",
+        )
+        _stub_channel_packages(mp, "weixin")
+        mp.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
 
-    plugin = load_channel_package("feishu")
-    assert plugin is not None
-    _stub_channel_registry(
-        monkeypatch,
-        replace(plugin, runtime="missing.feishu.runtime:FeishuChannel"),
-    )
-    monkeypatch.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
+        payload = optional_features_payload(config=Config())
+        weixin = payload["features"][0]
+        assert weixin["enabled"] is False
+        assert weixin["configured"] is True
 
-    payload = optional_features_payload(config=config)
-
-    feishu = payload["features"][0]
-    assert feishu["name"] == "feishu"
-    assert feishu["enabled"] is False
-    assert feishu["configured"] is True
-    assert feishu["ready"] is False
-    assert feishu["setup"]["fields"][0]["key"] == "channels.feishu.appId"
-    assert payload["enabled_count"] == 0
-
-
-def test_optional_features_payload_lists_feishu_instances(monkeypatch):
-    from nanobot.channels.plugin import load_channel_package
-    from nanobot.optional_features import optional_features_payload
-
-    config = Config.model_validate({
-        "channels": {
-            "feishu": {
-                "instances": [
-                    {
-                        "id": "default",
-                        "name": "nanobot",
-                        "displayName": "Voraflare Bot",
-                        "avatarUrl": "https://example.com/bot.png",
-                        "enabled": True,
-                        "appId": "cli_default",
-                        "appSecret": "secret",
-                    },
-                    {
-                        "id": "product",
-                        "name": "Product bot",
+    # Matrix: token login requires non-empty deviceId.
+    for device_id in ("", "DEVICE-ID"):
+        with monkeypatch.context() as mp:
+            config = Config.model_validate({
+                "channels": {
+                    "matrix": {
                         "enabled": False,
-                        "appId": "cli_product",
-                        "appSecret": "secret",
-                    },
-                ]
-            }
-        }
-    })
+                        "homeserver": "https://matrix.example",
+                        "userId": "@nanobot:matrix.example",
+                        "accessToken": "saved-token",
+                        "deviceId": device_id,
+                    }
+                }
+            })
+            _stub_channel_packages(mp, "matrix")
+            mp.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
+
+            payload = optional_features_payload(config=config)
+            assert payload["features"][0]["configured"] is bool(device_id), (
+                f"device_id={device_id!r}"
+            )
+
+
+def test_optional_features_payload_feishu_configured_and_multi_instance_listing(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from nanobot.optional_features import optional_features_payload
+
     plugin = load_channel_package("feishu")
     assert plugin is not None
-    _stub_channel_registry(
-        monkeypatch,
-        replace(plugin, runtime="missing.feishu.runtime:FeishuChannel"),
-    )
-    monkeypatch.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
+    no_runtime_plugin = replace(plugin, runtime="missing.feishu.runtime:FeishuChannel")
 
-    payload = optional_features_payload(config=config)
-
-    feishu = payload["features"][0]
-    assert feishu["name"] == "feishu"
-    assert feishu["enabled"] is True
-    assert feishu["configured"] is True
-    assert payload["enabled_count"] == 1
-    instances = feishu["instances"]
-    assert [
-        (item["id"], item["name"], item["display_name"], item["avatar_url"], item["enabled"])
-        for item in instances
-    ] == [
-        ("default", "nanobot", "Voraflare Bot", "https://example.com/bot.png", True),
-        ("product", "Product bot", "Product bot", "", False),
-    ]
-    assert [item["configured"] for item in instances] == [True, True]
-    assert instances[0]["config_values"]["channels.feishu.appId"] == "cli_default"
-    assert instances[1]["config_values"]["channels.feishu.appId"] == "cli_product"
-    assert all(
-        "channels.feishu.appSecret" in item["configured_fields"]
-        for item in instances
-    )
-
-
-def test_optional_features_payload_does_not_refresh_saved_feishu_identity(monkeypatch, tmp_path):
-    from nanobot.channels.feishu import runtime as feishu_module
-    from nanobot.config import loader
-    from nanobot.optional_features import optional_features_payload
-
-    config_path = tmp_path / "config.json"
-    save_config(
-        Config.model_validate({
+    # Disabled flat Feishu config is still marked configured without importing runtime.
+    with monkeypatch.context() as mp:
+        config = Config.model_validate({
             "channels": {
                 "feishu": {
-                    "instances": [{
-                        "id": "default",
-                        "name": "nanobot",
-                        "enabled": True,
-                        "appId": "cli_default",
-                        "appSecret": "secret",
-                    }]
+                    "enabled": False,
+                    "appId": "cli_test",
+                    "appSecret": "secret",
                 }
             }
-        }),
-        config_path,
-    )
-    monkeypatch.setattr(loader, "_current_config_path", config_path)
-    _stub_channel_packages(monkeypatch, "feishu")
-    monkeypatch.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
-    monkeypatch.setattr(
-        feishu_module,
-        "fetch_feishu_app_identity",
-        lambda *_args: pytest.fail("feature discovery must not call Feishu"),
-    )
-    before = config_path.read_text(encoding="utf-8")
+        })
+        _stub_channel_registry(mp, no_runtime_plugin)
+        mp.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
 
-    payload = optional_features_payload()
+        payload = optional_features_payload(config=config)
+        feishu = payload["features"][0]
+        assert feishu["name"] == "feishu"
+        assert feishu["enabled"] is False
+        assert feishu["configured"] is True
+        assert feishu["ready"] is False
+        assert feishu["setup"]["fields"][0]["key"] == "channels.feishu.appId"
+        assert payload["enabled_count"] == 0
 
-    instance = payload["features"][0]["instances"][0]
-    assert instance["display_name"] == "nanobot"
-    assert instance["avatar_url"] == ""
-    assert config_path.read_text(encoding="utf-8") == before
-
-
-def test_enable_optional_feature_refreshes_feishu_identity(
-    monkeypatch,
-    tmp_path,
-):
-    from nanobot.channels.feishu import runtime as feishu_module
-    from nanobot.config import loader
-    from nanobot.optional_features import enable_optional_feature
-
-    config_path = tmp_path / "config.json"
-    save_config(
-        Config.model_validate({
+    # Multi-instance Feishu config exposes per-instance metadata and configured fields.
+    with monkeypatch.context() as mp:
+        config = Config.model_validate({
             "channels": {
                 "feishu": {
-                    "instances": [{
-                        "id": "default",
-                        "name": "nanobot",
-                        "enabled": True,
-                        "appId": "cli_default",
-                        "appSecret": "secret",
-                    }]
+                    "instances": [
+                        {
+                            "id": "default",
+                            "name": "nanobot",
+                            "displayName": "Voraflare Bot",
+                            "avatarUrl": "https://example.com/bot.png",
+                            "enabled": True,
+                            "appId": "cli_default",
+                            "appSecret": "secret",
+                        },
+                        {
+                            "id": "product",
+                            "name": "Product bot",
+                            "enabled": False,
+                            "appId": "cli_product",
+                            "appSecret": "secret",
+                        },
+                    ]
                 }
             }
-        }),
-        config_path,
-    )
-    monkeypatch.setattr(loader, "_current_config_path", config_path)
-    _stub_channel_packages(monkeypatch, "feishu")
-    monkeypatch.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
-    monkeypatch.setattr(feishu_module, "FEISHU_AVAILABLE", True)
-    monkeypatch.setattr(
-        feishu_module,
-        "fetch_feishu_app_identity",
-        lambda *_args: {
-            "displayName": "Xubin Ren的智能助手",
-            "avatarUrl": "https://example.com/assistant.png",
-            "identityFetchedAt": "2026-07-06T00:00:00Z",
-        },
-    )
+        })
+        _stub_channel_registry(mp, no_runtime_plugin)
+        mp.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
 
-    payload = enable_optional_feature("feishu", config_path=config_path)
-
-    instance = payload["features"][0]["instances"][0]
-    assert instance["display_name"] == "Xubin Ren的智能助手"
-    assert instance["avatar_url"] == "https://example.com/assistant.png"
-
-    data = json.loads(config_path.read_text(encoding="utf-8"))
-    saved = data["channels"]["feishu"]["instances"][0]
-    assert saved["displayName"] == "Xubin Ren的智能助手"
-    assert saved["avatarUrl"] == "https://example.com/assistant.png"
-    assert saved["identityFetchedAt"] == "2026-07-06T00:00:00Z"
-
-
-def test_optional_features_payload_preserves_legacy_flat_feishu_config(monkeypatch, tmp_path):
-    from nanobot.channels.feishu import runtime as feishu_module
-    from nanobot.config import loader
-    from nanobot.optional_features import optional_features_payload
-
-    config_path = tmp_path / "config.json"
-    save_config(
-        Config.model_validate({
-            "channels": {
-                "feishu": {
-                    "enabled": True,
-                    "appId": "cli_legacy",
-                    "appSecret": "legacy-secret",
-                    "groupPolicy": "mention",
-                }
-            }
-        }),
-        config_path,
-    )
-    monkeypatch.setattr(loader, "_current_config_path", config_path)
-    _stub_channel_packages(monkeypatch, "feishu")
-    monkeypatch.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
-    monkeypatch.setattr(
-        feishu_module,
-        "fetch_feishu_app_identity",
-        lambda *_args: pytest.fail("feature discovery must not call Feishu"),
-    )
-    before = config_path.read_text(encoding="utf-8")
-
-    payload = optional_features_payload()
-
-    assert payload["features"][0]["instances"][0]["display_name"] == "nanobot"
-    assert config_path.read_text(encoding="utf-8") == before
-    saved = json.loads(config_path.read_text(encoding="utf-8"))["channels"]["feishu"]
-    assert saved["appId"] == "cli_legacy"
-    assert saved["appSecret"] == "legacy-secret"
-    assert "displayName" not in saved
-    assert "avatarUrl" not in saved
-    assert "instances" not in saved
-
-
-@pytest.mark.parametrize(
-    "index_url",
-    [
-        "",
-        "https://mirror.example/simple",
-    ],
-)
-def test_enable_uses_uv_when_tool_environment_has_no_pip(
-    monkeypatch,
-    index_url,
-):
-    from nanobot import optional_features
-
-    calls: list[list[str]] = []
-    call_envs: list[dict[str, str] | None] = []
-
-    def _run(
-        argv: list[str],
-        *,
-        env: dict[str, str] | None = None,
-    ) -> subprocess.CompletedProcess[str]:
-        calls.append(argv)
-        call_envs.append(env)
-        if len(calls) == 1:
-            return subprocess.CompletedProcess(argv, 1, stdout="", stderr="No module named pip")
-        if argv[0] == "uv":
-            return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
-        return subprocess.CompletedProcess(
-            argv,
-            1,
-            stdout="",
-            stderr="No module named ensurepip",
+        payload = optional_features_payload(config=config)
+        feishu = payload["features"][0]
+        assert feishu["name"] == "feishu"
+        assert feishu["enabled"] is True
+        assert feishu["configured"] is True
+        assert payload["enabled_count"] == 1
+        instances = feishu["instances"]
+        assert [
+            (item["id"], item["name"], item["display_name"], item["avatar_url"], item["enabled"])
+            for item in instances
+        ] == [
+            ("default", "nanobot", "Voraflare Bot", "https://example.com/bot.png", True),
+            ("product", "Product bot", "Product bot", "", False),
+        ]
+        assert [item["configured"] for item in instances] == [True, True]
+        assert instances[0]["config_values"]["channels.feishu.appId"] == "cli_default"
+        assert instances[1]["config_values"]["channels.feishu.appId"] == "cli_product"
+        assert all(
+            "channels.feishu.appSecret" in item["configured_fields"]
+            for item in instances
         )
 
-    monkeypatch.setattr("shutil.which", lambda name: "uv" if name == "uv" else None)
-    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.example:8080")
-    monkeypatch.delenv("UV_INDEX_URL", raising=False)
-    if index_url:
-        monkeypatch.setenv("PIP_INDEX_URL", index_url)
-    else:
-        monkeypatch.delenv("PIP_INDEX_URL", raising=False)
 
-    assert optional_features.install_extra("feishu", ["lark-oapi>=1.5.0"], runner=_run).ok is True
-    assert calls == [
-        [sys.executable, "-m", "pip", "install", "lark-oapi>=1.5.0"],
-        [
-            "uv",
-            "pip",
-            "install",
-            "--python",
-            sys.executable,
-            "lark-oapi>=1.5.0",
-        ],
-    ]
-    assert call_envs[0] is None
-    assert call_envs[1] is not None
-    assert call_envs[1]["HTTPS_PROXY"] == "http://proxy.example:8080"
-    if index_url:
-        assert call_envs[1]["UV_INDEX_URL"] == index_url
-    else:
-        assert "UV_INDEX_URL" not in call_envs[1]
+def test_feishu_identity_refresh_only_on_enable_and_preserves_legacy_flat_config(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+):
+    from nanobot.channels.feishu import runtime as feishu_module
+    from nanobot.config import loader
+    from nanobot.optional_features import enable_optional_feature, optional_features_payload
+
+    # Feature discovery does not call Feishu or overwrite saved config.
+    with monkeypatch.context() as mp:
+        case_dir = tmp_path / "no_refresh"
+        case_dir.mkdir()
+        config_path = case_dir / "config.json"
+        save_config(
+            Config.model_validate({
+                "channels": {
+                    "feishu": {
+                        "instances": [{
+                            "id": "default",
+                            "name": "nanobot",
+                            "enabled": True,
+                            "appId": "cli_default",
+                            "appSecret": "secret",
+                        }]
+                    }
+                }
+            }),
+            config_path,
+        )
+        mp.setattr(loader, "_current_config_path", config_path)
+        _stub_channel_packages(mp, "feishu")
+        mp.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
+        mp.setattr(
+            feishu_module,
+            "fetch_feishu_app_identity",
+            lambda *_args: pytest.fail("feature discovery must not call Feishu"),
+        )
+        before = config_path.read_text(encoding="utf-8")
+
+        payload = optional_features_payload()
+        instance = payload["features"][0]["instances"][0]
+        assert instance["display_name"] == "nanobot"
+        assert instance["avatar_url"] == ""
+        assert config_path.read_text(encoding="utf-8") == before
+
+    # Enabling Feishu refreshes and persists Feishu app identity.
+    with monkeypatch.context() as mp:
+        case_dir = tmp_path / "refresh_on_enable"
+        case_dir.mkdir()
+        config_path = case_dir / "config.json"
+        save_config(
+            Config.model_validate({
+                "channels": {
+                    "feishu": {
+                        "instances": [{
+                            "id": "default",
+                            "name": "nanobot",
+                            "enabled": True,
+                            "appId": "cli_default",
+                            "appSecret": "secret",
+                        }]
+                    }
+                }
+            }),
+            config_path,
+        )
+        mp.setattr(loader, "_current_config_path", config_path)
+        _stub_channel_packages(mp, "feishu")
+        mp.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
+        mp.setattr(feishu_module, "FEISHU_AVAILABLE", True)
+        mp.setattr(
+            feishu_module,
+            "fetch_feishu_app_identity",
+            lambda *_args: {
+                "displayName": "Xubin Ren的智能助手",
+                "avatarUrl": "https://example.com/assistant.png",
+                "identityFetchedAt": "2026-07-06T00:00:00Z",
+            },
+        )
+
+        payload = enable_optional_feature("feishu", config_path=config_path)
+        instance = payload["features"][0]["instances"][0]
+        assert instance["display_name"] == "Xubin Ren的智能助手"
+        assert instance["avatar_url"] == "https://example.com/assistant.png"
+
+        saved = json.loads(config_path.read_text(encoding="utf-8"))["channels"]["feishu"][
+            "instances"
+        ][0]
+        assert saved["displayName"] == "Xubin Ren的智能助手"
+        assert saved["avatarUrl"] == "https://example.com/assistant.png"
+        assert saved["identityFetchedAt"] == "2026-07-06T00:00:00Z"
+
+    # Legacy flat Feishu config is preserved untouched during discovery.
+    with monkeypatch.context() as mp:
+        case_dir = tmp_path / "legacy_flat"
+        case_dir.mkdir()
+        config_path = case_dir / "config.json"
+        save_config(
+            Config.model_validate({
+                "channels": {
+                    "feishu": {
+                        "enabled": True,
+                        "appId": "cli_legacy",
+                        "appSecret": "legacy-secret",
+                        "groupPolicy": "mention",
+                    }
+                }
+            }),
+            config_path,
+        )
+        mp.setattr(loader, "_current_config_path", config_path)
+        _stub_channel_packages(mp, "feishu")
+        mp.setattr("nanobot.optional_features.optional_dependency_groups", lambda: {})
+        mp.setattr(
+            feishu_module,
+            "fetch_feishu_app_identity",
+            lambda *_args: pytest.fail("feature discovery must not call Feishu"),
+        )
+        before = config_path.read_text(encoding="utf-8")
+
+        payload = optional_features_payload()
+        assert payload["features"][0]["instances"][0]["display_name"] == "nanobot"
+        assert config_path.read_text(encoding="utf-8") == before
+        saved = json.loads(config_path.read_text(encoding="utf-8"))["channels"]["feishu"]
+        assert saved["appId"] == "cli_legacy"
+        assert saved["appSecret"] == "legacy-secret"
+        assert "displayName" not in saved
+        assert "avatarUrl" not in saved
+        assert "instances" not in saved
 
 
-def test_enable_bootstraps_pip_with_ensurepip(monkeypatch):
+def test_install_extra_uv_fallback_ensurepip_logging_and_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+):
     from nanobot import optional_features
 
-    calls: list[list[str]] = []
+    # Falls back to uv when pip is missing, forwarding proxy and optional PIP_INDEX_URL.
+    for index_url in ("", "https://mirror.example/simple"):
+        with monkeypatch.context() as mp:
+            calls: list[list[str]] = []
+            call_envs: list[dict[str, str] | None] = []
 
-    def _run(argv: list[str]) -> subprocess.CompletedProcess[str]:
-        calls.append(argv)
-        if len(calls) == 1:
-            return subprocess.CompletedProcess(argv, 1, stdout="", stderr="No module named pip")
-        return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+            def _run_uv(
+                argv: list[str],
+                *,
+                env: dict[str, str] | None = None,
+                recorded_calls: list[list[str]] = calls,
+                recorded_envs: list[dict[str, str] | None] = call_envs,
+            ) -> subprocess.CompletedProcess[str]:
+                recorded_calls.append(argv)
+                recorded_envs.append(env)
+                if len(recorded_calls) == 1:
+                    return subprocess.CompletedProcess(
+                        argv, 1, stdout="", stderr="No module named pip"
+                    )
+                if argv[0] == "uv":
+                    return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+                return subprocess.CompletedProcess(
+                    argv, 1, stdout="", stderr="No module named ensurepip"
+                )
 
-    monkeypatch.setattr("shutil.which", lambda _name: None)
+            mp.setattr("shutil.which", lambda name: "uv" if name == "uv" else None)
+            mp.setenv("HTTPS_PROXY", "http://proxy.example:8080")
+            mp.delenv("UV_INDEX_URL", raising=False)
+            if index_url:
+                mp.setenv("PIP_INDEX_URL", index_url)
+            else:
+                mp.delenv("PIP_INDEX_URL", raising=False)
 
-    assert optional_features.install_extra("bedrock", None, runner=_run).ok is True
-    assert calls == [
-        [sys.executable, "-m", "pip", "install", "nanobot-ai[bedrock]"],
-        [sys.executable, "-m", "ensurepip", "--upgrade"],
-        [sys.executable, "-m", "pip", "install", "nanobot-ai[bedrock]"],
-    ]
+            assert (
+                optional_features.install_extra("feishu", ["lark-oapi>=1.5.0"], runner=_run_uv).ok
+                is True
+            )
+            assert calls == [
+                [sys.executable, "-m", "pip", "install", "lark-oapi>=1.5.0"],
+                [
+                    "uv",
+                    "pip",
+                    "install",
+                    "--python",
+                    sys.executable,
+                    "lark-oapi>=1.5.0",
+                ],
+            ]
+            assert call_envs[0] is None
+            assert call_envs[1] is not None
+            assert call_envs[1]["HTTPS_PROXY"] == "http://proxy.example:8080"
+            if index_url:
+                assert call_envs[1]["UV_INDEX_URL"] == index_url
+            else:
+                assert "UV_INDEX_URL" not in call_envs[1]
 
+    # Bootstraps pip with ensurepip when uv is unavailable.
+    with monkeypatch.context() as mp:
+        calls = []
 
-def test_install_extra_logs_command_and_output(monkeypatch):
-    from nanobot import optional_features
+        def _run_ensurepip(argv: list[str]) -> subprocess.CompletedProcess[str]:
+            calls.append(argv)
+            if len(calls) == 1:
+                return subprocess.CompletedProcess(argv, 1, stdout="", stderr="No module named pip")
+            return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
 
-    records: list[str] = []
+        mp.setattr("shutil.which", lambda _name: None)
+        assert optional_features.install_extra("bedrock", None, runner=_run_ensurepip).ok is True
+        assert calls == [
+            [sys.executable, "-m", "pip", "install", "nanobot-ai[bedrock]"],
+            [sys.executable, "-m", "ensurepip", "--upgrade"],
+            [sys.executable, "-m", "pip", "install", "nanobot-ai[bedrock]"],
+        ]
 
-    class _Logger:
-        def info(self, message: str, *args: object) -> None:
-            records.append(message.format(*args))
+    # Logs command, exit code, and stdout output.
+    with monkeypatch.context() as mp:
+        records: list[str] = []
 
-    def _run(argv: list[str]) -> subprocess.CompletedProcess[str]:
-        return subprocess.CompletedProcess(argv, 0, stdout="install ok", stderr="")
+        class _Logger:
+            def info(self, message: str, *args: object) -> None:
+                records.append(message.format(*args))
 
-    monkeypatch.setattr(optional_features, "logger", _Logger())
+        mp.setattr(optional_features, "logger", _Logger())
+        result = optional_features.install_extra(
+            "weixin",
+            ["qrcode[pil]>=8.0"],
+            runner=lambda argv: subprocess.CompletedProcess(
+                argv, 0, stdout="install ok", stderr=""
+            ),
+        )
+        assert result.ok is True
+        assert any("Installing optional feature 'weixin':" in record for record in records)
+        assert any(
+            "Optional feature 'weixin' install exited with code 0" in record
+            for record in records
+        )
+        assert any("install ok" in record for record in records)
 
-    result = optional_features.install_extra("weixin", ["qrcode[pil]>=8.0"], runner=_run)
+    # run_install_command returns code 124 and timeout message on TimeoutExpired.
+    with monkeypatch.context() as mp:
+        def _timeout(*args, **kwargs):
+            raise subprocess.TimeoutExpired(
+                ["pip"], 300, output="partial", stderr=b"still running"
+            )
 
-    assert result.ok is True
-    assert any("Installing optional feature 'weixin':" in record for record in records)
-    assert any("Optional feature 'weixin' install exited with code 0" in record for record in records)
-    assert any("install ok" in record for record in records)
-
-
-def test_run_install_command_returns_failure_on_timeout(monkeypatch):
-    from nanobot import optional_features
-
-    def _run(*args, **kwargs):
-        raise subprocess.TimeoutExpired(["pip"], 300, output="partial", stderr=b"still running")
-
-    monkeypatch.setattr(optional_features.subprocess, "run", _run)
-
-    result = optional_features.run_install_command(["pip"])
-
-    assert result.returncode == 124
-    assert result.stdout == "partial"
-    assert result.stderr == "still running\nTimed out after 300s"
+        mp.setattr(optional_features.subprocess, "run", _timeout)
+        result = optional_features.run_install_command(["pip"])
+        assert result.returncode == 124
+        assert result.stdout == "partial"
+        assert result.stderr == "still running\nTimed out after 300s"
 
 
 def test_optional_dependency_metadata_for_enable():
     from nanobot import optional_features
-    from nanobot.channels.plugin import load_channel_package
 
     data = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
     deps = data["project"]["optional-dependencies"]
@@ -2766,207 +2745,194 @@ def test_optional_dependency_metadata_for_enable():
     assert "pdf" not in visible
 
 
-def test_optional_dependency_groups_falls_back_to_package_metadata(monkeypatch):
-    from nanobot import optional_features
-
-    class _Metadata:
-        def get_all(self, key: str):
-            assert key == "Provides-Extra"
-            return ["api", "bedrock", "dev"]
-
-    monkeypatch.setattr(optional_features, "load_pyproject", lambda _path: {})
-    monkeypatch.setattr("importlib.metadata.metadata", lambda _name: _Metadata())
-    monkeypatch.setattr(
-        "importlib.metadata.requires",
-        lambda _name: [
-            "packaging>=24.0",
-            "boto3>=1.43.0; extra == 'bedrock'",
-            "pytest>=8.0; extra == 'dev'",
-        ],
-    )
-
-    deps = optional_features.optional_dependency_groups()
-
-    assert deps == {"bedrock": ["boto3>=1.43.0; extra == 'bedrock'"]}
-    assert optional_features.install_args_for_extra("bedrock", deps["bedrock"]) == (
-        ["boto3>=1.43.0"],
-        "bedrock support",
-    )
-
-
-def test_load_pyproject_propagates_malformed_toml(tmp_path):
-    from nanobot import optional_features
-
-    path = tmp_path / "pyproject.toml"
-    path.write_text("[project\nname = 'nanobot'", encoding="utf-8")
-
-    with pytest.raises(tomllib.TOMLDecodeError):
-        optional_features.load_pyproject(path)
-
-
-def test_optional_dependency_metadata_propagates_malformed_requirement(monkeypatch):
+def test_optional_dependency_metadata_fallback_markers_validation_and_extras(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+):
     from packaging.requirements import InvalidRequirement
 
     from nanobot import optional_features
 
-    class _Metadata:
-        def get_all(self, key: str):
-            assert key == "Provides-Extra"
-            return ["bedrock"]
+    # Falls back to package metadata when pyproject data is empty.
+    with monkeypatch.context() as mp:
+        class _FallbackMetadata:
+            def get_all(self, key: str):
+                assert key == "Provides-Extra"
+                return ["api", "bedrock", "dev"]
 
-    monkeypatch.setattr("importlib.metadata.metadata", lambda _name: _Metadata())
-    monkeypatch.setattr(
-        "importlib.metadata.requires",
-        lambda _name: ["not a valid requirement ???"],
-    )
+        mp.setattr(optional_features, "load_pyproject", lambda _path: {})
+        mp.setattr("importlib.metadata.metadata", lambda _name: _FallbackMetadata())
+        mp.setattr(
+            "importlib.metadata.requires",
+            lambda _name: [
+                "packaging>=24.0",
+                "boto3>=1.43.0; extra == 'bedrock'",
+                "pytest>=8.0; extra == 'dev'",
+            ],
+        )
 
-    with pytest.raises(InvalidRequirement):
-        optional_features.optional_dependency_groups_from_metadata()
+        deps = optional_features.optional_dependency_groups()
+        assert deps == {"bedrock": ["boto3>=1.43.0; extra == 'bedrock'"]}
+        assert optional_features.install_args_for_extra("bedrock", deps["bedrock"]) == (
+            ["boto3>=1.43.0"],
+            "bedrock support",
+        )
 
+    # Propagates malformed TOML from load_pyproject.
+    bad_toml = tmp_path / "pyproject.toml"
+    bad_toml.write_text("[project\nname = 'nanobot'", encoding="utf-8")
+    with pytest.raises(tomllib.TOMLDecodeError):
+        optional_features.load_pyproject(bad_toml)
 
-def test_install_args_for_extra_resolves_metadata_markers_for_current_platform():
-    from nanobot import optional_features
+    # Propagates InvalidRequirement from metadata parsing.
+    with monkeypatch.context() as mp:
+        class _BadReqMetadata:
+            def get_all(self, key: str):
+                assert key == "Provides-Extra"
+                return ["bedrock"]
 
-    current_platform = sys.platform
-    deps = [
-        f"current-platform-package>=1.0; sys_platform == '{current_platform}' and extra == 'matrix'",
+        mp.setattr("importlib.metadata.metadata", lambda _name: _BadReqMetadata())
+        mp.setattr(
+            "importlib.metadata.requires",
+            lambda _name: ["not a valid requirement ???"],
+        )
+        with pytest.raises(InvalidRequirement):
+            optional_features.optional_dependency_groups_from_metadata()
+
+    # Resolves platform markers for sys.platform.
+    marker_deps = [
+        f"current-platform-package>=1.0; sys_platform == '{sys.platform}' and extra == 'matrix'",
         "other-platform-package>=1.0; sys_platform == 'never' and extra == 'matrix'",
     ]
-
-    assert optional_features.install_args_for_extra("matrix", deps) == (
+    assert optional_features.install_args_for_extra("matrix", marker_deps) == (
         ["current-platform-package>=1.0"],
         "matrix support",
     )
 
+    # requirement_installed validates requested extras transitively.
+    with monkeypatch.context() as mp:
+        class _ExtrasMetadata:
+            def __init__(self, extras: list[str] | None = None) -> None:
+                self._extras = extras or []
 
-def test_requirement_installed_validates_requested_extras(monkeypatch):
-    from nanobot import optional_features
+            def get_all(self, key: str):
+                assert key == "Provides-Extra"
+                return self._extras
 
-    class _Metadata:
-        def __init__(self, extras: list[str] | None = None) -> None:
-            self._extras = extras or []
+        class _Distribution:
+            def __init__(
+                self,
+                version: str,
+                *,
+                requires: list[str] | None = None,
+                extras: list[str] | None = None,
+            ) -> None:
+                self.version = version
+                self.requires = requires or []
+                self.metadata = _ExtrasMetadata(extras)
 
-        def get_all(self, key: str):
-            assert key == "Provides-Extra"
-            return self._extras
+        installed: dict[str, _Distribution] = {
+            "qrcode": _Distribution(
+                "8.2",
+                requires=["pillow>=9.1; extra == 'pil'"],
+                extras=["pil"],
+            ),
+        }
 
-    class _Distribution:
-        def __init__(
-            self,
-            version: str,
-            *,
-            requires: list[str] | None = None,
-            extras: list[str] | None = None,
-        ) -> None:
-            self.version = version
-            self.requires = requires or []
-            self.metadata = _Metadata(extras)
+        def _distribution(name: str) -> _Distribution:
+            normalized = name.lower()
+            if normalized not in installed:
+                raise PackageNotFoundError(name)
+            return installed[normalized]
 
-    installed: dict[str, _Distribution] = {
-        "qrcode": _Distribution(
-            "8.2",
-            requires=["pillow>=9.1; extra == 'pil'"],
-            extras=["pil"],
-        ),
-    }
+        mp.setattr(optional_features, "distribution", _distribution)
 
-    def _distribution(name: str) -> _Distribution:
-        normalized = name.lower()
-        if normalized not in installed:
-            raise PackageNotFoundError(name)
-        return installed[normalized]
-
-    monkeypatch.setattr(optional_features, "distribution", _distribution)
-
-    assert optional_features.requirement_installed("qrcode>=8.0") is True
-    assert optional_features.requirement_installed("qrcode[pil]>=8.0") is False
-
-    installed["pillow"] = _Distribution("10.0")
-
-    assert optional_features.requirement_installed("qrcode[pil]>=8.0") is True
+        assert optional_features.requirement_installed("qrcode>=8.0") is True
+        assert optional_features.requirement_installed("qrcode[pil]>=8.0") is False
+        installed["pillow"] = _Distribution("10.0")
+        assert optional_features.requirement_installed("qrcode[pil]>=8.0") is True
 
 
 @pytest.mark.asyncio
-async def test_manager_skips_disabled_channel_package(monkeypatch):
-    fake_config = SimpleNamespace(
-        channels=ChannelsConfig.model_validate({
-            "fakeplugin": {"enabled": False},
-        }),
-        providers=SimpleNamespace(groq=SimpleNamespace(api_key="")),
-    )
+async def test_send_with_retry_attempts_backoff_and_cancellation():
+    # Succeeds on first try.
+    ok_calls = 0
 
-    _stub_channel_registry(monkeypatch, _channel_plugin(_FakePlugin))
-    mgr = ChannelManager.__new__(ChannelManager)
-    mgr.config = fake_config
-    mgr.bus = MessageBus()
-    mgr.channels = {}
-    mgr._dispatch_task = None
-    mgr._init_channels()
+    class _OkChannel(BaseChannel):
+        name = "ok"
+        display_name = "Ok"
 
-    assert "fakeplugin" not in mgr.channels
+        async def start(self) -> None:
+            pass
 
+        async def stop(self) -> None:
+            pass
 
-def test_channel_default_config():
-    from nanobot.channels.dingtalk.runtime import DingTalkChannel
-    cfg = DingTalkChannel.default_config()
-    assert isinstance(cfg, dict)
-    assert cfg["enabled"] is False
-    assert "clientId" in cfg
+        async def send(self, msg: OutboundMessage) -> None:
+            nonlocal ok_calls
+            ok_calls += 1
 
+    mgr, cfg = _make_bare_manager(send_max_retries=3)
+    ch_ok = _OkChannel(cfg, mgr.bus)
+    mgr.channels = {"ok": ch_ok}
+    await mgr._send_with_retry(ch_ok, OutboundMessage(channel="ok", chat_id="123", content="test"))
+    assert ok_calls == 1
 
-def test_channel_init_from_dict():
-    from nanobot.channels.dingtalk.runtime import DingTalkChannel
-    bus = MessageBus()
-    ch = DingTalkChannel({"enabled": False, "clientId": "test-id", "allowFrom": ["*"]}, bus)
-    assert ch.config.client_id == "test-id"
-    assert ch.config.allow_from == ["*"]
+    # Retries on failure with backoff sleep between attempts, and skips retries when max is 0.
+    for max_retries, expected_calls, expected_sleeps in ((3, 3, 2), (0, 1, 0)):
+        fail_calls = 0
 
+        class _FailingChannel(BaseChannel):
+            name = "failing"
+            display_name = "Failing"
 
-def test_channels_config_send_max_retries_default():
-    cfg = ChannelsConfig()
-    assert hasattr(cfg, 'send_max_retries')
-    assert cfg.send_max_retries == 3
+            async def start(self) -> None:
+                pass
 
+            async def stop(self) -> None:
+                pass
 
-def test_channels_config_send_max_retries_upper_bound():
-    from pydantic import ValidationError
+            async def send(self, msg: OutboundMessage) -> None:
+                nonlocal fail_calls
+                fail_calls += 1
+                raise RuntimeError("simulated failure")
 
-    with pytest.raises(ValidationError):
-        ChannelsConfig(send_max_retries=100)
+        mgr, cfg = _make_bare_manager(send_max_retries=max_retries)
+        ch_fail = _FailingChannel(cfg, mgr.bus)
+        mgr.channels = {"failing": ch_fail}
+        msg = OutboundMessage(channel="failing", chat_id="123", content="test")
+        with patch("nanobot.channels.manager.asyncio.sleep", new_callable=AsyncMock) as mock_sleep:
+            await mgr._send_with_retry(ch_fail, msg)
+        assert fail_calls == expected_calls, f"max_retries={max_retries}"
+        assert mock_sleep.call_count == expected_sleeps, f"max_retries={max_retries}"
 
-    with pytest.raises(ValidationError):
-        ChannelsConfig(send_max_retries=-1)
+    # Propagates CancelledError raised directly from send().
+    class _CancellingChannel(BaseChannel):
+        name = "cancelling"
+        display_name = "Cancelling"
 
-    cfg_min = ChannelsConfig(send_max_retries=0)
-    assert cfg_min.send_max_retries == 0
+        async def start(self) -> None:
+            pass
 
-    cfg_max = ChannelsConfig(send_max_retries=10)
-    assert cfg_max.send_max_retries == 10
+        async def stop(self) -> None:
+            pass
 
-    with pytest.raises(ValidationError):
-        ChannelsConfig(send_max_retries=11)
+        async def send(self, msg: OutboundMessage) -> None:
+            raise asyncio.CancelledError("simulated cancellation")
 
+    mgr, cfg = _make_bare_manager(send_max_retries=3)
+    ch_cancel = _CancellingChannel(cfg, mgr.bus)
+    mgr.channels = {"cancelling": ch_cancel}
+    with pytest.raises(asyncio.CancelledError):
+        await mgr._send_with_retry(
+            ch_cancel,
+            OutboundMessage(channel="cancelling", chat_id="123", content="test"),
+        )
 
-def test_channels_config_transcription_language_pattern():
-    from pydantic import ValidationError
+    # Propagates CancelledError raised during retry sleep after first failed attempt.
+    sleep_cancel_calls = 0
 
-    assert ChannelsConfig(transcription_language="en").transcription_language == "en"
-    assert ChannelsConfig(transcription_language="kor").transcription_language == "kor"
-    assert ChannelsConfig(transcription_language=None).transcription_language is None
-
-    with pytest.raises(ValidationError):
-        ChannelsConfig(transcription_language="EN")
-    with pytest.raises(ValidationError):
-        ChannelsConfig(transcription_language="english")
-    with pytest.raises(ValidationError):
-        ChannelsConfig(transcription_language="en-US")
-
-
-@pytest.mark.asyncio
-async def test_send_with_retry_succeeds_first_try():
-    call_count = 0
-
-    class _FailingChannel(BaseChannel):
+    class _FailThenCancelChannel(BaseChannel):
         name = "failing"
         display_name = "Failing"
 
@@ -2977,180 +2943,35 @@ async def test_send_with_retry_succeeds_first_try():
             pass
 
         async def send(self, msg: OutboundMessage) -> None:
-            nonlocal call_count
-            call_count += 1
-
-    fake_config = SimpleNamespace(
-        channels=ChannelsConfig(send_max_retries=3),
-        providers=SimpleNamespace(groq=SimpleNamespace(api_key="")),
-    )
-
-    mgr = ChannelManager.__new__(ChannelManager)
-    mgr.config = fake_config
-    mgr.bus = MessageBus()
-    mgr.channels = {"failing": _FailingChannel(fake_config, mgr.bus)}
-    mgr._dispatch_task = None
-    mgr._outbound_sends = asyncio.Semaphore(32)
-
-    msg = OutboundMessage(channel="failing", chat_id="123", content="test")
-    await mgr._send_with_retry(mgr.channels["failing"], msg)
-
-    assert call_count == 1
-
-
-@pytest.mark.asyncio
-async def test_send_with_retry_retries_on_failure():
-    call_count = 0
-
-    class _FailingChannel(BaseChannel):
-        name = "failing"
-        display_name = "Failing"
-
-        async def start(self) -> None:
-            pass
-
-        async def stop(self) -> None:
-            pass
-
-        async def send(self, msg: OutboundMessage) -> None:
-            nonlocal call_count
-            call_count += 1
+            nonlocal sleep_cancel_calls
+            sleep_cancel_calls += 1
             raise RuntimeError("simulated failure")
 
-    fake_config = SimpleNamespace(
-        channels=ChannelsConfig(send_max_retries=3),
-        providers=SimpleNamespace(groq=SimpleNamespace(api_key="")),
-    )
+    mgr, cfg = _make_bare_manager(send_max_retries=3)
+    ch_sleep_cancel = _FailThenCancelChannel(cfg, mgr.bus)
+    mgr.channels = {"failing": ch_sleep_cancel}
 
-    mgr = ChannelManager.__new__(ChannelManager)
-    mgr.config = fake_config
-    mgr.bus = MessageBus()
-    mgr.channels = {"failing": _FailingChannel(fake_config, mgr.bus)}
-    mgr._dispatch_task = None
-    mgr._outbound_sends = asyncio.Semaphore(32)
+    async def cancel_during_sleep(_):
+        raise asyncio.CancelledError("cancelled during sleep")
 
-    msg = OutboundMessage(channel="failing", chat_id="123", content="test")
-
-    with patch("nanobot.channels.manager.asyncio.sleep", new_callable=AsyncMock) as mock_sleep:
-        await mgr._send_with_retry(mgr.channels["failing"], msg)
-
-    assert call_count == 3
-    assert mock_sleep.call_count == 2
+    with patch("nanobot.channels.manager.asyncio.sleep", side_effect=cancel_during_sleep):
+        with pytest.raises(asyncio.CancelledError):
+            await mgr._send_with_retry(
+                ch_sleep_cancel,
+                OutboundMessage(channel="failing", chat_id="123", content="test"),
+            )
+    assert sleep_cancel_calls == 1
 
 
 @pytest.mark.asyncio
-async def test_send_with_retry_no_retry_when_max_is_zero():
-    call_count = 0
-
-    class _FailingChannel(BaseChannel):
-        name = "failing"
-        display_name = "Failing"
-
-        async def start(self) -> None:
-            pass
-
-        async def stop(self) -> None:
-            pass
-
-        async def send(self, msg: OutboundMessage) -> None:
-            nonlocal call_count
-            call_count += 1
-            raise RuntimeError("simulated failure")
-
-    fake_config = SimpleNamespace(
-        channels=ChannelsConfig(send_max_retries=0),
-        providers=SimpleNamespace(groq=SimpleNamespace(api_key="")),
-    )
-
-    mgr = ChannelManager.__new__(ChannelManager)
-    mgr.config = fake_config
-    mgr.bus = MessageBus()
-    mgr.channels = {"failing": _FailingChannel(fake_config, mgr.bus)}
-    mgr._dispatch_task = None
-    mgr._outbound_sends = asyncio.Semaphore(32)
-
-    msg = OutboundMessage(channel="failing", chat_id="123", content="test")
-
-    with patch("nanobot.channels.manager.asyncio.sleep", new_callable=AsyncMock):
-        await mgr._send_with_retry(mgr.channels["failing"], msg)
-
-    assert call_count == 1
-
-
-@pytest.mark.asyncio
-async def test_send_with_retry_calls_send_delta():
-    calls: list[tuple[str, str, str | None, bool, bool, bool]] = []
+async def test_send_with_retry_streaming_deltas_and_streamed_skip():
+    delta_calls: list[tuple[str, str, str | None, bool, bool, bool]] = []
+    send_called = False
+    send_delta_called = False
 
     class _StreamingChannel(BaseChannel):
         name = "streaming"
         display_name = "Streaming"
-
-        async def start(self) -> None:
-            pass
-
-        async def stop(self) -> None:
-            pass
-
-        async def send(self, msg: OutboundMessage) -> None:
-            pass
-
-        async def send_delta(
-            self,
-            chat_id: str,
-            delta: str,
-            metadata: dict | None = None,
-            *,
-            stream_id: str | None = None,
-            stream_end: bool = False,
-            resuming: bool = False,
-            merge_next: bool = False,
-        ) -> None:
-            calls.append((chat_id, delta, stream_id, stream_end, resuming, merge_next))
-
-    fake_config = SimpleNamespace(
-        channels=ChannelsConfig(send_max_retries=3),
-        providers=SimpleNamespace(groq=SimpleNamespace(api_key="")),
-    )
-
-    mgr = ChannelManager.__new__(ChannelManager)
-    mgr.config = fake_config
-    mgr.bus = MessageBus()
-    mgr.channels = {"streaming": _StreamingChannel(fake_config, mgr.bus)}
-    mgr._dispatch_task = None
-    mgr._outbound_sends = asyncio.Semaphore(32)
-
-    msg = outbound_message_for_event(
-        channel="streaming",
-        chat_id="123",
-        event=StreamDeltaEvent(content="test delta", stream_id="s1"),
-    )
-    await mgr._send_with_retry(mgr.channels["streaming"], msg)
-    end = outbound_message_for_event(
-        channel="streaming",
-        chat_id="123",
-        event=StreamEndEvent(
-            content="",
-            stream_id="s1",
-            resuming=True,
-            merge_next=True,
-        ),
-    )
-    await mgr._send_with_retry(mgr.channels["streaming"], end)
-
-    assert calls == [
-        ("123", "test delta", "s1", False, False, False),
-        ("123", "", "s1", True, True, True),
-    ]
-
-
-@pytest.mark.asyncio
-async def test_send_with_retry_skips_send_when_streamed():
-    send_called = False
-    send_delta_called = False
-
-    class _StreamedChannel(BaseChannel):
-        name = "streamed"
-        display_name = "Streamed"
 
         async def start(self) -> None:
             pass
@@ -3171,45 +2992,54 @@ async def test_send_with_retry_skips_send_when_streamed():
             stream_id: str | None = None,
             stream_end: bool = False,
             resuming: bool = False,
+            merge_next: bool = False,
         ) -> None:
             nonlocal send_delta_called
             send_delta_called = True
+            delta_calls.append((chat_id, delta, stream_id, stream_end, resuming, merge_next))
 
-    fake_config = SimpleNamespace(
-        channels=ChannelsConfig(send_max_retries=3),
-        providers=SimpleNamespace(groq=SimpleNamespace(api_key="")),
+    mgr, cfg = _make_bare_manager(send_max_retries=3)
+    ch = _StreamingChannel(cfg, mgr.bus)
+    mgr.channels = {"streaming": ch}
+
+    delta_msg = outbound_message_for_event(
+        channel="streaming",
+        chat_id="123",
+        event=StreamDeltaEvent(content="test delta", stream_id="s1"),
     )
+    end_msg = outbound_message_for_event(
+        channel="streaming",
+        chat_id="123",
+        event=StreamEndEvent(
+            content="",
+            stream_id="s1",
+            resuming=True,
+            merge_next=True,
+        ),
+    )
+    await mgr._send_with_retry(ch, delta_msg)
+    await mgr._send_with_retry(ch, end_msg)
+    assert delta_calls == [
+        ("123", "test delta", "s1", False, False, False),
+        ("123", "", "s1", True, True, True),
+    ]
 
-    mgr = ChannelManager.__new__(ChannelManager)
-    mgr.config = fake_config
-    mgr.bus = MessageBus()
-    mgr.channels = {"streamed": _StreamedChannel(fake_config, mgr.bus)}
-    mgr._dispatch_task = None
-    mgr._outbound_sends = asyncio.Semaphore(32)
-
-    msg = outbound_message_for_event(
-        channel="streamed",
+    # StreamedResponseEvent skips both send and send_delta.
+    send_called = False
+    send_delta_called = False
+    streamed_msg = outbound_message_for_event(
+        channel="streaming",
         chat_id="123",
         event=StreamedResponseEvent(),
         content="test",
     )
-    await mgr._send_with_retry(mgr.channels["streamed"], msg)
-
+    await mgr._send_with_retry(ch, streamed_msg)
     assert send_called is False
     assert send_delta_called is False
 
 
-def test_outbound_duplicate_suppression_is_scoped_to_origin_message() -> None:
-    fake_config = SimpleNamespace(
-        channels=ChannelsConfig(send_max_retries=3),
-        providers=SimpleNamespace(groq=SimpleNamespace(api_key="")),
-    )
-
-    mgr = ChannelManager.__new__(ChannelManager)
-    mgr.config = fake_config
-    mgr.bus = MessageBus()
-    mgr.channels = {}
-    mgr._dispatch_task = None
+def test_outbound_duplicate_suppression_scoping_and_lru_bound() -> None:
+    mgr, _ = _make_bare_manager(send_max_retries=3)
     mgr._origin_reply_fingerprints = OrderedDict()
 
     first = OutboundMessage(
@@ -3242,10 +3072,9 @@ def test_outbound_duplicate_suppression_is_scoped_to_origin_message() -> None:
     assert mgr._should_suppress_outbound(separate_turn) is False
     assert mgr._should_suppress_outbound(new_origin_content) is False
 
-
-def test_outbound_duplicate_suppression_cache_is_bounded() -> None:
-    mgr = ChannelManager.__new__(ChannelManager)
-    mgr._origin_reply_fingerprints = OrderedDict()
+    # Fingerprint cache is bounded with LRU eviction.
+    bounded_mgr = ChannelManager.__new__(ChannelManager)
+    bounded_mgr._origin_reply_fingerprints = OrderedDict()
 
     for index in range(ORIGIN_REPLY_FINGERPRINTS_MAX_SIZE):
         msg = OutboundMessage(
@@ -3254,9 +3083,9 @@ def test_outbound_duplicate_suppression_cache_is_bounded() -> None:
             content="Done",
             metadata={"message_id": f"msg-{index}"},
         )
-        assert mgr._should_suppress_outbound(msg) is False
+        assert bounded_mgr._should_suppress_outbound(msg) is False
 
-    duplicate = OutboundMessage(
+    duplicate_zero = OutboundMessage(
         channel="feishu",
         chat_id="chat123",
         content="Done",
@@ -3269,189 +3098,14 @@ def test_outbound_duplicate_suppression_cache_is_bounded() -> None:
         metadata={"message_id": f"msg-{ORIGIN_REPLY_FINGERPRINTS_MAX_SIZE}"},
     )
 
-    assert mgr._should_suppress_outbound(duplicate) is True
-    assert mgr._should_suppress_outbound(newest) is False
-    assert len(mgr._origin_reply_fingerprints) == ORIGIN_REPLY_FINGERPRINTS_MAX_SIZE
-    assert ("feishu", "chat123", "msg-0") in mgr._origin_reply_fingerprints
-    assert ("feishu", "chat123", "msg-1") not in mgr._origin_reply_fingerprints
+    assert bounded_mgr._should_suppress_outbound(duplicate_zero) is True
+    assert bounded_mgr._should_suppress_outbound(newest) is False
+    assert len(bounded_mgr._origin_reply_fingerprints) == ORIGIN_REPLY_FINGERPRINTS_MAX_SIZE
+    assert ("feishu", "chat123", "msg-0") in bounded_mgr._origin_reply_fingerprints
+    assert ("feishu", "chat123", "msg-1") not in bounded_mgr._origin_reply_fingerprints
 
 
-@pytest.mark.asyncio
-async def test_send_with_retry_propagates_cancelled_error():
-    class _CancellingChannel(BaseChannel):
-        name = "cancelling"
-        display_name = "Cancelling"
-
-        async def start(self) -> None:
-            pass
-
-        async def stop(self) -> None:
-            pass
-
-        async def send(self, msg: OutboundMessage) -> None:
-            raise asyncio.CancelledError("simulated cancellation")
-
-    fake_config = SimpleNamespace(
-        channels=ChannelsConfig(send_max_retries=3),
-        providers=SimpleNamespace(groq=SimpleNamespace(api_key="")),
-    )
-
-    mgr = ChannelManager.__new__(ChannelManager)
-    mgr.config = fake_config
-    mgr.bus = MessageBus()
-    mgr.channels = {"cancelling": _CancellingChannel(fake_config, mgr.bus)}
-    mgr._dispatch_task = None
-    mgr._outbound_sends = asyncio.Semaphore(32)
-
-    msg = OutboundMessage(channel="cancelling", chat_id="123", content="test")
-
-    with pytest.raises(asyncio.CancelledError):
-        await mgr._send_with_retry(mgr.channels["cancelling"], msg)
-
-
-@pytest.mark.asyncio
-async def test_send_with_retry_propagates_cancelled_error_during_sleep():
-    call_count = 0
-
-    class _FailingChannel(BaseChannel):
-        name = "failing"
-        display_name = "Failing"
-
-        async def start(self) -> None:
-            pass
-
-        async def stop(self) -> None:
-            pass
-
-        async def send(self, msg: OutboundMessage) -> None:
-            nonlocal call_count
-            call_count += 1
-            raise RuntimeError("simulated failure")
-
-    fake_config = SimpleNamespace(
-        channels=ChannelsConfig(send_max_retries=3),
-        providers=SimpleNamespace(groq=SimpleNamespace(api_key="")),
-    )
-
-    mgr = ChannelManager.__new__(ChannelManager)
-    mgr.config = fake_config
-    mgr.bus = MessageBus()
-    mgr.channels = {"failing": _FailingChannel(fake_config, mgr.bus)}
-    mgr._dispatch_task = None
-    mgr._outbound_sends = asyncio.Semaphore(32)
-
-    msg = OutboundMessage(channel="failing", chat_id="123", content="test")
-
-    async def cancel_during_sleep(_):
-        raise asyncio.CancelledError("cancelled during sleep")
-
-    with patch("nanobot.channels.manager.asyncio.sleep", side_effect=cancel_during_sleep):
-        with pytest.raises(asyncio.CancelledError):
-            await mgr._send_with_retry(mgr.channels["failing"], msg)
-
-    assert call_count == 1
-
-
-class _ChannelWithAllowFrom(BaseChannel):
-    """Channel with configurable allow_from."""
-    name = "withallow"
-    display_name = "With Allow"
-
-    def __init__(self, config, bus, allow_from):
-        super().__init__(config, bus)
-        if isinstance(self.config, dict):
-            self.config["allow_from"] = allow_from
-        else:
-            self.config.allow_from = allow_from
-
-    async def start(self) -> None:
-        pass
-
-    async def stop(self) -> None:
-        pass
-
-    async def send(self, msg: OutboundMessage) -> None:
-        pass
-
-
-class _StartableChannel(BaseChannel):
-    """Channel that tracks start/stop calls."""
-    name = "startable"
-    display_name = "Startable"
-
-    def __init__(self, config, bus):
-        super().__init__(config, bus)
-        self.started = False
-        self.stopped = False
-
-    async def start(self) -> None:
-        self.started = True
-
-    async def stop(self) -> None:
-        self.stopped = True
-
-    async def send(self, msg: OutboundMessage) -> None:
-        pass
-
-
-@pytest.mark.asyncio
-async def test_validate_allow_from_allows_empty_list():
-    fake_config = SimpleNamespace(
-        channels=ChannelsConfig(),
-        providers=SimpleNamespace(groq=SimpleNamespace(api_key="")),
-    )
-
-    mgr = ChannelManager.__new__(ChannelManager)
-    mgr.config = fake_config
-    mgr.channels = {"test": _ChannelWithAllowFrom(fake_config, None, [])}
-    mgr._dispatch_task = None
-
-    mgr._validate_allow_from()
-    assert list(mgr.channels) == ["test"]
-    assert mgr.channels["test"].config.allow_from == []
-
-
-@pytest.mark.asyncio
-async def test_validate_allow_from_passes_with_asterisk():
-    fake_config = SimpleNamespace(
-        channels=ChannelsConfig(),
-        providers=SimpleNamespace(groq=SimpleNamespace(api_key="")),
-    )
-
-    mgr = ChannelManager.__new__(ChannelManager)
-    mgr.config = fake_config
-    mgr.channels = {"test": _ChannelWithAllowFrom(fake_config, None, ["*"])}
-    mgr._dispatch_task = None
-
-    mgr._validate_allow_from()
-    assert list(mgr.channels) == ["test"]
-    assert mgr.channels["test"].config.allow_from == ["*"]
-
-
-@pytest.mark.asyncio
-async def test_validate_allow_from_allows_empty_dict_allow_from():
-    fake_config = SimpleNamespace(
-        channels=ChannelsConfig(),
-        providers=SimpleNamespace(groq=SimpleNamespace(api_key="")),
-    )
-
-    mgr = ChannelManager.__new__(ChannelManager)
-    mgr.config = fake_config
-    mgr.channels = {"test": _ChannelWithAllowFrom({"enabled": True}, None, [])}
-    mgr._dispatch_task = None
-
-    mgr._validate_allow_from()
-    assert list(mgr.channels) == ["test"]
-    assert mgr.channels["test"].config["allow_from"] == []
-
-
-@pytest.mark.asyncio
-async def test_validate_allow_from_allows_missing_allow_from():
-    fake_config = SimpleNamespace(
-        channels=ChannelsConfig(),
-        providers=SimpleNamespace(groq=SimpleNamespace(api_key="")),
-    )
-
+def test_channel_manager_validate_allow_from_variants():
     class _NoAllowFromChannel(BaseChannel):
         name = "noallow"
         display_name = "No Allow"
@@ -3465,91 +3119,67 @@ async def test_validate_allow_from_allows_missing_allow_from():
         async def send(self, msg: OutboundMessage) -> None:
             pass
 
-    mgr = ChannelManager.__new__(ChannelManager)
-    mgr.config = fake_config
-    mgr.channels = {"test": _NoAllowFromChannel({"enabled": True}, None)}
-    mgr._dispatch_task = None
+    for allow_from in ([], ["*"]):
+        mgr, cfg = _make_bare_manager()
+        mgr.channels = {"test": _ChannelWithAllowFrom(cfg, None, allow_from)}
+        mgr._validate_allow_from()
+        assert list(mgr.channels) == ["test"]
+        assert mgr.channels["test"].config.allow_from == allow_from
 
+    mgr, _ = _make_bare_manager()
+    mgr.channels = {"test": _ChannelWithAllowFrom({"enabled": True}, None, [])}
+    mgr._validate_allow_from()
+    assert list(mgr.channels) == ["test"]
+    assert mgr.channels["test"].config["allow_from"] == []
+
+    mgr, _ = _make_bare_manager()
+    mgr.channels = {"test": _NoAllowFromChannel({"enabled": True}, None)}
     mgr._validate_allow_from()
     assert list(mgr.channels) == ["test"]
     assert "allow_from" not in mgr.channels["test"].config
 
 
-@pytest.mark.asyncio
-async def test_get_channel_returns_channel_if_exists():
-    fake_config = SimpleNamespace(
-        channels=ChannelsConfig(),
-        providers=SimpleNamespace(groq=SimpleNamespace(api_key="")),
-    )
+def test_channel_manager_inspection_accessors():
+    mgr, cfg = _make_bare_manager()
+    telegram = _StartableChannel(cfg, mgr.bus)
+    slack = _StartableChannel(cfg, mgr.bus)
+    mgr.channels = {"telegram": telegram, "slack": slack}
 
-    mgr = ChannelManager.__new__(ChannelManager)
-    mgr.config = fake_config
-    mgr.bus = MessageBus()
-    mgr.channels = {"telegram": _StartableChannel(fake_config, mgr.bus)}
-    mgr._dispatch_task = None
-
-    assert mgr.get_channel("telegram") is not None
+    assert mgr.get_channel("telegram") is telegram
     assert mgr.get_channel("nonexistent") is None
 
-
-@pytest.mark.asyncio
-async def test_get_status_returns_running_state():
-    fake_config = SimpleNamespace(
-        channels=ChannelsConfig(),
-        providers=SimpleNamespace(groq=SimpleNamespace(api_key="")),
-    )
-
-    mgr = ChannelManager.__new__(ChannelManager)
-    mgr.config = fake_config
-    mgr.bus = MessageBus()
-    ch = _StartableChannel(fake_config, mgr.bus)
-    mgr.channels = {"startable": ch}
-    mgr._dispatch_task = None
-
     status = mgr.get_status()
-
-    assert status["startable"]["enabled"] is True
-    assert status["startable"]["running"] is False
-
-
-@pytest.mark.asyncio
-async def test_enabled_channels_returns_channel_names():
-    fake_config = SimpleNamespace(
-        channels=ChannelsConfig(),
-        providers=SimpleNamespace(groq=SimpleNamespace(api_key="")),
-    )
-
-    mgr = ChannelManager.__new__(ChannelManager)
-    mgr.config = fake_config
-    mgr.bus = MessageBus()
-    mgr.channels = {
-        "telegram": _StartableChannel(fake_config, mgr.bus),
-        "slack": _StartableChannel(fake_config, mgr.bus),
-    }
-    mgr._dispatch_task = None
+    assert status["telegram"]["enabled"] is True
+    assert status["telegram"]["running"] is False
 
     enabled = mgr.enabled_channels
-
     assert "telegram" in enabled
     assert "slack" in enabled
     assert len(enabled) == 2
 
 
 @pytest.mark.asyncio
-async def test_stop_all_cancels_dispatcher_and_stops_channels():
-    fake_config = SimpleNamespace(
-        channels=ChannelsConfig(),
-        providers=SimpleNamespace(groq=SimpleNamespace(api_key="")),
-    )
+async def test_channel_manager_start_and_stop_lifecycle_handling():
+    def _new_manager():
+        fake_config = SimpleNamespace(
+            channels=ChannelsConfig(),
+            providers=SimpleNamespace(groq=SimpleNamespace(api_key="")),
+        )
+        mgr = ChannelManager(
+            Config.model_validate({"channels": {"websocket": {"enabled": False}}}),
+            MessageBus(),
+        )
+        mgr.config = fake_config
+        mgr._channel_tasks = {}
+        mgr._outbound_tasks = {}
+        mgr._stopping_channels = set()
+        mgr._dispatch_task = None
+        return mgr, fake_config
 
-    mgr = ChannelManager(Config.model_validate({"channels": {"websocket": {"enabled": False}}}), MessageBus())
-    mgr.config = fake_config
-
-    ch = _StartableChannel(fake_config, mgr.bus)
+    # stop_all cancels dispatcher task and stops running channels.
+    mgr, cfg = _new_manager()
+    ch = _StartableChannel(cfg, mgr.bus)
     mgr.channels = {"startable": ch}
-    mgr._channel_tasks = {}
-    mgr._outbound_tasks = {}
-    mgr._stopping_channels = set()
 
     async def dummy_task():
         while True:
@@ -3557,16 +3187,12 @@ async def test_stop_all_cancels_dispatcher_and_stops_channels():
 
     dispatch_task = asyncio.create_task(dummy_task())
     mgr._dispatch_task = dispatch_task
-
     await mgr.stop_all()
-
     assert dispatch_task.cancelled()
     assert ch.stopped is True
 
-
-@pytest.mark.asyncio
-async def test_start_channel_logs_error_on_failure():
-    class _FailingChannel(BaseChannel):
+    # _start_channel catches and logs start failures.
+    class _FailingStartChannel(BaseChannel):
         name = "failing"
         display_name = "Failing"
 
@@ -3579,26 +3205,12 @@ async def test_start_channel_logs_error_on_failure():
         async def send(self, msg: OutboundMessage) -> None:
             pass
 
-    fake_config = SimpleNamespace(
-        channels=ChannelsConfig(),
-        providers=SimpleNamespace(groq=SimpleNamespace(api_key="")),
-    )
+    bare_mgr, bare_cfg = _make_bare_manager()
+    await bare_mgr._start_channel("failing", _FailingStartChannel(bare_cfg, bare_mgr.bus))
+    assert bare_mgr.channels == {}
+    assert bare_mgr._dispatch_task is None
 
-    mgr = ChannelManager.__new__(ChannelManager)
-    mgr.config = fake_config
-    mgr.bus = MessageBus()
-    mgr.channels = {}
-    mgr._dispatch_task = None
-
-    ch = _FailingChannel(fake_config, mgr.bus)
-
-    await mgr._start_channel("failing", ch)
-    assert mgr.channels == {}
-    assert mgr._dispatch_task is None
-
-
-@pytest.mark.asyncio
-async def test_stop_all_handles_channel_exception():
+    # stop_all tolerates RuntimeError from a channel's stop().
     class _StopFailingChannel(BaseChannel):
         name = "stopfailing"
         display_name = "Stop Failing"
@@ -3612,27 +3224,13 @@ async def test_stop_all_handles_channel_exception():
         async def send(self, msg: OutboundMessage) -> None:
             pass
 
-    fake_config = SimpleNamespace(
-        channels=ChannelsConfig(),
-        providers=SimpleNamespace(groq=SimpleNamespace(api_key="")),
-    )
-
-    mgr = ChannelManager(Config.model_validate({"channels": {"websocket": {"enabled": False}}}), MessageBus())
-    mgr.config = fake_config
-    mgr.channels = {"stopfailing": _StopFailingChannel(fake_config, mgr.bus)}
-    mgr._channel_tasks = {}
-    mgr._outbound_tasks = {}
-    mgr._stopping_channels = set()
-    mgr._dispatch_task = None
-
+    mgr, cfg = _new_manager()
+    mgr.channels = {"stopfailing": _StopFailingChannel(cfg, mgr.bus)}
     await mgr.stop_all()
     assert list(mgr.channels) == ["stopfailing"]
     assert mgr._dispatch_task is None
 
-
-@pytest.mark.asyncio
-async def test_stop_all_handles_channel_stop_cancelled_task():
-
+    # stop_all tolerates CancelledError from one channel and still stops remaining channels.
     class _StopCancelledChannel(BaseChannel):
         name = "stopcancelled"
         display_name = "Stop Cancelled"
@@ -3646,59 +3244,24 @@ async def test_stop_all_handles_channel_stop_cancelled_task():
         async def send(self, msg: OutboundMessage) -> None:
             pass
 
-    fake_config = SimpleNamespace(
-        channels=ChannelsConfig(),
-        providers=SimpleNamespace(groq=SimpleNamespace(api_key="")),
-    )
-
-    mgr = ChannelManager(Config.model_validate({"channels": {"websocket": {"enabled": False}}}), MessageBus())
-    mgr.config = fake_config
-    next_channel = _StartableChannel(fake_config, mgr.bus)
+    mgr, cfg = _new_manager()
+    next_channel = _StartableChannel(cfg, mgr.bus)
     mgr.channels = {
-        "stopcancelled": _StopCancelledChannel(fake_config, mgr.bus),
+        "stopcancelled": _StopCancelledChannel(cfg, mgr.bus),
         "next": next_channel,
     }
-    mgr._channel_tasks = {}
-    mgr._outbound_tasks = {}
-    mgr._stopping_channels = set()
-    mgr._dispatch_task = None
-
     await mgr.stop_all()
-
     assert next_channel.stopped is True
 
-
-@pytest.mark.asyncio
-async def test_start_all_no_channels_logs_warning():
-    fake_config = SimpleNamespace(
-        channels=ChannelsConfig(),
-        providers=SimpleNamespace(groq=SimpleNamespace(api_key="")),
-    )
-
-    mgr = ChannelManager(Config.model_validate({"channels": {"websocket": {"enabled": False}}}), MessageBus())
-    mgr.config = fake_config
+    # start_all with no channels leaves _dispatch_task unset.
+    mgr, _ = _new_manager()
     mgr.channels = {}
-    mgr._dispatch_task = None
-
     await mgr.start_all()
-
     assert mgr._dispatch_task is None
 
-
-@pytest.mark.asyncio
-async def test_start_all_creates_dispatch_task():
-    fake_config = SimpleNamespace(
-        channels=ChannelsConfig(),
-        providers=SimpleNamespace(groq=SimpleNamespace(api_key="")),
-    )
-
-    mgr = ChannelManager(Config.model_validate({"channels": {"websocket": {"enabled": False}}}), MessageBus())
-    mgr.config = fake_config
-
-    ch = _StartableChannel(fake_config, mgr.bus)
-    mgr.channels = {"startable": ch}
-    mgr._channel_tasks = {}
-    mgr._dispatch_task = None
+    # start_all with a channel creates _dispatch_task.
+    mgr, cfg = _new_manager()
+    mgr.channels = {"startable": _StartableChannel(cfg, mgr.bus)}
 
     async def cancel_after_start():
         await asyncio.sleep(0.01)
@@ -3706,7 +3269,6 @@ async def test_start_all_creates_dispatch_task():
             mgr._dispatch_task.cancel()
 
     cancel_task = asyncio.create_task(cancel_after_start())
-
     try:
         await mgr.start_all()
     except asyncio.CancelledError:
@@ -3717,23 +3279,15 @@ async def test_start_all_creates_dispatch_task():
             await cancel_task
         except asyncio.CancelledError:
             pass
-
     assert mgr._dispatch_task is not None
 
 
 @pytest.mark.asyncio
-async def test_notify_restart_done_waits_until_channel_starts():
-    fake_config = SimpleNamespace(
-        channels=ChannelsConfig(),
-        providers=SimpleNamespace(groq=SimpleNamespace(api_key="")),
-    )
-
-    mgr = ChannelManager.__new__(ChannelManager)
-    mgr.config = fake_config
-    mgr.bus = MessageBus()
-    channel = _StartableChannel(fake_config, mgr.bus)
+async def test_channel_manager_restart_notice_delivery_and_retries():
+    # Waits until target channel starts before sending /restart notice.
+    mgr, cfg = _make_bare_manager()
+    channel = _StartableChannel(cfg, mgr.bus)
     mgr.channels = {"feishu": channel}
-    mgr._dispatch_task = None
     mgr._send_with_retry = AsyncMock()
 
     notice = RestartNotice(channel="feishu", chat_id="oc_123", started_at_raw="100.0")
@@ -3755,30 +3309,19 @@ async def test_notify_restart_done_waits_until_channel_starts():
     assert sent_msg.event.command == "/restart"
     assert sent_msg.content == ""
 
-
-@pytest.mark.asyncio
-async def test_websocket_restart_notice_does_not_overwrite_recovery_state():
-    fake_config = SimpleNamespace(
-        channels=ChannelsConfig(),
-        providers=SimpleNamespace(groq=SimpleNamespace(api_key="")),
-    )
-    mgr = ChannelManager.__new__(ChannelManager)
-    mgr.config = fake_config
-    mgr.bus = MessageBus()
-    channel = _StartableChannel(fake_config, mgr.bus)
-    channel._running = True
-    mgr.channels = {"websocket": channel}
+    # WebSocket restart notice skips outbound delivery so recovery state is not overwritten.
+    mgr, cfg = _make_bare_manager()
+    ws_channel = _StartableChannel(cfg, mgr.bus)
+    ws_channel._running = True
+    mgr.channels = {"websocket": ws_channel}
     mgr._send_with_retry = AsyncMock()
 
-    notice = RestartNotice(channel="websocket", chat_id="chat", started_at_raw="100.0")
-    await mgr._send_restart_notice_when_started(notice)
-
+    await mgr._send_restart_notice_when_started(
+        RestartNotice(channel="websocket", chat_id="chat", started_at_raw="100.0")
+    )
     mgr._send_with_retry.assert_not_awaited()
 
-
-@pytest.mark.asyncio
-async def test_restart_notice_retries_until_running_channel_accepts_delivery():
-
+    # Retries restart notice delivery until running channel accepts it.
     class _EventuallyDeliverableChannel(_StartableChannel):
         def __init__(self, config, bus):
             super().__init__(config, bus)
@@ -3791,24 +3334,18 @@ async def test_restart_notice_retries_until_running_channel_accepts_delivery():
                 raise RuntimeError("transport not ready")
             self.sent = msg
 
-    fake_config = SimpleNamespace(
-        channels=ChannelsConfig(send_max_retries=1),
-        providers=SimpleNamespace(groq=SimpleNamespace(api_key="")),
-    )
-    mgr = ChannelManager.__new__(ChannelManager)
-    mgr.config = fake_config
-    mgr.bus = MessageBus()
-    mgr._outbound_sends = asyncio.Semaphore(32)
-    channel = _EventuallyDeliverableChannel(fake_config, mgr.bus)
-    channel._running = True
-    mgr.channels = {"discord": channel}
+    mgr, cfg = _make_bare_manager(send_max_retries=1)
+    discord_channel = _EventuallyDeliverableChannel(cfg, mgr.bus)
+    discord_channel._running = True
+    mgr.channels = {"discord": discord_channel}
 
-    notice = RestartNotice(channel="discord", chat_id="123", started_at_raw="")
     with patch("nanobot.channels.manager._SEND_RETRY_DELAYS", (0,)):
         # Test delivery retries, not a 100 ms scheduling deadline under CI load.
         async with asyncio.timeout(3):
-            await mgr._send_restart_notice_when_started(notice)
+            await mgr._send_restart_notice_when_started(
+                RestartNotice(channel="discord", chat_id="123", started_at_raw="")
+            )
 
-    assert channel.attempts == 2
-    assert channel.sent is not None
-    assert channel.sent.content == "Restart completed."
+    assert discord_channel.attempts == 2
+    assert discord_channel.sent is not None
+    assert discord_channel.sent.content == "Restart completed."

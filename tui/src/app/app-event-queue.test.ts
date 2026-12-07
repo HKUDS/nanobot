@@ -68,100 +68,105 @@ const deltas = (count: number): InboundEvent[] => Array.from({ length: count }, 
 }))
 
 describe("gateway output scheduling", () => {
-  test("submits and repaints before costly queued output finishes", async () => {
-    const f = await fixture()
-    try {
-      const animation = f.app as unknown as { shimmerTimer: ReturnType<typeof setInterval> | null }
-      if (animation.shimmerTimer) clearInterval(animation.shimmerTimer)
-      animation.shimmerTimer = null
-      f.ui.composer.setText("你")
-      await waitUntil(() => f.setup.captureCharFrame().includes("你"))
+  test("prioritizes input/repaints, yields after costly events, and discards stale queued output on attach", async () => {
+    // Submits and repaints before costly queued output finishes
+    {
+      const f = await fixture()
+      try {
+        const animation = f.app as unknown as { shimmerTimer: ReturnType<typeof setInterval> | null }
+        if (animation.shimmerTimer) clearInterval(animation.shimmerTimer)
+        animation.shimmerTimer = null
+        f.ui.composer.setText("你")
+        await waitUntil(() => f.setup.captureCharFrame().includes("你"))
 
-      const events = deltas(64)
-      const applied: InboundEvent[] = []
-      let appliedAtSend = -1
-      let appliedAtPaint = -1
-      const send = f.ui.client.send.bind(f.ui.client)
-      f.ui.client.send = (...args) => {
-        appliedAtSend = applied.length
-        return send(...args)
-      }
-      const accept = f.app.accept.bind(f.app)
-      f.app.accept = (event) => {
-        accept(event)
-        applied.push(event)
-        if (applied.length === 1) {
-          f.setup.mockInput.pressEnter()
-          setTimeout(() => f.ui.composer.setText("你好"), 0)
+        const events = deltas(64)
+        const applied: InboundEvent[] = []
+        let appliedAtSend = -1
+        let appliedAtPaint = -1
+        const send = f.ui.client.send.bind(f.ui.client)
+        f.ui.client.send = (...args) => {
+          appliedAtSend = applied.length
+          return send(...args)
         }
-        Bun.sleepSync(5)
-      }
-      f.setup.renderer.on("frame", () => {
-        if (appliedAtPaint >= 0 || f.ui.composer.plainText !== "") return
-        const lines = f.setup.captureCharFrame().split("\n")
-        const draft = lines.slice(f.ui.composer.screenY, f.ui.composer.screenY + f.ui.composer.height)
-        if (lines.some((line) => /›\s*你好/u.test(line)) && draft.every((line) => !line.includes("你好"))) {
-          appliedAtPaint = applied.length
-        }
-      })
-
-      f.send(events)
-      await waitUntil(() => f.sent.length === 1 && appliedAtPaint >= 0)
-      expect(f.sent).toEqual(["你好"])
-      expect(appliedAtSend).toBe(1)
-      expect(appliedAtPaint).toBeLessThan(events.length)
-      await waitUntil(() => applied.length === events.length)
-      expect(applied).toEqual(events)
-    } finally {
-      await f.close()
-    }
-  })
-
-  test("yields after a costly event before reaching the batch limit", async () => {
-    const f = await fixture()
-    try {
-      let applied = 0
-      let appliedAtYield = 0
-      const accept = f.app.accept.bind(f.app)
-      f.app.accept = (event) => {
-        accept(event)
-        if (++applied === 1) {
+        const accept = f.app.accept.bind(f.app)
+        f.app.accept = (event) => {
+          accept(event)
+          applied.push(event)
+          if (applied.length === 1) {
+            f.setup.mockInput.pressEnter()
+            setTimeout(() => f.ui.composer.setText("你好"), 0)
+          }
           Bun.sleepSync(5)
-          setImmediate(() => { appliedAtYield = applied })
         }
-      }
-      f.send(deltas(64))
-      await waitUntil(() => applied === 64 && appliedAtYield > 0)
-      expect(appliedAtYield).toBe(1)
-    } finally {
-      await f.close()
-    }
-  })
+        f.setup.renderer.on("frame", () => {
+          if (appliedAtPaint >= 0 || f.ui.composer.plainText !== "") return
+          const lines = f.setup.captureCharFrame().split("\n")
+          const draft = lines.slice(f.ui.composer.screenY, f.ui.composer.screenY + f.ui.composer.height)
+          if (lines.some((line) => /›\s*你好/u.test(line)) && draft.every((line) => !line.includes("你好"))) {
+            appliedAtPaint = applied.length
+          }
+        })
 
-  test("discards queued output when another session attaches", async () => {
-    const f = await fixture()
-    try {
-      const applied: InboundEvent[] = []
-      const accept = f.app.accept.bind(f.app)
-      f.app.accept = (event) => {
-        applied.push(event)
-        accept(event)
+        f.send(events)
+        await waitUntil(() => f.sent.length === 1 && appliedAtPaint >= 0)
+        expect(f.sent).toEqual(["你好"])
+        expect(appliedAtSend).toBe(1)
+        expect(appliedAtPaint).toBeLessThan(events.length)
+        await waitUntil(() => applied.length === events.length)
+        expect(applied).toEqual(events)
+      } finally {
+        await f.close()
       }
-      f.setup.mockInput.pressEnter()
-      f.send([
-        { event: "delta", chat_id: "chat", text: "old session" },
-        { event: "attached", chat_id: "next" },
-        { event: "delta", chat_id: "next", text: "new session" },
-        { event: "stream_end", chat_id: "next" },
-      ])
-      await waitUntil(() => applied.some((event) => event.event === "stream_end"))
-      expect(applied).toEqual([
-        { event: "attached", chat_id: "next" },
-        { event: "delta", chat_id: "next", text: "new session" },
-        { event: "stream_end", chat_id: "next" },
-      ])
-    } finally {
-      await f.close()
+    }
+
+    // Yields after a costly event before reaching the batch limit
+    {
+      const f = await fixture()
+      try {
+        let applied = 0
+        let appliedAtYield = 0
+        const accept = f.app.accept.bind(f.app)
+        f.app.accept = (event) => {
+          accept(event)
+          if (++applied === 1) {
+            Bun.sleepSync(5)
+            setImmediate(() => { appliedAtYield = applied })
+          }
+        }
+        f.send(deltas(64))
+        await waitUntil(() => applied === 64 && appliedAtYield > 0)
+        expect(appliedAtYield).toBe(1)
+      } finally {
+        await f.close()
+      }
+    }
+
+    // Discards queued output when another session attaches
+    {
+      const f = await fixture()
+      try {
+        const applied: InboundEvent[] = []
+        const accept = f.app.accept.bind(f.app)
+        f.app.accept = (event) => {
+          applied.push(event)
+          accept(event)
+        }
+        f.setup.mockInput.pressEnter()
+        f.send([
+          { event: "delta", chat_id: "chat", text: "old session" },
+          { event: "attached", chat_id: "next" },
+          { event: "delta", chat_id: "next", text: "new session" },
+          { event: "stream_end", chat_id: "next" },
+        ])
+        await waitUntil(() => applied.some((event) => event.event === "stream_end"))
+        expect(applied).toEqual([
+          { event: "attached", chat_id: "next" },
+          { event: "delta", chat_id: "next", text: "new session" },
+          { event: "stream_end", chat_id: "next" },
+        ])
+      } finally {
+        await f.close()
+      }
     }
   })
 })

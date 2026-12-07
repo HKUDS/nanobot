@@ -5,24 +5,7 @@ import { historyContentSnapshot, projectWebuiThreadMessages, sameHistoryContent 
 import { deriveTemporaryChatTitle } from "@/lib/temporary-chat";
 import type { UIMessage } from "@/lib/types";
 
-it.each([deriveTitle, deriveTemporaryChatTitle])("%s truncates previews at a complete character", derive => {
-  const prefix = "甲".repeat(56);
-  for (const character of ["𠮷", "🚀", "👩‍💻", "e\u0301"]) {
-    expect(derive(`${prefix}${character}继续讨论下去`, "Chat")).toBe(`${prefix}…`);
-  }
-  expect(derive(`${prefix}🚀OK`, "Chat")).toBe(`${prefix}🚀OK`);
-});
-
 const STARTED_AT = Date.UTC(2026, 6, 25, 12, 34, 0);
-
-it("reuses completed historical rows across streaming updates and recalculates changed start times", () => {
-  const prompt: UIMessage = { id: "u", role: "user", content: "hello", createdAt: 100 };
-  const answer: UIMessage = { id: "a", role: "assistant", content: "world", latencyMs: 50, createdAt: 120 };
-  const first = projectWebuiThreadMessages([prompt, answer]);
-  const second = projectWebuiThreadMessages([prompt, answer, { id: "next", role: "user", content: "next", createdAt: 200 }]);
-  expect(second[1]).toBe(first[1]);
-  expect(projectWebuiThreadMessages([{ ...prompt, createdAt: 200 }, answer])[1].completedAt).toBe(250);
-});
 
 function message(
   role: UIMessage["role"],
@@ -37,15 +20,33 @@ function message(
   };
 }
 
-it("uses the opening prompt even when it is a greeting or an explicit command", () => {
-  expect(deriveTitle("你好！", "新建会话")).toBe("你好！");
-  expect(deriveTitle("/model fast", "New chat")).toBe("/model fast");
-  expect(deriveTitle("  ", "New chat")).toBe("New chat");
+describe("title derivation and command projection", () => {
+  it("derives titles cleanly across grapheme boundaries, greetings, commands, and previews", () => {
+    const prefix = "甲".repeat(56);
+    for (const derive of [deriveTitle, deriveTemporaryChatTitle]) {
+      for (const character of ["𠮷", "🚀", "👩‍💻", "e\u0301"]) {
+        expect(derive(`${prefix}${character}继续讨论下去`, "Chat"), `${derive.name} ${character}`).toBe(`${prefix}…`);
+      }
+      expect(derive(`${prefix}🚀OK`, "Chat"), derive.name).toBe(`${prefix}🚀OK`);
+    }
+    expect(deriveTitle("你好！", "新建会话")).toBe("你好！");
+    expect(deriveTitle("/model fast", "New chat")).toBe("/model fast");
+    expect(deriveTitle("  ", "New chat")).toBe("New chat");
+    expect(visibleSessionPreview("Switched model preset to `fast`.")).toBe("Switched model preset to `fast`.");
+    expect(deriveTitle("## Model\n- Current model: `gpt-5.5`", "New chat")).toBe("## Model - Current model: `gpt-5.5`");
+  });
 });
 
-describe("command display projection", () => {
-  it("keeps explicit model requests and unrelated replies visible, but hides silent commands", () => {
-    const visible = projectWebuiThreadMessages([
+describe("projectWebuiThreadMessages", () => {
+  it("reuses historical rows, filters silent commands, and preserves compact command replies", () => {
+    const prompt: UIMessage = { id: "u", role: "user", content: "hello", createdAt: 100 };
+    const answer: UIMessage = { id: "a", role: "assistant", content: "world", latencyMs: 50, createdAt: 120 };
+    const first = projectWebuiThreadMessages([prompt, answer]);
+    const second = projectWebuiThreadMessages([prompt, answer, { id: "next", role: "user", content: "next", createdAt: 200 }]);
+    expect(second[1]).toBe(first[1]);
+    expect(projectWebuiThreadMessages([{ ...prompt, createdAt: 200 }, answer])[1].completedAt).toBe(250);
+
+    const commandVisible = projectWebuiThreadMessages([
       message("user", { id: "model", content: "/model fast", turnId: "model-turn" }),
       message("assistant", {
         id: "model-reply",
@@ -59,18 +60,11 @@ describe("command display projection", () => {
         turnId: "other-turn",
       }),
     ]);
-
-    expect(visible.map(({ content }) => content)).toEqual([
+    expect(commandVisible.map(({ content }) => content)).toEqual([
       "/model fast", "Switched model preset to fast.", "This unrelated reply stays visible.",
     ]);
-    expect(visibleSessionPreview("Switched model preset to `fast`.")).toBe("Switched model preset to `fast`.");
-    expect(deriveTitle("## Model\n- Current model: `gpt-5.5`", "New chat")).toBe("## Model - Current model: `gpt-5.5`");
-  });
-});
 
-describe("projectWebuiThreadMessages", () => {
-  it("preserves the original text of compact command replies", () => {
-    const rows = [
+    const compactRows = [
       message("user", { content: " /COMPACT ", turnId: "compact" }),
       message("assistant", { content: "Nothing to compact.", turnId: "compact" }),
       message("assistant", {
@@ -81,139 +75,108 @@ describe("projectWebuiThreadMessages", () => {
       message("assistant", { content: "Nothing to compact.", turnId: "compact", isStreaming: true }),
       message("assistant", { content: "Quoted: Nothing to compact.", turnId: "compact" }),
     ];
-    const projected = projectWebuiThreadMessages(rows);
-    expect(projected.map(({ content }) => content)).toEqual(rows.map(({ content }) => content));
+    const projected = projectWebuiThreadMessages(compactRows);
+    expect(projected.map(({ content }) => content)).toEqual(compactRows.map(({ content }) => content));
     expect(projectWebuiThreadMessages(projected)).toEqual(projected);
   });
 
-  it("derives replayed completion time from the matching user turn", () => {
+  it("derives or preserves completion timestamps according to turn and proactive metadata", () => {
     const firstOutputAt = STARTED_AT + 5_000;
     const latencyMs = 13_000;
-    const visible = projectWebuiThreadMessages([
+
+    // Matching user turn
+    const matched = projectWebuiThreadMessages([
       message("user", { turnId: "turn-1" }),
-      message("assistant", {
-        turnId: "turn-1",
-        createdAt: firstOutputAt,
-        latencyMs,
-      }),
+      message("assistant", { turnId: "turn-1", createdAt: firstOutputAt, latencyMs }),
     ]);
+    expect(matched[1]?.completedAt).toBe(STARTED_AT + latencyMs);
+    expect(matched[1]?.completedAt).not.toBe(firstOutputAt + latencyMs);
 
-    expect(visible[1]?.completedAt).toBe(STARTED_AT + latencyMs);
-    expect(visible[1]?.completedAt).not.toBe(firstOutputAt + latencyMs);
-  });
-
-  it("preserves the exact completion time received for a live turn", () => {
+    // Exact live completion time preserved
     const completedAt = STARTED_AT + 13_000;
-    const visible = projectWebuiThreadMessages([
+    const live = projectWebuiThreadMessages([
       message("user", { turnId: "turn-1" }),
-      message("assistant", {
-        turnId: "turn-1",
-        latencyMs: 13_000,
-        completedAt,
-        createdAt: STARTED_AT + 5_000,
-      }),
+      message("assistant", { turnId: "turn-1", latencyMs, completedAt, createdAt: firstOutputAt }),
     ]);
+    expect(live[1]?.completedAt).toBe(completedAt);
 
-    expect(visible[1]?.completedAt).toBe(completedAt);
-  });
-
-  it("does not borrow a timestamp from a different turn", () => {
-    const visible = projectWebuiThreadMessages([
+    // Different turn is not borrowed
+    const mismatched = projectWebuiThreadMessages([
       message("user", { turnId: "turn-1" }),
-      message("assistant", {
-        turnId: "turn-2",
-        latencyMs: 13_000,
-        createdAt: STARTED_AT + 60_000,
-      }),
+      message("assistant", { turnId: "turn-2", latencyMs, createdAt: STARTED_AT + 60_000 }),
     ]);
+    expect(mismatched[1]?.completedAt).toBeUndefined();
 
-    expect(visible[1]?.completedAt).toBeUndefined();
-  });
-
-  it("uses the nearest user start for rows without turn metadata", () => {
-    const visible = projectWebuiThreadMessages([
+    // Nearest user start when turn metadata is absent
+    const nearest = projectWebuiThreadMessages([
       message("user"),
-      message("assistant", {
-        latencyMs: 13_000,
-        createdAt: STARTED_AT + 5_000,
-      }),
+      message("assistant", { latencyMs, createdAt: firstOutputAt }),
     ]);
+    expect(nearest[1]?.completedAt).toBe(STARTED_AT + latencyMs);
 
-    expect(visible[1]?.completedAt).toBe(STARTED_AT + 13_000);
-  });
-
-  it("does not attach a previous user turn to proactive messages", () => {
-    const visible = projectWebuiThreadMessages([
+    // Proactive cron messages do not attach previous user turn
+    const proactive = projectWebuiThreadMessages([
       message("user"),
-      message("assistant", {
-        source: { kind: "cron" },
-        latencyMs: 13_000,
-        createdAt: STARTED_AT + 26 * 60_000,
-      }),
+      message("assistant", { source: { kind: "cron" }, latencyMs, createdAt: STARTED_AT + 26 * 60_000 }),
     ]);
-
-    expect(visible[1]?.completedAt).toBeUndefined();
+    expect(proactive[1]?.completedAt).toBeUndefined();
   });
 });
 
-
 describe("history content admission", () => {
-  it("compares displayed answers independently of replay identities and completion telemetry", () => {
-    const before = historyContentSnapshot([message("assistant", { content: "First\n\nSecond" })], null);
-    const after = historyContentSnapshot([
+  it("compares visible content, hidden placeholders, fork boundaries, tool payloads, and media", () => {
+    // 1. Displayed answers independent of replay identities and completion telemetry
+    const beforeAnswer = historyContentSnapshot([message("assistant", { content: "First\n\nSecond" })], null);
+    const afterAnswer = historyContentSnapshot([
       message("assistant", { id: "slice-1", content: "First", turnId: "turn-1", turnSeq: 1 }),
       message("assistant", { id: "slice-2", content: "Second", turnId: "turn-1", turnSeq: 2,
         completedAt: STARTED_AT + 1000, latencyMs: 1000, usage: { total_tokens: 42 } }),
     ], null);
-    expect(sameHistoryContent(before, after)).toBe(true);
-    expect(sameHistoryContent(after, historyContentSnapshot([
+    expect(sameHistoryContent(beforeAnswer, afterAnswer)).toBe(true);
+    expect(sameHistoryContent(afterAnswer, historyContentSnapshot([
       message("assistant", { content: "First\n\nSecond\n\nThird" }),
     ], null))).toBe(false);
-  });
 
-  it("ignores hidden task creation and transport placeholders", () => {
+    // 2. Hidden task creation and transport placeholders
     const prompt = message("user");
-    const before = historyContentSnapshot([prompt], null);
-    const after = historyContentSnapshot([prompt,
+    const beforePlaceholder = historyContentSnapshot([prompt], null);
+    const afterPlaceholder = historyContentSnapshot([prompt,
       message("assistant", { content: 'subagent({"action":"create"})', kind: "trace",
         toolEvents: [{ name: "subagent", phase: "end", arguments: { action: "create" } }] }),
       message("assistant", { content: "", completedAt: STARTED_AT + 1000 }),
     ], null);
-    expect(sameHistoryContent(before, after)).toBe(true);
-  });
+    expect(sameHistoryContent(beforePlaceholder, afterPlaceholder)).toBe(true);
 
-  it("recognizes a visible fork boundary without treating a leading marker as content", () => {
+    // 3. Visible fork boundary without treating leading marker as content
     const rows = [message("user"), message("assistant")];
-    const before = historyContentSnapshot(rows, null);
-    expect(sameHistoryContent(before, historyContentSnapshot(rows, 0))).toBe(true);
-    expect(sameHistoryContent(before, historyContentSnapshot(rows, 1))).toBe(false);
-  });
+    const beforeFork = historyContentSnapshot(rows, null);
+    expect(sameHistoryContent(beforeFork, historyContentSnapshot(rows, 0))).toBe(true);
+    expect(sameHistoryContent(beforeFork, historyContentSnapshot(rows, 1))).toBe(false);
 
-  it("compares nested tool payloads by content, including results and attachments", () => {
+    // 4. Nested tool payloads by content, including results and attachments
     const tool = { name: "read_file", phase: "end", arguments: { path: "test.txt" },
       result: { lines: ["first", "second"], truncated: false } };
     const trace = message("assistant", { content: "read_file(test.txt)", kind: "trace", toolEvents: [tool] });
-    const before = historyContentSnapshot([trace], null);
+    const beforeTool = historyContentSnapshot([trace], null);
     const replay = { ...trace, id: "replayed", toolEvents: [{ ...tool,
       arguments: { path: "test.txt" }, result: { truncated: false, lines: ["first", "second"] } }] };
-    expect(sameHistoryContent(before, historyContentSnapshot([replay], null))).toBe(true);
+    expect(sameHistoryContent(beforeTool, historyContentSnapshot([replay], null))).toBe(true);
     for (const changed of [
       { ...tool, result: { lines: ["first", "changed"], truncated: false } },
       { ...tool, result: { lines: ["first"], truncated: false } },
       { ...tool, result: null, error: "Not found" },
       { ...tool, files: [{ name: "test.txt", url: "/files/test.txt" }] },
     ]) {
-      expect(sameHistoryContent(before, historyContentSnapshot([{ ...trace, toolEvents: [changed] }], null))).toBe(false);
+      expect(sameHistoryContent(beforeTool, historyContentSnapshot([{ ...trace, toolEvents: [changed] }], null))).toBe(false);
     }
-  });
 
-  it("detects newly available media without relying on new message identities", () => {
+    // 5. Newly available media without relying on new message identities
     const original = message("user", { images: [{ name: "picture.png" }] });
-    const before = historyContentSnapshot([original], null);
-    expect(sameHistoryContent(before, historyContentSnapshot([
+    const beforeMedia = historyContentSnapshot([original], null);
+    expect(sameHistoryContent(beforeMedia, historyContentSnapshot([
       { ...original, images: [{ name: "picture.png", url: undefined }] },
     ], null))).toBe(true);
-    expect(sameHistoryContent(before, historyContentSnapshot([
+    expect(sameHistoryContent(beforeMedia, historyContentSnapshot([
       { ...original, images: [{ name: "picture.png", url: "/files/picture.png" }] },
     ], null))).toBe(false);
   });

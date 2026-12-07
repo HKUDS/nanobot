@@ -18,7 +18,8 @@ from nanobot.bus.runtime_events import (
 from nanobot.providers.base import LLMUsage
 
 
-async def test_local_state_subscriber_does_not_block_routed_delivery():
+async def test_message_bus_dispatch_isolation_ordering_and_draining():
+    # Local state subscriber does not block routed outbound delivery.
     bus = MessageBus()
     entered, release = asyncio.Event(), asyncio.Event()
 
@@ -41,10 +42,9 @@ async def test_local_state_subscriber_does_not_block_routed_delivery():
         release.set()
         await dispatch
 
-
-async def test_disconnect_skips_a_handler_in_an_existing_dispatch_snapshot():
+    # Disconnect skips a handler in an existing dispatch snapshot.
     bus = MessageBus()
-    seen = []
+    seen: list[object] = []
 
     def first(event):
         disconnect()
@@ -55,26 +55,25 @@ async def test_disconnect_skips_a_handler_in_an_existing_dispatch_snapshot():
     disconnect()
     assert seen == []
 
-
-async def test_awaited_dispatch_preserves_order_and_propagates_cancellation():
+    # Awaited dispatch preserves order and propagates cancellation.
     bus = MessageBus()
     entered, release = asyncio.Event(), asyncio.Event()
-    seen = []
+    order: list[str] = []
 
     async def slow(event):
         entered.set()
         await release.wait()
-        seen.append("first")
+        order.append("first")
 
     bus.subscribe(slow)
-    bus.subscribe(lambda event: seen.append("second"))
+    bus.subscribe(lambda event: order.append("second"))
     task = asyncio.create_task(bus.publish(RuntimeModelChanged("model", None)))
     await entered.wait()
     assert not task.done()
-    assert seen == []
+    assert order == []
     release.set()
     await task
-    assert seen == ["first", "second"]
+    assert order == ["first", "second"]
 
     release.clear()
     entered.clear()
@@ -83,51 +82,54 @@ async def test_awaited_dispatch_preserves_order_and_propagates_cancellation():
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
-    assert seen == ["first", "second"]
+    assert order == ["first", "second"]
 
-
-async def test_scheduled_dispatch_is_owned_and_can_be_drained():
+    # Scheduled dispatch is owned and can be drained.
     bus = MessageBus()
     entered, release = asyncio.Event(), asyncio.Event()
-    seen = []
+    models: list[str] = []
 
-    async def slow(event):
+    async def slow_model(event):
         entered.set()
         await release.wait()
-        seen.append(event.model)
+        models.append(event.model)
 
-    bus.subscribe(slow, RuntimeModelChanged)
+    bus.subscribe(slow_model, RuntimeModelChanged)
     task = bus.publish_nowait(RuntimeModelChanged("model", None))
     assert task is not None
     assert not entered.is_set()
     await entered.wait()
     draining = asyncio.create_task(bus.drain())
-    assert seen == []
+    assert models == []
     release.set()
     await draining
     assert task.done()
-    assert seen == ["model"]
+    assert models == ["model"]
     await bus.drain()
 
-
-async def test_drain_finishes_when_dispatch_completed_before_its_cleanup_callback():
+    # Drain finishes cleanly when dispatch completed before its cleanup callback.
     bus = MessageBus()
-    task = bus.publish_nowait(RuntimeModelChanged("model", None))
+    quick = bus.publish_nowait(RuntimeModelChanged("model", None))
     await asyncio.sleep(0)
-    assert task is not None and task.done()
+    assert quick is not None and quick.done()
     await bus.drain()
     assert not bus._pending
 
 
 @pytest.mark.asyncio
-async def test_runtime_event_bus_filters_by_event_type() -> None:
+async def test_runtime_event_bus_subscription_filtering() -> None:
     bus = MessageBus()
-    seen: list[str] = []
+    typed_seen: list[str] = []
+    any_seen: list[str] = []
 
     async def handle_run_status(event: TurnRunStatusChanged) -> None:
-        seen.append(event.status)
+        typed_seen.append(event.status)
+
+    def handle_any(event) -> None:
+        any_seen.append(type(event).__name__)
 
     bus.subscribe(handle_run_status, TurnRunStatusChanged)
+    bus.subscribe(handle_any)
 
     await bus.publish(RuntimeModelChanged(model="m", model_preset=None))
     await bus.publish(
@@ -141,26 +143,13 @@ async def test_runtime_event_bus_filters_by_event_type() -> None:
         )
     )
 
-    assert seen == ["running"]
+    assert typed_seen == ["running"]
+    assert any_seen == ["RuntimeModelChanged", "TurnRunStatusChanged"]
 
 
 @pytest.mark.asyncio
-async def test_runtime_event_bus_keeps_catch_all_subscription() -> None:
-    bus = MessageBus()
-    seen: list[str] = []
-
-    def handle_any(event) -> None:
-        seen.append(type(event).__name__)
-
-    bus.subscribe(handle_any)
-
-    await bus.publish(RuntimeModelChanged(model="m", model_preset=None))
-
-    assert seen == ["RuntimeModelChanged"]
-
-
-@pytest.mark.asyncio
-async def test_runtime_event_publisher_builds_context_from_inbound_message() -> None:
+async def test_runtime_event_publisher_lifecycle_and_metadata() -> None:
+    # Context construction from InboundMessage copies metadata.
     bus = MessageBus()
     seen: list[object] = []
     publisher = RuntimeEventPublisher(bus)
@@ -171,19 +160,11 @@ async def test_runtime_event_publisher_builds_context_from_inbound_message() -> 
         content="hello",
         metadata={"trace_id": "turn-1"},
     )
-
     bus.subscribe(seen.append)
 
     await publisher.session_turn_started(msg, "websocket:chat-a")
-    await publisher.run_status_changed(
-        msg,
-        "websocket:chat-a",
-        "running",
-        started_at=12.5,
-    )
-
-    started = seen[0]
-    running = seen[1]
+    await publisher.run_status_changed(msg, "websocket:chat-a", "running", started_at=12.5)
+    started, running = seen[0], seen[1]
     assert isinstance(started, SessionTurnStarted)
     assert started.context.channel == "websocket"
     assert started.context.chat_id == "chat-a"
@@ -194,14 +175,8 @@ async def test_runtime_event_publisher_builds_context_from_inbound_message() -> 
     assert running.status == "running"
     assert running.started_at == 12.5
 
-
-@pytest.mark.asyncio
-async def test_runtime_event_publisher_consumes_turn_metadata_on_complete() -> None:
-    bus = MessageBus()
-    seen: list[object] = []
-    publisher = RuntimeEventPublisher(bus)
-
-    bus.subscribe(seen.append)
+    # Turn metadata is consumed once on turn_completed.
+    seen.clear()
     publisher.record_turn_runtime("cli:direct", "runtime")
     publisher.record_turn_latency("cli:direct", 123)
     first_round = LLMUsage.reported(input_tokens=40, output_tokens=2)
@@ -223,9 +198,7 @@ async def test_runtime_event_publisher_consumes_turn_metadata_on_complete() -> N
         session_key="cli:direct",
         metadata=None,
     )
-
-    first = seen[0]
-    second = seen[1]
+    first, second = seen[0], seen[1]
     assert isinstance(first, TurnCompleted)
     assert first.context.metadata == {"source": "test"}
     assert first.latency_ms == 123
@@ -240,21 +213,9 @@ async def test_runtime_event_publisher_consumes_turn_metadata_on_complete() -> N
     assert second.runtime is None
     assert second.usage is None
 
-
-@pytest.mark.asyncio
-async def test_runtime_event_publisher_exposes_admitted_runtime() -> None:
-    bus = MessageBus()
-    seen: list[object] = []
-    publisher = RuntimeEventPublisher(bus)
-    msg = InboundMessage(
-        channel="websocket",
-        sender_id="user",
-        chat_id="chat-a",
-        content="hello",
-    )
+    # Admitted runtime is exposed on both TurnRuntimeAdmitted and TurnCompleted.
+    seen.clear()
     runtime = object()
-    bus.subscribe(seen.append)
-
     await publisher.turn_runtime_admitted(msg, "websocket:chat-a", runtime)  # type: ignore[arg-type]
     await publisher.turn_completed(
         channel="websocket",
@@ -262,38 +223,30 @@ async def test_runtime_event_publisher_exposes_admitted_runtime() -> None:
         session_key="websocket:chat-a",
         metadata=None,
     )
-
-    admitted = seen[0]
-    completed = seen[1]
+    admitted, completed = seen[0], seen[1]
     assert isinstance(admitted, TurnRuntimeAdmitted)
     assert admitted.runtime is runtime
     assert admitted.context.chat_id == "chat-a"
     assert isinstance(completed, TurnCompleted)
     assert completed.runtime is runtime
 
-
-@pytest.mark.asyncio
-async def test_runtime_event_publisher_emits_persisted_turn_attributes() -> None:
-    bus = MessageBus()
-    seen: list[object] = []
-    publisher = RuntimeEventPublisher(bus)
-    msg = InboundMessage(
+    # Persisted turn emits turn_id, sender_id, metadata, and attributes.
+    persisted_seen: list[object] = []
+    bus.subscribe(persisted_seen.append, SessionTurnPersisted)
+    sdk_msg = InboundMessage(
         channel="sdk",
         sender_id="alice",
         chat_id="chat-a",
         content="hello",
         metadata={"internal": "routing"},
     )
-
-    bus.subscribe(seen.append, SessionTurnPersisted)
     await publisher.session_turn_persisted(
-        msg,
+        sdk_msg,
         "sdk:chat-a",
         turn_id="turn-1",
         attributes={"tenant": "acme"},
     )
-
-    event = seen[0]
+    event = persisted_seen[0]
     assert isinstance(event, SessionTurnPersisted)
     assert event.context.session_key == "sdk:chat-a"
     assert event.context.metadata == {"internal": "routing"}

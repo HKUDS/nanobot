@@ -38,187 +38,6 @@ class _FakeClient:
         self.api = _FakeApi()
 
 
-@pytest.mark.asyncio
-async def test_on_group_message_routes_to_group_chat_id() -> None:
-    channel = QQChannel(QQConfig(app_id="app", secret="secret", allow_from=["user1"]), MessageBus())
-
-    data = SimpleNamespace(
-        id="msg1",
-        content="hello",
-        group_openid="group123",
-        author=SimpleNamespace(member_openid="user1"),
-        attachments=[],
-    )
-
-    await channel._on_message(data, is_group=True)
-
-    msg = await channel.bus.consume_inbound()
-    assert msg.sender_id == "user1"
-    assert msg.chat_id == "group123"
-
-
-@pytest.mark.asyncio
-async def test_on_c2c_message_passes_is_dm_true_to_base_handler() -> None:
-    channel = QQChannel(QQConfig(app_id="app", secret="secret", allow_from=["user1"]), MessageBus())
-    channel._handle_message = AsyncMock()
-
-    data = SimpleNamespace(
-        id="msg-c2c",
-        content="hello",
-        author=SimpleNamespace(user_openid="user1"),
-        attachments=[],
-    )
-
-    await channel._on_message(data, is_group=False)
-
-    channel._handle_message.assert_awaited_once()
-    kwargs = channel._handle_message.await_args.kwargs
-    assert kwargs["sender_id"] == "user1"
-    assert kwargs["chat_id"] == "user1"
-    assert kwargs["content"] == "hello"
-    assert kwargs["is_dm"] is True
-
-
-@pytest.mark.asyncio
-async def test_on_group_message_passes_is_dm_false_to_base_handler() -> None:
-    channel = QQChannel(QQConfig(app_id="app", secret="secret", allow_from=["user1"]), MessageBus())
-    channel._handle_message = AsyncMock()
-
-    data = SimpleNamespace(
-        id="msg-group",
-        content="hello",
-        group_openid="group123",
-        author=SimpleNamespace(member_openid="user1"),
-        attachments=[],
-    )
-
-    await channel._on_message(data, is_group=True)
-
-    channel._handle_message.assert_awaited_once()
-    kwargs = channel._handle_message.await_args.kwargs
-    assert kwargs["sender_id"] == "user1"
-    assert kwargs["chat_id"] == "group123"
-    assert kwargs["content"] == "hello"
-    assert kwargs["is_dm"] is False
-
-
-@pytest.mark.asyncio
-async def test_send_group_message_uses_plain_text_group_api_with_msg_seq() -> None:
-    channel = QQChannel(QQConfig(app_id="app", secret="secret", allow_from=["*"]), MessageBus())
-    channel._client = _FakeClient()
-    channel._chat_type_cache["group123"] = "group"
-
-    await channel.send(
-        OutboundMessage(
-            channel="qq",
-            chat_id="group123",
-            content="hello",
-            metadata={"message_id": "msg1"},
-        )
-    )
-
-    assert len(channel._client.api.group_calls) == 1
-    call = channel._client.api.group_calls[0]
-    assert call == {
-        "group_openid": "group123",
-        "msg_type": 0,
-        "content": "hello",
-        "msg_id": "msg1",
-        "msg_seq": 2,
-    }
-    assert not channel._client.api.c2c_calls
-
-
-@pytest.mark.asyncio
-async def test_send_c2c_message_uses_plain_text_c2c_api_with_msg_seq() -> None:
-    channel = QQChannel(QQConfig(app_id="app", secret="secret", allow_from=["*"]), MessageBus())
-    channel._client = _FakeClient()
-
-    await channel.send(
-        OutboundMessage(
-            channel="qq",
-            chat_id="user123",
-            content="hello",
-            metadata={"message_id": "msg1"},
-        )
-    )
-
-    assert len(channel._client.api.c2c_calls) == 1
-    call = channel._client.api.c2c_calls[0]
-    assert call == {
-        "openid": "user123",
-        "msg_type": 0,
-        "content": "hello",
-        "msg_id": "msg1",
-        "msg_seq": 2,
-    }
-    assert not channel._client.api.group_calls
-
-
-@pytest.mark.asyncio
-async def test_send_group_message_uses_markdown_when_configured() -> None:
-    channel = QQChannel(
-        QQConfig(app_id="app", secret="secret", allow_from=["*"], msg_format="markdown"),
-        MessageBus(),
-    )
-    channel._client = _FakeClient()
-    channel._chat_type_cache["group123"] = "group"
-
-    await channel.send(
-        OutboundMessage(
-            channel="qq",
-            chat_id="group123",
-            content="**hello**",
-            metadata={"message_id": "msg1"},
-        )
-    )
-
-    assert len(channel._client.api.group_calls) == 1
-    call = channel._client.api.group_calls[0]
-    assert call == {
-        "group_openid": "group123",
-        "msg_type": 2,
-        "markdown": {"content": "**hello**"},
-        "msg_id": "msg1",
-        "msg_seq": 2,
-    }
-
-
-@pytest.mark.asyncio
-async def test_read_media_bytes_local_path() -> None:
-    channel = QQChannel(QQConfig(app_id="app", secret="secret"), MessageBus())
-
-    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
-        f.write(b"\x89PNG\r\n")
-        tmp_path = f.name
-
-    data, filename = await channel._read_media_bytes(tmp_path)
-    assert data == b"\x89PNG\r\n"
-    assert filename == Path(tmp_path).name
-
-
-@pytest.mark.asyncio
-async def test_read_media_bytes_file_uri() -> None:
-    channel = QQChannel(QQConfig(app_id="app", secret="secret"), MessageBus())
-
-    with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as f:
-        f.write(b"JFIF")
-        tmp_path = f.name
-
-    data, filename = await channel._read_media_bytes(f"file://{tmp_path}")
-    assert data == b"JFIF"
-    assert filename == Path(tmp_path).name
-
-
-@pytest.mark.asyncio
-async def test_read_media_bytes_missing_file() -> None:
-    channel = QQChannel(QQConfig(app_id="app", secret="secret"), MessageBus())
-
-    data, filename = await channel._read_media_bytes("/nonexistent/path/image.png")
-    assert data is None
-    assert filename is None
-
-
 def _make_channel_with_local_file(suffix: str = ".png", content: bytes = b"\x89PNG\r\n"):
     """Create a QQChannel with a fake client and a temp file for media."""
     channel = QQChannel(
@@ -235,187 +54,140 @@ def _make_channel_with_local_file(suffix: str = ".png", content: bytes = b"\x89P
 
 
 @pytest.mark.asyncio
-async def test_send_media_network_error_propagates() -> None:
-    channel, tmp_path = _make_channel_with_local_file()
-
-    channel._client.api._http = SimpleNamespace()
-    channel._client.api._http.request = AsyncMock(
-        side_effect=aiohttp.ServerDisconnectedError("connection lost"),
+async def test_inbound_routing_and_is_dm_flags() -> None:
+    # Group message routes to group_openid on the bus
+    channel = QQChannel(QQConfig(app_id="app", secret="secret", allow_from=["user1"]), MessageBus())
+    await channel._on_message(
+        SimpleNamespace(
+            id="msg1", content="hello", group_openid="group123",
+            author=SimpleNamespace(member_openid="user1"), attachments=[],
+        ),
+        is_group=True,
     )
+    msg = await channel.bus.consume_inbound()
+    assert msg.sender_id == "user1"
+    assert msg.chat_id == "group123"
 
-    with pytest.raises(aiohttp.ServerDisconnectedError):
-        await channel._send_media(
-            chat_id="user1",
-            media_ref=tmp_path,
-            msg_id="msg1",
-            is_group=False,
-        )
+    # C2C passes is_dm=True; group passes is_dm=False
+    for is_group, data, expected_chat, expected_dm in (
+        (
+            False,
+            SimpleNamespace(id="msg-c2c", content="hello", author=SimpleNamespace(user_openid="user1"), attachments=[]),
+            "user1",
+            True,
+        ),
+        (
+            True,
+            SimpleNamespace(id="msg-group", content="hello", group_openid="group123",
+                            author=SimpleNamespace(member_openid="user1"), attachments=[]),
+            "group123",
+            False,
+        ),
+    ):
+        ch = QQChannel(QQConfig(app_id="app", secret="secret", allow_from=["user1"]), MessageBus())
+        ch._handle_message = AsyncMock()
+        await ch._on_message(data, is_group=is_group)
+        ch._handle_message.assert_awaited_once()
+        kwargs = ch._handle_message.await_args.kwargs
+        assert kwargs["sender_id"] == "user1"
+        assert kwargs["chat_id"] == expected_chat
+        assert kwargs["content"] == "hello"
+        assert kwargs["is_dm"] is expected_dm
 
 
 @pytest.mark.asyncio
-async def test_send_media_client_connector_error_propagates() -> None:
-    channel, tmp_path = _make_channel_with_local_file()
+async def test_outbound_text_and_markdown_routing() -> None:
+    # Plain-text group send
+    ch_group = QQChannel(QQConfig(app_id="app", secret="secret", allow_from=["*"]), MessageBus())
+    ch_group._client = _FakeClient()
+    ch_group._chat_type_cache["group123"] = "group"
+    await ch_group.send(OutboundMessage(channel="qq", chat_id="group123", content="hello", metadata={"message_id": "msg1"}))
+    assert ch_group._client.api.group_calls == [{
+        "group_openid": "group123", "msg_type": 0, "content": "hello", "msg_id": "msg1", "msg_seq": 2,
+    }]
+    assert not ch_group._client.api.c2c_calls
 
+    # Plain-text C2C send
+    ch_c2c = QQChannel(QQConfig(app_id="app", secret="secret", allow_from=["*"]), MessageBus())
+    ch_c2c._client = _FakeClient()
+    await ch_c2c.send(OutboundMessage(channel="qq", chat_id="user123", content="hello", metadata={"message_id": "msg1"}))
+    assert ch_c2c._client.api.c2c_calls == [{
+        "openid": "user123", "msg_type": 0, "content": "hello", "msg_id": "msg1", "msg_seq": 2,
+    }]
+    assert not ch_c2c._client.api.group_calls
+
+    # Markdown group send when msg_format="markdown"
+    ch_md = QQChannel(QQConfig(app_id="app", secret="secret", allow_from=["*"], msg_format="markdown"), MessageBus())
+    ch_md._client = _FakeClient()
+    ch_md._chat_type_cache["group123"] = "group"
+    await ch_md.send(OutboundMessage(channel="qq", chat_id="group123", content="**hello**", metadata={"message_id": "msg1"}))
+    assert ch_md._client.api.group_calls == [{
+        "group_openid": "group123", "msg_type": 2, "markdown": {"content": "**hello**"}, "msg_id": "msg1", "msg_seq": 2,
+    }]
+
+
+@pytest.mark.asyncio
+async def test_read_media_bytes_paths_and_missing_file() -> None:
+    channel = QQChannel(QQConfig(app_id="app", secret="secret"), MessageBus())
+
+    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
+        f.write(b"\x89PNG\r\n")
+        png_path = f.name
+    data, filename = await channel._read_media_bytes(png_path)
+    assert data == b"\x89PNG\r\n"
+    assert filename == Path(png_path).name
+
+    with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as f:
+        f.write(b"JFIF")
+        jpg_path = f.name
+    data, filename = await channel._read_media_bytes(f"file://{jpg_path}")
+    assert data == b"JFIF"
+    assert filename == Path(jpg_path).name
+
+    data, filename = await channel._read_media_bytes("/nonexistent/path/image.png")
+    assert data is None
+    assert filename is None
+
+
+@pytest.mark.asyncio
+async def test_send_media_error_propagation_and_fallback() -> None:
     from aiohttp.client_reqrep import ConnectionKey
+    from botpy.errors import ServerError
+
     conn_key = ConnectionKey("api.qq.com", 443, True, None, None, None, None)
-    connector_error = aiohttp.ClientConnectorError(
-        connection_key=conn_key,
-        os_error=OSError("Connection refused"),
-    )
+    propagating_errors = [
+        aiohttp.ServerDisconnectedError("connection lost"),
+        aiohttp.ClientConnectorError(connection_key=conn_key, os_error=OSError("Connection refused")),
+        OSError("Network is unreachable"),
+        aiohttp.ServerTimeoutError("request timed out"),
+    ]
+    for exc in propagating_errors:
+        channel, tmp_path = _make_channel_with_local_file()
+        channel._client.api._http = SimpleNamespace(request=AsyncMock(side_effect=exc))
+        with pytest.raises(type(exc)):
+            await channel._send_media(chat_id="user1", media_ref=tmp_path, msg_id="msg1", is_group=False)
 
-    channel._client.api._http = SimpleNamespace()
-    channel._client.api._http.request = AsyncMock(
-        side_effect=connector_error,
-    )
+    non_propagating_errors = [
+        ServerError("internal server error"),
+        RuntimeError("some API error"),
+        ValueError("bad response data"),
+    ]
+    for exc in non_propagating_errors:
+        channel, tmp_path = _make_channel_with_local_file()
+        channel._client.api._http = SimpleNamespace(request=AsyncMock(side_effect=exc))
+        result = await channel._send_media(chat_id="user1", media_ref=tmp_path, msg_id="msg1", is_group=False)
+        assert result is False, type(exc)
 
-    with pytest.raises(aiohttp.ClientConnectorError):
-        await channel._send_media(
-            chat_id="user1",
-            media_ref=tmp_path,
-            msg_id="msg1",
-            is_group=False,
-        )
+    # send() sends fallback text on API ServerError
+    ch_fb, tmp_path = _make_channel_with_local_file()
+    ch_fb._client.api._http = SimpleNamespace(request=AsyncMock(side_effect=ServerError("internal server error")))
+    await ch_fb.send(OutboundMessage(channel="qq", chat_id="user1", content="", media=[tmp_path], metadata={"message_id": "msg1"}))
+    assert len(ch_fb._client.api.c2c_calls) == 1
+    assert "Attachment send failed" in ch_fb._client.api.c2c_calls[0]["content"]
 
-
-@pytest.mark.asyncio
-async def test_send_media_oserror_propagates() -> None:
-    channel, tmp_path = _make_channel_with_local_file()
-
-    channel._client.api._http = SimpleNamespace()
-    channel._client.api._http.request = AsyncMock(
-        side_effect=OSError("Network is unreachable"),
-    )
-
-    with pytest.raises(OSError):
-        await channel._send_media(
-            chat_id="user1",
-            media_ref=tmp_path,
-            msg_id="msg1",
-            is_group=False,
-        )
-
-
-@pytest.mark.asyncio
-async def test_send_media_api_error_returns_false() -> None:
-    channel, tmp_path = _make_channel_with_local_file()
-
-    from botpy.errors import ServerError
-
-    channel._client.api._http = SimpleNamespace()
-    channel._client.api._http.request = AsyncMock(
-        side_effect=ServerError("internal server error"),
-    )
-
-    result = await channel._send_media(
-        chat_id="user1",
-        media_ref=tmp_path,
-        msg_id="msg1",
-        is_group=False,
-    )
-    assert result is False
-
-
-@pytest.mark.asyncio
-async def test_send_media_generic_runtime_error_returns_false() -> None:
-    channel, tmp_path = _make_channel_with_local_file()
-
-    channel._client.api._http = SimpleNamespace()
-    channel._client.api._http.request = AsyncMock(
-        side_effect=RuntimeError("some API error"),
-    )
-
-    result = await channel._send_media(
-        chat_id="user1",
-        media_ref=tmp_path,
-        msg_id="msg1",
-        is_group=False,
-    )
-    assert result is False
-
-
-@pytest.mark.asyncio
-async def test_send_media_value_error_returns_false() -> None:
-    channel, tmp_path = _make_channel_with_local_file()
-
-    channel._client.api._http = SimpleNamespace()
-    channel._client.api._http.request = AsyncMock(
-        side_effect=ValueError("bad response data"),
-    )
-
-    result = await channel._send_media(
-        chat_id="user1",
-        media_ref=tmp_path,
-        msg_id="msg1",
-        is_group=False,
-    )
-    assert result is False
-
-
-@pytest.mark.asyncio
-async def test_send_media_timeout_error_propagates() -> None:
-    """asyncio.TimeoutError inherits from Exception but not ClientError/OSError.
-    However, aiohttp.ServerTimeoutError IS a ClientError subclass, so that propagates.
-    For a plain TimeoutError (which is also OSError in Python 3.11+), it should propagate."""
-    channel, tmp_path = _make_channel_with_local_file()
-
-    channel._client.api._http = SimpleNamespace()
-    channel._client.api._http.request = AsyncMock(
-        side_effect=aiohttp.ServerTimeoutError("request timed out"),
-    )
-
-    with pytest.raises(aiohttp.ServerTimeoutError):
-        await channel._send_media(
-            chat_id="user1",
-            media_ref=tmp_path,
-            msg_id="msg1",
-            is_group=False,
-        )
-
-
-@pytest.mark.asyncio
-async def test_send_fallback_text_on_api_error() -> None:
-    channel, tmp_path = _make_channel_with_local_file()
-
-    from botpy.errors import ServerError
-
-    channel._client.api._http = SimpleNamespace()
-    channel._client.api._http.request = AsyncMock(
-        side_effect=ServerError("internal server error"),
-    )
-
-    await channel.send(
-        OutboundMessage(
-            channel="qq",
-            chat_id="user1",
-            content="",
-            media=[tmp_path],
-            metadata={"message_id": "msg1"},
-        )
-    )
-
-    assert len(channel._client.api.c2c_calls) == 1
-    fallback_content = channel._client.api.c2c_calls[0]["content"]
-    assert "Attachment send failed" in fallback_content
-
-
-@pytest.mark.asyncio
-async def test_send_propagates_network_error_no_fallback() -> None:
-    channel, tmp_path = _make_channel_with_local_file()
-
-    channel._client.api._http = SimpleNamespace()
-    channel._client.api._http.request = AsyncMock(
-        side_effect=aiohttp.ServerDisconnectedError("connection lost"),
-    )
-
+    # send() propagates network error without fallback
+    ch_net, tmp_path2 = _make_channel_with_local_file()
+    ch_net._client.api._http = SimpleNamespace(request=AsyncMock(side_effect=aiohttp.ServerDisconnectedError("connection lost")))
     with pytest.raises(aiohttp.ServerDisconnectedError):
-        await channel.send(
-            OutboundMessage(
-                channel="qq",
-                chat_id="user1",
-                content="hello",
-                media=[tmp_path],
-                metadata={"message_id": "msg1"},
-            )
-        )
-
-    assert len(channel._client.api.c2c_calls) == 0
+        await ch_net.send(OutboundMessage(channel="qq", chat_id="user1", content="hello", media=[tmp_path2], metadata={"message_id": "msg1"}))
+    assert len(ch_net._client.api.c2c_calls) == 0

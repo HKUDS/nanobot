@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { createInstance } from "i18next";
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -19,64 +19,65 @@ describe("localized agent activity contracts", () => {
   beforeAll(async () => {
     await loadAllLocaleResources();
   });
-  it.each(supportedLocales.map(({ code }) => code))("keeps complete activity resources and interpolation in %s", async (locale) => {
-    const english = resources.en.common.message.agentActivity;
-    const translated = resources[locale].common.message.agentActivity;
-    for (const key of Object.keys(english) as (keyof typeof english)[]) {
-      expect(translated[key].trim(), key).not.toBe("");
-      expect(placeholders(translated[key]), key).toEqual(placeholders(english[key]));
-    }
-    expect(translated.actionTargetRich).toContain("<action>{{action}}</action>");
-    expect(translated.actionTargetRich).toContain("<target></target>");
 
-    await setAppLanguage(locale);
-    for (const [action, keys] of [
-      ["create", ["delegatingTask", "delegatedTask", "delegateTaskFailed"]],
-      ["check", ["checkingSubtask", "checkedSubtask", "checkSubtaskFailed"]],
-      ["send", ["messagingSubtask", "queuedSubtaskMessage", "messageSubtaskFailed"]],
-      ["cancel", ["stoppingSubtask", "requestedSubtaskStop", "stopSubtaskFailed"]],
-    ] as const) {
-      for (const line of [`subagent("${action}")`, `subagent({"action":"${action}","task_id":"private-id","message":"private instructions"})`]) {
-        const subtask = parseGenericToolTrace(line)!;
-        for (const [index, status] of (["running", "done", "error"] as const).entries()) {
-          expect(describeGenericToolRun([{ trace: subtask, status }], i18n.t)).toMatchObject({
-            label: translated[keys[index]], detail: "", status,
-          });
+  it("keeps complete activity resources, interpolation, and English fallback across all supported locales", async () => {
+    const english = resources.en.common.message.agentActivity;
+    for (const { code: locale } of supportedLocales) {
+      const translated = resources[locale].common.message.agentActivity;
+      for (const key of Object.keys(english) as (keyof typeof english)[]) {
+        expect(translated[key].trim(), `${locale}:${key}`).not.toBe("");
+        expect(placeholders(translated[key]), `${locale}:${key}`).toEqual(placeholders(english[key]));
+      }
+      expect(translated.actionTargetRich, locale).toContain("<action>{{action}}</action>");
+      expect(translated.actionTargetRich, locale).toContain("<target></target>");
+
+      await setAppLanguage(locale);
+      for (const [action, keys] of [
+        ["create", ["delegatingTask", "delegatedTask", "delegateTaskFailed"]],
+        ["check", ["checkingSubtask", "checkedSubtask", "checkSubtaskFailed"]],
+        ["send", ["messagingSubtask", "queuedSubtaskMessage", "messageSubtaskFailed"]],
+        ["cancel", ["stoppingSubtask", "requestedSubtaskStop", "stopSubtaskFailed"]],
+      ] as const) {
+        for (const line of [`subagent("${action}")`, `subagent({"action":"${action}","task_id":"private-id","message":"private instructions"})`]) {
+          const subtask = parseGenericToolTrace(line)!;
+          for (const [index, status] of (["running", "done", "error"] as const).entries()) {
+            expect(describeGenericToolRun([{ trace: subtask, status }], i18n.t), `${locale}:${action}:${status}`).toMatchObject({
+              label: translated[keys[index]], detail: "", status,
+            });
+          }
+        }
+      }
+      const trace = parseGenericToolTrace('read_file({"path":"src/app.tsx"})')!;
+      const rg = parseGenericToolTrace('rg({"args":["-n","hello world","src"]})')!;
+      for (const status of ["running", "done", "error"] as const) {
+        const rgPresentation = describeGenericToolRun([{ trace: rg, status }], i18n.t);
+        const searchKey = status === "running" ? "searchingFiles" : status === "done" ? "searchedFiles" : "searchFilesFailed";
+        expect(rgPresentation, `${locale}:rg:${status}`).toMatchObject({
+          label: translated[searchKey],
+          detail: '-n "hello world" src',
+          status,
+        });
+        const generic = describeGenericToolRun([{ trace, status }], i18n.t);
+        const command = describeTraceLine('exec({"command":"bun run test"})', status, i18n.t);
+        const browser = describeMcpActivity("browser_press_key", { key: "Enter" }, status, i18n.t);
+        const search = presentWebSearchAction("release notes", status, "web", i18n.t);
+        expect(generic.detail, `${locale}:generic`).toBe("src/app.tsx");
+        expect(command.detail, `${locale}:command`).toBe("bun run test");
+        expect(browser.target, `${locale}:browser`).toBe("Enter");
+        expect(search.detail, `${locale}:search`).toBe("release notes");
+        expect([generic.label, command.label, browser.action, search.label].join(" "), `${locale}:${status}`)
+          .not.toMatch(/message\.agentActivity|{{/ );
+      }
+      for (const count of [0, 1, 2]) {
+        for (const key of ["files", "searches", "actions", "scriptLines"]) {
+          const { res, usedLng } = i18n.t(`message.agentActivity.${key}`, { count, returnDetails: true });
+          expect(usedLng, `${locale}:${key}:${count}`).toBe(locale);
+          expect(res, `${locale}:${key}:${count}`).toContain(String(count));
+          expect(res, `${locale}:${key}:${count}`).not.toMatch(/message\.agentActivity|{{/ );
         }
       }
     }
-    const trace = parseGenericToolTrace('read_file({"path":"src/app.tsx"})')!;
-    const rg = parseGenericToolTrace('rg({"args":["-n","hello world","src"]})')!;
-    for (const status of ["running", "done", "error"] as const) {
-      const rgPresentation = describeGenericToolRun([{ trace: rg, status }], i18n.t);
-      const searchKey = status === "running" ? "searchingFiles" : status === "done" ? "searchedFiles" : "searchFilesFailed";
-      expect(rgPresentation).toMatchObject({
-        label: translated[searchKey],
-        detail: '-n "hello world" src',
-        status,
-      });
-      const generic = describeGenericToolRun([{ trace, status }], i18n.t);
-      const command = describeTraceLine('exec({"command":"bun run test"})', status, i18n.t);
-      const browser = describeMcpActivity("browser_press_key", { key: "Enter" }, status, i18n.t);
-      const search = presentWebSearchAction("release notes", status, "web", i18n.t);
-      expect(generic.detail).toBe("src/app.tsx");
-      expect(command.detail).toBe("bun run test");
-      expect(browser.target).toBe("Enter");
-      expect(search.detail).toBe("release notes");
-      expect([generic.label, command.label, browser.action, search.label].join(" "))
-        .not.toMatch(/message\.agentActivity|{{/);
-    }
-    for (const count of [0, 1, 2]) {
-      for (const key of ["files", "searches", "actions", "scriptLines"]) {
-        const { res, usedLng } = i18n.t(`message.agentActivity.${key}`, { count, returnDetails: true });
-        expect(usedLng).toBe(locale);
-        expect(res).toContain(String(count));
-        expect(res).not.toMatch(/message\.agentActivity|{{/);
-      }
-    }
-  });
 
-  it("falls back to English for a missing localized activity key", async () => {
     const instance = createInstance();
     await instance.init({
       lng: "zh-CN",
@@ -87,9 +88,10 @@ describe("localized agent activity contracts", () => {
     const trace = parseGenericToolTrace('read_file({"path":"src/app.tsx"})')!;
     expect(describeGenericToolRun([{ trace, status: "done" }], instance.t))
       .toMatchObject({ label: "Read file", detail: "src/app.tsx" });
+    await setAppLanguage("en");
   });
 
-  it("relocalizes completed replay and failed searches without mutating the recorded data", async () => {
+  it("relocalizes completed replay, failed searches, and recorded subtask actions without mutating recorded data", async () => {
     const messages: UIMessage[] = [{
       id: "activity-replay",
       role: "tool",
@@ -116,17 +118,16 @@ describe("localized agent activity contracts", () => {
     await act(async () => setAppLanguage("en"));
     expect(screen.getByLabelText("Could not search the web, release notes")).toBeInTheDocument();
     expect(JSON.stringify(messages)).toBe(original);
-  });
+    cleanup();
 
-  it("renders recorded subtask actions in Chinese and English without implying execution is complete", async () => {
-    const messages: UIMessage[] = [{
+    const subtaskMessages: UIMessage[] = [{
       id: "subtask-replay", role: "tool", kind: "trace", createdAt: 1,
       content: 'subagent("create")',
       traces: ['subagent("create")', 'subagent("check")', 'subagent("send")', 'subagent("cancel")'],
     }];
-    const original = JSON.stringify(messages);
+    const originalSubtasks = JSON.stringify(subtaskMessages);
     await setAppLanguage("zh-CN");
-    render(<AgentActivityCluster messages={messages} isTurnStreaming={false} hasBodyBelow expanded />);
+    render(<AgentActivityCluster messages={subtaskMessages} isTurnStreaming={false} hasBodyBelow expanded />);
     for (const label of ["已创建子任务", "已检查子任务", "子任务消息已入队", "已请求停止子任务"]) {
       expect(screen.getByText(label)).toBeInTheDocument();
     }
@@ -135,6 +136,6 @@ describe("localized agent activity contracts", () => {
     for (const label of ["Created subtask", "Checked subtask", "Queued subtask message", "Subtask stop requested"]) {
       expect(screen.getByText(label)).toBeInTheDocument();
     }
-    expect(JSON.stringify(messages)).toBe(original);
+    expect(JSON.stringify(subtaskMessages)).toBe(originalSubtasks);
   });
 });

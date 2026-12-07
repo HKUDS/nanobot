@@ -78,10 +78,16 @@ async def _mutate(
     return await router.dispatch_mutation(None, Headers(), action, params)
 
 
-async def test_sandbox_check_is_websocket_only_and_serialized(tmp_path, monkeypatch):
-    path = "/api/settings/sandbox/check"
-    router = _router(config_path=tmp_path / "config.json")
-    response = await router.dispatch(None, SimpleNamespace(path=path, headers=Headers()), path)
+@pytest.mark.asyncio
+async def test_privileged_system_mutations_enforce_websocket_permission_and_serialization(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 1. Sandbox check is WebSocket-only and serialized while an active probe runs.
+    sandbox_dir = tmp_path / "sandbox"
+    sandbox_dir.mkdir()
+    sandbox_path = "/api/settings/sandbox/check"
+    router = _router(config_path=sandbox_dir / "config.json")
+    response = await router.dispatch(None, SimpleNamespace(path=sandbox_path, headers=Headers()), sandbox_path)
     assert response.status_code == 405
     started, release = asyncio.Event(), asyncio.Event()
 
@@ -90,40 +96,195 @@ async def test_sandbox_check_is_websocket_only_and_serialized(tmp_path, monkeypa
         await release.wait()
         return {"state": "passed", "reason": "", "launcher": "/usr/bin/bwrap", "revision": "test", "supported_backend": "bwrap"}
 
-    monkeypatch.setattr("nanobot.webui.settings_system.check_sandbox", probe)
-    first = asyncio.create_task(_mutate(router, _mutation_request(path, {})))
-    await asyncio.wait_for(started.wait(), 2)
-    try:
-        assert (await _mutate(router, _mutation_request(path, {}))).status_code == 409
-    finally:
-        release.set()
-    assert (await first).status_code == 200
-    assert (await _mutate(router, _mutation_request(path, {}))).status_code == 200
+    with monkeypatch.context() as mp:
+        mp.setattr("nanobot.webui.settings_system.check_sandbox", probe)
+        first = asyncio.create_task(_mutate(router, _mutation_request(sandbox_path, {})))
+        await asyncio.wait_for(started.wait(), 2)
+        try:
+            assert (await _mutate(router, _mutation_request(sandbox_path, {}))).status_code == 409
+        finally:
+            release.set()
+        assert (await first).status_code == 200
+        assert (await _mutate(router, _mutation_request(sandbox_path, {}))).status_code == 200
+
+    # 2. Nanobot update requires WebSocket, local permission, valid id, and non-native surface.
+    update_dir = tmp_path / "update"
+    update_dir.mkdir()
+    router = _router(config_path=update_dir / "config.json")
+    update_path = "/api/settings/nanobot-update/job/prepare"
+    request = SimpleNamespace(path=update_path, headers=Headers())
+    assert (await router.dispatch(None, request, update_path)).status_code == 405
+    assert (await _mutate(router, _mutation_request(update_path, {}))).status_code == 403
+    with monkeypatch.context() as mp:
+        mp.setattr(router._system, "allow_feature_package_install", lambda _: True)
+        assert (await _mutate(router, _mutation_request(update_path, {"id": "invalid"}))).status_code == 400
+        router._runtime_surface = "native"
+        assert (await _mutate(router, _mutation_request(update_path, {}))).status_code == 409
+
+    # 3. HTTP GET on a mutation route returns 405 with explicit WebSocket error.
+    mutation_path = "/api/settings/provider/update"
+    get_request = SimpleNamespace(
+        path=f"{mutation_path}?provider=openrouter&api_key=must-not-run",
+        headers=Headers(),
+    )
+    denied = await _router().dispatch(None, get_request, mutation_path)
+    assert denied is not None
+    assert denied.status_code == 405
+    assert json.loads(denied.body) == {
+        "error": "WebUI mutations require an authenticated WebSocket"
+    }
 
 
 @pytest.mark.asyncio
-async def test_nanobot_update_requires_local_permission_and_websocket(tmp_path, monkeypatch):
-    router = _router(config_path=tmp_path / "config.json")
-    path = "/api/settings/nanobot-update/job/prepare"
-    request = SimpleNamespace(path=path, headers=Headers())
-    response = await router.dispatch(None, request, path)
-    assert response.status_code == 405
-    response = await _mutate(router, _mutation_request(path, {}))
-    assert response.status_code == 403
-    monkeypatch.setattr(router._system, "allow_feature_package_install", lambda _: True)
-    response = await _mutate(router, _mutation_request(path, {"id": "invalid"}))
-    assert response.status_code == 400
-    router._runtime_surface = "native"
-    response = await _mutate(router, _mutation_request(path, {}))
-    assert response.status_code == 409
+async def test_provider_oauth_lifecycle_retains_admission_and_reads_completion_payload(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import nanobot.providers.openai_codex_oauth as oauth
+
+    # 1. Provider login keeps maintenance busy until worker exits across cancel/logout/shutdown.
+    for finish in ("cancel", "logout", "shutdown"):
+        case_dir = tmp_path / f"login_{finish}"
+        case_dir.mkdir()
+        router = _router(config_path=case_dir / "config.json")
+        stopping, release = threading.Event(), threading.Event()
+        saved: list[object] = []
+
+        def login(*, on_authorization, cancelled, persist, _stopping=stopping, _release=release, **_kwargs):
+            assert persist is False
+            on_authorization("https://github.com/login/device", "FIXTURE", 60)
+            assert cancelled.wait(3)
+            _stopping.set()
+            assert _release.wait(3)
+            return SimpleNamespace(access="late-fixture-token")
+
+        with monkeypatch.context() as mp:
+            mp.setattr("nanobot.providers.github_copilot_oauth.login_github_copilot", login)
+            mp.setattr("nanobot.providers.github_copilot_provider.get_storage", lambda d=case_dir, s=saved: SimpleNamespace(
+                get_token_path=lambda: d / "copilot.json", save=s.append,
+            ))
+            mp.setattr("nanobot.webui.settings_api.settings_payload", lambda **_: {})
+            path = "/api/settings/provider/oauth-login"
+            response = await _mutate(router, _mutation_request(path, {"provider": "github_copilot"}))
+            assert response.status_code == 200, finish
+            payload = response.result
+            with pytest.raises(RuntimeBusyError), router.bus.admission.pause_if_idle(lambda: False):
+                pytest.fail(f"[{finish}] The authorization prompt still has a live worker")
+            try:
+                if finish == "shutdown":
+                    shutdown = asyncio.create_task(router.close())
+                    assert await asyncio.to_thread(stopping.wait, 1)
+                    shutdown.cancel()
+                    with pytest.raises(asyncio.CancelledError):
+                        await shutdown
+                else:
+                    finish_path = (
+                        "/api/settings/provider/oauth-logout" if finish == "logout"
+                        else "/api/settings/provider/oauth-login/complete"
+                    )
+                    response = await _mutate(router, _mutation_request(finish_path, {
+                        "provider": "github_copilot", "flow_id": payload["flow_id"], "cancel": "true",
+                    }))
+                    assert response.status_code == 200, finish
+                    assert await asyncio.to_thread(stopping.wait, 1)
+                assert router.settings.oauth_flows.get("github_copilot", payload["flow_id"]) is None
+                with pytest.raises(RuntimeBusyError), router.bus.admission.pause_if_idle(lambda: False):
+                    pytest.fail(f"[{finish}] Removing a login or cancelling its close awaiter cannot forget the thread")
+            finally:
+                release.set()
+                await router.close()
+            assert saved == [], finish
+            assert not router.settings.oauth_flows.has_pending_work, finish
+            with router.bus.admission.pause_if_idle(lambda: False):
+                pass
+
+    # 2. Failed codex login start still owns late background worker until close.
+    codex_dir = tmp_path / "codex_failed"
+    codex_dir.mkdir()
+    router = _router(config_path=codex_dir / "config.json")
+    entered, release = threading.Event(), threading.Event()
+    target = codex_dir / "codex.json"
+
+    def codex_login(*, storage, **_kwargs):
+        entered.set()
+        assert release.wait(3)
+        storage.save(SimpleNamespace(access="late-fixture-token"))
+
+    with monkeypatch.context() as mp:
+        mp.setenv("OAUTH_CLI_KIT_TOKEN_PATH", str(target))
+        mp.setattr(oauth, "_AUTHORIZATION_URL_TIMEOUT_S", 0.02)
+        mp.setattr(oauth, "login_oauth_interactive", codex_login)
+        path = "/api/settings/provider/oauth-login"
+        try:
+            response = await _mutate(router, _mutation_request(path, {
+                "provider": "openai_codex", "remote_browser": "true",
+            }))
+            assert response.status_code == 502
+            assert entered.is_set()
+            with pytest.raises(RuntimeBusyError), router.bus.admission.pause_if_idle(lambda: False):
+                pytest.fail("A failed start must retain its background worker")
+        finally:
+            release.set()
+            await router.close()
+        assert not target.exists()
+        with router.bus.admission.pause_if_idle(lambda: False):
+            pass
+
+    # 3. OAuth completion forwards WebSocket payload for each provider format.
+    for provider, authorization_response in (
+        ("xai_grok", "secret"),
+        ("openai_codex", "http://localhost:1455/auth/callback?code=secret&state=test"),
+    ):
+        captured: dict[str, object] = {}
+
+        def complete(
+            query,
+            authorization_response=None,
+            *,
+            oauth_flows=None,
+            config_path=None,
+            _provider=provider,
+            _captured=captured,
+        ):
+            _captured.update(query=query, authorization_response=authorization_response)
+            return {
+                "status": "pending",
+                "provider": _provider,
+                "flow_id": "flow-123",
+            }
+
+        with monkeypatch.context() as mp:
+            mp.setattr("nanobot.webui.settings_routes.complete_oauth_provider", complete)
+            request = _mutation_request(
+                "/api/settings/provider/oauth-login/complete",
+                {
+                    "provider": provider,
+                    "flow_id": "flow-123",
+                    "authorization_response": authorization_response,
+                },
+            )
+            response = await _mutate(_router(), request)
+            assert response is not None
+            assert response.status_code == 200
+            assert response.result == {
+                "status": "pending",
+                "provider": provider,
+                "flow_id": "flow-123",
+            }
+            assert captured == {
+                "query": MutationParams({"provider": provider, "flow_id": "flow-123", "authorization_response": authorization_response}),
+                "authorization_response": authorization_response,
+            }
 
 
 @pytest.mark.asyncio
-async def test_close_releases_channel_connectors() -> None:
+async def test_channel_connector_lifecycle_blocks_maintenance_until_confirmed_cleanup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 1. Close releases idle channel connectors.
     router = _router()
     closed = False
 
-    class Connector:
+    class IdleConnector:
         has_pending_work = False
 
         async def handle(self, action, query):
@@ -133,172 +294,250 @@ async def test_close_releases_channel_connectors() -> None:
             nonlocal closed
             closed = True
 
-    router._system._channel_connectors["whatsapp"] = Connector()
-
+    router._system._channel_connectors["whatsapp"] = IdleConnector()
     await router.close()
-
     assert closed is True
     assert router._system._channel_connectors == {}
 
+    # 2. Channel setup blocks maintenance until confirmed cleanup (both normal and failing close).
+    for close_fails in (False, True):
+        case_dir = tmp_path / f"connector_{close_fails}"
+        case_dir.mkdir()
+        cleanup_started, allow_cleanup = asyncio.Event(), asyncio.Event()
+        should_fail = close_fails
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("finish", ["cancel", "logout", "shutdown"])
-async def test_provider_login_keeps_maintenance_busy_until_worker_exits(tmp_path, monkeypatch, finish):
-    router = _router(config_path=tmp_path / "config.json")
-    stopping, release = threading.Event(), threading.Event()
-    saved = []
+        class PendingConnector:
+            has_pending_work = True
 
-    def login(*, on_authorization, cancelled, persist, **_kwargs):
-        assert persist is False
-        on_authorization("https://github.com/login/device", "FIXTURE", 60)
-        assert cancelled.wait(3)
-        stopping.set()
-        assert release.wait(3)
-        return SimpleNamespace(access="late-fixture-token")
+            async def handle(self, action, query):
+                return {"status": "pending", "session_id": "test"}
 
-    monkeypatch.setattr("nanobot.providers.github_copilot_oauth.login_github_copilot", login)
-    monkeypatch.setattr("nanobot.providers.github_copilot_provider.get_storage", lambda: SimpleNamespace(
-        get_token_path=lambda: tmp_path / "copilot.json", save=saved.append,
-    ))
-    monkeypatch.setattr("nanobot.webui.settings_api.settings_payload", lambda **_: {})
-    path = "/api/settings/provider/oauth-login"
-    response = await _mutate(router, _mutation_request(path, {"provider": "github_copilot"}))
-    assert response.status_code == 200
-    payload = response.result
-    with pytest.raises(RuntimeBusyError), router.bus.admission.pause_if_idle(lambda: False):
-        pytest.fail("The authorization prompt still has a live worker")
-    try:
-        if finish == "shutdown":
-            shutdown = asyncio.create_task(router.close())
-            assert await asyncio.to_thread(stopping.wait, 1)
-            shutdown.cancel()
-            with pytest.raises(asyncio.CancelledError):
-                await shutdown
-        else:
-            path = (
-                "/api/settings/provider/oauth-logout" if finish == "logout"
-                else "/api/settings/provider/oauth-login/complete"
+            async def close(self):
+                cleanup_started.set()
+                await allow_cleanup.wait()
+                if should_fail:
+                    raise RuntimeError("native writer has not stopped")
+                self.has_pending_work = False
+
+        connector = PendingConnector()
+        with monkeypatch.context() as mp:
+            mp.setattr(
+                "nanobot.webui.settings_routes.load_channel_plugin",
+                lambda _, c=connector: SimpleNamespace(load_connector=lambda: c),
             )
-            response = await _mutate(router, _mutation_request(path, {
-                "provider": "github_copilot", "flow_id": payload["flow_id"], "cancel": "true",
-            }))
+            router = _router(config_path=case_dir / "config.json")
+            path = "/api/settings/channels/whatsapp/connect/start"
+            response = await _mutate(router, _mutation_request(path, {}))
             assert response.status_code == 200
-            assert await asyncio.to_thread(stopping.wait, 1)
-        assert router.settings.oauth_flows.get("github_copilot", payload["flow_id"]) is None
-        with pytest.raises(RuntimeBusyError), router.bus.admission.pause_if_idle(lambda: False):
-            pytest.fail("Removing a login or cancelling its close awaiter cannot forget the thread")
-    finally:
-        release.set()
+            assert response.result["status"] == "pending"
+            with pytest.raises(RuntimeBusyError), router.bus.admission.pause_if_idle(lambda: False):
+                pytest.fail("Returning a QR code does not finish its connection")
+            shutdown = asyncio.create_task(router.close())
+            try:
+                await asyncio.wait_for(cleanup_started.wait(), timeout=0.5)
+                with pytest.raises(RuntimeBusyError), router.bus.admission.pause_if_idle(lambda: False):
+                    pytest.fail("Cleanup still owns its pending connection")
+            finally:
+                allow_cleanup.set()
+                await shutdown
+            if close_fails:
+                assert router._system._channel_connectors["whatsapp"] is connector
+                with pytest.raises(RuntimeBusyError), router.bus.admission.pause_if_idle(lambda: False):
+                    pytest.fail("A failed close must not release ownership")
+                should_fail = False
+                await router.close()
+            assert router._system._channel_connectors == {}
+            with router.bus.admission.pause_if_idle(lambda: False):
+                pass
+
+    # 3. Legacy connector without pending-work tracking can connect but never claims idle.
+    legacy_dir = tmp_path / "legacy_connector"
+    legacy_dir.mkdir()
+    legacy_connector = SimpleNamespace(handle=AsyncMock(return_value={"status": "pending"}))
+    with monkeypatch.context() as mp:
+        mp.setattr(
+            "nanobot.webui.settings_routes.load_channel_plugin",
+            lambda _: SimpleNamespace(load_connector=lambda: legacy_connector),
+        )
+        router = _router(config_path=legacy_dir / "config.json")
+        response = await _mutate(router, _mutation_request("/api/settings/channels/custom/connect/start", {}))
+        assert response.status_code == 200
         await router.close()
-    assert saved == []
-    assert not router.settings.oauth_flows.has_pending_work
-    with router.bus.admission.pause_if_idle(lambda: False):
-        pass
+        with pytest.raises(RuntimeBusyError), router.bus.admission.pause_if_idle(lambda: False):
+            pytest.fail("An untracked extension must not be assumed idle")
 
 
 @pytest.mark.asyncio
-async def test_failed_codex_login_start_still_owns_late_worker(tmp_path, monkeypatch):
-    import nanobot.providers.openai_codex_oauth as oauth
-
-    router = _router(config_path=tmp_path / "config.json")
-    entered, release = threading.Event(), threading.Event()
-    target = tmp_path / "codex.json"
-    monkeypatch.setenv("OAUTH_CLI_KIT_TOKEN_PATH", str(target))
-    monkeypatch.setattr(oauth, "_AUTHORIZATION_URL_TIMEOUT_S", 0.02)
-
-    def login(*, storage, **_kwargs):
-        entered.set()
-        assert release.wait(3)
-        storage.save(SimpleNamespace(access="late-fixture-token"))
-
-    monkeypatch.setattr(oauth, "login_oauth_interactive", login)
-    path = "/api/settings/provider/oauth-login"
-    try:
-        response = await _mutate(router, _mutation_request(path, {
-            "provider": "openai_codex", "remote_browser": "true",
-        }))
-        assert response.status_code == 502
-        assert entered.is_set()
-        with pytest.raises(RuntimeBusyError), router.bus.admission.pause_if_idle(lambda: False):
-            pytest.fail("A failed start must retain its background worker")
-    finally:
-        release.set()
-        await router.close()
-    assert not target.exists()
-    with router.bus.admission.pause_if_idle(lambda: False):
-        pass
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("close_fails", [False, True])
-async def test_channel_setup_blocks_maintenance_until_confirmed_cleanup(
-    tmp_path, monkeypatch, close_fails,
+async def test_mcp_oauth_flow_callback_completion_proxy_flag_and_shutdown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from nanobot.config.loader import load_config
+
+    # 1. Settings shutdown joins browser authorization and releases admission only after cleanup.
+    shutdown_dir = tmp_path / "oauth_shutdown"
+    shutdown_dir.mkdir()
+    oauth_cfg = MCPServerConfig(type="streamableHttp", auth="oauth", url="https://mcp.example/mcp")
     cleanup_started, allow_cleanup = asyncio.Event(), asyncio.Event()
 
-    class Connector:
-        has_pending_work = True
-
-        async def handle(self, action, query):
-            return {"status": "pending", "session_id": "test"}
-
-        async def close(self):
+    async def connect(_servers, _registry, *, oauth_handlers, network):
+        handlers = oauth_handlers["linear"]
+        await handlers.redirect_handler("https://accounts.example/authorize?state=settings")
+        try:
+            await handlers.callback_handler()
+        finally:
             cleanup_started.set()
             await allow_cleanup.wait()
-            if close_fails:
-                raise RuntimeError("native writer has not stopped")
-            self.has_pending_work = False
+        return {}
 
-    connector = Connector()
-    monkeypatch.setattr(
-        "nanobot.webui.settings_routes.load_channel_plugin",
-        lambda _: SimpleNamespace(load_connector=lambda: connector),
+    with monkeypatch.context() as mp:
+        mp.setattr(
+            "nanobot.webui.settings_routes.ensure_mcp_oauth_server",
+            lambda _query, *, config_path=None: ("linear", oauth_cfg, NetworkConfig()),
+        )
+        mp.setattr("nanobot.webui.mcp_oauth_api.validate_url_target", lambda _: (True, ""))
+        mp.setattr("nanobot.webui.mcp_oauth_api.connect_mcp_servers", connect)
+        router = _router(config_path=shutdown_dir / "config.json")
+        response = await _mutate(router, _mutation_request("/api/settings/mcp-oauth/start", {"name": "linear"}))
+        assert response.status_code == 200
+        assert response.result["status"] == "authorization_required"
+        with pytest.raises(RuntimeBusyError), router.bus.admission.pause_if_idle(lambda: False):
+            pytest.fail("Settings returned, but authorization has not finished")
+
+        shutdown = asyncio.create_task(router.close())
+        try:
+            await asyncio.wait_for(cleanup_started.wait(), timeout=0.5)
+            assert not shutdown.done()
+            with pytest.raises(RuntimeBusyError), router.bus.admission.pause_if_idle(lambda: False):
+                pytest.fail("Settings shutdown must retain ownership through cleanup")
+        finally:
+            allow_cleanup.set()
+            await shutdown
+        with router.bus.admission.pause_if_idle(lambda: False):
+            pass
+
+    # 2. Start uses gateway callback URI and sanitizes upstream errors.
+    xmind_cfg = SimpleNamespace(type="streamableHttp", auth="oauth", url="https://app.xmind.com/api/mcp")
+    network = SimpleNamespace(proxy="http://shared.example:8080")
+    with monkeypatch.context() as mp:
+        mp.setattr(
+            "nanobot.webui.settings_routes.ensure_mcp_oauth_server",
+            lambda _query, *, config_path=None: ("xmind", xmind_cfg, network),
+        )
+        router = _router()
+        start = AsyncMock(return_value={
+            "status": "authorization_required",
+            "flow_id": "flow-123",
+            "name": "xmind",
+            "authorization_url": "https://xmind.example/authorize?state=state-123",
+        })
+        router._mcp_oauth = SimpleNamespace(start=start)
+        request = _mutation_request("/api/settings/mcp-oauth/start", {"name": "xmind"})
+        response = await _mutate(router, request)
+        assert response is not None
+        assert response.status_code == 200
+        assert response.result["flow_id"] == "flow-123"
+        start.assert_awaited_once_with(
+            "xmind",
+            xmind_cfg,
+            "https://gateway.example/auth/mcp/callback",
+            reload_mcp=ANY,
+            network=network,
+            reset_credentials=False,
+        )
+
+        failed = _router()
+        failed._mcp_oauth = SimpleNamespace(start=AsyncMock(side_effect=RuntimeError("upstream secret response")))
+        failed_response = await _mutate(failed, request)
+        assert failed_response is not None
+        assert failed_response.status_code == 500
+        assert failed_response.message == "MCP OAuth start failed"
+
+    # 3. Callback is state-authenticated (no bearer token required) and returns close page without leaking code.
+    cb_router = _router(authorized=False)
+    submit_cb = MagicMock(return_value="xmind")
+    cb_router._mcp_oauth = SimpleNamespace(submit_callback=submit_cb)
+    cb_request = SimpleNamespace(
+        path="/auth/mcp/callback?code=oauth-code&state=state-123",
+        headers=Headers(),
     )
-    router = _router(config_path=tmp_path / "config.json")
-    path = "/api/settings/channels/whatsapp/connect/start"
-    response = await _mutate(router, _mutation_request(path, {}))
-    assert response.status_code == 200
-    assert response.result["status"] == "pending"
-    with pytest.raises(RuntimeBusyError), router.bus.admission.pause_if_idle(lambda: False):
-        pytest.fail("Returning a QR code does not finish its connection")
-    shutdown = asyncio.create_task(router.close())
-    try:
-        await asyncio.wait_for(cleanup_started.wait(), timeout=0.5)
-        with pytest.raises(RuntimeBusyError), router.bus.admission.pause_if_idle(lambda: False):
-            pytest.fail("Cleanup still owns its pending connection")
-    finally:
-        allow_cleanup.set()
-        await shutdown
-    if close_fails:
-        assert router._system._channel_connectors["whatsapp"] is connector
-        with pytest.raises(RuntimeBusyError), router.bus.admission.pause_if_idle(lambda: False):
-            pytest.fail("A failed close must not release ownership")
-        close_fails = False
-        await router.close()
-    assert router._system._channel_connectors == {}
-    with router.bus.admission.pause_if_idle(lambda: False):
-        pass
+    cb_response = await cb_router.dispatch(None, cb_request, "/auth/mcp/callback")
+    assert cb_response is not None
+    assert cb_response.status_code == 200
+    assert cb_response.headers["Content-Type"] == "text/html; charset=utf-8"
+    assert cb_response.headers["Cache-Control"] == "no-store"
+    assert "frame-ancestors 'none'" in cb_response.headers["Content-Security-Policy"]
+    assert b"window.close" in cb_response.body
+    assert b'<html lang="en">' in cb_response.body
+    assert b"Authorization received" in cb_response.body
+    assert b"oauth-code" not in cb_response.body
+    submit_cb.assert_called_once_with(state="state-123", code="oauth-code", error=None)
+
+    # 4. Manual completion reads WebSocket payload without leaking callback code.
+    callback_url = "http://127.0.0.1:8765/auth/mcp/callback?code=oauth-code&state=state-123"
+    manual_router = _router()
+    submit_url = MagicMock(
+        return_value={
+            "flow_id": "flow-123",
+            "name": "linear",
+            "status": "connecting",
+            "expires_in": 299,
+            "completion_input": "callback_url",
+        }
+    )
+    manual_router._mcp_oauth = SimpleNamespace(submit_callback_url=submit_url)
+    manual_response = await _mutate(
+        manual_router,
+        _mutation_request("/api/settings/mcp-oauth/complete", {"flow_id": "flow-123", "callback_url": callback_url}),
+    )
+    assert manual_response is not None
+    assert manual_response.status_code == 200
+    assert manual_response.result["status"] == "connecting"
+    assert "oauth-code" not in json.dumps(manual_response.result)
+    submit_url.assert_called_once_with(flow_id="flow-123", callback_url=callback_url)
+
+    # 5. First MCP OAuth request persists proxy flag before starting flow.
+    proxy_dir = tmp_path / "oauth_first_proxy"
+    proxy_dir.mkdir()
+    config_path = proxy_dir / "config.json"
+    config_path.write_text(json.dumps({
+        "network": {"proxy": "http://shared.example:8080"},
+        "agents": {"defaults": {"workspace": str(proxy_dir / "workspace")}},
+    }), encoding="utf-8")
+    proxy_router = _router(config_path=config_path)
+    captured: dict[str, object] = {}
+
+    async def start_with_proxy(name, cfg, redirect_uri, *, reload_mcp, network, reset_credentials):
+        saved = load_config(config_path)
+        assert name == "xmind"
+        assert cfg.auth == "oauth"
+        assert cfg.use_proxy is True
+        assert saved.tools.mcp_servers[name].use_proxy is True
+        assert network == saved.network
+        captured["network"] = network.proxy
+        return {"status": "authorization_required", "name": name, "flow_id": "first-flow"}
+
+    proxy_router._mcp_oauth = SimpleNamespace(start=start_with_proxy)
+    proxy_response = await _mutate(
+        proxy_router,
+        _mutation_request("/api/settings/mcp-oauth/start", {"name": "xmind", "use_proxy": True}),
+    )
+    assert proxy_response is not None
+    assert proxy_response.status_code == 200
+    assert proxy_response.result["flow_id"] == "first-flow"
+    assert captured == {"network": "http://shared.example:8080"}
 
 
 @pytest.mark.asyncio
-async def test_legacy_connector_can_connect_but_cannot_claim_maintenance_idle(tmp_path, monkeypatch):
-    connector = SimpleNamespace(handle=AsyncMock(return_value={"status": "pending"}))
-    monkeypatch.setattr(
-        "nanobot.webui.settings_routes.load_channel_plugin",
-        lambda _: SimpleNamespace(load_connector=lambda: connector),
-    )
-    router = _router(config_path=tmp_path / "config.json")
-    path = "/api/settings/channels/custom/connect/start"
-    response = await _mutate(router, _mutation_request(path, {}))
-    assert response.status_code == 200
-    await router.close()
-    with pytest.raises(RuntimeBusyError), router.bus.admission.pause_if_idle(lambda: False):
-        pytest.fail("An untracked extension must not be assumed idle")
+async def test_mcp_list_reload_and_proxy_validation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from nanobot.config.loader import load_config, save_config
+    from nanobot.config.schema import Config
 
-
-@pytest.mark.asyncio
-async def test_mcp_list_serializes_local_runtime_failure_snapshot(tmp_path) -> None:
-    config_path = tmp_path / "config.json"
+    # 1. MCP list serializes local runtime failure snapshot once.
+    list_dir = tmp_path / "mcp_list"
+    list_dir.mkdir()
+    config_path = list_dir / "config.json"
     custom_mcp_action(
         "custom",
         {
@@ -315,17 +554,9 @@ async def test_mcp_list_serializes_local_runtime_failure_snapshot(tmp_path) -> N
         snapshot_calls += 1
         return MCPRuntimeSnapshot({"team-docs": "failed"})
 
-    router = _router(
-        config_path=config_path,
-        mcp_runtime_snapshot=runtime_snapshot,
-    )
-    request = SimpleNamespace(
-        path="/api/settings/mcp-presets",
-        headers=Headers(),
-    )
-
+    router = _router(config_path=config_path, mcp_runtime_snapshot=runtime_snapshot)
+    request = SimpleNamespace(path="/api/settings/mcp-presets", headers=Headers())
     response = await router.dispatch(None, request, "/api/settings/mcp-presets")
-
     assert response is not None
     assert response.status_code == 200
     payload = json.loads(response.body)
@@ -335,87 +566,7 @@ async def test_mcp_list_serializes_local_runtime_failure_snapshot(tmp_path) -> N
     assert b'"runtime_status": "failed"' in response.body
     assert snapshot_calls == 1
 
-
-@pytest.mark.asyncio
-async def test_usage_query_runs_off_the_event_loop(monkeypatch) -> None:
-    calling_thread = threading.get_ident()
-    worker_threads: list[int] = []
-
-    def usage_payload(**_kwargs):
-        worker_threads.append(threading.get_ident())
-        return {"days": []}
-
-    monkeypatch.setattr("nanobot.webui.settings_routes.settings_usage_payload", usage_payload)
-    request = SimpleNamespace(path="/api/settings/usage", headers=Headers())
-
-    response = await _router().dispatch(None, request, request.path)
-
-    assert response is not None
-    assert response.status_code == 200
-    assert worker_threads and worker_threads[0] != calling_thread
-
-
-@pytest.mark.asyncio
-async def test_full_settings_query_runs_off_the_event_loop(monkeypatch) -> None:
-    calling_thread = threading.get_ident()
-    worker_threads: list[int] = []
-    router = _router()
-
-    def settings_response():
-        worker_threads.append(threading.get_ident())
-        return http_json_response({"ok": True})
-
-    monkeypatch.setattr(router, "_handle_settings", settings_response)
-    request = SimpleNamespace(path="/api/settings", headers=Headers())
-
-    response = await router.dispatch(None, request, request.path)
-
-    assert response is not None
-    assert response.status_code == 200
-    assert worker_threads and worker_threads[0] != calling_thread
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(("provider", "model", "effort", "expected"), [
-    ("openai", "gpt-4o", "", "chat_completions"),
-    ("openai", "gpt-4o", "high", "responses"),
-    ("tenant", "gpt-6-luna", "high", "chat_completions"),
-    ("openai_codex", "gpt-6-astra", "", "responses"),
-])
-async def test_automatic_model_api_read_resolves_drafts_without_saving_or_probing(
-    tmp_path, monkeypatch, provider, model, effort, expected,
-) -> None:
-    from nanobot.config.loader import save_config
-    from nanobot.config.schema import Config
-
-    config_path = tmp_path / "config.json"
-    save_config(Config.model_validate({"providers": {
-        "openai": {"apiKey": "fixture"},
-        "tenant": {"apiBase": "https://tenant.test/v1"},
-    }}), config_path)
-    before = config_path.read_bytes()
-
-    def unexpected_client(*_args, **_kwargs):
-        pytest.fail("API resolution must not construct an HTTP client")
-
-    monkeypatch.setattr("httpx.Client", unexpected_client)
-    monkeypatch.setattr("httpx.AsyncClient", unexpected_client)
-    path = f"/api/settings/model-api?provider={provider}&model={model}&reasoning_effort={effort}"
-    request = SimpleNamespace(path=path, headers=Headers())
-    route = "/api/settings/model-api"
-    denied = await _router(authorized=False, config_path=config_path).dispatch(None, request, route)
-    assert denied is not None and denied.status_code == 401
-    response = await _router(config_path=config_path).dispatch(None, request, route)
-    assert response is not None and response.status_code == 200
-    assert json.loads(response.body) == {"provider": provider, "api": expected}
-    assert config_path.read_bytes() == before
-    assert WebUISettingsRouter.is_mutation_path(route) is False
-
-
-@pytest.mark.asyncio
-async def test_mcp_reload_callback_is_bounded(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+    # 2. MCP reload callback is bounded by timeout.
     started = asyncio.Event()
 
     async def reload_mcp() -> dict[str, object]:
@@ -423,364 +574,352 @@ async def test_mcp_reload_callback_is_bounded(
         await asyncio.Event().wait()
         return {"ok": True}
 
-    monkeypatch.setattr(
-        "nanobot.webui.settings_routes._MCP_RELOAD_TIMEOUT_SECONDS",
-        0.01,
-    )
-    router = _router(mcp_reload=reload_mcp)
+    with monkeypatch.context() as mp:
+        mp.setattr("nanobot.webui.settings_routes._MCP_RELOAD_TIMEOUT_SECONDS", 0.01)
+        result = await _router(mcp_reload=reload_mcp)._reload_mcp_runtime()
+        assert started.is_set()
+        assert result == {
+            "ok": False,
+            "message": "MCP hot reload timed out. Restart nanobot to pick up changes.",
+            "requires_restart": True,
+        }
 
-    result = await router._reload_mcp_runtime()
-
-    assert started.is_set()
-    assert result == {
-        "ok": False,
-        "message": "MCP hot reload timed out. Restart nanobot to pick up changes.",
-        "requires_restart": True,
-    }
-
-
-@pytest.mark.asyncio
-async def test_settings_shutdown_joins_browser_authorization_and_releases_admission(
-    tmp_path, monkeypatch,
-) -> None:
-    config = MCPServerConfig(type="streamableHttp", auth="oauth", url="https://mcp.example/mcp")
-    monkeypatch.setattr(
-        "nanobot.webui.settings_routes.ensure_mcp_oauth_server",
-        lambda _query, *, config_path=None: ("linear", config, NetworkConfig()),
-    )
-    monkeypatch.setattr("nanobot.webui.mcp_oauth_api.validate_url_target", lambda _: (True, ""))
-    cleanup_started, allow_cleanup = asyncio.Event(), asyncio.Event()
-
-    async def connect(_servers, _registry, *, oauth_handlers, network):
-        handlers = oauth_handlers["linear"]
-        await handlers.redirect_handler("https://accounts.example/authorize?state=settings")
-        try:
-            await handlers.callback_handler()
-        finally:
-            cleanup_started.set()
-            await allow_cleanup.wait()
-        return {}
-
-    monkeypatch.setattr("nanobot.webui.mcp_oauth_api.connect_mcp_servers", connect)
-    router = _router(config_path=tmp_path / "config.json")
-    path = "/api/settings/mcp-oauth/start"
-    response = await _mutate(router, _mutation_request(path, {"name": "linear"}))
-    assert response.status_code == 200
-    assert response.result["status"] == "authorization_required"
-    with pytest.raises(RuntimeBusyError), router.bus.admission.pause_if_idle(lambda: False):
-        pytest.fail("Settings returned, but authorization has not finished")
-
-    shutdown = asyncio.create_task(router.close())
-    try:
-        await asyncio.wait_for(cleanup_started.wait(), timeout=0.5)
-        assert not shutdown.done()
-        with pytest.raises(RuntimeBusyError), router.bus.admission.pause_if_idle(lambda: False):
-            pytest.fail("Settings shutdown must retain ownership through cleanup")
-    finally:
-        allow_cleanup.set()
-        await shutdown
-    with router.bus.admission.pause_if_idle(lambda: False):
-        pass
-
-
-@pytest.mark.asyncio
-async def test_mcp_oauth_start_uses_gateway_callback_and_sanitizes_errors(monkeypatch) -> None:
-    config = SimpleNamespace(
-        type="streamableHttp",
-        auth="oauth",
-        url="https://app.xmind.com/api/mcp",
-    )
-    network = SimpleNamespace(proxy="http://shared.example:8080")
-    monkeypatch.setattr(
-        "nanobot.webui.settings_routes.ensure_mcp_oauth_server",
-        lambda _query, *, config_path=None: ("xmind", config, network),
-    )
-    router = _router()
-    start = AsyncMock(return_value={
-        "status": "authorization_required",
-        "flow_id": "flow-123",
-        "name": "xmind",
-        "authorization_url": "https://xmind.example/authorize?state=state-123",
+    # 3. MCP proxy mutation requires wired runtime and resolvable target headers.
+    proxy_dir = tmp_path / "mcp_proxy_guard"
+    proxy_dir.mkdir()
+    proxy_config_path = proxy_dir / "config.json"
+    config = Config.model_validate({
+        "network": {"proxy": "http://proxy.example:8080"},
+        "tools": {"mcpServers": {"docs": {"url": "https://docs.example/mcp", "headers": {"X-Key": "${DOCS_KEY}"}}}},
     })
-    router._mcp_oauth = SimpleNamespace(start=start)
-    request = _mutation_request(
-        "/api/settings/mcp-oauth/start",
-        {"name": "xmind"},
-    )
-
-    response = await _mutate(router, request)
-
-    assert response is not None
-    assert response.status_code == 200
-    assert response.result["flow_id"] == "flow-123"
-    start.assert_awaited_once_with(
-        "xmind",
-        config,
-        "https://gateway.example/auth/mcp/callback",
-        reload_mcp=ANY,
-        network=network,
-        reset_credentials=False,
-    )
-
-
-    failed = _router()
-    failed._mcp_oauth = SimpleNamespace(
-        start=AsyncMock(side_effect=RuntimeError("upstream secret response"))
-    )
-    failed_response = await _mutate(failed, request)
-    assert failed_response is not None
-    assert failed_response.status_code == 500
-    assert failed_response.message == "MCP OAuth start failed"
+    with monkeypatch.context() as mp:
+        mp.delenv("DOCS_KEY", raising=False)
+        save_config(config, proxy_config_path)
+        proxy_req = _mutation_request("/api/settings/mcp-presets/proxy", {"name": "docs", "use_proxy": "true"})
+        assert (await _mutate(_router(config_path=proxy_config_path), proxy_req)).status_code == 503
+        apply_proxy = MagicMock()
+        wired = _router(config_path=proxy_config_path, mcp_apply_proxy=apply_proxy)
+        assert (await _mutate(wired, proxy_req)).status_code == 400
+        assert load_config(proxy_config_path).tools.mcp_servers["docs"].use_proxy is False
+        apply_proxy.assert_not_called()
 
 
 @pytest.mark.asyncio
-async def test_mcp_oauth_callback_is_state_authenticated_and_returns_close_page() -> None:
-    router = _router(authorized=False)
-    submit = MagicMock(return_value="xmind")
-    router._mcp_oauth = SimpleNamespace(submit_callback=submit)
-    request = SimpleNamespace(
-        path="/auth/mcp/callback?code=oauth-code&state=state-123",
-        headers=Headers(),
-    )
-
-    response = await router.dispatch(None, request, "/auth/mcp/callback")
-
-    assert response is not None
-    assert response.status_code == 200
-    assert response.headers["Content-Type"] == "text/html; charset=utf-8"
-    assert response.headers["Cache-Control"] == "no-store"
-    assert "frame-ancestors 'none'" in response.headers["Content-Security-Policy"]
-    assert b"window.close" in response.body
-    assert b'<html lang="en">' in response.body
-    assert b"Authorization received" in response.body
-    assert b"oauth-code" not in response.body
-    submit.assert_called_once_with(state="state-123", code="oauth-code", error=None)
-
-
-@pytest.mark.asyncio
-async def test_mcp_oauth_manual_completion_reads_websocket_payload() -> None:
-    callback_url = (
-        "http://127.0.0.1:8765/auth/mcp/callback?code=oauth-code&state=state-123"
-    )
-    router = _router()
-    submit = MagicMock(
-        return_value={
-            "flow_id": "flow-123",
-            "name": "linear",
-            "status": "connecting",
-            "expires_in": 299,
-            "completion_input": "callback_url",
-        }
-    )
-    router._mcp_oauth = SimpleNamespace(submit_callback_url=submit)
-    request = _mutation_request(
-        "/api/settings/mcp-oauth/complete",
-        {"flow_id": "flow-123", "callback_url": callback_url},
-    )
-
-    response = await _mutate(router, request)
-
-    assert response is not None
-    assert response.status_code == 200
-    assert response.result["status"] == "connecting"
-    assert "oauth-code" not in json.dumps(response.result)
-    submit.assert_called_once_with(flow_id="flow-123", callback_url=callback_url)
-
-
-
-@pytest.mark.parametrize(
-    ("provider", "authorization_response"),
-    [
-        ("xai_grok", "secret"),
-        (
-            "openai_codex",
-            "http://localhost:1455/auth/callback?code=secret&state=test",
-        ),
-    ],
-)
-@pytest.mark.asyncio
-async def test_oauth_completion_reads_websocket_payload(
-    monkeypatch,
-    provider: str,
-    authorization_response: str,
+async def test_mcp_proxy_mutation_persists_reloads_and_keeps_oauth_credentials(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    captured: dict[str, object] = {}
+    from mcp.shared.auth import OAuthToken
+    from websockets.http11 import Request
 
-    def complete(
-        query,
-        authorization_response=None,
-        *,
-        oauth_flows=None,
-        config_path=None,
-    ):
-        captured.update(query=query, authorization_response=authorization_response)
-        return {
-            "status": "pending",
-            "provider": provider,
-            "flow_id": "flow-123",
-        }
+    from nanobot.agent.tools.mcp import MCPProvider
+    from nanobot.agent.tools.mcp_metadata import mcp_connection_target
+    from nanobot.agent.tools.mcp_oauth import MCPOAuthStorage
+    from nanobot.agent.tools.registry import ToolRegistry
+    from nanobot.channels.websocket.runtime import WebSocketConfig
+    from nanobot.config.loader import load_config, save_config
+    from nanobot.config.schema import Config
+    from nanobot.webui.gateway_services import build_gateway_services
 
-    monkeypatch.setattr("nanobot.webui.settings_routes.complete_oauth_provider", complete)
-    router = _router()
-    request = _mutation_request(
-        "/api/settings/provider/oauth-login/complete",
-        {
-            "provider": provider,
-            "flow_id": "flow-123",
-            "authorization_response": authorization_response,
-        },
-    )
+    for use_proxy in (True, False):
+        case_dir = tmp_path / f"proxy_{use_proxy}"
+        case_dir.mkdir()
+        with monkeypatch.context() as mp:
+            mp.setattr("nanobot.agent.tools.mcp_oauth.get_data_dir", lambda d=case_dir: d)
+            config_path = case_dir / "config.json"
+            config = Config.model_validate({
+                "network": {"proxy": "http://proxy.example:8080"},
+                "tools": {"mcpServers": {"team-docs": {
+                    "type": "streamableHttp", "auth": "oauth",
+                    "url": "https://mcp.example.com/mcp", "useProxy": not use_proxy,
+                    "headers": {"X-Organization": "team"}, "enabledTools": ["read"],
+                }}},
+            })
+            save_config(config, config_path)
+            original = config.tools.mcp_servers["team-docs"].model_copy(deep=True)
+            storage = MCPOAuthStorage("team-docs", original.url)
+            await storage.set_tokens(OAuthToken(access_token="synthetic-access", token_type="Bearer"))
 
-    response = await _mutate(router, request)
+            attempts: list[list[str]] = []
+            handshake = asyncio.Event()
+            fail = True
 
-    assert response is not None
-    assert response.status_code == 200
-    assert response.result == {
-        "status": "pending",
-        "provider": provider,
-        "flow_id": "flow-123",
-    }
-    assert captured == {
-        "query": MutationParams({"provider": provider, "flow_id": "flow-123", "authorization_response": authorization_response}),
-        "authorization_response": authorization_response,
-    }
+            def load_servers(p=config_path):
+                saved = load_config(p)
+                return saved.tools.mcp_servers, saved.network
+
+            async def connect(servers, _registry, *, network, _attempts=attempts, _handshake=handshake):
+                cfg = servers["team-docs"]
+                _attempts.append(list(servers))
+                await _handshake.wait()
+                if fail:
+                    return {}
+                return {"team-docs": SimpleNamespace(
+                    active_target=mcp_connection_target(cfg, network.resolve_proxy(cfg.use_proxy)),
+                    icons=[], aclose=AsyncMock(),
+                )}
+
+            mp.setattr("nanobot.agent.tools.mcp.connect_mcp_servers", connect)
+            config.tools.mcp_servers["unrelated"] = MCPServerConfig(command="not-run")
+            config.network.proxy = "http://demo:proxy-secret@proxy.example:8080"
+            save_config(config, config_path)
+            provider = MCPProvider.from_config(config, ToolRegistry(), server_loader=load_servers)
+            gateway = build_gateway_services(
+                config=WebSocketConfig(), bus=MessageBus(), session_manager=None,
+                static_dist_path=None, workspace_path=case_dir, config_path=config_path,
+                default_restrict_to_workspace=True, runtime_model_name=None,
+                runtime_surface="browser", runtime_capabilities_overrides=None, mcp_reload=provider.reload,
+                mcp_apply_proxy=provider.apply_proxy, mcp_runtime_snapshot=provider.runtime_snapshot,
+            )
+            connection = SimpleNamespace(
+                remote_address=("127.0.0.1", 12345),
+                request=Request("/", Headers({"Host": "127.0.0.1:8765"})),
+            )
+            path = "/api/settings/mcp-presets"
+            headers = Headers({"Authorization": f"Bearer {gateway.tokens.issue_api_token(300)}"})
+
+            async def read():
+                response = await gateway.http.dispatch(connection, Request(path, headers))
+                assert response.status_code == 200
+                assert b"proxy-secret" not in response.body
+                payload = json.loads(response.body)
+                assert payload["requires_restart"] is False
+                return next(row for row in payload["presets"] if row["name"] == "team-docs")
+
+            async def save():
+                response = await asyncio.wait_for(gateway.http.dispatch_webui_mutation(
+                    connection, "settings.mcp.proxy", {"name": "team-docs", "use_proxy": str(use_proxy).lower()},
+                ), timeout=2)
+                assert response.status_code == 200
+                payload = response.result
+                assert payload["requires_restart"] is False
+                row = next(row for row in payload["presets"] if row["name"] == "team-docs")
+                assert row["use_proxy"] is use_proxy
+                return row["proxy_apply_status"]
+
+            async def wait_status(expected):
+                async with asyncio.timeout(2):
+                    while (await read()).get("proxy_apply_status") != expected:
+                        await asyncio.sleep(0)
+
+            try:
+                http_response = await gateway.http.dispatch(connection, Request(path + "/proxy", Headers()))
+                assert http_response.status_code == 405
+                assert "proxy_apply_status" not in await read()
+                assert await save() == "applying"
+                assert load_config(config_path).tools.mcp_servers["team-docs"] == original.model_copy(update={"use_proxy": use_proxy})
+                await wait_status("applying")
+                handshake.set()
+                await wait_status("failed")
+                fail = False
+                assert await save() == "applying"
+                await wait_status("applied")
+                assert storage.has_credentials() is True
+                assert attempts == [["team-docs"], ["team-docs"]]
+                saved = load_config(config_path)
+                saved.network.proxy = "http://different.example:8080"
+                save_config(saved, config_path)
+                assert (await read())["proxy_apply_status"] == ("failed" if use_proxy else "applied")
+                assert len(attempts) == 2
+
+                await provider.aclose()
+                response = await gateway.http.dispatch_webui_mutation(
+                    connection, "settings.mcp.proxy", {"name": "team-docs", "use_proxy": str(not use_proxy).lower()},
+                )
+                assert response.status_code == 200
+                assert response.result["last_action"]["ok"] is False
+                row = next(row for row in response.result["presets"] if row["name"] == "team-docs")
+                assert row["use_proxy"] == (await read())["use_proxy"] == (not use_proxy)
+            finally:
+                await provider.aclose()
+                await gateway.http.settings_routes.close()
 
 
-@pytest.mark.parametrize(
-    ("route_path", "function_name", "payload"),
-    [
-        (
-            "/api/settings/update",
-            "update_agent_settings",
-            {"model_preset": "Codex"},
-        ),
-        (
-            "/api/settings/model-configurations/create",
-            "create_model_configuration",
-            {"name": "Codex", "model": "openai-codex/gpt-5.6"},
-        ),
-        (
-            "/api/settings/model-configurations/delete",
-            "delete_model_configuration",
-            {"name": "spare"},
-        ),
-        (
-            "/api/settings/model-configurations/migrate",
-            "migrate_model_configurations",
-            {},
-        ),
-        (
-            "/api/settings/model-call-order/update",
-            "update_model_call_order",
-            {"order": ["backup"]},
-        ),
-        (
-            "/api/settings/provider/create",
-            "create_provider_settings",
-            {"name": "team", "api_base": "https://llm.example/v1"},
-        ),
-        (
-            "/api/settings/provider/update",
-            "update_provider_settings",
-            {"provider": "team", "api_base": "https://llm.example/v2"},
-        ),
-    ],
-)
 @pytest.mark.asyncio
-async def test_runtime_config_mutation_routes_refresh_live_runtime(
-    monkeypatch,
-    route_path: str,
-    function_name: str,
-    payload: dict[str, object],
+async def test_read_queries_offload_from_event_loop_and_support_caching(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    captured: dict[str, object] = {}
-    refresh_runtime_config = MagicMock()
+    calling_thread = threading.get_ident()
 
-    def mutate(query, *, config_path=None):
-        captured["query"] = query
-        return {"routed": function_name}
+    # 1. Usage query runs off the event loop.
+    usage_threads: list[int] = []
+    with monkeypatch.context() as mp:
+        def usage_payload(**_kwargs):
+            usage_threads.append(threading.get_ident())
+            return {"days": []}
 
-    monkeypatch.setattr(f"nanobot.webui.settings_routes.{function_name}", mutate)
-    request = _mutation_request(route_path, payload)
+        mp.setattr("nanobot.webui.settings_routes.settings_usage_payload", usage_payload)
+        req = SimpleNamespace(path="/api/settings/usage", headers=Headers())
+        resp = await _router().dispatch(None, req, req.path)
+        assert resp is not None and resp.status_code == 200
+        assert usage_threads and usage_threads[0] != calling_thread
 
-    response = await _mutate(_router(
-        refresh_runtime_config=refresh_runtime_config,
-    ), request)
+    # 2. Full settings query runs off the event loop.
+    settings_threads: list[int] = []
+    router = _router()
+    with monkeypatch.context() as mp:
+        def settings_response():
+            settings_threads.append(threading.get_ident())
+            return http_json_response({"ok": True})
 
-    assert response is not None
-    assert response.status_code == 200
-    assert response.result["routed"] == function_name
-    assert captured["query"] == MutationParams(payload)
-    refresh_runtime_config.assert_called_once_with()
+        mp.setattr(router, "_handle_settings", settings_response)
+        req = SimpleNamespace(path="/api/settings", headers=Headers())
+        resp = await router.dispatch(None, req, req.path)
+        assert resp is not None and resp.status_code == 200
+        assert settings_threads and settings_threads[0] != calling_thread
+
+    # 3. Usage query supports lazy details, gzip compression, ETag/304, validation, and auth.
+    calls: list[bool] = []
+    payload = {"days": [{"date": "2026-06-03", "total_tokens": 12}] * 100, "revision": "overview"}
+    with monkeypatch.context() as mp:
+        def cached_usage(**kwargs):
+            calls.append(kwargs["details"])
+            return {**payload, "revision": "models" if kwargs["details"] else "overview"}
+
+        mp.setattr("nanobot.webui.settings_routes.settings_usage_payload", cached_usage)
+        router = _router()
+        path = "/api/settings/usage"
+        request = SimpleNamespace(path=path, headers=Headers({"Accept-Encoding": "gzip"}))
+        first = await router.dispatch(None, request, path)
+        assert first.status_code == 200
+        assert first.headers["Content-Encoding"] == "gzip"
+        assert json.loads(gzip.decompress(first.body)) == payload
+        assert first.headers["ETag"] == 'W/"overview"'
+        request.headers["If-None-Match"] = first.headers["ETag"]
+        unchanged = await router.dispatch(None, request, path)
+        assert unchanged.status_code == 304
+        assert unchanged.body == b""
+        request.path = f"{path}?details=true"
+        detailed = await router.dispatch(None, request, path)
+        assert detailed.status_code == 200
+        assert detailed.headers["ETag"] == 'W/"models"'
+        assert calls == [False, False, True]
+        request.path = f"{path}?details=invalid"
+        assert (await router.dispatch(None, request, path)).status_code == 400
+        assert (await _router(authorized=False).dispatch(None, request, path)).status_code == 401
 
 
 @pytest.mark.asyncio
-async def test_model_update_route_forwards_session_rename_dependency(monkeypatch) -> None:
+async def test_automatic_model_api_read_resolves_drafts_without_saving_or_probing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from nanobot.config.loader import save_config
+    from nanobot.config.schema import Config
+
+    def unexpected_client(*_args, **_kwargs):
+        pytest.fail("API resolution must not construct an HTTP client")
+
+    monkeypatch.setattr("httpx.Client", unexpected_client)
+    monkeypatch.setattr("httpx.AsyncClient", unexpected_client)
+
+    cases = (
+        ("openai", "gpt-4o", "", "chat_completions"),
+        ("openai", "gpt-4o", "high", "responses"),
+        ("tenant", "gpt-6-luna", "high", "chat_completions"),
+        ("openai_codex", "gpt-6-astra", "", "responses"),
+    )
+    for index, (provider, model, effort, expected) in enumerate(cases):
+        case_dir = tmp_path / f"case_{index}"
+        case_dir.mkdir()
+        config_path = case_dir / "config.json"
+        save_config(Config.model_validate({"providers": {
+            "openai": {"apiKey": "fixture"},
+            "tenant": {"apiBase": "https://tenant.test/v1"},
+        }}), config_path)
+        before = config_path.read_bytes()
+        path = f"/api/settings/model-api?provider={provider}&model={model}&reasoning_effort={effort}"
+        request = SimpleNamespace(path=path, headers=Headers())
+        route = "/api/settings/model-api"
+        denied = await _router(authorized=False, config_path=config_path).dispatch(None, request, route)
+        assert denied is not None and denied.status_code == 401
+        response = await _router(config_path=config_path).dispatch(None, request, route)
+        assert response is not None and response.status_code == 200
+        assert json.loads(response.body) == {"provider": provider, "api": expected}
+        assert config_path.read_bytes() == before
+        assert WebUISettingsRouter.is_mutation_path(route) is False
+
+
+@pytest.mark.asyncio
+async def test_config_and_provider_mutations_refresh_live_runtime_and_guard_schema(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 1. Runtime config mutation routes forward payloads and refresh live runtime.
+    routes = (
+        ("/api/settings/update", "update_agent_settings", {"model_preset": "Codex"}),
+        ("/api/settings/model-configurations/create", "create_model_configuration", {"name": "Codex", "model": "openai-codex/gpt-5.6"}),
+        ("/api/settings/model-configurations/delete", "delete_model_configuration", {"name": "spare"}),
+        ("/api/settings/model-configurations/migrate", "migrate_model_configurations", {}),
+        ("/api/settings/model-call-order/update", "update_model_call_order", {"order": ["backup"]}),
+        ("/api/settings/provider/create", "create_provider_settings", {"name": "team", "api_base": "https://llm.example/v1"}),
+        ("/api/settings/provider/update", "update_provider_settings", {"provider": "team", "api_base": "https://llm.example/v2"}),
+    )
+    for route_path, function_name, payload in routes:
+        captured: dict[str, object] = {}
+        refresh_runtime_config = MagicMock()
+
+        def mutate(query, *, config_path=None, _fn=function_name, _captured=captured):
+            _captured["query"] = query
+            return {"routed": _fn}
+
+        with monkeypatch.context() as mp:
+            mp.setattr(f"nanobot.webui.settings_routes.{function_name}", mutate)
+            response = await _mutate(
+                _router(refresh_runtime_config=refresh_runtime_config),
+                _mutation_request(route_path, payload),
+            )
+            assert response is not None, route_path
+            assert response.status_code == 200, route_path
+            assert response.result["routed"] == function_name
+            assert captured["query"] == MutationParams(payload)
+            refresh_runtime_config.assert_called_once_with()
+
+    # 2. Model update route forwards session rename dependency and refreshes runtime.
     rename_model_preset = MagicMock(return_value=2)
     refresh_runtime_config = MagicMock()
-    captured: dict[str, object] = {}
+    captured_update: dict[str, object] = {}
 
     def update(query, *, config_path=None, rename_model_preset=None):
-        captured.update(query=query, rename_model_preset=rename_model_preset)
+        captured_update.update(query=query, rename_model_preset=rename_model_preset)
         return {"updated": True}
 
-    monkeypatch.setattr("nanobot.webui.settings_routes.update_model_configuration", update)
-    path = "/api/settings/model-configurations/update"
-    request = _mutation_request(path, {"name": "openai", "new_name": "Codex"})
+    with monkeypatch.context() as mp:
+        mp.setattr("nanobot.webui.settings_routes.update_model_configuration", update)
+        response = await _mutate(
+            _router(rename_model_preset=rename_model_preset, refresh_runtime_config=refresh_runtime_config),
+            _mutation_request("/api/settings/model-configurations/update", {"name": "openai", "new_name": "Codex"}),
+        )
+        assert response is not None and response.status_code == 200
+        assert captured_update == {
+            "query": MutationParams({"name": "openai", "new_name": "Codex"}),
+            "rename_model_preset": rename_model_preset,
+        }
+        refresh_runtime_config.assert_called_once_with()
 
-    response = await _mutate(_router(
-        rename_model_preset=rename_model_preset,
-        refresh_runtime_config=refresh_runtime_config,
-    ), request)
-
-    assert response is not None
-    assert response.status_code == 200
-    assert captured == {
-        "query": MutationParams({"name": "openai", "new_name": "Codex"}),
-        "rename_model_preset": rename_model_preset,
-    }
-    refresh_runtime_config.assert_called_once_with()
-
-
-@pytest.mark.asyncio
-async def test_older_client_does_not_partially_update_provider_settings(tmp_path) -> None:
-    config_path = tmp_path / "config.json"
+    # 3. Older client payload does not partially update provider settings.
+    case_dir = tmp_path / "older_client"
+    case_dir.mkdir()
+    config_path = case_dir / "config.json"
     before = '{"providers":{"openai":{"apiKey":"fixture","api":{"supportedApis":["responses"]}}}}'
     config_path.write_text(before, encoding="utf-8")
     refresh = MagicMock()
     router = _router(config_path=config_path, refresh_runtime_config=refresh)
-    path = "/api/settings/provider/update"
-    request = _mutation_request(path, {"provider": "openai", "apiType": "auto", "apiBase": "https://example.test/v1"})
-
-    response = await _mutate(router, request)
-
-    assert response is not None
-    assert response.status_code == 400
+    response = await _mutate(
+        router,
+        _mutation_request("/api/settings/provider/update", {"provider": "openai", "apiType": "auto", "apiBase": "https://example.test/v1"}),
+    )
+    assert response is not None and response.status_code == 400
     assert "Update the client" in response.message
     assert config_path.read_text(encoding="utf-8") == before
     refresh.assert_not_called()
 
 
 @pytest.mark.asyncio
-async def test_settings_get_mutation_route_is_method_not_allowed() -> None:
-    path = "/api/settings/provider/update"
-    request = SimpleNamespace(
-        path=f"{path}?provider=openrouter&api_key=must-not-run",
-        headers=Headers(),
-    )
+async def test_version_check_route_contract_auth_channel_status_and_owner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from nanobot.webui import settings_system
 
-    response = await _router().dispatch(None, request, path)
-
-    assert response is not None
-    assert response.status_code == 405
-    assert json.loads(response.body) == {
-        "error": "WebUI mutations require an authenticated WebSocket"
-    }
-
-
-@pytest.mark.parametrize(
-    ("update_info", "expected"),
-    [
+    # 1. Stable payload when current or when update is available.
+    stable_cases = (
         (None, {"updateAvailable": None}),
         (
             {
@@ -796,25 +935,68 @@ async def test_settings_get_mutation_route_is_method_not_allowed() -> None:
                 }
             },
         ),
-    ],
-)
-@pytest.mark.asyncio
-async def test_version_check_route_returns_stable_payload(
-    monkeypatch: pytest.MonkeyPatch,
-    update_info: dict[str, str] | None,
-    expected: dict[str, object],
-) -> None:
-    monkeypatch.setattr(
-        "nanobot.webui.settings_routes.check_for_update",
-        AsyncMock(return_value={"updateAvailable": update_info, "releaseStatus": {"state": "available" if update_info else "current"}}),
     )
-    request = SimpleNamespace(path="/api/settings/version-check", headers=Headers())
+    for update_info, expected in stable_cases:
+        with monkeypatch.context() as mp:
+            mp.setattr(
+                "nanobot.webui.settings_routes.check_for_update",
+                AsyncMock(return_value={"updateAvailable": update_info, "releaseStatus": {"state": "available" if update_info else "current"}}),
+            )
+            request = SimpleNamespace(path="/api/settings/version-check", headers=Headers())
+            response = await _router().dispatch(None, request, request.path)
+            assert response is not None and response.status_code == 200
+            assert json.loads(response.body) == expected
 
-    response = await _router().dispatch(None, request, request.path)
+    # 2. Auth enforcement and sanitized upstream failures.
+    with monkeypatch.context() as mp:
+        check = AsyncMock(side_effect=RuntimeError("upstream secret body"))
+        mp.setattr("nanobot.webui.settings_routes.check_for_update", check)
+        request = SimpleNamespace(path="/api/settings/version-check", headers=Headers())
+        unauthorized = await _router(authorized=False).dispatch(None, request, request.path)
+        assert unauthorized is not None and unauthorized.status_code == 401
+        check.assert_not_called()
 
-    assert response is not None
-    assert response.status_code == 200
-    assert json.loads(response.body) == expected
+        failed = await _router().dispatch(None, request, request.path)
+        assert failed is not None and failed.status_code == 500
+        assert json.loads(failed.body) == {"error": "version check failed"}
+        assert "upstream secret body" not in failed.body.decode()
+        check.assert_awaited_once_with()
+
+    # 3. Non-current channel status states return 409 to legacy clients and 200 with no-store to modern clients.
+    for state in ("waiting_stable", "withdrawn", "unavailable", "publishing", "unsupported"):
+        result = {"updateAvailable": None, "releaseStatus": {
+            "channel": "stable", "revision": 2, "currentVersion": "0.3.7.dev42", "state": state,
+        }}
+        with monkeypatch.context() as mp:
+            mp.setattr("nanobot.webui.settings_routes.check_for_update", AsyncMock(return_value=result))
+            request = SimpleNamespace(path="/api/settings/version-check", headers=Headers())
+            router = _router()
+            assert (await router.dispatch(None, request, request.path)).status_code == 409, state
+            request.path += "?channel_status=1"
+            response = await router.dispatch(None, request, "/api/settings/version-check")
+            assert response.status_code == 200, state
+            assert json.loads(response.body)["releaseStatus"] == result["releaseStatus"]
+            assert response.headers["Cache-Control"] == "no-store"
+
+    # 4. Installation owner is additive, read-only, and failure does not fail releaseStatus.
+    with monkeypatch.context() as mp:
+        result = {"updateAvailable": None, "releaseStatus": {"state": "current"}}
+        mp.setattr("nanobot.webui.settings_routes.check_for_update", AsyncMock(return_value=result))
+        inspect_owner = MagicMock(return_value=SimpleNamespace(owner="pipx", records={}))
+        mp.setattr(settings_system, "inspect_update_installation", inspect_owner)
+        request = SimpleNamespace(path="/api/settings/version-check", headers=Headers())
+        router = _router()
+        legacy = await router.dispatch(None, request, "/api/settings/version-check")
+        assert json.loads(legacy.body) == {"updateAvailable": None}
+        inspect_owner.assert_not_called()
+        request.path += "?channel_status=1"
+        modern = await router.dispatch(None, request, "/api/settings/version-check")
+        assert json.loads(modern.body)["installation_method"] == "pipx"
+        inspect_owner.side_effect = ValueError("private receipt secret")
+        unavailable = await router.dispatch(None, request, "/api/settings/version-check")
+        body = json.loads(unavailable.body)
+        assert body["installation_method"] is None and body["releaseStatus"] == result["releaseStatus"]
+        assert "secret" not in unavailable.body.decode()
 
 
 async def test_version_check_and_mcp_requests_share_the_gateway_loop(monkeypatch, tmp_path):
@@ -895,438 +1077,149 @@ async def test_version_check_and_mcp_requests_share_the_gateway_loop(monkeypatch
 
 
 @pytest.mark.asyncio
-async def test_version_check_route_enforces_auth_and_bounds_failures(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    check = AsyncMock(side_effect=RuntimeError("upstream secret body"))
-    monkeypatch.setattr("nanobot.webui.settings_routes.check_for_update", check)
-    request = SimpleNamespace(path="/api/settings/version-check", headers=Headers())
+async def test_restart_tracking_across_runtime_web_image_and_mcp_settings(tmp_path: Path) -> None:
+    from nanobot.config.loader import load_config, save_config
+    from nanobot.config.schema import Config
 
-    unauthorized = await _router(authorized=False).dispatch(None, request, request.path)
-    assert unauthorized is not None
-    assert unauthorized.status_code == 401
-    check.assert_not_called()
+    runtime_path = "/api/settings/runtime-config/update"
 
-    failed = await _router().dispatch(None, request, request.path)
-    assert failed is not None
-    assert failed.status_code == 500
-    assert json.loads(failed.body) == {"error": "version check failed"}
-    assert "upstream secret body" not in failed.body.decode()
-    check.assert_awaited_once_with()
-
-
-@pytest.mark.parametrize("state", ["waiting_stable", "withdrawn", "unavailable", "publishing", "unsupported"])
-async def test_channel_status_is_explicit_and_old_clients_never_report_false_success(monkeypatch, state):
-    result = {"updateAvailable": None, "releaseStatus": {
-        "channel": "stable", "revision": 2, "currentVersion": "0.3.7.dev42", "state": state,
-    }}
-    monkeypatch.setattr("nanobot.webui.settings_routes.check_for_update", AsyncMock(return_value=result))
-    request = SimpleNamespace(path="/api/settings/version-check", headers=Headers())
-    router = _router()
-    response = await router.dispatch(None, request, request.path)
-    assert response.status_code == 409
-    request.path += "?channel_status=1"
-    response = await router.dispatch(None, request, "/api/settings/version-check")
-    assert response.status_code == 200
-    assert json.loads(response.body)["releaseStatus"] == result["releaseStatus"]
-    assert response.headers["Cache-Control"] == "no-store"
-
-
-async def test_version_check_owner_is_additive_read_only_and_failure_is_not_a_release_failure(monkeypatch):
-    from nanobot.webui import settings_system
-
-    result = {"updateAvailable": None, "releaseStatus": {"state": "current"}}
-    monkeypatch.setattr("nanobot.webui.settings_routes.check_for_update", AsyncMock(return_value=result))
-    inspect_owner = MagicMock(return_value=SimpleNamespace(owner="pipx", records={}))
-    monkeypatch.setattr(settings_system, "inspect_update_installation", inspect_owner)
-    request = SimpleNamespace(path="/api/settings/version-check", headers=Headers())
-    router = _router()
-    legacy = await router.dispatch(None, request, "/api/settings/version-check")
-    assert json.loads(legacy.body) == {"updateAvailable": None}
-    inspect_owner.assert_not_called()
-    request.path += "?channel_status=1"
-    modern = await router.dispatch(None, request, "/api/settings/version-check")
-    assert json.loads(modern.body)["installation_method"] == "pipx"
-    inspect_owner.side_effect = ValueError("private receipt secret")
-    unavailable = await router.dispatch(None, request, "/api/settings/version-check")
-    body = json.loads(unavailable.body)
-    assert body["installation_method"] is None and body["releaseStatus"] == result["releaseStatus"]
-    assert "secret" not in unavailable.body.decode()
-
-
-async def test_runtime_config_requires_websocket_and_tracks_restart(tmp_path):
-    from nanobot.config.loader import load_config
-
-    path = "/api/settings/runtime-config/update"
-    config_path = tmp_path / "config.json"
-    request = _mutation_request(path, {"values": {"tools.exec.timeout": 19, "agents.defaults.langfuse_enabled": False}})
+    # 1. Runtime config requires WebSocket, validates keys, persists, and tracks restart.
+    case_dir = tmp_path / "runtime_ws"
+    case_dir.mkdir()
+    config_path = case_dir / "config.json"
     router = _router(config_path=config_path)
-    http_request = SimpleNamespace(path=path, headers=Headers())
-    assert (await router.dispatch(None, http_request, path)).status_code == 405
+    assert (await router.dispatch(None, SimpleNamespace(path=runtime_path, headers=Headers()), runtime_path)).status_code == 405
     assert not config_path.exists()
-    invalid = _mutation_request(path, {"values": {"channels.send_progress": False}})
-    assert (await _mutate(router, invalid)).status_code == 400
+    assert (await _mutate(router, _mutation_request(runtime_path, {"values": {"channels.send_progress": False}}))).status_code == 400
     assert not config_path.exists()
-    result = await _mutate(router, request)
+    result = await _mutate(router, _mutation_request(runtime_path, {
+        "values": {"tools.exec.timeout": 19, "agents.defaults.langfuse_enabled": False},
+    }))
     assert result.status_code == 200
     saved = load_config(config_path)
     assert saved.tools.exec.timeout == 19
     assert saved.agents.defaults.langfuse_enabled is False
-    body = result.result
-    assert body["runtime_config"]["tools.exec.timeout"] == 19
-    assert body["runtime_config"]["agents.defaults.langfuse_enabled"] is False
-    assert body["restart_required_sections"] == ["runtime"]
+    assert result.result["runtime_config"]["tools.exec.timeout"] == 19
+    assert result.result["runtime_config"]["agents.defaults.langfuse_enabled"] is False
+    assert result.result["restart_required_sections"] == ["runtime"]
     refreshed = await router.dispatch(None, SimpleNamespace(path="/api/settings", headers=Headers()), "/api/settings")
     assert json.loads(refreshed.body)["restart_required_sections"] == ["runtime"]
 
-
-async def test_runtime_settings_only_save_without_refreshing_or_rebinding(tmp_path):
+    # 2. Runtime settings only save without refreshing or rebinding live runtime.
+    norefresh_dir = tmp_path / "runtime_no_refresh"
+    norefresh_dir.mkdir()
     refresh = MagicMock()
-    router = _router(config_path=tmp_path / "config.json", refresh_runtime_config=refresh)
-    path = "/api/settings/runtime-config/update"
-    response = await _mutate(router, _mutation_request(path, {
+    router = _router(config_path=norefresh_dir / "config.json", refresh_runtime_config=refresh)
+    response = await _mutate(router, _mutation_request(runtime_path, {
         "values": {"agents.defaults.dream.enabled": False, "gateway.port": 19001},
     }))
     assert response.status_code == 200
     assert response.result["requires_restart"]
     refresh.assert_not_called()
 
-
-async def test_reverting_runtime_switch_clears_restart_but_preserves_other_changes(tmp_path):
-    router = _router(config_path=tmp_path / "config.json")
+    # 3. Reverting one runtime switch preserves other pending changes; reverting all clears restart.
+    revert_dir = tmp_path / "runtime_revert"
+    revert_dir.mkdir()
+    router = _router(config_path=revert_dir / "config.json")
     config = router.settings.config.load()
     original_memory = config.agents.defaults.dream.enabled
     original_web = config.tools.web.enable
-    path = "/api/settings/runtime-config/update"
 
-    async def update(values):
-        response = await _mutate(router, _mutation_request(path, {"values": values}))
-        assert response.status_code == 200
-        return response.result
+    async def update_runtime(values):
+        resp = await _mutate(router, _mutation_request(runtime_path, {"values": values}))
+        assert resp.status_code == 200
+        return resp.result
 
-    assert (await update({"agents.defaults.dream.enabled": not original_memory}))["requires_restart"]
-    await update({"tools.web.enable": not original_web})
-    assert (await update({"agents.defaults.dream.enabled": original_memory}))["requires_restart"]
-    reverted = await update({"tools.web.enable": original_web})
+    assert (await update_runtime({"agents.defaults.dream.enabled": not original_memory}))["requires_restart"]
+    await update_runtime({"tools.web.enable": not original_web})
+    assert (await update_runtime({"agents.defaults.dream.enabled": original_memory}))["requires_restart"]
+    reverted = await update_runtime({"tools.web.enable": original_web})
     assert reverted["requires_restart"] is False
     assert reverted["restart_required_sections"] == []
     refreshed = await router.dispatch(None, SimpleNamespace(path="/api/settings", headers=Headers()), "/api/settings")
     assert json.loads(refreshed.body)["requires_restart"] is False
 
-
-async def test_reverting_web_reader_preserves_unrelated_restart_reason(tmp_path):
-    router = _router(config_path=tmp_path / "config.json")
+    # 4. Reverting web reader clears browser restart while preserving runtime restart.
+    web_dir = tmp_path / "web_revert"
+    web_dir.mkdir()
+    router = _router(config_path=web_dir / "config.json")
     config = router.settings.config.load()
     original_reader = config.tools.web.fetch.use_jina_reader
     original_port = config.gateway.port
-    path = "/api/settings/web-search/update"
-    first = await _mutate(router, _mutation_request(path, {
+    web_path = "/api/settings/web-search/update"
+    first = await _mutate(router, _mutation_request(web_path, {
         "provider": "duckduckgo", "use_jina_reader": not original_reader,
     }))
-    assert first.status_code == 200
-    assert first.result["restart_required_sections"] == ["browser"]
-
-    runtime_path = "/api/settings/runtime-config/update"
-    changed = await _mutate(router, _mutation_request(runtime_path, {
-        "values": {"gateway.port": original_port + 1},
-    }))
-    assert changed.status_code == 200
-    assert set(changed.result["restart_required_sections"]) == {"browser", "runtime"}
-
-    restored = await _mutate(router, _mutation_request(path, {
+    assert first.status_code == 200 and first.result["restart_required_sections"] == ["browser"]
+    changed = await _mutate(router, _mutation_request(runtime_path, {"values": {"gateway.port": original_port + 1}}))
+    assert changed.status_code == 200 and set(changed.result["restart_required_sections"]) == {"browser", "runtime"}
+    restored = await _mutate(router, _mutation_request(web_path, {
         "provider": "duckduckgo", "use_jina_reader": original_reader,
     }))
-    assert restored.status_code == 200
-    assert restored.result["restart_required_sections"] == ["runtime"]
+    assert restored.status_code == 200 and restored.result["restart_required_sections"] == ["runtime"]
     refreshed = await router.dispatch(None, SimpleNamespace(path="/api/settings", headers=Headers()), "/api/settings")
     assert json.loads(refreshed.body)["restart_required_sections"] == ["runtime"]
-    reverted = await _mutate(router, _mutation_request(runtime_path, {
-        "values": {"gateway.port": original_port},
-    }))
-    assert reverted.status_code == 200
-    assert reverted.result["restart_required_sections"] == []
+    reverted = await _mutate(router, _mutation_request(runtime_path, {"values": {"gateway.port": original_port}}))
+    assert reverted.status_code == 200 and reverted.result["restart_required_sections"] == []
 
-
-async def test_failed_image_reload_retries_only_on_image_save(tmp_path):
+    # 5. Failed image reload retries only on image save and not on unrelated runtime save.
+    image_retry_dir = tmp_path / "image_retry"
+    image_retry_dir.mkdir()
     reload_image = AsyncMock(side_effect=[{"ok": False}, {"ok": True}])
-    router = _router(config_path=tmp_path / "config.json", image_generation_reload=reload_image)
-    image = _mutation_request("/api/settings/image-generation/update", {"enabled": False, "model": "new-image"})
-    first = await _mutate(router, image)
+    router = _router(config_path=image_retry_dir / "config.json", image_generation_reload=reload_image)
+    image_req = _mutation_request("/api/settings/image-generation/update", {"enabled": False, "model": "new-image"})
+    first = await _mutate(router, image_req)
     assert first.result["hot_reload"]["ok"] is False
     assert first.result["restart_required_sections"] == ["image"]
-
-    unrelated = await _mutate(router, _mutation_request("/api/settings/runtime-config/update", {
-        "values": {"gateway.port": 19001},
-    }))
+    unrelated = await _mutate(router, _mutation_request(runtime_path, {"values": {"gateway.port": 19001}}))
     assert unrelated.result["restart_required_sections"] == ["image", "runtime"]
     reload_image.assert_awaited_once()
-    retry = await _mutate(router, image)
+    retry = await _mutate(router, image_req)
     assert retry.result["hot_reload"]["ok"] is True
     assert retry.result["restart_required_reasons"] == ["gateway.port"]
-    await _mutate(router, image)
+    await _mutate(router, image_req)
     assert reload_image.await_count == 2
 
-
-@pytest.mark.parametrize("enabled", [False, True])
-async def test_image_switch_round_trip_clears_restart(tmp_path, enabled):
-    from nanobot.config.loader import save_config
-    from nanobot.config.schema import Config
-
-    config = Config()
-    config.providers.openrouter.api_key = "sk-test"
-    config.tools.image_generation.enabled = enabled
-    config_path = tmp_path / "config.json"
-    save_config(config, config_path)
-    router = _router(
-        config_path=config_path,
-        image_generation_reload=AsyncMock(return_value={"ok": False, "requires_restart": True}),
-    )
-    router.logger.warning = MagicMock()
-    path = "/api/settings/image-generation/update"
-    changed = await _mutate(router, _mutation_request(path, {"enabled": not enabled}))
-    assert changed.result["requires_restart"] is True
-    reverted = await _mutate(router, _mutation_request(path, {"enabled": enabled}))
-    assert reverted.result["requires_restart"] is False
-    assert reverted.result["restart_required_sections"] == []
-
-
-@pytest.mark.asyncio
-async def test_first_mcp_oauth_request_saves_proxy_flag_before_starting_flow(tmp_path) -> None:
-    from nanobot.config.loader import load_config
-
-    config_path = tmp_path / "config.json"
-    config_path.write_text(json.dumps({
-        "network": {"proxy": "http://shared.example:8080"},
-        "agents": {"defaults": {"workspace": str(tmp_path / "workspace")}},
-    }), encoding="utf-8")
-    router = _router(config_path=config_path)
-    captured = {}
-
-    async def start(name, cfg, redirect_uri, *, reload_mcp, network, reset_credentials):
-        saved = load_config(config_path)
-        assert name == "xmind"
-        assert cfg.auth == "oauth"
-        assert cfg.use_proxy is True
-        assert saved.tools.mcp_servers[name].use_proxy is True
-        assert network == saved.network
-        captured["network"] = network.proxy
-        return {"status": "authorization_required", "name": name, "flow_id": "first-flow"}
-
-    router._mcp_oauth = SimpleNamespace(start=start)
-    request = _mutation_request(
-        "/api/settings/mcp-oauth/start",
-        {"name": "xmind", "use_proxy": True},
-    )
-    response = await _mutate(router, request)
-
-    assert response is not None
-    assert response.status_code == 200
-    assert response.result["flow_id"] == "first-flow"
-    assert captured == {"network": "http://shared.example:8080"}
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("use_proxy", [True, False])
-async def test_mcp_proxy_mutation_persists_reloads_and_keeps_oauth_credentials(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, use_proxy: bool,
-) -> None:
-    from mcp.shared.auth import OAuthToken
-    from websockets.http11 import Request
-
-    from nanobot.agent.tools.mcp import MCPProvider
-    from nanobot.agent.tools.mcp_metadata import mcp_connection_target
-    from nanobot.agent.tools.mcp_oauth import MCPOAuthStorage
-    from nanobot.agent.tools.registry import ToolRegistry
-    from nanobot.bus.queue import MessageBus
-    from nanobot.channels.websocket.runtime import WebSocketConfig
-    from nanobot.config.loader import load_config, save_config
-    from nanobot.config.schema import Config
-    from nanobot.webui.gateway_services import build_gateway_services
-
-    monkeypatch.setattr("nanobot.agent.tools.mcp_oauth.get_data_dir", lambda: tmp_path)
-    config_path = tmp_path / "config.json"
-    config = Config.model_validate({
-        "network": {"proxy": "http://proxy.example:8080"},
-        "tools": {"mcpServers": {"team-docs": {
-            "type": "streamableHttp", "auth": "oauth",
-            "url": "https://mcp.example.com/mcp", "useProxy": not use_proxy,
-            "headers": {"X-Organization": "team"}, "enabledTools": ["read"],
-        }}},
-    })
-    save_config(config, config_path)
-    original = config.tools.mcp_servers["team-docs"].model_copy(deep=True)
-    storage = MCPOAuthStorage("team-docs", original.url)
-    await storage.set_tokens(OAuthToken(access_token="synthetic-access", token_type="Bearer"))
-
-    attempts = []
-    handshake = asyncio.Event()
-    fail = True
-
-    def load_servers():
-        saved = load_config(config_path)
-        return saved.tools.mcp_servers, saved.network
-
-    async def connect(servers, _registry, *, network):
-        cfg = servers["team-docs"]
-        attempts.append(list(servers))
-        await handshake.wait()
-        if fail:
-            return {}
-        return {"team-docs": SimpleNamespace(
-            active_target=mcp_connection_target(cfg, network.resolve_proxy(cfg.use_proxy)),
-            icons=[], aclose=AsyncMock(),
-        )}
-
-    monkeypatch.setattr("nanobot.agent.tools.mcp.connect_mcp_servers", connect)
-    config.tools.mcp_servers["unrelated"] = MCPServerConfig(command="not-run")
-    config.network.proxy = "http://demo:proxy-secret@proxy.example:8080"
-    save_config(config, config_path)
-    provider = MCPProvider.from_config(config, ToolRegistry(), server_loader=load_servers)
-    gateway = build_gateway_services(
-        config=WebSocketConfig(), bus=MessageBus(), session_manager=None,
-        static_dist_path=None, workspace_path=tmp_path, config_path=config_path,
-        default_restrict_to_workspace=True, runtime_model_name=None,
-        runtime_surface="browser", runtime_capabilities_overrides=None, mcp_reload=provider.reload,
-        mcp_apply_proxy=provider.apply_proxy, mcp_runtime_snapshot=provider.runtime_snapshot,
-    )
-    connection = SimpleNamespace(
-        remote_address=("127.0.0.1", 12345),
-        request=Request("/", Headers({"Host": "127.0.0.1:8765"})),
-    )
-    path = "/api/settings/mcp-presets"
-    headers = Headers({"Authorization": f"Bearer {gateway.tokens.issue_api_token(300)}"})
-
-    async def read():
-        response = await gateway.http.dispatch(connection, Request(path, headers))
-        assert response.status_code == 200
-        assert b"proxy-secret" not in response.body
-        payload = json.loads(response.body)
-        assert payload["requires_restart"] is False
-        return next(row for row in payload["presets"] if row["name"] == "team-docs")
-
-    async def save():
-        response = await asyncio.wait_for(gateway.http.dispatch_webui_mutation(
-            connection, "settings.mcp.proxy", {"name": "team-docs", "use_proxy": str(use_proxy).lower()},
-        ), timeout=2)
-        assert response.status_code == 200
-        payload = response.result
-        assert payload["requires_restart"] is False
-        row = next(row for row in payload["presets"] if row["name"] == "team-docs")
-        assert row["use_proxy"] is use_proxy
-        return row["proxy_apply_status"]
-
-    async def wait_status(expected):
-        async with asyncio.timeout(2):
-            while (await read()).get("proxy_apply_status") != expected:
-                await asyncio.sleep(0)
-
-    try:
-        http_response = await gateway.http.dispatch(connection, Request(path + "/proxy", Headers()))
-        assert http_response.status_code == 405
-        assert "proxy_apply_status" not in await read()
-        assert await save() == "applying"
-        assert load_config(config_path).tools.mcp_servers["team-docs"] == original.model_copy(update={"use_proxy": use_proxy})
-        await wait_status("applying")
-        handshake.set()
-        await wait_status("failed")
-        fail = False
-        assert await save() == "applying"
-        await wait_status("applied")
-        assert storage.has_credentials() is True
-        assert attempts == [["team-docs"], ["team-docs"]]
-        saved = load_config(config_path)
-        saved.network.proxy = "http://different.example:8080"
-        save_config(saved, config_path)
-        assert (await read())["proxy_apply_status"] == ("failed" if use_proxy else "applied")
-        assert len(attempts) == 2
-
-        await provider.aclose()
-        response = await gateway.http.dispatch_webui_mutation(
-            connection, "settings.mcp.proxy", {"name": "team-docs", "use_proxy": str(not use_proxy).lower()},
+    # 6. Image switch round-trip clears restart for both initial enabled states.
+    for enabled in (False, True):
+        img_dir = tmp_path / f"image_roundtrip_{enabled}"
+        img_dir.mkdir()
+        img_cfg = Config()
+        img_cfg.providers.openrouter.api_key = "sk-test"
+        img_cfg.tools.image_generation.enabled = enabled
+        img_cfg_path = img_dir / "config.json"
+        save_config(img_cfg, img_cfg_path)
+        router = _router(
+            config_path=img_cfg_path,
+            image_generation_reload=AsyncMock(return_value={"ok": False, "requires_restart": True}),
         )
-        assert response.status_code == 200
-        assert response.result["last_action"]["ok"] is False
-        row = next(row for row in response.result["presets"] if row["name"] == "team-docs")
-        assert row["use_proxy"] == (await read())["use_proxy"] == (not use_proxy)
-    finally:
-        await provider.aclose()
-        await gateway.http.settings_routes.close()
+        router.logger.warning = MagicMock()
+        img_path = "/api/settings/image-generation/update"
+        changed = await _mutate(router, _mutation_request(img_path, {"enabled": not enabled}))
+        assert changed.result["requires_restart"] is True
+        reverted = await _mutate(router, _mutation_request(img_path, {"enabled": enabled}))
+        assert reverted.result["requires_restart"] is False
+        assert reverted.result["restart_required_sections"] == []
 
-
-@pytest.mark.asyncio
-async def test_usage_query_supports_lazy_details_and_conditional_compressed_responses(monkeypatch):
-    calls = []
-    payload = {"days": [{"date": "2026-06-03", "total_tokens": 12}] * 100, "revision": "overview"}
-
-    def usage_payload(**kwargs):
-        calls.append(kwargs["details"])
-        return {**payload, "revision": "models" if kwargs["details"] else "overview"}
-
-    monkeypatch.setattr("nanobot.webui.settings_routes.settings_usage_payload", usage_payload)
-    router = _router()
-    path = "/api/settings/usage"
-    request = SimpleNamespace(path=path, headers=Headers({"Accept-Encoding": "gzip"}))
-    first = await router.dispatch(None, request, path)
-    assert first.status_code == 200
-    assert first.headers["Content-Encoding"] == "gzip"
-    assert json.loads(gzip.decompress(first.body)) == payload
-    assert first.headers["ETag"] == 'W/"overview"'
-    request.headers["If-None-Match"] = first.headers["ETag"]
-    unchanged = await router.dispatch(None, request, path)
-    assert unchanged.status_code == 304
-    assert unchanged.body == b""
-    request.path = f"{path}?details=true"
-    detailed = await router.dispatch(None, request, path)
-    assert detailed.status_code == 200
-    assert detailed.headers["ETag"] == 'W/"models"'
-    assert calls == [False, False, True]
-    request.path = f"{path}?details=invalid"
-    assert (await router.dispatch(None, request, path)).status_code == 400
-    unauthorized = _router(authorized=False)
-    assert (await unauthorized.dispatch(None, request, path)).status_code == 401
-
-
-async def test_restart_reasons_follow_fields_across_forms_and_mcp_recovery(tmp_path):
-    from nanobot.config.loader import save_config
-    from nanobot.config.schema import Config
-
-    config = Config.model_validate({"tools": {"mcpServers": {"demo": {"command": "fixture-not-executed"}}}})
-    path = tmp_path / "config.json"
-    save_config(config, path)
-    router = _router(config_path=path, mcp_reload=AsyncMock(side_effect=[
+    # 7. Restart reasons follow fields across forms and MCP hot-reload recovery.
+    cross_dir = tmp_path / "cross_forms"
+    cross_dir.mkdir()
+    cross_cfg = Config.model_validate({"tools": {"mcpServers": {"demo": {"command": "fixture-not-executed"}}}})
+    cross_path = cross_dir / "config.json"
+    save_config(cross_cfg, cross_path)
+    router = _router(config_path=cross_path, mcp_reload=AsyncMock(side_effect=[
         {"ok": False, "requires_restart": True}, {"ok": True, "requires_restart": False},
     ]))
 
-    async def save(route, values):
-        response = await _mutate(router, _mutation_request("/api/settings/" + route, values))
-        assert response.status_code == 200, response
-        return response.result["restart_required_reasons"]
+    async def save_form(route, values):
+        resp = await _mutate(router, _mutation_request("/api/settings/" + route, values))
+        assert resp.status_code == 200, resp
+        return resp.result["restart_required_reasons"]
 
     cold = "gateway.port"
     hint = "agents.defaults.tool_hint_max_length"
-    assert await save("runtime-config/update", {"values": {cold: 19001, hint: 38}}) == [hint, cold]
-    assert await save("update", {"tool_hint_max_length": config.agents.defaults.tool_hint_max_length}) == [cold]
-    assert await save("mcp-presets/tools", {"name": "demo", "enabled_tools": ["read"]}) == [cold, "mcp"]
-    assert await save("mcp-presets/tools", {"name": "demo", "enabled_tools": ["list"]}) == [cold]
-    assert await save("runtime-config/update", {"values": {cold: config.gateway.port}}) == []
-
-
-async def test_mcp_proxy_mutation_requires_runtime_and_resolvable_target(tmp_path, monkeypatch):
-    from nanobot.config.loader import load_config, save_config
-    from nanobot.config.schema import Config
-
-    path = tmp_path / "config.json"
-    config = Config.model_validate({
-        "network": {"proxy": "http://proxy.example:8080"},
-        "tools": {"mcpServers": {"docs": {"url": "https://docs.example/mcp", "headers": {"X-Key": "${DOCS_KEY}"}}}},
-    })
-    monkeypatch.delenv("DOCS_KEY", raising=False)
-    save_config(config, path)
-    request = _mutation_request("/api/settings/mcp-presets/proxy", {"name": "docs", "use_proxy": "true"})
-    unsupported = _router(config_path=path)
-    assert (await _mutate(unsupported, request)).status_code == 503
-    apply_proxy = MagicMock()
-    wired = _router(config_path=path, mcp_apply_proxy=apply_proxy)
-    assert (await _mutate(wired, request)).status_code == 400
-    assert load_config(path).tools.mcp_servers["docs"].use_proxy is False
-    apply_proxy.assert_not_called()
+    assert await save_form("runtime-config/update", {"values": {cold: 19001, hint: 38}}) == [hint, cold]
+    assert await save_form("update", {"tool_hint_max_length": cross_cfg.agents.defaults.tool_hint_max_length}) == [cold]
+    assert await save_form("mcp-presets/tools", {"name": "demo", "enabled_tools": ["read"]}) == [cold, "mcp"]
+    assert await save_form("mcp-presets/tools", {"name": "demo", "enabled_tools": ["list"]}) == [cold]
+    assert await save_form("runtime-config/update", {"values": {cold: cross_cfg.gateway.port}}) == []

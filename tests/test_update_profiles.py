@@ -57,6 +57,24 @@ def private_home(tmp_path, monkeypatch):
     return root
 
 
+def _configure_startup_profile(case_dir: Path, monkeypatch: pytest.MonkeyPatch):
+    from nanobot.config.schema import Config
+
+    home = case_dir / "private home"
+    home.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    profile = case_dir / "startup profile"
+    monkeypatch.setattr("nanobot.config.home._home_path", profile)
+    monkeypatch.setattr("nanobot.config.loader._current_config_path", profile / "config.json")
+    config = Config.model_validate({
+        "agents": {"defaults": {"workspace": str(profile / "workspace"),
+                                "dream": {"enabled": False}}},
+        "gateway": {"heartbeat": {"enabled": False}},
+    })
+    return profile, config
+
+
 @contextmanager
 def gateway(profile, environment, *, workspace=None):
     profile.mkdir(parents=True, exist_ok=True)
@@ -81,19 +99,21 @@ def gateway(profile, environment, *, workspace=None):
         process.communicate(timeout=10)
 
 
-def test_inventory_retains_profiles_after_shutdown_and_crash(private_home, tmp_path):
-    environment = tmp_path / "environment"
-    with gateway(tmp_path / "profile one", environment):
-        with gateway(tmp_path / "profile two", environment) as second:
+def test_profile_inventory_lifecycle_and_receipt_validation(private_home, tmp_path):
+    # Retains profiles after shutdown and crash, strips secrets, checks permissions
+    case_life = tmp_path / "lifecycle"
+    environment = case_life / "environment"
+    with gateway(case_life / "profile one", environment):
+        with gateway(case_life / "profile two", environment) as second:
             observed = inspect_profiles(str(environment))
             assert len(observed) == 2
             assert {item.state for item in observed} == {"running"}
             # Windows venv python.exe is a redirector, not the runtime owner.
-            first_pid = int((tmp_path / "profile one/started").read_text())
-            second_pid = int((tmp_path / "profile two/started").read_text())
+            first_pid = int((case_life / "profile one/started").read_text())
+            second_pid = int((case_life / "profile two/started").read_text())
             assert {item.receipt.pid for item in observed} == {first_pid, second_pid}
             assert {item.receipt.config for item in observed} == {
-                str(tmp_path / "profile one/config.json"), str(tmp_path / "profile two/config.json"),
+                str(case_life / "profile one/config.json"), str(case_life / "profile two/config.json"),
             }
             assert all(item.receipt.launch_mode == "foreground" for item in observed)
             encoded = "".join(path.read_text() for path in (installation_state_dir(environment) / "profiles").glob("*.json"))
@@ -103,14 +123,45 @@ def test_inventory_retains_profiles_after_shutdown_and_crash(private_home, tmp_p
             assert sorted(item.state for item in inspect_profiles(str(environment))) == ["running", "stopped"]
     observed = inspect_profiles(str(environment))
     assert len(observed) == 2 and all(item.state == "stopped" for item in observed)
-    assert inspect_profiles(str(tmp_path / "another environment")) == []
+    assert inspect_profiles(str(case_life / "another environment")) == []
     if os.name != "nt":
         for path in (installation_state_dir(environment) / "profiles").glob("*.json"):
             assert path.stat().st_mode & 0o777 == 0o600
 
+    # Missing process_identity cannot become PID-only confirmation; foreign environment rejected
+    case_identity = tmp_path / "identity"
+    env_identity = case_identity / "environment"
+    with gateway(case_identity / "profile", env_identity):
+        observed = inspect_profiles(str(env_identity))[0]
+        path = installation_state_dir(env_identity) / "profiles" / f"{observed.receipt.id}.json"
+        payload = json.loads(path.read_text())
+        payload["process_identity"] = None
+        path.write_text(json.dumps(payload))
+        assert inspect_profiles(str(env_identity))[0].state == "unconfirmed"
+        payload["environment"] = str(case_identity / "foreign environment")
+        path.write_text(json.dumps(payload))
+        with pytest.raises(ValueError, match="different installation"):
+            inspect_profiles(str(env_identity))
 
-def test_profile_reused_by_another_installation_is_not_reported_idle(private_home, tmp_path):
-    profile, first_env, other_env = (tmp_path / name for name in ("profile", "first", "other"))
+    # Older receipt without launch field keeps inventory without inventing launch options
+    case_legacy = tmp_path / "legacy"
+    env_legacy = case_legacy / "environment"
+    with gateway(case_legacy / "profile", env_legacy):
+        observed = inspect_profiles(str(env_legacy))[0]
+        path = installation_state_dir(env_legacy) / "profiles" / f"{observed.receipt.id}.json"
+        payload = json.loads(path.read_text())
+        payload.pop("launch")
+        path.write_text(json.dumps(payload))
+        legacy = inspect_profiles(str(env_legacy))[0]
+        assert legacy.state == "running"
+        assert legacy.receipt.config == observed.receipt.config
+        assert legacy.receipt.launch is None
+
+
+def test_cross_installation_profile_reuse_and_shared_workspace_isolation(private_home, tmp_path):
+    # Profile reused by another installation is not reported idle
+    case_reuse = tmp_path / "reuse"
+    profile, first_env, other_env = (case_reuse / name for name in ("profile", "first", "other"))
     with gateway(profile, first_env):
         assert inspect_profiles(str(first_env))[0].state == "running"
         reviewed = inspect_profiles(str(first_env))
@@ -127,42 +178,13 @@ def test_profile_reused_by_another_installation_is_not_reported_idle(private_hom
         with pytest.raises(ValueError, match="profiles changed"):
             require_stopped_profiles(reviewed, str(first_env))
 
-
-def test_missing_process_identity_cannot_become_pid_only_confirmation(private_home, tmp_path):
-    environment = tmp_path / "environment"
-    with gateway(tmp_path / "profile", environment):
-        observed = inspect_profiles(str(environment))[0]
-        path = installation_state_dir(environment) / "profiles" / f"{observed.receipt.id}.json"
-        payload = json.loads(path.read_text())
-        payload["process_identity"] = None
-        path.write_text(json.dumps(payload))
-        assert inspect_profiles(str(environment))[0].state == "unconfirmed"
-        payload["environment"] = str(tmp_path / "foreign environment")
-        path.write_text(json.dumps(payload))
-        with pytest.raises(ValueError, match="different installation"):
-            inspect_profiles(str(environment))
-
-
-def test_older_receipt_keeps_inventory_without_inventing_launch_options(private_home, tmp_path):
-    environment = tmp_path / "environment"
-    with gateway(tmp_path / "profile", environment):
-        observed = inspect_profiles(str(environment))[0]
-        path = installation_state_dir(environment) / "profiles" / f"{observed.receipt.id}.json"
-        payload = json.loads(path.read_text())
-        payload.pop("launch")
-        path.write_text(json.dumps(payload))
-        legacy = inspect_profiles(str(environment))[0]
-        assert legacy.state == "running"
-        assert legacy.receipt.config == observed.receipt.config
-        assert legacy.receipt.launch is None
-
-
-def test_separate_profile_and_environment_cannot_hide_a_shared_workspace_writer(private_home, tmp_path):
-    first, other = tmp_path / "first environment", tmp_path / "other environment"
-    workspace = tmp_path / "shared user project"
-    with gateway(tmp_path / "profile one", first, workspace=workspace):
+    # Separate profile and environment cannot hide a shared workspace writer
+    case_shared = tmp_path / "shared"
+    first, other = case_shared / "first environment", case_shared / "other environment"
+    workspace = case_shared / "shared user project"
+    with gateway(case_shared / "profile one", first, workspace=workspace):
         reviewed = inspect_profiles(str(first))
-    with gateway(tmp_path / "profile two", other, workspace=workspace):
+    with gateway(case_shared / "profile two", other, workspace=workspace):
         require_stopped_profiles(reviewed, str(first))
         with pytest.raises(InstallationBusyError, match="data is in use"):
             with data_access([workspace / "sessions"], updating=True):
@@ -171,135 +193,128 @@ def test_separate_profile_and_environment_cannot_hide_a_shared_workspace_writer(
         pass
 
 
-@pytest.fixture
-def startup_profile(private_home, tmp_path, monkeypatch):
-    from nanobot.config.schema import Config
-
-    profile = tmp_path / "startup profile"
-    monkeypatch.setattr("nanobot.config.home._home_path", profile)
-    monkeypatch.setattr("nanobot.config.loader._current_config_path", profile / "config.json")
-    config = Config.model_validate({
-        "agents": {"defaults": {"workspace": str(profile / "workspace"),
-                                "dream": {"enabled": False}}},
-        "gateway": {"heartbeat": {"enabled": False}},
-    })
-    return profile, config
-
-
-def test_startup_is_visible_and_protected_before_workspace_writes(startup_profile, monkeypatch):
-    from nanobot.cli import gateway_runtime
-    from nanobot.gateway.runtime import GatewayInstance, GatewayRuntime
-
-    profile, config = startup_profile
-    seen = []
-
-    def fail_initialization(workspace):
-        observed = inspect_profiles(sys.prefix)
-        assert len(observed) == 1 and observed[0].state == "running"
-        assert observed[0].receipt.workspace == str(workspace)
-        assert observed[0].receipt.pid == os.getpid()
-        with pytest.raises(InstallationBusyError, match="installation is in use"):
-            with installation_access(updating=True):
-                pytest.fail("An update entered while gateway initialization was writing")
-        with pytest.raises(InstallationBusyError, match="data is in use"):
-            with data_access([workspace / "sessions"], updating=True):
-                pytest.fail("A different installation could back up live gateway data")
-        seen.append(observed[0].receipt.run_id)
-        raise RuntimeError("workspace initialization failed")
-
-    monkeypatch.setattr(gateway_runtime, "sync_workspace_templates", fail_initialization)
-    for _ in range(2):
-        with pytest.raises(RuntimeError, match="workspace initialization failed"):
-            gateway_runtime._run_gateway(config, health_server_enabled=False,
-                                         webui_static_dist=False)
-        observed = inspect_profiles(sys.prefix)
-        assert len(observed) == 1 and observed[0].state == "stopped"
-        assert not observed[0].receipt.active
-        instance = GatewayInstance.resolve(config_path=profile / "config.json")
-        assert not GatewayRuntime(paths=instance.paths).status().running
-        with installation_access(updating=True):
-            pass
-    assert seen[0] != seen[1]
-
-
-def test_duplicate_gateway_cannot_initialize_workspace_before_claim(startup_profile, monkeypatch):
-    from nanobot.cli import gateway_runtime
-    from nanobot.gateway.runtime import GatewayAlreadyRunningError
-
-    profile, config = startup_profile
-    monkeypatch.setattr(gateway_runtime, "sync_workspace_templates",
-                        lambda _path: pytest.fail("Duplicate startup touched the workspace"))
-    with gateway(profile, sys.prefix):
-        original = inspect_profiles(sys.prefix)
-        with pytest.raises(GatewayAlreadyRunningError):
-            gateway_runtime._run_gateway(config, health_server_enabled=False,
-                                         webui_static_dist=False)
-        assert inspect_profiles(sys.prefix) == original
-
-
-@pytest.mark.parametrize("interrupted", [False, True])
-def test_gateway_entrypoint_refuses_installation_before_initialization(startup_profile, monkeypatch, interrupted):
-    from nanobot.cli import gateway_runtime
-
-    profile, config = startup_profile
-    monkeypatch.setattr(gateway_runtime, "sync_workspace_templates",
-                        lambda _path: pytest.fail("Blocked startup touched the workspace"))
-    if interrupted:
-        pending = pending_update_path()
-        pending.parent.mkdir(parents=True, exist_ok=True)
-        pending.write_text("interrupted")
-    with nullcontext() if interrupted else installation_access(updating=True):
-        with pytest.raises(InstallationBusyError):
-            gateway_runtime._run_gateway(config, health_server_enabled=False,
-                                         webui_static_dist=False)
-    assert inspect_profiles(sys.prefix) == []
-    assert not (profile / "workspace").exists()
-
-
-def test_gateway_refuses_shared_data_maintenance_before_initializing_writers(startup_profile, monkeypatch):
-    from nanobot.cli import gateway_runtime
-
-    profile, config = startup_profile
-    monkeypatch.setattr(gateway_runtime, "sync_workspace_templates",
-                        lambda _path: pytest.fail("Startup wrote to a store under maintenance"))
-    with data_access([config.workspace_path / "sessions"], updating=True):
-        with pytest.raises(InstallationBusyError, match="data is in use"):
-            gateway_runtime._run_gateway(config, health_server_enabled=False, webui_static_dist=False)
-    assert inspect_profiles(sys.prefix) == []
-    assert not (profile / "workspace").exists()
-
-
-def test_classic_cli_holds_data_lease_before_writers_and_through_exit(startup_profile, monkeypatch):
+def test_gateway_and_cli_startup_admission_and_lock_guards(tmp_path, monkeypatch):
     from nanobot.cli import agent as cli_agent
+    from nanobot.cli import gateway_runtime
+    from nanobot.gateway.runtime import (
+        GatewayAlreadyRunningError,
+        GatewayInstance,
+        GatewayRuntime,
+    )
 
-    _, config = startup_profile
-    monkeypatch.setattr(cli_agent, "_load_runtime_config", lambda *_args: config)
-    reached = []
+    # 1. Startup is visible and protected before workspace writes, and cleans up across retries
+    with monkeypatch.context() as mp:
+        profile, config = _configure_startup_profile(tmp_path / "visible", mp)
+        seen = []
 
-    def run_classic(_config, **_kwargs):
-        with pytest.raises(InstallationBusyError):
-            with data_access([config.workspace_path / "sessions"], updating=True):
-                pytest.fail("Classic CLI did not protect its shared data")
-        reached.append(True)
-        raise RuntimeError("simulated classic runtime exit")
+        def fail_initialization(workspace):
+            observed = inspect_profiles(sys.prefix)
+            assert len(observed) == 1 and observed[0].state == "running"
+            assert observed[0].receipt.workspace == str(workspace)
+            assert observed[0].receipt.pid == os.getpid()
+            with pytest.raises(InstallationBusyError, match="installation is in use"):
+                with installation_access(updating=True):
+                    pytest.fail("An update entered while gateway initialization was writing")
+            with pytest.raises(InstallationBusyError, match="data is in use"):
+                with data_access([workspace / "sessions"], updating=True):
+                    pytest.fail("A different installation could back up live gateway data")
+            seen.append(observed[0].receipt.run_id)
+            raise RuntimeError("workspace initialization failed")
 
-    monkeypatch.setattr(cli_agent, "_run_classic", run_classic)
-    with data_access([config.workspace_path / "sessions"], updating=True):
-        with pytest.raises(InstallationBusyError, match="data is in use"):
+        mp.setattr(gateway_runtime, "sync_workspace_templates", fail_initialization)
+        for _ in range(2):
+            with pytest.raises(RuntimeError, match="workspace initialization failed"):
+                gateway_runtime._run_gateway(config, health_server_enabled=False,
+                                             webui_static_dist=False)
+            observed = inspect_profiles(sys.prefix)
+            assert len(observed) == 1 and observed[0].state == "stopped"
+            assert not observed[0].receipt.active
+            instance = GatewayInstance.resolve(config_path=profile / "config.json")
+            assert not GatewayRuntime(paths=instance.paths).status().running
+            with installation_access(updating=True):
+                pass
+        assert seen[0] != seen[1]
+
+    # 2. Duplicate gateway cannot initialize workspace before claim
+    with monkeypatch.context() as mp:
+        profile, config = _configure_startup_profile(tmp_path / "duplicate", mp)
+        mp.setattr(gateway_runtime, "sync_workspace_templates",
+                   lambda _path: pytest.fail("Duplicate startup touched the workspace"))
+        with gateway(profile, sys.prefix):
+            original = inspect_profiles(sys.prefix)
+            with pytest.raises(GatewayAlreadyRunningError):
+                gateway_runtime._run_gateway(config, health_server_enabled=False,
+                                             webui_static_dist=False)
+            assert inspect_profiles(sys.prefix) == original
+
+    # 3. Gateway entrypoint refuses active update or interrupted pending update before initialization
+    for interrupted in (False, True):
+        with monkeypatch.context() as mp:
+            profile, config = _configure_startup_profile(tmp_path / f"blocked_{interrupted}", mp)
+            mp.setattr(gateway_runtime, "sync_workspace_templates",
+                       lambda _path: pytest.fail("Blocked startup touched the workspace"))
+            if interrupted:
+                pending = pending_update_path()
+                pending.parent.mkdir(parents=True, exist_ok=True)
+                pending.write_text("interrupted")
+            with nullcontext() if interrupted else installation_access(updating=True):
+                with pytest.raises(InstallationBusyError):
+                    gateway_runtime._run_gateway(config, health_server_enabled=False,
+                                                 webui_static_dist=False)
+            assert inspect_profiles(sys.prefix) == [], f"interrupted={interrupted}"
+            assert not (profile / "workspace").exists(), f"interrupted={interrupted}"
+
+    # 4. Gateway refuses shared data maintenance before initializing writers
+    with monkeypatch.context() as mp:
+        profile, config = _configure_startup_profile(tmp_path / "data_maintenance", mp)
+        mp.setattr(gateway_runtime, "sync_workspace_templates",
+                   lambda _path: pytest.fail("Startup wrote to a store under maintenance"))
+        with data_access([config.workspace_path / "sessions"], updating=True):
+            with pytest.raises(InstallationBusyError, match="data is in use"):
+                gateway_runtime._run_gateway(config, health_server_enabled=False, webui_static_dist=False)
+        assert inspect_profiles(sys.prefix) == []
+        assert not (profile / "workspace").exists()
+
+    # 5. Classic CLI holds data lease before writers and releases on exit
+    with monkeypatch.context() as mp:
+        _, config = _configure_startup_profile(tmp_path / "classic_cli", mp)
+        mp.setattr(cli_agent, "_load_runtime_config", lambda *_args: config)
+        reached = []
+
+        def run_classic(_config, **_kwargs):
+            with pytest.raises(InstallationBusyError):
+                with data_access([config.workspace_path / "sessions"], updating=True):
+                    pytest.fail("Classic CLI did not protect its shared data")
+            reached.append(True)
+            raise RuntimeError("simulated classic runtime exit")
+
+        mp.setattr(cli_agent, "_run_classic", run_classic)
+        with data_access([config.workspace_path / "sessions"], updating=True):
+            with pytest.raises(InstallationBusyError, match="data is in use"):
+                cli_agent.agent(message="hello", classic=True, theme="auto")
+        assert not reached
+        with pytest.raises(RuntimeError, match="simulated classic runtime exit"):
             cli_agent.agent(message="hello", classic=True, theme="auto")
-    assert not reached
-    with pytest.raises(RuntimeError, match="simulated classic runtime exit"):
-        cli_agent.agent(message="hello", classic=True, theme="auto")
-    with data_access([config.workspace_path / "sessions"], updating=True):
-        pass
-    assert reached == [True]
+        with data_access([config.workspace_path / "sessions"], updating=True):
+            pass
+        assert reached == [True]
 
 
-@pytest.mark.skipif(os.name == "nt", reason="Graceful SIGTERM proof uses the POSIX gateway handler")
-def test_actual_gateway_startup_records_custom_home_and_graceful_exit(private_home, tmp_path):
+@pytest.mark.skipif(os.name == "nt", reason="Graceful SIGTERM and recorded launch lifecycle use POSIX gateway handling")
+def test_actual_gateway_lifecycle_and_recorded_launch_restart(tmp_path, monkeypatch):
     import http.client
 
-    source = """
+    from nanobot.config.home import set_home_path
+    from nanobot.gateway.runtime import GatewayInstance, GatewayRuntime
+
+    # 1. Foreground gateway startup records custom home and handles graceful SIGTERM
+    with monkeypatch.context() as mp:
+        fg_dir = tmp_path / "foreground"
+        fg_home = fg_dir / "private home"
+        fg_home.mkdir(parents=True)
+        mp.setenv("HOME", str(fg_home))
+        mp.setenv("USERPROFILE", str(fg_home))
+        source = """
 import sys
 from pathlib import Path
 from nanobot.config.home import set_home_path
@@ -322,147 +337,147 @@ config = Config.model_validate({'agents': {'defaults': {'workspace': str(profile
 with installation_access():
     gateway_runtime._run_gateway(config, webui_static_dist=False, unconfigured_provider_error='No provider for lifecycle test')
 """
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        port = listener.getsockname()[1]
-    profile = tmp_path / "actual gateway"
-    profile.mkdir()
-    process = subprocess.Popen([sys.executable, "-c", source, str(profile), str(port)],
-                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    try:
-        deadline = time.monotonic() + 20
-        while True:
-            if process.poll() is not None:
-                pytest.fail(process.stdout.read())
-            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=0.2)
-            try:
-                connection.request("GET", "/health")
-                response = connection.getresponse()
-                if response.status == 200 and json.loads(response.read())["ready"]:
-                    break
-            except (OSError, http.client.HTTPException):
-                pass
-            finally:
-                connection.close()
-            assert time.monotonic() < deadline, "Isolated gateway did not become ready"
-            time.sleep(0.05)
-        observed = inspect_profiles(sys.prefix)
-        assert len(observed) == 1 and observed[0].state == "running"
-        assert observed[0].receipt.home == str(profile)
-        assert observed[0].receipt.config == str(profile / "config data/config.json")
-        assert observed[0].receipt.data_dir == str(profile)
-        assert observed[0].receipt.state_path == str(profile / "run" / "gateway.json")
-        assert observed[0].receipt.workspace == str(profile / "workspace")
-        assert observed[0].receipt.pid == process.pid
-        process.send_signal(signal.SIGTERM)
-        output, _ = process.communicate(timeout=15)
-        assert process.returncode == 0, output
-        after = inspect_profiles(sys.prefix)
-        assert after[0].state == "stopped" and not after[0].receipt.active
-        assert after[0].receipt.run_id == observed[0].receipt.run_id
-    finally:
-        if process.poll() is None:
-            process.terminate()
-            process.communicate(timeout=15)
-
-
-@pytest.mark.skipif(os.name == "nt", reason="Native Windows graceful lifecycle needs its own execution evidence")
-@pytest.mark.parametrize("selected_home,explicit_workspace", [(False, False), (True, False), (True, True)])
-def test_recorded_launch_restarts_same_actual_gateway(private_home, tmp_path, monkeypatch,
-                                                     selected_home, explicit_workspace):
-    from nanobot.config.home import set_home_path
-    from nanobot.gateway.runtime import GatewayInstance, GatewayRuntime
-
-    profile = tmp_path / "gateway home" if selected_home else private_home / ".nanobot"
-    workspace = tmp_path / "中文 user project"
-    config_path = profile / "config data/config.json" if selected_home else profile / "config.json"
-    working_directory = tmp_path / "original working directory"
-    config_path.parent.mkdir(parents=True)
-    working_directory.mkdir()
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        port = listener.getsockname()[1]
-    config_path.write_text(json.dumps({
-        "agents": {"defaults": {"workspace": str(workspace), "dream": {"enabled": False},
-                                "provider": "custom", "model": "lifecycle-fixture"}},
-        "providers": {"custom": {"apiKey": "fixture-not-a-secret", "apiBase": "http://127.0.0.1:1/v1"}},
-        "gateway": {"host": "127.0.0.1", "port": port, "heartbeat": {"enabled": False}},
-        "channels": {"websocket": {"enabled": False}},
-    }))
-    monkeypatch.setattr("nanobot.config.home._home_path", None)
-    if selected_home:
-        set_home_path(profile)
-    instance = GatewayInstance.resolve(config_path=config_path,
-                                       workspace=str(workspace) if explicit_workspace else None)
-    source_root = str(Path(__file__).resolve().parents[1])
-    bootstrap = (
-        f"import sys; sys.path.insert(0, {source_root!r})\n"
-        "from nanobot.cli.entry import main\nmain()\n"
-    )
-    processes = []
-    launch_directory = working_directory
-
-    def launch(command, **kwargs):
-        child = subprocess.Popen([command[0], "-c", bootstrap, *command[3:]],
-                                 cwd=launch_directory, **kwargs)
-        processes.append(child)
-        return child
-
-    runtime = GatewayRuntime(paths=instance.paths, python_executable=sys.executable, popen=launch)
-
-    def ready_profile():
-        deadline = time.monotonic() + 20
-        while True:
-            assert processes[-1].poll() is None, "\n".join(runtime.read_log_tail(tail=20))
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+        profile = fg_dir / "actual gateway"
+        profile.mkdir()
+        process = subprocess.Popen([sys.executable, "-c", source, str(profile), str(port)],
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        try:
+            deadline = time.monotonic() + 20
+            while True:
+                if process.poll() is not None:
+                    pytest.fail(process.stdout.read())
+                connection = http.client.HTTPConnection("127.0.0.1", port, timeout=0.2)
+                try:
+                    connection.request("GET", "/health")
+                    response = connection.getresponse()
+                    if response.status == 200 and json.loads(response.read())["ready"]:
+                        break
+                except (OSError, http.client.HTTPException):
+                    pass
+                finally:
+                    connection.close()
+                assert time.monotonic() < deadline, "Isolated gateway did not become ready"
+                time.sleep(0.05)
             observed = inspect_profiles(sys.prefix)
-            if runtime.status().ready and observed and observed[0].state == "running":
-                return observed[0].receipt
-            assert time.monotonic() < deadline, "Isolated gateway did not become ready"
-            time.sleep(0.05)
-
-    try:
-        assert runtime.start_background(instance.start_options(port=port, verbose=True)).ok
-        before = ready_profile()
-        assert before.launch is not None
-        assert before.launch.home == (str(profile) if selected_home else None)
-        assert before.launch.config_path == (str(config_path) if selected_home else None)
-        assert before.launch.workspace == (str(workspace) if explicit_workspace else None)
-        assert before.launch.working_directory == str(working_directory)
-        assert before.launch.verbose
-        assert before.launch_mode == "background" and before.launch.lifetime == "explicit"
-        assert "fixture-not-a-secret" not in before.model_dump_json()
-        with pytest.raises(ValueError, match="reviewed instance"):
-            verify_restarted_profile(before, version=before.version)
-        assert runtime.stop(timeout_s=10).ok
-        assert processes[-1].wait(timeout=10) == 0
-        stopped = inspect_profiles(sys.prefix)[0].receipt
-        assert stopped.launch == before.launch and not stopped.active
-
-        monkeypatch.chdir(tmp_path)
-        launch_directory = Path(before.launch.working_directory)
-        assert runtime.start_background(before.launch.options(port=before.port)).ok
-        after = ready_profile()
-        assert verify_restarted_profile(before, version=after.version) == after
-        assert not runtime.verify_ready(before.health_identity)
-        with pytest.raises(ValueError, match="target version"):
-            verify_restarted_profile(before, version="999.0.0")
-        assert after.run_id != before.run_id and after.pid != before.pid
-        assert after.launch == before.launch
-        for field in ("id", "environment", "python", "package", "version", "home", "data_dir",
-                      "config", "workspace", "state_path", "log_path", "port", "launch_mode"):
-            assert getattr(after, field) == getattr(before, field), field
-        assert runtime.stop(timeout_s=10).ok
-        assert processes[-1].wait(timeout=10) == 0
-        assert inspect_profiles(sys.prefix)[0].state == "stopped"
-        with pytest.raises(ValueError, match="not running"):
-            verify_restarted_profile(before, version=after.version)
-    finally:
-        if runtime.status().running:
-            runtime.stop(timeout_s=10)
-        for process in processes:
+            assert len(observed) == 1 and observed[0].state == "running"
+            assert observed[0].receipt.home == str(profile)
+            assert observed[0].receipt.config == str(profile / "config data/config.json")
+            assert observed[0].receipt.data_dir == str(profile)
+            assert observed[0].receipt.state_path == str(profile / "run" / "gateway.json")
+            assert observed[0].receipt.workspace == str(profile / "workspace")
+            assert observed[0].receipt.pid == process.pid
+            process.send_signal(signal.SIGTERM)
+            output, _ = process.communicate(timeout=15)
+            assert process.returncode == 0, output
+            after = inspect_profiles(sys.prefix)
+            assert after[0].state == "stopped" and not after[0].receipt.active
+            assert after[0].receipt.run_id == observed[0].receipt.run_id
+        finally:
             if process.poll() is None:
                 process.terminate()
-            process.wait(timeout=10)
+                process.communicate(timeout=15)
+
+    # 2. Recorded launch restarts the same actual gateway across home/workspace configurations
+    for idx, (selected_home, explicit_workspace) in enumerate([(False, False), (True, False), (True, True)]):
+        with monkeypatch.context() as mp:
+            case_dir = tmp_path / f"restart_{idx}"
+            case_home = case_dir / "private home"
+            case_home.mkdir(parents=True)
+            mp.setenv("HOME", str(case_home))
+            mp.setenv("USERPROFILE", str(case_home))
+            profile = case_dir / "gateway home" if selected_home else case_home / ".nanobot"
+            workspace = case_dir / "中文 user project"
+            config_path = profile / "config data/config.json" if selected_home else profile / "config.json"
+            working_directory = case_dir / "original working directory"
+            config_path.parent.mkdir(parents=True)
+            working_directory.mkdir()
+            with socket.socket() as listener:
+                listener.bind(("127.0.0.1", 0))
+                port = listener.getsockname()[1]
+            config_path.write_text(json.dumps({
+                "agents": {"defaults": {"workspace": str(workspace), "dream": {"enabled": False},
+                                        "provider": "custom", "model": "lifecycle-fixture"}},
+                "providers": {"custom": {"apiKey": "fixture-not-a-secret", "apiBase": "http://127.0.0.1:1/v1"}},
+                "gateway": {"host": "127.0.0.1", "port": port, "heartbeat": {"enabled": False}},
+                "channels": {"websocket": {"enabled": False}},
+            }))
+            mp.setattr("nanobot.config.home._home_path", None)
+            if selected_home:
+                set_home_path(profile)
+            instance = GatewayInstance.resolve(config_path=config_path,
+                                               workspace=str(workspace) if explicit_workspace else None)
+            source_root = str(Path(__file__).resolve().parents[1])
+            bootstrap = (
+                f"import sys; sys.path.insert(0, {source_root!r})\n"
+                "from nanobot.cli.entry import main\nmain()\n"
+            )
+            processes = []
+            launch_directory = working_directory
+
+            def launch(command, **kwargs):
+                child = subprocess.Popen([command[0], "-c", bootstrap, *command[3:]],
+                                         cwd=launch_directory, **kwargs)
+                processes.append(child)
+                return child
+
+            runtime = GatewayRuntime(paths=instance.paths, python_executable=sys.executable, popen=launch)
+
+            def ready_profile():
+                deadline = time.monotonic() + 20
+                while True:
+                    assert processes[-1].poll() is None, "\n".join(runtime.read_log_tail(tail=20))
+                    observed = inspect_profiles(sys.prefix)
+                    if runtime.status().ready and observed and observed[0].state == "running":
+                        return observed[0].receipt
+                    assert time.monotonic() < deadline, "Isolated gateway did not become ready"
+                    time.sleep(0.05)
+
+            try:
+                assert runtime.start_background(instance.start_options(port=port, verbose=True)).ok
+                before = ready_profile()
+                assert before.launch is not None
+                assert before.launch.home == (str(profile) if selected_home else None)
+                assert before.launch.config_path == (str(config_path) if selected_home else None)
+                assert before.launch.workspace == (str(workspace) if explicit_workspace else None)
+                assert before.launch.working_directory == str(working_directory)
+                assert before.launch.verbose
+                assert before.launch_mode == "background" and before.launch.lifetime == "explicit"
+                assert "fixture-not-a-secret" not in before.model_dump_json()
+                with pytest.raises(ValueError, match="reviewed instance"):
+                    verify_restarted_profile(before, version=before.version)
+                assert runtime.stop(timeout_s=10).ok
+                assert processes[-1].wait(timeout=10) == 0
+                stopped = inspect_profiles(sys.prefix)[0].receipt
+                assert stopped.launch == before.launch and not stopped.active
+
+                mp.chdir(case_dir)
+                launch_directory = Path(before.launch.working_directory)
+                assert runtime.start_background(before.launch.options(port=before.port)).ok
+                after = ready_profile()
+                assert verify_restarted_profile(before, version=after.version) == after
+                assert not runtime.verify_ready(before.health_identity)
+                with pytest.raises(ValueError, match="target version"):
+                    verify_restarted_profile(before, version="999.0.0")
+                assert after.run_id != before.run_id and after.pid != before.pid
+                assert after.launch == before.launch
+                for field in ("id", "environment", "python", "package", "version", "home", "data_dir",
+                              "config", "workspace", "state_path", "log_path", "port", "launch_mode"):
+                    assert getattr(after, field) == getattr(before, field), field
+                assert runtime.stop(timeout_s=10).ok
+                assert processes[-1].wait(timeout=10) == 0
+                assert inspect_profiles(sys.prefix)[0].state == "stopped"
+                with pytest.raises(ValueError, match="not running"):
+                    verify_restarted_profile(before, version=after.version)
+            finally:
+                if runtime.status().running:
+                    runtime.stop(timeout_s=10)
+                for process in processes:
+                    if process.poll() is None:
+                        process.terminate()
+                    process.wait(timeout=10)
 
 
 @pytest.mark.asyncio

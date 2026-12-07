@@ -20,16 +20,18 @@ from nanobot.webui.skills_marketplace import (
 
 
 @pytest.mark.asyncio
-async def test_search_marketplace_skills_filters_and_marks_installed(
+async def test_search_trending_and_error_handling(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    skill_dir = tmp_path / "skills" / "react-testing"
+    # skills.sh search filters invalid/path-traversal entries and formats metadata.
+    case1 = tmp_path / "skills_sh_search"
+    skill_dir = case1 / "skills" / "react-testing"
     skill_dir.mkdir(parents=True)
     (skill_dir / "SKILL.md").write_text("---\nname: react-testing\n---\n", encoding="utf-8")
     seen: dict[str, Any] = {}
 
-    class FakeResponse:
+    class SearchResponse:
         def raise_for_status(self) -> None:
             pass
 
@@ -47,30 +49,21 @@ async def test_search_marketplace_skills_filters_and_marks_installed(
                 ]
             }
 
-    class FakeClient:
-        async def __aenter__(self) -> "FakeClient":
+    class SearchClient:
+        async def __aenter__(self) -> "SearchClient":
             return self
 
         async def __aexit__(self, *_args: object) -> None:
             pass
 
-        async def get(self, url: str, *, params: dict[str, object]) -> FakeResponse:
+        async def get(self, url: str, *, params: dict[str, object]) -> SearchResponse:
             seen.update(url=url, params=params)
-            return FakeResponse()
+            return SearchResponse()
 
-    monkeypatch.setattr(
-        "nanobot.webui.skills_marketplace.httpx.AsyncClient",
-        lambda **_kwargs: FakeClient(),
-    )
-    monkeypatch.setattr(
-        "nanobot.webui.skills_marketplace.skills_install_supported",
-        lambda: True,
-    )
-    payload = await search_marketplace_skills(
-        "  react   testing  ",
-        tmp_path,
-        provider="skills_sh",
-    )
+    with monkeypatch.context() as mp:
+        mp.setattr("nanobot.webui.skills_marketplace.httpx.AsyncClient", lambda **_kwargs: SearchClient())
+        mp.setattr("nanobot.webui.skills_marketplace.skills_install_supported", lambda: True)
+        payload = await search_marketplace_skills("  react   testing  ", case1, provider="skills_sh")
 
     assert seen == {
         "url": "https://skills.sh/api/search",
@@ -97,15 +90,12 @@ async def test_search_marketplace_skills_filters_and_marks_installed(
         ],
     }
 
+    # skillhub search normalizes provider metadata.
+    case2 = tmp_path / "skillhub_search"
+    case2.mkdir()
+    seen.clear()
 
-@pytest.mark.asyncio
-async def test_search_skillhub_skills_normalizes_provider_metadata(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    seen: dict[str, Any] = {}
-
-    class FakeResponse:
+    class SkillhubResponse:
         def raise_for_status(self) -> None:
             pass
 
@@ -126,34 +116,27 @@ async def test_search_skillhub_skills_normalizes_provider_metadata(
                 ]
             }
 
-    class FakeClient:
-        async def __aenter__(self) -> "FakeClient":
+    class SkillhubClient:
+        async def __aenter__(self) -> "SkillhubClient":
             return self
 
         async def __aexit__(self, *_args: object) -> None:
             pass
 
-        async def get(self, url: str, *, params: dict[str, object]) -> FakeResponse:
+        async def get(self, url: str, *, params: dict[str, object]) -> SkillhubResponse:
             seen.update(url=url, params=params)
-            return FakeResponse()
+            return SkillhubResponse()
 
-    monkeypatch.setattr(
-        "nanobot.webui.skills_marketplace.httpx.AsyncClient",
-        lambda **_kwargs: FakeClient(),
-    )
-
-    payload = await search_marketplace_skills(
-        " ima ",
-        tmp_path,
-        provider="skillhub",
-    )
+    with monkeypatch.context() as mp:
+        mp.setattr("nanobot.webui.skills_marketplace.httpx.AsyncClient", lambda **_kwargs: SkillhubClient())
+        hub_payload = await search_marketplace_skills(" ima ", case2, provider="skillhub")
 
     assert seen == {
         "url": "https://api.skillhub.cn/api/v1/search",
         "params": {"q": "ima", "limit": 20},
     }
-    assert payload["provider"] == "skillhub"
-    assert payload["skills"] == [
+    assert hub_payload["provider"] == "skillhub"
+    assert hub_payload["skills"] == [
         {
             "id": "skillhub:ima-skills",
             "skill_id": "ima-skills",
@@ -173,14 +156,7 @@ async def test_search_skillhub_skills_normalizes_provider_metadata(
         }
     ]
 
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("listing", ["search", "trending"])
-async def test_skillhub_listings_link_to_public_skill_details(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    listing: str,
-) -> None:
+    # skillhub search and trending listings both link to public skill details URL.
     row = {
         "slug": "mail-agent-goose",
         "displayName": "邮件管理器",
@@ -188,143 +164,102 @@ async def test_skillhub_listings_link_to_public_skill_details(
         "version": "2.2.0",
         "homepage": "https://api.skillhub.cn/user_a3ed06bc/mail-agent-goose",
     }
+    for listing in ("search", "trending"):
+        listing_dir = tmp_path / f"skillhub_listing_{listing}"
+        listing_dir.mkdir()
 
-    def respond(request: httpx.Request) -> httpx.Response:
-        if listing == "search":
-            assert request.url.path == "/api/v1/search"
-            return httpx.Response(200, json={"results": [row]})
-        assert request.url.path == "/api/v1/showcase/trending"
-        return httpx.Response(200, json={"skills": [row]})
+        def respond(request: httpx.Request, _listing: str = listing) -> httpx.Response:
+            if _listing == "search":
+                assert request.url.path == "/api/v1/search"
+                return httpx.Response(200, json={"results": [row]})
+            assert request.url.path == "/api/v1/showcase/trending"
+            return httpx.Response(200, json={"skills": [row]})
 
-    monkeypatch.setattr(
-        "nanobot.webui.skills_marketplace._skillhub_client",
-        lambda: httpx.AsyncClient(transport=httpx.MockTransport(respond)),
-    )
+        with monkeypatch.context() as mp:
+            mp.setattr(
+                "nanobot.webui.skills_marketplace._skillhub_client",
+                lambda _respond=respond: httpx.AsyncClient(transport=httpx.MockTransport(_respond)),
+            )
+            if listing == "search":
+                listing_payload = await search_marketplace_skills(
+                    "@user_a3ed06bc/mail-agent-goose", listing_dir, provider="skillhub",
+                )
+            else:
+                listing_payload = await trending_marketplace_skills(listing_dir, provider="skillhub")
 
-    if listing == "search":
-        payload = await search_marketplace_skills(
-            "@user_a3ed06bc/mail-agent-goose", tmp_path, provider="skillhub",
-        )
-    else:
-        payload = await trending_marketplace_skills(tmp_path, provider="skillhub")
+        assert len(listing_payload["skills"]) == 1, listing
+        assert listing_payload["skills"][0]["url"] == (
+            "https://skillhub.cn/skills/user_a3ed06bc/mail-agent-goose"
+        ), listing
 
-    assert len(payload["skills"]) == 1
-    assert payload["skills"][0]["url"] == (
-        "https://skillhub.cn/skills/user_a3ed06bc/mail-agent-goose"
-    )
-
-
-@pytest.mark.asyncio
-async def test_trending_marketplace_skills_diversifies_sources_and_keeps_rank(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    class FakeResponse:
+    # skills.sh trending diversifies sources and preserves original rank.
+    class TrendingResponse:
         def raise_for_status(self) -> None:
             pass
 
         def json(self) -> dict[str, Any]:
             return {
                 "skills": [
-                    {
-                        "name": "First",
-                        "skillId": "first",
-                        "source": "acme/skills",
-                        "installs": 50,
-                    },
-                    {
-                        "name": "Second from same source",
-                        "skillId": "second",
-                        "source": "acme/skills",
-                        "installs": 49,
-                    },
-                    {
-                        "name": "Another",
-                        "skillId": "another",
-                        "source": "other/skills",
-                        "installs": 30,
-                    },
+                    {"name": "First", "skillId": "first", "source": "acme/skills", "installs": 50},
+                    {"name": "Second from same source", "skillId": "second", "source": "acme/skills", "installs": 49},
+                    {"name": "Another", "skillId": "another", "source": "other/skills", "installs": 30},
                 ]
             }
 
-    class FakeClient:
-        async def __aenter__(self) -> "FakeClient":
+    class TrendingClient:
+        async def __aenter__(self) -> "TrendingClient":
             return self
 
         async def __aexit__(self, *_args: object) -> None:
             pass
 
-        async def get(self, url: str) -> FakeResponse:
+        async def get(self, url: str) -> TrendingResponse:
             assert url == "https://skills.sh/api/skills/trending/0"
-            return FakeResponse()
+            return TrendingResponse()
 
-    monkeypatch.setattr(
-        "nanobot.webui.skills_marketplace.httpx.AsyncClient",
-        lambda **_kwargs: FakeClient(),
-    )
-    payload = await trending_marketplace_skills(tmp_path, provider="skills_sh")
-
-    assert payload["period"] == "24h"
-    assert [(skill["name"], skill["rank"]) for skill in payload["skills"]] == [
+    with monkeypatch.context() as mp:
+        mp.setattr("nanobot.webui.skills_marketplace.httpx.AsyncClient", lambda **_kwargs: TrendingClient())
+        trending = await trending_marketplace_skills(tmp_path / "trending", provider="skills_sh")
+    assert trending["period"] == "24h"
+    assert [(skill["name"], skill["rank"]) for skill in trending["skills"]] == [
         ("First", 1),
         ("Another", 3),
     ]
 
-
-@pytest.mark.asyncio
-async def test_marketplace_skill_trends_returns_history_separately(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    class FakeResponse:
+    # Trend history combines cached weekly installs with scraped page values and skips invalid ids.
+    class TrendPageResponse:
         text = r"<script>\"values\":[3,5,8,13]</script>"
 
         def raise_for_status(self) -> None:
             pass
 
-    class FakeClient:
-        async def __aenter__(self) -> "FakeClient":
+    class TrendPageClient:
+        async def __aenter__(self) -> "TrendPageClient":
             return self
 
         async def __aexit__(self, *_args: object) -> None:
             pass
 
-        async def get(self, url: str) -> FakeResponse:
+        async def get(self, url: str) -> TrendPageResponse:
             assert url == "https://www.skills.sh/other/skills/second"
-            return FakeResponse()
+            return TrendPageResponse()
 
     async def weekly_installs(_client: object) -> dict[tuple[str, str], list[int]]:
-        return {
-            ("acme/skills", "first"): [2, 4, 3, 8],
+        return {("acme/skills", "first"): [2, 4, 3, 8]}
+
+    with monkeypatch.context() as mp:
+        mp.setattr("nanobot.webui.skills_marketplace.httpx.AsyncClient", lambda **_kwargs: TrendPageClient())
+        mp.setattr("nanobot.webui.skills_marketplace._load_weekly_installs", weekly_installs)
+        assert await marketplace_skill_trends(
+            ["acme/skills/first", "other/skills/second", "invalid"]
+        ) == {
+            "trends": {
+                "acme/skills/first": [2, 4, 3, 8],
+                "other/skills/second": [3, 5, 8, 13],
+            }
         }
 
-    monkeypatch.setattr(
-        "nanobot.webui.skills_marketplace.httpx.AsyncClient",
-        lambda **_kwargs: FakeClient(),
-    )
-    monkeypatch.setattr(
-        "nanobot.webui.skills_marketplace._load_weekly_installs",
-        weekly_installs,
-    )
-
-    assert await marketplace_skill_trends(
-        [
-            "acme/skills/first",
-            "other/skills/second",
-            "invalid",
-        ]
-    ) == {
-        "trends": {
-            "acme/skills/first": [2, 4, 3, 8],
-            "other/skills/second": [3, 5, 8, 13],
-        }
-    }
-
-
-@pytest.mark.asyncio
-async def test_search_marketplace_skills_returns_safe_upstream_error(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+    # Upstream network errors return a safe 502 SkillsMarketplaceError.
     class FailingClient:
         async def __aenter__(self) -> "FailingClient":
             return self
@@ -335,23 +270,21 @@ async def test_search_marketplace_skills_returns_safe_upstream_error(
         async def get(self, *_args: object, **_kwargs: object) -> None:
             raise httpx.ConnectError("private network detail")
 
-    monkeypatch.setattr(
-        "nanobot.webui.skills_marketplace.httpx.AsyncClient",
-        lambda **_kwargs: FailingClient(),
-    )
-
-    with pytest.raises(SkillsMarketplaceError) as exc_info:
-        await search_marketplace_skills("react", tmp_path, provider="skills_sh")
-
+    with monkeypatch.context() as mp:
+        mp.setattr("nanobot.webui.skills_marketplace.httpx.AsyncClient", lambda **_kwargs: FailingClient())
+        with pytest.raises(SkillsMarketplaceError) as exc_info:
+            await search_marketplace_skills("react", tmp_path, provider="skills_sh")
     assert exc_info.value.status == 502
     assert exc_info.value.message == "skills.sh search is temporarily unavailable"
 
 
 @pytest.mark.asyncio
-async def test_install_marketplace_skill_uses_official_cli_and_workspace(
+async def test_install_skills_sh_cli_and_idempotency(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    install_dir = tmp_path / "fresh"
+    install_dir.mkdir()
     seen: dict[str, Any] = {}
 
     class FakeProcess:
@@ -360,10 +293,7 @@ async def test_install_marketplace_skill_uses_official_cli_and_workspace(
         async def communicate(self) -> tuple[bytes, None]:
             skill_dir = Path(seen["cwd"]) / "skills" / "react-testing"
             skill_dir.mkdir(parents=True)
-            (skill_dir / "SKILL.md").write_text(
-                "---\nname: react-testing\n---\n",
-                encoding="utf-8",
-            )
+            (skill_dir / "SKILL.md").write_text("---\nname: react-testing\n---\n", encoding="utf-8")
             return b"installed", None
 
         def kill(self) -> None:
@@ -373,26 +303,18 @@ async def test_install_marketplace_skill_uses_official_cli_and_workspace(
         seen.update(command=command, **kwargs)
         return FakeProcess()
 
-    monkeypatch.setattr(
-        "nanobot.webui.skills_marketplace.shutil.which",
-        lambda executable: "/usr/local/bin/npx" if executable == "npx" else None,
-    )
-    monkeypatch.setattr(
-        "nanobot.webui.skills_marketplace.asyncio.create_subprocess_exec",
-        create_subprocess_exec,
-    )
+    with monkeypatch.context() as mp:
+        mp.setattr(
+            "nanobot.webui.skills_marketplace.shutil.which",
+            lambda executable: "/usr/local/bin/npx" if executable == "npx" else None,
+        )
+        mp.setattr(
+            "nanobot.webui.skills_marketplace.asyncio.create_subprocess_exec",
+            create_subprocess_exec,
+        )
+        result = await install_marketplace_skill("acme/agent-skills", "react-testing", install_dir)
 
-    result = await install_marketplace_skill(
-        "acme/agent-skills",
-        "react-testing",
-        tmp_path,
-    )
-
-    assert result == {
-        "installed": True,
-        "already_installed": False,
-        "name": "react-testing",
-    }
+    assert result == {"installed": True, "already_installed": False, "name": "react-testing"}
     assert seen["command"] == (
         "/usr/local/bin/npx",
         "--yes",
@@ -406,17 +328,31 @@ async def test_install_marketplace_skill_uses_official_cli_and_workspace(
         "--copy",
         "--yes",
     )
-    assert Path(seen["cwd"]).parent == tmp_path.resolve() / "skills"
+    assert Path(seen["cwd"]).parent == install_dir.resolve() / "skills"
     assert not Path(seen["cwd"]).exists()
-    assert (tmp_path / "skills" / "react-testing" / "SKILL.md").is_file()
+    assert (install_dir / "skills" / "react-testing" / "SKILL.md").is_file()
     assert seen["env"]["DISABLE_TELEMETRY"] == "1"
+
+    # Already-installed skill with matching origin is idempotent and skips subprocess launch.
+    idem_dir = tmp_path / "idempotent"
+    existing_dir = idem_dir / "skills" / "already-here"
+    existing_dir.mkdir(parents=True)
+    (existing_dir / "SKILL.md").write_text("---\nname: already-here\n---\n", encoding="utf-8")
+    (existing_dir / ".nanobot-origin.json").write_text(json.dumps({
+        "provider": "skills_sh", "source": "acme/agent-skills", "skill_id": "already-here",
+    }), encoding="utf-8")
+    with monkeypatch.context() as mp:
+        mp.setattr("nanobot.webui.skills_marketplace.asyncio.create_subprocess_exec", pytest.fail)
+        idem_result = await install_marketplace_skill("acme/agent-skills", "already-here", idem_dir)
+    assert idem_result == {"installed": True, "already_installed": True, "name": "already-here"}
 
 
 @pytest.mark.asyncio
-async def test_install_skillhub_skill_checks_fingerprint_and_extracts_safely(
+async def test_install_skillhub_fingerprint_and_security_guards(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # SkillHub download verifies content hash, extracts safely, writes origin, and is idempotent.
     archive_buffer = io.BytesIO()
     skill_content = b"---\nname: ima-skills\ndescription: Tencent knowledge skill.\n---\n"
     with zipfile.ZipFile(archive_buffer, "w", zipfile.ZIP_DEFLATED) as archive:
@@ -468,12 +404,7 @@ async def test_install_skillhub_skill_checks_fingerprint_and_extracts_safely(
         async def __aexit__(self, *_args: object) -> None:
             pass
 
-        async def get(
-            self,
-            url: str,
-            *,
-            params: dict[str, str] | None = None,
-        ) -> FakeResponse:
+        async def get(self, url: str, *, params: dict[str, str] | None = None) -> FakeResponse:
             if url.endswith("/signature"):
                 return FakeResponse(payload={"signed": True, "content_hash": content_hash})
             assert url == "https://api.skillhub.cn/api/v1/download"
@@ -488,13 +419,7 @@ async def test_install_skillhub_skill_checks_fingerprint_and_extracts_safely(
                 },
             )
 
-        def stream(
-            self,
-            method: str,
-            url: str,
-            *,
-            headers: dict[str, str],
-        ) -> FakeResponse:
+        def stream(self, method: str, url: str, *, headers: dict[str, str]) -> FakeResponse:
             assert method == "GET"
             assert url.endswith("/skills/ima-skills.zip")
             assert "application/zip" in headers["Accept"]
@@ -503,36 +428,26 @@ async def test_install_skillhub_skill_checks_fingerprint_and_extracts_safely(
                 content=archive_bytes,
             )
 
-    monkeypatch.setattr(
-        "nanobot.webui.skills_marketplace.httpx.AsyncClient",
-        lambda **_kwargs: FakeClient(),
-    )
+    with monkeypatch.context() as mp:
+        mp.setattr("nanobot.webui.skills_marketplace.httpx.AsyncClient", lambda **_kwargs: FakeClient())
+        result = await install_marketplace_skill(
+            "", "ima-skills", tmp_path, provider="skillhub", version="1.1.8",
+        )
+        assert result == {
+            "installed": True,
+            "already_installed": False,
+            "name": "ima-skills",
+            "provider": "skillhub",
+            "version": "1.1.8",
+        }
+        assert (tmp_path / "skills" / "ima-skills" / "SKILL.md").read_bytes() == skill_content
+        assert json.loads((tmp_path / "skills" / "ima-skills" / ".nanobot-origin.json").read_text()) == {
+            "provider": "skillhub", "source": "", "skill_id": "ima-skills",
+        }
+        assert (await install_marketplace_skill("", "ima-skills", tmp_path, provider="skillhub"))["already_installed"]
 
-    result = await install_marketplace_skill(
-        "",
-        "ima-skills",
-        tmp_path,
-        provider="skillhub",
-        version="1.1.8",
-    )
-
-    assert result == {
-        "installed": True,
-        "already_installed": False,
-        "name": "ima-skills",
-        "provider": "skillhub",
-        "version": "1.1.8",
-    }
-    assert (tmp_path / "skills" / "ima-skills" / "SKILL.md").read_bytes() == skill_content
-    assert json.loads((tmp_path / "skills" / "ima-skills" / ".nanobot-origin.json").read_text()) == {
-        "provider": "skillhub", "source": "", "skill_id": "ima-skills",
-    }
-    assert (await install_marketplace_skill("", "ima-skills", tmp_path, provider="skillhub"))["already_installed"]
-
-
-@pytest.mark.parametrize(
-    ("url", "valid"),
-    [
+    # Download URL validation allows only pinned HTTPS cloud hosts.
+    url_cases = [
         ("https://skillhub.cos.myqcloud.com/skills/example.zip", True),
         ("https://skillhub.cos.myqcloud.com:443/skills/example.zip", True),
         ("http://skillhub.cos.myqcloud.com/skills/example.zip", False),
@@ -540,51 +455,19 @@ async def test_install_skillhub_skill_checks_fingerprint_and_extracts_safely(
         ("https://skillhub.cos.myqcloud.com.evil.example/skill.zip", False),
         ("https://user@skillhub.cos.myqcloud.com/skill.zip", False),
         ("https://skillhub.cos.myqcloud.com:not-a-port/skill.zip", False),
-    ],
-)
-def test_skillhub_download_url_allows_only_pinned_cloud_hosts(
-    url: str,
-    valid: bool,
-) -> None:
-    assert _valid_skillhub_download_url(url) is valid
+    ]
+    for url, valid in url_cases:
+        assert _valid_skillhub_download_url(url) is valid, url
 
-
-def test_skillhub_archive_rejects_path_traversal() -> None:
-    archive_buffer = io.BytesIO()
-    with zipfile.ZipFile(archive_buffer, "w") as archive:
+    # Archive validation rejects path traversal entries.
+    traversal_buf = io.BytesIO()
+    with zipfile.ZipFile(traversal_buf, "w") as archive:
         archive.writestr("SKILL.md", "---\nname: safe\n---\n")
         archive.writestr("../outside.sh", "#!/bin/sh\n")
-    archive_buffer.seek(0)
-
-    with zipfile.ZipFile(archive_buffer) as archive:
+    traversal_buf.seek(0)
+    with zipfile.ZipFile(traversal_buf) as archive:
         with pytest.raises(SkillsMarketplaceError, match="unsafe path"):
             _validated_skillhub_entries(archive)
-
-
-@pytest.mark.asyncio
-async def test_install_marketplace_skill_is_idempotent(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    skill_dir = tmp_path / "skills" / "already-here"
-    skill_dir.mkdir(parents=True)
-    (skill_dir / "SKILL.md").write_text("---\nname: already-here\n---\n", encoding="utf-8")
-    (skill_dir / ".nanobot-origin.json").write_text(json.dumps({
-        "provider": "skills_sh", "source": "acme/agent-skills", "skill_id": "already-here",
-    }), encoding="utf-8")
-    launch = pytest.fail
-    monkeypatch.setattr(
-        "nanobot.webui.skills_marketplace.asyncio.create_subprocess_exec",
-        launch,
-    )
-
-    result = await install_marketplace_skill("acme/agent-skills", "already-here", tmp_path)
-
-    assert result == {
-        "installed": True,
-        "already_installed": True,
-        "name": "already-here",
-    }
 
 
 @pytest.mark.asyncio

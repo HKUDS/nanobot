@@ -4,8 +4,6 @@ from copy import deepcopy
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
-import pytest
-
 from nanobot.agent.tools.base import Tool, tool_parameters
 from nanobot.agent.tools.mcp import MCPToolWrapper
 from nanobot.agent.tools.mcp_metadata import MCPServerInfo
@@ -27,22 +25,6 @@ class CountingTool(Tool):
     async def execute(self, **kwargs):
         self.calls.append(kwargs)
         return "ok"
-
-
-async def test_model_can_correct_type_error_and_retry():
-    tool = CountingTool()
-    registry = ToolRegistry()
-    registry.register(tool)
-    arguments = {"count": "123"}
-
-    result = await registry.execute(tool.name, arguments)
-
-    assert is_tool_error_result(result)
-    assert "count: '123' is not of type 'integer'" in result
-    assert arguments == {"count": "123"}
-    assert tool.calls == []
-    assert await registry.execute(tool.name, {"count": 123}) == "ok"
-    assert tool.calls == [{"count": 123}]
 
 
 def make_mcp_registry(schema):
@@ -72,56 +54,56 @@ ADDRESS_SCHEMA = {
 }
 
 
-@pytest.mark.parametrize("arguments, expected", [
-    ({"addr": {"zip": "98101"}}, ["addr:", "city", "addr.zip:", "integer"]),
-    ({"addr": "Seattle"}, ["addr:", "object"]),
-    ({"addr": '{"city":"Seattle","zip":98101}'}, ["addr:", "object"]),
-    ({"addr": {"city": "Seattle", "zip": 98101}, "count": {}}, ["count:", "integer", "string"]),
-])
-async def test_mcp_ref_and_union_errors_reach_model(arguments, expected):
-    registry, wrapper, session = make_mcp_registry(deepcopy(ADDRESS_SCHEMA))
-
-    result = await registry.execute(wrapper.name, arguments)
-
+async def test_validation_refs_unions_nullable_discriminator_and_positional_arrays():
+    # Model can correct type error and retry
+    tool = CountingTool()
+    registry = ToolRegistry()
+    registry.register(tool)
+    arguments = {"count": "123"}
+    result = await registry.execute(tool.name, arguments)
     assert is_tool_error_result(result)
-    for text in expected:
-        assert text in result
-    session.call_tool.assert_not_awaited()
+    assert "count: '123' is not of type 'integer'" in result
+    assert arguments == {"count": "123"}
+    assert tool.calls == []
+    assert await registry.execute(tool.name, {"count": 123}) == "ok"
+    assert tool.calls == [{"count": 123}]
 
+    # MCP $ref and union errors reach model without calling server
+    error_cases = [
+        ({"addr": {"zip": "98101"}}, ["addr:", "city", "addr.zip:", "integer"]),
+        ({"addr": "Seattle"}, ["addr:", "object"]),
+        ({"addr": '{"city":"Seattle","zip":98101}'}, ["addr:", "object"]),
+        ({"addr": {"city": "Seattle", "zip": 98101}, "count": {}}, ["count:", "integer", "string"]),
+    ]
+    for bad_args, expected in error_cases:
+        reg, wrapper, session = make_mcp_registry(deepcopy(ADDRESS_SCHEMA))
+        res = await reg.execute(wrapper.name, bad_args)
+        assert is_tool_error_result(res), bad_args
+        for text in expected:
+            assert text in res
+        session.call_tool.assert_not_awaited()
 
-@pytest.mark.parametrize("count", [3, "three"])
-def test_mcp_ref_and_union_accept_valid_arguments(count):
-    registry, wrapper, _ = make_mcp_registry(deepcopy(ADDRESS_SCHEMA))
-    arguments = {"addr": {"city": "Seattle", "zip": 98101}, "count": count}
+    # Valid $ref and union arguments accepted
+    for count in (3, "three"):
+        reg, wrapper, _ = make_mcp_registry(deepcopy(ADDRESS_SCHEMA))
+        valid_args = {"addr": {"city": "Seattle", "zip": 98101}, "count": count}
+        _, prepared, error = reg.prepare_call(wrapper.name, valid_args)
+        assert error is None and prepared == valid_args
 
-    _, prepared, error = registry.prepare_call(wrapper.name, arguments)
-
-    assert error is None
-    assert prepared == arguments
-
-
-def test_mcp_nullable_model_validates_original_schema():
-    schema = deepcopy(ADDRESS_SCHEMA)
-    schema["properties"]["addr"] = {
+    # Nullable model validates original schema without mutation
+    nullable_schema = deepcopy(ADDRESS_SCHEMA)
+    nullable_schema["properties"]["addr"] = {
         "anyOf": [{"$ref": "#/$defs/Address~1model"}, {"type": "null"}],
         "default": None,
     }
-    original = deepcopy(schema)
-    registry, wrapper, _ = make_mcp_registry(schema)
-
+    original = deepcopy(nullable_schema)
+    reg, wrapper, _ = make_mcp_registry(nullable_schema)
     assert wrapper.parameters["properties"]["addr"]["nullable"] is True
-    assert registry.prepare_call(wrapper.name, {"addr": None})[2] is None
-    assert schema == original
+    assert reg.prepare_call(wrapper.name, {"addr": None})[2] is None
+    assert nullable_schema == original
 
-
-@pytest.mark.parametrize("parent", [
-    {"type": "page_id", "page_id": "synthetic-page"},
-    {"type": "database_id", "database_id": "synthetic-database"},
-    {"type": "workspace"},
-])
-def test_notion_style_parent_discriminator_accepts_one_branch(parent):
-    # Same oneOf/const structure as @notionhq/notion-mcp-server's move-page parent.
-    schema = {
+    # Notion-style oneOf/const discriminator accepts valid branch and rejects invalid type
+    parent_schema = {
         "type": "object",
         "properties": {"parent": {"$ref": "#/$defs/parent"}},
         "$defs": {"parent": {"oneOf": [
@@ -130,111 +112,87 @@ def test_notion_style_parent_discriminator_accepts_one_branch(parent):
             {"type": "object", "properties": {"type": {"const": "workspace"}}, "required": ["type"]},
         ]}},
     }
-    registry, wrapper, _ = make_mcp_registry(schema)
+    for parent in (
+        {"type": "page_id", "page_id": "synthetic-page"},
+        {"type": "database_id", "database_id": "synthetic-database"},
+        {"type": "workspace"},
+    ):
+        reg, wrapper, _ = make_mcp_registry(deepcopy(parent_schema))
+        assert reg.prepare_call(wrapper.name, {"parent": parent})[2] is None
+        err = reg.prepare_call(wrapper.name, {"parent": {**parent, "type": "invalid"}})[2]
+        assert is_tool_error_result(err) and "parent.type:" in err
 
-    assert registry.prepare_call(wrapper.name, {"parent": parent})[2] is None
-    error = registry.prepare_call(wrapper.name, {"parent": {**parent, "type": "invalid"}})[2]
-    assert is_tool_error_result(error)
-    assert "parent.type:" in error
-
-
-@pytest.mark.parametrize("dialect, array_schema", [
-    ("http://json-schema.org/draft-07/schema#", {
-        "type": "array", "items": [{"type": "string"}, {"type": "integer"}],
-        "additionalItems": False,
-    }),
-    ("https://json-schema.org/draft/2020-12/schema", {
-        "type": "array", "prefixItems": [{"type": "string"}, {"type": "integer"}],
-        "items": False,
-    }),
-])
-def test_positional_array_schemas_validate_without_casting(dialect, array_schema):
-    registry, wrapper, _ = make_mcp_registry({
-        "$schema": dialect, "type": "object", "properties": {"pair": array_schema},
-    })
-
-    assert registry.prepare_call(wrapper.name, {"pair": ["a", 1]})[2] is None
-    error = registry.prepare_call(wrapper.name, {"pair": ["a", "1"]})[2]
-    assert is_tool_error_result(error)
-    assert "pair[1]: '1' is not of type 'integer'" in error
-    assert is_tool_error_result(registry.prepare_call(wrapper.name, {"pair": ["a", 1, 2]})[2])
+    # Positional array schemas (draft-07 items vs 2020-12 prefixItems) validate without casting
+    for dialect, array_schema in (
+        (
+            "http://json-schema.org/draft-07/schema#",
+            {"type": "array", "items": [{"type": "string"}, {"type": "integer"}], "additionalItems": False},
+        ),
+        (
+            "https://json-schema.org/draft/2020-12/schema",
+            {"type": "array", "prefixItems": [{"type": "string"}, {"type": "integer"}], "items": False},
+        ),
+    ):
+        reg, wrapper, _ = make_mcp_registry({"$schema": dialect, "type": "object", "properties": {"pair": array_schema}})
+        assert reg.prepare_call(wrapper.name, {"pair": ["a", 1]})[2] is None
+        err = reg.prepare_call(wrapper.name, {"pair": ["a", "1"]})[2]
+        assert is_tool_error_result(err) and "pair[1]: '1' is not of type 'integer'" in err
+        assert is_tool_error_result(reg.prepare_call(wrapper.name, {"pair": ["a", 1, 2]})[2])
 
 
-def test_malformed_server_schema_returns_tool_error():
-    registry, wrapper, _ = make_mcp_registry({
-        "type": "object", "properties": {"pair": {"type": "array", "items": []}},
-    })
+async def test_malformed_external_ref_and_invalid_dialect_schemas_rejected(monkeypatch):
+    # Malformed server schema returns tool error
+    reg, wrapper, _ = make_mcp_registry({"type": "object", "properties": {"pair": {"type": "array", "items": []}}})
+    error = reg.prepare_call(wrapper.name, {"pair": [1]})[2]
+    assert is_tool_error_result(error) and "Invalid tool schema" in error
 
-    error = registry.prepare_call(wrapper.name, {"pair": [1]})[2]
+    # External references never perform I/O
+    for reference in ("https://example.invalid/schema", "file:///private/schema.json"):
+        with monkeypatch.context() as mp:
+            retrieve = Mock(side_effect=AssertionError("Schema validation must not perform I/O"))
+            mp.setattr("urllib.request.urlopen", retrieve)
+            reg, wrapper, _ = make_mcp_registry({"type": "object", "properties": {"value": {"$ref": reference}}})
+            err = reg.prepare_call(wrapper.name, {"value": 1})[2]
+            assert is_tool_error_result(err) and "resolve" in err.lower()
+            retrieve.assert_not_called()
 
-    assert is_tool_error_result(error)
-    assert "Invalid tool schema" in error
-
-
-@pytest.mark.parametrize("reference", ["https://example.invalid/schema", "file:///private/schema.json"])
-def test_server_schema_cannot_load_external_references(monkeypatch, reference):
-    retrieve = Mock(side_effect=AssertionError("Schema validation must not perform I/O"))
-    monkeypatch.setattr("urllib.request.urlopen", retrieve)
-    registry, wrapper, _ = make_mcp_registry({
-        "type": "object", "properties": {"value": {"$ref": reference}},
-    })
-
-    error = registry.prepare_call(wrapper.name, {"value": 1})[2]
-
-    assert is_tool_error_result(error)
-    assert "resolve" in error.lower()
-    retrieve.assert_not_called()
-
-
-@pytest.mark.parametrize("dialect", [
-    "https://example.invalid/unsupported-dialect", {}, [], None,
-])
-async def test_invalid_declared_dialect_returns_error_without_calling_server(dialect):
-    registry, wrapper, session = make_mcp_registry({
-        "$schema": dialect, "type": "object", "properties": {},
-    })
-
-    result = await registry.execute(wrapper.name, {})
-
-    assert is_tool_error_result(result)
-    assert "Invalid tool schema" in result
-    assert ("Unsupported JSON Schema dialect" if isinstance(dialect, str) else "$schema must be a string") in result
-    session.call_tool.assert_not_awaited()
+    # Invalid declared dialect returns error without calling server
+    for dialect in ("https://example.invalid/unsupported-dialect", {}, [], None):
+        reg, wrapper, session = make_mcp_registry({"$schema": dialect, "type": "object", "properties": {}})
+        result = await reg.execute(wrapper.name, {})
+        assert is_tool_error_result(result)
+        assert "Invalid tool schema" in result
+        assert ("Unsupported JSON Schema dialect" if isinstance(dialect, str) else "$schema must be a string") in result
+        session.call_tool.assert_not_awaited()
 
 
-@pytest.mark.parametrize("amount, valid", [
-    (4.02, True), (4.021, False), (-4.02, True), (0.07000000000000002, False),
-])
-async def test_decimal_multiple_of_does_not_use_binary_rounding_or_tolerance(amount, valid):
-    registry, wrapper, session = make_mcp_registry({
-        "type": "object", "properties": {"amount": {"type": "number", "multipleOf": 0.01}},
-    })
-    arguments = {"amount": amount}
+async def test_decimal_multiple_of_and_unicode_string_patterns():
+    # Exact decimal multipleOf without binary floating-point tolerance
+    for amount, valid in ((4.02, True), (4.021, False), (-4.02, True), (0.07000000000000002, False)):
+        reg, wrapper, session = make_mcp_registry({
+            "type": "object", "properties": {"amount": {"type": "number", "multipleOf": 0.01}},
+        })
+        arguments = {"amount": amount}
+        result = await reg.execute(wrapper.name, arguments)
+        assert is_tool_error_result(result) is not valid, amount
+        assert arguments == {"amount": amount}
+        assert session.call_tool.await_count == int(valid)
+        if not valid:
+            assert "amount:" in result and "multiple" in result
 
-    result = await registry.execute(wrapper.name, arguments)
-
-    assert is_tool_error_result(result) is not valid
-    assert arguments == {"amount": amount}
-    assert session.call_tool.await_count == int(valid)
-    if not valid:
-        assert "amount:" in result and "multiple" in result
-
-
-@pytest.mark.parametrize("dialect", [None, "http://json-schema.org/draft-07/schema#"])
-@pytest.mark.parametrize("expression, name, valid", [
-    (r"^\p{L}+$", "北京", True),
-    (r"^\p{L}+$", "123", False),
-    ("[", "北京", False),
-])
-async def test_string_pattern_uses_unicode_engine_and_rejects_invalid_schema(dialect, expression, name, valid):
-    schema = {"type": "object", "properties": {"name": {"type": "string", "pattern": expression}}}
-    if dialect is not None:
-        schema["$schema"] = dialect
-    registry, wrapper, session = make_mcp_registry(schema)
-
-    result = await registry.execute(wrapper.name, {"name": name})
-
-    assert is_tool_error_result(result) is not valid
-    assert session.call_tool.await_count == int(valid)
-    if not valid:
-        assert ("Invalid tool schema" if expression == "[" else "name:") in result
+    # Unicode regex engine and invalid pattern rejection across dialects
+    for dialect in (None, "http://json-schema.org/draft-07/schema#"):
+        for expression, name, valid in (
+            (r"^\p{L}+$", "北京", True),
+            (r"^\p{L}+$", "123", False),
+            ("[", "北京", False),
+        ):
+            schema: dict = {"type": "object", "properties": {"name": {"type": "string", "pattern": expression}}}
+            if dialect is not None:
+                schema["$schema"] = dialect
+            reg, wrapper, session = make_mcp_registry(schema)
+            result = await reg.execute(wrapper.name, {"name": name})
+            assert is_tool_error_result(result) is not valid, f"{dialect}/{expression}/{name}"
+            assert session.call_tool.await_count == int(valid)
+            if not valid:
+                assert ("Invalid tool schema" if expression == "[" else "name:") in result

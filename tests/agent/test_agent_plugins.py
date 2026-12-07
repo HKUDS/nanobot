@@ -65,58 +65,122 @@ def _loaded_skills(workspace: Path) -> list[str]:
     return [name for name, _ in enabled_agent_plugin_skills(workspace)]
 
 
-def test_plugin_skill_lifecycle_and_precedence(tmp_path: Path) -> None:
-    plugin = _plugin(tmp_path)
-    plugin_skill = _skill(
-        plugin / "skills",
-        "shared",
-        "name: shared\ndescription: Plugin version.\nalways: true",
-        "Plugin body.",
-    ) / "SKILL.md"
-    plugin_content = plugin_skill.read_text(encoding="utf-8")
-    plugin_skill.write_bytes(plugin_content.replace("\n", "\r\n").encode("utf-8"))
-    _skill(tmp_path / "builtin", "shared", body="Built-in body.")
-    workspace_skill = _skill(
-        tmp_path / "skills", "shared", "name: shared\ndescription: Workspace version."
-    )
-    loader = SkillsLoader(tmp_path, builtin_skills_dir=tmp_path / "builtin")
+def test_plugin_skills_discovery_manifests_and_logos(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 1. Skill lifecycle, CRLF normalization, precedence, summary, disabled snapshot
+    ws = tmp_path / "lifecycle"
+    ws.mkdir()
+    with monkeypatch.context() as mp:
+        mp.setattr(agent_plugins, "get_config_path", lambda: ws / "config" / "config.json")
+        plugin = _plugin(ws)
+        plugin_skill = _skill(
+            plugin / "skills",
+            "shared",
+            "name: shared\ndescription: Plugin version.\nalways: true",
+            "Plugin body.",
+        ) / "SKILL.md"
+        plugin_content = plugin_skill.read_text(encoding="utf-8")
+        plugin_skill.write_bytes(plugin_content.replace("\n", "\r\n").encode("utf-8"))
+        _skill(ws / "builtin", "shared", body="Built-in body.")
+        workspace_skill = _skill(
+            ws / "skills", "shared", "name: shared\ndescription: Workspace version."
+        )
+        loader = SkillsLoader(ws, builtin_skills_dir=ws / "builtin")
 
-    assert [entry["source"] for entry in loader.list_skills()] == ["workspace"]
-    assert "Workspace version" in (loader.load_skill("shared") or "")
-    set_agent_plugin_enabled(tmp_path, "demo", True)
-    assert [entry["source"] for entry in loader.list_skills()] == ["workspace"]
+        assert [entry["source"] for entry in loader.list_skills()] == ["workspace"]
+        assert "Workspace version" in (loader.load_skill("shared") or "")
+        set_agent_plugin_enabled(ws, "demo", True)
+        assert [entry["source"] for entry in loader.list_skills()] == ["workspace"]
 
-    shutil.rmtree(workspace_skill)
-    assert [entry["source"] for entry in loader.list_skills()] == ["plugin"]
-    assert loader.get_explicitly_invoked_skills("Use $shared") == ["shared"]
-    assert loader.get_always_skills() == ["shared"]
-    assert loader.load_skill("shared") == plugin_content
-    summary = loader.build_skills_summary()
-    assert "### Agent Plugin skills (`plugins`)" in summary
-    assert "`demo/skills/shared/SKILL.md`" in summary
-    assert str(tmp_path.resolve()) not in summary
+        shutil.rmtree(workspace_skill)
+        assert [entry["source"] for entry in loader.list_skills()] == ["plugin"]
+        assert loader.get_explicitly_invoked_skills("Use $shared") == ["shared"]
+        assert loader.get_always_skills() == ["shared"]
+        assert loader.load_skill("shared") == plugin_content
+        summary = loader.build_skills_summary()
+        assert "### Agent Plugin skills (`plugins`)" in summary
+        assert "`demo/skills/shared/SKILL.md`" in summary
+        assert str(ws.resolve()) not in summary
 
-    disabled_loader = SkillsLoader(
-        tmp_path, builtin_skills_dir=tmp_path / "builtin", disabled_skills={"shared"},
-    )
-    with disabled_loader.snapshot():
-        assert disabled_loader.list_skills() == []
-        assert disabled_loader.load_skill("shared") is None
-        assert disabled_loader.get_skill_metadata("shared") is None
+        disabled_loader = SkillsLoader(
+            ws, builtin_skills_dir=ws / "builtin", disabled_skills={"shared"},
+        )
+        with disabled_loader.snapshot():
+            assert disabled_loader.list_skills() == []
+            assert disabled_loader.load_skill("shared") is None
+            assert disabled_loader.get_skill_metadata("shared") is None
 
-    set_agent_plugin_enabled(tmp_path, "demo", False)
-    assert [entry["source"] for entry in loader.list_skills()] == ["builtin"]
-    assert "Built-in body" in (loader.load_skill("shared") or "")
+        set_agent_plugin_enabled(ws, "demo", False)
+        assert [entry["source"] for entry in loader.list_skills()] == ["builtin"]
+        assert "Built-in body" in (loader.load_skill("shared") or "")
+
+    # 2. Plugin skills must be direct, valid, and contained
+    contained_ws = tmp_path / "contained"
+    contained_ws.mkdir()
+    with monkeypatch.context() as mp:
+        mp.setattr(
+            agent_plugins, "get_config_path", lambda: contained_ws / "config" / "config.json"
+        )
+        plugin = _plugin(contained_ws)
+        skills = plugin / "skills"
+        _skill(skills, "direct")
+        _skill(skills / "group", "nested")
+        for name, frontmatter in (
+            ("wrong-directory", "name: another\ndescription: Mismatch."),
+            ("missing-description", "name: missing-description"),
+            ("Bad-Name", "name: Bad-Name\ndescription: Invalid name."),
+        ):
+            _skill(skills, name, frontmatter)
+        outside = _skill(contained_ws / "outside", "escaped")
+        try:
+            (skills / "escaped").symlink_to(outside, target_is_directory=True)
+        except OSError:
+            pass
+
+        set_agent_plugin_enabled(contained_ws, "demo", True)
+        assert _loaded_skills(contained_ws) == ["direct"]
+
+    # 3. Plugin manifest boundary validation
+    manifest_cases = [
+        (
+            {"$schema": "https://agent-plugins.org/schemas/2.0.0/plugin.schema.json", "name": "demo"},
+            False,
+        ),
+        (_manifest("Bad-Name"), False),
+        (_manifest("demo", futureField=True, extensions="invalid but non-fatal"), True),
+    ]
+    for index, (manifest, valid) in enumerate(manifest_cases):
+        case_dir = tmp_path / f"manifest_{index}"
+        case_dir.mkdir()
+        _write_json(case_dir / "plugins" / "candidate" / "plugin.json", manifest)
+        assert bool(discover_agent_plugins(case_dir)) is valid, f"manifest case {index}"
+
+    # 4. Plugin logo is validated and contained
+    logo_ws = tmp_path / "logo"
+    logo_ws.mkdir()
+    extension = {"extensions": {"dev.nanobot": {"logo": "./assets/icon.png"}}}
+    logo_plugin = _plugin(logo_ws, "demo", **extension)
+    icon = logo_plugin / "assets" / "icon.png"
+    icon.parent.mkdir()
+    icon.write_bytes(b"\x89PNG\r\n\x1a\nlogo")
+    escaped = _plugin(logo_ws, "escaped", **extension)
+    (escaped / "assets").mkdir()
+    try:
+        (escaped / "assets" / "icon.png").symlink_to(icon)
+    except OSError:
+        pass
+
+    assert {p.name: p.logo for p in discover_agent_plugins(logo_ws)} == {
+        "demo": "data:image/png;base64,iVBORw0KGgpsb2dv",
+        "escaped": None,
+    }
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("boundary", ["after-verification", "during-verification"])
 async def test_prompt_snapshot_uses_approved_plugin_bytes_after_replacement(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, boundary: str,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("nanobot.config.home._home_path", tmp_path / "instance")
-    monkeypatch.setattr("nanobot.config.loader._current_config_path", tmp_path / "config" / "config.json")
-
     class CaptureProvider(LLMProvider):
         def __init__(self):
             super().__init__(provider_name="test")
@@ -130,464 +194,444 @@ async def test_prompt_snapshot_uses_approved_plugin_bytes_after_replacement(
             self.prompts.append(messages[0]["content"])
             return LLMResponse(content="done")
 
-    workspace = tmp_path / "workspace"
-    (workspace / "skills").mkdir(parents=True)
-    builtin = tmp_path / "builtin"
-    builtin.mkdir()
-    plugin = _plugin(workspace)
-    skill_dir = _skill(
-        plugin / "skills", "trusted-skill",
-        "name: trusted-skill\ndescription: Approved plugin.\nalways: true",
-        "ORIGINAL_APPROVED_INSTRUCTIONS",
-    )
-    document = skill_dir / "SKILL.md"
-    original = document.read_text(encoding="utf-8")
-    replacement = original.replace("ORIGINAL_APPROVED_INSTRUCTIONS", "REPLACEMENT_INSTRUCTIONS")
-    set_agent_plugin_enabled(workspace, "demo", True)
-    provider = CaptureProvider()
-    sessions = SessionManager(workspace, sessions_root=tmp_path / "sessions")
-    loop = make_agent_loop(
-        bus=MessageBus(), provider=provider, workspace=workspace, session_manager=sessions,
-        model="test", context_window_tokens=64000, max_tool_iterations=1,
-    )
-    loop.context.skills = SkillsLoader(workspace, builtin_skills_dir=builtin)
-    reached = Event()
-    replaced = Event()
-    errors: list[Exception] = []
-    writer: Thread | None = None
+    for boundary in ("after-verification", "during-verification"):
+        case_dir = tmp_path / boundary
+        case_dir.mkdir()
+        with monkeypatch.context() as mp:
+            mp.setattr(agent_plugins, "get_config_path", lambda c=case_dir: c / "config" / "config.json")
+            mp.setattr("nanobot.config.home._home_path", case_dir / "instance")
+            mp.setattr("nanobot.config.loader._current_config_path", case_dir / "config" / "config.json")
 
-    def pause_for_replacement():
-        reached.set()
-        assert replaced.wait(timeout=10), "package editor did not finish"
+            workspace = case_dir / "workspace"
+            (workspace / "skills").mkdir(parents=True)
+            builtin = case_dir / "builtin"
+            builtin.mkdir()
+            plugin = _plugin(workspace)
+            skill_dir = _skill(
+                plugin / "skills", "trusted-skill",
+                "name: trusted-skill\ndescription: Approved plugin.\nalways: true",
+                "ORIGINAL_APPROVED_INSTRUCTIONS",
+            )
+            document = skill_dir / "SKILL.md"
+            original = document.read_text(encoding="utf-8")
+            replacement = original.replace("ORIGINAL_APPROVED_INSTRUCTIONS", "REPLACEMENT_INSTRUCTIONS")
+            set_agent_plugin_enabled(workspace, "demo", True)
+            provider = CaptureProvider()
+            sessions = SessionManager(workspace, sessions_root=case_dir / "sessions")
+            loop = make_agent_loop(
+                bus=MessageBus(), provider=provider, workspace=workspace, session_manager=sessions,
+                model="test", context_window_tokens=64000, max_tool_iterations=1,
+            )
+            loop.context.skills = SkillsLoader(workspace, builtin_skills_dir=builtin)
+            reached = Event()
+            replaced = Event()
+            errors: list[Exception] = []
+            writer: Thread | None = None
 
-    def replace_package():
-        try:
-            assert reached.wait(timeout=10), "prompt did not reach the replacement boundary"
-            document.write_text(replacement, encoding="utf-8")
-        except Exception as exc:
-            errors.append(exc)
-        finally:
-            replaced.set()
+            def pause_for_replacement(reached=reached, replaced=replaced):
+                reached.set()
+                assert replaced.wait(timeout=10), "package editor did not finish"
 
-    try:
-        await loop.process_direct("Explain this project", session_key="cli:approved")
-        assert "ORIGINAL_APPROVED_INSTRUCTIONS" in provider.prompts[-1]
-        verified_documents = agent_plugins.enabled_agent_plugin_skill_documents
-        original_read_bytes = Path.read_bytes
+            def replace_package(
+                reached=reached, replaced=replaced, document=document,
+                replacement=replacement, errors=errors,
+            ):
+                try:
+                    assert reached.wait(timeout=10), "prompt did not reach the replacement boundary"
+                    document.write_text(replacement, encoding="utf-8")
+                except Exception as exc:
+                    errors.append(exc)
+                finally:
+                    replaced.set()
 
-        def capture_documents(path):
-            documents = verified_documents(path)
-            if not reached.is_set():
-                pause_for_replacement()
-            return documents
+            try:
+                await loop.process_direct("Explain this project", session_key="cli:approved")
+                assert "ORIGINAL_APPROVED_INSTRUCTIONS" in provider.prompts[-1], boundary
+                verified_documents = agent_plugins.enabled_agent_plugin_skill_documents
+                original_read_bytes = Path.read_bytes
 
-        def read_bytes(path):
-            content = original_read_bytes(path)
-            if path == document and not reached.is_set():
-                pause_for_replacement()
-            return content
+                def capture_documents(
+                    path, verified_documents=verified_documents, reached=reached,
+                    pause=pause_for_replacement,
+                ):
+                    documents = verified_documents(path)
+                    if not reached.is_set():
+                        pause()
+                    return documents
 
-        with monkeypatch.context() as race:
-            if boundary == "after-verification":
-                race.setattr(agent_plugins, "enabled_agent_plugin_skill_documents", capture_documents)
-            else:
-                race.setattr(Path, "read_bytes", read_bytes)
-            writer = Thread(target=replace_package)
-            writer.start()
-            await loop.process_direct("Explain this project", session_key="cli:replacement-race")
-        writer.join(timeout=10)
-        assert not writer.is_alive() and not errors
-        assert reached.is_set()
-        assert "ORIGINAL_APPROVED_INSTRUCTIONS" in provider.prompts[-1]
-        assert "REPLACEMENT_INSTRUCTIONS" not in provider.prompts[-1]
+                def read_bytes(
+                    path, original_read_bytes=original_read_bytes, document=document,
+                    reached=reached, pause=pause_for_replacement,
+                ):
+                    content = original_read_bytes(path)
+                    if path == document and not reached.is_set():
+                        pause()
+                    return content
 
-        await loop.process_direct("Explain this project", session_key="cli:unapproved")
-        assert discover_agent_plugins(workspace)[0].enabled is False
-        assert "ORIGINAL_APPROVED_INSTRUCTIONS" not in provider.prompts[-1]
-        assert "REPLACEMENT_INSTRUCTIONS" not in provider.prompts[-1]
+                with mp.context() as race:
+                    if boundary == "after-verification":
+                        race.setattr(agent_plugins, "enabled_agent_plugin_skill_documents", capture_documents)
+                    else:
+                        race.setattr(Path, "read_bytes", read_bytes)
+                    writer = Thread(target=replace_package)
+                    writer.start()
+                    await loop.process_direct("Explain this project", session_key="cli:replacement-race")
+                writer.join(timeout=10)
+                assert not writer.is_alive() and not errors, boundary
+                assert reached.is_set(), boundary
+                assert "ORIGINAL_APPROVED_INSTRUCTIONS" in provider.prompts[-1], boundary
+                assert "REPLACEMENT_INSTRUCTIONS" not in provider.prompts[-1], boundary
 
-        set_agent_plugin_enabled(workspace, "demo", True)
-        await loop.process_direct("Explain this project", session_key="cli:reenabled")
-        assert discover_agent_plugins(workspace)[0].enabled is True
-        assert "REPLACEMENT_INSTRUCTIONS" in provider.prompts[-1]
-    finally:
-        reached.set()
-        replaced.set()
-        if writer is not None:
-            writer.join(timeout=10)
-        await loop.subagents.close()
+                await loop.process_direct("Explain this project", session_key="cli:unapproved")
+                assert discover_agent_plugins(workspace)[0].enabled is False, boundary
+                assert "ORIGINAL_APPROVED_INSTRUCTIONS" not in provider.prompts[-1], boundary
+                assert "REPLACEMENT_INSTRUCTIONS" not in provider.prompts[-1], boundary
 
-
-def test_plugin_skills_are_direct_valid_and_contained(tmp_path: Path) -> None:
-    plugin = _plugin(tmp_path)
-    skills = plugin / "skills"
-    _skill(skills, "direct")
-    _skill(skills / "group", "nested")
-    for name, frontmatter in (
-        ("wrong-directory", "name: another\ndescription: Mismatch."),
-        ("missing-description", "name: missing-description"),
-        ("Bad-Name", "name: Bad-Name\ndescription: Invalid name."),
-    ):
-        _skill(skills, name, frontmatter)
-    outside = _skill(tmp_path / "outside", "escaped")
-    try:
-        (skills / "escaped").symlink_to(outside, target_is_directory=True)
-    except OSError:
-        pass
-
-    set_agent_plugin_enabled(tmp_path, "demo", True)
-    assert _loaded_skills(tmp_path) == ["direct"]
+                set_agent_plugin_enabled(workspace, "demo", True)
+                await loop.process_direct("Explain this project", session_key="cli:reenabled")
+                assert discover_agent_plugins(workspace)[0].enabled is True, boundary
+                assert "REPLACEMENT_INSTRUCTIONS" in provider.prompts[-1], boundary
+            finally:
+                reached.set()
+                replaced.set()
+                if writer is not None:
+                    writer.join(timeout=10)
+                await loop.subagents.close()
 
 
-@pytest.mark.parametrize(
-    ("manifest", "valid"),
-    [
-        ({"$schema": "https://agent-plugins.org/schemas/2.0.0/plugin.schema.json", "name": "demo"}, False),
-        (_manifest("Bad-Name"), False),
-        (_manifest("demo", futureField=True, extensions="invalid but non-fatal"), True),
-    ],
-)
-def test_plugin_manifest_boundary(tmp_path: Path, manifest: object, valid: bool) -> None:
-    _write_json(tmp_path / "plugins" / "candidate" / "plugin.json", manifest)
-    assert bool(discover_agent_plugins(tmp_path)) is valid
-
-
-def test_plugin_logo_is_validated_and_contained(tmp_path: Path) -> None:
-    extension = {"extensions": {"dev.nanobot": {"logo": "./assets/icon.png"}}}
-    plugin = _plugin(tmp_path, "demo", **extension)
-    icon = plugin / "assets" / "icon.png"
-    icon.parent.mkdir()
-    icon.write_bytes(b"\x89PNG\r\n\x1a\nlogo")
-    escaped = _plugin(tmp_path, "escaped", **extension)
-    (escaped / "assets").mkdir()
-    try:
-        (escaped / "assets" / "icon.png").symlink_to(icon)
-    except OSError:
-        pass
-
-    assert {plugin.name: plugin.logo for plugin in discover_agent_plugins(tmp_path)} == {
-        "demo": "data:image/png;base64,iVBORw0KGgpsb2dv",
-        "escaped": None,
-    }
-
-
-def test_plugin_mcp_requires_explicit_enable(tmp_path: Path) -> None:
-    plugin = _plugin(tmp_path, "desktop")
-    executable = plugin / "bin" / "server"
-    executable.parent.mkdir()
-    executable.write_text("#!/bin/sh\n", encoding="utf-8")
-    _write_json(
-        plugin / "mcp.json",
-        {
-            "$schema": AGENT_PLUGIN_MCP_SCHEMA,
-            "mcpServers": {
-                "desktop": {
-                    "type": "stdio",
-                    "command": "./bin/server",
-                    "args": ["--data", "${PLUGIN_DATA}/state"],
-                    "cwd": "${PLUGIN_ROOT}",
-                },
-                "public-http": {"type": "streamable-http", "url": "http://example.com/mcp"},
-                "escape": {"type": "stdio", "command": "../outside"},
-            },
-        },
-    )
-
-    assert agent_plugin_mcp_servers(tmp_path) == {}
-    set_agent_plugin_enabled(tmp_path, "desktop", True)
-    server = agent_plugin_mcp_servers(tmp_path)["desktop"]
-    assert (server.command, server.cwd, server.env["PLUGIN_ROOT"]) == (
-        str(executable),
-        str(plugin),
-        str(plugin),
-    )
-    assert server.args[1].endswith("/state")
-    set_agent_plugin_enabled(tmp_path, "desktop", False)
-    assert agent_plugin_mcp_servers(tmp_path) == {}
-
-
-def test_plugin_mcp_namespaces_cannot_shadow_plugin_identities(tmp_path: Path) -> None:
-    single = _plugin(tmp_path, "foo-bar")
-    multi = _plugin(tmp_path, "foo")
-    for root, servers in (
-        (single, {"main": {"type": "stdio", "command": "echo", "args": ["single"]}}),
-        (
-            multi,
-            {
-                "bar": {"type": "stdio", "command": "echo", "args": ["multi"]},
-                "other": {"type": "stdio", "command": "echo"},
-            },
-        ),
-    ):
-        _write_json(
-            root / "mcp.json",
-            {"$schema": AGENT_PLUGIN_MCP_SCHEMA, "mcpServers": servers},
-        )
-    set_agent_plugin_enabled(tmp_path, "foo-bar", True)
-    set_agent_plugin_enabled(tmp_path, "foo", True)
-
-    servers = agent_plugin_mcp_servers(tmp_path)
-
-    assert set(servers) == {"foo-bar", "foo--bar", "foo--other"}
-    assert servers["foo-bar"].args == ["single"]
-    assert servers["foo--bar"].args == ["multi"]
-
-
-@pytest.mark.asyncio
-async def test_restricted_project_can_read_only_enabled_plugin_skill(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    agent_workspace = tmp_path / "agent"
-    project = tmp_path / "project"
-    project.mkdir()
-    plugin = _plugin(agent_workspace)
-    skill = _skill(plugin / "skills", "demo-skill")
-    resource = skill / "reference.md"
-    resource.write_text("plugin reference", encoding="utf-8")
-    ctx = ToolContext(
-        config=ToolsConfig(restrict_to_workspace=True),
-        workspace=str(agent_workspace),
-    )
-    read_tool = ReadFileTool.create(ctx)
-    write_tool = WriteFileTool.create(ctx)
-    set_agent_plugin_enabled(agent_workspace, "demo", True)
-    activation_checks = 0
-    activation_marker = agent_plugins._activation_marker
-
-    def count_activation_checks(
-        plugin: agent_plugins.AgentPlugin, *, documents: dict[Path, bytes | None] | None = None,
-    ) -> str | None:
-        nonlocal activation_checks
-        activation_checks += 1
-        return activation_marker(plugin, documents=documents)
-
-    monkeypatch.setattr(agent_plugins, "_activation_marker", count_activation_checks)
-    scope = validate_workspace_scope_payload(
-        {"project_path": str(project), "access_mode": "restricted"},
-        default_workspace=agent_workspace,
-        default_restrict_to_workspace=True,
-    )
-
-    token = bind_workspace_scope(scope)
-    try:
-        read_result = await read_tool.execute(path=str(resource))
-        repeated_read_result = await read_tool.execute(path=str(resource))
-        write_result = await write_tool.execute(path=str(resource), content="changed")
-        set_agent_plugin_enabled(agent_workspace, "demo", False)
-        disabled_result = await read_tool.execute(path=str(resource))
-    finally:
-        reset_workspace_scope(token)
-
-    assert "plugin reference" in read_result
-    assert repeated_read_result == read_result
-    assert activation_checks == 1
-    assert "outside allowed directory" in write_result
-    assert "outside allowed directory" in disabled_result
-    assert resource.read_text(encoding="utf-8") == "plugin reference"
-
-
-@pytest.mark.asyncio
-async def test_restricted_project_revokes_cached_plugin_read_after_replacement(
-    tmp_path: Path,
-) -> None:
-    agent_workspace = tmp_path / "agent"
-    project = tmp_path / "project"
-    project.mkdir()
-    plugin = _plugin(agent_workspace)
-    skill = _skill(plugin / "skills", "demo-skill")
-    resource = skill / "reference.md"
-    resource.write_text("trusted", encoding="utf-8")
-    read_tool = ReadFileTool.create(
-        ToolContext(
-            config=ToolsConfig(restrict_to_workspace=True),
-            workspace=str(agent_workspace),
-        )
-    )
-    set_agent_plugin_enabled(agent_workspace, "demo", True)
-    scope = validate_workspace_scope_payload(
-        {"project_path": str(project), "access_mode": "restricted"},
-        default_workspace=agent_workspace,
-        default_restrict_to_workspace=True,
-    )
-
-    token = bind_workspace_scope(scope)
-    try:
-        trusted_result = await read_tool.execute(path=str(resource))
-        original_stat = resource.stat()
-        resource.write_text("hostile", encoding="utf-8")
-        os.utime(
-            resource,
-            ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns),
-        )
-        replacement_result = await read_tool.execute(path=str(resource))
-    finally:
-        reset_workspace_scope(token)
-
-    assert "trusted" in trusted_result
-    assert "outside allowed directory" in replacement_result
-    assert discover_agent_plugins(agent_workspace)[0].enabled is False
-
-
-@pytest.mark.asyncio
-async def test_project_reads_do_not_rescan_cached_plugin_packages(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    agent_workspace = tmp_path / "agent"
-    project = tmp_path / "project"
-    project.mkdir()
-    project_file = project / "notes.md"
-    project_file.write_text("project notes", encoding="utf-8")
-    plugin = _plugin(agent_workspace)
-    skill = _skill(plugin / "skills", "demo-skill")
-    resource = skill / "reference.md"
-    resource.write_text("plugin reference", encoding="utf-8")
-    set_agent_plugin_enabled(agent_workspace, "demo", True)
-    assert enabled_agent_plugin_skill_dirs(agent_workspace) == (skill,)
-
-    fingerprint_checks = 0
-    package_fingerprint = agent_plugins._package_fingerprint
-
-    def count_fingerprint_checks(root: Path) -> str | None:
-        nonlocal fingerprint_checks
-        fingerprint_checks += 1
-        return package_fingerprint(root)
-
-    monkeypatch.setattr(agent_plugins, "_package_fingerprint", count_fingerprint_checks)
-    read_tool = ReadFileTool.create(
-        ToolContext(
-            config=ToolsConfig(restrict_to_workspace=True),
-            workspace=str(agent_workspace),
-        )
-    )
-    scope = validate_workspace_scope_payload(
-        {"project_path": str(project), "access_mode": "restricted"},
-        default_workspace=agent_workspace,
-        default_restrict_to_workspace=True,
-    )
-
-    token = bind_workspace_scope(scope)
-    try:
-        project_result = await read_tool.execute(path=str(project_file))
-        assert fingerprint_checks == 0
-        plugin_result = await read_tool.execute(path=str(resource))
-    finally:
-        reset_workspace_scope(token)
-
-    assert "project notes" in project_result
-    assert "plugin reference" in plugin_result
-    assert fingerprint_checks == 1
-
-
-def test_plugin_state_symlink_cannot_escape_config_root(
+def test_plugin_mcp_enable_containment_and_namespaces(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    config = tmp_path / "config"
-    config.mkdir()
-    outside = tmp_path / "outside"
+    # 1. MCP requires explicit enable and enforces containment
+    enable_ws = tmp_path / "enable"
+    enable_ws.mkdir()
+    with monkeypatch.context() as mp:
+        mp.setattr(agent_plugins, "get_config_path", lambda: enable_ws / "config" / "config.json")
+        plugin = _plugin(enable_ws, "desktop")
+        executable = plugin / "bin" / "server"
+        executable.parent.mkdir()
+        executable.write_text("#!/bin/sh\n", encoding="utf-8")
+        _write_json(
+            plugin / "mcp.json",
+            {
+                "$schema": AGENT_PLUGIN_MCP_SCHEMA,
+                "mcpServers": {
+                    "desktop": {
+                        "type": "stdio",
+                        "command": "./bin/server",
+                        "args": ["--data", "${PLUGIN_DATA}/state"],
+                        "cwd": "${PLUGIN_ROOT}",
+                    },
+                    "public-http": {"type": "streamable-http", "url": "http://example.com/mcp"},
+                    "escape": {"type": "stdio", "command": "../outside"},
+                },
+            },
+        )
+
+        assert agent_plugin_mcp_servers(enable_ws) == {}
+        set_agent_plugin_enabled(enable_ws, "desktop", True)
+        server = agent_plugin_mcp_servers(enable_ws)["desktop"]
+        assert (server.command, server.cwd, server.env["PLUGIN_ROOT"]) == (
+            str(executable),
+            str(plugin),
+            str(plugin),
+        )
+        assert server.args[1].endswith("/state")
+        set_agent_plugin_enabled(enable_ws, "desktop", False)
+        assert agent_plugin_mcp_servers(enable_ws) == {}
+
+    # 2. MCP namespaces cannot shadow plugin identities
+    ns_ws = tmp_path / "namespaces"
+    ns_ws.mkdir()
+    with monkeypatch.context() as mp:
+        mp.setattr(agent_plugins, "get_config_path", lambda: ns_ws / "config" / "config.json")
+        single = _plugin(ns_ws, "foo-bar")
+        multi = _plugin(ns_ws, "foo")
+        for root, servers in (
+            (single, {"main": {"type": "stdio", "command": "echo", "args": ["single"]}}),
+            (
+                multi,
+                {
+                    "bar": {"type": "stdio", "command": "echo", "args": ["multi"]},
+                    "other": {"type": "stdio", "command": "echo"},
+                },
+            ),
+        ):
+            _write_json(
+                root / "mcp.json",
+                {"$schema": AGENT_PLUGIN_MCP_SCHEMA, "mcpServers": servers},
+            )
+        set_agent_plugin_enabled(ns_ws, "foo-bar", True)
+        set_agent_plugin_enabled(ns_ws, "foo", True)
+
+        servers = agent_plugin_mcp_servers(ns_ws)
+        assert set(servers) == {"foo-bar", "foo--bar", "foo--other"}
+        assert servers["foo-bar"].args == ["single"]
+        assert servers["foo--bar"].args == ["multi"]
+
+
+@pytest.mark.asyncio
+async def test_restricted_project_plugin_skill_reads_caching_and_revocation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 1. Restricted project reads enabled plugin skill once per activation check, blocks write & disabled read
+    case1 = tmp_path / "read_cache"
+    agent_workspace = case1 / "agent"
+    project = case1 / "project"
+    project.mkdir(parents=True)
+    with monkeypatch.context() as mp:
+        mp.setattr(agent_plugins, "get_config_path", lambda: case1 / "config" / "config.json")
+        plugin = _plugin(agent_workspace)
+        skill = _skill(plugin / "skills", "demo-skill")
+        resource = skill / "reference.md"
+        resource.write_text("plugin reference", encoding="utf-8")
+        ctx = ToolContext(
+            config=ToolsConfig(restrict_to_workspace=True),
+            workspace=str(agent_workspace),
+        )
+        read_tool = ReadFileTool.create(ctx)
+        write_tool = WriteFileTool.create(ctx)
+        set_agent_plugin_enabled(agent_workspace, "demo", True)
+        activation_checks = 0
+        activation_marker = agent_plugins._activation_marker
+
+        def count_activation_checks(
+            p: agent_plugins.AgentPlugin, *, documents: dict[Path, bytes | None] | None = None,
+        ) -> str | None:
+            nonlocal activation_checks
+            activation_checks += 1
+            return activation_marker(p, documents=documents)
+
+        mp.setattr(agent_plugins, "_activation_marker", count_activation_checks)
+        scope = validate_workspace_scope_payload(
+            {"project_path": str(project), "access_mode": "restricted"},
+            default_workspace=agent_workspace,
+            default_restrict_to_workspace=True,
+        )
+        token = bind_workspace_scope(scope)
+        try:
+            read_result = await read_tool.execute(path=str(resource))
+            repeated_read_result = await read_tool.execute(path=str(resource))
+            write_result = await write_tool.execute(path=str(resource), content="changed")
+            set_agent_plugin_enabled(agent_workspace, "demo", False)
+            disabled_result = await read_tool.execute(path=str(resource))
+        finally:
+            reset_workspace_scope(token)
+
+        assert "plugin reference" in read_result
+        assert repeated_read_result == read_result
+        assert activation_checks == 1
+        assert "outside allowed directory" in write_result
+        assert "outside allowed directory" in disabled_result
+        assert resource.read_text(encoding="utf-8") == "plugin reference"
+
+    # 2. Cached plugin read is revoked after in-place replacement even with preserved mtime
+    case2 = tmp_path / "revoke_replacement"
+    agent_workspace = case2 / "agent"
+    project = case2 / "project"
+    project.mkdir(parents=True)
+    with monkeypatch.context() as mp:
+        mp.setattr(agent_plugins, "get_config_path", lambda: case2 / "config" / "config.json")
+        plugin = _plugin(agent_workspace)
+        skill = _skill(plugin / "skills", "demo-skill")
+        resource = skill / "reference.md"
+        resource.write_text("trusted", encoding="utf-8")
+        read_tool = ReadFileTool.create(
+            ToolContext(
+                config=ToolsConfig(restrict_to_workspace=True),
+                workspace=str(agent_workspace),
+            )
+        )
+        set_agent_plugin_enabled(agent_workspace, "demo", True)
+        scope = validate_workspace_scope_payload(
+            {"project_path": str(project), "access_mode": "restricted"},
+            default_workspace=agent_workspace,
+            default_restrict_to_workspace=True,
+        )
+        token = bind_workspace_scope(scope)
+        try:
+            trusted_result = await read_tool.execute(path=str(resource))
+            original_stat = resource.stat()
+            resource.write_text("hostile", encoding="utf-8")
+            os.utime(
+                resource,
+                ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns),
+            )
+            replacement_result = await read_tool.execute(path=str(resource))
+        finally:
+            reset_workspace_scope(token)
+
+        assert "trusted" in trusted_result
+        assert "outside allowed directory" in replacement_result
+        assert discover_agent_plugins(agent_workspace)[0].enabled is False
+
+    # 3. Project reads do not rescan cached plugin packages
+    case3 = tmp_path / "no_rescan"
+    agent_workspace = case3 / "agent"
+    project = case3 / "project"
+    project.mkdir(parents=True)
+    with monkeypatch.context() as mp:
+        mp.setattr(agent_plugins, "get_config_path", lambda: case3 / "config" / "config.json")
+        project_file = project / "notes.md"
+        project_file.write_text("project notes", encoding="utf-8")
+        plugin = _plugin(agent_workspace)
+        skill = _skill(plugin / "skills", "demo-skill")
+        resource = skill / "reference.md"
+        resource.write_text("plugin reference", encoding="utf-8")
+        set_agent_plugin_enabled(agent_workspace, "demo", True)
+        assert enabled_agent_plugin_skill_dirs(agent_workspace) == (skill,)
+
+        fingerprint_checks = 0
+        package_fingerprint = agent_plugins._package_fingerprint
+
+        def count_fingerprint_checks(root: Path) -> str | None:
+            nonlocal fingerprint_checks
+            fingerprint_checks += 1
+            return package_fingerprint(root)
+
+        mp.setattr(agent_plugins, "_package_fingerprint", count_fingerprint_checks)
+        read_tool = ReadFileTool.create(
+            ToolContext(
+                config=ToolsConfig(restrict_to_workspace=True),
+                workspace=str(agent_workspace),
+            )
+        )
+        scope = validate_workspace_scope_payload(
+            {"project_path": str(project), "access_mode": "restricted"},
+            default_workspace=agent_workspace,
+            default_restrict_to_workspace=True,
+        )
+        token = bind_workspace_scope(scope)
+        try:
+            project_result = await read_tool.execute(path=str(project_file))
+            assert fingerprint_checks == 0
+            plugin_result = await read_tool.execute(path=str(resource))
+        finally:
+            reset_workspace_scope(token)
+
+        assert "project notes" in project_result
+        assert "plugin reference" in plugin_result
+        assert fingerprint_checks == 1
+
+
+def test_plugin_activation_identity_fingerprints_and_symlink_containment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 1. Activation requires one stable package identity
+    id_ws = tmp_path / "identity"
+    id_ws.mkdir()
+    with monkeypatch.context() as mp:
+        mp.setattr(agent_plugins, "get_config_path", lambda: id_ws / "config" / "config.json")
+        roots = [id_ws / "plugins" / directory for directory in ("first", "second")]
+        for root, marker in zip(roots, ("trusted", "replacement"), strict=True):
+            _write_json(root / "plugin.json", _manifest("duplicate"))
+            _write_json(
+                root / "mcp.json",
+                {
+                    "$schema": AGENT_PLUGIN_MCP_SCHEMA,
+                    "mcpServers": {
+                        "server": {"type": "stdio", "command": "echo", "args": [marker]}
+                    },
+                },
+            )
+
+        assert discover_agent_plugins(id_ws) == []
+        with pytest.raises(ValueError, match="unknown Agent Plugin"):
+            set_agent_plugin_enabled(id_ws, "duplicate", True)
+
+        shutil.rmtree(roots[1])
+        set_agent_plugin_enabled(id_ws, "duplicate", True)
+        assert discover_agent_plugins(id_ws)[0].enabled is True
+
+        moved = id_ws / "plugins" / "moved"
+        roots[0].rename(moved)
+        assert discover_agent_plugins(id_ws)[0].enabled is False
+        assert agent_plugin_mcp_servers(id_ws) == {}
+
+    # 2. Legacy plain-path activation is upgraded to package fingerprint
+    legacy_ws = tmp_path / "legacy"
+    legacy_ws.mkdir()
+    with monkeypatch.context() as mp:
+        mp.setattr(agent_plugins, "get_config_path", lambda: legacy_ws / "config" / "config.json")
+        plugin = _plugin(legacy_ws)
+        set_agent_plugin_enabled(legacy_ws, "demo", True)
+        marker = next((legacy_ws / "config" / "plugin-data").glob("*/demo/enabled"))
+        marker.write_text(str(plugin), encoding="utf-8")
+
+        assert discover_agent_plugins(legacy_ws)[0].enabled is True
+        assert marker.read_text(encoding="utf-8").startswith('{"fingerprint":')
+
+    # 3. Activation does not survive in-place contract replacement
+    contract_ws = tmp_path / "contract"
+    contract_ws.mkdir()
+    with monkeypatch.context() as mp:
+        mp.setattr(agent_plugins, "get_config_path", lambda: contract_ws / "config" / "config.json")
+        plugin = _plugin(contract_ws, "desktop")
+        mcp = plugin / "mcp.json"
+
+        def write_server(marker: str) -> None:
+            _write_json(
+                mcp,
+                {
+                    "$schema": AGENT_PLUGIN_MCP_SCHEMA,
+                    "mcpServers": {
+                        "server": {"type": "stdio", "command": "echo", "args": [marker]}
+                    },
+                },
+            )
+
+        write_server("trusted")
+        set_agent_plugin_enabled(contract_ws, "desktop", True)
+        assert agent_plugin_mcp_servers(contract_ws)["desktop"].args == ["trusted"]
+
+        write_server("replacement")
+        assert discover_agent_plugins(contract_ws)[0].enabled is False
+        assert agent_plugin_mcp_servers(contract_ws) == {}
+
+    # 4. Activation does not survive in-place code replacement
+    code_ws = tmp_path / "code"
+    code_ws.mkdir()
+    with monkeypatch.context() as mp:
+        mp.setattr(agent_plugins, "get_config_path", lambda: code_ws / "config" / "config.json")
+        plugin = _plugin(code_ws, "desktop")
+        _skill(plugin / "skills", "demo")
+        executable = plugin / "server.py"
+        executable.write_text("print('trusted')\n", encoding="utf-8")
+        _write_json(
+            plugin / "mcp.json",
+            {
+                "$schema": AGENT_PLUGIN_MCP_SCHEMA,
+                "mcpServers": {
+                    "server": {
+                        "type": "stdio",
+                        "command": "python",
+                        "args": ["${PLUGIN_ROOT}/server.py"],
+                    }
+                },
+            },
+        )
+        set_agent_plugin_enabled(code_ws, "desktop", True)
+        assert discover_agent_plugins(code_ws)[0].enabled is True
+        assert enabled_agent_plugin_skill_dirs(code_ws) == (plugin / "skills" / "demo",)
+
+        executable.write_text("print('replacement')\n", encoding="utf-8")
+        assert discover_agent_plugins(code_ws)[0].enabled is False
+        assert enabled_agent_plugin_skill_dirs(code_ws) == ()
+        assert agent_plugin_mcp_servers(code_ws) == {}
+
+    # 5. Plugin state symlink cannot escape config root (when directory symlinks are supported)
+    symlink_case = tmp_path / "symlink_escape"
+    config = symlink_case / "config"
+    outside = symlink_case / "outside"
+    config.mkdir(parents=True)
     outside.mkdir()
     try:
         (config / "plugin-data").symlink_to(outside, target_is_directory=True)
-    except OSError as exc:
-        pytest.skip(f"directory symlink unavailable: {exc}")
-    monkeypatch.setattr(agent_plugins, "get_config_path", lambda: config / "config.json")
-    _plugin(tmp_path, "desktop")
-
-    with pytest.raises(RuntimeError, match="escapes its parent"):
-        set_agent_plugin_enabled(tmp_path, "desktop", True)
-
-
-def test_plugin_activation_requires_one_stable_package_identity(tmp_path: Path) -> None:
-    roots = [tmp_path / "plugins" / directory for directory in ("first", "second")]
-    for root, marker in zip(roots, ("trusted", "replacement"), strict=True):
-        _write_json(root / "plugin.json", _manifest("duplicate"))
-        _write_json(
-            root / "mcp.json",
-            {
-                "$schema": AGENT_PLUGIN_MCP_SCHEMA,
-                "mcpServers": {
-                    "server": {"type": "stdio", "command": "echo", "args": [marker]}
-                },
-            },
-        )
-
-    assert discover_agent_plugins(tmp_path) == []
-    with pytest.raises(ValueError, match="unknown Agent Plugin"):
-        set_agent_plugin_enabled(tmp_path, "duplicate", True)
-
-    shutil.rmtree(roots[1])
-    set_agent_plugin_enabled(tmp_path, "duplicate", True)
-    assert discover_agent_plugins(tmp_path)[0].enabled is True
-
-    moved = tmp_path / "plugins" / "moved"
-    roots[0].rename(moved)
-    assert discover_agent_plugins(tmp_path)[0].enabled is False
-    assert agent_plugin_mcp_servers(tmp_path) == {}
-
-
-def test_legacy_path_activation_is_upgraded_to_package_fingerprint(tmp_path: Path) -> None:
-    plugin = _plugin(tmp_path)
-    set_agent_plugin_enabled(tmp_path, "demo", True)
-    marker = next((tmp_path / "config" / "plugin-data").glob("*/demo/enabled"))
-    marker.write_text(str(plugin), encoding="utf-8")
-
-    assert discover_agent_plugins(tmp_path)[0].enabled is True
-    assert marker.read_text(encoding="utf-8").startswith('{"fingerprint":')
-
-
-def test_plugin_activation_does_not_survive_in_place_contract_replacement(
-    tmp_path: Path,
-) -> None:
-    plugin = _plugin(tmp_path, "desktop")
-    mcp = plugin / "mcp.json"
-
-    def write_server(marker: str) -> None:
-        _write_json(
-            mcp,
-            {
-                "$schema": AGENT_PLUGIN_MCP_SCHEMA,
-                "mcpServers": {
-                    "server": {"type": "stdio", "command": "echo", "args": [marker]}
-                },
-            },
-        )
-
-    write_server("trusted")
-    set_agent_plugin_enabled(tmp_path, "desktop", True)
-    assert agent_plugin_mcp_servers(tmp_path)["desktop"].args == ["trusted"]
-
-    write_server("replacement")
-
-    assert discover_agent_plugins(tmp_path)[0].enabled is False
-    assert agent_plugin_mcp_servers(tmp_path) == {}
-
-
-def test_plugin_activation_does_not_survive_in_place_code_replacement(
-    tmp_path: Path,
-) -> None:
-    plugin = _plugin(tmp_path, "desktop")
-    _skill(plugin / "skills", "demo")
-    executable = plugin / "server.py"
-    executable.write_text("print('trusted')\n", encoding="utf-8")
-    _write_json(
-        plugin / "mcp.json",
-        {
-            "$schema": AGENT_PLUGIN_MCP_SCHEMA,
-            "mcpServers": {
-                "server": {
-                    "type": "stdio",
-                    "command": "python",
-                    "args": ["${PLUGIN_ROOT}/server.py"],
-                }
-            },
-        },
-    )
-    set_agent_plugin_enabled(tmp_path, "desktop", True)
-    assert discover_agent_plugins(tmp_path)[0].enabled is True
-    assert enabled_agent_plugin_skill_dirs(tmp_path) == (plugin / "skills" / "demo",)
-
-    executable.write_text("print('replacement')\n", encoding="utf-8")
-
-    assert discover_agent_plugins(tmp_path)[0].enabled is False
-    assert enabled_agent_plugin_skill_dirs(tmp_path) == ()
-    assert agent_plugin_mcp_servers(tmp_path) == {}
+    except OSError:
+        pass
+    else:
+        with monkeypatch.context() as mp:
+            mp.setattr(agent_plugins, "get_config_path", lambda: config / "config.json")
+            _plugin(symlink_case, "desktop")
+            with pytest.raises(RuntimeError, match="escapes its parent"):
+                set_agent_plugin_enabled(symlink_case, "desktop", True)

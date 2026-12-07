@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Window as HappyWindow } from "happy-dom";
 
@@ -18,10 +18,16 @@ vi.mock("@/components/thread/activity/DiffSyntaxHighlight", async (importOrigina
   return { ...actual, DiffSyntaxHighlight: actual.PlainDiffLines };
 });
 
-afterEach(() => {
+function resetScenario() {
+  cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
+  localStorage.removeItem("nanobot-webui.settings-preferences");
+}
+
+afterEach(() => {
+  resetScenario();
 });
 
 function sideActions(row: HTMLElement) {
@@ -40,8 +46,16 @@ function assistantActionCounts(root: ParentNode = document) {
   return counts;
 }
 
+function summarizeUnits(units: ReturnType<typeof buildDisplayUnits>) {
+  return units.map((unit) => (
+    unit.type === "activity"
+      ? `activity:${unit.messages.map((message) => message.id).join(",")}`
+      : unit.message.id
+  ));
+}
+
 describe("ThreadMessages", () => {
-  it("preserves native context menus and navigation on rendered reply links", async () => {
+  it("preserves native context menus, navigation, and selection quote actions on rendered answers", async () => {
     await preloadMarkdownText();
     render(<ThreadMessages messages={[
       { id: "reply", role: "assistant", content: "[**Website**](https://example.com/?q=one#two)", createdAt: 1 },
@@ -62,643 +76,9 @@ describe("ThreadMessages", () => {
     } finally {
       navigation.disableMainFrameNavigation = previous;
     }
-  });
 
-  it.each(["diff", "collapsed_diff"] as const)(
-    "keeps completed %s edits visible when answer activity is toggled",
-    (fileEditDisplayMode) => {
-      localStorage.setItem(
-        "nanobot-webui.settings-preferences",
-        JSON.stringify({ fileEditDisplayMode }),
-      );
-      const messages: UIMessage[] = [
-        { id: "user", role: "user", content: "edit the file", createdAt: 1 },
-        { id: "before", role: "assistant", content: "", reasoning: "Before edit", createdAt: 2 },
-        {
-          id: "edit", role: "tool", kind: "trace", content: "edit_file()", createdAt: 3,
-          traces: ["edit_file()"],
-          fileEdits: [{
-            call_id: "edit-call", tool: "edit_file", path: "src/app.tsx", phase: "end",
-            added: 1, deleted: 1, status: "done",
-            diff: {
-              format: "unified", context: 3, truncated: false,
-              text: "--- a/src/app.tsx\n+++ b/src/app.tsx\n@@ -1 +1 @@\n-old\n+new\n",
-            },
-          }],
-        },
-        { id: "after", role: "assistant", content: "", reasoning: "After edit", createdAt: 4 },
-        { id: "answer", role: "assistant", content: "File updated", latencyMs: 5_000, createdAt: 5 },
-      ];
-      try {
-        const { container, rerender } = render(<ThreadMessages messages={messages} isStreaming />);
-        rerender(<ThreadMessages messages={messages} isStreaming={false} />);
-        if (fileEditDisplayMode === "collapsed_diff") {
-          fireEvent.click(screen.getByTestId("file-edit-diff-toggle"));
-        }
-        const assertIndependentDiff = () => {
-          const diff = screen.getByTestId("file-edit-diff");
-          expect(diff).toBeVisible();
-          expect(screen.getByRole("img", { name: "Edited" })).toBeInTheDocument();
-          expect(diff.closest('[aria-hidden="true"], [inert], [data-testid="agent-activity-content"]'))
-            .toBeNull();
-          expect(screen.getByText("File updated")).toBeVisible();
-          return diff;
-        };
-        assertIndependentDiff();
-        const disclosure = screen.getByRole("button", { name: "Worked for 5s" });
-        expect(disclosure).toHaveAttribute("aria-expanded", "false");
-        const detailsId = disclosure.getAttribute("aria-controls")!;
-        expect(container.querySelectorAll(`[id="${detailsId}"]`)).toHaveLength(1);
-        fireEvent.click(disclosure);
-        const diff = assertIndependentDiff();
-        expect(screen.getByText("Before edit").compareDocumentPosition(diff)
-          & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-        expect(diff.compareDocumentPosition(screen.getByText("After edit"))
-          & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-        fireEvent.click(screen.getAllByRole("button", { name: /Worked for 5s.*Collapse activity/ })[0]);
-        assertIndependentDiff();
-        expect(screen.getByText("Before edit").closest('[aria-hidden="true"][inert]')).not.toBeNull();
-        expect(screen.getByText("After edit").closest('[aria-hidden="true"][inert]')).not.toBeNull();
+    resetScenario();
 
-        rerender(<ThreadMessages messages={[messages[0], messages[2], messages[4]]} isStreaming={false} />);
-        assertIndependentDiff();
-      } finally {
-        localStorage.removeItem("nanobot-webui.settings-preferences");
-      }
-    },
-  );
-
-  it.each([0, -13_000, -14_000, -15_000, 15_000])(
-    "keeps the optimistic timer through acknowledgement and output with %i ms server clock skew",
-    (clockSkewMs) => {
-      vi.useFakeTimers();
-      const now = new Date("2026-08-13T10:00:05.000Z").getTime();
-      vi.setSystemTime(now);
-      const prompt: UIMessage = {
-        id: "u-optimistic",
-        role: "user",
-        content: "check this",
-        turnId: "turn-optimistic",
-        turnPhase: "user",
-        deliveryStatus: "sending",
-        createdAt: now,
-      };
-      const { rerender } = render(
-        <ThreadMessages
-          messages={[prompt]}
-          isStreaming
-          activeTurnId="turn-optimistic"
-        />,
-      );
-
-      expect(screen.getByRole("status", { name: "Working for 0s" })).toBeInTheDocument();
-
-      rerender(
-        <ThreadMessages
-          messages={[{ ...prompt, deliveryStatus: "accepted" }]}
-          isStreaming
-          activeTurnId="turn-optimistic"
-          runStartedAt={(now + clockSkewMs) / 1000}
-        />,
-      );
-      expect(screen.getByRole("status", { name: "Working for 0s" })).toBeInTheDocument();
-      act(() => { vi.advanceTimersByTime(1000); });
-
-      rerender(
-        <ThreadMessages
-          messages={[
-            { ...prompt, deliveryStatus: "accepted" },
-            {
-              id: "t-optimistic",
-              role: "tool",
-              kind: "trace",
-              content: "web_search()",
-              traces: ["web_search()"],
-              turnId: "turn-optimistic",
-              turnPhase: "activity",
-              createdAt: now,
-            },
-          ]}
-          isStreaming
-          activeTurnId="turn-optimistic"
-          runStartedAt={(now + clockSkewMs) / 1000}
-        />,
-      );
-
-      expect(screen.getByRole("button", { name: /^Working for 1s/ })).toBeInTheDocument();
-    },
-  );
-
-  it("restores pending progress from the original prompt when guidance arrives", () => {
-    vi.useFakeTimers();
-    const now = 1_800_000_000_000;
-    vi.setSystemTime(now);
-    render(
-      <ThreadMessages
-        messages={[
-          {
-            id: "original", role: "user", content: "research this",
-            turnId: "original-turn", createdAt: now - 30_000,
-          },
-          {
-            id: "guidance", role: "user", content: "also check this",
-            turnId: "guidance-turn", createdAt: now,
-          },
-        ]}
-        isStreaming
-        activeTurnId="original-turn"
-        runStartedAt={(now - 43_000) / 1000}
-      />,
-    );
-    expect(screen.getByRole("status", { name: "Working for 30s" })).toBeInTheDocument();
-  });
-
-  it("does not move a mounted tail answer into offscreen rendering on the next turn", () => {
-    const completed: UIMessage[] = [
-      { id: "u1", role: "user", content: "question", createdAt: 1 },
-      { id: "a1", role: "assistant", content: "latest answer", createdAt: 2 },
-    ];
-    const { rerender } = render(
-      <ThreadMessages messages={completed} isStreaming={false} />,
-    );
-
-    expect(screen.getByText("latest answer").closest(".thread-render-unit")).toBeNull();
-
-    rerender(
-      <ThreadMessages
-        messages={[
-          ...completed,
-          { id: "u2", role: "user", content: "next question", createdAt: 3 },
-        ]}
-        isStreaming
-      />,
-    );
-
-    expect(screen.getByText("latest answer").closest(".thread-render-unit")).toBeNull();
-  });
-
-  it("recycles historical content using the latest intersection in each batch", () => {
-    let notify: (entries: Array<{ isIntersecting: boolean }>) => void = () => {};
-    vi.stubGlobal("IntersectionObserver", class {
-      constructor(callback: typeof notify) { notify = callback; }
-      observe() {}
-      disconnect() {}
-    });
-    const view = render(<ThreadMessages messages={[
-      { id: "u1", role: "user", content: "old question", createdAt: 1 },
-      { id: "a1", role: "assistant", content: "historical answer", createdAt: 2 },
-      { id: "u2", role: "user", content: "latest question", createdAt: 3 },
-    ]} isStreaming={false} />);
-    const unit = screen.getByText("historical answer").closest<HTMLElement>("[data-thread-display-unit]")!;
-    vi.spyOn(unit, "getBoundingClientRect").mockReturnValue({ height: 240 } as DOMRect);
-    act(() => notify([{ isIntersecting: false }]));
-    expect(unit.style.height).toBe("240px");
-    expect(unit.childElementCount).toBe(0);
-    act(() => notify([{ isIntersecting: false }, { isIntersecting: true }]));
-    expect(screen.getByText("historical answer")).toBeVisible();
-    expect(unit.style.height).toBe("");
-    act(() => notify([{ isIntersecting: true }, { isIntersecting: false }]));
-    expect(unit.style.height).toBe("240px");
-    expect(unit.childElementCount).toBe(0);
-    act(() => notify([{ isIntersecting: true }]));
-    expect(screen.getByText("historical answer")).toBeVisible();
-    expect(unit.style.height).toBe("");
-    expect(view.container).toHaveTextContent("old question");
-  });
-
-  it("preserves an answer's markdown tree across completion and the next prompt", async () => {
-    await act(async () => {
-      await preloadMarkdownText();
-    });
-    const turnId = "turn-1";
-    const streaming: UIMessage[] = [
-      {
-        id: "u1",
-        role: "user",
-        content: "question",
-        createdAt: 1,
-        turnId,
-        turnPhase: "user",
-      },
-      {
-        id: "live-answer",
-        role: "assistant",
-        content: "stable final answer",
-        createdAt: 2,
-        isStreaming: true,
-        turnId,
-        turnPhase: "answer",
-      },
-    ];
-    const { container, rerender } = render(
-      <ThreadMessages messages={streaming} isStreaming />,
-    );
-    await waitFor(
-      () => expect(container.querySelector(".markdown-content")).not.toBeNull(),
-      { timeout: 3_000 },
-    );
-    const paragraph = screen.getByText("stable final answer").closest("p");
-    expect(paragraph).not.toBeNull();
-
-    rerender(
-      <ThreadMessages
-        messages={[
-          streaming[0],
-          {
-            ...streaming[1],
-            id: "canonical-answer",
-            isStreaming: false,
-          },
-        ]}
-        isStreaming={false}
-      />,
-    );
-
-    expect(screen.getByText("stable final answer").closest("p")).toBe(paragraph);
-
-    rerender(
-      <ThreadMessages
-        messages={[
-          streaming[0],
-          {
-            ...streaming[1],
-            id: "canonical-answer",
-            isStreaming: false,
-          },
-          {
-            id: "u2",
-            role: "user",
-            content: "next question",
-            createdAt: 3,
-            turnId: "turn-2",
-            turnPhase: "user",
-          },
-        ]}
-        isStreaming
-      />,
-    );
-
-    expect(screen.getByText("stable final answer").closest("p")).toBe(paragraph);
-  });
-
-  it("keeps live Markdown mounted when a later tool activity arrives", async () => {
-    await act(async () => {
-      await preloadMarkdownText();
-    });
-    const turnId = "turn-live-order";
-    const prompt: UIMessage = {
-      id: "u-live",
-      role: "user",
-      content: "research this",
-      createdAt: 1,
-      turnId,
-      turnPhase: "user",
-      turnSeq: 0,
-    };
-    const commentary: UIMessage = {
-      id: "a-commentary",
-      role: "assistant",
-      content: "**I will check that.**",
-      createdAt: 2,
-      isStreaming: false,
-      turnId,
-      turnPhase: "answer",
-      turnSeq: 1,
-    };
-    const { rerender } = render(
-      <ThreadMessages
-        messages={[prompt, commentary]}
-        isStreaming
-        activeTurnId={turnId}
-      />,
-    );
-    const paragraph = await screen.findByText("I will check that.");
-    expect(paragraph.closest("[data-testid='activity-model-message']")).toBeNull();
-
-    rerender(
-      <ThreadMessages
-        messages={[
-          prompt,
-          commentary,
-          {
-            id: "tool-live",
-            role: "tool",
-            kind: "trace",
-            content: "web_search()",
-            traces: ["web_search()"],
-            createdAt: 3,
-            turnId,
-            turnPhase: "activity",
-            turnSeq: 2,
-          },
-        ]}
-        isStreaming
-        activeTurnId={turnId}
-      />,
-    );
-
-    expect(screen.getByText("I will check that.")).toBe(paragraph);
-    expect(screen.getByRole("button", { name: /^Working for / })).toBeInTheDocument();
-  });
-
-  it("projects a turn in causal order independently of streaming state", () => {
-    const turnId = "turn-causal-order";
-    const messages: UIMessage[] = [
-      {
-        id: "u1",
-        role: "user",
-        content: "inspect this",
-        turnId,
-        turnPhase: "user",
-        turnSeq: 0,
-        createdAt: 1,
-      },
-      {
-        id: "a1",
-        role: "assistant",
-        content: "I will inspect it.",
-        turnId,
-        turnPhase: "answer",
-        turnSeq: 1,
-        createdAt: 2,
-      },
-      {
-        id: "a2",
-        role: "assistant",
-        content: "Inspection complete.",
-        turnId,
-        turnPhase: "answer",
-        turnSeq: 4,
-        createdAt: 5,
-      },
-      {
-        id: "t1",
-        role: "tool",
-        kind: "trace",
-        content: "shell()",
-        traces: ["shell()"],
-        turnId,
-        turnPhase: "activity",
-        turnSeq: 2,
-        createdAt: 3,
-      },
-      {
-        id: "r1",
-        role: "assistant",
-        content: "",
-        reasoning: "checking output",
-        turnId,
-        turnPhase: "reasoning",
-        turnSeq: 3,
-        createdAt: 4,
-      },
-    ];
-
-    const units = buildDisplayUnits(messages);
-    const order = (units: ReturnType<typeof buildDisplayUnits>) => units.map((unit) => (
-      unit.type === "activity"
-        ? `activity:${unit.messages.map((message) => message.id).join(",")}`
-        : unit.message.id
-    ));
-
-    expect(order(units)).toEqual([
-      "u1",
-      "a1",
-      "activity:t1,r1",
-      "a2",
-    ]);
-
-    const { rerender } = render(
-      <ThreadMessages messages={messages} isStreaming activeTurnId={turnId} />,
-    );
-    const firstAnswer = screen.getByText("I will inspect it.");
-    const finalAnswer = screen.getByText("Inspection complete.");
-    const liveActivity = screen.getByRole("button", { name: /working/i });
-    expect(firstAnswer.compareDocumentPosition(liveActivity) & Node.DOCUMENT_POSITION_FOLLOWING)
-      .toBeTruthy();
-    expect(liveActivity.compareDocumentPosition(finalAnswer) & Node.DOCUMENT_POSITION_FOLLOWING)
-      .toBeTruthy();
-
-    rerender(<ThreadMessages messages={messages} isStreaming={false} activeTurnId={null} />);
-    const firstRow = firstAnswer.closest<HTMLElement>("[data-thread-display-unit]")!;
-    const finalRow = finalAnswer.closest<HTMLElement>("[data-thread-display-unit]")!;
-    expect(within(sideActions(firstRow)).getByRole("button", { name: "Copy" })).toBeInTheDocument();
-    const finalActions = sideActions(finalRow);
-    expect(finalActions).toHaveAttribute("data-side", "left");
-    expect(within(finalActions).getByRole("button", { name: /worked/i })).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByRole("button", { name: "Message actions" })).not.toBeInTheDocument();
-  });
-
-  it.each([false, true])("ignores an empty answer frame without splitting contiguous activity (streaming=%s)", (isStreaming) => {
-    const turnId = "turn-empty-answer-frame";
-    const segmentId = "activity-1";
-    const messages: UIMessage[] = [
-      {
-        id: "user",
-        role: "user",
-        content: "reply ok, then check",
-        turnId,
-        turnPhase: "user",
-        turnSeq: 1,
-        createdAt: 1,
-      },
-      {
-        id: "reasoning-before",
-        role: "assistant",
-        content: "",
-        reasoning: "Planning confirmation",
-        activitySegmentId: segmentId,
-        turnId,
-        turnPhase: "reasoning",
-        turnSeq: 3,
-        createdAt: 2,
-      },
-      {
-        id: "ok",
-        role: "assistant",
-        content: "ok",
-        reasoning: "Preparing first query",
-        activitySegmentId: segmentId,
-        turnId,
-        turnPhase: "answer",
-        turnSeq: 7,
-        createdAt: 3,
-      },
-      {
-        id: "first-tool",
-        role: "tool",
-        kind: "trace",
-        content: "first()",
-        traces: ["first()"],
-        activitySegmentId: segmentId,
-        turnId,
-        turnPhase: "activity",
-        turnSeq: 9,
-        createdAt: 4,
-      },
-      {
-        id: "empty-answer-frame",
-        role: "assistant",
-        content: "",
-        isStreaming,
-        turnId,
-        turnPhase: "answer",
-        turnSeq: 10,
-        createdAt: 5,
-      },
-      {
-        id: "second-tool",
-        role: "tool",
-        kind: "trace",
-        content: "second()",
-        traces: ["second()"],
-        activitySegmentId: segmentId,
-        turnId,
-        turnPhase: "activity",
-        turnSeq: 12,
-        createdAt: 6,
-      },
-      {
-        id: "final",
-        role: "assistant",
-        content: "finished",
-        reasoning: "Summarizing result",
-        activitySegmentId: segmentId,
-        turnId,
-        turnPhase: "answer",
-        turnSeq: 113,
-        createdAt: 7,
-      },
-    ];
-
-    const units = buildDisplayUnits(messages);
-    expect(units.map((unit) => (
-      unit.type === "activity"
-        ? `activity:${unit.messages.map((message) => message.id).join(",")}`
-        : unit.message.id
-    ))).toEqual([
-      "user",
-      "activity:reasoning-before,ok-reasoning",
-      "ok",
-      "activity:first-tool,second-tool,final-reasoning",
-      "final",
-    ]);
-    expect(units.map((unit) => unit.sourceMessageCount)).toEqual([1, 1, 1, 3, 1]);
-
-    render(<ThreadMessages messages={messages} isStreaming={false} />);
-
-    const ok = screen.getByText("ok");
-    const final = screen.getByText("finished");
-    expect(ok.compareDocumentPosition(final) & Node.DOCUMENT_POSITION_FOLLOWING)
-      .toBeTruthy();
-    const okRow = ok.closest<HTMLElement>("[data-thread-display-unit]")!;
-    const finalRow = final.closest<HTMLElement>("[data-thread-display-unit]")!;
-    expect(within(sideActions(okRow)).getByRole("button", { name: /^worked/i })).toBeInTheDocument();
-    const finalActivity = within(sideActions(finalRow)).getByRole("button", { name: /^worked/i });
-    fireEvent.click(finalActivity);
-    expect(screen.getByTestId("agent-activity-content")).toHaveTextContent("Completed First");
-    expect(screen.getByTestId("agent-activity-content")).toHaveTextContent("Completed Second");
-  });
-
-  it.each([false, true])("keeps empty frame source counts on the nearest visible unit (streaming=%s)", (isStreaming) => {
-    const emptyFrame: UIMessage = {
-      id: "empty",
-      role: "assistant",
-      content: "",
-      isStreaming,
-      turnPhase: "answer",
-      createdAt: 2,
-    };
-    const answerUnits = buildDisplayUnits([
-      { id: "a1", role: "assistant", content: "first", createdAt: 1 },
-      emptyFrame,
-      { id: "a2", role: "assistant", content: "second", createdAt: 3 },
-    ]);
-    expect(answerUnits).toMatchObject([{
-      type: "message",
-      message: { content: "first\n\nsecond" },
-      sourceMessageCount: 3,
-    }]);
-
-    const emptyTurnUnits = buildDisplayUnits([
-      { id: "user", role: "user", content: "hello", createdAt: 1 },
-      emptyFrame,
-    ]);
-    expect(emptyTurnUnits).toMatchObject([{
-      type: "message",
-      message: { id: "user" },
-      sourceMessageCount: 2,
-    }]);
-
-    const leadingFrameUnits = buildDisplayUnits([
-      { ...emptyFrame, turnId: "original" },
-      { id: "guidance", role: "user", content: "also check", turnId: "guidance", createdAt: 3 },
-      { id: "answer", role: "assistant", content: "done", turnId: "guidance", createdAt: 4 },
-    ]);
-    expect(leadingFrameUnits).toMatchObject([
-      { type: "message", message: { id: "guidance" }, sourceMessageCount: 2 },
-      { type: "message", message: { id: "answer" }, sourceMessageCount: 1 },
-    ]);
-
-    const afterNoticeUnits = buildDisplayUnits([
-      { id: "user", role: "user", content: "check", createdAt: 1 },
-      { id: "compact", role: "assistant", kind: "compaction", content: "", compaction: { id: "compact", phase: "started" }, createdAt: 2 },
-      emptyFrame,
-    ]);
-    expect(afterNoticeUnits).toMatchObject([
-      { type: "message", message: { id: "user" }, sourceMessageCount: 1 },
-      { type: "message", message: { id: "compact" }, sourceMessageCount: 2 },
-    ]);
-  });
-
-  it("keeps generic turn progress while an empty answer frame has no reasoning", () => {
-    const messages: UIMessage[] = [
-      { id: "user", role: "user", content: "check", turnId: "turn", createdAt: 1 },
-      { id: "empty", role: "assistant", content: "", isStreaming: true, turnId: "turn", turnPhase: "answer", createdAt: 2 },
-    ];
-    render(<ThreadMessages messages={messages} isStreaming activeTurnId="turn" />);
-    expect(screen.getByRole("status", { name: /^Working for / })).toBeInTheDocument();
-    expect(screen.queryByTestId("activity-reasoning-marker")).not.toBeInTheDocument();
-  });
-
-  it("keeps generic progress for an active turn without a user prompt", () => {
-    vi.useFakeTimers();
-    const now = 1_800_000_000_000;
-    vi.setSystemTime(now);
-    const messages: UIMessage[] = [
-      { id: "old-tool", role: "tool", kind: "trace", content: "old_search()", turnId: "old-turn", createdAt: now - 11_000 },
-      { id: "previous", role: "assistant", content: "Previous answer", turnId: "old-turn", createdAt: now - 10_000 },
-      { id: "empty", role: "assistant", content: "", isStreaming: true, turnId: "automation", turnPhase: "answer", createdAt: now },
-    ];
-    const { rerender } = render(
-      <ThreadMessages messages={messages} isStreaming activeTurnId="automation" runStartedAt={(now - 3_000) / 1000} />,
-    );
-    expect(screen.getByRole("status", { name: "Working for 3s" })).toBeInTheDocument();
-    expect(screen.queryByTestId("activity-reasoning-marker")).not.toBeInTheDocument();
-
-    rerender(<ThreadMessages messages={[
-      ...messages,
-      { id: "tool", role: "tool", kind: "trace", content: "web_search(query)", turnId: "automation", createdAt: now },
-    ]} isStreaming activeTurnId="automation" runStartedAt={(now - 3_000) / 1000} />);
-    expect(screen.getByRole("button", { name: "Working for 3s" })).toHaveAttribute("aria-expanded", "false");
-    expect(screen.getByTestId("latest-activity-wheel")).toBeInTheDocument();
-    expect(screen.queryByTestId("activity-reasoning-marker")).not.toBeInTheDocument();
-  });
-
-  it("keeps generic progress when the only activity is a hidden subagent create", () => {
-    const messages: UIMessage[] = [
-      { id: "user", role: "user", content: "check", turnId: "turn", createdAt: 1 },
-      { id: "empty", role: "assistant", content: "", isStreaming: true, turnId: "turn", createdAt: 2 },
-      { id: "create", role: "tool", kind: "trace", content: 'subagent({"action":"create"})',
-        traces: ['subagent({"action":"create"})'], turnId: "turn", createdAt: 3,
-        toolEvents: [{ call_id: "call-1", name: "subagent", phase: "end", arguments: { action: "create" } }] },
-    ];
-    render(<ThreadMessages messages={messages} isStreaming activeTurnId="turn" />);
-    expect(screen.getByRole("status", { name: /^Working for / })).toBeInTheDocument();
-    expect(screen.queryByTestId("activity-reasoning-marker")).not.toBeInTheDocument();
-  });
-
-  it("offers a follow-up action for text selected within one completed answer", async () => {
     const onQuoteSelection = vi.fn();
     render(
       <ThreadMessages
@@ -712,7 +92,6 @@ describe("ThreadMessages", () => {
         onQuoteSelection={onQuoteSelection}
       />,
     );
-
     const textNode = screen.getByText("The selected answer excerpt").firstChild!;
     const range = document.createRange();
     range.setStart(textNode, 4);
@@ -745,1558 +124,1607 @@ describe("ThreadMessages", () => {
     expect(removeAllRanges).toHaveBeenCalled();
   });
 
-  it("keeps one completed activity row above the final answer", async () => {
-    const messages: UIMessage[] = [
-      {
-        id: "r1",
-        role: "assistant",
-        content: "",
-        reasoning: "thinking",
-        reasoningStreaming: false,
-        isStreaming: true,
-        createdAt: 1_000,
-      },
-      {
-        id: "t1",
-        role: "tool",
-        kind: "trace",
-        content: "search()",
-        traces: ["search()"],
-        createdAt: 2_000,
-      },
-      {
-        id: "r2",
-        role: "assistant",
-        content: "",
-        reasoning: "more thinking",
-        reasoningStreaming: false,
-        isStreaming: true,
-        createdAt: 3_000,
-      },
-      {
-        id: "a1",
-        role: "assistant",
-        content: "final answer",
-        latencyMs: 16_000,
-        createdAt: 4_000,
-      },
-    ];
+  it("preserves mounted markdown trees across completion, next prompt, and late tool activity", async () => {
+    await act(async () => {
+      await preloadMarkdownText();
+    });
 
-    const { container } = render(
-      <ThreadMessages messages={messages} isStreaming={false} />,
-    );
-    const rows = Array.from(container.firstElementChild?.children ?? []);
+    {
+      const turnId = "turn-1";
+      const streaming: UIMessage[] = [
+        { id: "u1", role: "user", content: "question", createdAt: 1, turnId, turnPhase: "user" },
+        {
+          id: "live-answer",
+          role: "assistant",
+          content: "stable final answer",
+          createdAt: 2,
+          isStreaming: true,
+          turnId,
+          turnPhase: "answer",
+        },
+      ];
+      const { container, rerender } = render(
+        <ThreadMessages messages={streaming} isStreaming />,
+      );
+      await waitFor(
+        () => expect(container.querySelector(".markdown-content")).not.toBeNull(),
+        { timeout: 3_000 },
+      );
+      const paragraph = screen.getByText("stable final answer").closest("p");
+      expect(paragraph).not.toBeNull();
 
-    expect(rows).toHaveLength(2);
-    for (const className of ["mt-2", "mt-4", "mt-5"]) {
-      expect(rows[0]).not.toHaveClass(className);
+      rerender(
+        <ThreadMessages
+          messages={[
+            streaming[0],
+            { ...streaming[1], id: "canonical-answer", isStreaming: false },
+          ]}
+          isStreaming={false}
+        />,
+      );
+      expect(screen.getByText("stable final answer").closest("p")).toBe(paragraph);
+
+      rerender(
+        <ThreadMessages
+          messages={[
+            streaming[0],
+            { ...streaming[1], id: "canonical-answer", isStreaming: false },
+            { id: "u2", role: "user", content: "next question", createdAt: 3, turnId: "turn-2", turnPhase: "user" },
+          ]}
+          isStreaming
+        />,
+      );
+      expect(screen.getByText("stable final answer").closest("p")).toBe(paragraph);
     }
-    expect(rows[1]).not.toHaveClass("mt-4");
-    const answerRow = screen.getByText("final answer")
-      .closest<HTMLElement>("[data-thread-display-unit]")!;
-    const disclosure = within(sideActions(answerRow)).getByRole("button", { name: "Worked for 16s" });
-    expect(disclosure).toHaveAttribute("aria-expanded", "false");
-    expect(disclosure).toHaveAttribute("aria-controls");
-    expect(rows[0].compareDocumentPosition(rows[1]) & Node.DOCUMENT_POSITION_FOLLOWING)
-      .toBeTruthy();
 
-    fireEvent.click(disclosure);
+    resetScenario();
 
-    expect(disclosure).toHaveAttribute("aria-expanded", "true");
-    expect(answerRow.querySelector("[data-contextual-activity]")?.parentElement?.parentElement)
-      .toHaveClass("mb-2");
-    expect(screen.getByTestId("agent-activity-content")).toBeInTheDocument();
-    const collapse = screen.getByRole("button", { name: /Collapse activity details/ });
-    expect(collapse).toHaveAttribute("data-contextual-activity-collapse", "true");
-    expect(collapse.querySelectorAll("svg")).toHaveLength(1);
-    const guide = answerRow.querySelector("[data-contextual-activity-guide]");
-    expect(guide).toBeInTheDocument();
-    expect(screen.getByTestId("agent-activity-content")).toHaveClass("ps-6");
-    await waitFor(() => expect(collapse).toHaveFocus());
-    fireEvent.click(collapse);
-
-    expect(answerRow.querySelector("[data-contextual-activity]")?.parentElement?.parentElement)
-      .not.toHaveClass("mb-2");
-    expect(screen.queryByTestId("agent-activity-content")).not.toBeInTheDocument();
-    expect(answerRow.querySelector("[data-contextual-activity-guide]"))
-      .not.toBeInTheDocument();
-    await waitFor(() => expect(disclosure).toHaveFocus());
-    expect(disclosure).toHaveAttribute("aria-expanded", "false");
-  });
-
-  it("activates only the hovered visual message block within one logical turn", () => {
-    const messages: UIMessage[] = [
-      {
-        id: "user",
-        role: "user",
-        content: "prompt",
-        createdAt: 500,
-      },
-      {
-        id: "tool-a",
-        role: "tool",
-        kind: "trace",
-        content: "first command",
-        traces: ["first command"],
-        createdAt: 1_000,
-      },
-      {
-        id: "answer-a",
-        role: "assistant",
-        content: "first answer",
-        createdAt: 2_000,
-      },
-      {
-        id: "tool-b",
-        role: "tool",
-        kind: "trace",
-        content: "second command",
-        traces: ["second command"],
-        createdAt: 3_000,
-      },
-      {
-        id: "answer-b",
-        role: "assistant",
-        content: "second answer",
-        createdAt: 4_000,
-      },
-    ];
-
-    const { container } = render(
-      <ThreadMessages messages={messages} isStreaming={false} />,
-    );
-    const activityA = container.querySelector<HTMLElement>(
-      '[data-thread-display-unit="activity-tool-a"]',
-    )!;
-    const answerA = screen.getByText("first answer")
-      .closest<HTMLElement>("[data-thread-display-unit]")!;
-    const activityB = container.querySelector<HTMLElement>(
-      '[data-thread-display-unit="activity-tool-b"]',
-    )!;
-    const answerB = screen.getByText("second answer")
-      .closest<HTMLElement>("[data-thread-display-unit]")!;
-
-    expect(activityA).not.toHaveAttribute("data-message-context-block");
-    expect(activityB).not.toHaveAttribute("data-message-context-block");
-    expect(answerA.dataset.messageContextBlock).toBeTruthy();
-    expect(answerB.dataset.messageContextBlock).toBeTruthy();
-    expect(answerA.dataset.messageContextBlock)
-      .not.toBe(answerB.dataset.messageContextBlock);
-    expect(answerA.querySelector("[data-contextual-activity]")).toBeInTheDocument();
-    expect(answerB.querySelector("[data-contextual-activity]")).toBeInTheDocument();
-    expect(answerA).toHaveClass("message-context-hit-area", "relative");
-    expect(answerB).toHaveClass("message-context-hit-area", "relative");
-
-    fireEvent.pointerEnter(answerA, { pointerType: "mouse" });
-    expect(answerA).toHaveAttribute("data-context-block-active", "true");
-    expect(answerB).not.toHaveAttribute("data-context-block-active");
-
-    fireEvent.pointerEnter(answerB, { pointerType: "mouse" });
-    expect(answerA).not.toHaveAttribute("data-context-block-active");
-    expect(answerB).toHaveAttribute("data-context-block-active", "true");
-
-    const answerBCopy = within(sideActions(answerB)).getByRole("button", { name: "Copy" });
-    fireEvent.pointerLeave(answerB, {
-      pointerType: "mouse",
-      relatedTarget: answerBCopy,
-    });
-    expect(answerB).toHaveAttribute("data-context-block-active", "true");
-    fireEvent.pointerLeave(answerB, { pointerType: "mouse" });
-    expect(answerB).not.toHaveAttribute("data-context-block-active");
-
-    fireEvent.focus(within(sideActions(answerA)).getByRole("button", { name: "Copy" }));
-    expect(answerA).toHaveAttribute("data-context-block-active", "true");
-    fireEvent.focus(answerBCopy);
-    expect(answerA).not.toHaveAttribute("data-context-block-active");
-    expect(answerB).toHaveAttribute("data-context-block-active", "true");
-  });
-
-  it("uses one active visual block across user and assistant messages", () => {
-    const messages: UIMessage[] = [
-      { id: "user-a", role: "user", content: "first prompt", createdAt: 500 },
-      { id: "answer-a", role: "assistant", content: "first answer", createdAt: 1_000 },
-      { id: "user-b", role: "user", content: "second prompt", createdAt: 1_500 },
-    ];
-
-    render(<ThreadMessages messages={messages} isStreaming={false} />);
-    const userA = screen.getByText("first prompt")
-      .closest<HTMLElement>("[data-thread-display-unit]")!;
-    const answerA = screen.getByText("first answer")
-      .closest<HTMLElement>("[data-thread-display-unit]")!;
-    const userB = screen.getByText("second prompt")
-      .closest<HTMLElement>("[data-thread-display-unit]")!;
-
-    expect(userA.dataset.messageContextBlock).toBeTruthy();
-    expect(userB.dataset.messageContextBlock).toBeTruthy();
-    expect(userA.dataset.messageContextBlock).not.toBe(answerA.dataset.messageContextBlock);
-    expect(userB.dataset.messageContextBlock).not.toBe(answerA.dataset.messageContextBlock);
-    expect(sideActions(userA)).toHaveAttribute("data-side", "right");
-    expect(sideActions(userB)).toHaveAttribute("data-side", "right");
-
-    fireEvent.pointerEnter(userA, { pointerType: "mouse" });
-    expect(userA).toHaveAttribute("data-context-block-active", "true");
-    expect(answerA).not.toHaveAttribute("data-context-block-active");
-
-    fireEvent.pointerEnter(answerA, { pointerType: "mouse" });
-    expect(userA).not.toHaveAttribute("data-context-block-active");
-    expect(answerA).toHaveAttribute("data-context-block-active", "true");
-
-    fireEvent.pointerEnter(userB, { pointerType: "mouse" });
-    expect(answerA).not.toHaveAttribute("data-context-block-active");
-    expect(userB).toHaveAttribute("data-context-block-active", "true");
-
-    const actions = within(sideActions(userA));
-    expect(actions.queryByRole("button", { name: "New chat from here" })).not.toBeInTheDocument();
-    fireEvent.focus(actions.getByRole("button", { name: "Copy" }));
-    expect(userA).toHaveAttribute("data-context-block-active", "true");
-    expect(userB).not.toHaveAttribute("data-context-block-active");
-  });
-
-  it("clears completed block controls when the pointer enters an ungrouped message", () => {
-    const messages: UIMessage[] = [
-      { id: "user-a", role: "user", content: "first prompt", createdAt: 500 },
-      {
-        id: "tool-a",
-        role: "tool",
-        kind: "trace",
-        content: "first command",
-        traces: ["first command"],
-        createdAt: 1_000,
-      },
-      { id: "answer-a", role: "assistant", content: "first answer", createdAt: 2_000 },
-      { id: "user-b", role: "user", content: "current prompt", createdAt: 3_000 },
-      {
-        id: "answer-b",
-        role: "assistant",
-        content: "current answer",
-        isStreaming: true,
-        createdAt: 4_000,
-      },
-    ];
-
-    render(<ThreadMessages messages={messages} isStreaming activeTurnId={null} />);
-    const completedAnswer = screen.getByText("first answer")
-      .closest<HTMLElement>("[data-thread-display-unit]")!;
-    const currentAnswer = screen.getByText("current answer")
-      .closest<HTMLElement>("[data-thread-display-unit]")!;
-
-    fireEvent.pointerEnter(completedAnswer, { pointerType: "mouse" });
-    expect(completedAnswer).toHaveAttribute("data-context-block-active", "true");
-
-    fireEvent.pointerEnter(currentAnswer, { pointerType: "mouse" });
-    expect(completedAnswer).not.toHaveAttribute("data-context-block-active");
-  });
-
-  it("keeps only the last tapped message block controls active on touch", () => {
-    const messages: UIMessage[] = [
-      { id: "user-a", role: "user", content: "first prompt", createdAt: 500 },
-      { id: "answer-a", role: "assistant", content: "first answer", createdAt: 1_000 },
-      { id: "user-b", role: "user", content: "second prompt", createdAt: 1_500 },
-      { id: "answer-b", role: "assistant", content: "second answer", createdAt: 2_000 },
-    ];
-
-    render(<ThreadMessages messages={messages} isStreaming={false} />);
-    const answerA = screen.getByText("first answer")
-      .closest<HTMLElement>("[data-thread-display-unit]")!;
-    const answerB = screen.getByText("second answer")
-      .closest<HTMLElement>("[data-thread-display-unit]")!;
-
-    fireEvent.pointerDown(answerA, { pointerType: "touch" });
-    fireEvent.pointerLeave(answerA, { pointerType: "touch" });
-    expect(answerA).toHaveAttribute("data-context-block-active", "true");
-
-    fireEvent.pointerDown(answerB, { pointerType: "touch" });
-    expect(answerA).not.toHaveAttribute("data-context-block-active");
-    expect(answerB).toHaveAttribute("data-context-block-active", "true");
-  });
-
-  it.each(["mouse", "touch"])("preserves the %s block when previous controls lose focus", (pointerType) => {
-    render(<ThreadMessages messages={[
-      { id: "user", role: "user", content: "prompt", createdAt: 1 },
-      { id: "answer", role: "assistant", content: "answer", createdAt: 2 },
-    ]} />);
-    const user = screen.getByText("prompt").closest<HTMLElement>("[data-thread-display-unit]")!;
-    const answer = screen.getByText("answer").closest<HTMLElement>("[data-thread-display-unit]")!;
-    const copy = within(sideActions(user)).getByRole("button", { name: "Copy" });
-    fireEvent.focus(copy);
-    if (pointerType === "mouse") fireEvent.pointerEnter(answer, { pointerType });
-    fireEvent.pointerDown(answer, { pointerType });
-    fireEvent.blur(copy, { relatedTarget: document.body });
-
-    expect(answer).toHaveAttribute("data-context-block-active", "true");
-    expect(user).not.toHaveAttribute("data-context-block-active");
-  });
-
-  it("clears keyboard context when focus leaves and no pointer owns a block", () => {
-    render(<ThreadMessages messages={[
-      { id: "answer", role: "assistant", content: "answer", createdAt: 2 },
-    ]} />);
-    const answer = screen.getByText("answer").closest<HTMLElement>("[data-thread-display-unit]")!;
-    const copy = within(sideActions(answer)).getByRole("button", { name: "Copy" });
-    fireEvent.focus(copy);
-    expect(answer).toHaveAttribute("data-context-block-active", "true");
-    fireEvent.blur(copy, { relatedTarget: document.body });
-    expect(answer).not.toHaveAttribute("data-context-block-active");
-  });
-
-  it.each(["cron", "local_trigger", "trigger"])("shows %s provenance alongside the timestamp", (kind) => {
-    render(<ThreadMessages messages={[
-      { id: "answer", role: "assistant", content: "automated answer", createdAt: 2,
-        source: { kind, label: "Review schedule" } },
-    ]} />);
-    const answer = screen.getByText("automated answer").closest<HTMLElement>("[data-thread-display-unit]")!;
-    const side = within(sideActions(answer));
-    const time = side.getByRole("time");
-    expect(time).toHaveAttribute("datetime", new Date(2).toISOString());
-    expect(time.nextElementSibling).toHaveTextContent(/^Triggered automatically$/);
-  });
-
-  it("renders a fork boundary divider after the copied history", () => {
-    const messages: UIMessage[] = [
-      { id: "u1", role: "user", content: "original", createdAt: 1 },
-      { id: "a1", role: "assistant", content: "first answer", createdAt: 2 },
-      {
-        id: "t1",
-        role: "tool",
-        kind: "trace",
-        content: "search()",
-        traces: ["search()"],
-        createdAt: 3,
-      },
-      { id: "a2", role: "assistant", content: "second answer", createdAt: 4 },
-      { id: "u2", role: "user", content: "branch prompt", createdAt: 5 },
-    ];
-
-    const { container } = render(
-      <ThreadMessages
-        messages={messages}
-        forkBoundaryMessageCount={4}
-      />,
-    );
-
-    const rows = Array.from(container.firstElementChild?.children ?? []);
-    const dividerIndex = rows.findIndex((row) => row.textContent?.includes("Forked from history"));
-    const branchPromptIndex = rows.findIndex((row) => row.textContent?.includes("branch prompt"));
-    expect(dividerIndex).toBeGreaterThan(0);
-    expect(dividerIndex).toBe(branchPromptIndex - 1);
-  });
-
-  it("keeps a fork boundary before a prompt when the visible window starts with an empty frame", () => {
-    const messages: UIMessage[] = [
-      { id: "empty", role: "assistant", content: "", isStreaming: true, turnId: "original", createdAt: 1 },
-      { id: "branch", role: "user", content: "branch prompt", turnId: "branch", createdAt: 2 },
-      { id: "answer", role: "assistant", content: "branch answer", turnId: "branch", createdAt: 3 },
-    ];
-    render(<ThreadMessages messages={messages} forkBoundaryMessageCount={1} />);
-    const divider = screen.getByText("Forked from history");
-    expect(divider.compareDocumentPosition(screen.getByText("branch prompt")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
-  it("hides redundant task creation while retaining failed creates and other tool activity", async () => {
-    const messages = projectThreadEvents([
-      { event: "user_message", chat_id: "a", starts_turn: true, turn_id: "turn", text: "Inspect" },
-      { event: "message", chat_id: "a", turn_id: "turn", kind: "progress", text: "Tools", tool_events: [
-        { call_id: "create", name: "subagent", phase: "end", arguments: { action: "create" } },
-        { call_id: "failed", name: "subagent", phase: "error", arguments: { action: "create" }, error: "Creation failed" },
-        { call_id: "check", name: "subagent", phase: "end", arguments: { action: "check" } },
-        { call_id: "exec", name: "exec", phase: "end", arguments: { command: "pwd" } },
-      ] },
-      { event: "message", chat_id: "a", turn_id: "turn", text: "Done" },
-    ]);
-    render(<ThreadMessages messages={messages} />);
-    fireEvent.click(await screen.findByRole("button", { name: /worked/i }));
-    expect(screen.getByText(/could not create subtask/i)).toBeVisible();
-    expect(screen.getByText(/checked subtask/i)).toBeVisible();
-    expect(screen.getByText(/ran command/i)).toBeVisible();
-    expect(screen.queryByText(/^created subtask/i)).not.toBeInTheDocument();
-  });
-
-  it("keeps the fork boundary after a hidden subagent create activity", () => {
-    const messages: UIMessage[] = [
-      { id: "original", role: "user", content: "original", createdAt: 1 },
-      { id: "created", role: "tool", kind: "trace", content: 'subagent({"action":"create"})',
-        traces: ['subagent({"action":"create"})'], createdAt: 2,
-        toolEvents: [{ call_id: "call-1", name: "subagent", phase: "end", arguments: { action: "create" } }] },
-      { id: "branch", role: "user", content: "branch prompt", createdAt: 3 },
-    ];
-    render(<ThreadMessages messages={messages} forkBoundaryMessageCount={2} />);
-    const divider = screen.getByText("Forked from history");
-    expect(divider.compareDocumentPosition(screen.getByText("branch prompt")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.queryByText(/subtask created/i)).not.toBeInTheDocument();
-  });
-
-  it("keeps turn unit keys stable across replayed ids and mutable turn sequence", () => {
-    const liveUnits = buildDisplayUnits([
-      { id: "optimistic-user", role: "user", content: "go", turnId: "turn-1", turnPhase: "user", turnSeq: 0, createdAt: 1 },
-      {
-        id: "live-a1",
-        role: "assistant",
-        content: "first answer slice",
-        turnId: "turn-1",
-        turnPhase: "answer",
-        turnSeq: 2,
-        createdAt: 2,
-      },
-      {
-        id: "live-a2",
-        role: "assistant",
-        content: "second answer slice",
-        turnId: "turn-1",
-        turnPhase: "answer",
-        turnSeq: 20,
-        createdAt: 3,
-      },
-    ]);
-    const replayUnits = buildDisplayUnits([
-      { id: "replayed-user", role: "user", content: "go", turnId: "turn-1", turnPhase: "user", turnSeq: 10, createdAt: 10 },
-      { id: "replayed-a1", role: "assistant", content: "first answer slice", turnId: "turn-1", turnPhase: "answer", turnSeq: 11, createdAt: 11 },
-      { id: "replayed-a2", role: "assistant", content: "second answer slice", turnId: "turn-1", turnPhase: "answer", turnSeq: 99, createdAt: 12 },
-    ]);
-
-    expect(unitKeysForDisplay(liveUnits)).toEqual(unitKeysForDisplay(replayUnits));
-    expect(unitKeysForDisplay(liveUnits)).toEqual([
-      "turn-turn-1-user",
-      "turn-turn-1-answer-1",
-    ]);
-  });
-
-  it("keeps file edits inside the single activity surface for a turn", () => {
-    const messages: UIMessage[] = [
-      {
-        id: "r1",
-        role: "assistant",
-        content: "",
-        reasoning: "first pass",
-        activitySegmentId: "seg-1",
-        createdAt: 1,
-      },
-      {
-        id: "t1",
-        role: "tool",
-        kind: "trace",
-        content: "edit_file()",
-        traces: ["edit_file()"],
-        fileEdits: [{
-          call_id: "call-edit",
-          tool: "edit_file",
-          path: "foo.txt",
-          phase: "end",
-          added: 2,
-          deleted: 1,
-          status: "done",
-        }],
-        activitySegmentId: "seg-1",
-        createdAt: 2,
-      },
-      {
-        id: "r2",
-        role: "assistant",
-        content: "",
-        reasoning: "second pass",
-        activitySegmentId: "seg-2",
-        createdAt: 3,
-      },
-    ];
-
-    const units = buildDisplayUnits(messages);
-
-    expect(units).toHaveLength(1);
-    expect(units[0].type).toBe("activity");
-    expect(units[0].type === "activity" ? units[0].messages.map((m) => m.id) : []).toEqual([
-      "r1",
-      "t1",
-      "r2",
-    ]);
-  });
-
-  it("keeps ordinary tool activity in one activity block across segment ids", () => {
-    const messages: UIMessage[] = [
-      {
-        id: "r1",
-        role: "assistant",
-        content: "",
-        reasoning: "first pass",
-        activitySegmentId: "seg-1",
-        createdAt: 1,
-      },
-      {
-        id: "t1",
-        role: "tool",
-        kind: "trace",
-        content: "read_file()",
-        traces: ["read_file()"],
-        activitySegmentId: "seg-1",
-        createdAt: 2,
-      },
-      {
-        id: "r2",
-        role: "assistant",
-        content: "",
-        reasoning: "second pass",
-        activitySegmentId: "seg-2",
-        createdAt: 3,
-      },
-      {
-        id: "t2",
-        role: "tool",
-        kind: "trace",
-        content: "grep()",
-        traces: ["grep()"],
-        activitySegmentId: "seg-2",
-        createdAt: 4,
-      },
-    ];
-
-    const units = buildDisplayUnits(messages);
-
-    expect(units).toHaveLength(1);
-    expect(units[0].type === "activity" ? units[0].messages.map((m) => m.id) : []).toEqual([
-      "r1",
-      "t1",
-      "r2",
-      "t2",
-    ]);
-  });
-
-  it("keeps trailing activity after the completed assistant answer", () => {
-    const messages: UIMessage[] = [
-      {
-        id: "r1",
-        role: "assistant",
-        content: "",
-        reasoning: "I should do a fresh search.",
-        activitySegmentId: "seg-1",
-        createdAt: 1,
-      },
-      {
-        id: "a1",
-        role: "assistant",
-        content: "Let me search the latest data.",
-        createdAt: 2,
-      },
-      {
-        id: "t1",
-        role: "tool",
-        kind: "trace",
-        content: "Searching query: HKUDS/nanobot GitHub stars",
-        traces: ["Searching query: HKUDS/nanobot GitHub stars"],
-        activitySegmentId: "seg-2",
-        createdAt: 3,
-      },
-    ];
-
-    const units = buildDisplayUnits(messages);
-
-    expect(units).toHaveLength(3);
-    expect(units[0].type === "activity" ? units[0].messages.map((m) => m.id) : []).toEqual([
-      "r1",
-    ]);
-    expect(units[1]).toMatchObject({
-      type: "message",
-      message: {
-        id: "a1",
-        content: "Let me search the latest data.",
-      },
-    });
-    expect(units[2].type === "activity" ? units[2].messages.map((m) => m.id) : []).toEqual([
-      "t1",
-    ]);
-  });
-
-  it("only marks the current activity timeline as live while streaming", () => {
-    const messages: UIMessage[] = [
-      {
-        id: "r1",
-        role: "assistant",
-        content: "",
-        reasoning: "first pass",
-        reasoningStreaming: true,
-        activitySegmentId: "seg-1",
-        createdAt: 1,
-      },
-      {
-        id: "t1",
-        role: "tool",
-        kind: "trace",
-        content: "edit_file()",
-        traces: ["edit_file()"],
-        fileEdits: [{
-          call_id: "call-edit",
-          tool: "edit_file",
-          path: "foo.txt",
-          phase: "start",
-          added: 4,
-          deleted: 1,
-          approximate: true,
-          status: "editing",
-        }],
-        activitySegmentId: "seg-1",
-        createdAt: 2,
-      },
-      {
-        id: "r2",
-        role: "assistant",
-        content: "",
-        reasoning: "second pass",
-        reasoningStreaming: true,
-        activitySegmentId: "seg-2",
-        createdAt: 3,
-      },
-    ];
-
-    render(<ThreadMessages messages={messages} isStreaming />);
-
-    fireEvent.click(screen.getByRole("button", { name: /^Working for / }));
-    expect(screen.getByLabelText(/editing foo\.txt/i)).toBeInTheDocument();
-    expect(screen.queryByLabelText(/edited foo\.txt/i)).not.toBeInTheDocument();
-  });
-
-  it("times live activity from the user turn start", () => {
-    vi.useFakeTimers();
-    const startedAt = 1_700_000_000_000;
-    vi.setSystemTime(startedAt + 230_000);
-    const messages: UIMessage[] = [
-      {
-        id: "u1",
-        role: "user",
-        content: "run it",
-        turnId: "turn-1",
-        turnPhase: "user",
-        turnSeq: 1,
-        createdAt: startedAt,
-      },
-      {
-        id: "t1",
-        role: "tool",
-        kind: "trace",
-        content: "exec()",
-        traces: ["exec()"],
-        turnId: "turn-1",
-        turnPhase: "activity",
-        turnSeq: 2,
-        createdAt: startedAt + 220_000,
-      },
-    ];
-
-    const units = buildDisplayUnits(messages);
-
-    expect(
-      units[1].type === "activity" ? units[1].startedAtMs : undefined,
-    ).toBe(startedAt);
-
-    render(<ThreadMessages messages={messages} isStreaming />);
-
-    expect(screen.getByText("Working for 3m 50s")).toBeInTheDocument();
-    expect(screen.queryByText("Working for 10s")).not.toBeInTheDocument();
-  });
-
-  it("keeps a guided run's timer on its original activity cluster", () => {
-    vi.useFakeTimers();
-    const startedAt = 1_700_000_000_000;
-    vi.setSystemTime(startedAt + 215_000);
-    const messages: UIMessage[] = [
-      {
-        id: "u-original",
+    {
+      const turnId = "turn-live-order";
+      const prompt: UIMessage = {
+        id: "u-live",
         role: "user",
         content: "research this",
-        turnId: "turn-original",
-        turnPhase: "user",
-        turnSeq: 0,
-        createdAt: startedAt,
-      },
-      {
-        id: "t-original",
-        role: "tool",
-        kind: "trace",
-        content: "web_search()",
-        traces: ["web_search()"],
-        turnId: "turn-original",
-        turnPhase: "activity",
-        turnSeq: 1,
-        createdAt: startedAt + 500,
-      },
-      {
-        id: "a-original",
-        role: "assistant",
-        content: "Continuing the search.",
-        latencyMs: 1_000,
-        turnId: "turn-original",
-        turnPhase: "answer",
-        turnSeq: 2,
-        createdAt: startedAt + 1_000,
-      },
-      {
-        id: "u-guidance",
-        role: "user",
-        content: "How is it going?",
-        turnId: "turn-guidance",
-        turnPhase: "user",
-        turnSeq: 0,
-        createdAt: startedAt + 215_000,
-      },
-    ];
-
-    render(
-      <ThreadMessages
-        messages={messages}
-        isStreaming
-        activeTurnId="turn-original"
-        runStartedAt={startedAt / 1000}
-      />,
-    );
-
-    expect(screen.getByText("Working for 3m 35s")).toBeInTheDocument();
-    expect(screen.queryByText("Worked for 1s")).not.toBeInTheDocument();
-    expect(screen.queryByText("Thinking for 3m 35s")).not.toBeInTheDocument();
-  });
-
-  it("replays CLI and MCP outcomes in trace order rather than completion order", () => {
-    const cliArgs = { name: "github", args: ["repo", "view"] };
-    const mcpArgs = { url: "https://example.com/" };
-    const traces = [`mcp_browser_navigate(${JSON.stringify(mcpArgs)})`, `run_cli_app(${JSON.stringify(cliArgs)})`];
-    render(<ThreadMessages messages={[
-      {
-        id: "tools", role: "tool", kind: "trace", content: traces[1], traces, createdAt: 1,
-        toolEvents: [
-          { call_id: "cli", name: "run_cli_app", arguments: cliArgs, phase: "error" },
-          { call_id: "page", name: "mcp_browser_navigate", arguments: mcpArgs, phase: "end" },
-        ],
-      },
-      { id: "answer", role: "assistant", content: "Finished checking", latencyMs: 2_000, createdAt: 2 },
-    ]} />);
-
-    fireEvent.click(screen.getByRole("button", { name: "Worked for 2s" }));
-    const lines = within(screen.getByTestId("agent-activity-content")).getAllByTestId("activity-line");
-    expect(lines.map(line => line.getAttribute("aria-label"))).toEqual([
-      "Opened example.com, Browser", "Could not use GitHub, repo view",
-    ]);
-  });
-
-  it("folds final answer reasoning into the preceding activity timeline", () => {
-    const messages: UIMessage[] = [
-      {
-        id: "r1",
-        role: "assistant",
-        content: "",
-        reasoning: "search plan",
-        reasoningStreaming: false,
         createdAt: 1,
-      },
-      {
-        id: "t1",
-        role: "tool",
-        kind: "trace",
-        content: "web_search()",
-        traces: ["web_search()"],
-        createdAt: 2,
-      },
-      {
-        id: "a1",
+        turnId,
+        turnPhase: "user",
+        turnSeq: 0,
+      };
+      const commentary: UIMessage = {
+        id: "a-commentary",
         role: "assistant",
-        content: "final answer",
-        reasoning: "summarize results",
-        reasoningStreaming: false,
-        latencyMs: 9_200,
-        createdAt: 3,
-      },
-    ];
+        content: "**I will check that.**",
+        createdAt: 2,
+        isStreaming: false,
+        turnId,
+        turnPhase: "answer",
+        turnSeq: 1,
+      };
+      const { rerender } = render(
+        <ThreadMessages messages={[prompt, commentary]} isStreaming activeTurnId={turnId} />,
+      );
+      const paragraph = await screen.findByText("I will check that.");
+      expect(paragraph.closest("[data-testid='activity-model-message']")).toBeNull();
 
-    const units = buildDisplayUnits(messages);
+      rerender(
+        <ThreadMessages
+          messages={[
+            prompt,
+            commentary,
+            {
+              id: "tool-live",
+              role: "tool",
+              kind: "trace",
+              content: "web_search()",
+              traces: ["web_search()"],
+              createdAt: 3,
+              turnId,
+              turnPhase: "activity",
+              turnSeq: 2,
+            },
+          ]}
+          isStreaming
+          activeTurnId={turnId}
+        />,
+      );
+      expect(screen.getByText("I will check that.")).toBe(paragraph);
+      expect(screen.getByRole("button", { name: /^Working for / })).toBeInTheDocument();
+    }
+  });
 
-    expect(units).toHaveLength(2);
-    expect(units[0]).toMatchObject({ type: "activity" });
-    expect(units[0].type === "activity" ? units[0].messages.map((m) => m.id) : []).toEqual([
-      "r1",
-      "t1",
-      "a1-reasoning",
-    ]);
-    expect(units[0].type === "activity" ? units[0].messages.at(-1)?.latencyMs : undefined).toBe(9_200);
-    expect(units[1]).toMatchObject({
-      type: "message",
-      message: {
-        id: "a1",
-        content: "final answer",
-      },
-    });
-    if (units[1].type === "message") {
-      expect(units[1].message).not.toHaveProperty("reasoning");
+  it("keeps tail answers mounted on new turns and recycles historical content via intersection batches", () => {
+    {
+      const completed: UIMessage[] = [
+        { id: "u1", role: "user", content: "question", createdAt: 1 },
+        { id: "a1", role: "assistant", content: "latest answer", createdAt: 2 },
+      ];
+      const { rerender } = render(
+        <ThreadMessages messages={completed} isStreaming={false} />,
+      );
+      expect(screen.getByText("latest answer").closest(".thread-render-unit")).toBeNull();
+
+      rerender(
+        <ThreadMessages
+          messages={[
+            ...completed,
+            { id: "u2", role: "user", content: "next question", createdAt: 3 },
+          ]}
+          isStreaming
+        />,
+      );
+      expect(screen.getByText("latest answer").closest(".thread-render-unit")).toBeNull();
     }
 
-    render(
-      <ThreadMessages messages={messages} isStreaming={false} />,
-    );
-    expect(screen.queryByRole("button", { name: /^thinking$/i })).not.toBeInTheDocument();
-    const disclosure = screen.getByRole("button", { name: "Worked for 9s" });
-    expect(disclosure).toHaveAttribute("aria-expanded", "false");
-    fireEvent.click(disclosure);
-    expect(screen.getByTestId("agent-activity-content")).toBeInTheDocument();
-    expect(screen.getByText("final answer")).toBeInTheDocument();
+    resetScenario();
+
+    {
+      let notify: (entries: Array<{ isIntersecting: boolean }>) => void = () => {};
+      vi.stubGlobal("IntersectionObserver", class {
+        constructor(callback: typeof notify) { notify = callback; }
+        observe() {}
+        disconnect() {}
+      });
+      const view = render(<ThreadMessages messages={[
+        { id: "u1", role: "user", content: "old question", createdAt: 1 },
+        { id: "a1", role: "assistant", content: "historical answer", createdAt: 2 },
+        { id: "u2", role: "user", content: "latest question", createdAt: 3 },
+      ]} isStreaming={false} />);
+      const unit = screen.getByText("historical answer").closest<HTMLElement>("[data-thread-display-unit]")!;
+      vi.spyOn(unit, "getBoundingClientRect").mockReturnValue({ height: 240 } as DOMRect);
+
+      act(() => notify([{ isIntersecting: false }]));
+      expect(unit.style.height).toBe("240px");
+      expect(unit.childElementCount).toBe(0);
+      act(() => notify([{ isIntersecting: false }, { isIntersecting: true }]));
+      expect(screen.getByText("historical answer")).toBeVisible();
+      expect(unit.style.height).toBe("");
+      act(() => notify([{ isIntersecting: true }, { isIntersecting: false }]));
+      expect(unit.style.height).toBe("240px");
+      expect(unit.childElementCount).toBe(0);
+      act(() => notify([{ isIntersecting: true }]));
+      expect(screen.getByText("historical answer")).toBeVisible();
+      expect(unit.style.height).toBe("");
+      expect(view.container).toHaveTextContent("old question");
+    }
   });
 
-  it("uses final turn latency when an earlier reasoning segment has its own latency", () => {
-    const messages: UIMessage[] = [
-      {
-        id: "r1",
-        role: "assistant",
-        content: "",
-        reasoning: "plan",
-        reasoningStreaming: false,
-        latencyMs: 3_000,
-        createdAt: 1,
-      },
-      {
-        id: "t1",
-        role: "tool",
-        kind: "trace",
-        content: "shell()",
-        traces: ["shell()"],
-        createdAt: 2,
-      },
-      {
-        id: "a1",
-        role: "assistant",
-        content: "done",
-        latencyMs: 20_000,
-        createdAt: 3,
-      },
-    ];
-
-    const units = buildDisplayUnits(messages);
-
-    expect(units[0].type === "activity" ? units[0].turnLatencyMs : undefined).toBe(20_000);
-
-    render(
-      <ThreadMessages messages={messages} isStreaming={false} />,
-    );
-    expect(screen.getByRole("button", { name: "Worked for 20s" }))
-      .toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Worked for 3s" }))
-      .not.toBeInTheDocument();
-  });
-
-  it("keeps a streamed answer outside late activity when the prompt snapshot is absent", () => {
-    const messages: UIMessage[] = [
-      {
-        id: "t0",
-        role: "tool",
-        kind: "trace",
-        content: "Thinking",
-        traces: ["Thinking"],
-        activitySegmentId: "seg-live",
-        createdAt: 1,
-      },
-      {
-        id: "a1",
-        role: "assistant",
-        content: "partial answer",
-        isStreaming: true,
-        createdAt: 2,
-      },
-      {
-        id: "t1",
-        role: "tool",
-        kind: "trace",
-        content: "Reading api.github.com/repos/NousResearch/hermes-agent",
-        traces: ["Reading api.github.com/repos/NousResearch/hermes-agent"],
-        activitySegmentId: "seg-live",
-        createdAt: 3,
-      },
-    ];
-
-    const units = buildDisplayUnits(messages);
-
-    expect(units).toHaveLength(3);
-    expect(units[0].type === "activity" ? units[0].messages.map((m) => m.id) : []).toEqual([
-      "t0",
-    ]);
-    expect(units[1]).toMatchObject({
-      type: "message",
-      message: { id: "a1", content: "partial answer" },
-    });
-    expect(units[2].type === "activity" ? units[2].messages.map((m) => m.id) : []).toEqual([
-      "t1",
-    ]);
-
-    render(<ThreadMessages messages={messages} isStreaming />);
-
-    const answer = screen.getByText("partial answer");
-    const liveActivity = screen.getByRole("button", { name: /working/i });
-    expect(answer.closest("[data-testid='activity-model-message']")).toBeNull();
-    expect(answer.compareDocumentPosition(liveActivity) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
-  it("summarizes late activity above the completed assistant answer", () => {
-    const messages: UIMessage[] = [
-      {
-        id: "r1",
-        role: "assistant",
-        content: "",
-        reasoning: "checking weather",
-        activitySegmentId: "seg-late",
-        createdAt: 1,
-      },
-      {
-        id: "a1",
-        role: "assistant",
-        content: "Hong Kong is hot today.",
-        latencyMs: 161_000,
-        createdAt: 2,
-      },
-      {
-        id: "t1",
-        role: "tool",
-        kind: "trace",
-        content: "Reading hko.gov.hk/en/wxinfo/currwx/current.htm",
-        traces: ["Reading hko.gov.hk/en/wxinfo/currwx/current.htm"],
-        activitySegmentId: "seg-late",
-        createdAt: 3,
-      },
-    ];
-
-    const units = buildDisplayUnits(messages);
-
-    expect(units).toHaveLength(3);
-    expect(units[0].type === "activity" ? units[0].messages.map((m) => m.id) : []).toEqual(["r1"]);
-    expect(units[1]).toMatchObject({
-      type: "message",
-      message: {
-        id: "a1",
-        content: "Hong Kong is hot today.",
-      },
-    });
-    expect(units[2].type === "activity" ? units[2].messages.map((m) => m.id) : []).toEqual(["t1"]);
-
-    render(<ThreadMessages messages={messages} isStreaming={false} />);
-
-    const answer = screen.getByText("Hong Kong is hot today.");
-    const row = answer.closest<HTMLElement>("[data-thread-display-unit]")!;
-    const laterActivity = within(sideActions(row)).getByRole("button", { name: /worked/i });
-    expect(laterActivity).toHaveAttribute("data-message-block-activity-action", "true");
-  });
-
-  it("folds completed web-search activity into one row above the answer", () => {
-    const messages: UIMessage[] = [
-      {
-        id: "user",
+  it("keeps optimistic and guided turn timers accurate across clock skew and activity transitions", () => {
+    for (const clockSkewMs of [0, -13_000, -14_000, -15_000, 15_000]) {
+      vi.useFakeTimers();
+      const now = new Date("2026-08-13T10:00:05.000Z").getTime();
+      vi.setSystemTime(now);
+      const prompt: UIMessage = {
+        id: "u-optimistic",
         role: "user",
-        content: "最近科隆major开打了，你知道不？",
-        createdAt: 1,
-      },
-      {
-        id: "thought",
-        role: "assistant",
-        content: "",
-        reasoning: "I should verify the current event details.",
-        activitySegmentId: "seg-major",
-        createdAt: 2,
-      },
-      {
-        id: "answer",
-        role: "assistant",
-        content: "知道，IEM Cologne Major 2026 今天开打了。",
-        latencyMs: 18_000,
-        createdAt: 3,
-      },
-      {
-        id: "web",
-        role: "tool",
-        kind: "trace",
-        content: "Searching query: 2026 Cologne Major esports started 科隆 Major 开打了 2026",
-        traces: ["Searching query: 2026 Cologne Major esports started 科隆 Major 开打了 2026"],
-        activitySegmentId: "seg-major",
-        createdAt: 4,
-      },
-    ];
+        content: "check this",
+        turnId: "turn-optimistic",
+        turnPhase: "user",
+        deliveryStatus: "sending",
+        createdAt: now,
+      };
+      const { rerender } = render(
+        <ThreadMessages messages={[prompt]} isStreaming activeTurnId="turn-optimistic" />,
+      );
+      expect(screen.getByRole("status", { name: "Working for 0s" }), `skew=${clockSkewMs} initial`).toBeInTheDocument();
 
-    render(<ThreadMessages messages={messages} isStreaming={false} />);
+      rerender(
+        <ThreadMessages
+          messages={[{ ...prompt, deliveryStatus: "accepted" }]}
+          isStreaming
+          activeTurnId="turn-optimistic"
+          runStartedAt={(now + clockSkewMs) / 1000}
+        />,
+      );
+      expect(screen.getByRole("status", { name: "Working for 0s" }), `skew=${clockSkewMs} accepted`).toBeInTheDocument();
+      act(() => { vi.advanceTimersByTime(1000); });
 
-    const answer = screen.getByText("知道，IEM Cologne Major 2026 今天开打了。");
-    const activities = screen.getAllByRole("button", { name: /worked/i });
-    expect(activities).toHaveLength(1);
-    expect(sideActions(answer.closest<HTMLElement>("[data-thread-display-unit]")!)).toContainElement(activities[0]);
-  });
+      rerender(
+        <ThreadMessages
+          messages={[
+            { ...prompt, deliveryStatus: "accepted" },
+            {
+              id: "t-optimistic",
+              role: "tool",
+              kind: "trace",
+              content: "web_search()",
+              traces: ["web_search()"],
+              turnId: "turn-optimistic",
+              turnPhase: "activity",
+              createdAt: now,
+            },
+          ]}
+          isStreaming
+          activeTurnId="turn-optimistic"
+          runStartedAt={(now + clockSkewMs) / 1000}
+        />,
+      );
+      expect(screen.getByRole("button", { name: /^Working for 1s/ }), `skew=${clockSkewMs} after trace`).toBeInTheDocument();
+      resetScenario();
+    }
 
-  it("preserves a completed prior turn's order while the next turn is streaming", () => {
-    const messages: UIMessage[] = [
-      {
-        id: "thought",
-        role: "assistant",
-        content: "",
-        reasoning: "I should verify the current event details.",
-        activitySegmentId: "seg-major",
-        createdAt: 1,
-      },
-      {
-        id: "answer",
-        role: "assistant",
-        content: "Yep — IEM Cologne Major 2026 is in Cologne.",
-        latencyMs: 20_000,
-        createdAt: 2,
-      },
-      {
-        id: "web",
-        role: "tool",
-        kind: "trace",
-        content: "Searching query: site:counter-strike.net majors 2026",
-        traces: ["Searching query: site:counter-strike.net majors 2026"],
-        activitySegmentId: "seg-major",
-        createdAt: 3,
-      },
-      {
-        id: "next-user",
-        role: "user",
-        content: "看一下目前的赛果，整个表哥",
-        createdAt: 4,
-      },
-    ];
+    {
+      vi.useFakeTimers();
+      const now = 1_800_000_000_000;
+      vi.setSystemTime(now);
+      render(
+        <ThreadMessages
+          messages={[
+            { id: "original", role: "user", content: "research this", turnId: "original-turn", createdAt: now - 30_000 },
+            { id: "guidance", role: "user", content: "also check this", turnId: "guidance-turn", createdAt: now },
+          ]}
+          isStreaming
+          activeTurnId="original-turn"
+          runStartedAt={(now - 43_000) / 1000}
+        />,
+      );
+      expect(screen.getByRole("status", { name: "Working for 30s" })).toBeInTheDocument();
+    }
 
-    const units = buildDisplayUnits(messages);
+    resetScenario();
 
-    expect(units).toHaveLength(4);
-    expect(units[0].type === "activity" ? units[0].messages.map((m) => m.id) : []).toEqual([
-      "thought",
-    ]);
-    expect(units[1]).toMatchObject({
-      type: "message",
-      message: { id: "answer" },
-    });
-    expect(units[2].type === "activity" ? units[2].messages.map((m) => m.id) : []).toEqual([
-      "web",
-    ]);
-    expect(units[3]).toMatchObject({
-      type: "message",
-      message: { id: "next-user" },
-    });
-  });
-
-  it("orders live turn activity by causal turn sequence before the final answer", () => {
-    const messages: UIMessage[] = [
-      {
-        id: "web-1",
-        role: "tool",
-        kind: "trace",
-        content: "Searching query: 2026 Counter-Strike 2 Major location",
-        traces: ["Searching query: 2026 Counter-Strike 2 Major location"],
-        turnId: "turn-major",
-        turnSeq: 3,
-        activitySegmentId: "seg-1",
-        createdAt: 1,
-      },
-      {
-        id: "answer",
-        role: "assistant",
-        content: "Yep — IEM Cologne Major 2026 is in Cologne.",
-        isStreaming: true,
-        turnId: "turn-major",
-        turnSeq: 84,
-        createdAt: 3,
-      },
-      {
-        id: "web-2",
-        role: "tool",
-        kind: "trace",
-        content: "Searching query: site:counter-strike.net majors 2026",
-        traces: ["Searching query: site:counter-strike.net majors 2026"],
-        turnId: "turn-major",
-        turnSeq: 83,
-        activitySegmentId: "seg-2",
-        createdAt: 2,
-      },
-    ];
-
-    const units = buildDisplayUnits(messages);
-
-    expect(units).toHaveLength(2);
-    expect(units[0].type === "activity" ? units[0].messages.map((m) => m.id) : []).toEqual([
-      "web-1",
-      "web-2",
-    ]);
-    expect(units[1]).toMatchObject({
-      type: "message",
-      message: { id: "answer" },
-    });
-  });
-
-  it("renders interrupted pre-tool text as activity before the final answer", () => {
-    const messages: UIMessage[] = [
-      {
-        id: "prelude",
-        role: "assistant",
-        content: "",
-        reasoning: "I will inspect first.",
-        isStreaming: false,
-        activitySegmentId: "seg-1",
-        createdAt: 1,
-      },
-      {
-        id: "tool",
-        role: "tool",
-        kind: "trace",
-        content: 'exec({"cmd":"ls"})',
-        traces: ['exec({"cmd":"ls"})'],
-        activitySegmentId: "seg-1",
-        createdAt: 2,
-      },
-      {
-        id: "final",
-        role: "assistant",
-        content: "Done. Open index.html to play.",
-        createdAt: 3,
-      },
-    ];
-
-    const units = buildDisplayUnits(messages);
-
-    expect(units).toHaveLength(2);
-    expect(units[0].type === "activity" ? units[0].messages.map((m) => m.id) : []).toEqual([
-      "prelude",
-      "tool",
-    ]);
-    expect(units[1]).toMatchObject({
-      type: "message",
-      message: {
-        id: "final",
-        content: "Done. Open index.html to play.",
-      },
-    });
-  });
-
-  it("passes assistant turn latency to the preceding completed activity timeline", () => {
-    const messages: UIMessage[] = [
-      {
-        id: "r1",
-        role: "assistant",
-        content: "",
-        reasoning: "search plan",
-        reasoningStreaming: false,
-        createdAt: 1,
-      },
-      {
-        id: "t1",
-        role: "tool",
-        kind: "trace",
-        content: "web_search()",
-        traces: ["web_search()"],
-        createdAt: 1,
-      },
-      {
-        id: "a1",
-        role: "assistant",
-        content: "final answer",
-        latencyMs: 14_800,
-        createdAt: 1,
-      },
-    ];
-
-    render(
-      <ThreadMessages messages={messages} isStreaming={false} />,
-    );
-
-    expect(screen.getByRole("button", { name: "Worked for 15s" }))
-      .toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Worked for 0s" }))
-      .not.toBeInTheDocument();
-  });
-
-  it("keeps answer slices on either side of activity in generation order", () => {
-    const messages: UIMessage[] = [
-      {
-        id: "early",
-        role: "assistant",
-        content: "starting…",
-        createdAt: 1,
-      },
-      {
-        id: "t1",
-        role: "tool",
-        kind: "trace",
-        content: "search()",
-        traces: ["search()"],
-        createdAt: 2,
-      },
-      {
-        id: "late",
-        role: "assistant",
-        content: "final reply",
-        createdAt: 3,
-      },
-    ];
-
-    const units = buildDisplayUnits(messages);
-    expect(units).toHaveLength(3);
-    expect(units[0]).toMatchObject({
-      type: "message",
-      message: { id: "early", content: "starting…" },
-      sourceMessageCount: 1,
-    });
-    expect(units[1].type === "activity" ? units[1].messages.map((m) => m.id) : []).toEqual([
-      "t1",
-    ]);
-    expect(units[1].sourceMessageCount).toBe(1);
-    expect(units[2]).toMatchObject({
-      type: "message",
-      message: { id: "late", content: "final reply" },
-      sourceMessageCount: 1,
-    });
-
-    render(
-      <ThreadMessages
-        messages={messages}
-        isStreaming={false}
-        onForkFromMessage={vi.fn()}
-      />,
-    );
-
-    expect(assistantActionCounts(document)).toEqual({ copy: 2, fork: 1 });
-    expect(screen.getByText("starting…").closest("[data-testid='activity-model-message']")).toBeNull();
-    expect(screen.getByText("final reply").closest("[data-testid='activity-model-message']")).toBeNull();
-  });
-
-  it("keeps a media-only answer slice outside the activity surface", () => {
-    const messages: UIMessage[] = [
-      {
-        id: "early",
-        role: "assistant",
-        content: "generated the file",
-        turnPhase: "answer",
-        createdAt: 1,
-      },
-      {
-        id: "t1",
-        role: "tool",
-        kind: "trace",
-        content: "write_file()",
-        traces: ["write_file()"],
-        turnPhase: "activity",
-        createdAt: 2,
-      },
-      {
-        id: "attachment",
-        role: "assistant",
-        content: "",
-        media: [{ kind: "file", url: "/api/media/result.csv", name: "result.csv" }],
-        turnPhase: "answer",
-        isStreaming: false,
-        createdAt: 3,
-      },
-    ];
-
-    const units = buildDisplayUnits(messages);
-
-    expect(units).toHaveLength(3);
-    expect(units[0]).toMatchObject({
-      type: "message",
-      message: { id: "early", content: "generated the file" },
-      sourceMessageCount: 1,
-    });
-    expect(units[1].type === "activity" ? units[1].messages.map((m) => m.id) : []).toEqual([
-      "t1",
-    ]);
-    expect(units[2]).toMatchObject({
-      type: "message",
-      message: {
-        id: "attachment",
-        content: "",
-        media: [{ kind: "file", url: "/api/media/result.csv", name: "result.csv" }],
-      },
-      sourceMessageCount: 1,
-    });
-
-    render(<ThreadMessages messages={messages} isStreaming={false} />);
-    const information = screen.getByRole("button", { name: "result.csv" });
-    const download = screen.getByRole("link", { name: "Download result.csv" });
-    expect(information).toBeVisible();
-    expect(download).toHaveAttribute("href", "/api/media/result.csv");
-    expect(download).toHaveAttribute("download", "result.csv");
-    expect(download.closest("[data-testid='activity-model-message'], [data-testid='agent-activity-content']")).toBeNull();
-    const ownerRow = information.closest<HTMLElement>("[data-thread-display-unit]")!;
-    expect(ownerRow).toContainElement(download);
-    expect(within(sideActions(ownerRow)).getByRole("button", { name: "Worked" })).toBeInTheDocument();
-  });
-
-  it("hides current turn actions until turn_end", () => {
-    const activeTurnId = "turn-2";
-    const messages: UIMessage[] = [
-      { id: "u1", role: "user", content: "old question", turnId: "turn-1", createdAt: 1 },
-      { id: "a1", role: "assistant", content: "old answer", turnId: "turn-1", createdAt: 2 },
-      { id: "u2", role: "user", content: "new question", turnId: activeTurnId, createdAt: 3 },
-      {
-        id: "a2",
-        role: "assistant",
-        content: "first answer slice",
-        turnId: activeTurnId,
-        createdAt: 4,
-      },
-      {
-        id: "t2",
-        role: "tool",
-        kind: "trace",
-        content: "search()",
-        traces: ["search()"],
-        turnId: activeTurnId,
-        createdAt: 5,
-      },
-      {
-        id: "a3",
-        role: "assistant",
-        content: "second answer slice",
-        turnId: activeTurnId,
-        createdAt: 6,
-      },
-    ];
-    const props = { messages, onForkFromMessage: vi.fn() };
-    const { container, rerender } = render(
-      <ThreadMessages {...props} isStreaming activeTurnId={activeTurnId} />,
-    );
-
-    const firstAnswer = screen.getByText("first answer slice")
-      .closest<HTMLElement>("[data-thread-display-unit]")!;
-    const finalAnswer = screen.getByText("second answer slice")
-      .closest<HTMLElement>("[data-thread-display-unit]")!;
-    expect(firstAnswer.querySelector("[data-message-side-actions]"))
-      .not.toBeInTheDocument();
-    expect(finalAnswer.querySelector("[data-message-side-actions]"))
-      .not.toBeInTheDocument();
-    expect(assistantActionCounts(container)).toEqual({ copy: 1, fork: 1 });
-
-    rerender(<ThreadMessages {...props} isStreaming={false} activeTurnId={null} />);
-
-    expect(firstAnswer.querySelector("[data-message-side-actions]"))
-      .toBeInTheDocument();
-    expect(assistantActionCounts(container)).toEqual({ copy: 3, fork: 2 });
-  });
-
-  it("keeps active turn actions hidden across guidance and failed user rows", () => {
-    const activeTurnId = "turn-active";
-    const messages: UIMessage[] = [
-      { id: "old-user", role: "user", content: "old question", turnId: "turn-old", createdAt: 1 },
-      { id: "old", role: "assistant", content: "old answer", turnId: "turn-old", createdAt: 2 },
-      { id: "active-user", role: "user", content: "new question", turnId: activeTurnId, createdAt: 3 },
-      { id: "live", role: "assistant", content: "live slice", createdAt: 4 },
-      { id: "guide", role: "user", content: "focus", turnId: "turn-guide", createdAt: 5 },
-      {
-        id: "failed",
-        role: "user",
-        content: "retry",
-        turnId: "turn-failed",
-        deliveryStatus: "failed",
-        createdAt: 6,
-      },
-    ];
-    const { container } = render(
-      <ThreadMessages
-        messages={messages}
-        isStreaming
-        activeTurnId={activeTurnId}
-        onForkFromMessage={vi.fn()}
-      />,
-    );
-
-    expect(assistantActionCounts(container)).toEqual({ copy: 1, fork: 1 });
-  });
-
-  it("only hides the active assistant-only automation turn", () => {
-    const { container } = render(
-      <ThreadMessages
-        messages={[
-          { id: "old", role: "assistant", content: "old answer", turnId: "turn-old", createdAt: 1 },
-          {
-            id: "automation",
-            role: "assistant",
-            content: "automation result",
-            turnId: "turn-automation",
-            createdAt: 2,
-          },
-        ]}
-        isStreaming
-        activeTurnId="turn-automation"
-        onForkFromMessage={vi.fn()}
-      />,
-    );
-
-    expect(assistantActionCounts(container)).toEqual({ copy: 1, fork: 0 });
-  });
-
-  it("falls back to the latest user boundary for untagged active slices", () => {
-    const { container } = render(
-      <ThreadMessages
-        messages={[
-          { id: "user", role: "user", content: "question", createdAt: 1 },
-          { id: "live", role: "assistant", content: "live slice", createdAt: 2 },
-        ]}
-        isStreaming
-        activeTurnId="turn-active"
-        onForkFromMessage={vi.fn()}
-      />,
-    );
-
-    expect(assistantActionCounts(container)).toEqual({ copy: 0, fork: 0 });
-  });
-
-  it("falls back to the latest user boundary while the active turn id is pending", () => {
-    const { container } = render(
-      <ThreadMessages
-        messages={[
-          { id: "old-user", role: "user", content: "old question", turnId: "old", createdAt: 1 },
-          { id: "old", role: "assistant", content: "old answer", turnId: "old", createdAt: 2 },
-          { id: "new-user", role: "user", content: "new question", turnId: "new", createdAt: 3 },
-          { id: "live", role: "assistant", content: "live slice", turnId: "new", createdAt: 4 },
-        ]}
-        isStreaming
-        activeTurnId={null}
-        onForkFromMessage={vi.fn()}
-      />,
-    );
-
-    expect(assistantActionCounts(container)).toEqual({ copy: 1, fork: 1 });
-  });
-
-  it("projects adjacent assistant text slices into one answer", () => {
-    const messages: UIMessage[] = [
-      { id: "a1", role: "assistant", content: "part one", createdAt: 1 },
-      { id: "a2", role: "assistant", content: "part two", createdAt: 2 },
-    ];
-    const { container } = render(
-      <ThreadMessages messages={messages} isStreaming={false} />,
-    );
-    expect(assistantActionCounts(container).copy).toBe(1);
-    expect(screen.getByText("part one")).toBeInTheDocument();
-    expect(screen.getByText("part two")).toBeInTheDocument();
-  });
-
-  it("does not count failed optimistic messages in assistant fork indices", () => {
-    const onForkFromMessage = vi.fn();
-    const messages: UIMessage[] = [
-      { id: "u1", role: "user", content: "one", createdAt: 1 },
-      { id: "a1", role: "assistant", content: "answer one", createdAt: 2 },
-      {
-        id: "u-failed",
-        role: "user",
-        content: "not persisted",
-        deliveryStatus: "failed",
-        createdAt: 3,
-      },
-      { id: "u2", role: "user", content: "two", createdAt: 4 },
-      { id: "a2", role: "assistant", content: "answer two", createdAt: 5 },
-    ];
-
-    render(
-      <ThreadMessages
-        messages={messages}
-        isStreaming={false}
-        onForkFromMessage={onForkFromMessage}
-      />,
-    );
-
-    const answerRow = screen.getByText("answer two")
-      .closest<HTMLElement>("[data-thread-display-unit]")!;
-    fireEvent.click(within(sideActions(answerRow)).getByRole("button", { name: "New chat from here" }));
-    expect(onForkFromMessage).toHaveBeenCalledWith(2);
-  });
-
-  it("uses turn ids as activity grouping boundaries when available", () => {
-    const units = buildDisplayUnits([
-      { id: "u1", role: "user", content: "one", turnId: "turn-1", createdAt: 1 },
-      { id: "a1", role: "assistant", content: "answer one", turnId: "turn-1", createdAt: 2 },
-      {
-        id: "t2",
-        role: "tool",
-        kind: "trace",
-        content: "search()",
-        traces: ["search()"],
-        turnId: "turn-2",
-        createdAt: 3,
-      },
-      { id: "a2", role: "assistant", content: "answer two", turnId: "turn-2", createdAt: 4 },
-    ]);
-
-    expect(units.map((unit) => unit.type === "message" ? unit.message.id : "activity")).toEqual([
-      "u1",
-      "a1",
-      "activity",
-      "a2",
-    ]);
-  });
-
-  it("computes final assistant fork flags with user-boundary semantics", () => {
-    const units = buildDisplayUnits([
-      { id: "u1", role: "user", content: "one", createdAt: 1 },
-      { id: "a1", role: "assistant", content: "draft", createdAt: 2 },
-      {
-        id: "t1",
-        role: "tool",
-        kind: "trace",
-        content: "tool()",
-        traces: ["tool()"],
-        createdAt: 3,
-      },
-      { id: "a2", role: "assistant", content: "final", createdAt: 4 },
-      { id: "u2", role: "user", content: "two", createdAt: 5 },
-      { id: "a3", role: "assistant", content: "next", createdAt: 6 },
-    ]);
-
-    const flags = assistantForkFlags(units);
-    const assistantFlags = units
-      .map((unit, index) =>
-        unit.type === "message" && unit.message.role === "assistant"
-          ? [unit.message.id, flags[index]]
-          : null,
-      )
-      .filter(Boolean);
-
-    expect(assistantFlags).toEqual([
-      ["a1", false],
-      ["a2", true],
-      ["a3", true],
-    ]);
-  });
-
-  it("replaces an older compaction notice without moving the fork divider", () => {
-    const messages: UIMessage[] = [
-      { id: "old", role: "assistant", content: "", kind: "compaction", createdAt: 1,
-        compaction: { id: "old", reason: "manual", phase: "succeeded" } },
-      { id: "user", role: "user", content: "continue", createdAt: 2 },
-    ];
-    const { rerender } = render(<ThreadMessages messages={messages} forkBoundaryMessageCount={1} />);
-    expect(screen.getByText("Manual compaction complete")).toBeVisible();
-
-    rerender(<ThreadMessages forkBoundaryMessageCount={1} messages={[...messages,
-      { id: "new", role: "assistant", content: "", kind: "compaction", createdAt: 3,
-        compaction: { id: "new", reason: "idle", phase: "started" } },
-    ]} />);
-    expect(screen.queryByText("Manual compaction complete")).not.toBeInTheDocument();
-    const prompt = screen.getByText("continue");
-    expect(screen.getByText("Forked from history").compareDocumentPosition(prompt)
-      & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(prompt.compareDocumentPosition(screen.getByText("Automatically compacting context after inactivity"))
-      & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
-  it("keeps compaction notices out of assistant fork selection", () => {
-    const units = buildDisplayUnits([
-      { id: "u1", role: "user", content: "one", createdAt: 1 },
-      { id: "a1", role: "assistant", content: "answer", createdAt: 2 },
-      {
-        id: "compaction-1",
-        role: "assistant",
-        content: "",
-        kind: "compaction",
-        createdAt: 3,
-        compaction: {
-          id: "compact-1",
-          phase: "succeeded",
+    {
+      vi.useFakeTimers();
+      const startedAt = 1_700_000_000_000;
+      vi.setSystemTime(startedAt + 230_000);
+      const messages: UIMessage[] = [
+        { id: "u1", role: "user", content: "run it", turnId: "turn-1", turnPhase: "user", turnSeq: 1, createdAt: startedAt },
+        {
+          id: "t1",
+          role: "tool",
+          kind: "trace",
+          content: "exec()",
+          traces: ["exec()"],
+          turnId: "turn-1",
+          turnPhase: "activity",
+          turnSeq: 2,
+          createdAt: startedAt + 220_000,
         },
-      },
-    ]);
+      ];
+      const units = buildDisplayUnits(messages);
+      expect(units[1].type === "activity" ? units[1].startedAtMs : undefined).toBe(startedAt);
 
-    const flags = assistantForkFlags(units);
-    expect(units.map((unit, index) => [
-      unit.type === "message" ? unit.message.id : "activity",
-      flags[index],
-    ])).toEqual([
-      ["u1", true],
-      ["a1", true],
-      ["compaction-1", false],
-    ]);
+      render(<ThreadMessages messages={messages} isStreaming />);
+      expect(screen.getByText("Working for 3m 50s")).toBeInTheDocument();
+      expect(screen.queryByText("Working for 10s")).not.toBeInTheDocument();
+    }
+
+    resetScenario();
+
+    {
+      vi.useFakeTimers();
+      const startedAt = 1_700_000_000_000;
+      vi.setSystemTime(startedAt + 215_000);
+      const messages: UIMessage[] = [
+        {
+          id: "u-original",
+          role: "user",
+          content: "research this",
+          turnId: "turn-original",
+          turnPhase: "user",
+          turnSeq: 0,
+          createdAt: startedAt,
+        },
+        {
+          id: "t-original",
+          role: "tool",
+          kind: "trace",
+          content: "web_search()",
+          traces: ["web_search()"],
+          turnId: "turn-original",
+          turnPhase: "activity",
+          turnSeq: 1,
+          createdAt: startedAt + 500,
+        },
+        {
+          id: "a-original",
+          role: "assistant",
+          content: "Continuing the search.",
+          latencyMs: 1_000,
+          turnId: "turn-original",
+          turnPhase: "answer",
+          turnSeq: 2,
+          createdAt: startedAt + 1_000,
+        },
+        {
+          id: "u-guidance",
+          role: "user",
+          content: "How is it going?",
+          turnId: "turn-guidance",
+          turnPhase: "user",
+          turnSeq: 0,
+          createdAt: startedAt + 215_000,
+        },
+      ];
+      render(
+        <ThreadMessages
+          messages={messages}
+          isStreaming
+          activeTurnId="turn-original"
+          runStartedAt={startedAt / 1000}
+        />,
+      );
+      expect(screen.getByText("Working for 3m 35s")).toBeInTheDocument();
+      expect(screen.queryByText("Worked for 1s")).not.toBeInTheDocument();
+      expect(screen.queryByText("Thinking for 3m 35s")).not.toBeInTheDocument();
+    }
+  });
+
+  it("keeps generic turn progress for empty answer frames, automation turns, and hidden subagent creates", () => {
+    {
+      render(
+        <ThreadMessages
+          messages={[
+            { id: "user", role: "user", content: "check", turnId: "turn", createdAt: 1 },
+            { id: "empty", role: "assistant", content: "", isStreaming: true, turnId: "turn", turnPhase: "answer", createdAt: 2 },
+          ]}
+          isStreaming
+          activeTurnId="turn"
+        />,
+      );
+      expect(screen.getByRole("status", { name: /^Working for / })).toBeInTheDocument();
+      expect(screen.queryByTestId("activity-reasoning-marker")).not.toBeInTheDocument();
+    }
+
+    resetScenario();
+
+    {
+      vi.useFakeTimers();
+      const now = 1_800_000_000_000;
+      vi.setSystemTime(now);
+      const messages: UIMessage[] = [
+        { id: "old-tool", role: "tool", kind: "trace", content: "old_search()", turnId: "old-turn", createdAt: now - 11_000 },
+        { id: "previous", role: "assistant", content: "Previous answer", turnId: "old-turn", createdAt: now - 10_000 },
+        { id: "empty", role: "assistant", content: "", isStreaming: true, turnId: "automation", turnPhase: "answer", createdAt: now },
+      ];
+      const { rerender } = render(
+        <ThreadMessages messages={messages} isStreaming activeTurnId="automation" runStartedAt={(now - 3_000) / 1000} />,
+      );
+      expect(screen.getByRole("status", { name: "Working for 3s" })).toBeInTheDocument();
+      expect(screen.queryByTestId("activity-reasoning-marker")).not.toBeInTheDocument();
+
+      rerender(<ThreadMessages messages={[
+        ...messages,
+        { id: "tool", role: "tool", kind: "trace", content: "web_search(query)", turnId: "automation", createdAt: now },
+      ]} isStreaming activeTurnId="automation" runStartedAt={(now - 3_000) / 1000} />);
+      expect(screen.getByRole("button", { name: "Working for 3s" })).toHaveAttribute("aria-expanded", "false");
+      expect(screen.getByTestId("latest-activity-wheel")).toBeInTheDocument();
+      expect(screen.queryByTestId("activity-reasoning-marker")).not.toBeInTheDocument();
+    }
+
+    resetScenario();
+
+    {
+      render(
+        <ThreadMessages
+          messages={[
+            { id: "user", role: "user", content: "check", turnId: "turn", createdAt: 1 },
+            { id: "empty", role: "assistant", content: "", isStreaming: true, turnId: "turn", createdAt: 2 },
+            {
+              id: "create",
+              role: "tool",
+              kind: "trace",
+              content: 'subagent({"action":"create"})',
+              traces: ['subagent({"action":"create"})'],
+              turnId: "turn",
+              createdAt: 3,
+              toolEvents: [{ call_id: "call-1", name: "subagent", phase: "end", arguments: { action: "create" } }],
+            },
+          ]}
+          isStreaming
+          activeTurnId="turn"
+        />,
+      );
+      expect(screen.getByRole("status", { name: /^Working for / })).toBeInTheDocument();
+      expect(screen.queryByTestId("activity-reasoning-marker")).not.toBeInTheDocument();
+    }
+  });
+
+  it("projects turns in causal order with stable keys across live and replayed sequences", () => {
+    {
+      const turnId = "turn-causal-order";
+      const messages: UIMessage[] = [
+        { id: "u1", role: "user", content: "inspect this", turnId, turnPhase: "user", turnSeq: 0, createdAt: 1 },
+        { id: "a1", role: "assistant", content: "I will inspect it.", turnId, turnPhase: "answer", turnSeq: 1, createdAt: 2 },
+        { id: "a2", role: "assistant", content: "Inspection complete.", turnId, turnPhase: "answer", turnSeq: 4, createdAt: 5 },
+        { id: "t1", role: "tool", kind: "trace", content: "shell()", traces: ["shell()"], turnId, turnPhase: "activity", turnSeq: 2, createdAt: 3 },
+        { id: "r1", role: "assistant", content: "", reasoning: "checking output", turnId, turnPhase: "reasoning", turnSeq: 3, createdAt: 4 },
+      ];
+      expect(summarizeUnits(buildDisplayUnits(messages))).toEqual([
+        "u1",
+        "a1",
+        "activity:t1,r1",
+        "a2",
+      ]);
+
+      const { rerender } = render(
+        <ThreadMessages messages={messages} isStreaming activeTurnId={turnId} />,
+      );
+      const firstAnswer = screen.getByText("I will inspect it.");
+      const finalAnswer = screen.getByText("Inspection complete.");
+      const liveActivity = screen.getByRole("button", { name: /working/i });
+      expect(firstAnswer.compareDocumentPosition(liveActivity) & Node.DOCUMENT_POSITION_FOLLOWING)
+        .toBeTruthy();
+      expect(liveActivity.compareDocumentPosition(finalAnswer) & Node.DOCUMENT_POSITION_FOLLOWING)
+        .toBeTruthy();
+
+      rerender(<ThreadMessages messages={messages} isStreaming={false} activeTurnId={null} />);
+      const firstRow = firstAnswer.closest<HTMLElement>("[data-thread-display-unit]")!;
+      const finalRow = finalAnswer.closest<HTMLElement>("[data-thread-display-unit]")!;
+      expect(within(sideActions(firstRow)).getByRole("button", { name: "Copy" })).toBeInTheDocument();
+      const finalActions = sideActions(finalRow);
+      expect(finalActions).toHaveAttribute("data-side", "left");
+      expect(within(finalActions).getByRole("button", { name: /worked/i })).toHaveAttribute("aria-expanded", "false");
+      expect(screen.queryByRole("button", { name: "Message actions" })).not.toBeInTheDocument();
+    }
+
+    resetScenario();
+
+    {
+      const liveUnits = buildDisplayUnits([
+        { id: "optimistic-user", role: "user", content: "go", turnId: "turn-1", turnPhase: "user", turnSeq: 0, createdAt: 1 },
+        { id: "live-a1", role: "assistant", content: "first answer slice", turnId: "turn-1", turnPhase: "answer", turnSeq: 2, createdAt: 2 },
+        { id: "live-a2", role: "assistant", content: "second answer slice", turnId: "turn-1", turnPhase: "answer", turnSeq: 20, createdAt: 3 },
+      ]);
+      const replayUnits = buildDisplayUnits([
+        { id: "replayed-user", role: "user", content: "go", turnId: "turn-1", turnPhase: "user", turnSeq: 10, createdAt: 10 },
+        { id: "replayed-a1", role: "assistant", content: "first answer slice", turnId: "turn-1", turnPhase: "answer", turnSeq: 11, createdAt: 11 },
+        { id: "replayed-a2", role: "assistant", content: "second answer slice", turnId: "turn-1", turnPhase: "answer", turnSeq: 99, createdAt: 12 },
+      ]);
+      expect(unitKeysForDisplay(liveUnits)).toEqual(unitKeysForDisplay(replayUnits));
+      expect(unitKeysForDisplay(liveUnits)).toEqual([
+        "turn-turn-1-user",
+        "turn-turn-1-answer-1",
+      ]);
+    }
+
+    {
+      const units = buildDisplayUnits([
+        {
+          id: "web-1",
+          role: "tool",
+          kind: "trace",
+          content: "Searching query: 2026 Counter-Strike 2 Major location",
+          traces: ["Searching query: 2026 Counter-Strike 2 Major location"],
+          turnId: "turn-major",
+          turnSeq: 3,
+          activitySegmentId: "seg-1",
+          createdAt: 1,
+        },
+        {
+          id: "answer",
+          role: "assistant",
+          content: "Yep — IEM Cologne Major 2026 is in Cologne.",
+          isStreaming: true,
+          turnId: "turn-major",
+          turnSeq: 84,
+          createdAt: 3,
+        },
+        {
+          id: "web-2",
+          role: "tool",
+          kind: "trace",
+          content: "Searching query: site:counter-strike.net majors 2026",
+          traces: ["Searching query: site:counter-strike.net majors 2026"],
+          turnId: "turn-major",
+          turnSeq: 83,
+          activitySegmentId: "seg-2",
+          createdAt: 2,
+        },
+      ]);
+      expect(units).toHaveLength(2);
+      expect(summarizeUnits(units)).toEqual(["activity:web-1,web-2", "answer"]);
+    }
+
+    {
+      const units = buildDisplayUnits([
+        { id: "u1", role: "user", content: "one", turnId: "turn-1", createdAt: 1 },
+        { id: "a1", role: "assistant", content: "answer one", turnId: "turn-1", createdAt: 2 },
+        { id: "t2", role: "tool", kind: "trace", content: "search()", traces: ["search()"], turnId: "turn-2", createdAt: 3 },
+        { id: "a2", role: "assistant", content: "answer two", turnId: "turn-2", createdAt: 4 },
+      ]);
+      expect(units.map((unit) => unit.type === "message" ? unit.message.id : "activity")).toEqual([
+        "u1",
+        "a1",
+        "activity",
+        "a2",
+      ]);
+    }
+  });
+
+  it("groups contiguous activity across segment ids while preserving trailing activity and pre-tool preludes", () => {
+    {
+      const units = buildDisplayUnits([
+        { id: "r1", role: "assistant", content: "", reasoning: "first pass", activitySegmentId: "seg-1", createdAt: 1 },
+        {
+          id: "t1",
+          role: "tool",
+          kind: "trace",
+          content: "edit_file()",
+          traces: ["edit_file()"],
+          fileEdits: [{
+            call_id: "call-edit",
+            tool: "edit_file",
+            path: "foo.txt",
+            phase: "end",
+            added: 2,
+            deleted: 1,
+            status: "done",
+          }],
+          activitySegmentId: "seg-1",
+          createdAt: 2,
+        },
+        { id: "r2", role: "assistant", content: "", reasoning: "second pass", activitySegmentId: "seg-2", createdAt: 3 },
+      ]);
+      expect(units).toHaveLength(1);
+      expect(summarizeUnits(units)).toEqual(["activity:r1,t1,r2"]);
+    }
+
+    {
+      const units = buildDisplayUnits([
+        { id: "r1", role: "assistant", content: "", reasoning: "first pass", activitySegmentId: "seg-1", createdAt: 1 },
+        { id: "t1", role: "tool", kind: "trace", content: "read_file()", traces: ["read_file()"], activitySegmentId: "seg-1", createdAt: 2 },
+        { id: "r2", role: "assistant", content: "", reasoning: "second pass", activitySegmentId: "seg-2", createdAt: 3 },
+        { id: "t2", role: "tool", kind: "trace", content: "grep()", traces: ["grep()"], activitySegmentId: "seg-2", createdAt: 4 },
+      ]);
+      expect(units).toHaveLength(1);
+      expect(summarizeUnits(units)).toEqual(["activity:r1,t1,r2,t2"]);
+    }
+
+    {
+      const units = buildDisplayUnits([
+        { id: "r1", role: "assistant", content: "", reasoning: "I should do a fresh search.", activitySegmentId: "seg-1", createdAt: 1 },
+        { id: "a1", role: "assistant", content: "Let me search the latest data.", createdAt: 2 },
+        {
+          id: "t1",
+          role: "tool",
+          kind: "trace",
+          content: "Searching query: HKUDS/nanobot GitHub stars",
+          traces: ["Searching query: HKUDS/nanobot GitHub stars"],
+          activitySegmentId: "seg-2",
+          createdAt: 3,
+        },
+      ]);
+      expect(units).toHaveLength(3);
+      expect(summarizeUnits(units)).toEqual(["activity:r1", "a1", "activity:t1"]);
+      expect(units[1]).toMatchObject({
+        type: "message",
+        message: { id: "a1", content: "Let me search the latest data." },
+      });
+    }
+
+    {
+      const units = buildDisplayUnits([
+        { id: "thought", role: "assistant", content: "", reasoning: "I should verify the current event details.", activitySegmentId: "seg-major", createdAt: 1 },
+        { id: "answer", role: "assistant", content: "Yep — IEM Cologne Major 2026 is in Cologne.", latencyMs: 20_000, createdAt: 2 },
+        {
+          id: "web",
+          role: "tool",
+          kind: "trace",
+          content: "Searching query: site:counter-strike.net majors 2026",
+          traces: ["Searching query: site:counter-strike.net majors 2026"],
+          activitySegmentId: "seg-major",
+          createdAt: 3,
+        },
+        { id: "next-user", role: "user", content: "看一下目前的赛果，整个表哥", createdAt: 4 },
+      ]);
+      expect(units).toHaveLength(4);
+      expect(summarizeUnits(units)).toEqual(["activity:thought", "answer", "activity:web", "next-user"]);
+    }
+
+    {
+      const units = buildDisplayUnits([
+        { id: "prelude", role: "assistant", content: "", reasoning: "I will inspect first.", isStreaming: false, activitySegmentId: "seg-1", createdAt: 1 },
+        { id: "tool", role: "tool", kind: "trace", content: 'exec({"cmd":"ls"})', traces: ['exec({"cmd":"ls"})'], activitySegmentId: "seg-1", createdAt: 2 },
+        { id: "final", role: "assistant", content: "Done. Open index.html to play.", createdAt: 3 },
+      ]);
+      expect(units).toHaveLength(2);
+      expect(summarizeUnits(units)).toEqual(["activity:prelude,tool", "final"]);
+      expect(units[1]).toMatchObject({
+        type: "message",
+        message: { id: "final", content: "Done. Open index.html to play." },
+      });
+    }
+  });
+
+  it("ignores empty answer frames without splitting activity and preserves source counts", () => {
+    for (const isStreaming of [false, true]) {
+      const turnId = "turn-empty-answer-frame";
+      const segmentId = "activity-1";
+      const messages: UIMessage[] = [
+        { id: "user", role: "user", content: "reply ok, then check", turnId, turnPhase: "user", turnSeq: 1, createdAt: 1 },
+        {
+          id: "reasoning-before",
+          role: "assistant",
+          content: "",
+          reasoning: "Planning confirmation",
+          activitySegmentId: segmentId,
+          turnId,
+          turnPhase: "reasoning",
+          turnSeq: 3,
+          createdAt: 2,
+        },
+        {
+          id: "ok",
+          role: "assistant",
+          content: "ok",
+          reasoning: "Preparing first query",
+          activitySegmentId: segmentId,
+          turnId,
+          turnPhase: "answer",
+          turnSeq: 7,
+          createdAt: 3,
+        },
+        {
+          id: "first-tool",
+          role: "tool",
+          kind: "trace",
+          content: "first()",
+          traces: ["first()"],
+          activitySegmentId: segmentId,
+          turnId,
+          turnPhase: "activity",
+          turnSeq: 9,
+          createdAt: 4,
+        },
+        { id: "empty-answer-frame", role: "assistant", content: "", isStreaming, turnId, turnPhase: "answer", turnSeq: 10, createdAt: 5 },
+        {
+          id: "second-tool",
+          role: "tool",
+          kind: "trace",
+          content: "second()",
+          traces: ["second()"],
+          activitySegmentId: segmentId,
+          turnId,
+          turnPhase: "activity",
+          turnSeq: 12,
+          createdAt: 6,
+        },
+        {
+          id: "final",
+          role: "assistant",
+          content: "finished",
+          reasoning: "Summarizing result",
+          activitySegmentId: segmentId,
+          turnId,
+          turnPhase: "answer",
+          turnSeq: 113,
+          createdAt: 7,
+        },
+      ];
+
+      const units = buildDisplayUnits(messages);
+      expect(summarizeUnits(units), `streaming=${isStreaming}`).toEqual([
+        "user",
+        "activity:reasoning-before,ok-reasoning",
+        "ok",
+        "activity:first-tool,second-tool,final-reasoning",
+        "final",
+      ]);
+      expect(units.map((unit) => unit.sourceMessageCount), `streaming=${isStreaming}`).toEqual([1, 1, 1, 3, 1]);
+
+      render(<ThreadMessages messages={messages} isStreaming={false} />);
+      const ok = screen.getByText("ok");
+      const final = screen.getByText("finished");
+      expect(ok.compareDocumentPosition(final) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      const okRow = ok.closest<HTMLElement>("[data-thread-display-unit]")!;
+      const finalRow = final.closest<HTMLElement>("[data-thread-display-unit]")!;
+      expect(within(sideActions(okRow)).getByRole("button", { name: /^worked/i })).toBeInTheDocument();
+      const finalActivity = within(sideActions(finalRow)).getByRole("button", { name: /^worked/i });
+      fireEvent.click(finalActivity);
+      expect(screen.getByTestId("agent-activity-content")).toHaveTextContent("Completed First");
+      expect(screen.getByTestId("agent-activity-content")).toHaveTextContent("Completed Second");
+
+      resetScenario();
+
+      const emptyFrame: UIMessage = {
+        id: "empty",
+        role: "assistant",
+        content: "",
+        isStreaming,
+        turnPhase: "answer",
+        createdAt: 2,
+      };
+      expect(buildDisplayUnits([
+        { id: "a1", role: "assistant", content: "first", createdAt: 1 },
+        emptyFrame,
+        { id: "a2", role: "assistant", content: "second", createdAt: 3 },
+      ]), `streaming=${isStreaming} between answers`).toMatchObject([{
+        type: "message",
+        message: { content: "first\n\nsecond" },
+        sourceMessageCount: 3,
+      }]);
+
+      expect(buildDisplayUnits([
+        { id: "user", role: "user", content: "hello", createdAt: 1 },
+        emptyFrame,
+      ]), `streaming=${isStreaming} after user`).toMatchObject([{
+        type: "message",
+        message: { id: "user" },
+        sourceMessageCount: 2,
+      }]);
+
+      expect(buildDisplayUnits([
+        { ...emptyFrame, turnId: "original" },
+        { id: "guidance", role: "user", content: "also check", turnId: "guidance", createdAt: 3 },
+        { id: "answer", role: "assistant", content: "done", turnId: "guidance", createdAt: 4 },
+      ]), `streaming=${isStreaming} leading`).toMatchObject([
+        { type: "message", message: { id: "guidance" }, sourceMessageCount: 2 },
+        { type: "message", message: { id: "answer" }, sourceMessageCount: 1 },
+      ]);
+
+      expect(buildDisplayUnits([
+        { id: "user", role: "user", content: "check", createdAt: 1 },
+        { id: "compact", role: "assistant", kind: "compaction", content: "", compaction: { id: "compact", phase: "started" }, createdAt: 2 },
+        emptyFrame,
+      ]), `streaming=${isStreaming} after compaction`).toMatchObject([
+        { type: "message", message: { id: "user" }, sourceMessageCount: 1 },
+        { type: "message", message: { id: "compact" }, sourceMessageCount: 2 },
+      ]);
+    }
+  });
+
+  it("keeps completed file edits visible across display modes and marks streaming edits as live", () => {
+    for (const fileEditDisplayMode of ["diff", "collapsed_diff"] as const) {
+      localStorage.setItem(
+        "nanobot-webui.settings-preferences",
+        JSON.stringify({ fileEditDisplayMode }),
+      );
+      const messages: UIMessage[] = [
+        { id: "user", role: "user", content: "edit the file", createdAt: 1 },
+        { id: "before", role: "assistant", content: "", reasoning: "Before edit", createdAt: 2 },
+        {
+          id: "edit", role: "tool", kind: "trace", content: "edit_file()", createdAt: 3,
+          traces: ["edit_file()"],
+          fileEdits: [{
+            call_id: "edit-call", tool: "edit_file", path: "src/app.tsx", phase: "end",
+            added: 1, deleted: 1, status: "done",
+            diff: {
+              format: "unified", context: 3, truncated: false,
+              text: "--- a/src/app.tsx\n+++ b/src/app.tsx\n@@ -1 +1 @@\n-old\n+new\n",
+            },
+          }],
+        },
+        { id: "after", role: "assistant", content: "", reasoning: "After edit", createdAt: 4 },
+        { id: "answer", role: "assistant", content: "File updated", latencyMs: 5_000, createdAt: 5 },
+      ];
+      try {
+        const { container, rerender } = render(<ThreadMessages messages={messages} isStreaming />);
+        rerender(<ThreadMessages messages={messages} isStreaming={false} />);
+        if (fileEditDisplayMode === "collapsed_diff") {
+          fireEvent.click(screen.getByTestId("file-edit-diff-toggle"));
+        }
+        const assertIndependentDiff = () => {
+          const diff = screen.getByTestId("file-edit-diff");
+          expect(diff, `mode=${fileEditDisplayMode}`).toBeVisible();
+          expect(screen.getByRole("img", { name: "Edited" }), `mode=${fileEditDisplayMode}`).toBeInTheDocument();
+          expect(diff.closest('[aria-hidden="true"], [inert], [data-testid="agent-activity-content"]'))
+            .toBeNull();
+          expect(screen.getByText("File updated")).toBeVisible();
+          return diff;
+        };
+        assertIndependentDiff();
+        const disclosure = screen.getByRole("button", { name: "Worked for 5s" });
+        expect(disclosure).toHaveAttribute("aria-expanded", "false");
+        const detailsId = disclosure.getAttribute("aria-controls")!;
+        expect(container.querySelectorAll(`[id="${detailsId}"]`)).toHaveLength(1);
+        fireEvent.click(disclosure);
+        const diff = assertIndependentDiff();
+        expect(screen.getByText("Before edit").compareDocumentPosition(diff)
+          & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(diff.compareDocumentPosition(screen.getByText("After edit"))
+          & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        fireEvent.click(screen.getAllByRole("button", { name: /Worked for 5s.*Collapse activity/ })[0]);
+        assertIndependentDiff();
+        expect(screen.getByText("Before edit").closest('[aria-hidden="true"][inert]')).not.toBeNull();
+        expect(screen.getByText("After edit").closest('[aria-hidden="true"][inert]')).not.toBeNull();
+
+        rerender(<ThreadMessages messages={[messages[0], messages[2], messages[4]]} isStreaming={false} />);
+        assertIndependentDiff();
+      } finally {
+        resetScenario();
+      }
+    }
+
+    {
+      render(<ThreadMessages messages={[
+        { id: "r1", role: "assistant", content: "", reasoning: "first pass", reasoningStreaming: true, activitySegmentId: "seg-1", createdAt: 1 },
+        {
+          id: "t1",
+          role: "tool",
+          kind: "trace",
+          content: "edit_file()",
+          traces: ["edit_file()"],
+          fileEdits: [{
+            call_id: "call-edit",
+            tool: "edit_file",
+            path: "foo.txt",
+            phase: "start",
+            added: 4,
+            deleted: 1,
+            approximate: true,
+            status: "editing",
+          }],
+          activitySegmentId: "seg-1",
+          createdAt: 2,
+        },
+        { id: "r2", role: "assistant", content: "", reasoning: "second pass", reasoningStreaming: true, activitySegmentId: "seg-2", createdAt: 3 },
+      ]} isStreaming />);
+
+      fireEvent.click(screen.getByRole("button", { name: /^Working for / }));
+      expect(screen.getByLabelText(/editing foo\.txt/i)).toBeInTheDocument();
+      expect(screen.queryByLabelText(/edited foo\.txt/i)).not.toBeInTheDocument();
+    }
+  });
+
+  it("folds completed activity reasoning and latency into a toggleable disclosure above the answer", async () => {
+    {
+      const messages: UIMessage[] = [
+        { id: "r1", role: "assistant", content: "", reasoning: "thinking", reasoningStreaming: false, isStreaming: true, createdAt: 1_000 },
+        { id: "t1", role: "tool", kind: "trace", content: "search()", traces: ["search()"], createdAt: 2_000 },
+        { id: "r2", role: "assistant", content: "", reasoning: "more thinking", reasoningStreaming: false, isStreaming: true, createdAt: 3_000 },
+        { id: "a1", role: "assistant", content: "final answer", latencyMs: 16_000, createdAt: 4_000 },
+      ];
+      const { container } = render(
+        <ThreadMessages messages={messages} isStreaming={false} />,
+      );
+      const rows = Array.from(container.firstElementChild?.children ?? []);
+
+      expect(rows).toHaveLength(2);
+      for (const className of ["mt-2", "mt-4", "mt-5"]) {
+        expect(rows[0]).not.toHaveClass(className);
+      }
+      expect(rows[1]).not.toHaveClass("mt-4");
+      const answerRow = screen.getByText("final answer")
+        .closest<HTMLElement>("[data-thread-display-unit]")!;
+      const disclosure = within(sideActions(answerRow)).getByRole("button", { name: "Worked for 16s" });
+      expect(disclosure).toHaveAttribute("aria-expanded", "false");
+      expect(disclosure).toHaveAttribute("aria-controls");
+      expect(rows[0].compareDocumentPosition(rows[1]) & Node.DOCUMENT_POSITION_FOLLOWING)
+        .toBeTruthy();
+
+      fireEvent.click(disclosure);
+
+      expect(disclosure).toHaveAttribute("aria-expanded", "true");
+      expect(answerRow.querySelector("[data-contextual-activity]")?.parentElement?.parentElement)
+        .toHaveClass("mb-2");
+      expect(screen.getByTestId("agent-activity-content")).toBeInTheDocument();
+      const collapse = screen.getByRole("button", { name: /Collapse activity details/ });
+      expect(collapse).toHaveAttribute("data-contextual-activity-collapse", "true");
+      expect(collapse.querySelectorAll("svg")).toHaveLength(1);
+      expect(answerRow.querySelector("[data-contextual-activity-guide]")).toBeInTheDocument();
+      expect(screen.getByTestId("agent-activity-content")).toHaveClass("ps-6");
+      await waitFor(() => expect(collapse).toHaveFocus());
+      fireEvent.click(collapse);
+
+      expect(answerRow.querySelector("[data-contextual-activity]")?.parentElement?.parentElement)
+        .not.toHaveClass("mb-2");
+      expect(screen.queryByTestId("agent-activity-content")).not.toBeInTheDocument();
+      expect(answerRow.querySelector("[data-contextual-activity-guide]"))
+        .not.toBeInTheDocument();
+      await waitFor(() => expect(disclosure).toHaveFocus());
+      expect(disclosure).toHaveAttribute("aria-expanded", "false");
+    }
+
+    resetScenario();
+
+    {
+      const messages: UIMessage[] = [
+        { id: "r1", role: "assistant", content: "", reasoning: "search plan", reasoningStreaming: false, createdAt: 1 },
+        { id: "t1", role: "tool", kind: "trace", content: "web_search()", traces: ["web_search()"], createdAt: 2 },
+        { id: "a1", role: "assistant", content: "final answer", reasoning: "summarize results", reasoningStreaming: false, latencyMs: 9_200, createdAt: 3 },
+      ];
+      const units = buildDisplayUnits(messages);
+      expect(units).toHaveLength(2);
+      expect(summarizeUnits(units)).toEqual(["activity:r1,t1,a1-reasoning", "a1"]);
+      expect(units[0].type === "activity" ? units[0].messages.at(-1)?.latencyMs : undefined).toBe(9_200);
+      expect(units[1]).toMatchObject({ type: "message", message: { id: "a1", content: "final answer" } });
+      if (units[1].type === "message") {
+        expect(units[1].message).not.toHaveProperty("reasoning");
+      }
+
+      render(<ThreadMessages messages={messages} isStreaming={false} />);
+      expect(screen.queryByRole("button", { name: /^thinking$/i })).not.toBeInTheDocument();
+      const disclosure = screen.getByRole("button", { name: "Worked for 9s" });
+      expect(disclosure).toHaveAttribute("aria-expanded", "false");
+      fireEvent.click(disclosure);
+      expect(screen.getByTestId("agent-activity-content")).toBeInTheDocument();
+      expect(screen.getByText("final answer")).toBeInTheDocument();
+    }
+
+    resetScenario();
+
+    {
+      const messages: UIMessage[] = [
+        { id: "r1", role: "assistant", content: "", reasoning: "plan", reasoningStreaming: false, latencyMs: 3_000, createdAt: 1 },
+        { id: "t1", role: "tool", kind: "trace", content: "shell()", traces: ["shell()"], createdAt: 2 },
+        { id: "a1", role: "assistant", content: "done", latencyMs: 20_000, createdAt: 3 },
+      ];
+      const units = buildDisplayUnits(messages);
+      expect(units[0].type === "activity" ? units[0].turnLatencyMs : undefined).toBe(20_000);
+
+      render(<ThreadMessages messages={messages} isStreaming={false} />);
+      expect(screen.getByRole("button", { name: "Worked for 20s" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Worked for 3s" })).not.toBeInTheDocument();
+    }
+
+    resetScenario();
+
+    {
+      render(<ThreadMessages messages={[
+        { id: "r1", role: "assistant", content: "", reasoning: "search plan", reasoningStreaming: false, createdAt: 1 },
+        { id: "t1", role: "tool", kind: "trace", content: "web_search()", traces: ["web_search()"], createdAt: 1 },
+        { id: "a1", role: "assistant", content: "final answer", latencyMs: 14_800, createdAt: 1 },
+      ]} isStreaming={false} />);
+      expect(screen.getByRole("button", { name: "Worked for 15s" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Worked for 0s" })).not.toBeInTheDocument();
+    }
+  });
+
+  it("keeps streamed and late activity properly positioned relative to assistant answers", () => {
+    {
+      const messages: UIMessage[] = [
+        { id: "t0", role: "tool", kind: "trace", content: "Thinking", traces: ["Thinking"], activitySegmentId: "seg-live", createdAt: 1 },
+        { id: "a1", role: "assistant", content: "partial answer", isStreaming: true, createdAt: 2 },
+        {
+          id: "t1",
+          role: "tool",
+          kind: "trace",
+          content: "Reading api.github.com/repos/NousResearch/hermes-agent",
+          traces: ["Reading api.github.com/repos/NousResearch/hermes-agent"],
+          activitySegmentId: "seg-live",
+          createdAt: 3,
+        },
+      ];
+      const units = buildDisplayUnits(messages);
+      expect(units).toHaveLength(3);
+      expect(summarizeUnits(units)).toEqual(["activity:t0", "a1", "activity:t1"]);
+
+      render(<ThreadMessages messages={messages} isStreaming />);
+      const answer = screen.getByText("partial answer");
+      const liveActivity = screen.getByRole("button", { name: /working/i });
+      expect(answer.closest("[data-testid='activity-model-message']")).toBeNull();
+      expect(answer.compareDocumentPosition(liveActivity) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+
+    resetScenario();
+
+    {
+      const messages: UIMessage[] = [
+        { id: "r1", role: "assistant", content: "", reasoning: "checking weather", activitySegmentId: "seg-late", createdAt: 1 },
+        { id: "a1", role: "assistant", content: "Hong Kong is hot today.", latencyMs: 161_000, createdAt: 2 },
+        {
+          id: "t1",
+          role: "tool",
+          kind: "trace",
+          content: "Reading hko.gov.hk/en/wxinfo/currwx/current.htm",
+          traces: ["Reading hko.gov.hk/en/wxinfo/currwx/current.htm"],
+          activitySegmentId: "seg-late",
+          createdAt: 3,
+        },
+      ];
+      const units = buildDisplayUnits(messages);
+      expect(units).toHaveLength(3);
+      expect(summarizeUnits(units)).toEqual(["activity:r1", "a1", "activity:t1"]);
+
+      render(<ThreadMessages messages={messages} isStreaming={false} />);
+      const answer = screen.getByText("Hong Kong is hot today.");
+      const row = answer.closest<HTMLElement>("[data-thread-display-unit]")!;
+      const laterActivity = within(sideActions(row)).getByRole("button", { name: /worked/i });
+      expect(laterActivity).toHaveAttribute("data-message-block-activity-action", "true");
+    }
+
+    resetScenario();
+
+    {
+      render(<ThreadMessages messages={[
+        { id: "user", role: "user", content: "最近科隆major开打了，你知道不？", createdAt: 1 },
+        { id: "thought", role: "assistant", content: "", reasoning: "I should verify the current event details.", activitySegmentId: "seg-major", createdAt: 2 },
+        { id: "answer", role: "assistant", content: "知道，IEM Cologne Major 2026 今天开打了。", latencyMs: 18_000, createdAt: 3 },
+        {
+          id: "web",
+          role: "tool",
+          kind: "trace",
+          content: "Searching query: 2026 Cologne Major esports started 科隆 Major 开打了 2026",
+          traces: ["Searching query: 2026 Cologne Major esports started 科隆 Major 开打了 2026"],
+          activitySegmentId: "seg-major",
+          createdAt: 4,
+        },
+      ]} isStreaming={false} />);
+      const answer = screen.getByText("知道，IEM Cologne Major 2026 今天开打了。");
+      const activities = screen.getAllByRole("button", { name: /worked/i });
+      expect(activities).toHaveLength(1);
+      expect(sideActions(answer.closest<HTMLElement>("[data-thread-display-unit]")!)).toContainElement(activities[0]);
+    }
+  });
+
+  it("replays tool outcomes in trace order and hides redundant subagent creation", async () => {
+    {
+      const cliArgs = { name: "github", args: ["repo", "view"] };
+      const mcpArgs = { url: "https://example.com/" };
+      const traces = [`mcp_browser_navigate(${JSON.stringify(mcpArgs)})`, `run_cli_app(${JSON.stringify(cliArgs)})`];
+      render(<ThreadMessages messages={[
+        {
+          id: "tools", role: "tool", kind: "trace", content: traces[1], traces, createdAt: 1,
+          toolEvents: [
+            { call_id: "cli", name: "run_cli_app", arguments: cliArgs, phase: "error" },
+            { call_id: "page", name: "mcp_browser_navigate", arguments: mcpArgs, phase: "end" },
+          ],
+        },
+        { id: "answer", role: "assistant", content: "Finished checking", latencyMs: 2_000, createdAt: 2 },
+      ]} />);
+
+      fireEvent.click(screen.getByRole("button", { name: "Worked for 2s" }));
+      const lines = within(screen.getByTestId("agent-activity-content")).getAllByTestId("activity-line");
+      expect(lines.map((line) => line.getAttribute("aria-label"))).toEqual([
+        "Opened example.com, Browser", "Could not use GitHub, repo view",
+      ]);
+    }
+
+    resetScenario();
+
+    {
+      const messages = projectThreadEvents([
+        { event: "user_message", chat_id: "a", starts_turn: true, turn_id: "turn", text: "Inspect" },
+        {
+          event: "message",
+          chat_id: "a",
+          turn_id: "turn",
+          kind: "progress",
+          text: "Tools",
+          tool_events: [
+            { call_id: "create", name: "subagent", phase: "end", arguments: { action: "create" } },
+            { call_id: "failed", name: "subagent", phase: "error", arguments: { action: "create" }, error: "Creation failed" },
+            { call_id: "check", name: "subagent", phase: "end", arguments: { action: "check" } },
+            { call_id: "exec", name: "exec", phase: "end", arguments: { command: "pwd" } },
+          ],
+        },
+        { event: "message", chat_id: "a", turn_id: "turn", text: "Done" },
+      ]);
+      render(<ThreadMessages messages={messages} />);
+      fireEvent.click(await screen.findByRole("button", { name: /worked/i }));
+      expect(screen.getByText(/could not create subtask/i)).toBeVisible();
+      expect(screen.getByText(/checked subtask/i)).toBeVisible();
+      expect(screen.getByText(/ran command/i)).toBeVisible();
+      expect(screen.queryByText(/^created subtask/i)).not.toBeInTheDocument();
+    }
+  });
+
+  it("renders multi-slice text and media-only answers outside the activity surface", () => {
+    {
+      const messages: UIMessage[] = [
+        { id: "early", role: "assistant", content: "starting…", createdAt: 1 },
+        { id: "t1", role: "tool", kind: "trace", content: "search()", traces: ["search()"], createdAt: 2 },
+        { id: "late", role: "assistant", content: "final reply", createdAt: 3 },
+      ];
+      const units = buildDisplayUnits(messages);
+      expect(units).toHaveLength(3);
+      expect(units[0]).toMatchObject({ type: "message", message: { id: "early", content: "starting…" }, sourceMessageCount: 1 });
+      expect(summarizeUnits(units)).toEqual(["early", "activity:t1", "late"]);
+      expect(units[1].sourceMessageCount).toBe(1);
+      expect(units[2]).toMatchObject({ type: "message", message: { id: "late", content: "final reply" }, sourceMessageCount: 1 });
+
+      render(<ThreadMessages messages={messages} isStreaming={false} onForkFromMessage={vi.fn()} />);
+      expect(assistantActionCounts(document)).toEqual({ copy: 2, fork: 1 });
+      expect(screen.getByText("starting…").closest("[data-testid='activity-model-message']")).toBeNull();
+      expect(screen.getByText("final reply").closest("[data-testid='activity-model-message']")).toBeNull();
+    }
+
+    resetScenario();
+
+    {
+      const messages: UIMessage[] = [
+        { id: "early", role: "assistant", content: "generated the file", turnPhase: "answer", createdAt: 1 },
+        { id: "t1", role: "tool", kind: "trace", content: "write_file()", traces: ["write_file()"], turnPhase: "activity", createdAt: 2 },
+        {
+          id: "attachment",
+          role: "assistant",
+          content: "",
+          media: [{ kind: "file", url: "/api/media/result.csv", name: "result.csv" }],
+          turnPhase: "answer",
+          isStreaming: false,
+          createdAt: 3,
+        },
+      ];
+      const units = buildDisplayUnits(messages);
+      expect(units).toHaveLength(3);
+      expect(units[0]).toMatchObject({ type: "message", message: { id: "early", content: "generated the file" }, sourceMessageCount: 1 });
+      expect(summarizeUnits(units)).toEqual(["early", "activity:t1", "attachment"]);
+      expect(units[2]).toMatchObject({
+        type: "message",
+        message: { id: "attachment", content: "", media: [{ kind: "file", url: "/api/media/result.csv", name: "result.csv" }] },
+        sourceMessageCount: 1,
+      });
+
+      render(<ThreadMessages messages={messages} isStreaming={false} />);
+      const information = screen.getByRole("button", { name: "result.csv" });
+      const download = screen.getByRole("link", { name: "Download result.csv" });
+      expect(information).toBeVisible();
+      expect(download).toHaveAttribute("href", "/api/media/result.csv");
+      expect(download).toHaveAttribute("download", "result.csv");
+      expect(download.closest("[data-testid='activity-model-message'], [data-testid='agent-activity-content']")).toBeNull();
+      const ownerRow = information.closest<HTMLElement>("[data-thread-display-unit]")!;
+      expect(ownerRow).toContainElement(download);
+      expect(within(sideActions(ownerRow)).getByRole("button", { name: "Worked" })).toBeInTheDocument();
+    }
+
+    resetScenario();
+
+    {
+      const { container } = render(
+        <ThreadMessages
+          messages={[
+            { id: "a1", role: "assistant", content: "part one", createdAt: 1 },
+            { id: "a2", role: "assistant", content: "part two", createdAt: 2 },
+          ]}
+          isStreaming={false}
+        />,
+      );
+      expect(assistantActionCounts(container).copy).toBe(1);
+      expect(screen.getByText("part one")).toBeInTheDocument();
+      expect(screen.getByText("part two")).toBeInTheDocument();
+    }
+  });
+
+  it("activates one visual message block across turns, user rows, and ungrouped streaming messages", () => {
+    {
+      const { container } = render(
+        <ThreadMessages
+          messages={[
+            { id: "user", role: "user", content: "prompt", createdAt: 500 },
+            { id: "tool-a", role: "tool", kind: "trace", content: "first command", traces: ["first command"], createdAt: 1_000 },
+            { id: "answer-a", role: "assistant", content: "first answer", createdAt: 2_000 },
+            { id: "tool-b", role: "tool", kind: "trace", content: "second command", traces: ["second command"], createdAt: 3_000 },
+            { id: "answer-b", role: "assistant", content: "second answer", createdAt: 4_000 },
+          ]}
+          isStreaming={false}
+        />,
+      );
+      const activityA = container.querySelector<HTMLElement>('[data-thread-display-unit="activity-tool-a"]')!;
+      const answerA = screen.getByText("first answer").closest<HTMLElement>("[data-thread-display-unit]")!;
+      const activityB = container.querySelector<HTMLElement>('[data-thread-display-unit="activity-tool-b"]')!;
+      const answerB = screen.getByText("second answer").closest<HTMLElement>("[data-thread-display-unit]")!;
+
+      expect(activityA).not.toHaveAttribute("data-message-context-block");
+      expect(activityB).not.toHaveAttribute("data-message-context-block");
+      expect(answerA.dataset.messageContextBlock).toBeTruthy();
+      expect(answerB.dataset.messageContextBlock).toBeTruthy();
+      expect(answerA.dataset.messageContextBlock).not.toBe(answerB.dataset.messageContextBlock);
+      expect(answerA.querySelector("[data-contextual-activity]")).toBeInTheDocument();
+      expect(answerB.querySelector("[data-contextual-activity]")).toBeInTheDocument();
+      expect(answerA).toHaveClass("message-context-hit-area", "relative");
+      expect(answerB).toHaveClass("message-context-hit-area", "relative");
+
+      fireEvent.pointerEnter(answerA, { pointerType: "mouse" });
+      expect(answerA).toHaveAttribute("data-context-block-active", "true");
+      expect(answerB).not.toHaveAttribute("data-context-block-active");
+
+      fireEvent.pointerEnter(answerB, { pointerType: "mouse" });
+      expect(answerA).not.toHaveAttribute("data-context-block-active");
+      expect(answerB).toHaveAttribute("data-context-block-active", "true");
+
+      const answerBCopy = within(sideActions(answerB)).getByRole("button", { name: "Copy" });
+      fireEvent.pointerLeave(answerB, { pointerType: "mouse", relatedTarget: answerBCopy });
+      expect(answerB).toHaveAttribute("data-context-block-active", "true");
+      fireEvent.pointerLeave(answerB, { pointerType: "mouse" });
+      expect(answerB).not.toHaveAttribute("data-context-block-active");
+
+      fireEvent.focus(within(sideActions(answerA)).getByRole("button", { name: "Copy" }));
+      expect(answerA).toHaveAttribute("data-context-block-active", "true");
+      fireEvent.focus(answerBCopy);
+      expect(answerA).not.toHaveAttribute("data-context-block-active");
+      expect(answerB).toHaveAttribute("data-context-block-active", "true");
+    }
+
+    resetScenario();
+
+    {
+      render(
+        <ThreadMessages
+          messages={[
+            { id: "user-a", role: "user", content: "first prompt", createdAt: 500 },
+            { id: "answer-a", role: "assistant", content: "first answer", createdAt: 1_000 },
+            { id: "user-b", role: "user", content: "second prompt", createdAt: 1_500 },
+          ]}
+          isStreaming={false}
+        />,
+      );
+      const userA = screen.getByText("first prompt").closest<HTMLElement>("[data-thread-display-unit]")!;
+      const answerA = screen.getByText("first answer").closest<HTMLElement>("[data-thread-display-unit]")!;
+      const userB = screen.getByText("second prompt").closest<HTMLElement>("[data-thread-display-unit]")!;
+
+      expect(userA.dataset.messageContextBlock).toBeTruthy();
+      expect(userB.dataset.messageContextBlock).toBeTruthy();
+      expect(userA.dataset.messageContextBlock).not.toBe(answerA.dataset.messageContextBlock);
+      expect(userB.dataset.messageContextBlock).not.toBe(answerA.dataset.messageContextBlock);
+      expect(sideActions(userA)).toHaveAttribute("data-side", "right");
+      expect(sideActions(userB)).toHaveAttribute("data-side", "right");
+
+      fireEvent.pointerEnter(userA, { pointerType: "mouse" });
+      expect(userA).toHaveAttribute("data-context-block-active", "true");
+      expect(answerA).not.toHaveAttribute("data-context-block-active");
+
+      fireEvent.pointerEnter(answerA, { pointerType: "mouse" });
+      expect(userA).not.toHaveAttribute("data-context-block-active");
+      expect(answerA).toHaveAttribute("data-context-block-active", "true");
+
+      fireEvent.pointerEnter(userB, { pointerType: "mouse" });
+      expect(answerA).not.toHaveAttribute("data-context-block-active");
+      expect(userB).toHaveAttribute("data-context-block-active", "true");
+
+      const actions = within(sideActions(userA));
+      expect(actions.queryByRole("button", { name: "New chat from here" })).not.toBeInTheDocument();
+      fireEvent.focus(actions.getByRole("button", { name: "Copy" }));
+      expect(userA).toHaveAttribute("data-context-block-active", "true");
+      expect(userB).not.toHaveAttribute("data-context-block-active");
+    }
+
+    resetScenario();
+
+    {
+      render(
+        <ThreadMessages
+          messages={[
+            { id: "user-a", role: "user", content: "first prompt", createdAt: 500 },
+            { id: "tool-a", role: "tool", kind: "trace", content: "first command", traces: ["first command"], createdAt: 1_000 },
+            { id: "answer-a", role: "assistant", content: "first answer", createdAt: 2_000 },
+            { id: "user-b", role: "user", content: "current prompt", createdAt: 3_000 },
+            { id: "answer-b", role: "assistant", content: "current answer", isStreaming: true, createdAt: 4_000 },
+          ]}
+          isStreaming
+          activeTurnId={null}
+        />,
+      );
+      const completedAnswer = screen.getByText("first answer").closest<HTMLElement>("[data-thread-display-unit]")!;
+      const currentAnswer = screen.getByText("current answer").closest<HTMLElement>("[data-thread-display-unit]")!;
+
+      fireEvent.pointerEnter(completedAnswer, { pointerType: "mouse" });
+      expect(completedAnswer).toHaveAttribute("data-context-block-active", "true");
+
+      fireEvent.pointerEnter(currentAnswer, { pointerType: "mouse" });
+      expect(completedAnswer).not.toHaveAttribute("data-context-block-active");
+    }
+  });
+
+  it("handles touch selection and focus blur transitions for message block controls", () => {
+    {
+      render(
+        <ThreadMessages
+          messages={[
+            { id: "user-a", role: "user", content: "first prompt", createdAt: 500 },
+            { id: "answer-a", role: "assistant", content: "first answer", createdAt: 1_000 },
+            { id: "user-b", role: "user", content: "second prompt", createdAt: 1_500 },
+            { id: "answer-b", role: "assistant", content: "second answer", createdAt: 2_000 },
+          ]}
+          isStreaming={false}
+        />,
+      );
+      const answerA = screen.getByText("first answer").closest<HTMLElement>("[data-thread-display-unit]")!;
+      const answerB = screen.getByText("second answer").closest<HTMLElement>("[data-thread-display-unit]")!;
+
+      fireEvent.pointerDown(answerA, { pointerType: "touch" });
+      fireEvent.pointerLeave(answerA, { pointerType: "touch" });
+      expect(answerA).toHaveAttribute("data-context-block-active", "true");
+
+      fireEvent.pointerDown(answerB, { pointerType: "touch" });
+      expect(answerA).not.toHaveAttribute("data-context-block-active");
+      expect(answerB).toHaveAttribute("data-context-block-active", "true");
+    }
+
+    resetScenario();
+
+    for (const pointerType of ["mouse", "touch"] as const) {
+      render(<ThreadMessages messages={[
+        { id: "user", role: "user", content: "prompt", createdAt: 1 },
+        { id: "answer", role: "assistant", content: "answer", createdAt: 2 },
+      ]} />);
+      const user = screen.getByText("prompt").closest<HTMLElement>("[data-thread-display-unit]")!;
+      const answer = screen.getByText("answer").closest<HTMLElement>("[data-thread-display-unit]")!;
+      const copy = within(sideActions(user)).getByRole("button", { name: "Copy" });
+      fireEvent.focus(copy);
+      if (pointerType === "mouse") fireEvent.pointerEnter(answer, { pointerType });
+      fireEvent.pointerDown(answer, { pointerType });
+      fireEvent.blur(copy, { relatedTarget: document.body });
+
+      expect(answer, `pointerType=${pointerType}`).toHaveAttribute("data-context-block-active", "true");
+      expect(user, `pointerType=${pointerType}`).not.toHaveAttribute("data-context-block-active");
+      resetScenario();
+    }
+
+    {
+      render(<ThreadMessages messages={[
+        { id: "answer", role: "assistant", content: "answer", createdAt: 2 },
+      ]} />);
+      const answer = screen.getByText("answer").closest<HTMLElement>("[data-thread-display-unit]")!;
+      const copy = within(sideActions(answer)).getByRole("button", { name: "Copy" });
+      fireEvent.focus(copy);
+      expect(answer).toHaveAttribute("data-context-block-active", "true");
+      fireEvent.blur(copy, { relatedTarget: document.body });
+      expect(answer).not.toHaveAttribute("data-context-block-active");
+    }
+  });
+
+  it("shows automated provenance labels alongside message timestamps", () => {
+    for (const kind of ["cron", "local_trigger", "trigger"] as const) {
+      render(<ThreadMessages messages={[
+        {
+          id: "answer",
+          role: "assistant",
+          content: "automated answer",
+          createdAt: 2,
+          source: { kind, label: "Review schedule" },
+        },
+      ]} />);
+      const answer = screen.getByText("automated answer").closest<HTMLElement>("[data-thread-display-unit]")!;
+      const side = within(sideActions(answer));
+      const time = side.getByRole("time");
+      expect(time, `kind=${kind}`).toHaveAttribute("datetime", new Date(2).toISOString());
+      expect(time.nextElementSibling, `kind=${kind}`).toHaveTextContent(/^Triggered automatically$/);
+      resetScenario();
+    }
+  });
+
+  it("hides assistant actions for active turns across streaming, guidance, automation, and untagged fallbacks", () => {
+    {
+      const activeTurnId = "turn-2";
+      const messages: UIMessage[] = [
+        { id: "u1", role: "user", content: "old question", turnId: "turn-1", createdAt: 1 },
+        { id: "a1", role: "assistant", content: "old answer", turnId: "turn-1", createdAt: 2 },
+        { id: "u2", role: "user", content: "new question", turnId: activeTurnId, createdAt: 3 },
+        { id: "a2", role: "assistant", content: "first answer slice", turnId: activeTurnId, createdAt: 4 },
+        { id: "t2", role: "tool", kind: "trace", content: "search()", traces: ["search()"], turnId: activeTurnId, createdAt: 5 },
+        { id: "a3", role: "assistant", content: "second answer slice", turnId: activeTurnId, createdAt: 6 },
+      ];
+      const props = { messages, onForkFromMessage: vi.fn() };
+      const { container, rerender } = render(
+        <ThreadMessages {...props} isStreaming activeTurnId={activeTurnId} />,
+      );
+      const firstAnswer = screen.getByText("first answer slice").closest<HTMLElement>("[data-thread-display-unit]")!;
+      const finalAnswer = screen.getByText("second answer slice").closest<HTMLElement>("[data-thread-display-unit]")!;
+      expect(firstAnswer.querySelector("[data-message-side-actions]")).not.toBeInTheDocument();
+      expect(finalAnswer.querySelector("[data-message-side-actions]")).not.toBeInTheDocument();
+      expect(assistantActionCounts(container)).toEqual({ copy: 1, fork: 1 });
+
+      rerender(<ThreadMessages {...props} isStreaming={false} activeTurnId={null} />);
+      expect(firstAnswer.querySelector("[data-message-side-actions]")).toBeInTheDocument();
+      expect(assistantActionCounts(container)).toEqual({ copy: 3, fork: 2 });
+    }
+
+    resetScenario();
+
+    {
+      const activeTurnId = "turn-active";
+      const { container } = render(
+        <ThreadMessages
+          messages={[
+            { id: "old-user", role: "user", content: "old question", turnId: "turn-old", createdAt: 1 },
+            { id: "old", role: "assistant", content: "old answer", turnId: "turn-old", createdAt: 2 },
+            { id: "active-user", role: "user", content: "new question", turnId: activeTurnId, createdAt: 3 },
+            { id: "live", role: "assistant", content: "live slice", createdAt: 4 },
+            { id: "guide", role: "user", content: "focus", turnId: "turn-guide", createdAt: 5 },
+            { id: "failed", role: "user", content: "retry", turnId: "turn-failed", deliveryStatus: "failed", createdAt: 6 },
+          ]}
+          isStreaming
+          activeTurnId={activeTurnId}
+          onForkFromMessage={vi.fn()}
+        />,
+      );
+      expect(assistantActionCounts(container)).toEqual({ copy: 1, fork: 1 });
+    }
+
+    resetScenario();
+
+    {
+      const { container } = render(
+        <ThreadMessages
+          messages={[
+            { id: "old", role: "assistant", content: "old answer", turnId: "turn-old", createdAt: 1 },
+            { id: "automation", role: "assistant", content: "automation result", turnId: "turn-automation", createdAt: 2 },
+          ]}
+          isStreaming
+          activeTurnId="turn-automation"
+          onForkFromMessage={vi.fn()}
+        />,
+      );
+      expect(assistantActionCounts(container)).toEqual({ copy: 1, fork: 0 });
+    }
+
+    resetScenario();
+
+    {
+      const { container } = render(
+        <ThreadMessages
+          messages={[
+            { id: "user", role: "user", content: "question", createdAt: 1 },
+            { id: "live", role: "assistant", content: "live slice", createdAt: 2 },
+          ]}
+          isStreaming
+          activeTurnId="turn-active"
+          onForkFromMessage={vi.fn()}
+        />,
+      );
+      expect(assistantActionCounts(container)).toEqual({ copy: 0, fork: 0 });
+    }
+
+    resetScenario();
+
+    {
+      const { container } = render(
+        <ThreadMessages
+          messages={[
+            { id: "old-user", role: "user", content: "old question", turnId: "old", createdAt: 1 },
+            { id: "old", role: "assistant", content: "old answer", turnId: "old", createdAt: 2 },
+            { id: "new-user", role: "user", content: "new question", turnId: "new", createdAt: 3 },
+            { id: "live", role: "assistant", content: "live slice", turnId: "new", createdAt: 4 },
+          ]}
+          isStreaming
+          activeTurnId={null}
+          onForkFromMessage={vi.fn()}
+        />,
+      );
+      expect(assistantActionCounts(container)).toEqual({ copy: 1, fork: 1 });
+    }
+  });
+
+  it("places fork boundary dividers accurately across history, empty frames, hidden creates, and compaction replacements", () => {
+    {
+      const { container } = render(
+        <ThreadMessages
+          messages={[
+            { id: "u1", role: "user", content: "original", createdAt: 1 },
+            { id: "a1", role: "assistant", content: "first answer", createdAt: 2 },
+            { id: "t1", role: "tool", kind: "trace", content: "search()", traces: ["search()"], createdAt: 3 },
+            { id: "a2", role: "assistant", content: "second answer", createdAt: 4 },
+            { id: "u2", role: "user", content: "branch prompt", createdAt: 5 },
+          ]}
+          forkBoundaryMessageCount={4}
+        />,
+      );
+      const rows = Array.from(container.firstElementChild?.children ?? []);
+      const dividerIndex = rows.findIndex((row) => row.textContent?.includes("Forked from history"));
+      const branchPromptIndex = rows.findIndex((row) => row.textContent?.includes("branch prompt"));
+      expect(dividerIndex).toBeGreaterThan(0);
+      expect(dividerIndex).toBe(branchPromptIndex - 1);
+    }
+
+    resetScenario();
+
+    {
+      render(<ThreadMessages messages={[
+        { id: "empty", role: "assistant", content: "", isStreaming: true, turnId: "original", createdAt: 1 },
+        { id: "branch", role: "user", content: "branch prompt", turnId: "branch", createdAt: 2 },
+        { id: "answer", role: "assistant", content: "branch answer", turnId: "branch", createdAt: 3 },
+      ]} forkBoundaryMessageCount={1} />);
+      const divider = screen.getByText("Forked from history");
+      expect(divider.compareDocumentPosition(screen.getByText("branch prompt")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+
+    resetScenario();
+
+    {
+      render(<ThreadMessages messages={[
+        { id: "original", role: "user", content: "original", createdAt: 1 },
+        {
+          id: "created",
+          role: "tool",
+          kind: "trace",
+          content: 'subagent({"action":"create"})',
+          traces: ['subagent({"action":"create"})'],
+          createdAt: 2,
+          toolEvents: [{ call_id: "call-1", name: "subagent", phase: "end", arguments: { action: "create" } }],
+        },
+        { id: "branch", role: "user", content: "branch prompt", createdAt: 3 },
+      ]} forkBoundaryMessageCount={2} />);
+      const divider = screen.getByText("Forked from history");
+      expect(divider.compareDocumentPosition(screen.getByText("branch prompt")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(screen.queryByText(/subtask created/i)).not.toBeInTheDocument();
+    }
+
+    resetScenario();
+
+    {
+      const messages: UIMessage[] = [
+        {
+          id: "old",
+          role: "assistant",
+          content: "",
+          kind: "compaction",
+          createdAt: 1,
+          compaction: { id: "old", reason: "manual", phase: "succeeded" },
+        },
+        { id: "user", role: "user", content: "continue", createdAt: 2 },
+      ];
+      const { rerender } = render(<ThreadMessages messages={messages} forkBoundaryMessageCount={1} />);
+      expect(screen.getByText("Manual compaction complete")).toBeVisible();
+
+      rerender(<ThreadMessages forkBoundaryMessageCount={1} messages={[
+        ...messages,
+        {
+          id: "new",
+          role: "assistant",
+          content: "",
+          kind: "compaction",
+          createdAt: 3,
+          compaction: { id: "new", reason: "idle", phase: "started" },
+        },
+      ]} />);
+      expect(screen.queryByText("Manual compaction complete")).not.toBeInTheDocument();
+      const prompt = screen.getByText("continue");
+      expect(screen.getByText("Forked from history").compareDocumentPosition(prompt)
+        & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(prompt.compareDocumentPosition(screen.getByText("Automatically compacting context after inactivity"))
+        & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+  });
+
+  it("computes assistant fork flags and indices excluding failed messages and compaction notices", () => {
+    {
+      const onForkFromMessage = vi.fn();
+      render(
+        <ThreadMessages
+          messages={[
+            { id: "u1", role: "user", content: "one", createdAt: 1 },
+            { id: "a1", role: "assistant", content: "answer one", createdAt: 2 },
+            { id: "u-failed", role: "user", content: "not persisted", deliveryStatus: "failed", createdAt: 3 },
+            { id: "u2", role: "user", content: "two", createdAt: 4 },
+            { id: "a2", role: "assistant", content: "answer two", createdAt: 5 },
+          ]}
+          isStreaming={false}
+          onForkFromMessage={onForkFromMessage}
+        />,
+      );
+      const answerRow = screen.getByText("answer two").closest<HTMLElement>("[data-thread-display-unit]")!;
+      fireEvent.click(within(sideActions(answerRow)).getByRole("button", { name: "New chat from here" }));
+      expect(onForkFromMessage).toHaveBeenCalledWith(2);
+    }
+
+    resetScenario();
+
+    {
+      const units = buildDisplayUnits([
+        { id: "u1", role: "user", content: "one", createdAt: 1 },
+        { id: "a1", role: "assistant", content: "draft", createdAt: 2 },
+        { id: "t1", role: "tool", kind: "trace", content: "tool()", traces: ["tool()"], createdAt: 3 },
+        { id: "a2", role: "assistant", content: "final", createdAt: 4 },
+        { id: "u2", role: "user", content: "two", createdAt: 5 },
+        { id: "a3", role: "assistant", content: "next", createdAt: 6 },
+      ]);
+      const flags = assistantForkFlags(units);
+      const assistantFlags = units
+        .map((unit, index) =>
+          unit.type === "message" && unit.message.role === "assistant"
+            ? [unit.message.id, flags[index]]
+            : null,
+        )
+        .filter(Boolean);
+      expect(assistantFlags).toEqual([
+        ["a1", false],
+        ["a2", true],
+        ["a3", true],
+      ]);
+    }
+
+    {
+      const units = buildDisplayUnits([
+        { id: "u1", role: "user", content: "one", createdAt: 1 },
+        { id: "a1", role: "assistant", content: "answer", createdAt: 2 },
+        {
+          id: "compaction-1",
+          role: "assistant",
+          content: "",
+          kind: "compaction",
+          createdAt: 3,
+          compaction: { id: "compact-1", phase: "succeeded" },
+        },
+      ]);
+      const flags = assistantForkFlags(units);
+      expect(units.map((unit, index) => [
+        unit.type === "message" ? unit.message.id : "activity",
+        flags[index],
+      ])).toEqual([
+        ["u1", true],
+        ["a1", true],
+        ["compaction-1", false],
+      ]);
+    }
   });
 });

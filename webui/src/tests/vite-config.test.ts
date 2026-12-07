@@ -11,24 +11,33 @@ import webuiConfig, {
   webuiManualChunk,
 } from "../../vite.config";
 
-describe("development overlay dependencies", () => {
-  it("pre-bundles Dialog so sheets share layer and focus state with popovers", () => {
+describe("vite config", () => {
+  it("pre-bundles overlay and diagram worker deps and guards entry lazy feature imports", () => {
     const config = webuiConfig({ command: "serve", mode: "test" });
     expect(config.optimizeDeps?.include).toContain("@radix-ui/react-dialog");
     expect(config.optimizeDeps?.exclude ?? []).not.toContain("@radix-ui/react-dialog");
-  });
-});
-
-describe("development diagram Worker dependencies", () => {
-  it("pre-bundles Worker-only imports without a first-use page reload", () => {
-    const config = webuiConfig({ command: "serve", mode: "test" });
     expect(config.optimizeDeps?.include).toEqual(expect.arrayContaining([
       "pele/lazy", "saxes", "css-tree/parser", "css-tree/walker", "css-tree/generator",
     ]));
-  });
-});
 
-describe("gzipWebuiAssets", () => {
+    expect(entryLazyFeatureImports(["assets/react-vendor-abc.js"])).toEqual([]);
+    expect(entryLazyFeatureImports([
+      "assets/markdown-vendor-abc.js",
+      "assets/HighlightedCode-def.js",
+      "assets/code-highlighter-ghi.js",
+      "assets/PierreFileDiff-jkl.js",
+      "assets/katex-mno.js",
+      "assets/MermaidBlock-pqr.js",
+    ])).toEqual([
+      "assets/markdown-vendor-abc.js",
+      "assets/HighlightedCode-def.js",
+      "assets/code-highlighter-ghi.js",
+      "assets/PierreFileDiff-jkl.js",
+      "assets/katex-mno.js",
+      "assets/MermaidBlock-pqr.js",
+    ]);
+  });
+
   it("compresses finalized files after Rollup writes the bundle", async () => {
     const plugin = gzipWebuiAssets();
     const outputDir = mkdtempSync(path.join(tmpdir(), "nanobot-vite-gzip-"));
@@ -62,31 +71,8 @@ describe("gzipWebuiAssets", () => {
       rmSync(outputDir, { recursive: true, force: true });
     }
   });
-});
 
-describe("entryLazyFeatureImports", () => {
-  it("allows the core runtime but rejects heavy lazy feature chunks", () => {
-    expect(entryLazyFeatureImports(["assets/react-vendor-abc.js"])).toEqual([]);
-    expect(entryLazyFeatureImports([
-      "assets/markdown-vendor-abc.js",
-      "assets/HighlightedCode-def.js",
-      "assets/code-highlighter-ghi.js",
-      "assets/PierreFileDiff-jkl.js",
-      "assets/katex-mno.js",
-      "assets/MermaidBlock-pqr.js",
-    ])).toEqual([
-      "assets/markdown-vendor-abc.js",
-      "assets/HighlightedCode-def.js",
-      "assets/code-highlighter-ghi.js",
-      "assets/PierreFileDiff-jkl.js",
-      "assets/katex-mno.js",
-      "assets/MermaidBlock-pqr.js",
-    ]);
-  });
-});
-
-describe("webuiManualChunk", () => {
-  it("groups common and channel translations into one request per locale", () => {
+  it("assigns manual chunks for locales, core React, markdown vendors, and lazy renderers", () => {
     expect(webuiManualChunk("/repo/webui/src/i18n/locales/en/common.json")).toBe("locale-en");
     expect(webuiManualChunk("/repo/nanobot/channels/slack/webui/locales/en.json")).toBe("locale-en");
     expect(webuiManualChunk("/repo/nanobot/channels/slack/webui/locales/zh-CN.json")).toBe("locale-zh-CN");
@@ -94,41 +80,20 @@ describe("webuiManualChunk", () => {
     expect(webuiManualChunk("/repo/webui/src/lib/markdown-math.ts")).toBe("markdown-math");
     expect(webuiManualChunk("/repo/node_modules/micromark-extension-math/lib/html.js")).toBe("markdown-math");
     expect(webuiManualChunk("/repo/webui/src/lib/clipboard.ts")).toBe("clipboard");
-  });
-  it("keeps the React runtime outside lazy feature chunks", () => {
+
     expect(webuiManualChunk("/repo/node_modules/react/index.js")).toBe("react-vendor");
     expect(webuiManualChunk("/repo/node_modules/react-dom/client.js")).toBe("react-vendor");
     expect(webuiManualChunk("/repo/node_modules/scheduler/index.js")).toBe("react-vendor");
     expect(webuiManualChunk("/repo/node_modules/clsx/dist/clsx.mjs")).toBe("react-vendor");
     expect(webuiManualChunk("\0vite/preload-helper.js")).toBe("react-vendor");
-  });
 
-  it("keeps markdown-only hast utilities in the markdown chunk", () => {
-    expect(
-      webuiManualChunk("/repo/node_modules/hast-util-to-jsx-runtime/lib/index.js"),
-    ).toBe("markdown-vendor");
-  });
-
-  it("keeps Streamdown and its repair helper in the markdown chunk", () => {
+    expect(webuiManualChunk("/repo/node_modules/hast-util-to-jsx-runtime/lib/index.js")).toBe("markdown-vendor");
     expect(webuiManualChunk("/repo/webui/src/components/markdown-diagrams/context.tsx")).toBeUndefined();
-    expect(webuiManualChunk("/repo/node_modules/streamdown/dist/index.js")).toBe(
-      "markdown-vendor",
-    );
-    expect(webuiManualChunk("/repo/node_modules/remend/dist/index.js")).toBe(
-      "markdown-vendor",
-    );
-  });
+    expect(webuiManualChunk("/repo/node_modules/streamdown/dist/index.js")).toBe("markdown-vendor");
+    expect(webuiManualChunk("/repo/node_modules/remend/dist/index.js")).toBe("markdown-vendor");
 
-  it("leaves Streamdown's optional renderers as lazy chunks", () => {
-    expect(
-      webuiManualChunk("/repo/node_modules/streamdown/dist/mermaid-ABC.js"),
-    ).toBe("markdown-diagrams");
-    expect(
-      webuiManualChunk("/repo/node_modules/streamdown/dist/highlighted-body-ABC.js"),
-    ).toBe("markdown-code");
-  });
-
-  it("leaves language grammars as independently loaded chunks", () => {
+    expect(webuiManualChunk("/repo/node_modules/streamdown/dist/mermaid-ABC.js")).toBe("markdown-diagrams");
+    expect(webuiManualChunk("/repo/node_modules/streamdown/dist/highlighted-body-ABC.js")).toBe("markdown-code");
     expect(webuiManualChunk("/repo/node_modules/@shikijs/langs/dist/ini.mjs")).toBeUndefined();
   });
 });

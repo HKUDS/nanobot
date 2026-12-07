@@ -1,4 +1,4 @@
-import { fireEvent, render as renderUI, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render as renderUI, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { ReactElement } from "react";
@@ -15,32 +15,22 @@ const INTERRUPTED = {
 };
 
 describe("RecoveryNotice", () => {
-  it("hides the internal resuming state after Continue is accepted", async () => {
-    const onContinue = vi.fn().mockResolvedValue(undefined);
-
-    render(
-      <RecoveryNotice
-        state={INTERRUPTED}
-        onContinue={onContinue}
-        onDismiss={vi.fn().mockResolvedValue(undefined)}
-      />,
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-
-    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
-    expect(onContinue).toHaveBeenCalledOnce();
-  });
-
-  it("keeps an active continuation hidden after remounting", async () => {
+  it("manages continuation lifecycle across acceptance, remount, uncertain tools, failure, unavailability, and re-entry", async () => {
     const onContinue = vi.fn().mockResolvedValue(undefined);
     const onDismiss = vi.fn().mockResolvedValue(undefined);
+
+    // Uncertain tool explanation + acceptance hides resuming state + stays hidden after remount.
     const { unmount } = render(
       <RecoveryNotice state={INTERRUPTED} onContinue={onContinue} onDismiss={onDismiss} />,
     );
-
+    const notice = screen.getByRole("alert");
+    expect(notice).toHaveTextContent("A tool may already have run");
+    expect(notice.closest(".toast-card")).toHaveAttribute("data-toast-timed", "false");
+    openDetails();
+    expect(screen.getByRole("dialog")).toHaveTextContent("Tools will not be replayed automatically.");
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    expect(onContinue).toHaveBeenCalledOnce();
     unmount();
 
     render(
@@ -50,72 +40,56 @@ describe("RecoveryNotice", () => {
         onDismiss={onDismiss}
       />,
     );
-
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  });
+    cleanup();
 
-  it("keeps the uncertain tool decision available and explains that tools are not replayed", () => {
-    render(<RecoveryNotice state={INTERRUPTED} onContinue={vi.fn()} onDismiss={vi.fn()} />);
-    const notice = screen.getByRole("alert");
-    expect(notice).toHaveTextContent("A tool may already have run");
-    expect(notice.closest(".toast-card")).toHaveAttribute("data-toast-timed", "false");
-    openDetails();
-    expect(screen.getByRole("dialog")).toHaveTextContent("Tools will not be replayed automatically.");
-  });
-
-  it("keeps the notice visible when Continue fails", async () => {
-    const onContinue = vi.fn().mockRejectedValue(new Error("offline"));
-
+    // Failed Continue keeps the notice visible with retry guidance.
+    const failingContinue = vi.fn().mockRejectedValue(new Error("offline"));
     render(
       <RecoveryNotice
         state={INTERRUPTED}
-        onContinue={onContinue}
+        onContinue={failingContinue}
         onDismiss={vi.fn().mockResolvedValue(undefined)}
       />,
     );
-
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-
     await waitFor(() => {
       expect(screen.getByRole("alert")).toHaveTextContent("Try the recovery action again");
     });
-  });
+    cleanup();
 
-  it.each(["awaiting_user", "failed"] as const)(
-    "shows the decision surface again when a continuation returns to %s",
-    async (status) => {
-      const onContinue = vi.fn().mockResolvedValue(undefined);
+    // Shows the decision surface again when continuation returns to awaiting_user or failed.
+    for (const status of ["awaiting_user", "failed"] as const) {
+      const retryContinue = vi.fn().mockResolvedValue(undefined);
       const { rerender } = render(
         <RecoveryNotice
           state={INTERRUPTED}
-          onContinue={onContinue}
+          onContinue={retryContinue}
           onDismiss={vi.fn().mockResolvedValue(undefined)}
         />,
       );
-
       fireEvent.click(screen.getByRole("button", { name: "Continue" }));
       await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
 
       rerender(
         <RecoveryNotice
           state={{ status: "resuming", recovery_id: "recovery-1" }}
-          onContinue={onContinue}
+          onContinue={retryContinue}
           onDismiss={vi.fn().mockResolvedValue(undefined)}
         />,
       );
       rerender(
         <RecoveryNotice
           state={{ ...INTERRUPTED, status, reason: "loop_guard" }}
-          onContinue={onContinue}
+          onContinue={retryContinue}
           onDismiss={vi.fn().mockResolvedValue(undefined)}
         />,
       );
+      await waitFor(() => expect(screen.getByRole("alert"), status).toBeInTheDocument());
+      cleanup();
+    }
 
-      await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
-    },
-  );
-
-  it("does not offer Continue when saved conversation context is unavailable", () => {
+    // Does not offer Continue when saved conversation context is unavailable.
     render(
       <RecoveryNotice
         state={{ ...INTERRUPTED, can_continue: false }}
@@ -123,12 +97,11 @@ describe("RecoveryNotice", () => {
         onDismiss={vi.fn().mockResolvedValue(undefined)}
       />,
     );
-
     expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Dismiss" })).toBeInTheDocument();
   });
 
-  it("keeps image recovery available without offering the same blocked retry", () => {
+  it("handles blocked image recovery and saved-reply connection recovery", async () => {
     const onInspectImagePreset = vi.fn();
     const state = { ...INTERRUPTED, reason: "model_request_failed", failure_error_kind: "unsupported_image" };
     const actions = { onContinue: vi.fn(), onDismiss: vi.fn(), onInspectImagePreset };
@@ -141,10 +114,38 @@ describe("RecoveryNotice", () => {
 
     rerender(<RecoveryNotice state={state} {...actions} imageInputBlocked={false} />);
     expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
+    cleanup();
+
+    const onContinue = vi.fn().mockResolvedValue(undefined);
+    const onDismiss = vi.fn().mockResolvedValue(undefined);
+    const view = render(
+      <RecoveryNotice
+        state={{ ...INTERRUPTED, reason: "model_request_failed", failure_error_kind: "connection", reply_preserved: true }}
+        onContinue={onContinue}
+        onDismiss={onDismiss}
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("Model connection failed");
+    openDetails();
+    expect(screen.getByRole("dialog")).toHaveTextContent("Reply saved. You can continue.");
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    expect(onContinue).toHaveBeenCalledOnce();
+
+    view.rerender(
+      <RecoveryNotice
+        state={{ ...INTERRUPTED, recovery_id: "no-output", reason: "model_request_failed", failure_error_kind: "connection" }}
+        onContinue={onContinue}
+        onDismiss={onDismiss}
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("Model connection failed");
+    openDetails();
+    expect(screen.getByRole("dialog")).toHaveTextContent("Try again later or choose another model.");
   });
 
-  it("shows model authorization recovery after loading saved state", () => {
-    const onOpenSettings = vi.fn();
+  it("promotes Open model settings for authorization, billing, and connection failures with diagnostics", () => {
+    const onOpenAuthSettings = vi.fn();
     render(
       <RecoveryNotice
         state={{
@@ -158,29 +159,24 @@ describe("RecoveryNotice", () => {
         providerLabel="OpenAI"
         onContinue={vi.fn().mockResolvedValue(undefined)}
         onDismiss={vi.fn().mockResolvedValue(undefined)}
-        onOpenSettings={onOpenSettings}
+        onOpenSettings={onOpenAuthSettings}
       />,
     );
     expect(screen.getByRole("alert")).toHaveTextContent("Model provider authorization failed");
     expect(screen.getByRole("alert")).not.toHaveTextContent("Task interrupted");
-
-    // Primary top-level action is promoted to Open model settings; Continue is not top-level.
     expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Open model settings" }));
-    expect(onOpenSettings).toHaveBeenCalledOnce();
+    expect(onOpenAuthSettings).toHaveBeenCalledOnce();
 
-    // Details displays provider, model, sanitized error summary, and fallback Continue.
     openDetails();
     const dialog = screen.getByRole("dialog");
     expect(dialog).toHaveTextContent("OpenAI");
     expect(dialog).toHaveTextContent("openai/gpt-4o");
     expect(dialog).toHaveTextContent("401 Incorrect API key provided");
     expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
-  });
+    cleanup();
 
-  it.each(["billing", "connection"] as const)(
-    "promotes Open model settings to primary action for %s failures and renders raw provider/model diagnostics",
-    (errorKind) => {
+    for (const errorKind of ["billing", "connection"] as const) {
       const onOpenSettings = vi.fn();
       render(
         <RecoveryNotice
@@ -197,48 +193,17 @@ describe("RecoveryNotice", () => {
           onOpenSettings={onOpenSettings}
         />,
       );
-
-      expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Continue" }), errorKind).not.toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "Open model settings" }));
-      expect(onOpenSettings).toHaveBeenCalledOnce();
+      expect(onOpenSettings, errorKind).toHaveBeenCalledOnce();
 
       openDetails();
       const diagnostics = screen.getByTestId("recovery-diagnostics");
-      expect(diagnostics).toHaveTextContent("deepseek");
-      expect(diagnostics).toHaveTextContent("deepseek-chat");
-      expect(diagnostics).toHaveTextContent("Connection refused by upstream");
-      expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
-    },
-  );
-});
-
-
-it("shows a saved reply without treating the failed request as completed", async () => {
-  const onContinue = vi.fn().mockResolvedValue(undefined);
-  const onDismiss = vi.fn().mockResolvedValue(undefined);
-  const { rerender } = render(
-    <RecoveryNotice
-      state={{ ...INTERRUPTED, reason: "model_request_failed", failure_error_kind: "connection", reply_preserved: true }}
-      onContinue={onContinue}
-      onDismiss={onDismiss}
-    />,
-  );
-
-  expect(screen.getByRole("alert")).toHaveTextContent("Model connection failed");
-  openDetails();
-  expect(screen.getByRole("dialog")).toHaveTextContent("Reply saved. You can continue.");
-  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-  await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
-  expect(onContinue).toHaveBeenCalledOnce();
-
-  rerender(
-    <RecoveryNotice
-      state={{ ...INTERRUPTED, recovery_id: "no-output", reason: "model_request_failed", failure_error_kind: "connection" }}
-      onContinue={onContinue}
-      onDismiss={onDismiss}
-    />,
-  );
-  expect(screen.getByRole("alert")).toHaveTextContent("Model connection failed");
-  openDetails();
-  expect(screen.getByRole("dialog")).toHaveTextContent("Try again later or choose another model.");
+      expect(diagnostics, errorKind).toHaveTextContent("deepseek");
+      expect(diagnostics, errorKind).toHaveTextContent("deepseek-chat");
+      expect(diagnostics, errorKind).toHaveTextContent("Connection refused by upstream");
+      expect(screen.getByRole("button", { name: "Continue" }), errorKind).toBeEnabled();
+      cleanup();
+    }
+  });
 });

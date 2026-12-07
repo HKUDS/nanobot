@@ -9,155 +9,101 @@ import pytest
 from nanobot.utils.gitstore import GitStore, GitStoreError
 
 
-@pytest.fixture
-def git(tmp_path):
-    """Create an initialized GitStore with tracked MEMORY.md."""
-    g = GitStore(tmp_path, tracked_files=["MEMORY.md", "SOUL.md"])
-    g.init()
-    return g
+def _git_output(workspace, *args):
+    return subprocess.run(
+        ["git", "-C", str(workspace), *args],
+        capture_output=True, text=True, check=True,
+    ).stdout.strip()
+
+
+def _write_page(workspace, relative, content):
+    path = workspace / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+    return path
+
+
+def _try_make_link(link, target, *, junction=False) -> str | None:
+    if junction:
+        if os.name != "nt":
+            return "junctions are Windows-only"
+        subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(link), str(target)],
+            capture_output=True, text=True, check=True,
+        )
+        return None
+    try:
+        link.symlink_to(target, target_is_directory=target.is_dir())
+    except OSError as exc:
+        return f"symlinks unavailable: {exc}"
+    return None
+
+
+def _make_link(link, target, *, junction=False):
+    reason = _try_make_link(link, target, junction=junction)
+    if reason is not None:
+        pytest.skip(reason)
 
 
 class TestSummarizeWorkingTree:
 
-    def test_empty_when_not_initialized(self, tmp_path):
-        git = GitStore(tmp_path, tracked_files=["MEMORY.md"])
-        assert git.summarize_working_tree(["MEMORY.md"]) == ""
+    def test_summarize_working_tree_and_commit_id_encoding(self, tmp_path):
+        # Subcase 1: uninitialized repository returns empty summary
+        uninit_dir = tmp_path / "uninitialized"
+        uninit_dir.mkdir()
+        assert GitStore(uninit_dir, tracked_files=["MEMORY.md"]).summarize_working_tree(["MEMORY.md"]) == ""
 
-    def test_empty_when_no_changes(self, git):
+        # Subcase 2: clean, real change, path filtering, short SHA encoding, deletion
+        repo_dir = tmp_path / "lifecycle"
+        repo_dir.mkdir()
+        git = GitStore(repo_dir, tracked_files=["MEMORY.md", "SOUL.md"])
+        git.init()
         assert git.summarize_working_tree(["MEMORY.md", "SOUL.md"]) == ""
 
-    def test_summarizes_real_change(self, git, tmp_path):
-        (tmp_path / "MEMORY.md").write_text("# Memory\n- new fact\n", encoding="utf-8")
+        (repo_dir / "MEMORY.md").write_text("# Memory\n- new fact\n", encoding="utf-8")
         summary = git.summarize_working_tree(["MEMORY.md"])
         assert "MEMORY.md: +2 -0" in summary
         assert "new fact" in summary
         assert "1 file changed, 2 insertions(+), 0 deletions(-)" in summary
-
-    def test_only_reports_requested_paths(self, git, tmp_path):
-        (tmp_path / "MEMORY.md").write_text("changed\n", encoding="utf-8")
         assert git.summarize_working_tree(["SOUL.md"]) == ""
 
-    def test_detects_deletion(self, git, tmp_path):
-        (tmp_path / "MEMORY.md").write_text("has content\n", encoding="utf-8")
-        git.auto_commit("add content")
-        (tmp_path / "MEMORY.md").unlink()
-        summary = git.summarize_working_tree(["MEMORY.md"])
-        assert summary
-        assert "deletion" in summary
+        sha = git.auto_commit("memory update")
+        expected = _git_output(repo_dir, "log", "-1", "--format=%h", "--abbrev=8")
+        assert sha == expected
 
-    def test_non_utf8_file_marked_binary_without_replacement_chars(self, git, tmp_path):
-        (tmp_path / "MEMORY.md").write_bytes(b"\x89PNG\r\n\x1a\n\xff\xfe\x00\x01")
-        summary = git.summarize_working_tree(["MEMORY.md"])
-        assert "MEMORY.md: binary or non-UTF-8 file changed" in summary
-        assert "\ufffd" not in summary
+        (repo_dir / "MEMORY.md").unlink()
+        deleted_summary = git.summarize_working_tree(["MEMORY.md"])
+        assert deleted_summary
+        assert "deletion" in deleted_summary
+
+        # Subcase 3: non-UTF-8 file marked binary without replacement chars
+        binary_dir = tmp_path / "binary"
+        binary_dir.mkdir()
+        binary_git = GitStore(binary_dir, tracked_files=["MEMORY.md", "SOUL.md"])
+        binary_git.init()
+        (binary_dir / "MEMORY.md").write_bytes(b"\x89PNG\r\n\x1a\n\xff\xfe\x00\x01")
+        binary_summary = binary_git.summarize_working_tree(["MEMORY.md"])
+        assert "MEMORY.md: binary or non-UTF-8 file changed" in binary_summary
+        assert "\ufffd" not in binary_summary
 
 
 class TestNestedRepoProtection:
     """Regression tests for GitHub issue #2980: nested repo protection."""
 
-    def test_init_refuses_inside_git_repo(self, tmp_path):
+    def test_init_refuses_inside_existing_git_repo_and_worktree(self, tmp_path):
+        # Subcase 1: refuses inside directory containing parent .git directory
         project = tmp_path / "project"
         project.mkdir()
         (project / ".git").mkdir()
+        nested_workspace = project / "workspace"
+        nested_workspace.mkdir()
+        assert GitStore(nested_workspace, tracked_files=["MEMORY.md"]).init() is False
+        assert not (nested_workspace / ".git").is_dir()
 
-        workspace = project / "workspace"
-        workspace.mkdir()
-
-        g = GitStore(workspace, tracked_files=["MEMORY.md"])
-        result = g.init()
-
-        assert result is False
-        assert not (workspace / ".git").is_dir()
-
-    def test_init_preserves_existing_gitignore(self, tmp_path):
-        workspace = tmp_path / "workspace"
-        workspace.mkdir()
-
-        existing = "*.pyc\n__pycache__/\n"
-        (workspace / ".gitignore").write_text(existing, encoding="utf-8")
-
-        g = GitStore(workspace, tracked_files=["MEMORY.md"])
-        result = g.init()
-
-        assert result is True
-        gitignore = (workspace / ".gitignore").read_text(encoding="utf-8")
-        assert "*.pyc" in gitignore
-        assert "__pycache__/" in gitignore
-        assert "!MEMORY.md" in gitignore
-        assert "!.gitignore" in gitignore
-
-    def test_init_no_gitignore_creates_new(self, tmp_path):
-        workspace = tmp_path / "workspace"
-        workspace.mkdir()
-
-        g = GitStore(workspace, tracked_files=["MEMORY.md"])
-        result = g.init()
-
-        assert result is True
-        gitignore = (workspace / ".gitignore").read_text(encoding="utf-8")
-        assert (workspace / ".git").is_dir()
-        assert gitignore.splitlines() == ["/*", "!MEMORY.md", "!.gitignore"]
-
-    def test_init_gitignore_merge_idempotent(self, tmp_path):
-        workspace = tmp_path / "workspace"
-        workspace.mkdir()
-
-        existing = "*.pyc\n/*\n!MEMORY.md\n"
-        (workspace / ".gitignore").write_text(existing, encoding="utf-8")
-
-        g = GitStore(workspace, tracked_files=["MEMORY.md"])
-        result = g.init()
-
-        assert result is True
-        gitignore = (workspace / ".gitignore").read_text(encoding="utf-8")
-        lines = gitignore.splitlines()
-        assert lines.count("/*") == 1
-        assert lines.count("!MEMORY.md") == 1
-        assert "*.pyc" in gitignore
-        assert "!.gitignore" in gitignore
-
-    def test_staging_paths_are_absolute_from_workspace(self, tmp_path, monkeypatch):
-        from dulwich import porcelain
-
-        workspace = tmp_path / "workspace"
-        workspace.mkdir()
-        monkeypatch.chdir(tmp_path)
-
-        git = GitStore(workspace, tracked_files=["MEMORY.md"])
-
-        with patch.object(porcelain, "add", wraps=porcelain.add) as mock_add:
-            assert git.init() is True
-            assert len(git.log()) == 1
-
-            (workspace / "MEMORY.md").write_text("updated\n", encoding="utf-8")
-            assert git.auto_commit("update memory") is not None
-            assert len(git.log()) == 2
-
-        assert len(mock_add.call_args_list) == 2
-        for call in mock_add.call_args_list:
-            staging_paths = [Path(path) for path in call.kwargs["paths"]]
-            assert all(path.is_absolute() for path in staging_paths)
-            assert all(path.is_relative_to(workspace) for path in staging_paths)
-
-    def test_staging_paths_preserve_symlinks(self, tmp_path):
-        workspace = tmp_path / "workspace"
-        workspace.mkdir()
-        target = tmp_path / "shared-memory.md"
-        target.write_text("shared\n", encoding="utf-8")
-        link = workspace / "MEMORY.md"
-        try:
-            link.symlink_to(target)
-        except OSError as exc:
-            pytest.skip(f"symlinks unavailable: {exc}")
-
-        git = GitStore(workspace, tracked_files=["MEMORY.md"])
-
-        staging_path = Path(git._staging_paths("MEMORY.md")[0])
-        assert staging_path == link.absolute()
-        assert staging_path.is_symlink()
-
-    def test_init_refuses_inside_git_worktree(self, tmp_path):
-        repo = tmp_path / "repo"
+        # Subcase 2: refuses inside a git worktree where .git is a file
+        wt_root = tmp_path / "wt_case"
+        wt_root.mkdir()
+        repo = wt_root / "repo"
         repo.mkdir()
         subprocess.run(["git", "init", "-q", str(repo)], check=True)
         (repo / "README.md").write_text("x\n", encoding="utf-8")
@@ -180,75 +126,95 @@ class TestNestedRepoProtection:
         )
         subprocess.run(["git", "-C", str(repo), "branch", "wt-branch"], check=True)
 
-        worktree = tmp_path / "worktree"
+        worktree = wt_root / "worktree"
         subprocess.run(
             ["git", "-C", str(repo), "worktree", "add", "-q", str(worktree), "wt-branch"],
             check=True,
         )
         assert (worktree / ".git").is_file()
 
-        workspace = worktree / "workspace"
-        workspace.mkdir()
+        wt_workspace = worktree / "workspace"
+        wt_workspace.mkdir()
+        assert GitStore(wt_workspace, tracked_files=["MEMORY.md"]).init() is False
+        assert not (wt_workspace / ".git").exists()
 
-        g = GitStore(workspace, tracked_files=["MEMORY.md"])
-        result = g.init()
+    def test_init_gitignore_handling_and_absolute_staging_paths(self, tmp_path, monkeypatch):
+        from dulwich import porcelain
 
-        assert result is False
-        assert not (workspace / ".git").exists()
+        # Subcase 1: no existing .gitignore creates new one with exact lines
+        fresh_ws = tmp_path / "no_gitignore"
+        fresh_ws.mkdir()
+        assert GitStore(fresh_ws, tracked_files=["MEMORY.md"]).init() is True
+        assert (fresh_ws / ".git").is_dir()
+        assert (fresh_ws / ".gitignore").read_text(encoding="utf-8").splitlines() == [
+            "/*", "!MEMORY.md", "!.gitignore",
+        ]
 
+        # Subcase 2: preserves existing .gitignore entries
+        preserve_ws = tmp_path / "existing_gitignore"
+        preserve_ws.mkdir()
+        (preserve_ws / ".gitignore").write_text("*.pyc\n__pycache__/\n", encoding="utf-8")
+        assert GitStore(preserve_ws, tracked_files=["MEMORY.md"]).init() is True
+        preserved = (preserve_ws / ".gitignore").read_text(encoding="utf-8")
+        assert "*.pyc" in preserved
+        assert "__pycache__/" in preserved
+        assert "!MEMORY.md" in preserved
+        assert "!.gitignore" in preserved
 
-class TestCommitIdEncoding:
+        # Subcase 3: idempotent merge avoids duplicate rules
+        idemp_ws = tmp_path / "idempotent_gitignore"
+        idemp_ws.mkdir()
+        (idemp_ws / ".gitignore").write_text("*.pyc\n/*\n!MEMORY.md\n", encoding="utf-8")
+        assert GitStore(idemp_ws, tracked_files=["MEMORY.md"]).init() is True
+        merged = (idemp_ws / ".gitignore").read_text(encoding="utf-8")
+        merged_lines = merged.splitlines()
+        assert merged_lines.count("/*") == 1
+        assert merged_lines.count("!MEMORY.md") == 1
+        assert "*.pyc" in merged
+        assert "!.gitignore" in merged
 
-    def test_auto_commit_returns_the_real_short_sha(self, git, tmp_path):
-        (tmp_path / "MEMORY.md").write_text("- a fact\n", encoding="utf-8")
-        sha = git.auto_commit("memory update")
-        expected = subprocess.run(
-            ["git", "-C", str(tmp_path), "log", "-1", "--format=%h", "--abbrev=8"],
-            capture_output=True, text=True, check=True,
-        ).stdout.strip()
-        assert sha == expected
+        # Subcase 4: staging paths are absolute from workspace even when cwd differs
+        abs_root = tmp_path / "abs_staging"
+        abs_root.mkdir()
+        abs_ws = abs_root / "workspace"
+        abs_ws.mkdir()
+        with monkeypatch.context() as mp:
+            mp.chdir(abs_root)
+            git = GitStore(abs_ws, tracked_files=["MEMORY.md"])
+            with patch.object(porcelain, "add", wraps=porcelain.add) as mock_add:
+                assert git.init() is True
+                assert len(git.log()) == 1
 
-def _git_output(workspace, *args):
-    return subprocess.run(
-        ["git", "-C", str(workspace), *args],
-        capture_output=True, text=True, check=True,
-    ).stdout.strip()
+                (abs_ws / "MEMORY.md").write_text("updated\n", encoding="utf-8")
+                assert git.auto_commit("update memory") is not None
+                assert len(git.log()) == 2
 
-
-def _write_page(workspace, relative, content):
-    path = workspace / relative
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(content, encoding="utf-8")
-    return path
-
-
-@pytest.fixture
-def wiki_git(tmp_path):
-    git = GitStore(
-        tmp_path,
-        tracked_files=["SOUL.md", "USER.md", "memory/MEMORY.md", "memory/.dream_cursor"],
-        tracked_dirs=["memory/wiki"],
-    )
-    git.init()
-    return git
+        assert len(mock_add.call_args_list) == 2
+        for call in mock_add.call_args_list:
+            staging_paths = [Path(path) for path in call.kwargs["paths"]]
+            assert all(path.is_absolute() for path in staging_paths)
+            assert all(path.is_relative_to(abs_ws) for path in staging_paths)
 
 
 class TestTrackedDirectories:
 
-    def test_wiki_changes_are_audited_and_restore_the_selected_parent(self, tmp_path):
-        git = GitStore(tmp_path, tracked_files=["SOUL.md"], tracked_dirs=["memory/wiki"])
-        topic = _write_page(tmp_path, "memory/wiki/nested/topic.md", "original topic\n")
-        empty = _write_page(tmp_path, "memory/wiki/obsolete.md", "")
-        renamed = _write_page(tmp_path, "memory/wiki/old.md", "same content\n")
-        journal = _write_page(tmp_path, "memory/history.jsonl", "synthetic journal\n")
-        sibling = _write_page(tmp_path, "memory/wiki-other/private.md", "not a wiki page\n")
+    def test_tracked_directories_audit_deletion_revert_and_legacy_compat(self, tmp_path):
+        # Subcase 1: wiki changes are audited and restore the selected parent
+        audit_dir = tmp_path / "audit_revert"
+        audit_dir.mkdir()
+        git = GitStore(audit_dir, tracked_files=["SOUL.md"], tracked_dirs=["memory/wiki"])
+        topic = _write_page(audit_dir, "memory/wiki/nested/topic.md", "original topic\n")
+        empty = _write_page(audit_dir, "memory/wiki/obsolete.md", "")
+        renamed = _write_page(audit_dir, "memory/wiki/old.md", "same content\n")
+        journal = _write_page(audit_dir, "memory/history.jsonl", "synthetic journal\n")
+        sibling = _write_page(audit_dir, "memory/wiki-other/private.md", "not a wiki page\n")
         assert git.init()
-        before = _git_output(tmp_path, "rev-parse", "HEAD")
+        before = _git_output(audit_dir, "rev-parse", "HEAD")
 
         topic.write_text("updated topic\n", encoding="utf-8")
         empty.unlink()
         renamed_to = renamed.rename(renamed.with_name("new.md"))
-        added = _write_page(tmp_path, "memory/wiki/deep/page.md", "")
+        added = _write_page(audit_dir, "memory/wiki/deep/page.md", "")
         summary = git.summarize_working_tree([], directories=["memory/wiki"])
         assert "memory/wiki/nested/topic.md: +1 -1" in summary
         assert "memory/wiki/obsolete.md: +0 -0" in summary
@@ -256,15 +222,15 @@ class TestTrackedDirectories:
         assert "memory/wiki/old.md" in summary and "memory/wiki/new.md" in summary
         selected = git.auto_commit("dream: update wiki")
         assert selected
-        assert _git_output(tmp_path, "ls-tree", "-r", "--name-only", "HEAD").splitlines() == [
+        assert _git_output(audit_dir, "ls-tree", "-r", "--name-only", "HEAD").splitlines() == [
             ".gitignore", "SOUL.md", "memory/wiki/deep/page.md", "memory/wiki/nested/topic.md", "memory/wiki/new.md",
         ]
-        assert _git_output(tmp_path, "check-ignore", "memory/history.jsonl") == "memory/history.jsonl"
+        assert _git_output(audit_dir, "check-ignore", "memory/history.jsonl") == "memory/history.jsonl"
 
-        later = _write_page(tmp_path, "memory/wiki/later.md", "later committed page\n")
+        later = _write_page(audit_dir, "memory/wiki/later.md", "later committed page\n")
         assert git.auto_commit("dream: later")
         assert git.revert(selected)
-        assert _git_output(tmp_path, "diff", "--exit-code", before, "HEAD") == ""
+        assert _git_output(audit_dir, "diff", "--exit-code", before, "HEAD") == ""
         assert topic.read_text(encoding="utf-8") == "original topic\n"
         assert renamed.read_text(encoding="utf-8") == "same content\n"
         assert empty.read_bytes() == b""
@@ -272,157 +238,188 @@ class TestTrackedDirectories:
         assert journal.read_text(encoding="utf-8") == "synthetic journal\n"
         assert sibling.read_text(encoding="utf-8") == "not a wiki page\n"
 
-    def test_deleted_directory_is_committed_and_restored_with_missing_parents(self, wiki_git, tmp_path):
-        page = _write_page(tmp_path, "memory/wiki/deep/topic.md", "nested page\n")
-        _write_page(tmp_path, "memory/MEMORY.md", "fixed memory\n")
+        # Subcase 2: deleted directory is committed and restored with missing parents
+        del_dir = tmp_path / "deleted_dir"
+        del_dir.mkdir()
+        wiki_git = GitStore(
+            del_dir,
+            tracked_files=["SOUL.md", "USER.md", "memory/MEMORY.md", "memory/.dream_cursor"],
+            tracked_dirs=["memory/wiki"],
+        )
+        wiki_git.init()
+        page = _write_page(del_dir, "memory/wiki/deep/topic.md", "nested page\n")
+        _write_page(del_dir, "memory/MEMORY.md", "fixed memory\n")
         assert wiki_git.auto_commit("dream: populate") is not None
-        shutil.rmtree(tmp_path / "memory")
+        shutil.rmtree(del_dir / "memory")
 
         assert "memory/wiki/deep/topic.md: +0 -1" in wiki_git.summarize_working_tree(
             [], directories=["memory/wiki"],
         )
         deleted = wiki_git.auto_commit("dream: remove directory")
         assert deleted is not None
-        assert "memory/" not in _git_output(tmp_path, "ls-tree", "-r", "--name-only", "HEAD")
+        assert "memory/" not in _git_output(del_dir, "ls-tree", "-r", "--name-only", "HEAD")
 
         assert wiki_git.revert(deleted) is not None
         assert page.read_text(encoding="utf-8") == "nested page\n"
-        assert (tmp_path / "memory/MEMORY.md").read_text(encoding="utf-8") == "fixed memory\n"
-        assert (tmp_path / "memory/.dream_cursor").is_file()
-        assert _git_output(tmp_path, "show", "HEAD:memory/wiki/deep/topic.md") == "nested page"
+        assert (del_dir / "memory/MEMORY.md").read_text(encoding="utf-8") == "fixed memory\n"
+        assert (del_dir / "memory/.dream_cursor").is_file()
+        assert _git_output(del_dir, "show", "HEAD:memory/wiki/deep/topic.md") == "nested page"
 
-    def test_old_repository_and_snapshots_without_wiki_need_no_migration(self, tmp_path):
-        old = GitStore(tmp_path, tracked_files=["SOUL.md"])
+        # Subcase 3: old repository and snapshots without wiki need no migration
+        legacy_dir = tmp_path / "legacy"
+        legacy_dir.mkdir()
+        old = GitStore(legacy_dir, tracked_files=["SOUL.md"])
         old.init()
-        (tmp_path / "SOUL.md").write_text("legacy state\n", encoding="utf-8")
+        (legacy_dir / "SOUL.md").write_text("legacy state\n", encoding="utf-8")
         legacy = old.auto_commit("dream: before wiki")
         assert legacy
-        git = GitStore(tmp_path, tracked_files=["SOUL.md"], tracked_dirs=["memory/wiki"])
-        page = _write_page(tmp_path, "memory/wiki/nested/new.md", "first wiki\n")
-        created = git.auto_commit("dream: add wiki")
+        upgraded = GitStore(legacy_dir, tracked_files=["SOUL.md"], tracked_dirs=["memory/wiki"])
+        new_page = _write_page(legacy_dir, "memory/wiki/nested/new.md", "first wiki\n")
+        created = upgraded.auto_commit("dream: add wiki")
         assert created
-        assert _git_output(tmp_path, "show", "HEAD:memory/wiki/nested/new.md") == "first wiki"
+        assert _git_output(legacy_dir, "show", "HEAD:memory/wiki/nested/new.md") == "first wiki"
 
-        assert git.revert(created)
-        assert not page.exists()
-        assert _git_output(tmp_path, "diff", "--exit-code", legacy, "HEAD") == ""
-
-
-def _make_link(link, target, *, junction=False):
-    if junction:
-        if os.name != "nt":
-            pytest.skip("junctions are Windows-only")
-        subprocess.run(
-            ["cmd", "/c", "mklink", "/J", str(link), str(target)],
-            capture_output=True, text=True, check=True,
-        )
-    else:
-        try:
-            link.symlink_to(target, target_is_directory=target.is_dir())
-        except OSError as exc:
-            pytest.skip(f"symlinks unavailable: {exc}")
+        assert upgraded.revert(created)
+        assert not new_page.exists()
+        assert _git_output(legacy_dir, "diff", "--exit-code", legacy, "HEAD") == ""
 
 
 class TestDirectoryBoundaries:
 
-    @pytest.mark.parametrize(("kind", "location", "target_scope"), [
-        ("symlink", "root", "history"),
-        ("symlink", "nested", "outside"),
-        ("symlink", "ancestor", "outside"),
-        ("junction", "root", "history"),
-        ("junction", "nested", "outside"),
-        ("junction", "ancestor", "outside"),
-    ])
-    def test_directory_links_fail_before_staging_reading_or_restoring(
-        self, tmp_path, kind, location, target_scope,
-    ):
-        workspace = tmp_path / "workspace"
-        workspace.mkdir()
-        git = GitStore(workspace, tracked_files=["SOUL.md"], tracked_dirs=["memory/wiki"])
-        git.init()
-        _write_page(workspace, "memory/wiki/page.md", "safe page\n")
-        assert git.auto_commit("dream: safe page") is not None
-        (workspace / "SOUL.md").write_text("latest soul\n", encoding="utf-8")
-        latest = git.auto_commit("dream: latest")
-        assert latest is not None
+    def test_directory_links_and_linked_ancestor_init_fail_safely(self, tmp_path):
+        executed = 0
+        skip_reasons: list[str] = []
 
-        target = workspace / "memory" if target_scope == "history" else tmp_path / "outside"
-        target.mkdir(exist_ok=True)
-        secret = _write_page(target, "history.jsonl", "synthetic private journal\n")
-        link = {
-            "root": workspace / "memory/wiki",
-            "nested": workspace / "memory/wiki/escape",
-            "ancestor": workspace / "memory",
-        }[location]
-        if link.exists():
-            shutil.rmtree(link)
-        _make_link(link, target, junction=kind == "junction")
-        try:
-            with pytest.raises(GitStoreError, match="auto-commit failed"):
-                git.auto_commit("must not capture journal")
-            with pytest.raises(GitStoreError, match="summary failed"):
-                git.summarize_working_tree(["SOUL.md"], directories=["memory/wiki"])
-            with pytest.raises(GitStoreError, match="revert failed"):
-                git.revert(latest)
-            assert git.log()[0].sha == latest
-            assert (workspace / "SOUL.md").read_text(encoding="utf-8") == "latest soul\n"
-            assert secret.read_text(encoding="utf-8") == "synthetic private journal\n"
-            assert _git_output(workspace, "diff", "--cached", "--exit-code") == ""
-        finally:
-            if kind == "junction":
-                link.rmdir()
+        # Subcase 1: directory links (symlink/junction x root/nested/ancestor) fail before staging, reading, or restoring
+        link_cases = [
+            ("symlink", "root", "history"),
+            ("symlink", "nested", "outside"),
+            ("symlink", "ancestor", "outside"),
+            ("junction", "root", "history"),
+            ("junction", "nested", "outside"),
+            ("junction", "ancestor", "outside"),
+        ]
+        for idx, (kind, location, target_scope) in enumerate(link_cases):
+            case_dir = tmp_path / f"dir_link_{idx}_{kind}_{location}_{target_scope}"
+            case_dir.mkdir()
+            workspace = case_dir / "workspace"
+            workspace.mkdir()
+            git = GitStore(workspace, tracked_files=["SOUL.md"], tracked_dirs=["memory/wiki"])
+            git.init()
+            _write_page(workspace, "memory/wiki/page.md", "safe page\n")
+            assert git.auto_commit("dream: safe page") is not None
+            (workspace / "SOUL.md").write_text("latest soul\n", encoding="utf-8")
+            latest = git.auto_commit("dream: latest")
+            assert latest is not None
+
+            target = workspace / "memory" if target_scope == "history" else case_dir / "outside"
+            target.mkdir(exist_ok=True)
+            secret = _write_page(target, "history.jsonl", "synthetic private journal\n")
+            link = {
+                "root": workspace / "memory/wiki",
+                "nested": workspace / "memory/wiki/escape",
+                "ancestor": workspace / "memory",
+            }[location]
+            if link.exists():
+                shutil.rmtree(link)
+            reason = _try_make_link(link, target, junction=kind == "junction")
+            if reason is not None:
+                skip_reasons.append(reason)
+                continue
+            executed += 1
+            try:
+                with pytest.raises(GitStoreError, match="auto-commit failed"):
+                    git.auto_commit("must not capture journal")
+                with pytest.raises(GitStoreError, match="summary failed"):
+                    git.summarize_working_tree(["SOUL.md"], directories=["memory/wiki"])
+                with pytest.raises(GitStoreError, match="revert failed"):
+                    git.revert(latest)
+                assert git.log()[0].sha == latest, (kind, location, target_scope)
+                assert (workspace / "SOUL.md").read_text(encoding="utf-8") == "latest soul\n"
+                assert secret.read_text(encoding="utf-8") == "synthetic private journal\n"
+                assert _git_output(workspace, "diff", "--cached", "--exit-code") == ""
+            finally:
+                if kind == "junction":
+                    link.rmdir()
+                else:
+                    link.unlink()
+
+        # Subcase 2: init rejects linked ancestor before creating fixed files
+        for kind in ("symlink", "junction"):
+            case_dir = tmp_path / f"init_ancestor_{kind}"
+            case_dir.mkdir()
+            workspace = case_dir / "workspace"
+            workspace.mkdir()
+            outside = case_dir / "outside"
+            sentinel = _write_page(outside, "wiki/private.md", "outside page\n")
+            link = workspace / "memory"
+            reason = _try_make_link(link, outside, junction=kind == "junction")
+            if reason is not None:
+                skip_reasons.append(reason)
+                continue
+            executed += 1
+            git = GitStore(
+                workspace, tracked_files=["memory/MEMORY.md"], tracked_dirs=["memory/wiki"],
+            )
+            try:
+                with pytest.raises(GitStoreError, match="init failed"):
+                    git.init()
+                assert not (workspace / ".git").exists(), kind
+                assert not (outside / "MEMORY.md").exists(), kind
+                assert sentinel.read_text(encoding="utf-8") == "outside page\n"
+            finally:
+                if kind == "junction":
+                    link.rmdir()
+                else:
+                    link.unlink()
+
+        if executed == 0:
+            pytest.skip("; ".join(dict.fromkeys(skip_reasons)))
+
+    def test_symlinks_in_staging_paths_and_wiki_pages(self, tmp_path):
+        # Subcase 1: staging paths preserve symlinks without dereferencing
+        staging_dir = tmp_path / "staging_symlink"
+        staging_dir.mkdir()
+        staging_ws = staging_dir / "workspace"
+        staging_ws.mkdir()
+        target = staging_dir / "shared-memory.md"
+        target.write_text("shared\n", encoding="utf-8")
+        link = staging_ws / "MEMORY.md"
+        _make_link(link, target)
+
+        staging_git = GitStore(staging_ws, tracked_files=["MEMORY.md"])
+        staging_path = Path(staging_git._staging_paths("MEMORY.md")[0])
+        assert staging_path == link.absolute()
+        assert staging_path.is_symlink()
+
+        # Subcase 2: page symlink does not read or overwrite its target (history and outside)
+        for target_scope in ("history", "outside"):
+            case_dir = tmp_path / f"page_symlink_{target_scope}"
+            case_dir.mkdir()
+            workspace = case_dir / "workspace"
+            workspace.mkdir()
+            git = GitStore(workspace, tracked_files=["SOUL.md"], tracked_dirs=["memory/wiki"])
+            git.init()
+            page = _write_page(workspace, "memory/wiki/page.md", "safe page\n")
+            latest = git.auto_commit("dream: safe page")
+            assert latest is not None
+            if target_scope == "history":
+                secret = _write_page(workspace, "memory/history.jsonl", "synthetic private journal\n")
             else:
-                link.unlink()
-
-    @pytest.mark.parametrize("target_scope", ["history", "outside"])
-    def test_page_symlink_does_not_read_or_overwrite_its_target(self, tmp_path, target_scope):
-        workspace = tmp_path / "workspace"
-        workspace.mkdir()
-        git = GitStore(workspace, tracked_files=["SOUL.md"], tracked_dirs=["memory/wiki"])
-        git.init()
-        page = _write_page(workspace, "memory/wiki/page.md", "safe page\n")
-        latest = git.auto_commit("dream: safe page")
-        assert latest is not None
-        if target_scope == "history":
-            secret = _write_page(workspace, "memory/history.jsonl", "synthetic private journal\n")
-        else:
-            secret = _write_page(tmp_path, "outside/secret.md", "synthetic outside data\n")
-        original = secret.read_bytes()
-        page.unlink()
-        _make_link(page, secret)
-        try:
-            with pytest.raises(GitStoreError, match="auto-commit failed"):
-                git.auto_commit("must not capture link")
-            with pytest.raises(GitStoreError, match="summary failed"):
-                git.summarize_working_tree([], directories=["memory/wiki"])
-            with pytest.raises(GitStoreError, match="summary failed"):
-                git.summarize_working_tree(["memory/wiki/page.md"])
-            with pytest.raises(GitStoreError, match="revert failed"):
-                git.revert(latest)
-            assert secret.read_bytes() == original
-            assert git.log()[0].sha == latest
-        finally:
+                secret = _write_page(case_dir, "outside/secret.md", "synthetic outside data\n")
+            original = secret.read_bytes()
             page.unlink()
-
-    @pytest.mark.parametrize("kind", ["symlink", "junction"])
-    def test_init_rejects_linked_ancestor_before_creating_fixed_files(self, tmp_path, kind):
-        workspace = tmp_path / "workspace"
-        workspace.mkdir()
-        outside = tmp_path / "outside"
-        sentinel = _write_page(outside, "wiki/private.md", "outside page\n")
-        link = workspace / "memory"
-        _make_link(link, outside, junction=kind == "junction")
-        git = GitStore(
-            workspace, tracked_files=["memory/MEMORY.md"], tracked_dirs=["memory/wiki"],
-        )
-        try:
-            with pytest.raises(GitStoreError, match="init failed"):
-                git.init()
-            assert not (workspace / ".git").exists()
-            assert not (outside / "MEMORY.md").exists()
-            assert sentinel.read_text(encoding="utf-8") == "outside page\n"
-        finally:
-            if kind == "junction":
-                link.rmdir()
-            else:
-                link.unlink()
+            _make_link(page, secret)
+            try:
+                with pytest.raises(GitStoreError, match="auto-commit failed"):
+                    git.auto_commit("must not capture link")
+                with pytest.raises(GitStoreError, match="summary failed"):
+                    git.summarize_working_tree([], directories=["memory/wiki"])
+                with pytest.raises(GitStoreError, match="summary failed"):
+                    git.summarize_working_tree(["memory/wiki/page.md"])
+                with pytest.raises(GitStoreError, match="revert failed"):
+                    git.revert(latest)
+                assert secret.read_bytes() == original, target_scope
+                assert git.log()[0].sha == latest, target_scope
+            finally:
+                page.unlink()

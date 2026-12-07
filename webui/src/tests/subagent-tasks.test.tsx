@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -94,7 +94,11 @@ function taskIds(container: HTMLElement) {
 }
 
 describe("session-owned task UI", () => {
-  beforeEach(async () => {
+  async function resetSubagentState() {
+    cleanup();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     localStorage.removeItem(LOCAL_PREFS_STORAGE_KEY);
     await setAppLanguage("en");
     requestMutation.mockReset();
@@ -103,10 +107,12 @@ describe("session-owned task UI", () => {
     chatHandlers.clear();
     statusHandlers.clear();
     vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => response([task()])));
-  });
+  }
+
+  beforeEach(resetSubagentState);
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.removeItem(LOCAL_PREFS_STORAGE_KEY); });
 
-  it("keeps active work in one composer entry without mixing in a large terminal archive", async () => {
+  it("separates active composer dock from terminal archive, manages tab order, and removes finished siblings", async () => {
     const older = Array.from({ length: 40 }, (_, index) => task({
       task_id: `older-${index}`, label: `Archived check ${index}`, created_at: index + 1,
       state: "done", completed_at: 90, result: `Saved finding ${index}`,
@@ -141,114 +147,114 @@ describe("session-owned task UI", () => {
     expect(within(archive).queryByRole("button", { name: /Config check Running/ })).not.toBeInTheDocument();
     expect(taskIds(screen.getByTestId("messages"))).toEqual(older.map(saved => saved.task_id));
     expect(requestMutation).not.toHaveBeenCalled();
-  });
 
-  it("keeps collapsed task controls out of Tab order and allows typing without closing the drawer", async () => {
-    const user = userEvent.setup();
+    await resetSubagentState();
     render(layout());
-    const trigger = await screen.findByTestId("subagent-task-dock-trigger");
+    const kbTrigger = await screen.findByTestId("subagent-task-dock-trigger");
     const input = screen.getByRole("textbox", { name: "Message" });
-    expect(trigger).toHaveAccessibleName("Subtasks: Running: 1");
-    act(() => { trigger.focus(); });
+    expect(kbTrigger).toHaveAccessibleName("Subtasks: Running: 1");
+    act(() => { kbTrigger.focus(); });
     await user.tab();
     expect(input).toHaveFocus();
     await user.tab({ shift: true });
-    expect(trigger).toHaveFocus();
+    expect(kbTrigger).toHaveFocus();
     await user.keyboard("{Enter}");
-    const list = screen.getByTestId("subagent-task-tree");
+    const kbList = screen.getByTestId("subagent-task-tree");
     await user.tab();
-    expect(within(list).getByRole("button", { name: /Config check Running/ })).toHaveFocus();
+    expect(within(kbList).getByRole("button", { name: /Config check Running/ })).toHaveFocus();
     await user.click(input);
     await user.type(input, "Keep working in the conversation");
     expect(input).toHaveValue("Keep working in the conversation");
     const cancelComposition = new KeyboardEvent("keydown", { key: "Escape", isComposing: true, bubbles: true, cancelable: true });
     fireEvent(input, cancelComposition);
     expect(cancelComposition.defaultPrevented).toBe(false);
-    expect(trigger).toHaveAttribute("aria-expanded", "true");
-    await user.click(trigger);
-    expect(trigger).toHaveFocus();
+    expect(kbTrigger).toHaveAttribute("aria-expanded", "true");
+    await user.click(kbTrigger);
+    expect(kbTrigger).toHaveFocus();
     expect(screen.queryByTestId("subagent-task-tree")).not.toBeInTheDocument();
     await user.tab();
     expect(input).toHaveFocus();
     expect(requestMutation).not.toHaveBeenCalled();
-  });
 
-  it("removes a finished task from the closed dock while a sibling is still active", async () => {
+    await resetSubagentState();
     vi.mocked(fetch).mockImplementation(async () => response([
       task(), task({ task_id: "sibling", label: "Waiting check", state: "queued", created_at: 101 }),
     ]));
-    const user = userEvent.setup();
     render(layout());
-    const trigger = await screen.findByTestId("subagent-task-dock-trigger");
-    expect(trigger).toHaveTextContent("Running: 2");
+    const sibTrigger = await screen.findByTestId("subagent-task-dock-trigger");
+    expect(sibTrigger).toHaveTextContent("Running: 2");
     emitTask(task({ revision: 2, state: "done", completed_at: 102, result: "Verified" }));
-    expect(trigger).toHaveTextContent("Running: 1");
-    expect(trigger).not.toHaveTextContent("Completed:");
-    const list = await openTaskList(user);
-    expect(taskIds(list)).toEqual(["sibling"]);
-    expect(within(list).getByRole("button", { name: /Waiting check Queued/ })).toBeVisible();
-    expect(within(list).queryByRole("button", { name: /Config check Completed/ })).not.toBeInTheDocument();
+    expect(sibTrigger).toHaveTextContent("Running: 1");
+    expect(sibTrigger).not.toHaveTextContent("Completed:");
+    const sibList = await openTaskList(user);
+    expect(taskIds(sibList)).toEqual(["sibling"]);
+    expect(within(sibList).getByRole("button", { name: /Waiting check Queued/ })).toBeVisible();
+    expect(within(sibList).queryByRole("button", { name: /Config check Completed/ })).not.toBeInTheDocument();
     await user.keyboard("{Escape}");
-    await waitFor(() => expect(trigger).toHaveFocus());
-    const archive = await openArchive(user);
-    expect(within(archive).getByRole("button", { name: /Config check Completed/ })).toBeVisible();
-    expect(taskIds(archive)).toEqual(["task-1"]);
+    await waitFor(() => expect(sibTrigger).toHaveFocus());
+    const sibArchive = await openArchive(user);
+    expect(within(sibArchive).getByRole("button", { name: /Config check Completed/ })).toBeVisible();
+    expect(taskIds(sibArchive)).toEqual(["task-1"]);
     expect(requestMutation).not.toHaveBeenCalled();
   });
 
-  it.each([
-    { state: "done", status: "Completed", summary: "Completed: 1", error: null },
-    { state: "error", status: "Failed", summary: "Finished: 1", error: "Cannot read the file" },
-    { state: "cancelled", status: "Cancelled", summary: "Finished: 1", error: null },
-  ] as const)("expires observed $state feedback after four seconds without inventing success", async ({ state, status, summary, error }) => {
-    vi.useFakeTimers();
-    render(layout());
-    await act(async () => { await Promise.resolve(); });
-    expect(screen.getByTestId("subagent-task-dock-trigger")).toHaveTextContent("Running: 1");
-    emitTask(task({ revision: 2, state, error, completed_at: 102, result: state === "done" ? "Verified" : null }));
-    const trigger = screen.getByTestId("subagent-task-dock-trigger");
-    expect(trigger).toHaveTextContent(summary);
-    if (state !== "done") expect(trigger).not.toHaveTextContent("Completed:");
-    if (state === "error") expect(trigger).toHaveTextContent("Review needed: 1");
-    expect(trigger).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByTestId("subagent-task-tree")).not.toBeInTheDocument();
-    await act(async () => { await vi.advanceTimersByTimeAsync(3999); });
-    expect(trigger).toBeInTheDocument();
-    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
-    expect(screen.queryByTestId("subagent-task-dock")).not.toBeInTheDocument();
-    const archive = screen.getByRole("region", { name: "Subtasks" });
-    fireEvent.click(within(archive).getByRole("button", { name: /Subtasks/ }));
-    expect(within(archive).getByRole("button", { name: new RegExp(`Config check ${status}`) })).toBeVisible();
-    expect(fetch).toHaveBeenCalledTimes(1);
-    expect(requestMutation).not.toHaveBeenCalled();
-  });
-
-  it.each(["hover", "focus", "detail"] as const)("pauses completion feedback expiry during %s interaction", async interaction => {
-    vi.useFakeTimers();
-    render(layout());
-    await act(async () => { await Promise.resolve(); });
-    emitTask(task({ revision: 2, state: "done", completed_at: 102, result: "Verified" }));
-    const trigger = screen.getByTestId("subagent-task-dock-trigger");
-    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
-    if (interaction === "hover") fireEvent.pointerEnter(trigger, { pointerType: "mouse" });
-    else if (interaction === "focus") act(() => { trigger.focus(); });
-    else {
+  it("expires observed terminal feedback after four seconds and pauses expiry during hover, focus, or detail inspection", async () => {
+    for (const { state, status, summary, error } of [
+      { state: "done", status: "Completed", summary: "Completed: 1", error: null },
+      { state: "error", status: "Failed", summary: "Finished: 1", error: "Cannot read the file" },
+      { state: "cancelled", status: "Cancelled", summary: "Finished: 1", error: null },
+    ] as const) {
+      await resetSubagentState();
+      vi.useFakeTimers();
+      render(layout());
+      await act(async () => { await Promise.resolve(); });
+      expect(screen.getByTestId("subagent-task-dock-trigger"), state).toHaveTextContent("Running: 1");
+      emitTask(task({ revision: 2, state, error, completed_at: 102, result: state === "done" ? "Verified" : null }));
+      const trigger = screen.getByTestId("subagent-task-dock-trigger");
+      expect(trigger, state).toHaveTextContent(summary);
+      if (state !== "done") expect(trigger, state).not.toHaveTextContent("Completed:");
+      if (state === "error") expect(trigger, state).toHaveTextContent("Review needed: 1");
+      expect(trigger, state).toHaveAttribute("aria-expanded", "false");
+      expect(screen.queryByTestId("subagent-task-tree"), state).not.toBeInTheDocument();
+      await act(async () => { await vi.advanceTimersByTimeAsync(3999); });
+      expect(trigger, state).toBeInTheDocument();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      expect(screen.queryByTestId("subagent-task-dock"), state).not.toBeInTheDocument();
       const archive = screen.getByRole("region", { name: "Subtasks" });
       fireEvent.click(within(archive).getByRole("button", { name: /Subtasks/ }));
-      fireEvent.click(within(archive).getByRole("button", { name: /Config check Completed/ }));
-      expect(within(screen.getByRole("dialog", { name: "Config check" })).getByText("Verified")).toBeVisible();
+      expect(within(archive).getByRole("button", { name: new RegExp(`Config check ${status}`) }), state).toBeVisible();
+      expect(fetch, state).toHaveBeenCalledTimes(1);
+      expect(requestMutation, state).not.toHaveBeenCalled();
     }
-    await act(async () => { await vi.advanceTimersByTimeAsync(8000); });
-    expect(trigger).toBeInTheDocument();
-    if (interaction === "hover") fireEvent.pointerLeave(trigger, { pointerType: "mouse" });
-    else if (interaction === "focus") act(() => { screen.getByRole("textbox", { name: "Message" }).focus(); });
-    else fireEvent.keyDown(screen.getByRole("dialog", { name: "Config check" }), { key: "Escape" });
-    await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
-    expect(screen.queryByTestId("subagent-task-dock")).not.toBeInTheDocument();
-    expect(requestMutation).not.toHaveBeenCalled();
+
+    for (const interaction of ["hover", "focus", "detail"] as const) {
+      await resetSubagentState();
+      vi.useFakeTimers();
+      render(layout());
+      await act(async () => { await Promise.resolve(); });
+      emitTask(task({ revision: 2, state: "done", completed_at: 102, result: "Verified" }));
+      const trigger = screen.getByTestId("subagent-task-dock-trigger");
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      if (interaction === "hover") fireEvent.pointerEnter(trigger, { pointerType: "mouse" });
+      else if (interaction === "focus") act(() => { trigger.focus(); });
+      else {
+        const archive = screen.getByRole("region", { name: "Subtasks" });
+        fireEvent.click(within(archive).getByRole("button", { name: /Subtasks/ }));
+        fireEvent.click(within(archive).getByRole("button", { name: /Config check Completed/ }));
+        expect(within(screen.getByRole("dialog", { name: "Config check" })).getByText("Verified"), interaction).toBeVisible();
+      }
+      await act(async () => { await vi.advanceTimersByTimeAsync(8000); });
+      expect(trigger, interaction).toBeInTheDocument();
+      if (interaction === "hover") fireEvent.pointerLeave(trigger, { pointerType: "mouse" });
+      else if (interaction === "focus") act(() => { screen.getByRole("textbox", { name: "Message" }).focus(); });
+      else fireEvent.keyDown(screen.getByRole("dialog", { name: "Config check" }), { key: "Escape" });
+      await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+      expect(screen.queryByTestId("subagent-task-dock"), interaction).not.toBeInTheDocument();
+      expect(requestMutation, interaction).not.toHaveBeenCalled();
+    }
   });
 
-  it("retains completed rows while reading and appends newly active work without forcing the list closed", async () => {
+  it("retains open reading rows across completions, reconnects, and new input turns while clearing closed feedback", async () => {
     vi.useFakeTimers();
     render(layout());
     await act(async () => { await Promise.resolve(); });
@@ -276,99 +282,92 @@ describe("session-owned task UI", () => {
     expect(taskIds(archive)).toEqual(["task-1", "sibling"]);
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(requestMutation).not.toHaveBeenCalled();
-  });
 
-  it("appends a reconnect's earlier-created active task without moving an open row", async () => {
-    vi.mocked(fetch).mockImplementation(async () => response([task({ created_at: 102 })]));
+    await resetSubagentState();
     const user = userEvent.setup();
+    vi.mocked(fetch).mockImplementation(async () => response([task({ created_at: 102 })]));
     render(layout());
-    const list = await openTaskList(user);
-    const row = within(list).getByRole("button", { name: /Config check Running/ });
+    const reconnectList = await openTaskList(user);
+    const reconnectRow = within(reconnectList).getByRole("button", { name: /Config check Running/ });
     vi.mocked(fetch).mockImplementation(async () => response([
       task({ task_id: "earlier", label: "Earlier check", created_at: 100 }), task({ created_at: 102 }),
     ]));
     fireEvent(window, new Event("focus"));
-    await within(list).findByRole("button", { name: /Earlier check Running/ });
-    expect(taskIds(list)).toEqual(["task-1", "earlier"]);
-    expect(within(list).getByRole("button", { name: /Config check Running/ })).toBe(row);
-  });
+    await within(reconnectList).findByRole("button", { name: /Earlier check Running/ });
+    expect(taskIds(reconnectList)).toEqual(["task-1", "earlier"]);
+    expect(within(reconnectList).getByRole("button", { name: /Config check Running/ })).toBe(reconnectRow);
 
-  it("keeps completion feedback when the same input is replayed with a different display id", async () => {
-    const view = render(layout());
+    await resetSubagentState();
+    const replayView = render(layout());
     await screen.findByTestId("subagent-task-dock-trigger");
     emitTask(task({ revision: 2, state: "done", completed_at: 102, result: "Verified" }));
     expect(screen.getByTestId("subagent-task-dock-trigger")).toHaveTextContent("Completed: 1");
-    view.rerender(layout({ threadMessages: [{ ...messages[0], id: "canonical-input" }, messages[1]] }));
+    replayView.rerender(layout({ threadMessages: [{ ...messages[0], id: "canonical-input" }, messages[1]] }));
     expect(screen.getByTestId("subagent-task-dock-trigger")).toHaveTextContent("Completed: 1");
-  });
 
-  it("preserves an open reading view across new input, then reopens with only cross-turn active work", async () => {
+    await resetSubagentState();
     vi.mocked(fetch).mockImplementation(async () => response([
       task(), task({ task_id: "cross-turn", label: "Cross-turn check", state: "stopping", created_at: 101 }),
       task({ task_id: "old", label: "Old check", state: "cancelled", created_at: 90, completed_at: 91 }),
     ]));
-    const user = userEvent.setup();
-    const view = render(layout({ inputKey: "prompt-a" }));
-    const list = await openTaskList(user);
-    const crossTurn = within(list).getByRole("button", { name: /Cross-turn check Stopping/ });
-    expect(taskIds(list)).toEqual(["task-1", "cross-turn"]);
+    const turnView = render(layout({ inputKey: "prompt-a" }));
+    const turnList = await openTaskList(user);
+    const crossTurn = within(turnList).getByRole("button", { name: /Cross-turn check Stopping/ });
+    expect(taskIds(turnList)).toEqual(["task-1", "cross-turn"]);
     emitTask(task({ revision: 2, state: "done", completed_at: 102, result: "Earlier finding" }));
-    expect(within(list).getByRole("button", { name: /Config check Completed/ })).toBeVisible();
+    expect(within(turnList).getByRole("button", { name: /Config check Completed/ })).toBeVisible();
     const nextMessages: UIMessage[] = [...messages, { id: "prompt-b", role: "user", content: "Inspect the next setting", turnId: "turn-b", createdAt: 103_000 }];
-    view.rerender(layout({ inputKey: "prompt-b", threadMessages: nextMessages }));
-    expect(screen.getByTestId("subagent-task-tree")).toBe(list);
-    expect(taskIds(list)).toEqual(["task-1", "cross-turn"]);
-    expect(within(list).getByRole("button", { name: /Cross-turn check Stopping/ })).toBe(crossTurn);
+    turnView.rerender(layout({ inputKey: "prompt-b", threadMessages: nextMessages }));
+    expect(screen.getByTestId("subagent-task-tree")).toBe(turnList);
+    expect(taskIds(turnList)).toEqual(["task-1", "cross-turn"]);
+    expect(within(turnList).getByRole("button", { name: /Cross-turn check Stopping/ })).toBe(crossTurn);
     expect(screen.getByTestId("subagent-task-dock-trigger")).toHaveTextContent("Running: 1");
     emitTask(task({ task_id: "next", label: "Next check", created_at: 104, origin_turn_id: "turn-b", origin_message_id: "prompt-b" }));
-    expect(taskIds(list)).toEqual(["task-1", "cross-turn", "next"]);
+    expect(taskIds(turnList)).toEqual(["task-1", "cross-turn", "next"]);
     await user.keyboard("{Escape}");
     expect(screen.getByTestId("subagent-task-dock-trigger")).not.toHaveTextContent("Completed:");
     const reopened = await openTaskList(user);
     expect(taskIds(reopened)).toEqual(["cross-turn", "next"]);
     await user.keyboard("{Escape}");
-    const archive = await openArchive(user);
-    expect(taskIds(archive)).toEqual(["old", "task-1"]);
-    expect(within(archive).getByRole("button", { name: /Config check Completed/ })).toBeVisible();
-    expect(within(archive).queryByRole("button", { name: /Cross-turn check|Next check/ })).not.toBeInTheDocument();
+    const turnArchive = await openArchive(user);
+    expect(taskIds(turnArchive)).toEqual(["old", "task-1"]);
+    expect(within(turnArchive).getByRole("button", { name: /Config check Completed/ })).toBeVisible();
+    expect(within(turnArchive).queryByRole("button", { name: /Cross-turn check|Next check/ })).not.toBeInTheDocument();
     expect(requestMutation).not.toHaveBeenCalled();
-  });
 
-  it("clears previous-turn completion feedback on new input without deleting its archive", async () => {
-    const user = userEvent.setup();
-    const view = render(layout({ inputKey: "prompt-a" }));
+    await resetSubagentState();
+    const clearView = render(layout({ inputKey: "prompt-a" }));
     await screen.findByTestId("subagent-task-dock-trigger");
     emitTask(task({ revision: 2, state: "done", completed_at: 102, result: "Earlier finding" }));
     expect(screen.getByTestId("subagent-task-dock-trigger")).toHaveTextContent("Completed: 1");
-    view.rerender(layout({ inputKey: "prompt-b" }));
+    clearView.rerender(layout({ inputKey: "prompt-b" }));
     expect(screen.queryByTestId("subagent-task-dock")).not.toBeInTheDocument();
-    const archive = await openArchive(user);
-    expect(within(archive).getByRole("button", { name: /Config check Completed/ })).toBeVisible();
+    const clearArchive = await openArchive(user);
+    expect(within(clearArchive).getByRole("button", { name: /Config check Completed/ })).toBeVisible();
     emitTask(task({ task_id: "next", label: "Next check", created_at: 103 }));
     expect(screen.getByTestId("subagent-task-dock-trigger")).toHaveTextContent("Running: 1");
-    const list = await openTaskList(user);
-    expect(taskIds(list)).toEqual(["next"]);
+    expect(taskIds(await openTaskList(user))).toEqual(["next"]);
     expect(requestMutation).not.toHaveBeenCalled();
   });
 
-  it("treats an initial terminal-only snapshot and a cold refresh as history, never completion feedback", async () => {
+  it("treats initial terminal snapshots as history, keeps completed tasks readable until closed, and supports Markdown and image portals", async () => {
     vi.mocked(fetch).mockImplementation(async () => response([
       task({ state: "done", completed_at: 102, result: "Saved finding" }),
       task({ task_id: "failed", label: "Failed check", state: "error", created_at: 101, completed_at: 103, error: "Saved failure" }),
       task({ task_id: "cancelled", label: "Cancelled check", state: "cancelled", created_at: 102, completed_at: 104 }),
     ]));
     const user = userEvent.setup();
-    const view = render(layout());
-    const archive = await screen.findByRole("region", { name: "Subtasks" });
-    expect(within(archive).getByRole("button", { name: /Subtasks/ })).toHaveAttribute("aria-expanded", "false");
-    expect(within(archive).queryByRole("button", { name: /Config check Completed/ })).not.toBeInTheDocument();
+    const coldView = render(layout());
+    const coldArchive = await screen.findByRole("region", { name: "Subtasks" });
+    expect(within(coldArchive).getByRole("button", { name: /Subtasks/ })).toHaveAttribute("aria-expanded", "false");
+    expect(within(coldArchive).queryByRole("button", { name: /Config check Completed/ })).not.toBeInTheDocument();
     expect(screen.queryByTestId("subagent-task-dock")).not.toBeInTheDocument();
     expect(screen.queryByTestId("subagent-task-tree")).not.toBeInTheDocument();
     await openArchive(user);
-    expect(taskIds(archive)).toEqual(["task-1", "failed", "cancelled"]);
-    await user.click(within(archive).getByRole("button", { name: /Config check Completed/ }));
+    expect(taskIds(coldArchive)).toEqual(["task-1", "failed", "cancelled"]);
+    await user.click(within(coldArchive).getByRole("button", { name: /Config check Completed/ }));
     expect(within(screen.getByRole("dialog", { name: "Config check" })).getByText("Saved finding")).toBeVisible();
-    view.unmount();
+    coldView.unmount();
     render(layout());
     const restored = await screen.findByRole("region", { name: "Subtasks" });
     expect(within(restored).getByRole("button", { name: /Subtasks/ })).toHaveAttribute("aria-expanded", "false");
@@ -378,10 +377,8 @@ describe("session-owned task UI", () => {
     expect(screen.queryByTestId("subagent-task-dock")).not.toBeInTheDocument();
     expect(restored).toBeVisible();
     expect(requestMutation).not.toHaveBeenCalled();
-  });
 
-  it("keeps a completed task readable until the list is closed, then focuses the composer and archives it", async () => {
-    const user = userEvent.setup();
+    await resetSubagentState();
     render(layout());
     const trigger = await screen.findByTestId("subagent-task-dock-trigger");
     expect(screen.getByTestId("composer")).toContainElement(trigger);
@@ -414,28 +411,43 @@ describe("session-owned task UI", () => {
     await user.keyboard("{Escape}");
     await waitFor(() => expect(archivedRow).toHaveFocus());
     expect(requestMutation).not.toHaveBeenCalled();
-  });
 
-  it("renders the full result as Markdown in the drawer and keeps task details available", async () => {
-    const result = "## Findings\n\n**Verified** the configuration.\n\n" + "Verified the configuration. ".repeat(30)
+    await resetSubagentState();
+    const mdResult = "## Findings\n\n**Verified** the configuration.\n\n" + "Verified the configuration. ".repeat(30)
       + "\n\n[Full evidence](https://example.com/evidence)\n\n[Unsafe link](javascript:alert(1))\n\n```ts\nconst verified = true;\n```\n\nFinal finding after the long result.";
-    const user = userEvent.setup();
     render(layout());
-    const tree = await openTaskList(user);
-    emitTask(task({ revision: 2, state: "done", completed_at: 102, result }));
-    expect(await within(tree).findByRole("heading", { name: "Findings", level: 2 })).toBeVisible();
-    expect(within(tree).getByText("Verified", { selector: "strong" })).toBeVisible();
-    expect(within(tree).getByText("Final finding after the long result.")).toBeVisible();
-    const evidence = within(tree).getByRole("link", { name: "Full evidence" });
+    const mdTree = await openTaskList(user);
+    emitTask(task({ revision: 2, state: "done", completed_at: 102, result: mdResult }));
+    expect(await within(mdTree).findByRole("heading", { name: "Findings", level: 2 })).toBeVisible();
+    expect(within(mdTree).getByText("Verified", { selector: "strong" })).toBeVisible();
+    expect(within(mdTree).getByText("Final finding after the long result.")).toBeVisible();
+    const evidence = within(mdTree).getByRole("link", { name: "Full evidence" });
     expect(evidence).toHaveAttribute("href", "https://example.com/evidence");
     expect(evidence).toHaveAttribute("rel", "noreferrer noopener");
-    expect(within(tree).queryByRole("link", { name: "Unsafe link" })).not.toBeInTheDocument();
-    expect(tree.querySelector("pre")?.textContent).toContain("const verified = true;");
-    await user.click(within(tree).getByText("Final finding after the long result."));
+    expect(within(mdTree).queryByRole("link", { name: "Unsafe link" })).not.toBeInTheDocument();
+    expect(mdTree.querySelector("pre")?.textContent).toContain("const verified = true;");
+    await user.click(within(mdTree).getByText("Final finding after the long result."));
     expect(await within(screen.getByRole("dialog", { name: "Config check" })).findByRole("link", { name: /Full evidence/ })).toHaveAttribute("href", "https://example.com/evidence");
+
+    await resetSubagentState();
+    await preloadMarkdownText();
+    render(layout());
+    const imgTree = await openTaskList(user);
+    emitTask(task({ revision: 2, state: "done", completed_at: 102, result: "![Result image](https://example.com/result.png)" }));
+    await user.click(await within(imgTree).findByRole("button", { name: "View image: Result image" }));
+    const viewer = screen.getByRole("dialog", { name: "Result image" });
+    await user.click(within(viewer).getByRole("img", { name: "Result image" }));
+    expect(screen.getAllByRole("dialog")).toEqual([viewer]);
+    expect(screen.getByTestId("subagent-task-dock-trigger")).toHaveAttribute("aria-expanded", "true");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByTestId("subagent-task-tree")).toBe(imgTree);
+    fireEvent.pointerDown(screen.getByTestId("messages"));
+    expect(screen.queryByTestId("subagent-task-dock-trigger")).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveFocus();
   });
 
-  it("opens the owning task from tool activity and error content", async () => {
+  it("opens owning tasks from tool/error rows, handles dock cancellation and ordering, and closes drawer on scope changes", async () => {
     vi.mocked(fetch).mockImplementation(async () => response([
       task({ tool_events: [{ name: "read_file", status: "running" }] }),
       task({ task_id: "sibling", label: "Sibling check", created_at: 101, tool_events: [{ name: "exec", status: "running" }] }),
@@ -453,29 +465,8 @@ describe("session-owned task UI", () => {
     await user.click(within(tree).getByText("Cannot read configuration"));
     expect(screen.getByRole("dialog", { name: "Config check" })).toBeVisible();
     expect(requestMutation).not.toHaveBeenCalled();
-  });
 
-  it("keeps result-owned image portals inside the drawer interaction boundary", async () => {
-    await preloadMarkdownText();
-    const user = userEvent.setup();
-    render(layout());
-    const tree = await openTaskList(user);
-    emitTask(task({ revision: 2, state: "done", completed_at: 102, result: "![Result image](https://example.com/result.png)" }));
-    await user.click(await within(tree).findByRole("button", { name: "View image: Result image" }));
-    const viewer = screen.getByRole("dialog", { name: "Result image" });
-    await user.click(within(viewer).getByRole("img", { name: "Result image" }));
-    expect(screen.getAllByRole("dialog")).toEqual([viewer]);
-    expect(screen.getByTestId("subagent-task-dock-trigger")).toHaveAttribute("aria-expanded", "true");
-    await user.keyboard("{Escape}");
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.getByTestId("subagent-task-tree")).toBe(tree);
-    fireEvent.pointerDown(screen.getByTestId("messages"));
-    expect(screen.queryByTestId("subagent-task-dock-trigger")).not.toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "Message" })).toHaveFocus();
-  });
-
-  it("keeps task order, actual tool activity and cancellation outcomes in the dock", async () => {
-    const user = userEvent.setup();
+    await resetSubagentState();
     vi.mocked(fetch).mockImplementation(async () => response([
       task({ task_id: "queued", label: "Waiting check", state: "queued", created_at: 101 }),
       task({ tool_events: [{ name: "read_file", status: "running" }, { name: "exec", status: "running" }, { name: "web_fetch", status: "error" }] }),
@@ -491,14 +482,14 @@ describe("session-owned task UI", () => {
     const runningTask = within(list).getByRole("button", { name: /Config check Running/ }).closest("li")!;
     expect(runningTask.querySelectorAll(".loading-ring-arc")).toHaveLength(1);
     expect(runningTask.querySelector('[data-product-icon="task-error"]')).toHaveClass("text-destructive");
-    expect([...list.querySelectorAll("[data-subagent-id]")].map(row => row.getAttribute("data-subagent-id"))).toEqual(["task-1", "queued"]);
+    expect(taskIds(list)).toEqual(["task-1", "queued"]);
     await user.click(within(list).getByRole("button", { name: "Stop Config check" }));
     await within(list).findByRole("button", { name: /Config check Cancelled/ });
     emitTask(task({ task_id: "queued", label: "Waiting check", created_at: 101, revision: 2, state: "error", error: "Cannot read the file", completed_at: 103 }));
     expect(trigger).toHaveTextContent("Finished: 2");
     expect(trigger).toHaveTextContent("Review needed: 1");
     expect(within(list).getByText("Cannot read the file")).toBeVisible();
-    expect([...list.querySelectorAll("[data-subagent-id]")].map(row => row.getAttribute("data-subagent-id"))).toEqual(["task-1", "queued"]);
+    expect(taskIds(list)).toEqual(["task-1", "queued"]);
     expect(requestMutation).toHaveBeenCalledTimes(1);
     expect(requestMutation).toHaveBeenCalledWith("subagent.cancel", { session_key: "websocket:a", task_id: "task-1" }, 20_000);
     expect(list).toBeVisible();
@@ -508,28 +499,28 @@ describe("session-owned task UI", () => {
     const archive = await openArchive(user);
     expect(within(archive).getByRole("button", { name: /Config check Cancelled/ })).toBeVisible();
     expect(within(archive).getByRole("button", { name: /Waiting check Failed/ })).toBeVisible();
+
+    for (const change of ["inactive", "hidden", "session"] as const) {
+      await resetSubagentState();
+      const view = render(layout());
+      expect(await openTaskList(user), change).toBeVisible();
+      view.rerender(layout({ active: change !== "inactive", visible: change !== "hidden", sessionKey: change === "session" ? "websocket:b" : "websocket:a" }));
+      await waitFor(() => expect(screen.queryByTestId("subagent-task-tree"), change).not.toBeInTheDocument());
+      if (change !== "session") expect(screen.queryByTestId("subagent-task-dock"), change).not.toBeInTheDocument();
+      view.rerender(layout());
+      expect(await screen.findByTestId("subagent-task-dock-trigger"), change).toHaveAttribute("aria-expanded", "false");
+      expect(requestMutation, change).not.toHaveBeenCalled();
+    }
   });
 
-  it.each(["inactive", "hidden", "session"])("closes the task drawer when its scope becomes %s", async change => {
-    const user = userEvent.setup();
-    const view = render(layout());
-    expect(await openTaskList(user)).toBeVisible();
-    view.rerender(layout({ active: change !== "inactive", visible: change !== "hidden", sessionKey: change === "session" ? "websocket:b" : "websocket:a" }));
-    await waitFor(() => expect(screen.queryByTestId("subagent-task-tree")).not.toBeInTheDocument());
-    if (change !== "session") expect(screen.queryByTestId("subagent-task-dock")).not.toBeInTheDocument();
-    view.rerender(layout());
-    expect(await screen.findByTestId("subagent-task-dock-trigger")).toHaveAttribute("aria-expanded", "false");
-    expect(requestMutation).not.toHaveBeenCalled();
-  });
-
-  it("applies the browser activity preference to the child chat without auto-opening archived results", async () => {
+  it("renders child sessions with browser activity preferences, coalesced reads, session abort, and retryable errors", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => url.endsWith("/webui-thread")
       ? childThread("Configuration verified", false)
       : response([task({ state: "done", completed_at: 102 })])));
     const user = userEvent.setup();
-    const view = render(layout({ historyEnabled: true }));
-    const archive = await screen.findByRole("region", { name: "Subtasks" });
-    const summary = within(archive).getByRole("button", { name: /Subtasks/ });
+    const prefView = render(layout({ historyEnabled: true }));
+    const prefArchive = await screen.findByRole("region", { name: "Subtasks" });
+    const summary = within(prefArchive).getByRole("button", { name: /Subtasks/ });
     expect(summary).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByTestId("subagent-task-dock")).not.toBeInTheDocument();
 
@@ -537,95 +528,89 @@ describe("session-owned task UI", () => {
     expect(summary).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByTestId("subagent-task-tree")).not.toBeInTheDocument();
     await openArchive(user);
-    await user.click(within(archive).getByRole("button", { name: /Config check Completed/ }));
-    const detail = screen.getByRole("dialog", { name: "Config check" });
-    expect(await within(detail).findByText("Configuration verified")).toBeVisible();
-    expect(within(detail).getByTestId("agent-activity-content")).toBeVisible();
-    await user.click(within(detail).getByRole("button", { name: /Collapse activity details/ }));
-    expect(within(detail).queryByTestId("agent-activity-content")).not.toBeInTheDocument();
+    await user.click(within(prefArchive).getByRole("button", { name: /Config check Completed/ }));
+    const prefDetail = screen.getByRole("dialog", { name: "Config check" });
+    expect(await within(prefDetail).findByText("Configuration verified")).toBeVisible();
+    expect(within(prefDetail).getByTestId("agent-activity-content")).toBeVisible();
+    await user.click(within(prefDetail).getByRole("button", { name: /Collapse activity details/ }));
+    expect(within(prefDetail).queryByTestId("agent-activity-content")).not.toBeInTheDocument();
 
     act(() => { writeLocalPreferences(DEFAULT_LOCAL_PREFS); });
     expect(summary).toHaveAttribute("aria-expanded", "true");
-    expect(within(detail).queryByTestId("agent-activity-content")).not.toBeInTheDocument();
+    expect(within(prefDetail).queryByTestId("agent-activity-content")).not.toBeInTheDocument();
     act(() => { writeLocalPreferences({ ...DEFAULT_LOCAL_PREFS, activityMode: "expanded" }); });
-    expect(within(detail).getByTestId("agent-activity-content")).toBeVisible();
-    view.unmount();
+    expect(within(prefDetail).getByTestId("agent-activity-content")).toBeVisible();
+    prefView.unmount();
 
     render(layout({ historyEnabled: true }));
-    const restoredArchive = await screen.findByRole("region", { name: "Subtasks" });
-    expect(within(restoredArchive).getByRole("button", { name: /Subtasks/ })).toHaveAttribute("aria-expanded", "false");
+    const restoredPrefArchive = await screen.findByRole("region", { name: "Subtasks" });
+    expect(within(restoredPrefArchive).getByRole("button", { name: /Subtasks/ })).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByTestId("subagent-task-dock")).not.toBeInTheDocument();
     await openArchive(user);
-    await user.click(within(restoredArchive).getByRole("button", { name: /Config check Completed/ }));
+    await user.click(within(restoredPrefArchive).getByRole("button", { name: /Config check Completed/ }));
     expect(await within(screen.getByRole("dialog")).findByTestId("agent-activity-content")).toBeVisible();
-  });
 
-  it("renders the child Session in the shared chat view and refreshes it from task events", async () => {
+    await resetSubagentState();
     let completed = false;
-    const fetcher = vi.fn(async (url: string) => url.endsWith("/webui-thread")
+    const childFetcher = vi.fn(async (url: string) => url.endsWith("/webui-thread")
       ? childThread(completed ? "## Findings\n\n- **Verified** the full session\n\n| Check | Result |\n| --- | --- |\n| Configuration | Passed |" : "Checking the configuration", !completed)
       : response([task()]));
-    vi.stubGlobal("fetch", fetcher);
-    const user = userEvent.setup();
-    const view = render(layout({ historyEnabled: true }));
-    const list = await openTaskList(user);
-    await user.click(within(list).getByRole("button", { name: /Config check Running/ }));
-    const detail = screen.getByRole("dialog", { name: "Config check" });
-    expect(await within(detail).findByText("Inspect configuration in the child session")).toBeVisible();
-    expect(within(detail).getByText("Checking the configuration")).toBeVisible();
-    expect(fetcher).toHaveBeenCalledWith(
+    vi.stubGlobal("fetch", childFetcher);
+    const childView = render(layout({ historyEnabled: true }));
+    const childList = await openTaskList(user);
+    await user.click(within(childList).getByRole("button", { name: /Config check Running/ }));
+    const childDetail = screen.getByRole("dialog", { name: "Config check" });
+    expect(await within(childDetail).findByText("Inspect configuration in the child session")).toBeVisible();
+    expect(within(childDetail).getByText("Checking the configuration")).toBeVisible();
+    expect(childFetcher).toHaveBeenCalledWith(
       "/api/sessions/websocket%3Aa/subagents/task-1/webui-thread", expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
     completed = true;
     emitTask(task({ revision: 2, state: "done", completed_at: 102, result: "Bounded task summary" }));
-    expect(await within(detail).findByRole("heading", { name: "Findings" })).toBeVisible();
-    expect(within(detail).getByRole("table")).toHaveTextContent("ConfigurationPassed");
-    expect(within(detail).queryByRole("button", { name: "New chat from here" })).not.toBeInTheDocument();
-    expect(within(detail).getByText("Inspect configuration in the child session")).toBeVisible();
-    // Opening and reading details never mutates execution; a fresh view reads the same saved child.
+    expect(await within(childDetail).findByRole("heading", { name: "Findings" })).toBeVisible();
+    expect(within(childDetail).getByRole("table")).toHaveTextContent("ConfigurationPassed");
+    expect(within(childDetail).queryByRole("button", { name: "New chat from here" })).not.toBeInTheDocument();
+    expect(within(childDetail).getByText("Inspect configuration in the child session")).toBeVisible();
     expect(requestMutation).not.toHaveBeenCalled();
-    view.unmount();
-    fetcher.mockImplementation(async (url) => url.endsWith("/webui-thread") ? childThread("## Findings\n\nVerified the full session", false)
+    childView.unmount();
+    childFetcher.mockImplementation(async (url) => url.endsWith("/webui-thread") ? childThread("## Findings\n\nVerified the full session", false)
       : response([task({ revision: 2, state: "done", completed_at: 102 })]));
     render(layout({ historyEnabled: true }));
-    const restoredArchive = await openArchive(user);
+    const restoredChildArchive = await openArchive(user);
     expect(screen.queryByTestId("subagent-task-dock")).not.toBeInTheDocument();
-    await user.click(within(restoredArchive).getByRole("button", { name: /Config check Completed/ }));
+    await user.click(within(restoredChildArchive).getByRole("button", { name: /Config check Completed/ }));
     expect(await within(screen.getByRole("dialog")).findByRole("heading", { name: "Findings" })).toBeVisible();
-  });
 
-  it("coalesces history reads and discards an outstanding read when the session changes", async () => {
+    await resetSubagentState();
     let resolveFirst!: (value: Response) => void;
     let resolveOld!: (value: Response) => void;
-    let reads = 0;
+    let coalesceReads = 0;
     const readSignals: AbortSignal[] = [];
-    const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
       if (!url.endsWith("/webui-thread")) return response([task()]);
       if (init?.signal) readSignals.push(init.signal);
-      reads += 1;
-      if (reads === 1) return new Promise<Response>((resolve) => { resolveFirst = resolve; });
-      if (reads === 3) return new Promise<Response>((resolve) => { resolveOld = resolve; });
+      coalesceReads += 1;
+      if (coalesceReads === 1) return new Promise<Response>((resolve) => { resolveFirst = resolve; });
+      if (coalesceReads === 3) return new Promise<Response>((resolve) => { resolveOld = resolve; });
       return childThread("Latest child response", false);
-    });
-    vi.stubGlobal("fetch", fetcher);
-    const user = userEvent.setup();
-    const view = render(layout({ historyEnabled: true }));
-    const list = await openTaskList(user);
-    await user.click(within(list).getByRole("button", { name: /Config check Running/ }));
-    await waitFor(() => expect(reads).toBe(1));
+    }));
+    const coalesceView = render(layout({ historyEnabled: true }));
+    const coalesceList = await openTaskList(user);
+    await user.click(within(coalesceList).getByRole("button", { name: /Config check Running/ }));
+    await waitFor(() => expect(coalesceReads).toBe(1));
     emitTask(task({ revision: 2, iteration: 2 }));
     emitTask(task({ revision: 3, iteration: 3 }));
-    expect(reads).toBe(1);
+    expect(coalesceReads).toBe(1);
     await act(async () => { resolveFirst(childThread("Earlier checkpoint")); });
     expect(await within(screen.getByRole("dialog")).findByText("Latest child response")).toBeVisible();
-    expect(reads).toBe(2);
+    expect(coalesceReads).toBe(2);
     emitTask(task({ revision: 4, iteration: 4 }));
-    await waitFor(() => expect(reads).toBe(3));
-    const detail = within(screen.getByRole("dialog"));
-    expect(detail.getByText("Latest child response")).toBeVisible();
-    expect(detail.queryByLabelText("Loading earlier messages…")).not.toBeInTheDocument();
+    await waitFor(() => expect(coalesceReads).toBe(3));
+    const coalesceDetail = within(screen.getByRole("dialog"));
+    expect(coalesceDetail.getByText("Latest child response")).toBeVisible();
+    expect(coalesceDetail.queryByLabelText("Loading earlier messages…")).not.toBeInTheDocument();
     const oldSignal = readSignals.at(-1);
-    view.rerender(layout({ historyEnabled: true, sessionKey: "websocket:b" }));
+    coalesceView.rerender(layout({ historyEnabled: true, sessionKey: "websocket:b" }));
     expect(await screen.findByTestId("subagent-task-dock-trigger")).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(oldSignal?.aborted).toBe(true);
@@ -635,54 +620,52 @@ describe("session-owned task UI", () => {
     const nextDetail = screen.getByRole("dialog");
     expect(await within(nextDetail).findByText("Latest child response")).toBeVisible();
     expect(within(nextDetail).queryByText("Old session response")).not.toBeInTheDocument();
-  });
 
-  it("shares history loading, actual failure details and keyboard retry with the main thread", async () => {
+    await resetSubagentState();
     let rejectRead!: (reason: Error) => void;
     let resolveRead!: (value: Response) => void;
-    let reads = 0;
+    let retryReads = 0;
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       if (!url.endsWith("/webui-thread")) return response([task()]);
-      reads += 1;
+      retryReads += 1;
       return new Promise<Response>((resolve, reject) => { resolveRead = resolve; rejectRead = reject; });
     }));
-    const user = userEvent.setup();
     render(layout({ historyEnabled: true }));
-    const list = await openTaskList(user);
-    await user.click(within(list).getByRole("button", { name: /Config check Running/ }));
-    const detail = screen.getByRole("dialog");
-    const loading = within(detail).getByRole("status");
+    const retryList = await openTaskList(user);
+    await user.click(within(retryList).getByRole("button", { name: /Config check Running/ }));
+    const retryDetail = screen.getByRole("dialog");
+    const loading = within(retryDetail).getByRole("status");
     expect(loading.querySelectorAll(".thread-history-blocks > span")).toHaveLength(9);
     expect(loading.closest(".thread-history-status")).toHaveAttribute("data-state", "loading");
     await act(async () => { rejectRead(new Error("offline")); });
-    const retry = await within(detail).findByRole("button", { name: "Loading failed. Retry" });
+    const retry = await within(retryDetail).findByRole("button", { name: "Loading failed. Retry" });
     expect(retry.closest(".thread-history-status")).toHaveAttribute("data-state", "error");
     expect(retry.querySelectorAll(".thread-history-blocks > span")).toHaveLength(9);
     act(() => { retry.focus(); });
     expect(screen.getByRole("tooltip")).toHaveTextContent("offline");
     await user.keyboard("{Enter}");
-    expect(reads).toBe(2);
-    expect(within(detail).getByRole("status").closest(".thread-history-status")).toHaveAttribute("data-state", "loading");
+    expect(retryReads).toBe(2);
+    expect(within(retryDetail).getByRole("status").closest(".thread-history-status")).toHaveAttribute("data-state", "loading");
     await act(async () => { resolveRead(childThread("Recovered child response")); });
-    expect(await within(detail).findByText("Recovered child response")).toBeVisible();
-    expect(within(detail).queryByRole("status")).not.toBeInTheDocument();
+    expect(await within(retryDetail).findByText("Recovered child response")).toBeVisible();
+    expect(within(retryDetail).queryByRole("status")).not.toBeInTheDocument();
   });
 
-  it("keeps the dock list open through an HTTP completion and restores saved results only in history", async () => {
+  it("handles HTTP completions, partial interruptions, detail Markdown updates, and cancellation race conditions", async () => {
     const user = userEvent.setup();
-    const view = render(layout());
-    const list = await openTaskList(user);
-    const runningRow = within(list).getByRole("button", { name: /Config check Running/ });
+    const httpView = render(layout());
+    const httpList = await openTaskList(user);
+    const runningRow = within(httpList).getByRole("button", { name: /Config check Running/ });
     const trigger = screen.getByTestId("subagent-task-dock-trigger");
     vi.mocked(fetch).mockImplementation(async () => response([task({ revision: 2, state: "done", result: "Verified", completed_at: 102 })]));
     fireEvent(window, new Event("focus"));
-    const row = await within(list).findByRole("button", { name: /Config check Completed/ });
-    expect(row).toBe(runningRow);
+    const completedRow = await within(httpList).findByRole("button", { name: /Config check Completed/ });
+    expect(completedRow).toBe(runningRow);
     expect(trigger).toHaveAttribute("aria-expanded", "true");
-    expect(within(list).getByText("Verified")).toBeVisible();
-    expect(screen.getByTestId("messages")).not.toContainElement(row);
+    expect(within(httpList).getByText("Verified")).toBeVisible();
+    expect(screen.getByTestId("messages")).not.toContainElement(completedRow);
     expect(screen.getByTestId("messages")).not.toHaveTextContent("Verified");
-    view.unmount();
+    httpView.unmount();
 
     render(layout());
     const restoredArchive = await openArchive(user);
@@ -691,43 +674,39 @@ describe("session-owned task UI", () => {
     await user.click(within(restoredArchive).getByRole("button", { name: /Config check Completed/ }));
     expect(within(screen.getByRole("dialog", { name: "Config check" })).getByText("Verified")).toBeVisible();
     expect(requestMutation).not.toHaveBeenCalled();
-  });
 
-  it("shows truthful partial output and interruption, and restores keyboard focus", async () => {
+    await resetSubagentState();
     vi.mocked(fetch).mockResolvedValue(response([task({
       state: "interrupted", partial: true, result: "Found a conflicting setting",
       stop_reason: "host_restarted", completed_at: 102,
     })]));
-    const user = userEvent.setup();
     render(layout());
-    const archive = await openArchive(user);
+    const intArchive = await openArchive(user);
     expect(screen.queryByTestId("subagent-task-dock")).not.toBeInTheDocument();
-    const row = within(archive).getByRole("button", { name: /Config check Interrupted/ });
-    await user.click(row);
-    const detail = screen.getByRole("dialog", { name: "Config check" });
-    expect(detail).toHaveFocus();
-    expect(within(detail).getByText("Interrupted")).toBeVisible();
-    expect(within(detail).getByText("Found a conflicting setting")).toBeVisible();
+    const intRow = within(intArchive).getByRole("button", { name: /Config check Interrupted/ });
+    await user.click(intRow);
+    const intDetail = screen.getByRole("dialog", { name: "Config check" });
+    expect(intDetail).toHaveFocus();
+    expect(within(intDetail).getByText("Interrupted")).toBeVisible();
+    expect(within(intDetail).getByText("Found a conflicting setting")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Stop Config check" })).not.toBeInTheDocument();
     await user.keyboard("{Escape}");
-    await waitFor(() => expect(row).toHaveFocus());
-  });
+    await waitFor(() => expect(intRow).toHaveFocus());
 
-  it("keeps cancellation and an open detail consistent when an older read completes later", async () => {
+    await resetSubagentState();
     let resolveRefresh!: (value: Response) => void;
     let resolveStop!: (value: SubagentTaskSnapshot) => void;
     requestMutation.mockImplementation(() => new Promise((resolve) => { resolveStop = resolve; }));
-    const user = userEvent.setup();
     render(layout());
-    const list = await openTaskList(user);
-    const activityStop = within(list).getByRole("button", { name: "Stop Config check" });
-    const row = within(list).getByRole("button", { name: /Config check Running/ });
-    await user.click(row);
-    const detail = screen.getByRole("dialog", { name: "Config check" });
-    const stop = within(detail).getByRole("button", { name: "Stop Config check" });
-    expect(within(detail).getByRole("heading", { name: "Config check" }).parentElement).toContainElement(stop);
-    expect(detail).toHaveAccessibleDescription("Running");
-    expect(within(detail).getByText("Running").parentElement).toHaveClass("sr-only");
+    const raceList = await openTaskList(user);
+    const activityStop = within(raceList).getByRole("button", { name: "Stop Config check" });
+    const raceRow = within(raceList).getByRole("button", { name: /Config check Running/ });
+    await user.click(raceRow);
+    const raceDetail = screen.getByRole("dialog", { name: "Config check" });
+    const stop = within(raceDetail).getByRole("button", { name: "Stop Config check" });
+    expect(within(raceDetail).getByRole("heading", { name: "Config check" }).parentElement).toContainElement(stop);
+    expect(raceDetail).toHaveAccessibleDescription("Running");
+    expect(within(raceDetail).getByText("Running").parentElement).toHaveClass("sr-only");
     expect(stop.querySelector('[data-action-icon="stop"][data-active] .loading-ring-arc')).toBeInTheDocument();
     await user.click(stop);
     expect(stop).toBeDisabled();
@@ -738,76 +717,96 @@ describe("session-owned task UI", () => {
     fireEvent(window, new Event("focus"));
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
     await act(async () => { resolveStop(task({ revision: 3, state: "cancelled", completed_at: 102 })); });
-    expect(screen.getByRole("dialog", { name: "Config check" })).toBe(detail);
-    expect(detail).toHaveTextContent("Cancelled");
+    expect(screen.getByRole("dialog", { name: "Config check" })).toBe(raceDetail);
+    expect(raceDetail).toHaveTextContent("Cancelled");
     await act(async () => { resolveRefresh(response([task()])); });
-    expect(detail).toHaveTextContent("Cancelled");
-    expect(within(detail).queryByRole("button", { name: "Stop Config check" })).not.toBeInTheDocument();
+    expect(raceDetail).toHaveTextContent("Cancelled");
+    expect(within(raceDetail).queryByRole("button", { name: "Stop Config check" })).not.toBeInTheDocument();
     await user.keyboard("{Escape}");
-    expect(within(list).getByRole("button", { name: /Config check Cancelled/ })).toBe(row);
-    expect(within(list).queryByRole("button", { name: "Stop Config check" })).not.toBeInTheDocument();
-    await waitFor(() => expect(row).toHaveFocus());
+    expect(within(raceList).getByRole("button", { name: /Config check Cancelled/ })).toBe(raceRow);
+    expect(within(raceList).queryByRole("button", { name: "Stop Config check" })).not.toBeInTheDocument();
+    await waitFor(() => expect(raceRow).toHaveFocus());
     expect(requestMutation).toHaveBeenCalledTimes(1);
     expect(requestMutation).toHaveBeenCalledWith("subagent.cancel", { session_key: "websocket:a", task_id: "task-1" }, 20_000);
+
+    await resetSubagentState();
+    render(layout());
+    const mdList = await openTaskList(user);
+    const mdRow = within(mdList).getByRole("button", { name: /Config check Running/ });
+    await user.click(mdRow);
+    const mdDetail = screen.getByRole("dialog", { name: "Config check" });
+    vi.mocked(fetch).mockImplementation(async () => response([task({ revision: 2, state: "done", completed_at: 102,
+      result: "## Findings\n\n- **Release** resources\n- Cover exceptions\n\n```python\nawait connection.close()\n```\n\n| Check | Result |\n| --- | --- |\n| Cancellation | Passed |\n\n[Evidence](https://example.com/review)",
+    })]));
+    fireEvent(window, new Event("focus"));
+    expect(await within(mdDetail).findByRole("heading", { name: "Findings" })).toBeVisible();
+    expect(within(mdDetail).getByRole("list")).toHaveTextContent("Release resources");
+    expect(within(mdDetail).getByRole("table")).toHaveTextContent("CancellationPassed");
+    await waitFor(() => expect(mdDetail.querySelector("code")).toHaveTextContent("await connection.close()"));
+    expect(mdDetail.querySelector("code")).toBeVisible();
+    expect(within(mdDetail).getByRole("link", { name: /Evidence/ })).toHaveAttribute("href", "https://example.com/review");
+    expect(mdDetail).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(mdList).toBeVisible();
+    await waitFor(() => expect(mdRow).toHaveFocus());
+    await user.keyboard("{Escape}");
+    expect(screen.queryByTestId("subagent-task-dock")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Message" })).toHaveFocus());
+    expect(await screen.findByRole("region", { name: "Subtasks" })).toBeVisible();
+    expect(requestMutation).not.toHaveBeenCalled();
   });
 
-  it("does not request an unsupported feature and detaches events in hidden panes", async () => {
+  it("handles disabled/hidden panes, stop retries, background snapshot failures, malformed reads, and session switch discards", async () => {
     const user = userEvent.setup();
-    const view = render(layout({ enabled: false }));
+    const visView = render(layout({ enabled: false }));
     expect(fetch).not.toHaveBeenCalled();
-    view.rerender(layout({ visible: false }));
+    visView.rerender(layout({ visible: false }));
     expect(fetch).not.toHaveBeenCalled();
-    view.rerender(layout());
-    const list = await openTaskList(user);
-    await user.click(within(list).getByRole("button", { name: /Config check Running/ }));
+    visView.rerender(layout());
+    const visList = await openTaskList(user);
+    await user.click(within(visList).getByRole("button", { name: /Config check Running/ }));
     expect(screen.getByRole("dialog", { name: "Config check" })).toBeVisible();
-    view.rerender(layout({ visible: false }));
+    visView.rerender(layout({ visible: false }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     fireEvent(window, new Event("focus"));
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(chatHandlers.get("a")?.size).toBe(0);
     expect(statusHandlers.size).toBe(0);
-  });
 
-  it("reports a failed header stop and lets the user retry without closing details", async () => {
-    const user = userEvent.setup();
+    await resetSubagentState();
     requestMutation.mockRejectedValueOnce(new Error("Cannot stop task"));
     render(layout());
-    const list = await openTaskList(user);
-    await user.click(within(list).getByRole("button", { name: /Config check Running/ }));
-    const detail = screen.getByRole("dialog", { name: "Config check" });
-    const stop = within(detail).getByRole("button", { name: "Stop Config check" });
-    expect(within(detail).getByRole("heading", { name: "Config check" }).parentElement).toContainElement(stop);
-    await user.click(stop);
-    expect(await within(detail).findByRole("alert")).toHaveTextContent("Cannot stop task");
-    expect(stop).toBeEnabled();
+    const stopList = await openTaskList(user);
+    await user.click(within(stopList).getByRole("button", { name: /Config check Running/ }));
+    const stopDetail = screen.getByRole("dialog", { name: "Config check" });
+    const stopBtn = within(stopDetail).getByRole("button", { name: "Stop Config check" });
+    expect(within(stopDetail).getByRole("heading", { name: "Config check" }).parentElement).toContainElement(stopBtn);
+    await user.click(stopBtn);
+    expect(await within(stopDetail).findByRole("alert")).toHaveTextContent("Cannot stop task");
+    expect(stopBtn).toBeEnabled();
     requestMutation.mockResolvedValueOnce(task({ revision: 2, state: "cancelled", completed_at: 102 }));
-    await user.click(stop);
-    expect(screen.getByRole("dialog", { name: "Config check" })).toBe(detail);
-    expect(detail).toHaveTextContent("Cancelled");
+    await user.click(stopBtn);
+    expect(screen.getByRole("dialog", { name: "Config check" })).toBe(stopDetail);
+    expect(stopDetail).toHaveTextContent("Cancelled");
     expect(requestMutation).toHaveBeenCalledTimes(2);
-  });
 
-  it("preserves loaded tasks and stop errors across background snapshot failures", async () => {
-    const user = userEvent.setup();
+    await resetSubagentState();
     requestMutation.mockRejectedValue(new Error("Cannot stop task"));
     render(layout());
-    const list = await openTaskList(user);
-    await user.click(within(list).getByRole("button", { name: "Stop Config check" }));
-    await within(list).findByText("Cannot stop task");
+    const bgList = await openTaskList(user);
+    await user.click(within(bgList).getByRole("button", { name: "Stop Config check" }));
+    await within(bgList).findByText("Cannot stop task");
     fireEvent(window, new Event("focus"));
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
-    expect(within(list).getByText("Cannot stop task")).toBeVisible();
+    expect(within(bgList).getByText("Cannot stop task")).toBeVisible();
     vi.mocked(fetch).mockRejectedValue(new Error("offline"));
     await act(async () => { fireEvent(window, new Event("focus")); });
-    expect(within(list).getByRole("button", { name: /Config check Running/ })).toBeVisible();
-    expect(within(list).getByText("Cannot stop task")).toBeVisible();
-  });
+    expect(within(bgList).getByRole("button", { name: /Config check Running/ })).toBeVisible();
+    expect(within(bgList).getByText("Cannot stop task")).toBeVisible();
 
-  it("retains the last valid snapshot after malformed reads and recovers on refresh", async () => {
-    const user = userEvent.setup();
+    await resetSubagentState();
     render(layout());
-    const list = await openTaskList(user);
+    const malList = await openTaskList(user);
     vi.mocked(fetch).mockImplementation(async () => new Response(JSON.stringify({
       tasks: [{ ...task(), label: { unexpected: true } }],
     }), { headers: { "content-type": "application/json" } }));
@@ -819,53 +818,23 @@ describe("session-owned task UI", () => {
     expect(screen.getByRole("button", { name: /Config check Running/ })).toBeVisible();
     vi.mocked(fetch).mockResolvedValue(response([task({ revision: 2, state: "done", completed_at: 102 })]));
     await act(async () => { fireEvent(window, new Event("focus")); });
-    expect(within(list).getByRole("button", { name: /Config check Completed/ })).toBeVisible();
+    expect(within(malList).getByRole("button", { name: /Config check Completed/ })).toBeVisible();
     expect(screen.getByTestId("subagent-task-dock-trigger")).toHaveTextContent("Completed: 1");
-  });
 
-  it("discards reads from the previous session after switching", async () => {
+    await resetSubagentState();
     let resolveOld!: (value: Response) => void;
     vi.mocked(fetch).mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve; }));
-    const user = userEvent.setup();
-    const view = render(layout());
+    const switchView = render(layout());
     await waitFor(() => expect(resolveOld).toBeTypeOf("function"));
     vi.mocked(fetch).mockResolvedValue(response([task({ task_id: "task-b", label: "Other work" })]));
-    view.rerender(layout({ sessionKey: "websocket:b" }));
-    const list = await openTaskList(user);
-    expect(within(list).getByRole("button", { name: /Other work Running/ })).toBeVisible();
+    switchView.rerender(layout({ sessionKey: "websocket:b" }));
+    const nextList = await openTaskList(user);
+    expect(within(nextList).getByRole("button", { name: /Other work Running/ })).toBeVisible();
     await act(async () => { resolveOld(response([task()])); });
     expect(screen.queryByText("Config check")).not.toBeInTheDocument();
   });
 
-  it("keeps task details open through completion and renders Markdown results", async () => {
-    const user = userEvent.setup();
-    render(layout());
-    const list = await openTaskList(user);
-    const row = within(list).getByRole("button", { name: /Config check Running/ });
-    await user.click(row);
-    const detail = screen.getByRole("dialog", { name: "Config check" });
-    vi.mocked(fetch).mockImplementation(async () => response([task({ revision: 2, state: "done", completed_at: 102,
-      result: "## Findings\n\n- **Release** resources\n- Cover exceptions\n\n```python\nawait connection.close()\n```\n\n| Check | Result |\n| --- | --- |\n| Cancellation | Passed |\n\n[Evidence](https://example.com/review)",
-    })]));
-    fireEvent(window, new Event("focus"));
-    expect(await within(detail).findByRole("heading", { name: "Findings" })).toBeVisible();
-    expect(within(detail).getByRole("list")).toHaveTextContent("Release resources");
-    expect(within(detail).getByRole("table")).toHaveTextContent("CancellationPassed");
-    await waitFor(() => expect(detail.querySelector("code")).toHaveTextContent("await connection.close()"));
-    expect(detail.querySelector("code")).toBeVisible();
-    expect(within(detail).getByRole("link", { name: /Evidence/ })).toHaveAttribute("href", "https://example.com/review");
-    expect(detail).toBeVisible();
-    await user.keyboard("{Escape}");
-    expect(list).toBeVisible();
-    await waitFor(() => expect(row).toHaveFocus());
-    await user.keyboard("{Escape}");
-    expect(screen.queryByTestId("subagent-task-dock")).not.toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole("textbox", { name: "Message" })).toHaveFocus());
-    expect(await screen.findByRole("region", { name: "Subtasks" })).toBeVisible();
-    expect(requestMutation).not.toHaveBeenCalled();
-  });
-
-  it("anchors terminal replay once when multiple prompts share a turn and preserves archive order", async () => {
+  it("anchors archived results to turns or initiating follow-ups and filters unmatched legacy work", async () => {
     const replay = [...messages, { id: "followup", role: "user", content: "Focus on errors", turnId: "turn-a", createdAt: 102_000 } satisfies UIMessage];
     const keys = unitKeysForDisplay(buildDisplayUnits(replay));
     expect(new Set(keys).size).toBe(keys.length);
@@ -891,98 +860,89 @@ describe("session-owned task UI", () => {
     expect(within(archive).getByRole("button", { name: /Review needed: 1/ })).toBeVisible();
     expect(screen.getByText("Main answer").compareDocumentPosition(archive) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
     expect(archive.compareDocumentPosition(screen.getByText("Focus on errors")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
 
-  it("prefers the exact initiating follow-up over a turn fallback for archived results", async () => {
+    await resetSubagentState();
     vi.mocked(fetch).mockImplementation(async () => response([task({ origin_message_id: "followup", state: "done", completed_at: 102 })]));
-    const user = userEvent.setup();
     render(layout({ threadMessages: [...messages, { id: "followup", role: "user", content: "Check more", turnId: "turn-a", createdAt: 102_000 }] }));
-    const archive = await openArchive(user);
-    expect(within(archive).getByRole("button", { name: /Config check Completed/ })).toBeVisible();
+    const followupArchive = await openArchive(user);
+    expect(within(followupArchive).getByRole("button", { name: /Config check Completed/ })).toBeVisible();
     expect(screen.getAllByRole("region", { name: "Subtasks" })).toHaveLength(1);
-    expect(screen.getByText("Check more").compareDocumentPosition(archive) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText("Check more").compareDocumentPosition(followupArchive) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByTestId("subagent-task-dock")).not.toBeInTheDocument();
-  });
 
-  it("keeps unmatched legacy work out of the transcript through refresh and unrelated history prepends", async () => {
+    await resetSubagentState();
     vi.mocked(fetch).mockImplementation(async () => response([
       task({ task_id: "legacy", revision: 0, label: "Nanjing weather", state: "done", completed_at: 102,
         origin_turn_id: "websocket:a:1791046873588004336", result: "## Nanjing\n\n- **Rain**" }),
       task({ created_at: 200 }),
     ]));
-    const user = userEvent.setup();
-    const view = render(layout());
+    const legacyView = render(layout());
     await screen.findByTestId("subagent-task-dock-trigger");
     expect(taskIds(await openTaskList(user))).toEqual(["task-1"]);
     expect(taskIds(screen.getByTestId("messages"))).toEqual([]);
-    view.rerender(layout({ threadMessages: [
+    legacyView.rerender(layout({ threadMessages: [
       { id: "cached-prompt", role: "user", content: "Earlier cached prompt", createdAt: 99_000 },
       ...messages,
     ] }));
     expect(taskIds(screen.getByTestId("messages"))).toEqual([]);
-    view.unmount();
+    legacyView.unmount();
     render(layout());
     expect(taskIds(await openTaskList(user))).toEqual(["task-1"]);
     expect(taskIds(screen.getByTestId("messages"))).toEqual([]);
     expect(requestMutation).not.toHaveBeenCalled();
   });
 
-  it("merges live work before the initial read without polling or rolling back completed work", async () => {
+  it("merges pre-read live events, tracks independent elapsed clocks, recovers on reconnect, and reads without live events", async () => {
     let resolveRead!: (value: Response) => void;
     vi.mocked(fetch).mockImplementationOnce(() => new Promise((resolve) => { resolveRead = resolve; }));
     const user = userEvent.setup();
     render(layout());
     emitTask(task({ revision: 3, state: "done", result: "Verified", completed_at: 102 }));
     emitTask(task({ task_id: "task-2", label: "Sibling check", created_at: 101 }));
-    const list = await openTaskList(user);
-    expect(within(list).getByRole("button", { name: /Sibling check Running/ })).toBeVisible();
+    const preList = await openTaskList(user);
+    expect(within(preList).getByRole("button", { name: /Sibling check Running/ })).toBeVisible();
     await act(async () => { resolveRead(response([task()])); });
-    expect(taskIds(list)).toEqual(["task-2"]);
+    expect(taskIds(preList)).toEqual(["task-2"]);
     expect(screen.getByTestId("subagent-task-dock-trigger")).toHaveTextContent("Running: 1");
     expect(screen.getByTestId("subagent-task-dock-trigger")).not.toHaveTextContent("Completed:");
-    const archive = await openArchive(user);
-    expect(within(archive).getByRole("button", { name: /Config check Completed/ })).toBeVisible();
+    const preArchive = await openArchive(user);
+    expect(within(preArchive).getByRole("button", { name: /Config check Completed/ })).toBeVisible();
     expect(screen.getAllByRole("region", { name: "Subtasks" })).toHaveLength(1);
     vi.useFakeTimers();
     await act(async () => { vi.advanceTimersByTime(10_000); });
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(requestMutation).not.toHaveBeenCalled();
-  });
 
-  it("keeps elapsed time in task rows without repeating it in details", async () => {
+    await resetSubagentState();
     vi.useFakeTimers();
-    // At 12s row elapsed, the independent activity clock reads 1m 12s.
     vi.setSystemTime(new Date(162_000));
     vi.spyOn(performance, "now").mockImplementation(() => Date.now());
     render(layout());
     await act(async () => { await Promise.resolve(); });
     await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
     fireEvent.click(screen.getByTestId("subagent-task-dock-trigger"));
-    const row = within(screen.getByTestId("subagent-task-tree")).getByRole("button", { name: /Config check Running/ });
-    expect(within(row).getByText("12s", { exact: true })).toBeVisible();
-    fireEvent.click(row);
-    const detail = screen.getByRole("dialog", { name: "Config check" });
-    expect(detail).toHaveAccessibleDescription("Running");
-    // The child activity has its own wall-clock duration, not the row's elapsed time.
-    const activity = within(detail).getByRole("status", { name: "Working for 1m 12s" });
+    const clockRow = within(screen.getByTestId("subagent-task-tree")).getByRole("button", { name: /Config check Running/ });
+    expect(within(clockRow).getByText("12s", { exact: true })).toBeVisible();
+    fireEvent.click(clockRow);
+    const clockDetail = screen.getByRole("dialog", { name: "Config check" });
+    expect(clockDetail).toHaveAccessibleDescription("Running");
+    const activity = within(clockDetail).getByRole("status", { name: "Working for 1m 12s" });
     expect(activity).toHaveTextContent(/^Working for 1m 12s$/);
-    const duplicateElapsed = (elapsed: string) => within(detail).queryByText((text, element) =>
+    const duplicateElapsed = (elapsed: string) => within(clockDetail).queryByText((text, element) =>
       new RegExp(`\\b${elapsed}\\b`).test(text) && !activity.contains(element));
     expect(duplicateElapsed("12s")).not.toBeInTheDocument();
     await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
-    expect(within(row).getByText("13s", { exact: true })).toBeVisible();
+    expect(within(clockRow).getByText("13s", { exact: true })).toBeVisible();
     expect(activity).toHaveAccessibleName("Working for 1m 13s");
     expect(activity).toHaveTextContent(/^Working for 1m 13s$/);
     expect(duplicateElapsed("13s")).not.toBeInTheDocument();
     expect(fetch).toHaveBeenCalledTimes(1);
     vi.mocked(performance.now).mockRestore();
-  });
 
-  it("recovers missed siblings after reconnect even when an older read is still pending", async () => {
+    await resetSubagentState();
     let resolveOld!: (value: Response) => void;
-    const user = userEvent.setup();
     render(layout());
-    const list = await openTaskList(user);
+    const recList = await openTaskList(user);
     vi.mocked(fetch).mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve; }));
     fireEvent(window, new Event("focus"));
     await waitFor(() => expect(resolveOld).toBeTypeOf("function"));
@@ -992,33 +952,32 @@ describe("session-owned task UI", () => {
     ]));
     act(() => { statusHandlers.forEach((handler) => { handler("closed"); handler("open"); }); });
     await act(async () => { resolveOld(response([task()])); });
-    await within(list).findByRole("button", { name: /Recovered check Running/ });
-    expect(within(list).getByRole("button", { name: /Config check Cancelled/ })).toBeVisible();
-    expect(taskIds(list)).toEqual(["task-1", "task-2"]);
+    await within(recList).findByRole("button", { name: /Recovered check Running/ });
+    expect(within(recList).getByRole("button", { name: /Config check Cancelled/ })).toBeVisible();
+    expect(taskIds(recList)).toEqual(["task-1", "task-2"]);
     expect(fetch).toHaveBeenCalledTimes(3);
     emitTask({ ...task(), revision: -1 });
-    expect(within(list).getByRole("button", { name: /Config check Cancelled/ })).toBeVisible();
+    expect(within(recList).getByRole("button", { name: /Config check Cancelled/ })).toBeVisible();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  });
 
-  it("reads snapshots without polling on a host without task events", async () => {
+    await resetSubagentState();
     vi.mocked(fetch).mockImplementation(async () => response([task({ revision: undefined })]));
     vi.useFakeTimers();
-    const view = render(layout({ liveEvents: false }));
+    const noLiveView = render(layout({ liveEvents: false }));
     await act(async () => { await Promise.resolve(); });
     expect(screen.getByTestId("subagent-task-dock-trigger")).toHaveTextContent("Running: 1");
     fireEvent.click(screen.getByTestId("subagent-task-dock-trigger"));
-    const list = screen.getByTestId("subagent-task-tree");
-    expect(within(list).getByRole("button", { name: /Config check Running/ })).toBeVisible();
+    const noLiveList = screen.getByTestId("subagent-task-tree");
+    expect(within(noLiveList).getByRole("button", { name: /Config check Running/ })).toBeVisible();
     vi.mocked(fetch).mockImplementation(async () => response([task({ revision: undefined, state: "done", completed_at: 102 })]));
     await act(async () => { await vi.advanceTimersByTimeAsync(9000); });
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("button", { name: /Config check Running/ })).toBeVisible();
     await act(async () => { fireEvent(window, new Event("focus")); });
     expect(screen.getByTestId("subagent-task-dock-trigger")).toHaveTextContent("Completed: 1");
-    expect(within(list).getByRole("button", { name: /Config check Completed/ })).toBeVisible();
+    expect(within(noLiveList).getByRole("button", { name: /Config check Completed/ })).toBeVisible();
     expect(client.onChat).not.toHaveBeenCalled();
-    view.rerender(layout({ liveEvents: false, visible: false }));
+    noLiveView.rerender(layout({ liveEvents: false, visible: false }));
     const reads = vi.mocked(fetch).mock.calls.length;
     await act(async () => { vi.advanceTimersByTime(6000); });
     expect(fetch).toHaveBeenCalledTimes(reads);

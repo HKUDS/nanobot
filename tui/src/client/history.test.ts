@@ -12,7 +12,8 @@ function respond(events: Array<Record<string, unknown>>, page = {}) {
   }), { preconnect: originalFetch.preconnect })
 }
 
-test("restores canonical event history, media, tools, file edits and absolute fork indices", async () => {
+test("restores canonical history, edit targets, literal shell output, and resumed streams", async () => {
+  // Canonical event projection with media, tools, edits, and pagination
   const media = [{ kind: "image" as const, url: "/api/media/image", name: "shot.png" }]
   const tools = [{ phase: "end", call_id: "read", name: "read_file" }]
   const edits = [{ tool: "edit_file", path: "a.py", added: 1 }]
@@ -38,9 +39,8 @@ test("restores canonical event history, media, tools, file edits and absolute fo
     ],
     hasMoreBefore: true, beforeCursor: "older", userMessageOffset: 7,
   })
-})
 
-test("only offers authoritative edit targets for editable projected inputs", async () => {
+  // Authoritative edit targets for editable projected inputs only
   const user = { event: "user_message", starts_turn: true, text: "same caption" }
   respond([
     { ...user, turn_id: "first", input_id: "user:input", projection_id: "first-row" },
@@ -60,9 +60,8 @@ test("only offers authoritative edit targets for editable projected inputs", asy
   expect(messages).toHaveLength(14)
   expect(messages.flatMap((row) => row.editSourceId ? [row.editSourceId] : []))
     .toEqual(["user:input", "user:second", "legacy-row", "user:file"])
-})
 
-test("preserves literal shell output and leaves ordinary replies as Markdown", async () => {
+  // Literal shell output vs ordinary Markdown replies
   const output = "  __pycache__ `ticks`\n![image](image.png) <b>HTML</b>\n```mermaid\ngraph TD; A --> B\n```\n"
   respond([
     { event: "user_message", starts_turn: false, text: "!ls", turn_id: "shell" },
@@ -79,9 +78,8 @@ test("preserves literal shell output and leaves ordinary replies as Markdown", a
     { role: "assistant", content: "**Markdown** \\(x_1^2\\)", forkIndex: 2 },
     { role: "assistant", content: "**Another reply**", forkIndex: 2 },
   ])
-})
 
-test("keeps distinct answer segments and resumes an unfinished stream", async () => {
+  // Distinct answer segments and resumed unfinished streams
   respond([
     { event: "user_message", starts_turn: true, text: "question" },
     { event: "delta", text: "first" },
@@ -100,7 +98,7 @@ test("keeps distinct answer segments and resumes an unfinished stream", async ()
   ])
 })
 
-test("recovers usage from turn_end and respects successful compaction boundaries", async () => {
+test("recovers usage across compaction boundaries and rejects malformed responses or events", async () => {
   const rounds = Array.from({ length: 10 }, (_, i) => ({ prompt_tokens: (i + 1) * 10 }))
   const completed = {
     event: "turn_end", usage: { context_tokens: 100 },
@@ -121,9 +119,7 @@ test("recovers usage from turn_end and respects successful compaction boundaries
   respond([completed, compacted, { ...completed, turn_id: "next", usage: { context_tokens: 20 }, round_usages: [] }])
   expect((await fetchSessionUsage("http://fixture", "token", "chat")).context)
     .toEqual({ tokens: 20, windowTokens: 1000 })
-})
 
-test("rejects unsupported successful responses and malformed events instead of showing empty history", async () => {
   for (const payload of [
     {}, { schemaVersion: 3, messages: [] },
     { schemaVersion: 3, projection: "events", events: null },

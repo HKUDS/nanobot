@@ -45,9 +45,14 @@ def _read_run_record(store: LocalTriggerStore, run_id: str) -> dict:
     return json.loads((store.runs_dir / f"{run_id}.json").read_text(encoding="utf-8"))
 
 
-def test_trigger_store_allows_multiple_triggers_per_session(tmp_path: Path) -> None:
-    store = LocalTriggerStore(tmp_path)
-
+def test_trigger_store_lifecycle_and_atomic_fsync_fallback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Multiple triggers per session receive unique trg_ IDs.
+    multi_dir = tmp_path / "multi"
+    multi_dir.mkdir()
+    store = LocalTriggerStore(multi_dir)
     first = store.create(
         name="PR review",
         channel="websocket",
@@ -60,19 +65,16 @@ def test_trigger_store_allows_multiple_triggers_per_session(tmp_path: Path) -> N
         chat_id="chat-1",
         session_key="websocket:chat-1",
     )
-
     triggers = store.list_for_session("websocket:chat-1")
     assert {trigger.id for trigger in triggers} == {first.id, second.id}
     assert first.id.startswith("trg_")
     assert second.id.startswith("trg_")
     assert first.id != second.id
 
-
-def test_trigger_store_atomic_writes_ignore_unsupported_directory_fsync(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    store = LocalTriggerStore(tmp_path)
+    # Atomic writes tolerate unsupported directory fsync (EINVAL on shared filesystems).
+    fsync_dir = tmp_path / "fsync"
+    fsync_dir.mkdir()
+    fsync_store = LocalTriggerStore(fsync_dir)
     real_open = os.open
     real_close = os.close
     real_fsync = os.fsync
@@ -93,54 +95,90 @@ def test_trigger_store_atomic_writes_ignore_unsupported_directory_fsync(
         directory_fds.discard(fd)
         real_close(fd)
 
-    monkeypatch.setattr(os, "open", fake_open)
-    monkeypatch.setattr(os, "close", fake_close)
-    monkeypatch.setattr(os, "fsync", fake_fsync)
+    with monkeypatch.context() as mp:
+        mp.setattr(os, "open", fake_open)
+        mp.setattr(os, "close", fake_close)
+        mp.setattr(os, "fsync", fake_fsync)
+        trigger = fsync_store.create(
+            name="Shared folder safe",
+            channel="websocket",
+            chat_id="chat-1",
+            session_key="websocket:chat-1",
+        )
+        assert fsync_store.get(trigger.id) is not None
+        delivery = fsync_store.enqueue(trigger.id, "queued from shared folder")
+        record = _read_run_record(fsync_store, delivery.id)
+        assert record["content"] == "queued from shared folder"
 
-    trigger = store.create(
-        name="Shared folder safe",
+    # Deleting a trigger removes its inbox/processing/failed files without affecting others.
+    delete_dir = tmp_path / "delete"
+    delete_dir.mkdir()
+    delete_store = LocalTriggerStore(delete_dir)
+    target = delete_store.create(
+        name="PR review",
         channel="websocket",
         chat_id="chat-1",
         session_key="websocket:chat-1",
     )
+    other = delete_store.create(
+        name="CI summary",
+        channel="websocket",
+        chat_id="chat-2",
+        session_key="websocket:chat-2",
+    )
+    inbox = delete_store.inbox_dir / "1-tdl_inbox.json"
+    processing = delete_store.processing_dir / "2-tdl_processing.json"
+    failed = delete_store.failed_dir / "3-tdl_failed.json"
+    other_inbox = delete_store.inbox_dir / "4-tdl_other.json"
+    _write_delivery_file(inbox, trigger_id=target.id, delivery_id="tdl_inbox")
+    _write_delivery_file(processing, trigger_id=target.id, delivery_id="tdl_processing")
+    _write_delivery_file(failed, trigger_id=target.id, delivery_id="tdl_failed")
+    _write_delivery_file(other_inbox, trigger_id=other.id, delivery_id="tdl_other")
 
-    assert store.get(trigger.id) is not None
-    delivery = store.enqueue(trigger.id, "queued from shared folder")
-    record = _read_run_record(store, delivery.id)
-    assert record["content"] == "queued from shared folder"
+    assert delete_store.delete(target.id) is True
+    assert delete_store.get(target.id) is None
+    assert not inbox.exists()
+    assert not processing.exists()
+    assert not failed.exists()
+    assert other_inbox.exists()
+    assert delete_store.get(other.id) is not None
 
 
-def test_enqueue_rejects_disabled_trigger(tmp_path: Path) -> None:
-    store = LocalTriggerStore(tmp_path)
-    trigger = store.create(
+def test_trigger_store_enqueue_audit_truncation_and_rollback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Disabled trigger rejects enqueue.
+    disabled_dir = tmp_path / "disabled"
+    disabled_dir.mkdir()
+    disabled_store = LocalTriggerStore(disabled_dir)
+    disabled_trigger = disabled_store.create(
         name="Disabled",
         channel="telegram",
         chat_id="123",
         session_key="telegram:123",
     )
-    store.enable(trigger.id, enabled=False)
-
+    disabled_store.enable(disabled_trigger.id, enabled=False)
     with pytest.raises(TriggerDisabledError):
-        store.enqueue(trigger.id, "Review PR #4502")
+        disabled_store.enqueue(disabled_trigger.id, "Review PR #4502")
 
-
-def test_enqueue_writes_trigger_run_record(tmp_path: Path) -> None:
-    store = LocalTriggerStore(tmp_path)
-    trigger = store.create(
+    # Enqueue writes full trigger run audit record and updates last_message.
+    audit_dir = tmp_path / "audit"
+    audit_dir.mkdir()
+    audit_store = LocalTriggerStore(audit_dir)
+    audit_trigger = audit_store.create(
         name="PR review",
         channel="websocket",
         chat_id="chat-1",
         session_key="websocket:chat-1",
         origin_metadata={"webui": True},
     )
-
-    delivery = store.enqueue(trigger.id, "Review PR #4591")
-
-    record = _read_run_record(store, delivery.id)
+    delivery = audit_store.enqueue(audit_trigger.id, "Review PR #4591")
+    record = _read_run_record(audit_store, delivery.id)
     assert record["run_id"] == delivery.id
     assert record["kind"] == "local_trigger"
     assert record["status"] == "queued"
-    assert record["trigger_id"] == trigger.id
+    assert record["trigger_id"] == audit_trigger.id
     assert record["trigger_name"] == "PR review"
     assert record["delivery_id"] == delivery.id
     assert record["session_key"] == "websocket:chat-1"
@@ -150,17 +188,15 @@ def test_enqueue_writes_trigger_run_record(tmp_path: Path) -> None:
     assert record["content"] == "Review PR #4591"
     assert record["origin_metadata"] == {"webui": True}
     assert record["updated_at_ms"] > 0
-    stored = store.get(trigger.id)
+    stored = audit_store.get(audit_trigger.id)
     assert stored is not None
     assert stored.last_message == "Review PR #4591"
 
-
-def test_enqueue_rolls_back_delivery_and_audit_when_trigger_save_fails(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    store = LocalTriggerStore(tmp_path)
-    trigger = store.create(
+    # Trigger save failure rolls back inbox delivery, run audit record, and last_message.
+    rollback_dir = tmp_path / "rollback"
+    rollback_dir.mkdir()
+    rollback_store = LocalTriggerStore(rollback_dir)
+    rollback_trigger = rollback_store.create(
         name="PR review",
         channel="websocket",
         chat_id="chat-1",
@@ -170,21 +206,21 @@ def test_enqueue_rolls_back_delivery_and_audit_when_trigger_save_fails(
     def fail_save(_triggers: list[LocalTrigger]) -> None:
         raise OSError("store write failed")
 
-    monkeypatch.setattr(store, "_save_triggers_unlocked", fail_save)
+    with monkeypatch.context() as mp:
+        mp.setattr(rollback_store, "_save_triggers_unlocked", fail_save)
+        with pytest.raises(OSError, match="store write failed"):
+            rollback_store.enqueue(rollback_trigger.id, "Review PR #4591")
+    assert list(rollback_store.inbox_dir.glob("*.json")) == []
+    assert list(rollback_store.runs_dir.glob("*.json")) == []
+    reloaded = LocalTriggerStore(rollback_dir).get(rollback_trigger.id)
+    assert reloaded is not None
+    assert reloaded.last_message == ""
 
-    with pytest.raises(OSError, match="store write failed"):
-        store.enqueue(trigger.id, "Review PR #4591")
-
-    assert list(store.inbox_dir.glob("*.json")) == []
-    assert list(store.runs_dir.glob("*.json")) == []
-    stored = LocalTriggerStore(tmp_path).get(trigger.id)
-    assert stored is not None
-    assert stored.last_message == ""
-
-
-def test_delivery_run_record_truncates_large_content_and_response(tmp_path: Path) -> None:
-    store = LocalTriggerStore(tmp_path)
-    trigger = store.create(
+    # Large content and response are truncated consistently in audit records and last_message.
+    trunc_dir = tmp_path / "truncate"
+    trunc_dir.mkdir()
+    trunc_store = LocalTriggerStore(trunc_dir)
+    trunc_trigger = trunc_store.create(
         name="Large audit",
         channel="websocket",
         chat_id="chat-1",
@@ -193,64 +229,34 @@ def test_delivery_run_record_truncates_large_content_and_response(tmp_path: Path
     large_content = "content-" * 1000
     large_response = "response-" * 1000
 
-    delivery = store.enqueue(trigger.id, large_content)
-    queued_record = _read_run_record(store, delivery.id)
+    large_delivery = trunc_store.enqueue(trunc_trigger.id, large_content)
+    queued_record = _read_run_record(trunc_store, large_delivery.id)
     assert queued_record["content"].startswith("content-")
     assert queued_record["content"].endswith("\n... (truncated)")
     assert len(queued_record["content"]) < len(large_content)
-    stored = store.get(trigger.id)
-    assert stored is not None
-    assert stored.last_message == queued_record["content"]
+    stored_trunc = trunc_store.get(trunc_trigger.id)
+    assert stored_trunc is not None
+    assert stored_trunc.last_message == queued_record["content"]
 
-    store.write_delivery_run_record(
-        delivery,
-        trigger=trigger,
+    trunc_store.write_delivery_run_record(
+        large_delivery,
+        trigger=trunc_trigger,
         status="ok",
         response=large_response,
     )
-
-    final_record = _read_run_record(store, delivery.id)
+    final_record = _read_run_record(trunc_store, large_delivery.id)
     assert final_record["content"].endswith("\n... (truncated)")
     assert final_record["response"].startswith("response-")
     assert final_record["response"].endswith("\n... (truncated)")
     assert len(final_record["response"]) < len(large_response)
 
 
-def test_delete_removes_delivery_files_for_trigger(tmp_path: Path) -> None:
-    store = LocalTriggerStore(tmp_path)
-    trigger = store.create(
-        name="PR review",
-        channel="websocket",
-        chat_id="chat-1",
-        session_key="websocket:chat-1",
-    )
-    other = store.create(
-        name="CI summary",
-        channel="websocket",
-        chat_id="chat-2",
-        session_key="websocket:chat-2",
-    )
-    inbox = store.inbox_dir / "1-tdl_inbox.json"
-    processing = store.processing_dir / "2-tdl_processing.json"
-    failed = store.failed_dir / "3-tdl_failed.json"
-    other_inbox = store.inbox_dir / "4-tdl_other.json"
-    _write_delivery_file(inbox, trigger_id=trigger.id, delivery_id="tdl_inbox")
-    _write_delivery_file(processing, trigger_id=trigger.id, delivery_id="tdl_processing")
-    _write_delivery_file(failed, trigger_id=trigger.id, delivery_id="tdl_failed")
-    _write_delivery_file(other_inbox, trigger_id=other.id, delivery_id="tdl_other")
-
-    assert store.delete(trigger.id) is True
-
-    assert store.get(trigger.id) is None
-    assert not inbox.exists()
-    assert not processing.exists()
-    assert not failed.exists()
-    assert other_inbox.exists()
-    assert store.get(other.id) is not None
-
-
-def test_recover_processing_deliveries_requeues_claimed_delivery(tmp_path: Path) -> None:
-    store = LocalTriggerStore(tmp_path)
+@pytest.mark.asyncio
+async def test_trigger_processing_recovery_in_store_and_queue_start(tmp_path: Path) -> None:
+    # Store-level recovery requeues a claimed processing delivery with incremented attempts.
+    store_dir = tmp_path / "store"
+    store_dir.mkdir()
+    store = LocalTriggerStore(store_dir)
     trigger = store.create(
         name="PR review",
         channel="websocket",
@@ -263,9 +269,9 @@ def test_recover_processing_deliveries_requeues_claimed_delivery(tmp_path: Path)
     assert len(claimed) == 1
     assert claimed[0].path is not None
     assert claimed[0].path.parent.name == "processing"
-    assert LocalTriggerStore(tmp_path).claim_deliveries() == []
+    assert LocalTriggerStore(store_dir).claim_deliveries() == []
 
-    restarted = LocalTriggerStore(tmp_path)
+    restarted = LocalTriggerStore(store_dir)
     assert restarted.recover_processing_deliveries() == 1
 
     reclaimed = restarted.claim_deliveries()
@@ -275,25 +281,75 @@ def test_recover_processing_deliveries_requeues_claimed_delivery(tmp_path: Path)
     assert reclaimed[0].attempts == 1
     assert reclaimed[0].last_error == "delivery was recovered from interrupted processing"
 
+    # Queue runner recovers orphaned processing deliveries automatically on startup.
+    runner_dir = tmp_path / "runner"
+    runner_dir.mkdir()
+    runner_store = LocalTriggerStore(runner_dir)
+    runner_trigger = runner_store.create(
+        name="PR review",
+        channel="websocket",
+        chat_id="chat-1",
+        session_key="websocket:chat-1",
+    )
+    runner_store.enqueue(runner_trigger.id, "Review PR #4591")
+    assert len(runner_store.claim_deliveries()) == 1
+    submitted: list[InboundMessage] = []
+
+    async def _submit_turn(msg: InboundMessage):
+        submitted.append(msg)
+        return None
+
+    restarted_runner_store = LocalTriggerStore(runner_dir)
+    task = asyncio.create_task(
+        run_local_trigger_queue(
+            store=restarted_runner_store,
+            submit_turn=_submit_turn,
+            is_channel_enabled=_channel_is_enabled,
+            poll_interval_s=0.01,
+        )
+    )
+    try:
+        for _ in range(100):
+            if submitted:
+                break
+            await asyncio.sleep(0.01)
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+
+    assert len(submitted) == 1
+    assert submitted[0].content == "Review PR #4591"
+    assert submitted[0].metadata["_local_trigger"]["trigger_id"] == runner_trigger.id
+    assert restarted_runner_store.claim_deliveries() == []
+
 
 @pytest.mark.asyncio
-async def test_trigger_delivers_to_its_saved_session(tmp_path: Path) -> None:
-    store = LocalTriggerStore(tmp_path)
-    trigger = store.create(
-        name="Old trigger", channel="websocket", chat_id="chat-1",
+async def test_local_trigger_queue_delivery_and_ack_lifecycle(tmp_path: Path) -> None:
+    # Delivers to the trigger's saved session key even when different from channel:chat_id.
+    saved_dir = tmp_path / "saved-session"
+    saved_dir.mkdir()
+    saved_store = LocalTriggerStore(saved_dir)
+    saved_trigger = saved_store.create(
+        name="Old trigger",
+        channel="websocket",
+        chat_id="chat-1",
         session_key="unified:default",
     )
-    store.enqueue(trigger.id, "Process this delivery")
-    submit_turn = AsyncMock()
-
-    task = asyncio.create_task(run_local_trigger_queue(
-        store=store, submit_turn=submit_turn, is_channel_enabled=_channel_is_enabled,
-    ))
+    saved_store.enqueue(saved_trigger.id, "Process this delivery")
+    submit_mock = AsyncMock()
+    task = asyncio.create_task(
+        run_local_trigger_queue(
+            store=saved_store,
+            submit_turn=submit_mock,
+            is_channel_enabled=_channel_is_enabled,
+        )
+    )
     try:
         async with asyncio.timeout(3):
-            while not (current := store.get(trigger.id)) or current.last_status != "ok":
+            while not (current := saved_store.get(saved_trigger.id)) or current.last_status != "ok":
                 await asyncio.sleep(0.01)
-        message = submit_turn.await_args.args[0]
+        message = submit_mock.await_args.args[0]
         assert message.session_key == "unified:default"
         assert (message.channel, message.chat_id) == ("websocket", "chat-1")
     finally:
@@ -301,28 +357,28 @@ async def test_trigger_delivers_to_its_saved_session(tmp_path: Path) -> None:
         with suppress(asyncio.CancelledError):
             await task
 
-
-@pytest.mark.asyncio
-async def test_local_trigger_queue_submits_bound_inbound_message(tmp_path: Path) -> None:
-    store = LocalTriggerStore(tmp_path)
-    trigger = store.create(
+    # Submits bound inbound message with fresh turn metadata and records ok status/response.
+    bound_dir = tmp_path / "bound"
+    bound_dir.mkdir()
+    bound_store = LocalTriggerStore(bound_dir)
+    bound_trigger = bound_store.create(
         name="PR review",
         channel="websocket",
         chat_id="chat-1",
         session_key="websocket:chat-1",
         origin_metadata={"webui": True, WEBUI_TURN_METADATA_KEY: "old-turn"},
     )
-    delivery = store.enqueue(trigger.id, "Review PR #4502")
+    bound_delivery = bound_store.enqueue(bound_trigger.id, "Review PR #4502")
     submitted: list[InboundMessage] = []
 
-    async def _submit_turn(msg: InboundMessage):
+    async def _submit_bound(msg: InboundMessage):
         submitted.append(msg)
         return OutboundMessage(channel=msg.channel, chat_id=msg.chat_id, content="done")
 
     task = asyncio.create_task(
         run_local_trigger_queue(
-            store=store,
-            submit_turn=_submit_turn,
+            store=bound_store,
+            submit_turn=_submit_bound,
             is_channel_enabled=_channel_is_enabled,
             poll_interval_s=0.01,
         )
@@ -344,130 +400,81 @@ async def test_local_trigger_queue_submits_bound_inbound_message(tmp_path: Path)
     assert msg.sender_id == "trigger"
     assert msg.content == "Review PR #4502"
     assert msg.session_key_override == "websocket:chat-1"
-    assert msg.metadata[WEBUI_TURN_METADATA_KEY].startswith(f"trigger:{trigger.id}:")
+    assert msg.metadata[WEBUI_TURN_METADATA_KEY].startswith(f"trigger:{bound_trigger.id}:")
     assert msg.metadata[WEBUI_TURN_METADATA_KEY] != "old-turn"
     assert msg.metadata[WEBUI_MESSAGE_SOURCE_METADATA_KEY] == {
         "kind": "local_trigger",
         "label": "PR review",
     }
-    assert msg.metadata["_local_trigger"]["trigger_id"] == trigger.id
+    assert msg.metadata["_local_trigger"]["trigger_id"] == bound_trigger.id
     assert (
         msg.metadata["_local_trigger"]["persist_content"]
         == "Local trigger received: PR review\n\nReview PR #4502"
     )
-
-    stored = store.get(trigger.id)
+    stored = bound_store.get(bound_trigger.id)
     assert stored is not None
     assert stored.last_status == "ok"
     assert stored.last_run_at_ms is not None
-    assert store.claim_deliveries() == []
-    record = _read_run_record(store, delivery.id)
+    assert bound_store.claim_deliveries() == []
+    record = _read_run_record(bound_store, bound_delivery.id)
     assert record["status"] == "ok"
     assert record["response"] == "done"
-    assert record["trigger_id"] == trigger.id
+    assert record["trigger_id"] == bound_trigger.id
 
-
-@pytest.mark.asyncio
-async def test_local_trigger_queue_rejects_unavailable_target_channel(tmp_path: Path) -> None:
-    store = LocalTriggerStore(tmp_path)
-    trigger = store.create(
-        name="PR review",
-        channel="telegram",
-        chat_id="chat-1",
-        session_key="telegram:chat-1",
-    )
-    delivery = store.enqueue(trigger.id, "Review PR #4502")
-    submitted: list[InboundMessage] = []
-
-    async def _submit_turn(msg: InboundMessage):
-        submitted.append(msg)
-        return OutboundMessage(channel=msg.channel, chat_id=msg.chat_id, content="done")
-
-    task = asyncio.create_task(
-        run_local_trigger_queue(
-            store=store,
-            submit_turn=_submit_turn,
-            is_channel_enabled=lambda name: name == "websocket",
-            poll_interval_s=0.01,
-        )
-    )
-    try:
-        for _ in range(100):
-            stored = store.get(trigger.id)
-            if stored and stored.last_status == "error":
-                break
-            await asyncio.sleep(0.01)
-    finally:
-        task.cancel()
-        with suppress(asyncio.CancelledError):
-            await task
-
-    stored = store.get(trigger.id)
-    assert submitted == []
-    assert stored is not None
-    assert stored.last_status == "error"
-    assert stored.last_error == "target channel is not enabled: telegram"
-    assert store.claim_deliveries() == []
-    record = _read_run_record(store, delivery.id)
-    assert record["status"] == "error"
-    assert record["error"] == "target channel is not enabled: telegram"
-
-
-@pytest.mark.asyncio
-async def test_local_trigger_queue_waits_for_submitted_turn_before_ack(
-    tmp_path: Path,
-) -> None:
-    store = LocalTriggerStore(tmp_path)
-    trigger = store.create(
+    # Waits for submitted turn completion before acknowledging and clearing processing file.
+    ack_dir = tmp_path / "wait-ack"
+    ack_dir.mkdir()
+    ack_store = LocalTriggerStore(ack_dir)
+    ack_trigger = ack_store.create(
         name="CI review",
         channel="websocket",
         chat_id="chat-1",
         session_key="websocket:chat-1",
     )
-    delivery = store.enqueue(trigger.id, "Review failed CI")
-    submitted: list[InboundMessage] = []
+    ack_delivery = ack_store.enqueue(ack_trigger.id, "Review failed CI")
+    ack_submitted: list[InboundMessage] = []
     release = asyncio.Event()
 
-    async def _submit_turn(msg: InboundMessage):
-        submitted.append(msg)
+    async def _submit_waiting(msg: InboundMessage):
+        ack_submitted.append(msg)
         await release.wait()
         return None
 
     task = asyncio.create_task(
         run_local_trigger_queue(
-            store=store,
-            submit_turn=_submit_turn,
+            store=ack_store,
+            submit_turn=_submit_waiting,
             is_channel_enabled=_channel_is_enabled,
             poll_interval_s=0.01,
         )
     )
     try:
         for _ in range(100):
-            if submitted:
+            if ack_submitted:
                 break
             await asyncio.sleep(0.01)
 
-        assert len(submitted) == 1
-        assert list(store.processing_dir.glob("*.json"))
-        record = _read_run_record(store, delivery.id)
+        assert len(ack_submitted) == 1
+        assert list(ack_store.processing_dir.glob("*.json"))
+        record = _read_run_record(ack_store, ack_delivery.id)
         assert record["status"] == "processing"
-        stored = store.get(trigger.id)
+        stored = ack_store.get(ack_trigger.id)
         assert stored is not None
         assert stored.last_status is None
 
         release.set()
         for _ in range(100):
-            stored = store.get(trigger.id)
+            stored = ack_store.get(ack_trigger.id)
             if stored and stored.last_status == "ok":
                 break
             await asyncio.sleep(0.01)
 
-        assert not list(store.processing_dir.glob("*.json"))
-        stored = store.get(trigger.id)
+        assert not list(ack_store.processing_dir.glob("*.json"))
+        stored = ack_store.get(ack_trigger.id)
         assert stored is not None
         assert stored.last_status == "ok"
-        assert store.claim_deliveries() == []
-        record = _read_run_record(store, delivery.id)
+        assert ack_store.claim_deliveries() == []
+        record = _read_run_record(ack_store, ack_delivery.id)
         assert record["status"] == "ok"
     finally:
         task.cancel()
@@ -476,27 +483,74 @@ async def test_local_trigger_queue_waits_for_submitted_turn_before_ack(
 
 
 @pytest.mark.asyncio
-async def test_local_trigger_queue_requeues_when_submitted_turn_is_interrupted(
-    tmp_path: Path,
-) -> None:
-    store = LocalTriggerStore(tmp_path)
-    trigger = store.create(
+async def test_local_trigger_queue_error_and_interruption_handling(tmp_path: Path) -> None:
+    # Unavailable target channel records error without submitting a turn.
+    unavail_dir = tmp_path / "unavailable"
+    unavail_dir.mkdir()
+    unavail_store = LocalTriggerStore(unavail_dir)
+    unavail_trigger = unavail_store.create(
+        name="PR review",
+        channel="telegram",
+        chat_id="chat-1",
+        session_key="telegram:chat-1",
+    )
+    unavail_delivery = unavail_store.enqueue(unavail_trigger.id, "Review PR #4502")
+    submitted: list[InboundMessage] = []
+
+    async def _submit_unused(msg: InboundMessage):
+        submitted.append(msg)
+        return OutboundMessage(channel=msg.channel, chat_id=msg.chat_id, content="done")
+
+    task = asyncio.create_task(
+        run_local_trigger_queue(
+            store=unavail_store,
+            submit_turn=_submit_unused,
+            is_channel_enabled=lambda name: name == "websocket",
+            poll_interval_s=0.01,
+        )
+    )
+    try:
+        for _ in range(100):
+            stored = unavail_store.get(unavail_trigger.id)
+            if stored and stored.last_status == "error":
+                break
+            await asyncio.sleep(0.01)
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+
+    stored = unavail_store.get(unavail_trigger.id)
+    assert submitted == []
+    assert stored is not None
+    assert stored.last_status == "error"
+    assert stored.last_error == "target channel is not enabled: telegram"
+    assert unavail_store.claim_deliveries() == []
+    record = _read_run_record(unavail_store, unavail_delivery.id)
+    assert record["status"] == "error"
+    assert record["error"] == "target channel is not enabled: telegram"
+
+    # Interrupted turn requeues delivery with attempts=1 and interrupted run status.
+    interrupt_dir = tmp_path / "interrupted"
+    interrupt_dir.mkdir()
+    interrupt_store = LocalTriggerStore(interrupt_dir)
+    interrupt_trigger = interrupt_store.create(
         name="CI review",
         channel="websocket",
         chat_id="chat-1",
         session_key="websocket:chat-1",
     )
-    delivery = store.enqueue(trigger.id, "Review failed CI")
+    interrupt_delivery = interrupt_store.enqueue(interrupt_trigger.id, "Review failed CI")
     started = asyncio.Event()
 
-    async def _submit_turn(_msg: InboundMessage):
+    async def _submit_hang(_msg: InboundMessage):
         started.set()
         await asyncio.Future()
 
     task = asyncio.create_task(
         run_local_trigger_queue(
-            store=store,
-            submit_turn=_submit_turn,
+            store=interrupt_store,
+            submit_turn=_submit_hang,
             is_channel_enabled=_channel_is_enabled,
             poll_interval_s=0.01,
         )
@@ -507,12 +561,12 @@ async def test_local_trigger_queue_requeues_when_submitted_turn_is_interrupted(
         with suppress(asyncio.CancelledError):
             await task
 
-        reclaimed = store.claim_deliveries()
+        reclaimed = interrupt_store.claim_deliveries()
         assert len(reclaimed) == 1
-        assert reclaimed[0].trigger_id == trigger.id
+        assert reclaimed[0].trigger_id == interrupt_trigger.id
         assert reclaimed[0].attempts == 1
         assert reclaimed[0].last_error == "CancelledError"
-        record = _read_run_record(store, delivery.id)
+        record = _read_run_record(interrupt_store, interrupt_delivery.id)
         assert record["status"] == "interrupted"
         assert record["attempts"] == 1
     finally:
@@ -520,49 +574,47 @@ async def test_local_trigger_queue_requeues_when_submitted_turn_is_interrupted(
         with suppress(asyncio.CancelledError):
             await task
 
-
-@pytest.mark.asyncio
-async def test_local_trigger_queue_does_not_retry_completed_agent_failure(
-    tmp_path: Path,
-) -> None:
-    store = LocalTriggerStore(tmp_path)
-    trigger = store.create(
+    # Completed AutomationTurnError records error without retrying or leaving failed files.
+    fail_dir = tmp_path / "agent-failure"
+    fail_dir.mkdir()
+    fail_store = LocalTriggerStore(fail_dir)
+    fail_trigger = fail_store.create(
         name="CI review",
         channel="websocket",
         chat_id="chat-1",
         session_key="websocket:chat-1",
     )
-    delivery = store.enqueue(trigger.id, "Review failed CI")
-    started = asyncio.Event()
+    fail_delivery = fail_store.enqueue(fail_trigger.id, "Review failed CI")
+    fail_started = asyncio.Event()
 
-    async def _submit_turn(_msg: InboundMessage):
-        started.set()
+    async def _submit_error(_msg: InboundMessage):
+        fail_started.set()
         raise AutomationTurnError("model failed")
 
     task = asyncio.create_task(
         run_local_trigger_queue(
-            store=store,
-            submit_turn=_submit_turn,
+            store=fail_store,
+            submit_turn=_submit_error,
             is_channel_enabled=_channel_is_enabled,
             poll_interval_s=0.01,
         )
     )
     try:
-        await asyncio.wait_for(started.wait(), timeout=1)
+        await asyncio.wait_for(fail_started.wait(), timeout=1)
         for _ in range(100):
-            stored = store.get(trigger.id)
+            stored = fail_store.get(fail_trigger.id)
             if stored and stored.last_status == "error":
                 break
             await asyncio.sleep(0.01)
 
-        stored = store.get(trigger.id)
+        stored = fail_store.get(fail_trigger.id)
         assert stored is not None
         assert stored.last_status == "error"
         assert stored.last_error == "model failed"
-        assert store.claim_deliveries() == []
-        assert not list(store.processing_dir.glob("*.json"))
-        assert not list(store.failed_dir.glob("*.json"))
-        record = _read_run_record(store, delivery.id)
+        assert fail_store.claim_deliveries() == []
+        assert not list(fail_store.processing_dir.glob("*.json"))
+        assert not list(fail_store.failed_dir.glob("*.json"))
+        record = _read_run_record(fail_store, fail_delivery.id)
         assert record["status"] == "error"
         assert record["error"] == "model failed"
     finally:
@@ -571,51 +623,8 @@ async def test_local_trigger_queue_does_not_retry_completed_agent_failure(
             await task
 
 
-@pytest.mark.asyncio
-async def test_local_trigger_queue_recovers_processing_delivery_on_start(
-    tmp_path: Path,
-) -> None:
-    store = LocalTriggerStore(tmp_path)
-    trigger = store.create(
-        name="PR review",
-        channel="websocket",
-        chat_id="chat-1",
-        session_key="websocket:chat-1",
-    )
-    store.enqueue(trigger.id, "Review PR #4591")
-    assert len(store.claim_deliveries()) == 1
-    submitted: list[InboundMessage] = []
-
-    async def _submit_turn(msg: InboundMessage):
-        submitted.append(msg)
-        return None
-
-    restarted = LocalTriggerStore(tmp_path)
-    task = asyncio.create_task(
-        run_local_trigger_queue(
-            store=restarted,
-            submit_turn=_submit_turn,
-            is_channel_enabled=_channel_is_enabled,
-            poll_interval_s=0.01,
-        )
-    )
-    try:
-        for _ in range(100):
-            if submitted:
-                break
-            await asyncio.sleep(0.01)
-    finally:
-        task.cancel()
-        with suppress(asyncio.CancelledError):
-            await task
-
-    assert len(submitted) == 1
-    assert submitted[0].content == "Review PR #4591"
-    assert submitted[0].metadata["_local_trigger"]["trigger_id"] == trigger.id
-    assert restarted.claim_deliveries() == []
-
-
-def test_local_trigger_from_dict_accepts_null_run_at_ms() -> None:
+def test_local_trigger_types_from_dict_coercion_and_null_defaults() -> None:
+    # Null timestamps and attempt counts coerce to 0.
     trigger = LocalTrigger.from_dict(
         {
             "id": "t1",
@@ -645,9 +654,8 @@ def test_local_trigger_from_dict_accepts_null_run_at_ms() -> None:
     assert delivery.created_at_ms == 0
     assert delivery.attempts == 0
 
-
-def test_local_trigger_from_dict_coerces_string_last_run_at_ms() -> None:
-    trigger = LocalTrigger.from_dict(
+    # String lastRunAtMs coerces to int; null stays None.
+    coerced = LocalTrigger.from_dict(
         {
             "id": "t1",
             "name": "n",
@@ -660,8 +668,8 @@ def test_local_trigger_from_dict_coerces_string_last_run_at_ms() -> None:
             "updatedAtMs": 1,
         }
     )
-    assert trigger.last_run_at_ms == 1710000000000
-    assert trigger.last_run_at_ms < 1710000000001
+    assert coerced.last_run_at_ms == 1710000000000
+    assert coerced.last_run_at_ms < 1710000000001
 
     trigger_null = LocalTrigger.from_dict(
         {
@@ -676,9 +684,8 @@ def test_local_trigger_from_dict_coerces_string_last_run_at_ms() -> None:
     )
     assert trigger_null.last_run_at_ms is None
 
-
-def test_local_trigger_from_dict_accepts_null_run_history() -> None:
-    trigger = LocalTrigger.from_dict(
+    # Null runHistory normalizes to an empty list.
+    null_history = LocalTrigger.from_dict(
         {
             "id": "t1",
             "name": "n",
@@ -691,4 +698,4 @@ def test_local_trigger_from_dict_accepts_null_run_history() -> None:
             "updatedAtMs": 1,
         }
     )
-    assert trigger.run_history == []
+    assert null_history.run_history == []

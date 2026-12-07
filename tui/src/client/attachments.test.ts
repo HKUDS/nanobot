@@ -4,7 +4,7 @@ import { pastedFilePath, uploadAttachments } from "../../../packages/client-even
 const originalFetch = globalThis.fetch
 afterEach(() => { globalThis.fetch = originalFetch })
 
-test("recognizes whole paths across native platforms without consuming prose, code, URLs or fakepath", () => {
+test("parses native file paths without false positives and uploads only non-local attachment bytes", async () => {
   for (const [text, path] of [
     ['"C:\\project\\my clip.mp4"', "C:\\project\\my clip.mp4"],
     ["'./clips/my clip.webm'", "./clips/my clip.webm"],
@@ -16,9 +16,7 @@ test("recognizes whole paths across native platforms without consuming prose, co
   ]) expect(pastedFilePath(text!)).toBe(path!)
   for (const text of ["please read ./file.txt", "const p = './file.txt'", "https://host/clip.mp4",
     "C:\\fakepath\\clip.mp4", "line\n./clip.mp4", "`./clip.mp4`"]) expect(pastedFilePath(text)).toBeNull()
-})
 
-test("local paths send zero HTTP bodies; mixed batches upload only the required bytes", async () => {
   const requests: { url: string; body: Blob }[] = []
   globalThis.fetch = (async (url, init) => {
     requests.push({ url: String(url), body: init?.body as Blob })

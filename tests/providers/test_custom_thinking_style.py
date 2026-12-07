@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import pytest
+from pydantic import ValidationError
+
 from nanobot.config.schema import Config, ProviderConfig, ProvidersConfig
 from nanobot.providers.factory import provider_signature
 from nanobot.providers.registry import create_dynamic_spec
@@ -7,58 +10,35 @@ from nanobot.providers.registry import create_dynamic_spec
 
 class TestCustomProviderThinkingStyle:
 
-    def test_default_thinking_style_is_none(self) -> None:
-        cfg = ProviderConfig()
-        assert cfg.thinking_style is None
+    def test_dynamic_spec_thinking_style_defaults_and_variants(self) -> None:
+        assert create_dynamic_spec("custom").thinking_style == ""
+        for style in ("thinking_type", "enable_thinking", "reasoning_split"):
+            assert create_dynamic_spec("custom", thinking_style=style).thinking_style == style
 
-    def test_create_dynamic_spec_default(self) -> None:
-        spec = create_dynamic_spec("custom")
-        assert spec.thinking_style == ""
+    def test_provider_config_thinking_style_parsing_and_validation(self) -> None:
+        assert ProviderConfig().thinking_style is None
+        assert ProviderConfig.model_validate({"thinkingStyle": "thinking_type"}).thinking_style == "thinking_type"
 
-    def test_create_dynamic_spec_with_thinking_type(self) -> None:
-        spec = create_dynamic_spec("custom", thinking_style="thinking_type")
-        assert spec.thinking_style == "thinking_type"
-
-    def test_create_dynamic_spec_with_enable_thinking(self) -> None:
-        spec = create_dynamic_spec("custom", thinking_style="enable_thinking")
-        assert spec.thinking_style == "enable_thinking"
-
-    def test_create_dynamic_spec_with_reasoning_split(self) -> None:
-        spec = create_dynamic_spec("custom", thinking_style="reasoning_split")
-        assert spec.thinking_style == "reasoning_split"
-
-    def test_provider_config_accepts_camel_case(self) -> None:
-        cfg = ProviderConfig.model_validate({"thinkingStyle": "thinking_type"})
-        assert cfg.thinking_style == "thinking_type"
-
-    def test_providers_config_custom_has_thinking_style(self) -> None:
-        data = {
+        pc = ProvidersConfig.model_validate({
             "custom": {
                 "apiKey": "sk-test",
                 "apiBase": "https://example.com/v1",
                 "thinkingStyle": "enable_thinking",
             }
-        }
-        pc = ProvidersConfig.model_validate(data)
+        })
         assert pc.custom.thinking_style == "enable_thinking"
 
-    def test_invalid_thinking_style_raises_with_clear_message(self) -> None:
-        """An invalid thinking_style must raise a ValidationError whose message
-        lists the valid options (not just Pydantic's generic Literal error)."""
-        import pytest
-        from pydantic import ValidationError
-
+        # Invalid thinking_style must raise a ValidationError listing the valid options.
         with pytest.raises(ValidationError) as exc_info:
             ProviderConfig.model_validate({"thinkingStyle": "thinking_typ"})
-
         message = str(exc_info.value)
         assert "Invalid thinking_style" in message
         assert "thinking_type" in message
         assert "enable_thinking" in message
         assert "reasoning_split" in message
 
-    def test_provider_signature_tracks_dynamic_primary_thinking_style(self) -> None:
-        before = Config.model_validate(
+    def test_provider_signature_tracks_dynamic_primary_and_fallback_thinking_style(self) -> None:
+        primary_before = Config.model_validate(
             {
                 "agents": {"defaults": {"modelPreset": "primary"}},
                 "modelPresets": {
@@ -72,13 +52,11 @@ class TestCustomProviderThinkingStyle:
                 },
             }
         )
-        after = before.model_copy(deep=True)
-        after.providers.model_extra["tenant"].thinking_style = "enable_thinking"
+        primary_after = primary_before.model_copy(deep=True)
+        primary_after.providers.model_extra["tenant"].thinking_style = "enable_thinking"
+        assert provider_signature(primary_before) != provider_signature(primary_after)
 
-        assert provider_signature(before) != provider_signature(after)
-
-    def test_provider_signature_tracks_dynamic_fallback_thinking_style(self) -> None:
-        before = Config.model_validate(
+        fallback_before = Config.model_validate(
             {
                 "agents": {
                     "defaults": {
@@ -99,7 +77,6 @@ class TestCustomProviderThinkingStyle:
                 },
             }
         )
-        after = before.model_copy(deep=True)
-        after.providers.model_extra["tenant"].thinking_style = "enable_thinking"
-
-        assert provider_signature(before) != provider_signature(after)
+        fallback_after = fallback_before.model_copy(deep=True)
+        fallback_after.providers.model_extra["tenant"].thinking_style = "enable_thinking"
+        assert provider_signature(fallback_before) != provider_signature(fallback_after)

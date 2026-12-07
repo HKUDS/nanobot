@@ -110,60 +110,93 @@ test("settings reentry reuses tools immediately and refreshes expired catalogs w
 });
 
 
-test("reveals MCP tools hidden by Ready only without switching tool type", async ({ page }) => {
-  await page.route("**/api/settings/cli-apps", route => route.fulfill({ json: { apps: [{
-    name: "fixture-cli", display_name: "Fixture CLI", category: "tools", description: "Fixture app",
-    requires: "", source: "catalog", entry_point: "fixture-cli", install_supported: true,
-    installed: true, available: true, status: "installed", skill_installed: false,
-  }], installed_count: 1 } }));
-  await page.route("**/api/settings/mcp-presets", route => route.fulfill({ json: { presets: [{
-    name: "fixture-mcp", display_name: "Fixture MCP", category: "tools", description: "Fixture MCP tool",
-    requires: "", transport: "stdio", source: "builtin", install_supported: true,
-    installed: true, configured: true, enabled: false, available: false, status: "disabled",
-    required_fields: [], docs_url: "", note: "", connection_summary: "",
-  }], installed_count: 1 } }));
-  await page.goto("/browser/fixture.html?case=tools-catalog&layout&lang=zh-CN");
-  await expect(page.getByRole("heading", { name: "Fixture CLI", exact: true })).toBeVisible();
-  const ready = page.getByRole("switch", { name: "仅显示就绪" });
-  await expect(ready).toBeChecked();
-  await selectRadio(page, "工具类型", "MCP");
-  await expect(page.getByText("还没有就绪的工具", { exact: true })).toBeVisible();
-  const search = page.getByRole("textbox", { name: "搜索工具" });
-  await search.fill("fixture");
-  await ready.click();
-  await expect(search).toHaveValue("fixture");
-  await expect(ready).not.toBeChecked();
-  await expect(page.getByRole("radio", { name: "MCP", exact: true })).toBeChecked();
-  await expect(page.getByRole("heading", { name: "Fixture MCP", exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Fixture CLI", exact: true })).toHaveCount(0);
+test("reveals hidden MCP tools and opens generated plugins from CLI apps", async ({ browser, baseURL }) => {
+  {
+    const context = await browser.newContext({ baseURL });
+    try {
+      const page = await context.newPage();
+      await page.route("**/api/settings/cli-apps", route => route.fulfill({ json: { apps: [{
+        name: "fixture-cli", display_name: "Fixture CLI", category: "tools", description: "Fixture app",
+        requires: "", source: "catalog", entry_point: "fixture-cli", install_supported: true,
+        installed: true, available: true, status: "installed", skill_installed: false,
+      }], installed_count: 1 } }));
+      await page.route("**/api/settings/mcp-presets", route => route.fulfill({ json: { presets: [{
+        name: "fixture-mcp", display_name: "Fixture MCP", category: "tools", description: "Fixture MCP tool",
+        requires: "", transport: "stdio", source: "builtin", install_supported: true,
+        installed: true, configured: true, enabled: false, available: false, status: "disabled",
+        required_fields: [], docs_url: "", note: "", connection_summary: "",
+      }], installed_count: 1 } }));
+      await page.goto("/browser/fixture.html?case=tools-catalog&layout&lang=zh-CN");
+      await expect(page.getByRole("heading", { name: "Fixture CLI", exact: true })).toBeVisible();
+      const ready = page.getByRole("switch", { name: "仅显示就绪" });
+      await expect(ready).toBeChecked();
+      await selectRadio(page, "工具类型", "MCP");
+      await expect(page.getByText("还没有就绪的工具", { exact: true })).toBeVisible();
+      const search = page.getByRole("textbox", { name: "搜索工具" });
+      await search.fill("fixture");
+      await ready.click();
+      await expect(search).toHaveValue("fixture");
+      await expect(ready).not.toBeChecked();
+      await expect(page.getByRole("radio", { name: "MCP", exact: true })).toBeChecked();
+      await expect(page.getByRole("heading", { name: "Fixture MCP", exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Fixture CLI", exact: true })).toHaveCount(0);
+    } finally {
+      await context.close();
+    }
+  }
+  {
+    const context = await browser.newContext({ baseURL });
+    try {
+      const page = await context.newPage();
+      await page.route("**/api/settings/cli-apps", route => route.fulfill({ json: { apps: [{
+        name: "fixture-cli", display_name: "Fixture CLI", category: "tools", description: "Fixture app",
+        requires: "", source: "catalog", entry_point: "fixture-cli", install_supported: true,
+        installed: true, available: true, status: "installed", skill_installed: true,
+      }], installed_count: 1 } }));
+      await page.route("**/api/settings/mcp-presets", route => route.fulfill({ json: { presets: [{
+        name: "plugin-cli-app-fixture-cli", display_name: "Generated plugin", category: "Plugin",
+        description: "Generated skill", requires: "", transport: "stdio", source: "agent-plugin",
+        managed_by_cli: "fixture-cli", install_supported: false, installed: true, configured: true,
+        enabled: true, available: true, status: "enabled", required_fields: [], docs_url: "", note: "", connection_summary: "",
+      }], installed_count: 1 } }));
+      await page.goto("/browser/fixture.html?case=tools-catalog");
+      await expect(page.getByRole("heading", { name: "Fixture CLI", exact: true })).toBeVisible();
+      await page.getByRole("button", { name: "App ready", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Agent Plugin", exact: true }).click();
+      await expect(page.getByRole("dialog", { name: "Generated plugin" })).toBeVisible();
+      await expect(page.getByRole("dialog").getByRole("button", { name: "Disable" })).toBeVisible();
+    } finally {
+      await context.close();
+    }
+  }
 });
 
+test("keeps Apps section controls usable on narrow screens across supported locales", async ({ page }) => {
+  test.setTimeout(120_000);
+  const width = 320;
+  await page.setViewportSize({ width, height: 800 });
+  await page.route("**/api/settings/cli-apps", route => route.fulfill({ json: { apps: [], installed_count: 0 } }));
+  await page.route("**/api/settings/mcp-presets", route => route.fulfill({ json: { presets: [], installed_count: 0 } }));
+  await page.route("**/api/settings/nanobot-features", route => route.fulfill({ json: { features: [], enabled_count: 0 } }));
+  await page.route("**/api/webui/skills/trending?**", route => route.fulfill({ json: { skills: [] } }));
+  const controls = page.locator(".catalog-controls");
+  async function expectControlsFit(count: number) {
+    const targets = page.locator(".catalog-tabs > button, .catalog-controls label");
+    await expect(targets).toHaveCount(count);
+    const geometry = await targets.evaluateAll(elements => elements.map(element => {
+      const bounds = element.getBoundingClientRect();
+      return {
+        label: element.textContent,
+        left: bounds.left,
+        right: bounds.right,
+        fits: element.scrollWidth <= element.clientWidth
+          && (!element.matches("button") || element.scrollHeight <= element.clientHeight),
+      };
+    }));
+    expect(geometry.filter(item => item.left < 0 || item.right > width || !item.fits)).toEqual([]);
+  }
 
-for (const { code: locale } of supportedLocales) {
-  test(`keeps Apps section controls usable on narrow screens in ${locale}`, async ({ page }) => {
-    const width = 320;
-    await page.setViewportSize({ width, height: 800 });
-    await page.route("**/api/settings/cli-apps", route => route.fulfill({ json: { apps: [], installed_count: 0 } }));
-    await page.route("**/api/settings/mcp-presets", route => route.fulfill({ json: { presets: [], installed_count: 0 } }));
-    await page.route("**/api/settings/nanobot-features", route => route.fulfill({ json: { features: [], enabled_count: 0 } }));
-    await page.route("**/api/webui/skills/trending?**", route => route.fulfill({ json: { skills: [] } }));
-    const controls = page.locator(".catalog-controls");
-    async function expectControlsFit(count: number) {
-      const targets = page.locator(".catalog-tabs > button, .catalog-controls label");
-      await expect(targets).toHaveCount(count);
-      const geometry = await targets.evaluateAll(elements => elements.map(element => {
-        const bounds = element.getBoundingClientRect();
-        return {
-          label: element.textContent,
-          left: bounds.left,
-          right: bounds.right,
-          fits: element.scrollWidth <= element.clientWidth
-            && (!element.matches("button") || element.scrollHeight <= element.clientHeight),
-        };
-      }));
-      expect(geometry.filter(item => item.left < 0 || item.right > width || !item.fits)).toEqual([]);
-    }
-
+  for (const { code: locale } of supportedLocales) {
     await page.goto(`/browser/fixture.html?case=tools-catalog&lang=${locale}`);
     const types = page.getByRole("radiogroup").getByRole("radio");
     const status = controls.getByRole("switch");
@@ -199,28 +232,7 @@ for (const { code: locale } of supportedLocales) {
     await status.locator("..").locator(":scope > span").click();
     await expect(status).toBeChecked();
     await expect(status).toBeFocused();
-  });
-}
-
-
-test("opens the generated plugin from its CLI app", async ({ page }) => {
-  await page.route("**/api/settings/cli-apps", route => route.fulfill({ json: { apps: [{
-    name: "fixture-cli", display_name: "Fixture CLI", category: "tools", description: "Fixture app",
-    requires: "", source: "catalog", entry_point: "fixture-cli", install_supported: true,
-    installed: true, available: true, status: "installed", skill_installed: true,
-  }], installed_count: 1 } }));
-  await page.route("**/api/settings/mcp-presets", route => route.fulfill({ json: { presets: [{
-    name: "plugin-cli-app-fixture-cli", display_name: "Generated plugin", category: "Plugin",
-    description: "Generated skill", requires: "", transport: "stdio", source: "agent-plugin",
-    managed_by_cli: "fixture-cli", install_supported: false, installed: true, configured: true,
-    enabled: true, available: true, status: "enabled", required_fields: [], docs_url: "", note: "", connection_summary: "",
-  }], installed_count: 1 } }));
-  await page.goto("/browser/fixture.html?case=tools-catalog");
-  await expect(page.getByRole("heading", { name: "Fixture CLI", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "App ready", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Agent Plugin", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "Generated plugin" })).toBeVisible();
-  await expect(page.getByRole("dialog").getByRole("button", { name: "Disable" })).toBeVisible();
+  }
 });
 
 
@@ -393,60 +405,73 @@ async function catalogGeometry(page: Page, startup = false) {
   })));
 }
 
-for (const width of [390, 1440]) test(`Apps startup skeleton shares the loaded toolbar geometry at ${width}px`, async ({ page }) => {
-  await page.setViewportSize({ width, height: 900 });
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.route("**/api/settings/cli-apps", route => route.fulfill({ json: { apps: [], installed_count: 0 } }));
-  await page.route("**/api/settings/mcp-presets", route => route.fulfill({ json: { presets: [], installed_count: 0 } }));
-  await page.route("**/api/settings/nanobot-features", route => route.fulfill({ json: { features: [], enabled_count: 0 } }));
-  for (const section of ["apps", "skills", "channels"]) {
-    const url = `/browser/fixture.html?case=tools-catalog&layout&section=${section}`;
-    await page.goto(url);
-    await expect(page.locator(".catalog-search input")).toBeVisible();
-    const loaded = await catalogGeometry(page);
-    await page.goto(`${url}&startup`);
-    await expect(page.locator(".startup-search")).toBeVisible();
-    expect(await catalogGeometry(page, true), section).toEqual(loaded);
-  }
-});
+test("Apps startup skeletons and Automations share toolbar and conversation column geometry across widths", async ({ context }) => {
+  for (const width of [390, 1440]) {
+    {
+      const page = await context.newPage();
+      try {
+        await page.setViewportSize({ width, height: 900 });
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await page.route("**/api/settings/cli-apps", route => route.fulfill({ json: { apps: [], installed_count: 0 } }));
+        await page.route("**/api/settings/mcp-presets", route => route.fulfill({ json: { presets: [], installed_count: 0 } }));
+        await page.route("**/api/settings/nanobot-features", route => route.fulfill({ json: { features: [], enabled_count: 0 } }));
+        for (const section of ["apps", "skills", "channels"]) {
+          const url = `/browser/fixture.html?case=tools-catalog&layout&section=${section}`;
+          await page.goto(url);
+          await expect(page.locator(".catalog-search input")).toBeVisible();
+          const loaded = await catalogGeometry(page);
+          await page.goto(`${url}&startup`);
+          await expect(page.locator(".startup-search")).toBeVisible();
+          expect(await catalogGeometry(page, true), section).toEqual(loaded);
+        }
+      } finally {
+        await page.close();
+      }
+    }
+    {
+      const page = await context.newPage();
+      try {
+        await page.setViewportSize({ width, height: 900 });
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await page.route("**/api/settings/cli-apps", route => route.fulfill({ json: { apps: [], installed_count: 0 } }));
+        await page.route("**/api/settings/mcp-presets", route => route.fulfill({ json: { presets: [], installed_count: 0 } }));
+        await page.route("**/api/webui/automations", route => route.fulfill({ json: { jobs: [] } }));
 
-for (const width of [390, 1440]) test(`Apps and Automations share the conversation column at ${width}px`, async ({ page }) => {
-  await page.setViewportSize({ width, height: 900 });
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.route("**/api/settings/cli-apps", route => route.fulfill({ json: { apps: [], installed_count: 0 } }));
-  await page.route("**/api/settings/mcp-presets", route => route.fulfill({ json: { presets: [], installed_count: 0 } }));
-  await page.route("**/api/webui/automations", route => route.fulfill({ json: { jobs: [] } }));
+        const bounds = async (selector: string) => {
+          const target = page.locator(selector);
+          await expect(target).toBeVisible();
+          const { x, width } = (await target.boundingBox())!;
+          return { x, width };
+        };
+        const fixture = "/browser/fixture.html?case=tools-catalog&layout";
+        await page.goto(fixture);
+        const apps = await bounds(".catalog-search input");
+        await page.goto(`${fixture}&section=automations`);
+        expect(await bounds(".automation-panel")).toEqual(apps);
+        expect(await bounds(".automation-create-composer .thread-composer-surface")).toEqual(apps);
+        await expect(page.locator(width === 1440 ? ".automation-calendar-grid" : ".automation-calendar-agenda")).toBeVisible();
+        await page.goto(`${fixture}&section=automations&startup`);
+        expect(await bounds(".startup-calendar")).toEqual(apps);
 
-  const bounds = async (selector: string) => {
-    const target = page.locator(selector);
-    await expect(target).toBeVisible();
-    const { x, width } = (await target.boundingBox())!;
-    return { x, width };
-  };
-  const fixture = "/browser/fixture.html?case=tools-catalog&layout";
-  await page.goto(fixture);
-  const apps = await bounds(".catalog-search input");
-  await page.goto(`${fixture}&section=automations`);
-  expect(await bounds(".automation-panel")).toEqual(apps);
-  expect(await bounds(".automation-create-composer .thread-composer-surface")).toEqual(apps);
-  await expect(page.locator(width === 1440 ? ".automation-calendar-grid" : ".automation-calendar-agenda")).toBeVisible();
-  await page.goto(`${fixture}&section=automations&startup`);
-  expect(await bounds(".startup-calendar")).toEqual(apps);
-
-  if (width === 1440) {
-    await page.route("**/api/commands", route => route.fulfill({ json: { commands: [] } }));
-    await page.route("**/api/sessions/*/webui-thread?*", route => route.fulfill({ json: {
-      schemaVersion: 3, projection: "events", events: [], has_more: false,
-    } }));
-    await page.routeWebSocket("**/answer-order-socket", route => route.onMessage(raw => {
-      const frame = JSON.parse(String(raw));
-      if (frame.type !== "attach") return;
-      route.send(JSON.stringify({ event: "attached", chat_id: frame.chat_id }));
-      route.send(JSON.stringify({ event: "user_message", chat_id: frame.chat_id,
-        turn_id: "layout-turn", text: "An existing conversation", starts_turn: true,
-      }));
-    }));
-    await page.goto("/browser/fixture.html?case=answer-order");
-    expect(await bounds('[data-layout="thread"] .thread-composer-surface')).toEqual(apps);
+        if (width === 1440) {
+          await page.route("**/api/commands", route => route.fulfill({ json: { commands: [] } }));
+          await page.route("**/api/sessions/*/webui-thread?*", route => route.fulfill({ json: {
+            schemaVersion: 3, projection: "events", events: [], has_more: false,
+          } }));
+          await page.routeWebSocket("**/answer-order-socket", route => route.onMessage(raw => {
+            const frame = JSON.parse(String(raw));
+            if (frame.type !== "attach") return;
+            route.send(JSON.stringify({ event: "attached", chat_id: frame.chat_id }));
+            route.send(JSON.stringify({ event: "user_message", chat_id: frame.chat_id,
+              turn_id: "layout-turn", text: "An existing conversation", starts_turn: true,
+            }));
+          }));
+          await page.goto("/browser/fixture.html?case=answer-order");
+          expect(await bounds('[data-layout="thread"] .thread-composer-surface')).toEqual(apps);
+        }
+      } finally {
+        await page.close();
+      }
+    }
   }
 });

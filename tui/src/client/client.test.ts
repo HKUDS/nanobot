@@ -79,8 +79,8 @@ describe("Desktop attach-only protocol", () => {
       Object.defineProperty(globalThis, "WebSocket", { configurable: true, value: original })
     }
   }
-  for (const terminal of [undefined, { protocolVersion: 2, gatewayId }, { protocolVersion: 1, gatewayId: "other" }]) {
-    test(`rejects missing or changed handshake before any mutation: ${JSON.stringify(terminal)}`, async () => {
+  test("rejects missing, changed, or incomplete handshake frames before any mutation", async () => {
+    for (const terminal of [undefined, { protocolVersion: 2, gatewayId }, { protocolVersion: 1, gatewayId: "other" }]) {
       await fixture(async (client, socket, statuses, attempts) => {
         expect(() => client.newChat()).toThrow("Desktop identity not verified")
         await expect(client.updateRecovery("continue", "chat", "recovery")).rejects.toThrow("Desktop identity not verified")
@@ -91,9 +91,21 @@ describe("Desktop attach-only protocol", () => {
         expect(statuses.at(-1)).toBe("error")
         expect(attempts()).toBe(1)
       })
-    })
-  }
-  test("connects once, never replays a task and never reconnects after a disconnect", async () => {
+    }
+    for (const fields of [{}, { chat_id: "" }, { chat_id: 1, client_id: "test" }, { chat_id: "", client_id: null }]) {
+      await fixture(async (client, socket, statuses, attempts) => {
+        socket.emit("message", { data: JSON.stringify({ event: "ready", terminal: { protocolVersion: 1, gatewayId }, ...fields }) })
+        expect(() => client.newChat()).toThrow("Desktop identity not verified")
+        await expect(client.updateRecovery("continue", "chat", "recovery")).rejects.toThrow("Desktop identity not verified")
+        await Bun.sleep(20)
+        expect(socket.sent).toHaveLength(0)
+        expect(socket.readyState).toBe(3)
+        expect(statuses.at(-1)).toBe("error")
+        expect(attempts()).toBe(1)
+      })
+    }
+  })
+  test("connects once without replay/reconnect, validates edit receipts, and exits without lifecycle commands", async () => {
     await fixture(async (client, socket, statuses, attempts) => {
       socket.emit("message", { data: JSON.stringify({ event: "ready", chat_id: "", client_id: "test", terminal: { protocolVersion: 1, gatewayId } }) })
       expect(socket.sent.map((frame) => JSON.parse(frame).type)).toEqual(["new_chat"])
@@ -106,22 +118,6 @@ describe("Desktop attach-only protocol", () => {
       expect(() => client.send("another task")).toThrow()
       expect(statuses.at(-1)).toBe("error")
     })
-  })
-  for (const fields of [{}, { chat_id: "" }, { chat_id: 1, client_id: "test" }, { chat_id: "", client_id: null }]) {
-    test(`rejects an incomplete ready frame even with matching identity: ${JSON.stringify(fields)}`, async () => {
-      await fixture(async (client, socket, statuses, attempts) => {
-        socket.emit("message", { data: JSON.stringify({ event: "ready", terminal: { protocolVersion: 1, gatewayId }, ...fields }) })
-        expect(() => client.newChat()).toThrow("Desktop identity not verified")
-        await expect(client.updateRecovery("continue", "chat", "recovery")).rejects.toThrow("Desktop identity not verified")
-        await Bun.sleep(20)
-        expect(socket.sent).toHaveLength(0)
-        expect(socket.readyState).toBe(3)
-        expect(statuses.at(-1)).toBe("error")
-        expect(attempts()).toBe(1)
-      })
-    })
-  }
-  test("edits only in the attached chat and requires a matching accepted mutation receipt", async () => {
     await fixture(async (client, socket) => {
       await expect(client.editMessage("user:old", "new text", "new-turn")).rejects.toThrow("chat is not ready")
       socket.emit("message", { data: JSON.stringify({ event: "ready", chat_id: "", client_id: "test", terminal: { protocolVersion: 1, gatewayId } }) })
@@ -147,8 +143,6 @@ describe("Desktop attach-only protocol", () => {
       failed.reply({ ok: false, error: { status: 409, message: "edit_source_changed" } })
       await expect(failed.pending).rejects.toThrow("edit_source_changed")
     })
-  })
-  test("explicit client exit sends no lifecycle command", async () => {
     await fixture(async (client, socket) => {
       client.close()
       expect(socket.sent).toHaveLength(0)
@@ -158,625 +152,727 @@ describe("Desktop attach-only protocol", () => {
 })
 
 describe("gateway protocol", () => {
-  test("bootstraps fresh websocket and API credentials", async () => {
-    const original = globalThis.fetch
-    let headers: Headers | undefined
-    globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
-      headers = new Headers(init?.headers)
-      return new Response(JSON.stringify({
-        ws_url: "ws://nanobot.test/ws?mode=local",
-        token: "socket token",
-        api_token: "api-token",
-      }))
-    }) as typeof fetch
+  test("bootstraps credentials, classifies health, rejects malformed bootstrap, and retries 401 once", async () => {
+    // Bootstraps fresh websocket and API credentials
+    {
+      const original = globalThis.fetch
+      let headers: Headers | undefined
+      globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+        headers = new Headers(init?.headers)
+        return new Response(JSON.stringify({
+          ws_url: "ws://nanobot.test/ws?mode=local",
+          token: "socket token",
+          api_token: "api-token",
+        }))
+      }) as typeof fetch
 
-    try {
-      const connection = await fetchGatewayConnection(
-        "http://nanobot.test/webui/bootstrap",
-        "bootstrap-secret",
-        "http://nanobot.test",
-        "tui-42",
+      try {
+        const connection = await fetchGatewayConnection(
+          "http://nanobot.test/webui/bootstrap",
+          "bootstrap-secret",
+          "http://nanobot.test",
+          "tui-42",
+        )
+        expect(headers?.get("X-Nanobot-Auth")).toBe("bootstrap-secret")
+        expect(connection).toEqual({
+          wsUrl: "ws://nanobot.test/ws?mode=local&token=socket+token&client_id=tui-42",
+          apiUrl: "http://nanobot.test",
+          apiToken: "api-token",
+        })
+      } finally {
+        globalThis.fetch = original
+      }
+    }
+
+    // Classifies gateway health without sending credentials
+    {
+      const original = globalThis.fetch
+      const requests: Array<{ url: string; headers: Headers }> = []
+      const responses = [
+        new Response(JSON.stringify({
+          status: "degraded",
+          process: "alive",
+          ready: false,
+          websocket: "unavailable",
+        }), { status: 503 }),
+        new Response(JSON.stringify({
+          status: "ok",
+          process: "alive",
+          ready: true,
+          websocket: "running",
+        })),
+        new Response("not json"),
+      ]
+      globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) => {
+        requests.push({ url: String(input), headers: new Headers(init?.headers) })
+        return Promise.resolve(responses.shift() || new Response("missing", { status: 500 }))
+      }) as typeof fetch
+
+      try {
+        const healthUrl = "http://127.0.0.1:18790/health"
+        expect(await fetchGatewayHealth(healthUrl)).toBe("degraded")
+        expect(await fetchGatewayHealth(healthUrl)).toBe("ready")
+        expect(await fetchGatewayHealth(healthUrl)).toBe("unreachable")
+        expect(requests.map(({ url }) => url)).toEqual([healthUrl, healthUrl, healthUrl])
+        expect(requests.every(({ headers }) => [...headers].length === 0)).toBe(true)
+      } finally {
+        globalThis.fetch = original
+      }
+    }
+
+    // Rejects malformed bootstrap responses without retrying
+    {
+      const original = globalThis.fetch
+      globalThis.fetch = (() => Promise.resolve(new Response("not json"))) as unknown as typeof fetch
+
+      try {
+        await expect(fetchGatewayConnection(
+          "http://nanobot.test/webui/bootstrap",
+          "bootstrap-secret",
+          "http://nanobot.test",
+          "tui-42",
+        )).rejects.toMatchObject({
+          message: "gateway bootstrap response is invalid",
+          retryable: false,
+        })
+      } finally {
+        globalThis.fetch = original
+      }
+    }
+
+    // Retries an API request only once after reauthentication
+    {
+      const original = globalThis.fetch
+      const authorizations: Array<string | null> = []
+      let reauthenticationRequests = 0
+      globalThis.fetch = ((_input: string | URL | Request, init?: RequestInit) => {
+        authorizations.push(new Headers(init?.headers).get("Authorization"))
+        return Promise.resolve(new Response("Unauthorized", { status: 401 }))
+      }) as typeof fetch
+
+      try {
+        await expect(fetchSlashCommands(
+          "http://nanobot.test",
+          "expired-api-token",
+          async (rejectedApiToken) => {
+            expect(rejectedApiToken).toBe("expired-api-token")
+            reauthenticationRequests += 1
+            return { apiUrl: "http://nanobot.test", apiToken: "fresh-api-token" }
+          },
+        )).rejects.toMatchObject({ message: "command request failed: HTTP 401" })
+        expect(reauthenticationRequests).toBe(1)
+        expect(authorizations).toEqual([
+          "Bearer expired-api-token",
+          "Bearer fresh-api-token",
+        ])
+      } finally {
+        globalThis.fetch = original
+      }
+    }
+  })
+
+  test("waits for bootstrap, retries startup, escalates/recovers outages, sanitizes errors, and stops on permanent rejection", async () => {
+    // Waits for bootstrap before opening websocket
+    {
+      const original = globalThis.WebSocket
+      let resolveConnection: ((value: {
+        wsUrl: string
+        apiUrl: string
+        apiToken: string
+      }) => void) | undefined
+      let requestedUrl = ""
+      Object.defineProperty(globalThis, "WebSocket", {
+        configurable: true,
+        value: class extends FakeSocket {
+          constructor(url: string) {
+            super()
+            requestedUrl = url
+          }
+        },
+      })
+
+      try {
+        const connections: string[] = []
+        let healthChecks = 0
+        const client = new NanobotClient({
+          resolveConnection: () => new Promise((resolve) => { resolveConnection = resolve }),
+          checkHealth: async () => {
+            healthChecks += 1
+            return "ready"
+          },
+          onConnection: (connection) => connections.push(connection.apiToken),
+          onEvent: () => undefined,
+          onStatus: () => undefined,
+        })
+        client.connect()
+        await Bun.sleep(1)
+        expect(requestedUrl).toBe("")
+        resolveConnection?.({
+          wsUrl: "ws://nanobot.test/ws?token=fresh",
+          apiUrl: "http://nanobot.test",
+          apiToken: "fresh-api-token",
+        })
+        await Bun.sleep(1)
+        expect(requestedUrl).toBe("ws://nanobot.test/ws?token=fresh")
+        expect(connections).toEqual(["fresh-api-token"])
+        expect(healthChecks).toBe(0)
+        client.close()
+      } finally {
+        Object.defineProperty(globalThis, "WebSocket", { configurable: true, value: original })
+      }
+    }
+
+    // Retries bootstrap while local gateway starts
+    {
+      const original = globalThis.WebSocket
+      let attempts = 0
+      let requestedUrl = ""
+      Object.defineProperty(globalThis, "WebSocket", {
+        configurable: true,
+        value: class extends FakeSocket {
+          constructor(url: string) {
+            super()
+            requestedUrl = url
+          }
+        },
+      })
+
+      try {
+        const client = new NanobotClient({
+          resolveConnection: async () => {
+            attempts += 1
+            if (attempts === 1) throw new Error("gateway is still starting")
+            return {
+              wsUrl: "ws://nanobot.test/ws?token=second",
+              apiUrl: "http://nanobot.test",
+              apiToken: "second-api-token",
+            }
+          },
+          reconnectDelayMs: 1,
+          onEvent: () => undefined,
+          onStatus: () => undefined,
+        })
+        client.connect()
+        for (let index = 0; index < 20 && !requestedUrl; index += 1) await Bun.sleep(2)
+        expect(attempts).toBe(2)
+        expect(requestedUrl).toBe("ws://nanobot.test/ws?token=second")
+        client.close()
+      } finally {
+        Object.defineProperty(globalThis, "WebSocket", { configurable: true, value: original })
+      }
+    }
+
+    // Escalates refused bootstrap with safe endpoint and retry diagnostics
+    {
+      const original = globalThis.fetch
+      const bootstrapUrl = "http://bootstrap-user:bootstrap-pass@127.0.0.1:8769"
+        + "/webui/bootstrap?token=socket-secret"
+      const bootstrapSecret = "bootstrap-secret"
+      const statuses: Array<{
+        status: ConnectionStatus
+        detail?: string
+        info?: ConnectionStatusInfo
+      }> = []
+      const refused = new TypeError(
+        `fetch failed for ${bootstrapUrl}&api_token=api-secret`,
+        {
+          cause: Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:8769"), {
+            code: "ECONNREFUSED",
+          }),
+        },
       )
-      expect(headers?.get("X-Nanobot-Auth")).toBe("bootstrap-secret")
-      expect(connection).toEqual({
-        wsUrl: "ws://nanobot.test/ws?mode=local&token=socket+token&client_id=tui-42",
-        apiUrl: "http://nanobot.test",
-        apiToken: "api-token",
-      })
-    } finally {
-      globalThis.fetch = original
-    }
-  })
-
-  test("classifies gateway health without sending credentials", async () => {
-    const original = globalThis.fetch
-    const requests: Array<{ url: string; headers: Headers }> = []
-    const responses = [
-      new Response(JSON.stringify({
-        status: "degraded",
-        process: "alive",
-        ready: false,
-        websocket: "unavailable",
-      }), { status: 503 }),
-      new Response(JSON.stringify({
-        status: "ok",
-        process: "alive",
-        ready: true,
-        websocket: "running",
-      })),
-      new Response("not json"),
-    ]
-    globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) => {
-      requests.push({ url: String(input), headers: new Headers(init?.headers) })
-      return Promise.resolve(responses.shift() || new Response("missing", { status: 500 }))
-    }) as typeof fetch
-
-    try {
-      const healthUrl = "http://127.0.0.1:18790/health"
-      expect(await fetchGatewayHealth(healthUrl)).toBe("degraded")
-      expect(await fetchGatewayHealth(healthUrl)).toBe("ready")
-      expect(await fetchGatewayHealth(healthUrl)).toBe("unreachable")
-      expect(requests.map(({ url }) => url)).toEqual([healthUrl, healthUrl, healthUrl])
-      expect(requests.every(({ headers }) => [...headers].length === 0)).toBe(true)
-    } finally {
-      globalThis.fetch = original
-    }
-  })
-
-  test("rejects malformed bootstrap responses without retrying", async () => {
-    const original = globalThis.fetch
-    globalThis.fetch = (() => Promise.resolve(new Response("not json"))) as unknown as typeof fetch
-
-    try {
-      await expect(fetchGatewayConnection(
-        "http://nanobot.test/webui/bootstrap",
-        "bootstrap-secret",
-        "http://nanobot.test",
-        "tui-42",
-      )).rejects.toMatchObject({
-        message: "gateway bootstrap response is invalid",
-        retryable: false,
-      })
-    } finally {
-      globalThis.fetch = original
-    }
-  })
-
-  test("retries an API request only once after reauthentication", async () => {
-    const original = globalThis.fetch
-    const authorizations: Array<string | null> = []
-    let reauthenticationRequests = 0
-    globalThis.fetch = ((_input: string | URL | Request, init?: RequestInit) => {
-      authorizations.push(new Headers(init?.headers).get("Authorization"))
-      return Promise.resolve(new Response("Unauthorized", { status: 401 }))
-    }) as typeof fetch
-
-    try {
-      await expect(fetchSlashCommands(
-        "http://nanobot.test",
-        "expired-api-token",
-        async (rejectedApiToken) => {
-          expect(rejectedApiToken).toBe("expired-api-token")
-          reauthenticationRequests += 1
-          return { apiUrl: "http://nanobot.test", apiToken: "fresh-api-token" }
-        },
-      )).rejects.toMatchObject({ message: "command request failed: HTTP 401" })
-      expect(reauthenticationRequests).toBe(1)
-      expect(authorizations).toEqual([
-        "Bearer expired-api-token",
-        "Bearer fresh-api-token",
-      ])
-    } finally {
-      globalThis.fetch = original
-    }
-  })
-
-  test("waits for bootstrap before opening the websocket", async () => {
-    const original = globalThis.WebSocket
-    let resolveConnection: ((value: {
-      wsUrl: string
-      apiUrl: string
-      apiToken: string
-    }) => void) | undefined
-    let requestedUrl = ""
-    Object.defineProperty(globalThis, "WebSocket", {
-      configurable: true,
-      value: class extends FakeSocket {
-        constructor(url: string) {
-          super()
-          requestedUrl = url
-        }
-      },
-    })
-
-    try {
-      const connections: string[] = []
-      let healthChecks = 0
+      globalThis.fetch = (() => Promise.reject(refused)) as unknown as typeof fetch
       const client = new NanobotClient({
-        resolveConnection: () => new Promise((resolve) => { resolveConnection = resolve }),
-        checkHealth: async () => {
-          healthChecks += 1
-          return "ready"
-        },
-        onConnection: (connection) => connections.push(connection.apiToken),
+        resolveConnection: () => fetchGatewayConnection(
+          bootstrapUrl,
+          bootstrapSecret,
+          "http://127.0.0.1:8769",
+          "tui-42",
+        ),
+        targetEndpoint: connectionEndpoint(bootstrapUrl),
+        checkHealth: async () => "degraded",
+        startupFailureDelayMs: 8,
+        reconnectDelayMs: 100,
         onEvent: () => undefined,
-        onStatus: () => undefined,
+        onStatus: (status, detail, info) => statuses.push({ status, detail, info }),
       })
-      client.connect()
-      await Bun.sleep(1)
-      expect(requestedUrl).toBe("")
-      resolveConnection?.({
-        wsUrl: "ws://nanobot.test/ws?token=fresh",
-        apiUrl: "http://nanobot.test",
-        apiToken: "fresh-api-token",
-      })
-      await Bun.sleep(1)
-      expect(requestedUrl).toBe("ws://nanobot.test/ws?token=fresh")
-      expect(connections).toEqual(["fresh-api-token"])
-      expect(healthChecks).toBe(0)
-      client.close()
-    } finally {
-      Object.defineProperty(globalThis, "WebSocket", { configurable: true, value: original })
+
+      try {
+        client.connect()
+        await waitUntil(() => statuses.some(({ status }) => status === "unavailable"))
+        const failure = [...statuses].reverse().find(({ status }) => status === "unavailable")
+
+        expect(statuses[0]?.status).toBe("starting")
+        expect(failure?.detail).toBe("connection refused")
+        expect(failure?.info).toMatchObject({
+          endpoint: "127.0.0.1:8769",
+          attempt: 1,
+          elapsedMs: expect.any(Number),
+          health: "degraded",
+        })
+        const visible = JSON.stringify(statuses)
+        expect(visible).not.toContain("bootstrap-user")
+        expect(visible).not.toContain("bootstrap-pass")
+        expect(visible).not.toContain(bootstrapSecret)
+        expect(visible).not.toContain("socket-secret")
+        expect(visible).not.toContain("api-secret")
+        expect(visible).not.toContain("/webui/bootstrap")
+      } finally {
+        client.close()
+        globalThis.fetch = original
+      }
     }
-  })
 
-  test("retries bootstrap while the local gateway starts", async () => {
-    const original = globalThis.WebSocket
-    let attempts = 0
-    let requestedUrl = ""
-    Object.defineProperty(globalThis, "WebSocket", {
-      configurable: true,
-      value: class extends FakeSocket {
-        constructor(url: string) {
-          super()
-          requestedUrl = url
-        }
-      },
-    })
-
-    try {
+    // Recovers after sustained bootstrap failures without hiding the outage
+    {
+      const original = globalThis.WebSocket
+      const sockets: FakeSocket[] = []
+      let available = false
+      let attempts = 0
+      const statuses: ConnectionStatus[] = []
+      Object.defineProperty(globalThis, "WebSocket", {
+        configurable: true,
+        value: class extends FakeSocket {
+          constructor() {
+            super()
+            sockets.push(this)
+          }
+        },
+      })
       const client = new NanobotClient({
         resolveConnection: async () => {
           attempts += 1
-          if (attempts === 1) throw new Error("gateway is still starting")
-          return {
-            wsUrl: "ws://nanobot.test/ws?token=second",
-            apiUrl: "http://nanobot.test",
-            apiToken: "second-api-token",
+          if (!available) {
+            throw Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" })
           }
+          return {
+            wsUrl: "ws://127.0.0.1:8769/ws?token=fresh",
+            apiUrl: "http://127.0.0.1:8769",
+            apiToken: "fresh-api-token",
+          }
+        },
+        targetEndpoint: "127.0.0.1:8769",
+        checkHealth: async () => available ? "ready" : "degraded",
+        startupFailureDelayMs: 8,
+        reconnectDelayMs: 2,
+        startupRetryMaxDelayMs: 2,
+        onEvent: () => undefined,
+        onStatus: (status) => statuses.push(status),
+      })
+
+      try {
+        client.connect()
+        await waitUntil(() => statuses.includes("unavailable"))
+        available = true
+        await waitUntil(() => sockets.length === 1)
+        sockets[0]?.emit("open")
+        await waitUntil(() => statuses.at(-1) === "connected")
+
+        expect(attempts).toBeGreaterThan(1)
+        expect(statuses.indexOf("starting")).toBeLessThan(statuses.indexOf("unavailable"))
+        expect(statuses.indexOf("unavailable")).toBeLessThan(statuses.lastIndexOf("connected"))
+      } finally {
+        client.close()
+        Object.defineProperty(globalThis, "WebSocket", { configurable: true, value: original })
+      }
+    }
+
+    // Sanitizes arbitrary connection errors and authenticated URLs
+    {
+      const authenticated = "wss://user:password@127.0.0.1:8769/ws"
+        + "?token=socket-secret&api_token=api-secret"
+      const unknown = new Error(`could not reach ${authenticated}`)
+      const refused = Object.assign(new Error(`ECONNREFUSED ${authenticated}`), {
+        code: "ECONNREFUSED",
+      })
+
+      expect(connectionEndpoint(authenticated)).toBe("127.0.0.1:8769")
+      expect(sanitizeConnectionFailure(unknown)).toBe("connection failed")
+      expect(sanitizeConnectionFailure(refused)).toBe("connection refused")
+      expect(sanitizeConnectionFailure(unknown)).not.toContain("socket-secret")
+    }
+
+    // Reports permanent bootstrap rejection without retrying
+    {
+      let attempts = 0
+      const statuses: string[] = []
+      const client = new NanobotClient({
+        resolveConnection: async () => {
+          attempts += 1
+          throw new GatewayConnectionError("gateway bootstrap failed: HTTP 401", false)
         },
         reconnectDelayMs: 1,
         onEvent: () => undefined,
-        onStatus: () => undefined,
+        onStatus: (status, detail) => statuses.push(`${status}:${detail || ""}`),
       })
       client.connect()
-      for (let index = 0; index < 20 && !requestedUrl; index += 1) await Bun.sleep(2)
-      expect(attempts).toBe(2)
-      expect(requestedUrl).toBe("ws://nanobot.test/ws?token=second")
+      await Bun.sleep(5)
+      expect(attempts).toBe(1)
+      expect(statuses.at(-1)).toBe("error:gateway bootstrap failed: HTTP 401")
       client.close()
-    } finally {
-      Object.defineProperty(globalThis, "WebSocket", { configurable: true, value: original })
     }
   })
 
-  test("escalates a refused bootstrap with safe endpoint and retry diagnostics", async () => {
-    const original = globalThis.fetch
-    const bootstrapUrl = "http://bootstrap-user:bootstrap-pass@127.0.0.1:8769"
-      + "/webui/bootstrap?token=socket-secret"
-    const bootstrapSecret = "bootstrap-secret"
-    const statuses: Array<{
-      status: ConnectionStatus
-      detail?: string
-      info?: ConnectionStatusInfo
-    }> = []
-    const refused = new TypeError(
-      `fetch failed for ${bootstrapUrl}&api_token=api-secret`,
-      {
-        cause: Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:8769"), {
-          code: "ECONNREFUSED",
-        }),
-      },
-    )
-    globalThis.fetch = (() => Promise.reject(refused)) as unknown as typeof fetch
-    const client = new NanobotClient({
-      resolveConnection: () => fetchGatewayConnection(
-        bootstrapUrl,
-        bootstrapSecret,
-        "http://127.0.0.1:8769",
-        "tui-42",
-      ),
-      targetEndpoint: connectionEndpoint(bootstrapUrl),
-      checkHealth: async () => "degraded",
-      startupFailureDelayMs: 8,
-      reconnectDelayMs: 100,
-      onEvent: () => undefined,
-      onStatus: (status, detail, info) => statuses.push({ status, detail, info }),
-    })
-
-    try {
-      client.connect()
-      await waitUntil(() => statuses.some(({ status }) => status === "unavailable"))
-      const failure = [...statuses].reverse().find(({ status }) => status === "unavailable")
-
-      expect(statuses[0]?.status).toBe("starting")
-      expect(failure?.detail).toBe("connection refused")
-      expect(failure?.info).toMatchObject({
-        endpoint: "127.0.0.1:8769",
-        attempt: 1,
-        elapsedMs: expect.any(Number),
-        health: "degraded",
+  test("exchanges lifecycle envelopes, launches workspace-scoped chats, reattaches on disconnect, and runs recovery mutations", async () => {
+    // Delivers lifecycle frames with media metadata
+    {
+      const original = globalThis.WebSocket
+      let socket: FakeSocket | undefined
+      Object.defineProperty(globalThis, "WebSocket", {
+        configurable: true,
+        value: class extends FakeSocket {
+          constructor() {
+            super()
+            socket = this
+          }
+        },
       })
-      const visible = JSON.stringify(statuses)
-      expect(visible).not.toContain("bootstrap-user")
-      expect(visible).not.toContain("bootstrap-pass")
-      expect(visible).not.toContain(bootstrapSecret)
-      expect(visible).not.toContain("socket-secret")
-      expect(visible).not.toContain("api-secret")
-      expect(visible).not.toContain("/webui/bootstrap")
-    } finally {
-      client.close()
-      globalThis.fetch = original
-    }
-  })
-
-  test("recovers after sustained bootstrap failures without hiding the outage", async () => {
-    const original = globalThis.WebSocket
-    const sockets: FakeSocket[] = []
-    let available = false
-    let attempts = 0
-    const statuses: ConnectionStatus[] = []
-    Object.defineProperty(globalThis, "WebSocket", {
-      configurable: true,
-      value: class extends FakeSocket {
-        constructor() {
-          super()
-          sockets.push(this)
-        }
-      },
-    })
-    const client = new NanobotClient({
-      resolveConnection: async () => {
-        attempts += 1
-        if (!available) {
-          throw Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" })
-        }
-        return {
-          wsUrl: "ws://127.0.0.1:8769/ws?token=fresh",
-          apiUrl: "http://127.0.0.1:8769",
-          apiToken: "fresh-api-token",
-        }
-      },
-      targetEndpoint: "127.0.0.1:8769",
-      checkHealth: async () => available ? "ready" : "degraded",
-      startupFailureDelayMs: 8,
-      reconnectDelayMs: 2,
-      startupRetryMaxDelayMs: 2,
-      onEvent: () => undefined,
-      onStatus: (status) => statuses.push(status),
-    })
-
-    try {
-      client.connect()
-      await waitUntil(() => statuses.includes("unavailable"))
-      available = true
-      await waitUntil(() => sockets.length === 1)
-      sockets[0]?.emit("open")
-      await waitUntil(() => statuses.at(-1) === "connected")
-
-      expect(attempts).toBeGreaterThan(1)
-      expect(statuses.indexOf("starting")).toBeLessThan(statuses.indexOf("unavailable"))
-      expect(statuses.indexOf("unavailable")).toBeLessThan(statuses.lastIndexOf("connected"))
-    } finally {
-      client.close()
-      Object.defineProperty(globalThis, "WebSocket", { configurable: true, value: original })
-    }
-  })
-
-  test("sanitizes arbitrary connection errors and authenticated URLs", () => {
-    const authenticated = "wss://user:password@127.0.0.1:8769/ws"
-      + "?token=socket-secret&api_token=api-secret"
-    const unknown = new Error(`could not reach ${authenticated}`)
-    const refused = Object.assign(new Error(`ECONNREFUSED ${authenticated}`), {
-      code: "ECONNREFUSED",
-    })
-
-    expect(connectionEndpoint(authenticated)).toBe("127.0.0.1:8769")
-    expect(sanitizeConnectionFailure(unknown)).toBe("connection failed")
-    expect(sanitizeConnectionFailure(refused)).toBe("connection refused")
-    expect(sanitizeConnectionFailure(unknown)).not.toContain("socket-secret")
-  })
-
-  test("reports a permanent bootstrap rejection without retrying", async () => {
-    let attempts = 0
-    const statuses: string[] = []
-    const client = new NanobotClient({
-      resolveConnection: async () => {
-        attempts += 1
-        throw new GatewayConnectionError("gateway bootstrap failed: HTTP 401", false)
-      },
-      reconnectDelayMs: 1,
-      onEvent: () => undefined,
-      onStatus: (status, detail) => statuses.push(`${status}:${detail || ""}`),
-    })
-    client.connect()
-    await Bun.sleep(5)
-    expect(attempts).toBe(1)
-    expect(statuses.at(-1)).toBe("error:gateway bootstrap failed: HTTP 401")
-    client.close()
-  })
-
-  test("delivers lifecycle frames with media metadata through the gateway socket", () => {
-    const original = globalThis.WebSocket
-    let socket: FakeSocket | undefined
-    Object.defineProperty(globalThis, "WebSocket", {
-      configurable: true,
-      value: class extends FakeSocket {
-        constructor() {
-          super()
-          socket = this
-        }
-      },
-    })
-    const frames: InboundEvent[] = [
-      { event: "ready", chat_id: "", client_id: "client" },
-      { event: "attached", chat_id: "one" },
-      { event: "history_invalidated", chat_id: "one" },
-      {
-        event: "user_message",
-        chat_id: "one",
-        text: "question",
-        turn_id: "turn-one",
-        active_turn_id: "turn-one",
-        starts_turn: true,
-        media_urls: [{ kind: "file", url: "/api/media/sig/file", name: "report.pdf" }],
-      },
-      { event: "message", chat_id: "one", text: "  __pycache__ `ticks`\n", render_as: "text" },
-      { event: "message", chat_id: "one", text: "**Markdown reply**" },
-      { event: "delta", chat_id: "one", text: "hello" },
-      { event: "stream_end", chat_id: "one", resuming: false },
-      { event: "turn_end", chat_id: "one", latency_ms: 12 },
-    ]
-    const delivered: InboundEvent[] = []
-    const client = new NanobotClient({
-      url: "ws://nanobot.test/ws",
-      chatId: "one",
-      onEvent: (event) => delivered.push(event),
-      onStatus: () => undefined,
-    })
-
-    try {
-      client.connect()
-      if (!socket) throw new Error("socket was not created")
-      socket.emit("open")
-      for (const frame of frames) {
-        socket.emit("message", { data: JSON.stringify(frame) })
-      }
-      expect(delivered).toEqual(frames.map((event) => event.event === "user_message"
-        ? { ...event, editSourceId: "user:turn-one" } : event))
-      socket.emit("message", { data: JSON.stringify({
-        event: "message", chat_id: "one", text: "**Markdown reply**", render_as: true,
-      }) })
-      expect(delivered.at(-1)).toEqual({ event: "message", chat_id: "one", text: "**Markdown reply**" })
-    } finally {
-      client.close()
-      Object.defineProperty(globalThis, "WebSocket", { configurable: true, value: original })
-    }
-  })
-
-  test("attaches and sends turns through the gateway envelope", () => {
-    const original = globalThis.WebSocket
-    let socket: FakeSocket | undefined
-    Object.defineProperty(globalThis, "WebSocket", {
-      configurable: true,
-      value: class extends FakeSocket {
-        constructor() {
-          super()
-          socket = this
-        }
-      },
-    })
-
-    try {
-      const events: InboundEvent[] = []
+      const frames: InboundEvent[] = [
+        { event: "ready", chat_id: "", client_id: "client" },
+        { event: "attached", chat_id: "one" },
+        { event: "history_invalidated", chat_id: "one" },
+        {
+          event: "user_message",
+          chat_id: "one",
+          text: "question",
+          turn_id: "turn-one",
+          active_turn_id: "turn-one",
+          starts_turn: true,
+          media_urls: [{ kind: "file", url: "/api/media/sig/file", name: "report.pdf" }],
+        },
+        { event: "message", chat_id: "one", text: "  __pycache__ `ticks`\n", render_as: "text" },
+        { event: "message", chat_id: "one", text: "**Markdown reply**" },
+        { event: "delta", chat_id: "one", text: "hello" },
+        { event: "stream_end", chat_id: "one", resuming: false },
+        { event: "turn_end", chat_id: "one", latency_ms: 12 },
+      ]
+      const delivered: InboundEvent[] = []
       const client = new NanobotClient({
         url: "ws://nanobot.test/ws",
-        chatId: "terminal",
-        initialWorkspaceScope: {
-          project_path: "/tmp/project",
-          access_mode: "restricted",
-        },
-        onEvent: (event) => events.push(event),
+        chatId: "one",
+        onEvent: (event) => delivered.push(event),
         onStatus: () => undefined,
       })
-      client.connect()
-      if (!socket) throw new Error("socket was not created")
-      socket.emit("message", {
-        data: JSON.stringify({ event: "ready", chat_id: "", client_id: "client" }),
+
+      try {
+        client.connect()
+        if (!socket) throw new Error("socket was not created")
+        socket.emit("open")
+        for (const frame of frames) {
+          socket.emit("message", { data: JSON.stringify(frame) })
+        }
+        expect(delivered).toEqual(frames.map((event) => event.event === "user_message"
+          ? { ...event, editSourceId: "user:turn-one" } : event))
+        socket.emit("message", { data: JSON.stringify({
+          event: "message", chat_id: "one", text: "**Markdown reply**", render_as: true,
+        }) })
+        expect(delivered.at(-1)).toEqual({ event: "message", chat_id: "one", text: "**Markdown reply**" })
+      } finally {
+        client.close()
+        Object.defineProperty(globalThis, "WebSocket", { configurable: true, value: original })
+      }
+    }
+
+    // Attaches and sends turns through the gateway envelope
+    {
+      const original = globalThis.WebSocket
+      let socket: FakeSocket | undefined
+      Object.defineProperty(globalThis, "WebSocket", {
+        configurable: true,
+        value: class extends FakeSocket {
+          constructor() {
+            super()
+            socket = this
+          }
+        },
       })
-      socket.emit("message", {
-        data: JSON.stringify({
+
+      try {
+        const events: InboundEvent[] = []
+        const client = new NanobotClient({
+          url: "ws://nanobot.test/ws",
+          chatId: "terminal",
+          initialWorkspaceScope: {
+            project_path: "/tmp/project",
+            access_mode: "restricted",
+          },
+          onEvent: (event) => events.push(event),
+          onStatus: () => undefined,
+        })
+        client.connect()
+        if (!socket) throw new Error("socket was not created")
+        socket.emit("message", {
+          data: JSON.stringify({ event: "ready", chat_id: "", client_id: "client" }),
+        })
+        socket.emit("message", {
+          data: JSON.stringify({
+            event: "attached",
+            chat_id: "terminal",
+            model_preset: "Deep Research",
+          }),
+        })
+        client.send("hello", {
+          cliApps: [{ name: "github" }],
+          sessionMentions: [{ name: "plan", session_key: "websocket:plan" }],
+          userShell: true,
+        })
+        client.attach("other-chat")
+        client.newChat()
+        client.forkChat("terminal", 3, "Alternative")
+        client.setWorkspaceScope({
+          project_path: "/tmp/project",
+          access_mode: "restricted",
+        })
+
+        const outbound = socket.sent.map((value) => JSON.parse(value) as Record<string, unknown>)
+        expect(outbound[0]).toEqual({ type: "attach", chat_id: "terminal" })
+        expect(outbound[1]?.type).toBe("message")
+        expect(outbound[1]?.chat_id).toBe("terminal")
+        expect(outbound[1]?.content).toBe("hello")
+        expect(outbound[1]?.user_shell).toBe(true)
+        expect(outbound[1]?.media).toBeUndefined()
+        expect(outbound[1]?.cli_apps).toEqual([{ name: "github" }])
+        expect(outbound[1]?.session_mentions).toEqual([
+          { name: "plan", session_key: "websocket:plan" },
+        ])
+        expect(outbound[2]).toEqual({ type: "attach", chat_id: "other-chat" })
+        expect(outbound[3]).toEqual({ type: "new_chat" })
+        expect(outbound[4]).toEqual({
+          type: "fork_chat",
+          source_chat_id: "terminal",
+          before_user_index: 3,
+          title: "Alternative",
+        })
+        expect(outbound[5]).toEqual({
+          type: "set_workspace_scope",
+          chat_id: "terminal",
+          workspace_scope: {
+            project_path: "/tmp/project",
+            access_mode: "restricted",
+          },
+        })
+        expect(events.map((event) => event.event)).toEqual(["ready", "attached"])
+        expect(events[1]).toEqual({
           event: "attached",
           chat_id: "terminal",
           model_preset: "Deep Research",
-        }),
-      })
-      client.send("hello", {
-        cliApps: [{ name: "github" }],
-        sessionMentions: [{ name: "plan", session_key: "websocket:plan" }],
-        userShell: true,
-      })
-      client.attach("other-chat")
-      client.newChat()
-      client.forkChat("terminal", 3, "Alternative")
-      client.setWorkspaceScope({
-        project_path: "/tmp/project",
-        access_mode: "restricted",
-      })
-
-      const outbound = socket.sent.map((value) => JSON.parse(value) as Record<string, unknown>)
-      expect(outbound[0]).toEqual({ type: "attach", chat_id: "terminal" })
-      expect(outbound[1]?.type).toBe("message")
-      expect(outbound[1]?.chat_id).toBe("terminal")
-      expect(outbound[1]?.content).toBe("hello")
-      expect(outbound[1]?.user_shell).toBe(true)
-      expect(outbound[1]?.media).toBeUndefined()
-      expect(outbound[1]?.cli_apps).toEqual([{ name: "github" }])
-      expect(outbound[1]?.session_mentions).toEqual([
-        { name: "plan", session_key: "websocket:plan" },
-      ])
-      expect(outbound[2]).toEqual({ type: "attach", chat_id: "other-chat" })
-      expect(outbound[3]).toEqual({ type: "new_chat" })
-      expect(outbound[4]).toEqual({
-        type: "fork_chat",
-        source_chat_id: "terminal",
-        before_user_index: 3,
-        title: "Alternative",
-      })
-      expect(outbound[5]).toEqual({
-        type: "set_workspace_scope",
-        chat_id: "terminal",
-        workspace_scope: {
-          project_path: "/tmp/project",
-          access_mode: "restricted",
-        },
-      })
-      expect(events.map((event) => event.event)).toEqual(["ready", "attached"])
-      expect(events[1]).toEqual({
-        event: "attached",
-        chat_id: "terminal",
-        model_preset: "Deep Research",
-      })
-    } finally {
-      Object.defineProperty(globalThis, "WebSocket", { configurable: true, value: original })
+        })
+      } finally {
+        Object.defineProperty(globalThis, "WebSocket", { configurable: true, value: original })
+      }
     }
-  })
 
-  test("starts a fresh chat in the launch workspace", () => {
-    const original = globalThis.WebSocket
-    let socket: FakeSocket | undefined
-    Object.defineProperty(globalThis, "WebSocket", {
-      configurable: true,
-      value: class extends FakeSocket {
-        constructor() {
-          super()
-          socket = this
-        }
-      },
-    })
-
-    try {
-      const client = new NanobotClient({
-        url: "ws://nanobot.test/ws",
-        initialWorkspaceScope: {
-          project_path: "/tmp/launch-project",
-          access_mode: "restricted",
+    // Starts fresh chat in launch workspace and preserves it across ready replay
+    {
+      const original = globalThis.WebSocket
+      let socket: FakeSocket | undefined
+      Object.defineProperty(globalThis, "WebSocket", {
+        configurable: true,
+        value: class extends FakeSocket {
+          constructor() {
+            super()
+            socket = this
+          }
         },
-        onEvent: () => undefined,
-        onStatus: () => undefined,
       })
-      client.connect()
-      if (!socket) throw new Error("socket was not created")
-      socket.emit("message", {
-        data: JSON.stringify({ event: "ready", chat_id: "", client_id: "client" }),
-      })
-      socket.emit("message", {
-        data: JSON.stringify({ event: "attached", chat_id: "draft-chat" }),
-      })
-      // A gateway restart re-sends ready while the TUI keeps the draft chat alive.
-      socket.emit("message", {
-        data: JSON.stringify({ event: "ready", chat_id: "", client_id: "client" }),
-      })
-      client.send("hello")
 
-      expect(socket.sent.map((value) => JSON.parse(value))).toEqual([
-        {
-          type: "new_chat",
-          workspace_scope: {
+      try {
+        const client = new NanobotClient({
+          url: "ws://nanobot.test/ws",
+          initialWorkspaceScope: {
             project_path: "/tmp/launch-project",
             access_mode: "restricted",
           },
-        },
-        { type: "attach", chat_id: "draft-chat" },
-        expect.objectContaining({
-          type: "message",
-          chat_id: "draft-chat",
-          content: "hello",
-          workspace_scope: {
-            project_path: "/tmp/launch-project",
-            access_mode: "restricted",
+          onEvent: () => undefined,
+          onStatus: () => undefined,
+        })
+        client.connect()
+        if (!socket) throw new Error("socket was not created")
+        socket.emit("message", {
+          data: JSON.stringify({ event: "ready", chat_id: "", client_id: "client" }),
+        })
+        socket.emit("message", {
+          data: JSON.stringify({ event: "attached", chat_id: "draft-chat" }),
+        })
+        // A gateway restart re-sends ready while the TUI keeps the draft chat alive.
+        socket.emit("message", {
+          data: JSON.stringify({ event: "ready", chat_id: "", client_id: "client" }),
+        })
+        client.send("hello")
+
+        expect(socket.sent.map((value) => JSON.parse(value))).toEqual([
+          {
+            type: "new_chat",
+            workspace_scope: {
+              project_path: "/tmp/launch-project",
+              access_mode: "restricted",
+            },
           },
-        }),
-      ])
-    } finally {
-      Object.defineProperty(globalThis, "WebSocket", { configurable: true, value: original })
+          { type: "attach", chat_id: "draft-chat" },
+          expect.objectContaining({
+            type: "message",
+            chat_id: "draft-chat",
+            content: "hello",
+            workspace_scope: {
+              project_path: "/tmp/launch-project",
+              access_mode: "restricted",
+            },
+          }),
+        ])
+      } finally {
+        Object.defineProperty(globalThis, "WebSocket", { configurable: true, value: original })
+      }
     }
-  })
 
-  test("loads runtime model and access controls from canonical APIs", async () => {
-    const original = globalThis.fetch
-    globalThis.fetch = (async (input: string | URL | Request) => {
-      const url = String(input)
-      if (url.endsWith("/api/settings")) return new Response(JSON.stringify({
-        model_presets: [
-          { name: "Codex", model: "openai-codex/gpt-5.6" },
-          { name: "broken" },
-        ],
-      }))
-      return new Response(JSON.stringify({ controls: { can_use_full_access: true } }))
-    }) as typeof fetch
-
-    try {
-      expect(await fetchRuntimeControls("http://nanobot.test", "secret")).toEqual({
-        modelPresets: [{ name: "Codex", model: "openai-codex/gpt-5.6" }],
-        canUseFullAccess: true,
+    // Reattaches the same generated chat after transient disconnect
+    {
+      const original = globalThis.WebSocket
+      const sockets: FakeSocket[] = []
+      Object.defineProperty(globalThis, "WebSocket", {
+        configurable: true,
+        value: class extends FakeSocket {
+          constructor() {
+            super()
+            sockets.push(this)
+          }
+        },
       })
-    } finally {
-      globalThis.fetch = original
-    }
-  })
 
-  test("keeps model selection available when workspace controls are unavailable", async () => {
-    const original = globalThis.fetch
-    globalThis.fetch = ((input: string | URL | Request) => Promise.resolve(
-      String(input).endsWith("/api/settings")
-        ? new Response(JSON.stringify({
-          model_presets: [{ name: "fast", model: "openai/gpt-5.6" }],
-        }))
-        : new Response("", { status: 404 }),
-    )) as typeof fetch
-    try {
-      expect(await fetchRuntimeControls("http://nanobot.test", "secret")).toEqual({
-        modelPresets: [{ name: "fast", model: "openai/gpt-5.6" }],
-        canUseFullAccess: false,
+      try {
+        const statuses: Array<{
+          status: ConnectionStatus
+          detail?: string
+          info?: ConnectionStatusInfo
+        }> = []
+        const client = new NanobotClient({
+          url: "ws://nanobot.test/ws",
+          reconnectDelayMs: 1,
+          onEvent: () => undefined,
+          onStatus: (status, detail, info) => statuses.push({ status, detail, info }),
+        })
+        client.connect()
+        sockets[0]?.emit("open")
+        sockets[0]?.emit("message", {
+          data: JSON.stringify({ event: "ready", chat_id: "", client_id: "client" }),
+        })
+        sockets[0]?.emit("message", {
+          data: JSON.stringify({ event: "attached", chat_id: "generated-chat" }),
+        })
+        sockets[0]?.emit("close")
+        await Bun.sleep(5)
+
+        expect(sockets).toHaveLength(2)
+        const reconnecting = [...statuses].reverse().find(
+          ({ status }) => status === "reconnecting",
+        )
+        expect(reconnecting).toMatchObject({
+          status: "reconnecting",
+          detail: "connection closed",
+          info: { endpoint: "nanobot.test", attempt: 1 },
+        })
+        sockets[1]?.emit("open")
+        sockets[1]?.emit("message", {
+          data: JSON.stringify({ event: "ready", chat_id: "", client_id: "client-2" }),
+        })
+        const outbound = sockets[1]?.sent.map((value) => JSON.parse(value)) || []
+        expect(outbound).toEqual([{ type: "attach", chat_id: "generated-chat" }])
+        expect(statuses.at(-1)?.status).toBe("connected")
+        client.close()
+      } finally {
+        Object.defineProperty(globalThis, "WebSocket", { configurable: true, value: original })
+      }
+    }
+
+    // Sends stale-safe recovery mutations and validates responses
+    {
+      const original = globalThis.WebSocket
+      let socket: FakeSocket | undefined
+      Object.defineProperty(globalThis, "WebSocket", {
+        configurable: true,
+        value: class extends FakeSocket {
+          constructor() {
+            super()
+            socket = this
+          }
+        },
       })
-    } finally {
-      globalThis.fetch = original
-    }
-  })
 
-  test("rejects malformed gateway events", () => {
-    const original = globalThis.WebSocket
-    let socket: FakeSocket | undefined
-    Object.defineProperty(globalThis, "WebSocket", {
-      configurable: true,
-      value: class extends FakeSocket {
-        constructor() {
-          super()
-          socket = this
+      try {
+        const statuses: string[] = []
+        const client = new NanobotClient({
+          url: "ws://nanobot.test/ws",
+          onEvent: () => undefined,
+          onStatus: (status, detail) => statuses.push(`${status}:${detail || ""}`),
+        })
+        client.connect()
+        if (!socket) throw new Error("socket was not created")
+
+        const result = client.updateRecovery("continue", "chat", "recovery-1")
+        const request = JSON.parse(socket.sent.at(-1) || "{}") as {
+          request_id: string
+          action: string
+          payload: Record<string, string>
         }
-      },
-    })
+        expect(request).toMatchObject({
+          type: "webui_request",
+          action: "recovery.continue",
+          payload: { chat_id: "chat", recovery_id: "recovery-1" },
+        })
+        socket.emit("message", { data: JSON.stringify({
+          event: "webui_response",
+          request_id: request.request_id,
+          ok: true,
+          result: { status: "resuming", recovery_id: "recovery-1", attempts: 1 },
+        }) })
+        expect(await result).toEqual({
+          status: "resuming",
+          recovery_id: "recovery-1",
+          attempts: 1,
+        })
+        expect(statuses).not.toContain("error:gateway sent an invalid event")
 
-    try {
-      const statuses: string[] = []
+        const interrupted = client.updateRecovery("dismiss", "chat", "recovery-2")
+        socket.emit("close")
+        await expect(interrupted).rejects.toThrow("gateway connection closed")
+        client.close()
+      } finally {
+        Object.defineProperty(globalThis, "WebSocket", { configurable: true, value: original })
+      }
+    }
+  })
+
+  test("validates malformed gateway events, compaction phases, nested diffs, and retry/failure frames", () => {
+    const withSocket = (run: (socket: FakeSocket, events: InboundEvent[], statuses: string[]) => void) => {
+      const original = globalThis.WebSocket
+      let socket: FakeSocket | undefined
+      Object.defineProperty(globalThis, "WebSocket", {
+        configurable: true,
+        value: class extends FakeSocket {
+          constructor() {
+            super()
+            socket = this
+          }
+        },
+      })
       const events: InboundEvent[] = []
+      const statuses: string[] = []
       const client = new NanobotClient({
         url: "ws://nanobot.test/ws",
         onEvent: (event) => events.push(event),
         onStatus: (status, detail) => statuses.push(`${status}:${detail || ""}`),
       })
-      client.connect()
-      if (!socket) throw new Error("socket was not created")
+      try {
+        client.connect()
+        if (!socket) throw new Error("socket was not created")
+        run(socket, events, statuses)
+      } finally {
+        client.close()
+        Object.defineProperty(globalThis, "WebSocket", { configurable: true, value: original })
+      }
+    }
+
+    // Malformed general gateway events
+    withSocket((socket, events, statuses) => {
       socket.emit("message", { data: "[]" })
       socket.emit("message", { data: JSON.stringify({ event: "delta", chat_id: "one" }) })
       socket.emit("message", {
@@ -841,38 +937,13 @@ describe("gateway protocol", () => {
         chat_id: "one",
         goal_state: { active: false, status: "blocked", ui_summary: "Approval required" },
       })
-    } finally {
-      Object.defineProperty(globalThis, "WebSocket", { configurable: true, value: original })
-    }
-  })
+    })
 
-  test("receives compaction phases and rejects malformed compaction events", () => {
-    const original = globalThis.WebSocket
-    let socket: FakeSocket | undefined
-    Object.defineProperty(globalThis, "WebSocket", {
-      configurable: true,
-      value: class extends FakeSocket {
-        constructor() {
-          super()
-          socket = this
-        }
-      },
-    })
-    const events: InboundEvent[] = []
-    const statuses: string[] = []
-    const client = new NanobotClient({
-      url: "ws://nanobot.test/ws",
-      onEvent: (event) => events.push(event),
-      onStatus: (status, detail) => statuses.push(`${status}:${detail || ""}`),
-    })
-    try {
-      client.connect()
-      if (!socket) throw new Error("socket was not created")
+    // Compaction phases and malformed compaction frames
+    withSocket((socket, events, statuses) => {
       const base = { event: "context_compaction", chat_id: "chat", compaction_id: "compact-1" }
       for (const phase of ["started", "succeeded", "failed", "cancelled"]) {
-        socket.emit("message", { data: JSON.stringify({
-          ...base, phase,
-        }) })
+        socket.emit("message", { data: JSON.stringify({ ...base, phase }) })
       }
       for (const invalid of [
         { phase: "unknown" },
@@ -888,35 +959,10 @@ describe("gateway protocol", () => {
         "started", "succeeded", "failed", "cancelled",
       ])
       expect(statuses.filter((status) => status.includes("invalid event"))).toHaveLength(5)
-    } finally {
-      client.close()
-      Object.defineProperty(globalThis, "WebSocket", { configurable: true, value: original })
-    }
-  })
-
-  test("validates nested unified diff payloads at the websocket boundary", () => {
-    const original = globalThis.WebSocket
-    let socket: FakeSocket | undefined
-    Object.defineProperty(globalThis, "WebSocket", {
-      configurable: true,
-      value: class extends FakeSocket {
-        constructor() {
-          super()
-          socket = this
-        }
-      },
     })
 
-    try {
-      const events: InboundEvent[] = []
-      const statuses: string[] = []
-      const client = new NanobotClient({
-        url: "ws://nanobot.test/ws",
-        onEvent: (event) => events.push(event),
-        onStatus: (status, detail) => statuses.push(`${status}:${detail || ""}`),
-      })
-      client.connect()
-      if (!socket) throw new Error("socket was not created")
+    // Nested unified diff payloads
+    withSocket((socket, events, statuses) => {
       socket.emit("message", { data: JSON.stringify({
         event: "file_edit",
         chat_id: "chat",
@@ -939,35 +985,10 @@ describe("gateway protocol", () => {
       expect(events).toHaveLength(1)
       expect(events[0]?.event).toBe("file_edit")
       expect(statuses).toContain("error:gateway sent an invalid event")
-      client.close()
-    } finally {
-      Object.defineProperty(globalThis, "WebSocket", { configurable: true, value: original })
-    }
-  })
-
-  test("validates structured retry and failed turn events", () => {
-    const original = globalThis.WebSocket
-    let socket: FakeSocket | undefined
-    Object.defineProperty(globalThis, "WebSocket", {
-      configurable: true,
-      value: class extends FakeSocket {
-        constructor() {
-          super()
-          socket = this
-        }
-      },
     })
 
-    try {
-      const events: InboundEvent[] = []
-      const statuses: string[] = []
-      const client = new NanobotClient({
-        url: "ws://nanobot.test/ws",
-        onEvent: (event) => events.push(event),
-        onStatus: (status, detail) => statuses.push(`${status}:${detail || ""}`),
-      })
-      client.connect()
-      if (!socket) throw new Error("socket was not created")
+    // Structured retry and failed turn events
+    withSocket((socket, events, statuses) => {
       socket.emit("message", { data: JSON.stringify({
         event: "retry_status",
         chat_id: "chat",
@@ -1022,177 +1043,92 @@ describe("gateway protocol", () => {
       expect(events[1]?.event).toBe("retry_status")
       expect(events[2]?.event).toBe("turn_end")
       expect(statuses).toContain("error:gateway sent an invalid event")
-      client.close()
-    } finally {
-      Object.defineProperty(globalThis, "WebSocket", { configurable: true, value: original })
-    }
+    })
   })
 
-  test("reattaches the same generated chat after a transient disconnect", async () => {
-    const original = globalThis.WebSocket
-    const sockets: FakeSocket[] = []
-    Object.defineProperty(globalThis, "WebSocket", {
-      configurable: true,
-      value: class extends FakeSocket {
-        constructor() {
-          super()
-          sockets.push(this)
-        }
-      },
-    })
-
-    try {
-      const statuses: Array<{
-        status: ConnectionStatus
-        detail?: string
-        info?: ConnectionStatusInfo
-      }> = []
-      const client = new NanobotClient({
-        url: "ws://nanobot.test/ws",
-        reconnectDelayMs: 1,
-        onEvent: () => undefined,
-        onStatus: (status, detail, info) => statuses.push({ status, detail, info }),
-      })
-      client.connect()
-      sockets[0]?.emit("open")
-      sockets[0]?.emit("message", {
-        data: JSON.stringify({ event: "ready", chat_id: "", client_id: "client" }),
-      })
-      sockets[0]?.emit("message", {
-        data: JSON.stringify({ event: "attached", chat_id: "generated-chat" }),
-      })
-      sockets[0]?.emit("close")
-      await Bun.sleep(5)
-
-      expect(sockets).toHaveLength(2)
-      const reconnecting = [...statuses].reverse().find(
-        ({ status }) => status === "reconnecting",
-      )
-      expect(reconnecting).toMatchObject({
-        status: "reconnecting",
-        detail: "connection closed",
-        info: { endpoint: "nanobot.test", attempt: 1 },
-      })
-      sockets[1]?.emit("open")
-      sockets[1]?.emit("message", {
-        data: JSON.stringify({ event: "ready", chat_id: "", client_id: "client-2" }),
-      })
-      const outbound = sockets[1]?.sent.map((value) => JSON.parse(value)) || []
-      expect(outbound).toEqual([{ type: "attach", chat_id: "generated-chat" }])
-      expect(statuses.at(-1)?.status).toBe("connected")
-      client.close()
-    } finally {
-      Object.defineProperty(globalThis, "WebSocket", { configurable: true, value: original })
-    }
-  })
-
-  test("sends stale-safe recovery mutations and validates their response", async () => {
-    const original = globalThis.WebSocket
-    let socket: FakeSocket | undefined
-    Object.defineProperty(globalThis, "WebSocket", {
-      configurable: true,
-      value: class extends FakeSocket {
-        constructor() {
-          super()
-          socket = this
-        }
-      },
-    })
-
-    try {
-      const statuses: string[] = []
-      const client = new NanobotClient({
-        url: "ws://nanobot.test/ws",
-        onEvent: () => undefined,
-        onStatus: (status, detail) => statuses.push(`${status}:${detail || ""}`),
-      })
-      client.connect()
-      if (!socket) throw new Error("socket was not created")
-
-      const result = client.updateRecovery("continue", "chat", "recovery-1")
-      const request = JSON.parse(socket.sent.at(-1) || "{}") as {
-        request_id: string
-        action: string
-        payload: Record<string, string>
+  test("loads runtime controls, history pagination/compaction, session context, slash commands, and available skills", async () => {
+    const withFetch = async (handler: typeof fetch, run: () => Promise<void>) => {
+      const original = globalThis.fetch
+      globalThis.fetch = handler
+      try {
+        await run()
+      } finally {
+        globalThis.fetch = original
       }
-      expect(request).toMatchObject({
-        type: "webui_request",
-        action: "recovery.continue",
-        payload: { chat_id: "chat", recovery_id: "recovery-1" },
-      })
-      socket.emit("message", { data: JSON.stringify({
-        event: "webui_response",
-        request_id: request.request_id,
-        ok: true,
-        result: { status: "resuming", recovery_id: "recovery-1", attempts: 1 },
-      }) })
-      expect(await result).toEqual({
-        status: "resuming",
-        recovery_id: "recovery-1",
-        attempts: 1,
-      })
-      expect(statuses).not.toContain("error:gateway sent an invalid event")
-
-      const interrupted = client.updateRecovery("dismiss", "chat", "recovery-2")
-      socket.emit("close")
-      await expect(interrupted).rejects.toThrow("gateway connection closed")
-      client.close()
-    } finally {
-      Object.defineProperty(globalThis, "WebSocket", { configurable: true, value: original })
     }
-  })
 
-  test("reports when canonical history omits earlier turns", async () => {
-    const original = globalThis.fetch
-    let requested = ""
-    globalThis.fetch = ((input: string | URL | Request) => {
-      requested = String(input)
-      return Promise.resolve(Response.json({
-        schemaVersion: 3, projection: "events",
-        events: [
-          { event: "user_message", chat_id: "chat", starts_turn: true, text: "hello", turn_id: "turn-1" },
-          { event: "stream_end", chat_id: "chat", text: "hi" },
+    // Runtime model and access controls (both available and workspace controls 404)
+    await withFetch((async (input: string | URL | Request) => {
+      const url = String(input)
+      if (url.endsWith("/api/settings")) return new Response(JSON.stringify({
+        model_presets: [
+          { name: "Codex", model: "openai-codex/gpt-5.6" },
+          { name: "broken" },
         ],
-        page: { has_more_before: true, before_cursor: "older-1" },
       }))
-    }) as typeof fetch
-    try {
-      expect(await fetchHistory("http://nanobot.test", "token", "chat", "newer-page")).toEqual({
-        messages: [
-          { role: "user", content: "hello", turnId: "turn-1", editSourceId: "user:turn-1" },
-          { role: "assistant", content: "hi", forkIndex: 1 },
-        ],
-        hasMoreBefore: true, beforeCursor: "older-1", userMessageOffset: 0,
+      return new Response(JSON.stringify({ controls: { can_use_full_access: true } }))
+    }) as typeof fetch, async () => {
+      expect(await fetchRuntimeControls("http://nanobot.test", "secret")).toEqual({
+        modelPresets: [{ name: "Codex", model: "openai-codex/gpt-5.6" }],
+        canUseFullAccess: true,
       })
-      expect(requested).toContain("before=newer-page")
-    } finally {
-      globalThis.fetch = original
-    }
-  })
+    })
 
-  test("loads compaction history as activity rows", async () => {
-    const original = globalThis.fetch
-    globalThis.fetch = Object.assign(async () => Response.json({
+    await withFetch(((input: string | URL | Request) => Promise.resolve(
+      String(input).endsWith("/api/settings")
+        ? new Response(JSON.stringify({
+          model_presets: [{ name: "fast", model: "openai/gpt-5.6" }],
+        }))
+        : new Response("", { status: 404 }),
+    )) as typeof fetch, async () => {
+      expect(await fetchRuntimeControls("http://nanobot.test", "secret")).toEqual({
+        modelPresets: [{ name: "fast", model: "openai/gpt-5.6" }],
+        canUseFullAccess: false,
+      })
+    })
+
+    // Canonical history pagination
+    {
+      let requested = ""
+      await withFetch(((input: string | URL | Request) => {
+        requested = String(input)
+        return Promise.resolve(Response.json({
+          schemaVersion: 3, projection: "events",
+          events: [
+            { event: "user_message", chat_id: "chat", starts_turn: true, text: "hello", turn_id: "turn-1" },
+            { event: "stream_end", chat_id: "chat", text: "hi" },
+          ],
+          page: { has_more_before: true, before_cursor: "older-1" },
+        }))
+      }) as typeof fetch, async () => {
+        expect(await fetchHistory("http://nanobot.test", "token", "chat", "newer-page")).toEqual({
+          messages: [
+            { role: "user", content: "hello", turnId: "turn-1", editSourceId: "user:turn-1" },
+            { role: "assistant", content: "hi", forkIndex: 1 },
+          ],
+          hasMoreBefore: true, beforeCursor: "older-1", userMessageOffset: 0,
+        })
+        expect(requested).toContain("before=newer-page")
+      })
+    }
+
+    // Compaction history as activity rows
+    await withFetch(Object.assign(async () => Response.json({
       schemaVersion: 3, projection: "events",
       events: ["started", "succeeded", "failed", "cancelled"].map((phase) => ({
         event: "context_compaction", chat_id: "chat", compaction_id: phase, phase,
       })),
-    }), { preconnect: original.preconnect })
-    try {
+    }), { preconnect: globalThis.fetch.preconnect }), async () => {
       const history = await fetchHistory("http://nanobot.test", "token", "chat")
       expect(history.messages).toEqual(
         (["started", "succeeded", "failed", "cancelled"] as const).map((phase) => ({
           role: "activity", content: "", compaction: { id: phase, phase },
         })),
       )
-    } finally {
-      globalThis.fetch = original
-    }
-  })
+    })
 
-  test("loads the explainable session context projection", async () => {
-    const original = globalThis.fetch
-    globalThis.fetch = (() => Promise.resolve(new Response(JSON.stringify({
+    // Explainable session context projection
+    await withFetch((() => Promise.resolve(new Response(JSON.stringify({
       total_messages: 24,
       archived_messages: 16,
       replay_messages: 10,
@@ -1214,9 +1150,7 @@ describe("gateway protocol", () => {
         ttft_ms: 250,
         timed_requests: 1,
       },
-    })))) as unknown as typeof fetch
-
-    try {
+    })))) as unknown as typeof fetch, async () => {
       expect(await fetchSessionContext("http://nanobot.test", "secret", "chat")).toEqual({
         totalMessages: 24,
         archivedMessages: 16,
@@ -1240,114 +1174,107 @@ describe("gateway protocol", () => {
           timed_requests: 1,
         },
       })
-    } finally {
-      globalThis.fetch = original
+    })
+
+    // Slash command catalog and dropping unknown lifecycle metadata
+    {
+      let authorization = ""
+      await withFetch(((_: string | URL | Request, init?: RequestInit) => {
+        authorization = new Headers(init?.headers).get("Authorization") || ""
+        return Promise.resolve(new Response(JSON.stringify({
+          commands: [
+            {
+              command: "/inspect",
+              title: "History",
+              description: "Inspect a session",
+              arg_hint: "[n]",
+              accepts_args: true,
+              lifecycle: "side_channel",
+            },
+            { title: "invalid" },
+          ],
+        })))
+      }) as typeof fetch, async () => {
+        expect(await fetchSlashCommands("http://nanobot.test", "secret")).toEqual([{
+          command: "/inspect",
+          title: "History",
+          description: "Inspect a session",
+          argHint: "[n]",
+          lifecycle: "side_channel",
+          acceptsArgs: true,
+        }])
+        expect(authorization).toBe("Bearer secret")
+      })
+
+      await withFetch((() => Promise.resolve(new Response(JSON.stringify({
+        commands: [{
+          command: "/future",
+          title: "Future",
+          description: "Unknown lifecycle",
+          lifecycle: "future_mode",
+        }],
+      })))) as unknown as typeof fetch, async () => {
+        expect(await fetchSlashCommands("http://nanobot.test", "secret")).toEqual([])
+      })
+    }
+
+    // Only enabled and available skills
+    {
+      let authorization = ""
+      await withFetch(((_: string | URL | Request, init?: RequestInit) => {
+        authorization = new Headers(init?.headers).get("Authorization") || ""
+        return Promise.resolve(new Response(JSON.stringify({
+          skills: [
+            {
+              name: "verify",
+              description: "Verify public behavior",
+              source: "builtin",
+              enabled: true,
+              available: true,
+            },
+            {
+              name: "disabled",
+              description: "Disabled skill",
+              source: "workspace",
+              enabled: false,
+              available: true,
+            },
+            {
+              name: "unavailable",
+              description: "Missing dependency",
+              source: "builtin",
+              enabled: true,
+              available: false,
+            },
+            { name: "my skill", enabled: true, available: true },
+            { name: "技能", enabled: true, available: true },
+            { enabled: true, available: true },
+          ],
+        })))
+      }) as typeof fetch, async () => {
+        expect(await fetchAvailableSkills("http://nanobot.test", "secret")).toEqual([{
+          name: "verify",
+          description: "Verify public behavior",
+          source: "builtin",
+        }])
+        expect(authorization).toBe("Bearer secret")
+      })
     }
   })
 
-  test("loads the gateway-owned slash command catalog", async () => {
-    const original = globalThis.fetch
-    let authorization = ""
-    globalThis.fetch = ((_: string | URL | Request, init?: RequestInit) => {
-      authorization = new Headers(init?.headers).get("Authorization") || ""
-      return Promise.resolve(new Response(JSON.stringify({
-        commands: [
-          {
-            command: "/inspect",
-            title: "History",
-            description: "Inspect a session",
-            arg_hint: "[n]",
-            accepts_args: true,
-            lifecycle: "side_channel",
-          },
-          { title: "invalid" },
-        ],
-      })))
-    }) as typeof fetch
-
-    try {
-      expect(await fetchSlashCommands("http://nanobot.test", "secret")).toEqual([{
-        command: "/inspect",
-        title: "History",
-        description: "Inspect a session",
-        argHint: "[n]",
-        lifecycle: "side_channel",
-        acceptsArgs: true,
-      }])
-      expect(authorization).toBe("Bearer secret")
-    } finally {
-      globalThis.fetch = original
+  test("loads WebUI sessions and mention namespaces while reserving canonical handles and rejecting malformed identities", async () => {
+    const withFetch = async (handler: typeof fetch, run: () => Promise<void>) => {
+      const original = globalThis.fetch
+      globalThis.fetch = handler
+      try {
+        await run()
+      } finally {
+        globalThis.fetch = original
+      }
     }
-  })
 
-  test("loads only enabled and available skills", async () => {
-    const original = globalThis.fetch
-    let authorization = ""
-    globalThis.fetch = ((_: string | URL | Request, init?: RequestInit) => {
-      authorization = new Headers(init?.headers).get("Authorization") || ""
-      return Promise.resolve(new Response(JSON.stringify({
-        skills: [
-          {
-            name: "verify",
-            description: "Verify public behavior",
-            source: "builtin",
-            enabled: true,
-            available: true,
-          },
-          {
-            name: "disabled",
-            description: "Disabled skill",
-            source: "workspace",
-            enabled: false,
-            available: true,
-          },
-          {
-            name: "unavailable",
-            description: "Missing dependency",
-            source: "builtin",
-            enabled: true,
-            available: false,
-          },
-          { name: "my skill", enabled: true, available: true },
-          { name: "技能", enabled: true, available: true },
-          { enabled: true, available: true },
-        ],
-      })))
-    }) as typeof fetch
-
-    try {
-      expect(await fetchAvailableSkills("http://nanobot.test", "secret")).toEqual([{
-        name: "verify",
-        description: "Verify public behavior",
-        source: "builtin",
-      }])
-      expect(authorization).toBe("Bearer secret")
-    } finally {
-      globalThis.fetch = original
-    }
-  })
-
-  test("drops slash commands with unknown lifecycle metadata", async () => {
-    const original = globalThis.fetch
-    globalThis.fetch = (() => Promise.resolve(new Response(JSON.stringify({
-      commands: [{
-        command: "/future",
-        title: "Future",
-        description: "Unknown lifecycle",
-        lifecycle: "future_mode",
-      }],
-    })))) as unknown as typeof fetch
-
-    try {
-      expect(await fetchSlashCommands("http://nanobot.test", "secret")).toEqual([])
-    } finally {
-      globalThis.fetch = original
-    }
-  })
-
-  test("loads and normalizes WebUI sessions", async () => {
-    const original = globalThis.fetch
-    globalThis.fetch = ((input: string | URL | Request) => {
+    // Loads and normalizes WebUI sessions
+    await withFetch(((input: string | URL | Request) => {
       const url = String(input)
       if (url.endsWith("/api/webui/sidebar-state")) {
         return Promise.resolve(new Response(JSON.stringify({
@@ -1372,9 +1299,7 @@ describe("gateway protocol", () => {
           { key: 42 },
         ],
       })))
-    }) as typeof fetch
-
-    try {
+    }) as typeof fetch, async () => {
       expect(await fetchSessions("http://nanobot.test", "secret")).toEqual([{
         key: "websocket:chat-1",
         handle: { id: "handle_plan", name: "luma" },
@@ -1388,14 +1313,10 @@ describe("gateway protocol", () => {
         pinned: true,
         archived: true,
       }])
-    } finally {
-      globalThis.fetch = original
-    }
-  })
+    })
 
-  test("combines installed tools and saved sessions in one mention namespace", async () => {
-    const original = globalThis.fetch
-    globalThis.fetch = ((input: string | URL | Request) => {
+    // Combines installed tools and saved sessions in one mention namespace
+    await withFetch(((input: string | URL | Request) => {
       const url = String(input)
       if (url.includes("cli-apps")) {
         return Promise.resolve(new Response(JSON.stringify({
@@ -1422,9 +1343,7 @@ describe("gateway protocol", () => {
           preview: "Ship it",
         }],
       })))
-    }) as typeof fetch
-
-    try {
+    }) as typeof fetch, async () => {
       expect(await fetchMentionCandidates("http://nanobot.test", "secret")).toEqual([
         {
           kind: "cli",
@@ -1451,59 +1370,51 @@ describe("gateway protocol", () => {
           },
         },
       ])
-    } finally {
-      globalThis.fetch = original
+    })
+
+    // Reserves canonical session names across tools, renames, and list reordering
+    {
+      let renamed = false
+      const sessions = [
+        { key: "websocket:plan", handle: { id: "handle_plan", name: "luma" }, title: "Same title" },
+        { key: "websocket:notes", handle: { id: "handle_notes", name: "bime" }, title: "Same title" },
+      ]
+      await withFetch(((input: string | URL | Request) => {
+        const url = String(input)
+        if (url.includes("cli-apps")) return Promise.resolve(Response.json({
+          apps: [{ name: "luma", installed: true }],
+        }))
+        if (url.includes("mcp-presets")) return Promise.resolve(Response.json({
+          presets: [{ name: "LUMA", installed: true, configured: true }],
+        }))
+        if (url.includes("sidebar-state")) return Promise.resolve(Response.json({
+          title_overrides: renamed ? { "websocket:plan": "Renamed chat" } : {},
+        }))
+        return Promise.resolve(Response.json({ sessions: renamed ? [...sessions].reverse() : sessions }))
+      }) as typeof fetch, async () => {
+        const before = await fetchMentionCandidates("http://nanobot.test", "secret")
+        expect(before.map(({ kind, name, targetName }) => ({ kind, name, targetName }))).toEqual([
+          { kind: "cli", name: "luma-2", targetName: "luma" },
+          { kind: "mcp", name: "LUMA-3", targetName: "LUMA" },
+          { kind: "session", name: "luma", targetName: undefined },
+          { kind: "session", name: "bime", targetName: undefined },
+        ])
+        expect(before.filter((item) => item.kind === "session").map((item) => item.displayName))
+          .toEqual(["Same title", "Same title"])
+
+        renamed = true
+        const after = await fetchMentionCandidates("http://nanobot.test", "secret")
+        expect(after.filter((item) => item.kind === "session").map((item) => item.session)).toEqual([
+          { id: "handle_notes", name: "bime", session_key: "websocket:notes", title: "Same title" },
+          { id: "handle_plan", name: "luma", session_key: "websocket:plan", title: "Renamed chat" },
+        ])
+        expect(after.find((item) => item.name === "luma")?.displayName).toBe("Renamed chat")
+        expect(after.slice(0, 2)).toEqual(before.slice(0, 2))
+      })
     }
-  })
 
-  test("reserves canonical session names across tools, renames, and list reordering", async () => {
-    const original = globalThis.fetch
-    let renamed = false
-    const sessions = [
-      { key: "websocket:plan", handle: { id: "handle_plan", name: "luma" }, title: "Same title" },
-      { key: "websocket:notes", handle: { id: "handle_notes", name: "bime" }, title: "Same title" },
-    ]
-    globalThis.fetch = ((input: string | URL | Request) => {
-      const url = String(input)
-      if (url.includes("cli-apps")) return Promise.resolve(Response.json({
-        apps: [{ name: "luma", installed: true }],
-      }))
-      if (url.includes("mcp-presets")) return Promise.resolve(Response.json({
-        presets: [{ name: "LUMA", installed: true, configured: true }],
-      }))
-      if (url.includes("sidebar-state")) return Promise.resolve(Response.json({
-        title_overrides: renamed ? { "websocket:plan": "Renamed chat" } : {},
-      }))
-      return Promise.resolve(Response.json({ sessions: renamed ? [...sessions].reverse() : sessions }))
-    }) as typeof fetch
-
-    try {
-      const before = await fetchMentionCandidates("http://nanobot.test", "secret")
-      expect(before.map(({ kind, name, targetName }) => ({ kind, name, targetName }))).toEqual([
-        { kind: "cli", name: "luma-2", targetName: "luma" },
-        { kind: "mcp", name: "LUMA-3", targetName: "LUMA" },
-        { kind: "session", name: "luma", targetName: undefined },
-        { kind: "session", name: "bime", targetName: undefined },
-      ])
-      expect(before.filter((item) => item.kind === "session").map((item) => item.displayName))
-        .toEqual(["Same title", "Same title"])
-
-      renamed = true
-      const after = await fetchMentionCandidates("http://nanobot.test", "secret")
-      expect(after.filter((item) => item.kind === "session").map((item) => item.session)).toEqual([
-        { id: "handle_notes", name: "bime", session_key: "websocket:notes", title: "Same title" },
-        { id: "handle_plan", name: "luma", session_key: "websocket:plan", title: "Renamed chat" },
-      ])
-      expect(after.find((item) => item.name === "luma")?.displayName).toBe("Renamed chat")
-      expect(after.slice(0, 2)).toEqual(before.slice(0, 2))
-    } finally {
-      globalThis.fetch = original
-    }
-  })
-
-  test("keeps sessions navigable without inventing handles for missing or malformed API identities", async () => {
-    const original = globalThis.fetch
-    globalThis.fetch = ((input: string | URL | Request) => Promise.resolve(Response.json(
+    // Keeps sessions navigable without inventing handles for missing or malformed API identities
+    await withFetch(((input: string | URL | Request) => Promise.resolve(Response.json(
       String(input).endsWith("/api/sessions") ? {
         sessions: [
           { key: "websocket:missing", title: "Missing handle" },
@@ -1511,9 +1422,7 @@ describe("gateway protocol", () => {
           { key: "websocket:alias", handle: { id: "handle_alias", name: "Release-plan" }, title: "Old alias" },
         ],
       } : {},
-    ))) as typeof fetch
-
-    try {
+    ))) as typeof fetch, async () => {
       const sessions = await fetchSessions("http://nanobot.test", "secret")
       expect(sessions.map((session) => [session.key, session.title, session.handle])).toEqual([
         ["websocket:missing", "Missing handle", undefined],
@@ -1521,9 +1430,7 @@ describe("gateway protocol", () => {
         ["websocket:alias", "Old alias", undefined],
       ])
       expect(await fetchMentionCandidates("http://nanobot.test", "secret")).toEqual([])
-    } finally {
-      globalThis.fetch = original
-    }
+    })
   })
 })
 

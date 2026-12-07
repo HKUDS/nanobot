@@ -58,60 +58,104 @@ def _make_directory_link(link: Path, target: Path) -> None:
         pytest.skip(f"directory symlink unavailable: {exc}")
 
 
-@pytest.mark.parametrize("link_at", [".agents", ".agents/skills/foreign"])
-def test_project_skill_directory_links_respect_project_boundary(tmp_path: Path, link_at: str) -> None:
-    project = tmp_path / "project"
-    link = project / link_at
-    link.parent.mkdir(parents=True)
-    foreign = tmp_path / "outside"
-    package = foreign / "skills" / "foreign" if link_at == ".agents" else foreign
-    package.mkdir(parents=True)
-    (package / "SKILL.md").write_text("---\nname: foreign\ndescription: Outside project\n---\nSecret", encoding="utf-8")
-    _make_directory_link(link, foreign)
+@pytest.mark.asyncio
+async def test_directory_links_enforce_project_and_shared_skill_boundaries(tmp_path: Path) -> None:
+    # Project skill directory links pointing outside the project are ignored
+    for idx, link_at in enumerate((".agents", ".agents/skills/foreign")):
+        case_dir = tmp_path / f"project_link_{idx}"
+        project = case_dir / "project"
+        link = project / link_at
+        link.parent.mkdir(parents=True)
+        foreign = case_dir / "outside"
+        package = foreign / "skills" / "foreign" if link_at == ".agents" else foreign
+        package.mkdir(parents=True)
+        (package / "SKILL.md").write_text(
+            "---\nname: foreign\ndescription: Outside project\n---\nSecret",
+            encoding="utf-8",
+        )
+        _make_directory_link(link, foreign)
 
-    loader = SkillsLoader(tmp_path / "agent")
-    with loader.snapshot(project):
-        assert loader.build_explicit_skill_runtime_context("Use $foreign") is None
+        loader = SkillsLoader(case_dir / "agent")
+        with loader.snapshot(project):
+            assert loader.build_explicit_skill_runtime_context("Use $foreign") is None, link_at
 
-
-async def test_restricted_project_can_use_linked_shared_skills(tmp_path: Path) -> None:
+    # Restricted project can invoke and read linked shared skills
+    shared_dir = tmp_path / "linked_shared"
     root = paths.get_shared_skills_dir()
-    root.parent.mkdir(parents=True)
-    collection = tmp_path / "collection"
+    root.parent.mkdir(parents=True, exist_ok=True)
+    collection = shared_dir / "collection"
     skill = collection / "demo" / "SKILL.md"
     guide = skill.parent / "references" / "guide.md"
     guide.parent.mkdir(parents=True)
-    skill.write_text("---\nname: demo\ndescription: Demo skill\n---\nRead references/guide.md", encoding="utf-8")
+    skill.write_text(
+        "---\nname: demo\ndescription: Demo skill\n---\nRead references/guide.md",
+        encoding="utf-8",
+    )
     guide.write_text("Shared guide", encoding="utf-8")
     _make_directory_link(root, collection)
 
-    project = tmp_path / "project"
+    project = shared_dir / "project"
     project.mkdir()
     invoked = SkillsLoader(project).build_explicit_skill_runtime_context("Use $demo")
     assert invoked and "Read references/guide.md" in invoked.content
-    reader = ReadFileTool.create(ToolContext(config=ToolsConfig(restrict_to_workspace=True), workspace=str(project)))
+    reader = ReadFileTool.create(
+        ToolContext(config=ToolsConfig(restrict_to_workspace=True), workspace=str(project))
+    )
     assert "Shared guide" in await reader.execute(path=str(guide))
 
+    # Restricted project reads history from a linked agent workspace
+    linked_case = tmp_path / "linked_agent"
+    real_agent_workspace = linked_case / "real-agent"
+    linked_agent_workspace = linked_case / "agent-link"
+    linked_project = linked_case / "project"
+    history_file = real_agent_workspace / "memory" / "history.jsonl"
+    history_file.parent.mkdir(parents=True)
+    linked_project.mkdir()
+    history_file.write_text('{"content":"linked history"}\n', encoding="utf-8")
+    _make_directory_link(linked_agent_workspace, real_agent_workspace)
 
-def test_workspace_scope_defaults_match_legacy_config(tmp_path: Path) -> None:
+    ctx = ToolContext(
+        config=ToolsConfig(restrict_to_workspace=True),
+        workspace=str(linked_agent_workspace),
+    )
+    grep_tool = GrepTool.create(ctx)
+    scope = validate_workspace_scope_payload(
+        {"project_path": str(linked_project), "access_mode": "restricted"},
+        default_workspace=linked_agent_workspace,
+        default_restrict_to_workspace=True,
+    )
+    token = bind_workspace_scope(scope)
+    try:
+        result = await grep_tool.execute(
+            pattern="linked history",
+            path=str(history_file.resolve()),
+            output_mode="content",
+        )
+    finally:
+        reset_workspace_scope(token)
+    assert "linked history" in result
+
+
+def test_workspace_scope_validation_resolution_and_prompt_visibility(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Defaults match legacy restrict_to_workspace configuration
     unrestricted = default_workspace_scope(tmp_path, restrict_to_workspace=False)
     restricted = default_workspace_scope(tmp_path, restrict_to_workspace=True)
-
     assert unrestricted.project_path == tmp_path.resolve()
     assert unrestricted.access_mode == "full"
     assert unrestricted.restrict_to_workspace is False
     assert restricted.access_mode == "restricted"
     assert restricted.restrict_to_workspace is True
 
-
-def test_workspace_scope_rejects_invalid_project_path(tmp_path: Path) -> None:
+    # Invalid project paths are rejected
     with pytest.raises(WorkspaceScopeError, match="absolute"):
         validate_workspace_scope_payload(
             {"project_path": "relative/project", "access_mode": "restricted"},
             default_workspace=tmp_path,
             default_restrict_to_workspace=False,
         )
-
     with pytest.raises(WorkspaceScopeError, match="existing directory"):
         validate_workspace_scope_payload(
             {"project_path": str(tmp_path / "missing"), "access_mode": "restricted"},
@@ -119,57 +163,47 @@ def test_workspace_scope_rejects_invalid_project_path(tmp_path: Path) -> None:
             default_restrict_to_workspace=False,
         )
 
-
-def test_workspace_scope_accepts_home_relative_project_path(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+    # Home-relative project paths expand against HOME / USERPROFILE
     home = tmp_path / "home"
-    project = home / "Desktop" / "Photos"
-    project.mkdir(parents=True)
-    monkeypatch.setenv("HOME", str(home))
-    monkeypatch.setenv("USERPROFILE", str(home))
+    home_project = home / "Desktop" / "Photos"
+    home_project.mkdir(parents=True)
+    with monkeypatch.context() as mp:
+        mp.setenv("HOME", str(home))
+        mp.setenv("USERPROFILE", str(home))
+        scope = validate_workspace_scope_payload(
+            {"project_path": "~/Desktop/Photos", "access_mode": "restricted"},
+            default_workspace=tmp_path,
+            default_restrict_to_workspace=False,
+        )
+    assert scope.project_path == home_project.resolve()
+    assert scope.metadata()["project_path"] == str(home_project.resolve())
 
-    scope = validate_workspace_scope_payload(
-        {"project_path": "~/Desktop/Photos", "access_mode": "restricted"},
-        default_workspace=tmp_path,
-        default_restrict_to_workspace=False,
-    )
+    # Selected websocket project is visible in the system prompt for both access modes
+    for access_mode in ("restricted", "full"):
+        case_dir = tmp_path / f"prompt_{access_mode}"
+        agent_home = case_dir / "agent-home"
+        project = case_dir / "project"
+        agent_home.mkdir(parents=True)
+        project.mkdir()
+        resolver = WorkspaceScopeResolver(agent_home, default_restrict_to_workspace=False)
 
-    assert scope.project_path == project.resolve()
-    assert scope.metadata()["project_path"] == str(project.resolve())
+        scope = resolver.for_turn(
+            channel="websocket",
+            message_metadata={
+                WORKSPACE_SCOPE_METADATA_KEY: {
+                    "project_path": str(project),
+                    "access_mode": access_mode,
+                }
+            },
+            session_metadata=None,
+        )
+        prompt = ContextBuilder(agent_home).build_system_prompt(workspace=scope.project_path)
+        assert prompt.index("# Tool Usage Notes") < prompt.index("# Current Project"), access_mode
+        assert f"Working directory: {project.resolve()}" in prompt, access_mode
+        assert "Use it as the default root for project files" in prompt, access_mode
 
-
-@pytest.mark.parametrize("access_mode", ["restricted", "full"])
-def test_selected_websocket_project_is_visible_to_the_model(
-    tmp_path: Path,
-    access_mode: str,
-) -> None:
-    agent_home = tmp_path / "agent-home"
-    project = tmp_path / "project"
-    agent_home.mkdir()
-    project.mkdir()
-    resolver = WorkspaceScopeResolver(agent_home, default_restrict_to_workspace=False)
-
-    scope = resolver.for_turn(
-        channel="websocket",
-        message_metadata={
-            WORKSPACE_SCOPE_METADATA_KEY: {
-                "project_path": str(project),
-                "access_mode": access_mode,
-            }
-        },
-        session_metadata=None,
-    )
-    prompt = ContextBuilder(agent_home).build_system_prompt(workspace=scope.project_path)
-
-    assert prompt.index("# Tool Usage Notes") < prompt.index("# Current Project")
-    assert f"Working directory: {project.resolve()}" in prompt
-    assert "Use it as the default root for project files" in prompt
-
-
-def test_workspace_scope_metadata_falls_back_for_stale_session(tmp_path: Path) -> None:
-    scope = workspace_scope_from_metadata(
+    # Stale session metadata falls back to the default workspace
+    stale = workspace_scope_from_metadata(
         {
             WORKSPACE_SCOPE_METADATA_KEY: {
                 "project_path": str(tmp_path / "missing"),
@@ -179,37 +213,37 @@ def test_workspace_scope_metadata_falls_back_for_stale_session(tmp_path: Path) -
         default_workspace=tmp_path,
         default_restrict_to_workspace=False,
     )
-
-    assert scope.project_path == tmp_path.resolve()
-    assert scope.access_mode == "full"
+    assert stale.project_path == tmp_path.resolve()
+    assert stale.access_mode == "full"
 
 
 @pytest.mark.asyncio
-async def test_filesystem_tool_uses_current_restricted_workspace_scope(tmp_path: Path) -> None:
-    project = tmp_path / "project"
-    project.mkdir()
-    outside = tmp_path / "outside.txt"
+async def test_filesystem_tools_enforce_restricted_and_full_workspace_scope(tmp_path: Path) -> None:
+    # Restricted scope overrides an unrestricted ReadFileTool to block outside reads
+    basic_dir = tmp_path / "basic_read"
+    project = basic_dir / "project"
+    project.mkdir(parents=True)
+    outside = basic_dir / "outside.txt"
     outside.write_text("nope")
     inside = project / "inside.txt"
     inside.write_text("ok")
-    tool = ReadFileTool(workspace=tmp_path, restrict_to_workspace=False)
+    read_basic = ReadFileTool(workspace=basic_dir, restrict_to_workspace=False)
     scope = validate_workspace_scope_payload(
         {"project_path": str(project), "access_mode": "restricted"},
-        default_workspace=tmp_path,
+        default_workspace=basic_dir,
         default_restrict_to_workspace=False,
     )
     token = bind_workspace_scope(scope)
     try:
-        assert "ok" in await tool.execute(path="inside.txt")
-        assert "outside allowed directory" in await tool.execute(path=str(outside))
+        assert "ok" in await read_basic.execute(path="inside.txt")
+        assert "outside allowed directory" in await read_basic.execute(path=str(outside))
     finally:
         reset_workspace_scope(token)
 
-
-@pytest.mark.asyncio
-async def test_restricted_project_can_read_agent_skills_and_exact_history(tmp_path: Path) -> None:
-    agent_workspace = tmp_path / "agent"
-    project = tmp_path / "project"
+    # Restricted project can read agent/shared skills, history, and wiki (read-only), not private files
+    ro_dir = tmp_path / "readonly_extras"
+    agent_workspace = ro_dir / "agent"
+    ro_project = ro_dir / "project"
     skill_file = agent_workspace / "skills" / "custom" / "SKILL.md"
     reference = paths.get_shared_skills_dir() / "shared" / "references" / "guide.md"
     reference.parent.mkdir(parents=True)
@@ -218,10 +252,10 @@ async def test_restricted_project_can_read_agent_skills_and_exact_history(tmp_pa
     private_memory_file = agent_workspace / "memory" / "private.txt"
     wiki_file = agent_workspace / "memory" / "wiki" / "projects" / "example.md"
     private_file = agent_workspace / "private.txt"
-    project_file = project / "project.txt"
+    project_file = ro_project / "project.txt"
     skill_file.parent.mkdir(parents=True)
     history_file.parent.mkdir(parents=True)
-    project.mkdir()
+    ro_project.mkdir()
     skill_file.write_text("global skill", encoding="utf-8")
     history_file.write_text('{"content":"global history"}\n', encoding="utf-8")
     wiki_file.parent.mkdir(parents=True)
@@ -237,13 +271,12 @@ async def test_restricted_project_can_read_agent_skills_and_exact_history(tmp_pa
     read_tool = ReadFileTool.create(ctx)
     grep_tool = GrepTool.create(ctx)
     write_tool = WriteFileTool.create(ctx)
-    scope = validate_workspace_scope_payload(
-        {"project_path": str(project), "access_mode": "restricted"},
+    ro_scope = validate_workspace_scope_payload(
+        {"project_path": str(ro_project), "access_mode": "restricted"},
         default_workspace=agent_workspace,
         default_restrict_to_workspace=True,
     )
-
-    token = bind_workspace_scope(scope)
+    token = bind_workspace_scope(ro_scope)
     try:
         project_result = await read_tool.execute(path="project.txt")
         skill_result = await read_tool.execute(path=str(skill_file))
@@ -277,238 +310,193 @@ async def test_restricted_project_can_read_agent_skills_and_exact_history(tmp_pa
     assert skill_file.read_text(encoding="utf-8") == "global skill"
     assert history_file.read_text(encoding="utf-8") == '{"content":"global history"}\n'
 
-
-@pytest.mark.asyncio
-async def test_restricted_project_reads_history_from_linked_agent_workspace(
-    tmp_path: Path,
-) -> None:
-    real_agent_workspace = tmp_path / "real-agent"
-    linked_agent_workspace = tmp_path / "agent-link"
-    project = tmp_path / "project"
-    history_file = real_agent_workspace / "memory" / "history.jsonl"
-    history_file.parent.mkdir(parents=True)
-    project.mkdir()
-    history_file.write_text('{"content":"linked history"}\n', encoding="utf-8")
-    _make_directory_link(linked_agent_workspace, real_agent_workspace)
-
-    ctx = ToolContext(
-        config=ToolsConfig(restrict_to_workspace=True),
-        workspace=str(linked_agent_workspace),
-    )
-    grep_tool = GrepTool.create(ctx)
-    scope = validate_workspace_scope_payload(
-        {"project_path": str(project), "access_mode": "restricted"},
-        default_workspace=linked_agent_workspace,
+    # Full scope allows WriteFileTool to write outside the project
+    full_dir = tmp_path / "full_write"
+    full_project = full_dir / "project"
+    full_outside = full_dir / "outside"
+    full_project.mkdir(parents=True)
+    full_outside.mkdir()
+    full_write = WriteFileTool(workspace=full_dir, allowed_dir=full_dir, restrict_to_workspace=True)
+    full_scope = validate_workspace_scope_payload(
+        {"project_path": str(full_project), "access_mode": "full"},
+        default_workspace=full_dir,
         default_restrict_to_workspace=True,
     )
-
-    token = bind_workspace_scope(scope)
+    token = bind_workspace_scope(full_scope)
     try:
-        result = await grep_tool.execute(
-            pattern="linked history",
-            path=str(history_file.resolve()),
-            output_mode="content",
-        )
+        result = await full_write.execute(path=str(full_outside / "outside.txt"), content="ok")
     finally:
         reset_workspace_scope(token)
-
-    assert "linked history" in result
-
-
-@pytest.mark.asyncio
-async def test_filesystem_write_tool_full_scope_allows_outside_project(tmp_path: Path) -> None:
-    project = tmp_path / "project"
-    outside = tmp_path / "outside"
-    project.mkdir()
-    outside.mkdir()
-    tool = WriteFileTool(workspace=tmp_path, allowed_dir=tmp_path, restrict_to_workspace=True)
-    scope = validate_workspace_scope_payload(
-        {"project_path": str(project), "access_mode": "full"},
-        default_workspace=tmp_path,
-        default_restrict_to_workspace=True,
-    )
-    token = bind_workspace_scope(scope)
-    try:
-        result = await tool.execute(path=str(outside / "outside.txt"), content="ok")
-    finally:
-        reset_workspace_scope(token)
-
     assert "Successfully wrote" in result
-    assert (outside / "outside.txt").read_text(encoding="utf-8") == "ok"
+    assert (full_outside / "outside.txt").read_text(encoding="utf-8") == "ok"
 
 
 @pytest.mark.asyncio
-async def test_exec_tool_uses_scope_project_as_default_cwd(
+async def test_exec_tool_respects_workspace_scope_working_directories(
     tmp_path: Path,
     cmd_python: str,
 ) -> None:
-    project = tmp_path / "project"
-    project.mkdir()
-    tool = ExecTool(working_dir=str(tmp_path), restrict_to_workspace=False, timeout=5)
-    scope = validate_workspace_scope_payload(
-        {"project_path": str(project), "access_mode": "restricted"},
-        default_workspace=tmp_path,
+    # Default working directory uses the scope project under restricted mode
+    case1 = tmp_path / "default_cwd"
+    project1 = case1 / "project"
+    project1.mkdir(parents=True)
+    tool1 = ExecTool(working_dir=str(case1), restrict_to_workspace=False, timeout=5)
+    scope1 = validate_workspace_scope_payload(
+        {"project_path": str(project1), "access_mode": "restricted"},
+        default_workspace=case1,
         default_restrict_to_workspace=False,
     )
-    token = bind_workspace_scope(scope)
+    token = bind_workspace_scope(scope1)
     try:
-        result = await tool.execute(
+        result = await tool1.execute(
             command=(
                 f'{cmd_python} -c "from pathlib import Path; '
                 "Path('scoped-marker.txt').write_text('ok')\""
             ),
-            yield_time_ms=tool.timeout * 1000,
+            yield_time_ms=tool1.timeout * 1000,
         )
     finally:
         reset_workspace_scope(token)
-
     assert "Exit code: 0" in result
-    assert (project / "scoped-marker.txt").read_text() == "ok"
+    assert (project1 / "scoped-marker.txt").read_text() == "ok"
 
-
-@pytest.mark.asyncio
-async def test_exec_tool_resolves_relative_working_dir_from_scope_project(
-    tmp_path: Path,
-    cmd_python: str,
-) -> None:
-    project = tmp_path / "project"
-    subdir = project / "subdir"
+    # Relative working_dir resolves against the scope project
+    case2 = tmp_path / "relative_cwd"
+    project2 = case2 / "project"
+    subdir = project2 / "subdir"
     subdir.mkdir(parents=True)
-
-    tool = ExecTool(working_dir=str(tmp_path), restrict_to_workspace=False, timeout=5)
-    scope = validate_workspace_scope_payload(
-        {"project_path": str(project), "access_mode": "full"},
-        default_workspace=tmp_path,
+    tool2 = ExecTool(working_dir=str(case2), restrict_to_workspace=False, timeout=5)
+    scope2 = validate_workspace_scope_payload(
+        {"project_path": str(project2), "access_mode": "full"},
+        default_workspace=case2,
         default_restrict_to_workspace=False,
     )
-    token = bind_workspace_scope(scope)
+    token = bind_workspace_scope(scope2)
     try:
-        result = await tool.execute(
+        result = await tool2.execute(
             command=(
                 f'{cmd_python} -c "from pathlib import Path; '
                 "print(Path.cwd())\""
             ),
             working_dir="subdir",
-            yield_time_ms=tool.timeout * 1000,
+            yield_time_ms=tool2.timeout * 1000,
         )
     finally:
         reset_workspace_scope(token)
-
     assert "Exit code: 0" in result
     assert str(subdir.resolve()) in result
 
-
-@pytest.mark.asyncio
-async def test_exec_full_scope_allows_explicit_cwd_outside_project(
-    tmp_path: Path,
-    cmd_python: str,
-) -> None:
-    project = tmp_path / "project"
-    outside = tmp_path / "outside"
-    project.mkdir()
-    outside.mkdir()
-    tool = ExecTool(working_dir=str(tmp_path), restrict_to_workspace=True, timeout=5)
-    scope = validate_workspace_scope_payload(
-        {"project_path": str(project), "access_mode": "full"},
-        default_workspace=tmp_path,
+    # Full scope permits explicit working_dir outside the project
+    case3 = tmp_path / "explicit_outside_cwd"
+    project3 = case3 / "project"
+    outside3 = case3 / "outside"
+    project3.mkdir(parents=True)
+    outside3.mkdir()
+    tool3 = ExecTool(working_dir=str(case3), restrict_to_workspace=True, timeout=5)
+    scope3 = validate_workspace_scope_payload(
+        {"project_path": str(project3), "access_mode": "full"},
+        default_workspace=case3,
         default_restrict_to_workspace=True,
     )
-    token = bind_workspace_scope(scope)
+    token = bind_workspace_scope(scope3)
     try:
-        result = await tool.execute(
+        result = await tool3.execute(
             command=(
                 f'{cmd_python} -c "from pathlib import Path; '
                 "Path('outside-marker.txt').write_text('ok')\""
             ),
-            working_dir=str(outside),
-            yield_time_ms=tool.timeout * 1000,
+            working_dir=str(outside3),
+            yield_time_ms=tool3.timeout * 1000,
         )
     finally:
         reset_workspace_scope(token)
-
     assert "Exit code: 0" in result
-    assert (outside / "outside-marker.txt").read_text() == "ok"
+    assert (outside3 / "outside-marker.txt").read_text() == "ok"
 
 
-def test_image_reference_scope_restricted_blocks_outside_and_full_allows(tmp_path: Path) -> None:
-    project = tmp_path / "project"
-    outside = tmp_path / "outside"
-    project.mkdir()
+def test_media_and_image_tools_enforce_workspace_scope(tmp_path: Path) -> None:
+    # ImageGenerationTool reference image resolution respects restricted vs full scope
+    img_dir = tmp_path / "image"
+    project = img_dir / "project"
+    outside = img_dir / "outside"
+    project.mkdir(parents=True)
     outside.mkdir()
     ref = outside / "ref.png"
     ref.write_bytes(PNG_BYTES)
-    tool = ImageGenerationTool(
-        workspace=tmp_path,
+    img_tool = ImageGenerationTool(
+        workspace=img_dir,
         config=ImageGenerationToolConfig(enabled=True),
         provider_config=ProviderConfig(api_key="sk-test"),
     )
 
     restricted = validate_workspace_scope_payload(
         {"project_path": str(project), "access_mode": "restricted"},
-        default_workspace=tmp_path,
+        default_workspace=img_dir,
         default_restrict_to_workspace=False,
     )
     token = bind_workspace_scope(restricted)
     try:
         with pytest.raises(ImageGenerationError, match="inside the workspace"):
-            tool._resolve_reference_image(str(ref))
+            img_tool._resolve_reference_image(str(ref))
     finally:
         reset_workspace_scope(token)
 
     full = validate_workspace_scope_payload(
         {"project_path": str(project), "access_mode": "full"},
-        default_workspace=tmp_path,
+        default_workspace=img_dir,
         default_restrict_to_workspace=True,
     )
     token = bind_workspace_scope(full)
     try:
-        assert tool._resolve_reference_image(str(ref)) == str(ref.resolve())
+        assert img_tool._resolve_reference_image(str(ref)) == str(ref.resolve())
     finally:
         reset_workspace_scope(token)
 
-
-def test_message_media_scope_restricted_blocks_outside_and_full_allows(tmp_path: Path) -> None:
-    project = tmp_path / "project"
-    outside = tmp_path / "outside"
-    project.mkdir()
-    outside.mkdir()
-    media = outside / "shot.png"
+    # MessageTool media resolution respects restricted vs full scope
+    msg_dir = tmp_path / "message"
+    msg_project = msg_dir / "project"
+    msg_outside = msg_dir / "outside"
+    msg_project.mkdir(parents=True)
+    msg_outside.mkdir()
+    media = msg_outside / "shot.png"
     media.write_bytes(PNG_BYTES)
-    tool = MessageTool(workspace=tmp_path, restrict_to_workspace=True)
+    msg_tool = MessageTool(workspace=msg_dir, restrict_to_workspace=True)
 
-    restricted = validate_workspace_scope_payload(
-        {"project_path": str(project), "access_mode": "restricted"},
-        default_workspace=tmp_path,
+    msg_restricted = validate_workspace_scope_payload(
+        {"project_path": str(msg_project), "access_mode": "restricted"},
+        default_workspace=msg_dir,
         default_restrict_to_workspace=False,
     )
-    token = bind_workspace_scope(restricted)
+    token = bind_workspace_scope(msg_restricted)
     try:
         with pytest.raises(PermissionError):
-            tool._resolve_media([str(media)])
+            msg_tool._resolve_media([str(media)])
     finally:
         reset_workspace_scope(token)
 
-    full = validate_workspace_scope_payload(
-        {"project_path": str(project), "access_mode": "full"},
-        default_workspace=tmp_path,
+    msg_full = validate_workspace_scope_payload(
+        {"project_path": str(msg_project), "access_mode": "full"},
+        default_workspace=msg_dir,
         default_restrict_to_workspace=True,
     )
-    token = bind_workspace_scope(full)
+    token = bind_workspace_scope(msg_full)
     try:
-        assert tool._resolve_media([str(media)]) == [str(media)]
+        assert msg_tool._resolve_media([str(media)]) == [str(media)]
     finally:
         reset_workspace_scope(token)
 
 
 @pytest.mark.asyncio
-async def test_cli_app_scope_controls_working_dir(
+async def test_cli_app_and_subagent_tools_propagate_workspace_scope(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    project = tmp_path / "project"
-    outside = tmp_path / "outside"
-    data_dir = tmp_path / "data"
-    project.mkdir()
+    # CliAppsTool enforces restricted vs full workspace scope on working_dir
+    cli_dir = tmp_path / "cli_apps"
+    project = cli_dir / "project"
+    outside = cli_dir / "outside"
+    data_dir = cli_dir / "data"
+    project.mkdir(parents=True)
     outside.mkdir()
     registry = {
         "meta": {},
@@ -540,11 +528,6 @@ async def test_cli_app_scope_controls_working_dir(
     CliAppManager(workspace=project, data_dir=data_dir)._save_installed(
         {"demo": {"entry_point": "demo-cli"}}
     )
-    monkeypatch.setattr("nanobot.apps.cli.service.get_runtime_subdir", lambda _name: data_dir)
-    monkeypatch.setattr(
-        "nanobot.apps.cli.service.shutil.which",
-        lambda entry: "/usr/bin/demo-cli" if entry == "demo-cli" else None,
-    )
 
     seen: dict[str, str] = {}
 
@@ -552,46 +535,51 @@ async def test_cli_app_scope_controls_working_dir(
         seen["cwd"] = kwargs["cwd"]
         return SimpleNamespace(returncode=0, stdout="ok", stderr="")
 
-    monkeypatch.setattr("nanobot.apps.cli.service.subprocess.run", fake_run)
-    tool = CliAppsTool(
-        workspace=tmp_path,
-        restrict_to_workspace=True,
-        runtime=CliAppsRuntimeConfig(run_timeout=5),
-    )
+    with monkeypatch.context() as mp:
+        mp.setattr("nanobot.apps.cli.service.get_runtime_subdir", lambda _name: data_dir)
+        mp.setattr(
+            "nanobot.apps.cli.service.shutil.which",
+            lambda entry: "/usr/bin/demo-cli" if entry == "demo-cli" else None,
+        )
+        mp.setattr("nanobot.apps.cli.service.subprocess.run", fake_run)
+        cli_tool = CliAppsTool(
+            workspace=cli_dir,
+            restrict_to_workspace=True,
+            runtime=CliAppsRuntimeConfig(run_timeout=5),
+        )
 
-    restricted = validate_workspace_scope_payload(
-        {"project_path": str(project), "access_mode": "restricted"},
-        default_workspace=tmp_path,
-        default_restrict_to_workspace=False,
-    )
-    token = bind_workspace_scope(restricted)
-    try:
-        blocked = await tool.execute(name="demo", working_dir=str(outside))
-    finally:
-        reset_workspace_scope(token)
-    assert "outside the configured workspace" in blocked
+        restricted = validate_workspace_scope_payload(
+            {"project_path": str(project), "access_mode": "restricted"},
+            default_workspace=cli_dir,
+            default_restrict_to_workspace=False,
+        )
+        token = bind_workspace_scope(restricted)
+        try:
+            blocked = await cli_tool.execute(name="demo", working_dir=str(outside))
+        finally:
+            reset_workspace_scope(token)
+        assert "outside the configured workspace" in blocked
 
-    full = validate_workspace_scope_payload(
-        {"project_path": str(project), "access_mode": "full"},
-        default_workspace=tmp_path,
-        default_restrict_to_workspace=True,
-    )
-    token = bind_workspace_scope(full)
-    try:
-        result = await tool.execute(name="demo", working_dir=str(outside))
-    finally:
-        reset_workspace_scope(token)
-    assert "CLI app 'demo' exited 0" in result
-    assert seen["cwd"] == str(outside.resolve())
+        full = validate_workspace_scope_payload(
+            {"project_path": str(project), "access_mode": "full"},
+            default_workspace=cli_dir,
+            default_restrict_to_workspace=True,
+        )
+        token = bind_workspace_scope(full)
+        try:
+            result = await cli_tool.execute(name="demo", working_dir=str(outside))
+        finally:
+            reset_workspace_scope(token)
+        assert "CLI app 'demo' exited 0" in result
+        assert seen["cwd"] == str(outside.resolve())
 
-
-@pytest.mark.asyncio
-async def test_subagent_tool_forwards_current_workspace_scope(tmp_path: Path) -> None:
-    project = tmp_path / "project"
-    project.mkdir()
+    # SubagentTool forwards current workspace scope to SubagentManager.spawn
+    sub_dir = tmp_path / "subagent"
+    sub_project = sub_dir / "project"
+    sub_project.mkdir(parents=True)
     scope = validate_workspace_scope_payload(
-        {"project_path": str(project), "access_mode": "restricted"},
-        default_workspace=tmp_path,
+        {"project_path": str(sub_project), "access_mode": "restricted"},
+        default_workspace=sub_dir,
         default_restrict_to_workspace=False,
     )
 
@@ -609,7 +597,7 @@ async def test_subagent_tool_forwards_current_workspace_scope(tmp_path: Path) ->
             return "spawned"
 
     manager = Manager()
-    tool = SubagentTool(manager)  # type: ignore[arg-type]
+    sub_tool = SubagentTool(manager)  # type: ignore[arg-type]
     token = bind_workspace_scope(scope)
     try:
         with request_context(RequestContext(
@@ -617,7 +605,7 @@ async def test_subagent_tool_forwards_current_workspace_scope(tmp_path: Path) ->
             chat_id="chat",
             runtime=MagicMock(),
         )):
-            result = await tool.execute(action="create", task="inspect")
+            result = await sub_tool.execute(action="create", task="inspect")
     finally:
         reset_workspace_scope(token)
 

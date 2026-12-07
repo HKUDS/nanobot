@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import json
 import ssl
 from types import SimpleNamespace
 from typing import Any
@@ -41,176 +42,8 @@ def _mock_codex_token(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("stream", [False, True])
-@pytest.mark.parametrize(
-    ("input_budget", "fail_after_compaction", "with_fallback"),
-    [(None, False, False), (1000, False, False), (1000, True, False), (1000, False, True)],
-    ids=["optional", "compaction-error", "generation-error", "persistent-fallback"],
-)
-async def test_image_failure_preserves_input_and_required_compaction(
-    monkeypatch, stream, input_budget, fail_after_compaction, with_fallback,
-) -> None:
-    _mock_codex_token(monkeypatch)
-    provider = OpenAICodexProvider(default_model="gpt-5.6-sol")
-    history = {"role": "user", "content": "earlier discussion " * (10 if fail_after_compaction else 1000)}
-    question = {"role": "user", "content": [
-        {"type": "text", "text": "Describe this image."},
-        {"type": "image_url", "image_url": {"url": "data:image/png;base64,abc"}},
-    ]}
-    state = build_responses_state(
-        provider=provider._responses_state_provider(), model="gpt-5.6-sol",
-        input_items=[history], output_items=[],
-    ).with_pending_messages([question])
-    submitted = []
-    bodies = []
-    notices: list[ContextCompactionEvent] = []
-    compact_item = {"type": "compaction", "encrypted_content": "synthetic compacted state"}
-
-    async def observe(event):
-        if isinstance(event, ContextCompactionEvent):
-            notices.append(event)
-
-    async def request(_url, _headers, body, **_kwargs):
-        compacting = body["input"][-1].get("type") == "compaction_trigger"
-        submitted.append("compaction" if compacting else "generation")
-        bodies.append(body)
-        if compacting and fail_after_compaction:
-            return provider_base.LLMResponse(content=None, provider_state=build_responses_state(
-                provider=provider._responses_state_provider(), model="gpt-5.6-sol",
-                input_items=body["input"], output_items=[compact_item],
-            ))
-        if len(submitted) == (2 if fail_after_compaction else 1):
-            raise _CodexHTTPError("fixture rejection", status_code=400, error_code="unsupported_value")
-        return provider_base.LLMResponse(content="unexpected repeated generation")
-
-    monkeypatch.setattr("nanobot.providers.openai_codex_provider._request_codex", request)
-    caller = FallbackProvider(
-        primary=provider,
-        fallback_presets=[ModelPresetConfig(model="openai-codex/gpt-5.6-sol", provider="openai_codex")],
-        provider_factory=lambda _preset: provider,
-    ) if with_fallback else provider
-    invoke = caller.chat_stream_with_retry if stream else caller.chat_with_retry
-    try:
-        response = await invoke(
-            [history, question], max_tokens=64,
-            retry_mode="persistent" if with_fallback else "standard",
-            provider_context=provider_base.ProviderCallContext(
-                conversation_state=state, context_window_tokens=10000,
-                compaction_input_budget=input_budget, events=EventSink(observe),
-            ),
-        )
-        if input_budget is not None:
-            assert submitted == (["compaction", "generation"] if fail_after_compaction else ["compaction"])
-            assert response.finish_reason == "error"
-            assert response.error_status_code == 400
-            assert response.error_code == "unsupported_value"
-            assert question["content"][1]["type"] == "image_url"
-            if fail_after_compaction:
-                assert response.provider_compaction_applied is True
-                assert response.provider_compaction_state is not None
-                assert responses_state_items(response.provider_compaction_state) == [compact_item]
-                assert response.provider_compaction_scope == "prior_context"
-                assert [notice.phase for notice in notices] == ["started", "succeeded"]
-                assert response.provider_compaction_event_id == notices[0].compaction_id == notices[1].compaction_id
-            else:
-                assert response.preserve_provider_state_on_error is True
-        else:
-            assert submitted == ["generation"]
-            assert response.finish_reason == "error"
-            assert response.error_status_code == 400
-            assert response.error_code == "unsupported_value"
-            assert "data:image/png;base64,abc" in str(bodies[-1])
-            assert question["content"][1]["type"] == "image_url"
-    finally:
-        await provider.aclose()
-
-
-def test_codex_default_model_matches_curated_flagship() -> None:
-    spec = find_by_name("openai_codex")
-
-    assert spec is not None
-    assert spec.builtin_models
-    assert OpenAICodexProvider().get_default_model() == spec.builtin_models[0].id
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("proxy", [None, "http://127.0.0.1:23458"])
-async def test_codex_provider_reuses_tls_context_for_concurrent_requests(monkeypatch, proxy) -> None:
-    _mock_codex_token(monkeypatch)
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    context_calls: list[tuple[bool, bool]] = []
-    request_contexts: list[object] = []
-
-    def fake_create_ssl_context(
-        *,
-        verify: bool,
-        cert: object = None,
-        trust_env: bool = True,
-    ) -> ssl.SSLContext:
-        _ = cert
-        context_calls.append((verify, trust_env))
-        return context
-
-    async def fake_request(_url, _headers, _body, *, verify, **_kwargs):
-        request_contexts.append(verify)
-        await asyncio.sleep(0)
-        return provider_base.LLMResponse(content="ok")
-
-    monkeypatch.setattr(
-        "nanobot.providers.openai_codex_provider.httpx.create_ssl_context",
-        fake_create_ssl_context,
-    )
-    monkeypatch.setattr("nanobot.providers.openai_codex_provider._request_codex", fake_request)
-
-    provider = OpenAICodexProvider(proxy=proxy)
-    responses = await asyncio.gather(*(
-        provider.chat([{"role": "user", "content": f"request {index}"}])
-        for index in range(3)
-    ))
-
-    assert [response.content for response in responses] == ["ok", "ok", "ok"]
-    assert context_calls == [(True, True)]
-    assert request_contexts == [context, context, context]
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("session_id", [None, "tls-failure"], ids=["http", "websocket-fallback"])
-async def test_codex_certificate_failure_does_not_retry_without_verification(
-    monkeypatch, session_id,
-) -> None:
-    _mock_codex_token(monkeypatch)
-    request_contexts: list[ssl.SSLContext] = []
-    websocket_contexts: list[ssl.SSLContext] = []
-
-    async def fake_connect(_url, **kwargs):
-        websocket_contexts.append(kwargs["ssl"])
-        raise ssl.SSLCertVerificationError("CERTIFICATE_VERIFY_FAILED")
-
-    async def fake_request(_url, headers, _body, *, verify, **_kwargs):
-        request_contexts.append(verify)
-        assert headers["Authorization"] == "Bearer token"
-        if verify.verify_mode == ssl.CERT_NONE:
-            return provider_base.LLMResponse(content="untrusted response")
-        raise httpx.ConnectError("[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed")
-
-    monkeypatch.setattr("nanobot.providers.openai_responses.websocket.connect", fake_connect)
-    monkeypatch.setattr("nanobot.providers.openai_codex_provider._request_codex", fake_request)
-    provider = OpenAICodexProvider()
-    try:
-        response = await provider.chat(
-            [{"role": "user", "content": "private prompt"}],
-            provider_context=provider_base.ProviderCallContext(session_id=session_id),
-        )
-    finally:
-        await provider.aclose()
-
-    assert response.finish_reason == "error"
-    assert "CERTIFICATE_VERIFY_FAILED" in (response.content or "")
-    assert len(request_contexts) == 1
-    assert request_contexts[0].verify_mode == ssl.CERT_REQUIRED
-    assert request_contexts[0].check_hostname is True
-    assert websocket_contexts == (request_contexts if session_id else [])
+async def _append(target: list[str], value: str) -> None:
+    target.append(value)
 
 
 @pytest.fixture
@@ -228,1293 +61,1287 @@ def codex_warning_log(monkeypatch):
         logger.remove(handler_id)
 
 
-def test_codex_http_friendly_error_omits_raw_body() -> None:
+@pytest.mark.asyncio
+async def test_image_failure_preserves_input_and_required_compaction(monkeypatch) -> None:
+    scenarios = [
+        (None, False, False),
+        (1000, False, False),
+        (1000, True, False),
+        (1000, False, True),
+    ]
+    for stream in (False, True):
+        for input_budget, fail_after_compaction, with_fallback in scenarios:
+            with monkeypatch.context() as mp:
+                _mock_codex_token(mp)
+                provider = OpenAICodexProvider(default_model="gpt-5.6-sol")
+                history = {
+                    "role": "user",
+                    "content": "earlier discussion " * (10 if fail_after_compaction else 1000),
+                }
+                question = {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "Describe this image."},
+                        {"type": "image_url", "image_url": {"url": "data:image/png;base64,abc"}},
+                    ],
+                }
+                state = build_responses_state(
+                    provider=provider._responses_state_provider(),
+                    model="gpt-5.6-sol",
+                    input_items=[history],
+                    output_items=[],
+                ).with_pending_messages([question])
+                submitted: list[str] = []
+                bodies: list[dict[str, Any]] = []
+                notices: list[ContextCompactionEvent] = []
+                compact_item = {"type": "compaction", "encrypted_content": "synthetic compacted state"}
+
+                async def observe(event, target=notices):
+                    if isinstance(event, ContextCompactionEvent):
+                        target.append(event)
+
+                async def request(
+                    _url,
+                    _headers,
+                    body,
+                    *,
+                    _provider=provider,
+                    _submitted=submitted,
+                    _bodies=bodies,
+                    _fail_after=fail_after_compaction,
+                    _compact_item=compact_item,
+                    **_kwargs,
+                ):
+                    compacting = body["input"][-1].get("type") == "compaction_trigger"
+                    _submitted.append("compaction" if compacting else "generation")
+                    _bodies.append(body)
+                    if compacting and _fail_after:
+                        return provider_base.LLMResponse(
+                            content=None,
+                            provider_state=build_responses_state(
+                                provider=_provider._responses_state_provider(),
+                                model="gpt-5.6-sol",
+                                input_items=body["input"],
+                                output_items=[_compact_item],
+                            ),
+                        )
+                    if len(_submitted) == (2 if _fail_after else 1):
+                        raise _CodexHTTPError(
+                            "fixture rejection", status_code=400, error_code="unsupported_value",
+                        )
+                    return provider_base.LLMResponse(content="unexpected repeated generation")
+
+                mp.setattr("nanobot.providers.openai_codex_provider._request_codex", request)
+                caller = (
+                    FallbackProvider(
+                        primary=provider,
+                        fallback_presets=[
+                            ModelPresetConfig(model="openai-codex/gpt-5.6-sol", provider="openai_codex"),
+                        ],
+                        provider_factory=lambda _preset, p=provider: p,
+                    )
+                    if with_fallback
+                    else provider
+                )
+                invoke = caller.chat_stream_with_retry if stream else caller.chat_with_retry
+                try:
+                    response = await invoke(
+                        [history, question],
+                        max_tokens=64,
+                        retry_mode="persistent" if with_fallback else "standard",
+                        provider_context=provider_base.ProviderCallContext(
+                            conversation_state=state,
+                            context_window_tokens=10000,
+                            compaction_input_budget=input_budget,
+                            events=EventSink(observe),
+                        ),
+                    )
+                    if input_budget is not None:
+                        assert submitted == (
+                            ["compaction", "generation"] if fail_after_compaction else ["compaction"]
+                        )
+                        assert response.finish_reason == "error"
+                        assert response.error_status_code == 400
+                        assert response.error_code == "unsupported_value"
+                        assert question["content"][1]["type"] == "image_url"
+                        if fail_after_compaction:
+                            assert response.provider_compaction_applied is True
+                            assert response.provider_compaction_state is not None
+                            assert responses_state_items(response.provider_compaction_state) == [compact_item]
+                            assert response.provider_compaction_scope == "prior_context"
+                            assert [notice.phase for notice in notices] == ["started", "succeeded"]
+                            assert (
+                                response.provider_compaction_event_id
+                                == notices[0].compaction_id
+                                == notices[1].compaction_id
+                            )
+                        else:
+                            assert response.preserve_provider_state_on_error is True
+                    else:
+                        assert submitted == ["generation"]
+                        assert response.finish_reason == "error"
+                        assert response.error_status_code == 400
+                        assert response.error_code == "unsupported_value"
+                        assert "data:image/png;base64,abc" in str(bodies[-1])
+                        assert question["content"][1]["type"] == "image_url"
+                finally:
+                    await provider.aclose()
+
+
+@pytest.mark.asyncio
+async def test_codex_defaults_tls_reuse_and_certificate_verification(monkeypatch) -> None:
+    spec = find_by_name("openai_codex")
+    assert spec is not None
+    assert spec.builtin_models
+    assert OpenAICodexProvider().get_default_model() == spec.builtin_models[0].id
+
+    # Reuses TLS context for concurrent requests with and without proxy
+    for proxy in (None, "http://127.0.0.1:23458"):
+        with monkeypatch.context() as mp:
+            _mock_codex_token(mp)
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            context_calls: list[tuple[bool, bool]] = []
+            request_contexts: list[object] = []
+
+            def fake_create_ssl_context(
+                *,
+                verify: bool,
+                cert: object = None,
+                trust_env: bool = True,
+                _calls=context_calls,
+                _ctx=context,
+            ) -> ssl.SSLContext:
+                _ = cert
+                _calls.append((verify, trust_env))
+                return _ctx
+
+            async def fake_request(_url, _headers, _body, *, verify, _req_ctx=request_contexts, **_kwargs):
+                _req_ctx.append(verify)
+                await asyncio.sleep(0)
+                return provider_base.LLMResponse(content="ok")
+
+            mp.setattr("nanobot.providers.openai_codex_provider.httpx.create_ssl_context", fake_create_ssl_context)
+            mp.setattr("nanobot.providers.openai_codex_provider._request_codex", fake_request)
+
+            provider = OpenAICodexProvider(proxy=proxy)
+            responses = await asyncio.gather(*(
+                provider.chat([{"role": "user", "content": f"request {index}"}])
+                for index in range(3)
+            ))
+            assert [response.content for response in responses] == ["ok", "ok", "ok"]
+            assert context_calls == [(True, True)]
+            assert request_contexts == [context, context, context]
+
+    # Certificate failure does not retry without verification
+    for session_id in (None, "tls-failure"):
+        with monkeypatch.context() as mp:
+            _mock_codex_token(mp)
+            req_contexts: list[ssl.SSLContext] = []
+            ws_contexts: list[ssl.SSLContext] = []
+
+            async def fake_connect(_url, _ws=ws_contexts, **kwargs):
+                _ws.append(kwargs["ssl"])
+                raise ssl.SSLCertVerificationError("CERTIFICATE_VERIFY_FAILED")
+
+            async def fake_cert_request(_url, headers, _body, *, verify, _rc=req_contexts, **_kwargs):
+                _rc.append(verify)
+                assert headers["Authorization"] == "Bearer token"
+                if verify.verify_mode == ssl.CERT_NONE:
+                    return provider_base.LLMResponse(content="untrusted response")
+                raise httpx.ConnectError("[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed")
+
+            mp.setattr("nanobot.providers.openai_responses.websocket.connect", fake_connect)
+            mp.setattr("nanobot.providers.openai_codex_provider._request_codex", fake_cert_request)
+            provider = OpenAICodexProvider()
+            try:
+                response = await provider.chat(
+                    [{"role": "user", "content": "private prompt"}],
+                    provider_context=provider_base.ProviderCallContext(session_id=session_id),
+                )
+            finally:
+                await provider.aclose()
+
+            assert response.finish_reason == "error"
+            assert "CERTIFICATE_VERIFY_FAILED" in (response.content or "")
+            assert len(req_contexts) == 1
+            assert req_contexts[0].verify_mode == ssl.CERT_REQUIRED
+            assert req_contexts[0].check_hostname is True
+            assert ws_contexts == (req_contexts if session_id else [])
+
+
+@pytest.mark.asyncio
+async def test_codex_error_sanitization_classification_and_http_metadata(monkeypatch) -> None:
+    # Friendly error omits raw body
     raw = "raw upstream body with PRIVATE PROMPT MUST NOT APPEAR"
-
     message = str(_build_codex_http_error(500, httpx.Headers(), raw))
-
     assert message == "HTTP 500: Codex API request failed"
     assert "PRIVATE PROMPT MUST NOT APPEAR" not in message
 
-
-@pytest.mark.parametrize("raw", [
-    "PRIVATE PROMPT MUST NOT APPEAR",
-    '[]',
-    '{"error": "PRIVATE PROMPT MUST NOT APPEAR"}',
-    '{"error": {"param": "input[0].content", "message": "PRIVATE PROMPT MUST NOT APPEAR"}}',
-    '{"error": {"param": "reasoning.effort", "message": "PRIVATE PROMPT MUST NOT APPEAR"}}',
-    '{"error": {"param": "injected\\nlog", "message": "PRIVATE PROMPT MUST NOT APPEAR"}}',
-])
-def test_codex_error_details_do_not_retain_arbitrary_messages(raw: str) -> None:
-    param, message = _codex_error_details(raw)
-    assert message is None
-    assert param in {None, "input[0].content", "reasoning.effort"}
-
-
-@pytest.mark.asyncio
-async def test_codex_failure_logs_request_purpose_and_safe_upstream_details(monkeypatch) -> None:
-    from nanobot.utils.log_config import add_console_log_sink
-
-    _mock_codex_token(monkeypatch)
-    original_client = httpx.AsyncClient
-    message = (
-        "Unsupported value: 'none' is not supported with the 'gpt-6-astra' model. "
-        "Supported values are: 'low', 'medium', 'high', 'xhigh', and 'max'."
-    )
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        import json
-
-        body = json.loads(request.content)
-        assert body["model"] == "gpt-6-astra"
-        assert body["reasoning"] == {"effort": "none"}
-        return httpx.Response(400, headers={"x-request-id": "req-title-test"}, json={
-            "error": {
-                "type": "invalid_request_error", "code": "unsupported_value",
-                "param": "reasoning.effort", "message": message,
-            },
-            "private": "PRIVATE UPSTREAM BODY",
-        })
-
-    def fake_client(**kwargs):
-        return original_client(transport=httpx.MockTransport(handler))
-
-    monkeypatch.setattr("nanobot.providers.openai_codex_provider.httpx.AsyncClient", fake_client)
-    provider = OpenAICodexProvider(extra_body={"reasoning": {"effort": "none"}})
-    sink = io.StringIO()
-    logger.enable("nanobot")
-    handler_id = add_console_log_sink(sink)
-    try:
-        with logger.contextualize(purpose="chat", session_key="websocket:diagnostic"):
-            response = await provider.chat(
-                [{"role": "user", "content": "PRIVATE PROMPT MUST NOT APPEAR"}],
-                model="openai-codex/gpt-6-astra",
-            )
-        logger.warning("Outside chat request")
-    finally:
-        logger.remove(handler_id)
-
-    assert response.finish_reason == "error"
-    log, outside_log = sink.getvalue().splitlines()
-    assert "purpose=chat" not in outside_log
-    assert "session=websocket:diagnostic" not in outside_log
-    for field in (
-        "stage=codex_request", "model=gpt-6-astra", "purpose=chat",
-        "reasoning_effort=none", "replayed=False", "compaction_applied=False",
-        "error_param=reasoning.effort", f"error_message={message}",
-        "request_id=req-title-test",
-        "session=websocket:diagnostic",
+    # Error details do not retain arbitrary messages
+    for raw_err in (
+        "PRIVATE PROMPT MUST NOT APPEAR",
+        "[]",
+        '{"error": "PRIVATE PROMPT MUST NOT APPEAR"}',
+        '{"error": {"param": "input[0].content", "message": "PRIVATE PROMPT MUST NOT APPEAR"}}',
+        '{"error": {"param": "reasoning.effort", "message": "PRIVATE PROMPT MUST NOT APPEAR"}}',
+        '{"error": {"param": "injected\\nlog", "message": "PRIVATE PROMPT MUST NOT APPEAR"}}',
     ):
-        assert field in log
-    assert "PRIVATE" not in log
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("failed_stage", ["codex_compaction", "codex_request"])
-async def test_codex_diagnostics_distinguish_compaction_from_following_request(
-    monkeypatch, codex_warning_log, failed_stage,
-) -> None:
-    _mock_codex_token(monkeypatch)
-    state_provider = "openai_codex:https://chatgpt.com/backend-api/codex/responses"
-    state = build_responses_state(
-        provider=state_provider, model="gpt-5.6-sol",
-        input_items=[{"role": "user", "content": "old question"}], output_items=[],
-    ).with_pending_messages([{"role": "user", "content": "new question"}])
-
-    async def fake_request(url, headers, body, **kwargs):
-        compacting = body["input"][-1].get("type") == "compaction_trigger"
-        if compacting and failed_stage != "codex_compaction":
-            return provider_base.LLMResponse(content=None, provider_state=build_responses_state(
-                provider=state_provider, model="gpt-5.6-sol", input_items=body["input"],
-                output_items=[{"type": "compaction", "encrypted_content": "PRIVATE STATE"}],
-            ))
-        raise _CodexHTTPError(
-            "HTTP 400: Codex API request failed", status_code=400,
-            error_type="invalid_request_error", error_code="unsupported_value",
-            error_param="input[1].type", request_id="req-compaction-test",
-        )
-
-    monkeypatch.setattr("nanobot.providers.openai_codex_provider._request_codex", fake_request)
-    response = await OpenAICodexProvider(
-        extra_body={"reasoning": {"effort": "low"}},
-    ).chat(
-        [{"role": "user", "content": "new question"}], reasoning_effort="high",
-        provider_context=provider_base.ProviderCallContext(
-            conversation_state=state, compaction_input_budget=10000,
-        ),
-    )
-    assert response.finish_reason == "error"
-    logs = codex_warning_log.getvalue().splitlines()
-    assert len(logs) == 1
-    log = logs[0]
-    assert f"stage={failed_stage}" in log
-    assert f"compaction_applied={failed_stage == 'codex_request'}" in log
-    assert "replayed=True" in log
-    assert "reasoning_effort=low" in log
-    assert "error_param=input[1].type" in log
-    assert "request_id=req-compaction-test" in log
-    assert "PRIVATE STATE" not in log
-    assert "Traceback" not in log
-
-
-@pytest.mark.asyncio
-async def test_codex_request_non_200_populates_http_metadata(monkeypatch) -> None:
-    original_client = httpx.AsyncClient
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            429,
-            headers={"retry-after": "2"},
-            json={"error": {"type": "rate_limit_exceeded", "code": "rate_limit_exceeded"}},
-            request=request,
-        )
-
-    def fake_client(
-        *,
-        timeout: int,
-        verify: bool,
-        **_kwargs: object,
-    ) -> httpx.AsyncClient:
-        assert timeout == 90
-        assert verify is True
-        return original_client(transport=httpx.MockTransport(handler), timeout=timeout)
-
-    monkeypatch.setattr("nanobot.providers.openai_codex_provider.httpx.AsyncClient", fake_client)
-
-    with pytest.raises(_CodexHTTPError) as caught:
-        await _request_codex("https://codex.example/responses", {}, {"input": []}, verify=True)
-
-    error = caught.value
-    assert str(error) == "ChatGPT usage quota exceeded or rate limit triggered. Please try again later."
-    assert error.status_code == 429
-    assert error.retry_after == 2.0
-    assert error.error_type == "rate_limit_exceeded"
-    assert error.error_code == "rate_limit_exceeded"
-    assert error.should_retry is True
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("unsupported", [False, True])
-async def test_codex_request_marks_rejected_compaction_without_retaining_raw_body(
-    monkeypatch, unsupported,
-) -> None:
-    original_client = httpx.AsyncClient
-    secret = "PRIVATE PROMPT MUST NOT BE RETAINED"
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            400,
-            json={
-                "error": {
-                    "message": (
-                        f"Unknown input type compaction_trigger; {secret}" if unsupported
-                        else f"Invalid compaction_trigger: input exceeds context window; {secret}"
-                    ),
-                },
-            },
-            request=request,
-        )
-
-    def fake_client(
-        *,
-        timeout: int,
-        verify: bool,
-        **_kwargs: object,
-    ) -> httpx.AsyncClient:
-        return original_client(transport=httpx.MockTransport(handler), timeout=timeout)
-
-    monkeypatch.setattr("nanobot.providers.openai_codex_provider.httpx.AsyncClient", fake_client)
-
-    with pytest.raises(_CodexHTTPError) as caught:
-        await _request_codex(
-            "https://codex.example/responses",
-            {},
-            {"input": [{"type": "compaction_trigger"}]},
-            verify=True,
-        )
-
-    error = caught.value
-    assert error.compaction_unsupported is unsupported
-    assert secret not in str(error)
-    assert not hasattr(error, "body")
-
-
-@pytest.mark.asyncio
-async def test_codex_request_honors_stream_idle_timeout_env(monkeypatch) -> None:
-    monkeypatch.setenv("NANOBOT_STREAM_IDLE_TIMEOUT_S", "5")
-    original_client = httpx.AsyncClient
-    seen: dict[str, int] = {}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            200, request=request,
-            text='data: {"type":"response.completed","response":{"status":"completed"}}\n\n',
-        )
-
-    def fake_client(
-        *,
-        timeout: int,
-        verify: bool,
-        **_kwargs: object,
-    ) -> httpx.AsyncClient:
-        seen["timeout"] = timeout
-        return original_client(transport=httpx.MockTransport(handler), timeout=timeout)
-
-    monkeypatch.setattr("nanobot.providers.openai_codex_provider.httpx.AsyncClient", fake_client)
-
-    await _request_codex("https://codex.example/responses", {}, {"input": []}, verify=True)
-
-    assert seen["timeout"] == 5
-
-
-@pytest.mark.asyncio
-async def test_codex_request_uses_configured_proxy(monkeypatch) -> None:
-    original_client = httpx.AsyncClient
-    seen: dict[str, object] = {}
-    proxy = "http://127.0.0.1:23458"
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            200, request=request,
-            text='data: {"type":"response.completed","response":{"status":"completed"}}\n\n',
-        )
-
-    def fake_client(
-        *,
-        timeout: int,
-        verify: bool,
-        proxy: str | None = None,
-        trust_env: bool = True,
-    ) -> httpx.AsyncClient:
-        seen["proxy"] = proxy
-        seen["trust_env"] = trust_env
-        return original_client(transport=httpx.MockTransport(handler), timeout=timeout)
-
-    monkeypatch.setattr("nanobot.providers.openai_codex_provider.httpx.AsyncClient", fake_client)
-
-    await _request_codex(
-        "https://codex.example/responses",
-        {},
-        {"input": []},
-        verify=True,
-        proxy=proxy,
-    )
-
-    assert seen == {"proxy": proxy, "trust_env": False}
-
-
-@pytest.mark.asyncio
-async def test_codex_omits_prompt_cache_key_without_session_id(monkeypatch) -> None:
-    bodies: list[dict[str, Any]] = []
-    headers_seen: list[dict[str, str]] = []
-
-    _mock_codex_token(monkeypatch)
-
-    async def fake_request(
-        url,
-        headers,
-        body,
-        verify,
-        proxy=None,
-        on_content_delta=None,
-        on_thinking_delta=None,
-        on_tool_call_delta=None,
-    ):
-        _ = proxy, on_thinking_delta, on_tool_call_delta
-        bodies.append(body)
-        headers_seen.append(headers)
-        return provider_base.LLMResponse(content="ok")
-
-    monkeypatch.setattr("nanobot.providers.openai_codex_provider._request_codex", fake_request)
-
-    provider = OpenAICodexProvider()
-    await provider.chat(
-        [
-            {"role": "system", "content": "You are nanobot."},
-            {"role": "user", "content": "first request"},
-            {"role": "assistant", "content": "first answer"},
-        ],
-    )
-
-    assert "prompt_cache_key" not in bodies[0]
-    assert "session-id" not in headers_seen[0]
-    assert "service_tier" not in bodies[0]
-
-
-@pytest.mark.asyncio
-async def test_codex_prompt_cache_key_prefers_stable_session_id(monkeypatch) -> None:
-    bodies: list[dict[str, Any]] = []
-    headers_seen: list[dict[str, str]] = []
-    _mock_codex_token(monkeypatch)
-
-    async def fake_request(_url, headers, body, **_kwargs):
-        bodies.append(body)
-        headers_seen.append(headers)
-        return provider_base.LLMResponse(content="ok")
-
-    async def http_only(_self, *_args, **_kwargs):
-        return None
-
-    monkeypatch.setattr("nanobot.providers.openai_responses.websocket.ResponsesWebSocketSession.request", http_only)
-    monkeypatch.setattr("nanobot.providers.openai_codex_provider._request_codex", fake_request)
-    provider = OpenAICodexProvider()
-
-    for session_id, first_request in (
-        ("session-a", "first request"),
-        ("session-a", "different visible prefix"),
-        ("session-b", "first request"),
-    ):
-        await provider.chat(
-            [
-                {"role": "system", "content": "You are nanobot."},
-                {"role": "user", "content": first_request},
-            ],
-            provider_context=provider_base.ProviderCallContext(
-                session_id=session_id,
-            ),
-        )
-
-    assert bodies[0]["prompt_cache_key"] == bodies[1]["prompt_cache_key"]
-    assert bodies[0]["prompt_cache_key"] != bodies[2]["prompt_cache_key"]
-    assert headers_seen[0]["session-id"] != "session-a"
-    assert headers_seen[2]["session-id"] != "session-b"
-    assert headers_seen[0]["session-id"] == bodies[0]["prompt_cache_key"]
-    assert headers_seen[1]["session-id"] == bodies[1]["prompt_cache_key"]
-    assert headers_seen[2]["session-id"] == bodies[2]["prompt_cache_key"]
-
-
-@pytest.mark.asyncio
-async def test_codex_provider_applies_extra_body_from_config(monkeypatch) -> None:
-    bodies: list[dict[str, Any]] = []
-    headers_seen: list[dict[str, str]] = []
-    _mock_codex_token(monkeypatch)
-
-    async def fake_request(_url, headers, body, **_kwargs):
-        bodies.append(body)
-        headers_seen.append(headers)
-        return provider_base.LLMResponse(content="ok")
-
-    monkeypatch.setattr("nanobot.providers.openai_codex_provider._request_codex", fake_request)
-    config = Config.model_validate({
-        "agents": {
-            "defaults": {
-                "model": "openai-codex/gpt-5.6-sol",
-                "provider": "openai_codex",
-            },
-        },
-        "providers": {
-            "openaiCodex": {
-                "extraBody": {
-                    "service_tier": "priority",
-                    "prompt_cache_key": "explicit-cache-key",
-                },
-            },
-        },
-    })
-
-    provider = make_provider(config)
-    response = await provider.chat([{"role": "user", "content": "hello"}])
-
-    assert response.content == "ok"
-    assert bodies[0]["service_tier"] == "priority"
-    assert bodies[0]["prompt_cache_key"] == "explicit-cache-key"
-    assert headers_seen[0]["session-id"] == "explicit-cache-key"
-
-
-@pytest.mark.asyncio
-async def test_codex_timeout_error_is_typed_and_retryable(monkeypatch) -> None:
-    _mock_codex_token(monkeypatch)
-
-    async def fake_request(*args, **kwargs):
-        raise httpx.ReadTimeout("")
-
-    monkeypatch.setattr("nanobot.providers.openai_codex_provider._request_codex", fake_request)
-
-    provider = OpenAICodexProvider()
-    response = await provider.chat([{"role": "user", "content": "hello"}])
-
-    assert response.finish_reason == "error"
-    assert response.content == (
-        "Error calling Codex (ReadTimeout): timed out waiting for response"
-    )
-    assert response.error_kind == "timeout"
-    assert response.error_should_retry is True
-
-
-@pytest.mark.asyncio
-async def test_codex_mid_stream_server_error_is_treated_as_transient(monkeypatch) -> None:
-    _mock_codex_token(monkeypatch)
-
-    async def fake_request(*args, **kwargs):
-        raise RuntimeError(
-            "Response failed: {'type': 'server_error', 'code': 'server_error', "
-            "'message': 'An error occurred while processing your request.'}"
-        )
-
-    monkeypatch.setattr("nanobot.providers.openai_codex_provider._request_codex", fake_request)
-
-    provider = OpenAICodexProvider()
-    response = await provider.chat([{"role": "user", "content": "hello"}])
-
-    assert response.finish_reason == "error"
-    assert provider_base.LLMProvider.is_transient_response(response) is True
-
-
-@pytest.mark.asyncio
-async def test_codex_provider_passes_proxy_to_oauth_and_response_request(monkeypatch) -> None:
-    proxy = "http://127.0.0.1:23458"
-    seen: dict[str, object] = {}
-
-    def fake_token(*, proxy=None):
-        seen["token_proxy"] = proxy
-        return SimpleNamespace(account_id="acct", access="token")
-
-    async def fake_request(
-        url,
-        headers,
-        body,
-        verify,
-        proxy=None,
-        on_content_delta=None,
-        on_thinking_delta=None,
-        on_tool_call_delta=None,
-    ):
-        _ = url, headers, body, verify, on_content_delta, on_thinking_delta, on_tool_call_delta
-        seen["request_proxy"] = proxy
-        return provider_base.LLMResponse(content="ok")
-
-    monkeypatch.setattr("nanobot.providers.openai_codex_provider.get_codex_token", fake_token)
-    monkeypatch.setattr("nanobot.providers.openai_codex_provider._request_codex", fake_request)
-
-    provider = OpenAICodexProvider(proxy=proxy)
-    response = await provider.chat([{"role": "user", "content": "hello"}])
-
-    assert response.content == "ok"
-    assert seen["token_proxy"] == proxy
-    assert seen["request_proxy"] == proxy
-
-
-@pytest.mark.asyncio
-async def test_codex_timeout_error_writes_diagnostic_log(monkeypatch, codex_warning_log) -> None:
-    _mock_codex_token(monkeypatch)
-    prompt = "timeout-prompt-canary-38bc7a"
-
-    async def fake_request(_url, _headers, body, **_kwargs):
-        assert body["input"][0]["content"][0]["text"] == prompt
-        raise httpx.ReadTimeout("")
-
-    monkeypatch.setattr("nanobot.providers.openai_codex_provider._request_codex", fake_request)
-
-    provider = OpenAICodexProvider()
-    response = await provider.chat(
-        [{"role": "user", "content": prompt}],
-        model="openai-codex/gpt-5.6-sol", reasoning_effort="high",
-    )
-
-    assert response.content == (
-        "Error calling Codex (ReadTimeout): timed out waiting for response"
-    )
-    logs = codex_warning_log.getvalue().splitlines()
-    assert len(logs) == 1
-    log = logs[0]
-    for field in (
-        "Codex API request failed", "stage=codex_request", "type=ReadTimeout",
-        "kind=timeout", "retryable=True", "status=None", "error_type=None",
-        "error_code=None", "retry_after=None", "summary=ReadTimeout timeout",
-        "model=gpt-5.6-sol", "reasoning_effort=high", "replayed=False",
-        "compaction_applied=False", "error_param=None", "error_message=None", "request_id=None",
-    ):
-        assert field in log
-    assert prompt not in log
-    assert "Traceback" not in log
-
-
-@pytest.mark.asyncio
-async def test_codex_diagnostic_log_omits_prompt_content(monkeypatch) -> None:
-    sink = io.StringIO()
-    logger.enable("nanobot")
-    handler_id = logger.add(sink, format="{message}", backtrace=True, diagnose=True)
-    try:
-        _mock_codex_token(monkeypatch)
-
-        async def fake_request(*args: Any, **kwargs: Any):
-            raise httpx.ReadTimeout("")
-
-        monkeypatch.setattr("nanobot.providers.openai_codex_provider._request_codex", fake_request)
-
-        provider = OpenAICodexProvider()
-        response = await provider.chat(
-            [{"role": "user", "content": "PRIVATE PROMPT MUST NOT APPEAR"}]
-        )
-    finally:
-        logger.remove(handler_id)
-
-    log_text = sink.getvalue()
-    assert response.error_kind == "timeout"
-    assert "Codex API request failed" in log_text
-    assert "ReadTimeout" in log_text
-    assert "PRIVATE PROMPT MUST NOT APPEAR" not in log_text
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("error", [httpx.ReadTimeout(""), ConnectionError("stream ended early")])
-async def test_codex_retry_uses_structured_transient_error_metadata(monkeypatch, error) -> None:
-    calls = 0
-    delays: list[float] = []
-
-    _mock_codex_token(monkeypatch)
-
-    async def fake_request(*args, **kwargs):
-        nonlocal calls
-        calls += 1
-        if calls == 1:
-            raise error
-        return provider_base.LLMResponse(content="ok")
-
-    async def fake_sleep(delay: float) -> None:
-        delays.append(delay)
-
-    monkeypatch.setattr("nanobot.providers.openai_codex_provider._request_codex", fake_request)
-    monkeypatch.setattr(provider_base.asyncio, "sleep", fake_sleep)
-
-    provider = OpenAICodexProvider()
-    response = await provider.chat_with_retry(messages=[{"role": "user", "content": "hello"}])
-
-    assert response.content == "ok"
-    assert calls == 2
-    assert len(delays) == 1
-    assert 0.5 <= delays[0] <= 1.0
-
-
-@pytest.mark.asyncio
-async def test_codex_http_error_preserves_status_and_retry_after(monkeypatch) -> None:
-    _mock_codex_token(monkeypatch)
-
-    async def fake_request(*args, **kwargs):
-        raise _CodexHTTPError(
-            "HTTP 503: backend unavailable",
-            status_code=503,
-            retry_after=2.5,
-            error_type="server_error",
-            error_code="overloaded",
-        )
-
-    monkeypatch.setattr("nanobot.providers.openai_codex_provider._request_codex", fake_request)
-
-    provider = OpenAICodexProvider()
-    response = await provider.chat([{"role": "user", "content": "hello"}])
-
-    assert response.finish_reason == "error"
-    assert response.content == "Error calling Codex (CodexHTTPError): HTTP 503: backend unavailable"
-    assert response.error_status_code == 503
-    assert response.error_kind == "http"
-    assert response.error_type == "server_error"
-    assert response.error_code == "overloaded"
-    assert response.retry_after == 2.5
-    assert response.error_should_retry is True
-
-
-@pytest.mark.asyncio
-async def test_codex_http_diagnostic_log_omits_raw_body(monkeypatch, codex_warning_log) -> None:
-    _mock_codex_token(monkeypatch)
-    original_client = httpx.AsyncClient
-    prompt = "http-prompt-canary-471fde"
-    upstream_body = "http-upstream-body-canary-639ca2"
-    requests: list[httpx.Request] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        requests.append(request)
-        assert prompt.encode() in request.content
-        return httpx.Response(500, headers={
-            "retry-after": "2.5", "x-request-id": "req-http-diagnostic",
-        }, json={
-            "error": {
-                "type": "server_error", "code": "overloaded",
-                "param": "input[0].content", "message": upstream_body,
-            },
-            "private": upstream_body,
-        })
-
-    def fake_client(**kwargs):
-        return original_client(transport=httpx.MockTransport(handler))
-
-    monkeypatch.setattr("nanobot.providers.openai_codex_provider.httpx.AsyncClient", fake_client)
-    provider = OpenAICodexProvider()
-    try:
-        response = await provider.chat(
-            [{"role": "user", "content": prompt}],
-            model="openai-codex/gpt-5.6-sol", reasoning_effort="high",
-        )
-    finally:
-        await provider.aclose()
-
-    assert len(requests) == 1
-    assert response.finish_reason == "error"
-    assert response.content == "Error calling Codex (CodexHTTPError): HTTP 500: Codex API request failed"
-    assert response.error_status_code == 500
-    assert response.error_should_retry is True
-    logs = codex_warning_log.getvalue().splitlines()
-    assert len(logs) == 1
-    log = logs[0]
-    for field in (
-        "Codex API request failed", "stage=codex_request", "type=CodexHTTPError",
-        "kind=http", "retryable=True", "status=500", "error_type=server_error",
-        "error_code=overloaded", "retry_after=2.5",
-        "summary=HTTP 500 type=server_error code=overloaded", "model=gpt-5.6-sol",
-        "reasoning_effort=high", "replayed=False", "compaction_applied=False",
-        "error_param=input[0].content", "error_message=None", "request_id=req-http-diagnostic",
-    ):
-        assert field in log
-    for secret in (prompt, upstream_body):
-        assert secret not in log
-        assert secret not in response.content
-    assert "Traceback" not in log
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("error_type", "error_code", "expected_retry"),
-    [
-        ("rate_limit_exceeded", "rate_limit_exceeded", True),
-        ("insufficient_quota", "insufficient_quota", False),
-    ],
-)
-async def test_codex_429_preserves_retry_semantics(
-    monkeypatch,
-    error_type: str,
-    error_code: str,
-    expected_retry: bool,
-) -> None:
-    _mock_codex_token(monkeypatch)
-
-    async def fake_request(*args: Any, **kwargs: Any):
-        raise _CodexHTTPError(
-            "ChatGPT usage quota exceeded or rate limit triggered. Please try again later.",
-            status_code=429,
-            error_type=error_type,
-            error_code=error_code,
-            should_retry=expected_retry,
-        )
-
-    monkeypatch.setattr("nanobot.providers.openai_codex_provider._request_codex", fake_request)
-
-    provider = OpenAICodexProvider()
-    response = await provider.chat([{"role": "user", "content": "hello"}])
-
-    assert response.error_status_code == 429
-    assert response.error_type == error_type
-    assert response.error_code == error_code
-    assert response.error_should_retry is expected_retry
-
-
-def test_codex_429_friendly_message_fallback_does_not_override_unknown_retry() -> None:
-    response = _codex_error_response(
+        param, err_msg = _codex_error_details(raw_err)
+        assert err_msg is None, raw_err
+        assert param in {None, "input[0].content", "reasoning.effort"}
+
+    # 429 friendly fallback and raw error classification
+    fallback_resp = _codex_error_response(
         _CodexHTTPError(
             "ChatGPT usage quota exceeded or rate limit triggered. Please try again later.",
             status_code=429,
         )
     )
+    assert fallback_resp.error_status_code == 429
+    assert fallback_resp.error_should_retry is True
 
-    assert response.error_status_code == 429
-    assert response.error_should_retry is True
-
-
-@pytest.mark.parametrize(
-    ("raw", "expected_retry"),
-    [
+    for raw_429, expected_retry in (
         ('{"error":{"type":"rate_limit_exceeded","code":"rate_limit_exceeded"}}', True),
         ('{"error":{"type":"insufficient_quota","code":"insufficient_quota"}}', False),
-    ],
-)
-def test_codex_429_classification_uses_raw_error_semantics(
-    raw: str,
-    expected_retry: bool,
-) -> None:
-    error = _build_codex_http_error(429, httpx.Headers(), raw)
+    ):
+        assert _build_codex_http_error(429, httpx.Headers(), raw_429).should_retry is expected_retry
 
-    assert error.should_retry is expected_retry
-
-
-def test_codex_reasoning_options_request_summary_without_forcing_effort() -> None:
+    # Reasoning options helper
     assert _build_reasoning_options(None) == {"summary": "auto"}
     assert _build_reasoning_options("high") == {"summary": "auto", "effort": "high"}
     assert _build_reasoning_options("none") == {"effort": "none"}
 
-
-@pytest.mark.asyncio
-async def test_codex_replayed_tool_turn_omits_server_item_ids(monkeypatch) -> None:
-    _mock_codex_token(monkeypatch)
-    provider = OpenAICodexProvider(default_model="openai-codex/gpt-5.6-sol")
-    state = build_responses_state(
-        provider=provider._responses_state_provider(),
-        model="gpt-5.6-sol",
-        input_items=[{
-            "id": "msg_user",
-            "type": "message",
-            "role": "user",
-            "content": [{"type": "input_text", "text": "Check the weather"}],
-        }],
-        output_items=[
-            {
-                "id": "rs_reasoning",
-                "type": "reasoning",
-                "encrypted_content": "opaque reasoning",
-                "summary": [],
-            },
-            {
-                "id": "fc_read",
-                "type": "function_call",
-                "call_id": "call_read",
-                "name": "read_file",
-                "arguments": '{"path":"weather/SKILL.md"}',
-                "status": "completed",
-            },
-        ],
-    )
-    bodies: list[dict[str, Any]] = []
-
-    async def fake_request(
-        url,
-        headers,
-        body,
-        verify,
-        proxy=None,
-        on_content_delta=None,
-        on_thinking_delta=None,
-        on_tool_call_delta=None,
-    ):
-        bodies.append(body)
-        return provider_base.LLMResponse(content="done")
-
-    monkeypatch.setattr(
-        "nanobot.providers.openai_codex_provider._request_codex",
-        fake_request,
-    )
-
-    response = await provider.chat(
-        [{"role": "user", "content": "Check the weather"}],
-        provider_context=provider_base.ProviderCallContext(
-            conversation_state=state.with_pending_messages([{
-                "role": "tool",
-                "tool_call_id": "call_read|fc_read",
-                "content": "weather skill contents",
-            }]),
-        ),
-    )
-
-    assert response.content == "done"
-    assert len(bodies) == 1
-    input_items = bodies[0]["input"]
-    assert [item.get("type") for item in input_items] == [
-        "message",
-        "reasoning",
-        "function_call",
-        "function_call_output",
-    ]
-    assert all("id" not in item for item in input_items)
-    assert input_items[1]["encrypted_content"] == "opaque reasoning"
-    assert input_items[2]["call_id"] == "call_read"
-    assert input_items[3]["call_id"] == "call_read"
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("inline_compaction", [False, True])
-async def test_codex_compacts_state_at_ninety_percent_before_next_request(
-    monkeypatch, inline_compaction,
-) -> None:
-    _mock_codex_token(monkeypatch)
-    provider = OpenAICodexProvider(default_model="openai-codex/gpt-5.6-sol")
-    state_provider = provider._responses_state_provider()
-    state = build_responses_state(
-        provider=state_provider,
-        model="gpt-5.6-sol",
-        input_items=[{"type": "message", "role": "user", "content": "old question"}],
-        output_items=[
-            {"type": "reasoning", "encrypted_content": "old opaque reasoning"},
-            {
-                "type": "message",
-                "role": "assistant",
-                "content": [{"type": "output_text", "text": "old answer"}],
-            },
-        ],
-        usage=provider_base.LLMUsage.reported(input_tokens=90, output_tokens=5),
-    )
-    bodies: list[dict[str, Any]] = []
-    timeline: list[str] = []
-    notices: list[ContextCompactionEvent] = []
-
-    async def observe(event) -> None:
-        if isinstance(event, ContextCompactionEvent):
-            timeline.append(event.phase)
-            notices.append(event)
-
-    async def answer_delta(text: str) -> None:
-        timeline.append(f"answer:{text}")
-
-    async def fake_request(
-        url,
-        headers,
-        body,
-        verify,
-        proxy=None,
-        on_content_delta=None,
-        on_thinking_delta=None,
-        on_tool_call_delta=None,
-    ):
-        _ = (url, headers, verify, proxy, on_thinking_delta, on_tool_call_delta)
-        bodies.append(body)
-        if body["input"][-1].get("type") == "compaction_trigger":
-            timeline.append("compact-request")
-            compact_item = {
-                "type": "compaction",
-                "encrypted_content": "compacted opaque state",
-            }
-            async def compact_events():
-                yield {"type": "response.completed", "response": {
-                    "status": "completed", "output": [compact_item],
-                    "usage": {"input_tokens": 95, "output_tokens": 2},
-                }}
-
-            return await provider._responses.consume(compact_events(), provider=state_provider, body=body)
-        timeline.append("generation-request")
-
-        async def answer_events():
-            yield {"type": "response.output_text.delta", "delta": "done"}
-            yield {"type": "response.completed", "response": {
-                "status": "completed", "output": [
-                    *([{"type": "compaction", "encrypted_content": "new inline state"}] if inline_compaction else []),
-                    {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "done"}]},
-                ],
-            }}
-
-        return await provider._responses.consume(
-            answer_events(), provider=state_provider, body=body, on_content_delta=on_content_delta,
-        )
-
-    monkeypatch.setattr(
-        "nanobot.providers.openai_codex_provider._request_codex",
-        fake_request,
-    )
-
-    response = await provider.chat_stream_with_retry(
-        [
-            {"role": "system", "content": "system"},
-            {"role": "user", "content": "new question"},
-        ],
-        max_tokens=5,
-        on_content_delta=answer_delta,
-        provider_context=provider_base.ProviderCallContext(
-            conversation_state=state.with_pending_messages([
-                {"role": "user", "content": "new question"},
-            ]),
-            context_window_tokens=100,
-            events=EventSink(observe),
-        ),
-    )
-
-    assert timeline == ["started", "compact-request", "succeeded", "generation-request", "answer:done"]
-    assert all(notice.reason == "provider_native" for notice in notices)
-    assert len({notice.compaction_id for notice in notices}) == 1
-    assert response.provider_compaction_event_id == (None if inline_compaction else notices[0].compaction_id)
-    assert response.content == "done"
-    assert response.provider_compaction_applied is True
-    assert response.provider_compaction_state is not None
-    assert response.provider_compaction_scope == ("current_request" if inline_compaction else "prior_context")
-    assert responses_state_items(response.provider_compaction_state) == [{
-        "type": "compaction",
-        "encrypted_content": "new inline state" if inline_compaction else "compacted opaque state",
-    }]
-    assert len(bodies) == 2
-    assert bodies[0]["input"][-1] == {"type": "compaction_trigger"}
-    assert not any(
-        item.get("role") == "user"
-        and "new question" in str(item.get("content"))
-        for item in bodies[0]["input"]
-    )
-    assert {
-        "type": "compaction",
-        "encrypted_content": "compacted opaque state",
-    } in bodies[1]["input"]
-    assert bodies[1]["input"].index({
-        "type": "compaction",
-        "encrypted_content": "compacted opaque state",
-    }) < next(
-        index
-        for index, item in enumerate(bodies[1]["input"])
-        if item.get("role") == "user"
-        and "new question" in str(item.get("content"))
-    )
-    assert not any(
-        item.get("type") == "reasoning"
-        for item in bodies[1]["input"]
-    )
-    assert any(
-        item.get("role") == "user"
-        and "new question" in str(item.get("content"))
-        for item in bodies[1]["input"]
-    )
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("stream", [False, True])
-@pytest.mark.parametrize("outcome", ["succeeded", "failed", "cancelled"])
-async def test_codex_compaction_retries_share_one_lifecycle(monkeypatch, stream, outcome) -> None:
-    _mock_codex_token(monkeypatch)
-    provider = OpenAICodexProvider(default_model="openai-codex/gpt-5.6-sol")
-    state_provider = provider._responses_state_provider()
-    state = build_responses_state(
-        provider=state_provider, model="gpt-5.6-sol",
-        input_items=[{"type": "message", "role": "user", "content": "old"}],
-        output_items=[{"type": "reasoning", "encrypted_content": "opaque"}],
-    )
-    notices: list[ContextCompactionEvent] = []
-    attempts = 0
-    generations = 0
-    waiting = asyncio.Event()
-
-    async def observe(event) -> None:
-        if isinstance(event, ContextCompactionEvent):
-            notices.append(event)
-
-    async def fake_request(_url, _headers, body, **_kwargs):
-        nonlocal attempts, generations
-        if body["input"][-1].get("type") != "compaction_trigger":
-            generations += 1
-            return provider_base.LLMResponse(content="done")
-        attempts += 1
-        if outcome != "succeeded" or attempts <= 2:
-            raise httpx.ReadTimeout("synthetic compaction timeout")
-        return provider_base.LLMResponse(content=None, provider_state=build_responses_state(
-            provider=state_provider, model="gpt-5.6-sol", input_items=body["input"],
-            output_items=[{"type": "compaction", "encrypted_content": "compacted"}],
-        ))
-
-    async def retry_wait(*_args, **_kwargs) -> None:
-        waiting.set()
-        assert [notice.phase for notice in notices] == ["started"]
-        if outcome == "cancelled":
-            await asyncio.Future()
-
-    monkeypatch.setattr("nanobot.providers.openai_codex_provider._request_codex", fake_request)
-    monkeypatch.setattr(provider, "_sleep_with_heartbeat", retry_wait)
-    context = provider_base.ProviderCallContext(
-        conversation_state=state.with_pending_messages([{"role": "user", "content": "new"}]),
-        context_window_tokens=4000, compaction_input_budget=10000, events=EventSink(observe),
-    )
-    call = provider.chat_stream_with_retry if stream else provider.chat_with_retry
-    task = asyncio.create_task(call(
-        [{"role": "user", "content": "new"}], max_tokens=5, provider_context=context,
-    ))
-    if outcome == "cancelled":
-        await asyncio.wait_for(waiting.wait(), timeout=2)
-        task.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await task
-    else:
-        response = await task
-        assert response.finish_reason == ("stop" if outcome == "succeeded" else "error")
-        assert attempts == (3 if outcome == "succeeded" else len(provider._CHAT_RETRY_DELAYS) + 1)
-        assert generations == (1 if outcome == "succeeded" else 0)
-        if outcome == "succeeded":
-            assert response.provider_compaction_event_id == notices[0].compaction_id
-
-    assert [notice.phase for notice in notices] == ["started", outcome]
-    assert len({notice.compaction_id for notice in notices}) == 1
-    assert all(notice.reason == "provider_native" for notice in notices)
-
-    if outcome == "succeeded":
-        first_id = notices[0].compaction_id
-        notices.clear()
-        response = await call(
-            [{"role": "user", "content": "new"}], max_tokens=5, provider_context=context,
-        )
-        assert [notice.phase for notice in notices] == ["started", "succeeded"]
-        assert notices[0].compaction_id != first_id
-        assert response.provider_compaction_event_id == notices[0].compaction_id
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("retry", [False, True])
-async def test_codex_disables_unsupported_native_compaction_and_continues(
-    monkeypatch, retry,
-) -> None:
-    _mock_codex_token(monkeypatch)
-    provider = OpenAICodexProvider(default_model="openai-codex/gpt-5.6-sol")
-    state_provider = provider._responses_state_provider()
-    state = build_responses_state(
-        provider=state_provider,
-        model="gpt-5.6-sol",
-        input_items=[{"type": "message", "role": "user", "content": "old"}],
-        output_items=[{"type": "reasoning", "encrypted_content": "opaque"}],
-        usage=provider_base.LLMUsage.reported(input_tokens=90, output_tokens=5),
-    )
-    bodies: list[dict[str, Any]] = []
-    notices: list[ContextCompactionEvent] = []
-
-    async def observe(event) -> None:
-        if isinstance(event, ContextCompactionEvent):
-            notices.append(event)
-
-    async def fake_request(
-        url,
-        headers,
-        body,
-        verify,
-        proxy=None,
-        on_content_delta=None,
-        on_thinking_delta=None,
-        on_tool_call_delta=None,
-    ):
-        _ = (
-            url,
-            headers,
-            verify,
-            proxy,
-            on_content_delta,
-            on_thinking_delta,
-            on_tool_call_delta,
-        )
-        bodies.append(body)
-        if body["input"][-1].get("type") == "compaction_trigger":
-            raise _CodexHTTPError(
-                "HTTP 400: Codex API request failed",
-                status_code=400,
-                compaction_unsupported=True,
+    # Non-200 populates HTTP metadata
+    original_client = httpx.AsyncClient
+    with monkeypatch.context() as mp:
+        def handler_429(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                429,
+                headers={"retry-after": "2"},
+                json={"error": {"type": "rate_limit_exceeded", "code": "rate_limit_exceeded"}},
+                request=request,
             )
-        return provider_base.LLMResponse(content="done")
 
-    monkeypatch.setattr(
-        "nanobot.providers.openai_codex_provider._request_codex",
-        fake_request,
-    )
+        def fake_client_429(*, timeout: int, verify: bool, **_kwargs: object) -> httpx.AsyncClient:
+            assert timeout == 90
+            assert verify is True
+            return original_client(transport=httpx.MockTransport(handler_429), timeout=timeout)
 
-    call = provider.chat_with_retry if retry else provider.chat
-    response = await call(
-        [{"role": "user", "content": "new"}],
-        max_tokens=5,
-        provider_context=provider_base.ProviderCallContext(
-            conversation_state=state.with_pending_messages([
-                {"role": "user", "content": "new"},
-            ]),
-            context_window_tokens=100,
-            events=EventSink(observe),
-        ),
-    )
+        mp.setattr("nanobot.providers.openai_codex_provider.httpx.AsyncClient", fake_client_429)
+        with pytest.raises(_CodexHTTPError) as caught:
+            await _request_codex("https://codex.example/responses", {}, {"input": []}, verify=True)
 
-    assert response.content == "done"
-    assert [notice.phase for notice in notices] == ["started", "failed"]
-    assert all(notice.reason == "provider_native" for notice in notices)
-    assert len({notice.compaction_id for notice in notices}) == 1
-    assert len(bodies) == 2
-    assert bodies[0]["input"][-1] == {"type": "compaction_trigger"}
-    assert bodies[1]["input"][-1] != {"type": "compaction_trigger"}
-    assert provider.supports_native_compaction() is False
+        err = caught.value
+        assert str(err) == "ChatGPT usage quota exceeded or rate limit triggered. Please try again later."
+        assert err.status_code == 429
+        assert err.retry_after == 2.0
+        assert err.error_type == "rate_limit_exceeded"
+        assert err.error_code == "rate_limit_exceeded"
+        assert err.should_retry is True
 
+    # Rejected compaction marked without retaining raw body
+    secret = "PRIVATE PROMPT MUST NOT BE RETAINED"
+    for unsupported in (False, True):
+        with monkeypatch.context() as mp:
+            def handler_compact(request: httpx.Request, _unsup=unsupported) -> httpx.Response:
+                return httpx.Response(
+                    400,
+                    json={
+                        "error": {
+                            "message": (
+                                f"Unknown input type compaction_trigger; {secret}"
+                                if _unsup
+                                else f"Invalid compaction_trigger: input exceeds context window; {secret}"
+                            ),
+                        },
+                    },
+                    request=request,
+                )
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("retry", [False, True])
-@pytest.mark.parametrize("cancel_during", ["compaction", "terminal", "generation"])
-async def test_codex_native_compaction_terminal_survives_cancellation(monkeypatch, cancel_during, retry) -> None:
-    _mock_codex_token(monkeypatch)
-    provider = OpenAICodexProvider(default_model="openai-codex/gpt-5.6-sol")
-    state_provider = provider._responses_state_provider()
-    state = build_responses_state(
-        provider=state_provider, model="gpt-5.6-sol",
-        input_items=[{"type": "message", "role": "user", "content": "old"}],
-        output_items=[{"type": "reasoning", "encrypted_content": "opaque"}],
-        usage=provider_base.LLMUsage.reported(input_tokens=90, output_tokens=5),
-    )
-    entered = asyncio.Event()
-    settle = asyncio.Event()
-    notices: list[ContextCompactionEvent] = []
-    requests: list[str] = []
+            def fake_client_compact(*, timeout: int, verify: bool, _h=handler_compact, **_kwargs: object):
+                return original_client(transport=httpx.MockTransport(_h), timeout=timeout)
 
-    async def observe(event) -> None:
-        if isinstance(event, ContextCompactionEvent):
-            notices.append(event)
-            if cancel_during == "terminal" and event.phase == "succeeded":
-                entered.set()
-                await settle.wait()
-
-    async def fake_request(_url, _headers, body, **_kwargs):
-        stage = "compaction" if body["input"][-1].get("type") == "compaction_trigger" else "generation"
-        requests.append(stage)
-        if stage == cancel_during:
-            entered.set()
-            await asyncio.Future()
-        return provider_base.LLMResponse(content=None, provider_state=build_responses_state(
-            provider=state_provider, model="gpt-5.6-sol", input_items=body["input"],
-            output_items=[{"type": "compaction", "encrypted_content": "compacted"}],
-        ))
-
-    monkeypatch.setattr("nanobot.providers.openai_codex_provider._request_codex", fake_request)
-    call = provider.chat_with_retry if retry else provider.chat
-    task = asyncio.create_task(call(
-        [{"role": "user", "content": "new"}], max_tokens=5,
-        provider_context=provider_base.ProviderCallContext(
-            conversation_state=state.with_pending_messages([{"role": "user", "content": "new"}]),
-            context_window_tokens=100, events=EventSink(observe),
-        ),
-    ))
-    await asyncio.wait_for(entered.wait(), timeout=2)
-    task.cancel()
-    settle.set()
-    with pytest.raises(asyncio.CancelledError):
-        await task
-    terminal = "cancelled" if cancel_during == "compaction" else "succeeded"
-    assert [notice.phase for notice in notices] == ["started", terminal]
-    assert all(notice.reason == "provider_native" for notice in notices)
-    assert len({notice.compaction_id for notice in notices}) == 1
-    assert requests == (["compaction", "generation"] if cancel_during == "generation" else ["compaction"])
+            mp.setattr("nanobot.providers.openai_codex_provider.httpx.AsyncClient", fake_client_compact)
+            with pytest.raises(_CodexHTTPError) as caught:
+                await _request_codex(
+                    "https://codex.example/responses",
+                    {},
+                    {"input": [{"type": "compaction_trigger"}]},
+                    verify=True,
+                )
+            assert caught.value.compaction_unsupported is unsupported
+            assert secret not in str(caught.value)
+            assert not hasattr(caught.value, "body")
 
 
 @pytest.mark.asyncio
-async def test_codex_stream_surfaces_reasoning_summary(monkeypatch) -> None:
-    def fake_token(**_kwargs):
-        return SimpleNamespace(account_id="acct", access="token")
+async def test_codex_diagnostic_logging_and_prompt_redaction(monkeypatch, codex_warning_log) -> None:
+    from nanobot.utils.log_config import add_console_log_sink
 
-    monkeypatch.setattr(
-        "nanobot.providers.openai_codex_provider.get_codex_token",
-        fake_token,
-    )
+    original_client = httpx.AsyncClient
 
-    async def fake_request(
-        url,
-        headers,
-        body,
-        verify,
-        proxy=None,
-        on_content_delta=None,
-        on_thinking_delta=None,
-        on_tool_call_delta=None,
-    ):
-        _ = url, headers, verify, proxy, on_tool_call_delta
-        assert body["reasoning"] == {"summary": "auto", "effort": "medium"}
-        if on_content_delta:
-            await on_content_delta("answer")
-        if on_thinking_delta:
-            await on_thinking_delta("summary")
-        return provider_base.LLMResponse(
-            content="answer",
-            finish_reason="stop",
-            usage=provider_base.LLMUsage.reported(input_tokens=10, output_tokens=5),
-            reasoning_content="summary",
+    # Request purpose & safe upstream details
+    with monkeypatch.context() as mp:
+        _mock_codex_token(mp)
+        safe_msg = (
+            "Unsupported value: 'none' is not supported with the 'gpt-6-astra' model. "
+            "Supported values are: 'low', 'medium', 'high', 'xhigh', and 'max'."
         )
 
-    monkeypatch.setattr("nanobot.providers.openai_codex_provider._request_codex", fake_request)
+        def handler_safe(request: httpx.Request) -> httpx.Response:
+            body = json.loads(request.content)
+            assert body["model"] == "gpt-6-astra"
+            assert body["reasoning"] == {"effort": "none"}
+            return httpx.Response(400, headers={"x-request-id": "req-title-test"}, json={
+                "error": {
+                    "type": "invalid_request_error",
+                    "code": "unsupported_value",
+                    "param": "reasoning.effort",
+                    "message": safe_msg,
+                },
+                "private": "PRIVATE UPSTREAM BODY",
+            })
 
-    provider = OpenAICodexProvider()
-    content_deltas: list[str] = []
-    thinking_deltas: list[str] = []
-
-    response = await provider.chat_stream(
-        [{"role": "user", "content": "hi"}],
-        reasoning_effort="medium",
-        on_content_delta=lambda delta: _append(content_deltas, delta),
-        on_thinking_delta=lambda delta: _append(thinking_deltas, delta),
-    )
-
-    assert content_deltas == ["answer"]
-    assert thinking_deltas == ["summary"]
-    assert response.content == "answer"
-    assert response.usage == provider_base.LLMUsage.reported(input_tokens=10, output_tokens=5)
-    assert response.reasoning_content == "summary"
-
-
-async def _append(target: list[str], value: str) -> None:
-    target.append(value)
-
-
-async def test_codex_request_preserves_optional_tool_fields(monkeypatch):
-    _mock_codex_token(monkeypatch)
-    captured = {}
-
-    async def fake_request(_url, _headers, body, **_kwargs):
-        captured.update(body)
-        return provider_base.LLMResponse(content="ok")
-
-    monkeypatch.setattr("nanobot.providers.openai_codex_provider._request_codex", fake_request)
-    parameters = {
-        "type": "object",
-        "properties": {"query": {"type": "string"}},
-        "required": [],
-    }
-    response = await OpenAICodexProvider().chat(
-        [{"role": "user", "content": "Search issues"}],
-        tools=[{"type": "function", "function": {
-            "name": "list_issues", "parameters": parameters,
-        }}],
-    )
-
-    assert response.content == "ok"
-    assert captured["tools"][0]["strict"] is False
-    assert captured["tools"][0]["parameters"] == parameters
-
-
-@pytest.mark.parametrize("configured", [None, "priority"])
-async def test_codex_session_fast_mode_overrides_inherited_body_without_mutating_provider(
-    monkeypatch, configured,
-) -> None:
-    from nanobot.providers.model_options import ModelOptions
-
-    _mock_codex_token(monkeypatch)
-    bodies: list[dict[str, Any]] = []
-
-    async def fake_request(_url, _headers, body, **_kwargs):
-        bodies.append(body)
-        return provider_base.LLMResponse(content="synthetic answer")
-
-    monkeypatch.setattr("nanobot.providers.openai_codex_provider._request_codex", fake_request)
-    extra_body: dict[str, Any] = {"text": {"verbosity": "low"}}
-    if configured is not None:
-        extra_body["service_tier"] = configured
-    provider = OpenAICodexProvider(extra_body=extra_body)
-    for choice in (None, True, False, None):
-        await provider.chat(
-            [{"role": "user", "content": "synthetic prompt"}],
-            reasoning_effort="low",
-            provider_context=provider_base.ProviderCallContext(
-                model_options=ModelOptions(codex_fast_mode=choice),
-            ),
+        mp.setattr(
+            "nanobot.providers.openai_codex_provider.httpx.AsyncClient",
+            lambda **kwargs: original_client(transport=httpx.MockTransport(handler_safe)),
         )
-    assert [body.get("service_tier") for body in bodies] == [configured, "priority", None, configured]
-    assert all(body["reasoning"]["effort"] == "low" for body in bodies)
-    assert all(body["text"] == {"verbosity": "low"} for body in bodies)
-    assert extra_body == {"text": {"verbosity": "low"}, **({"service_tier": configured} if configured else {})}
-    await provider.aclose()
+        provider = OpenAICodexProvider(extra_body={"reasoning": {"effort": "none"}})
+        sink = io.StringIO()
+        logger.enable("nanobot")
+        handler_id = add_console_log_sink(sink)
+        try:
+            with logger.contextualize(purpose="chat", session_key="websocket:diagnostic"):
+                response = await provider.chat(
+                    [{"role": "user", "content": "PRIVATE PROMPT MUST NOT APPEAR"}],
+                    model="openai-codex/gpt-6-astra",
+                )
+            logger.warning("Outside chat request")
+        finally:
+            logger.remove(handler_id)
 
+        assert response.finish_reason == "error"
+        log, outside_log = sink.getvalue().splitlines()
+        assert "purpose=chat" not in outside_log
+        assert "session=websocket:diagnostic" not in outside_log
+        for field in (
+            "stage=codex_request", "model=gpt-6-astra", "purpose=chat",
+            "reasoning_effort=none", "replayed=False", "compaction_applied=False",
+            "error_param=reasoning.effort", f"error_message={safe_msg}",
+            "request_id=req-title-test", "session=websocket:diagnostic",
+        ):
+            assert field in log
+        assert "PRIVATE" not in log
 
-async def test_codex_session_overrides_preset_wire_fields_without_changing_other_options(monkeypatch):
-    from nanobot.providers.model_options import ModelOptions
+    # Diagnostics distinguish compaction from following request
+    for failed_stage in ("codex_compaction", "codex_request"):
+        codex_warning_log.seek(0)
+        codex_warning_log.truncate(0)
+        with monkeypatch.context() as mp:
+            _mock_codex_token(mp)
+            state_provider = "openai_codex:https://chatgpt.com/backend-api/codex/responses"
+            state = build_responses_state(
+                provider=state_provider,
+                model="gpt-5.6-sol",
+                input_items=[{"role": "user", "content": "old question"}],
+                output_items=[],
+            ).with_pending_messages([{"role": "user", "content": "new question"}])
 
-    _mock_codex_token(monkeypatch)
-    bodies: list[dict[str, Any]] = []
+            async def fake_stage_request(url, headers, body, _stage=failed_stage, _sp=state_provider, **kwargs):
+                compacting = body["input"][-1].get("type") == "compaction_trigger"
+                if compacting and _stage != "codex_compaction":
+                    return provider_base.LLMResponse(
+                        content=None,
+                        provider_state=build_responses_state(
+                            provider=_sp,
+                            model="gpt-5.6-sol",
+                            input_items=body["input"],
+                            output_items=[{"type": "compaction", "encrypted_content": "PRIVATE STATE"}],
+                        ),
+                    )
+                raise _CodexHTTPError(
+                    "HTTP 400: Codex API request failed",
+                    status_code=400,
+                    error_type="invalid_request_error",
+                    error_code="unsupported_value",
+                    error_param="input[1].type",
+                    request_id="req-compaction-test",
+                )
 
-    async def fake_request(_url, _headers, body, **_kwargs):
-        bodies.append(body)
-        return provider_base.LLMResponse(content="synthetic answer")
+            mp.setattr("nanobot.providers.openai_codex_provider._request_codex", fake_stage_request)
+            resp = await OpenAICodexProvider(extra_body={"reasoning": {"effort": "low"}}).chat(
+                [{"role": "user", "content": "new question"}],
+                reasoning_effort="high",
+                provider_context=provider_base.ProviderCallContext(
+                    conversation_state=state, compaction_input_budget=10000,
+                ),
+            )
+            assert resp.finish_reason == "error"
+            logs = codex_warning_log.getvalue().splitlines()
+            assert len(logs) == 1
+            log = logs[0]
+            assert f"stage={failed_stage}" in log
+            assert f"compaction_applied={failed_stage == 'codex_request'}" in log
+            assert "replayed=True" in log
+            assert "reasoning_effort=low" in log
+            assert "error_param=input[1].type" in log
+            assert "request_id=req-compaction-test" in log
+            assert "PRIVATE STATE" not in log
+            assert "Traceback" not in log
 
-    monkeypatch.setattr("nanobot.providers.openai_codex_provider._request_codex", fake_request)
-    config = Config.model_validate({
-        "providers": {"openaiCodex": {"extraBody": {"service_tier": "priority"}}},
-        "modelPresets": {
-            "standard": {"model": "gpt-6.2-sol", "provider": "openai_codex", "codexFastMode": "ultrafast",
-                         "extraBody": {"reasoning": {"effort": "high", "summary": "detailed"}}},
-        },
-    })
-    provider = make_provider(config, preset_name="standard")
+    # Timeout diagnostic log omits prompt content (with and without diagnose=True)
+    codex_warning_log.seek(0)
+    codex_warning_log.truncate(0)
+    with monkeypatch.context() as mp:
+        _mock_codex_token(mp)
+        prompt = "timeout-prompt-canary-38bc7a"
+
+        async def fake_timeout(_url, _headers, body, **_kwargs):
+            assert body["input"][0]["content"][0]["text"] == prompt
+            raise httpx.ReadTimeout("")
+
+        mp.setattr("nanobot.providers.openai_codex_provider._request_codex", fake_timeout)
+        response = await OpenAICodexProvider().chat(
+            [{"role": "user", "content": prompt}],
+            model="openai-codex/gpt-5.6-sol",
+            reasoning_effort="high",
+        )
+        assert response.content == "Error calling Codex (ReadTimeout): timed out waiting for response"
+        logs = codex_warning_log.getvalue().splitlines()
+        assert len(logs) == 1
+        log = logs[0]
+        for field in (
+            "Codex API request failed", "stage=codex_request", "type=ReadTimeout",
+            "kind=timeout", "retryable=True", "status=None", "error_type=None",
+            "error_code=None", "retry_after=None", "summary=ReadTimeout timeout",
+            "model=gpt-5.6-sol", "reasoning_effort=high", "replayed=False",
+            "compaction_applied=False", "error_param=None", "error_message=None", "request_id=None",
+        ):
+            assert field in log
+        assert prompt not in log
+        assert "Traceback" not in log
+
+    # Global sink with diagnose=True omits prompt content
+    sink_diag = io.StringIO()
+    handler_diag = logger.add(sink_diag, format="{message}", backtrace=True, diagnose=True)
     try:
-        for options in (ModelOptions(), ModelOptions("low", True), ModelOptions(codex_fast_mode=False),
-                        ModelOptions(codex_fast_mode="ultrafast"), ModelOptions()):
-            await provider.chat(
-                [{"role": "user", "content": "synthetic prompt"}],
-                reasoning_effort=options.reasoning_effort,
-                provider_context=provider_base.ProviderCallContext(model_options=options),
+        with monkeypatch.context() as mp:
+            _mock_codex_token(mp)
+
+            async def fake_timeout_plain(*_a: Any, **_k: Any):
+                raise httpx.ReadTimeout("")
+
+            mp.setattr("nanobot.providers.openai_codex_provider._request_codex", fake_timeout_plain)
+            diag_resp = await OpenAICodexProvider().chat(
+                [{"role": "user", "content": "PRIVATE PROMPT MUST NOT APPEAR"}],
             )
     finally:
-        await provider.aclose()
-    assert [body.get("service_tier") for body in bodies] == ["ultrafast", "priority", None, "ultrafast", "ultrafast"]
-    assert "service_tier" not in bodies[2]
-    assert [body["reasoning"] for body in bodies] == [
-        {"effort": effort, "summary": "detailed"} for effort in ["high", "low", "high", "high", "high"]
-    ]
+        logger.remove(handler_diag)
+    assert diag_resp.error_kind == "timeout"
+    assert "Codex API request failed" in sink_diag.getvalue()
+    assert "ReadTimeout" in sink_diag.getvalue()
+    assert "PRIVATE PROMPT MUST NOT APPEAR" not in sink_diag.getvalue()
+
+    # HTTP 500 diagnostic log omits raw upstream body and prompt
+    codex_warning_log.seek(0)
+    codex_warning_log.truncate(0)
+    with monkeypatch.context() as mp:
+        _mock_codex_token(mp)
+        prompt_500 = "http-prompt-canary-471fde"
+        upstream_body = "http-upstream-body-canary-639ca2"
+        requests: list[httpx.Request] = []
+
+        def handler_500(request: httpx.Request) -> httpx.Response:
+            requests.append(request)
+            assert prompt_500.encode() in request.content
+            return httpx.Response(
+                500,
+                headers={"retry-after": "2.5", "x-request-id": "req-http-diagnostic"},
+                json={
+                    "error": {
+                        "type": "server_error",
+                        "code": "overloaded",
+                        "param": "input[0].content",
+                        "message": upstream_body,
+                    },
+                    "private": upstream_body,
+                },
+            )
+
+        mp.setattr(
+            "nanobot.providers.openai_codex_provider.httpx.AsyncClient",
+            lambda **kwargs: original_client(transport=httpx.MockTransport(handler_500)),
+        )
+        provider_500 = OpenAICodexProvider()
+        try:
+            resp_500 = await provider_500.chat(
+                [{"role": "user", "content": prompt_500}],
+                model="openai-codex/gpt-5.6-sol",
+                reasoning_effort="high",
+            )
+        finally:
+            await provider_500.aclose()
+
+        assert len(requests) == 1
+        assert resp_500.finish_reason == "error"
+        assert resp_500.content == "Error calling Codex (CodexHTTPError): HTTP 500: Codex API request failed"
+        assert resp_500.error_status_code == 500
+        assert resp_500.error_should_retry is True
+        logs_500 = codex_warning_log.getvalue().splitlines()
+        assert len(logs_500) == 1
+        log_500 = logs_500[0]
+        for field in (
+            "Codex API request failed", "stage=codex_request", "type=CodexHTTPError",
+            "kind=http", "retryable=True", "status=500", "error_type=server_error",
+            "error_code=overloaded", "retry_after=2.5",
+            "summary=HTTP 500 type=server_error code=overloaded", "model=gpt-5.6-sol",
+            "reasoning_effort=high", "replayed=False", "compaction_applied=False",
+            "error_param=input[0].content", "error_message=None", "request_id=req-http-diagnostic",
+        ):
+            assert field in log_500
+        for secret in (prompt_500, upstream_body):
+            assert secret not in log_500
+            assert secret not in resp_500.content
+        assert "Traceback" not in log_500
+
+
+@pytest.mark.asyncio
+async def test_codex_transport_env_proxy_cache_keys_and_extra_body(monkeypatch) -> None:
+    original_client = httpx.AsyncClient
+    ok_sse = 'data: {"type":"response.completed","response":{"status":"completed"}}\n\n'
+
+    # Stream idle timeout env & configured proxy on _request_codex
+    with monkeypatch.context() as mp:
+        mp.setenv("NANOBOT_STREAM_IDLE_TIMEOUT_S", "5")
+        seen_timeout: dict[str, int] = {}
+
+        def fake_client_timeout(*, timeout: int, verify: bool, **_kwargs: object) -> httpx.AsyncClient:
+            seen_timeout["timeout"] = timeout
+            return original_client(
+                transport=httpx.MockTransport(lambda req: httpx.Response(200, request=req, text=ok_sse)),
+                timeout=timeout,
+            )
+
+        mp.setattr("nanobot.providers.openai_codex_provider.httpx.AsyncClient", fake_client_timeout)
+        await _request_codex("https://codex.example/responses", {}, {"input": []}, verify=True)
+        assert seen_timeout["timeout"] == 5
+
+    proxy = "http://127.0.0.1:23458"
+    with monkeypatch.context() as mp:
+        seen_proxy: dict[str, object] = {}
+
+        def fake_client_proxy(
+            *, timeout: int, verify: bool, proxy: str | None = None, trust_env: bool = True,
+        ) -> httpx.AsyncClient:
+            seen_proxy["proxy"] = proxy
+            seen_proxy["trust_env"] = trust_env
+            return original_client(
+                transport=httpx.MockTransport(lambda req: httpx.Response(200, request=req, text=ok_sse)),
+                timeout=timeout,
+            )
+
+        mp.setattr("nanobot.providers.openai_codex_provider.httpx.AsyncClient", fake_client_proxy)
+        await _request_codex("https://codex.example/responses", {}, {"input": []}, verify=True, proxy=proxy)
+        assert seen_proxy == {"proxy": proxy, "trust_env": False}
+
+    # Provider passes proxy to OAuth and request
+    with monkeypatch.context() as mp:
+        seen_both: dict[str, object] = {}
+
+        def fake_proxy_token(*, proxy=None):
+            seen_both["token_proxy"] = proxy
+            return SimpleNamespace(account_id="acct", access="token")
+
+        async def fake_proxy_request(url, headers, body, verify, proxy=None, **_kwargs):
+            seen_both["request_proxy"] = proxy
+            return provider_base.LLMResponse(content="ok")
+
+        mp.setattr("nanobot.providers.openai_codex_provider.get_codex_token", fake_proxy_token)
+        mp.setattr("nanobot.providers.openai_codex_provider._request_codex", fake_proxy_request)
+        resp = await OpenAICodexProvider(proxy=proxy).chat([{"role": "user", "content": "hello"}])
+        assert resp.content == "ok"
+        assert seen_both == {"token_proxy": proxy, "request_proxy": proxy}
+
+    # Prompt cache key omitted without session_id, stable with session_id, overridable via extra_body
+    with monkeypatch.context() as mp:
+        _mock_codex_token(mp)
+        bodies: list[dict[str, Any]] = []
+        headers_seen: list[dict[str, str]] = []
+
+        async def capture_request(_url, headers, body, **_kwargs):
+            bodies.append(body)
+            headers_seen.append(headers)
+            return provider_base.LLMResponse(content="ok")
+
+        async def http_only(_self, *_args, **_kwargs):
+            return None
+
+        mp.setattr("nanobot.providers.openai_responses.websocket.ResponsesWebSocketSession.request", http_only)
+        mp.setattr("nanobot.providers.openai_codex_provider._request_codex", capture_request)
+
+        provider = OpenAICodexProvider()
+        await provider.chat([
+            {"role": "system", "content": "You are nanobot."},
+            {"role": "user", "content": "first request"},
+            {"role": "assistant", "content": "first answer"},
+        ])
+        assert "prompt_cache_key" not in bodies[0]
+        assert "session-id" not in headers_seen[0]
+        assert "service_tier" not in bodies[0]
+
+        bodies.clear()
+        headers_seen.clear()
+        for session_id, first_request in (
+            ("session-a", "first request"),
+            ("session-a", "different visible prefix"),
+            ("session-b", "first request"),
+        ):
+            await provider.chat(
+                [{"role": "system", "content": "You are nanobot."}, {"role": "user", "content": first_request}],
+                provider_context=provider_base.ProviderCallContext(session_id=session_id),
+            )
+        assert bodies[0]["prompt_cache_key"] == bodies[1]["prompt_cache_key"]
+        assert bodies[0]["prompt_cache_key"] != bodies[2]["prompt_cache_key"]
+        assert headers_seen[0]["session-id"] != "session-a"
+        assert headers_seen[2]["session-id"] != "session-b"
+        assert headers_seen[0]["session-id"] == bodies[0]["prompt_cache_key"]
+        assert headers_seen[1]["session-id"] == bodies[1]["prompt_cache_key"]
+        assert headers_seen[2]["session-id"] == bodies[2]["prompt_cache_key"]
+
+        bodies.clear()
+        headers_seen.clear()
+        config = Config.model_validate({
+            "agents": {"defaults": {"model": "openai-codex/gpt-5.6-sol", "provider": "openai_codex"}},
+            "providers": {
+                "openaiCodex": {
+                    "extraBody": {
+                        "service_tier": "priority",
+                        "prompt_cache_key": "explicit-cache-key",
+                    },
+                },
+            },
+        })
+        cfg_resp = await make_provider(config).chat([{"role": "user", "content": "hello"}])
+        assert cfg_resp.content == "ok"
+        assert bodies[0]["service_tier"] == "priority"
+        assert bodies[0]["prompt_cache_key"] == "explicit-cache-key"
+        assert headers_seen[0]["session-id"] == "explicit-cache-key"
+
+
+@pytest.mark.asyncio
+async def test_codex_error_handling_retries_and_429_semantics(monkeypatch) -> None:
+    # Timeout error typed and retryable
+    with monkeypatch.context() as mp:
+        _mock_codex_token(mp)
+
+        async def raise_timeout(*_a, **_k):
+            raise httpx.ReadTimeout("")
+
+        mp.setattr("nanobot.providers.openai_codex_provider._request_codex", raise_timeout)
+        resp = await OpenAICodexProvider().chat([{"role": "user", "content": "hello"}])
+        assert resp.finish_reason == "error"
+        assert resp.content == "Error calling Codex (ReadTimeout): timed out waiting for response"
+        assert resp.error_kind == "timeout"
+        assert resp.error_should_retry is True
+
+    # Mid-stream server_error treated as transient
+    with monkeypatch.context() as mp:
+        _mock_codex_token(mp)
+
+        async def raise_server_err(*_a, **_k):
+            raise RuntimeError(
+                "Response failed: {'type': 'server_error', 'code': 'server_error', "
+                "'message': 'An error occurred while processing your request.'}"
+            )
+
+        mp.setattr("nanobot.providers.openai_codex_provider._request_codex", raise_server_err)
+        resp = await OpenAICodexProvider().chat([{"role": "user", "content": "hello"}])
+        assert resp.finish_reason == "error"
+        assert provider_base.LLMProvider.is_transient_response(resp) is True
+
+    # Retry uses structured transient error metadata
+    for err in (httpx.ReadTimeout(""), ConnectionError("stream ended early")):
+        with monkeypatch.context() as mp:
+            _mock_codex_token(mp)
+            calls = 0
+            delays: list[float] = []
+
+            async def flaky_request(*_a, _err=err, **_k):
+                nonlocal calls
+                calls += 1
+                if calls == 1:
+                    raise _err
+                return provider_base.LLMResponse(content="ok")
+
+            async def fake_sleep(delay: float, _delays=delays) -> None:
+                _delays.append(delay)
+
+            mp.setattr("nanobot.providers.openai_codex_provider._request_codex", flaky_request)
+            mp.setattr(provider_base.asyncio, "sleep", fake_sleep)
+            resp = await OpenAICodexProvider().chat_with_retry(messages=[{"role": "user", "content": "hello"}])
+            assert resp.content == "ok"
+            assert calls == 2
+            assert len(delays) == 1
+            assert 0.5 <= delays[0] <= 1.0
+
+    # HTTP 503 preserves status and retry_after
+    with monkeypatch.context() as mp:
+        _mock_codex_token(mp)
+
+        async def raise_503(*_a, **_k):
+            raise _CodexHTTPError(
+                "HTTP 503: backend unavailable",
+                status_code=503,
+                retry_after=2.5,
+                error_type="server_error",
+                error_code="overloaded",
+            )
+
+        mp.setattr("nanobot.providers.openai_codex_provider._request_codex", raise_503)
+        resp = await OpenAICodexProvider().chat([{"role": "user", "content": "hello"}])
+        assert resp.finish_reason == "error"
+        assert resp.content == "Error calling Codex (CodexHTTPError): HTTP 503: backend unavailable"
+        assert resp.error_status_code == 503
+        assert resp.error_kind == "http"
+        assert resp.error_type == "server_error"
+        assert resp.error_code == "overloaded"
+        assert resp.retry_after == 2.5
+        assert resp.error_should_retry is True
+
+    # 429 preserves retry semantics
+    for error_type, error_code, expected_retry in (
+        ("rate_limit_exceeded", "rate_limit_exceeded", True),
+        ("insufficient_quota", "insufficient_quota", False),
+    ):
+        with monkeypatch.context() as mp:
+            _mock_codex_token(mp)
+
+            async def raise_429(*_a, _et=error_type, _ec=error_code, _er=expected_retry, **_k):
+                raise _CodexHTTPError(
+                    "ChatGPT usage quota exceeded or rate limit triggered. Please try again later.",
+                    status_code=429,
+                    error_type=_et,
+                    error_code=_ec,
+                    should_retry=_er,
+                )
+
+            mp.setattr("nanobot.providers.openai_codex_provider._request_codex", raise_429)
+            resp = await OpenAICodexProvider().chat([{"role": "user", "content": "hello"}])
+            assert resp.error_status_code == 429
+            assert resp.error_type == error_type
+            assert resp.error_code == error_code
+            assert resp.error_should_retry is expected_retry
+
+
+@pytest.mark.asyncio
+async def test_codex_replay_streaming_tools_and_session_fast_mode(monkeypatch) -> None:
+    from nanobot.providers.model_options import ModelOptions
+
+    # Replayed tool turn omits server item ids
+    with monkeypatch.context() as mp:
+        _mock_codex_token(mp)
+        provider = OpenAICodexProvider(default_model="openai-codex/gpt-5.6-sol")
+        state = build_responses_state(
+            provider=provider._responses_state_provider(),
+            model="gpt-5.6-sol",
+            input_items=[{
+                "id": "msg_user",
+                "type": "message",
+                "role": "user",
+                "content": [{"type": "input_text", "text": "Check the weather"}],
+            }],
+            output_items=[
+                {"id": "rs_reasoning", "type": "reasoning", "encrypted_content": "opaque reasoning", "summary": []},
+                {
+                    "id": "fc_read",
+                    "type": "function_call",
+                    "call_id": "call_read",
+                    "name": "read_file",
+                    "arguments": '{"path":"weather/SKILL.md"}',
+                    "status": "completed",
+                },
+            ],
+        )
+        replay_bodies: list[dict[str, Any]] = []
+
+        async def capture_replay(_url, _headers, body, **_kwargs):
+            replay_bodies.append(body)
+            return provider_base.LLMResponse(content="done")
+
+        mp.setattr("nanobot.providers.openai_codex_provider._request_codex", capture_replay)
+        resp = await provider.chat(
+            [{"role": "user", "content": "Check the weather"}],
+            provider_context=provider_base.ProviderCallContext(
+                conversation_state=state.with_pending_messages([{
+                    "role": "tool",
+                    "tool_call_id": "call_read|fc_read",
+                    "content": "weather skill contents",
+                }]),
+            ),
+        )
+        assert resp.content == "done"
+        assert len(replay_bodies) == 1
+        input_items = replay_bodies[0]["input"]
+        assert [item.get("type") for item in input_items] == [
+            "message", "reasoning", "function_call", "function_call_output",
+        ]
+        assert all("id" not in item for item in input_items)
+        assert input_items[1]["encrypted_content"] == "opaque reasoning"
+        assert input_items[2]["call_id"] == "call_read"
+        assert input_items[3]["call_id"] == "call_read"
+
+    # Stream surfaces reasoning summary
+    with monkeypatch.context() as mp:
+        _mock_codex_token(mp)
+
+        async def fake_stream_req(
+            url, headers, body, verify, proxy=None,
+            on_content_delta=None, on_thinking_delta=None, on_tool_call_delta=None,
+        ):
+            _ = url, headers, verify, proxy, on_tool_call_delta
+            assert body["reasoning"] == {"summary": "auto", "effort": "medium"}
+            if on_content_delta:
+                await on_content_delta("answer")
+            if on_thinking_delta:
+                await on_thinking_delta("summary")
+            return provider_base.LLMResponse(
+                content="answer",
+                finish_reason="stop",
+                usage=provider_base.LLMUsage.reported(input_tokens=10, output_tokens=5),
+                reasoning_content="summary",
+            )
+
+        mp.setattr("nanobot.providers.openai_codex_provider._request_codex", fake_stream_req)
+        content_deltas: list[str] = []
+        thinking_deltas: list[str] = []
+        stream_resp = await OpenAICodexProvider().chat_stream(
+            [{"role": "user", "content": "hi"}],
+            reasoning_effort="medium",
+            on_content_delta=lambda delta: _append(content_deltas, delta),
+            on_thinking_delta=lambda delta: _append(thinking_deltas, delta),
+        )
+        assert content_deltas == ["answer"]
+        assert thinking_deltas == ["summary"]
+        assert stream_resp.content == "answer"
+        assert stream_resp.usage == provider_base.LLMUsage.reported(input_tokens=10, output_tokens=5)
+        assert stream_resp.reasoning_content == "summary"
+
+    # Optional tool fields preserved
+    with monkeypatch.context() as mp:
+        _mock_codex_token(mp)
+        captured: dict[str, Any] = {}
+
+        async def capture_tool(_url, _headers, body, **_kwargs):
+            captured.update(body)
+            return provider_base.LLMResponse(content="ok")
+
+        mp.setattr("nanobot.providers.openai_codex_provider._request_codex", capture_tool)
+        parameters = {"type": "object", "properties": {"query": {"type": "string"}}, "required": []}
+        tool_resp = await OpenAICodexProvider().chat(
+            [{"role": "user", "content": "Search issues"}],
+            tools=[{"type": "function", "function": {"name": "list_issues", "parameters": parameters}}],
+        )
+        assert tool_resp.content == "ok"
+        assert captured["tools"][0]["strict"] is False
+        assert captured["tools"][0]["parameters"] == parameters
+
+    # Session fast_mode overrides inherited body without mutating provider
+    for configured in (None, "priority"):
+        with monkeypatch.context() as mp:
+            _mock_codex_token(mp)
+            bodies: list[dict[str, Any]] = []
+
+            async def capture_fast(_url, _headers, body, _b=bodies, **_kwargs):
+                _b.append(body)
+                return provider_base.LLMResponse(content="synthetic answer")
+
+            mp.setattr("nanobot.providers.openai_codex_provider._request_codex", capture_fast)
+            extra_body: dict[str, Any] = {"text": {"verbosity": "low"}}
+            if configured is not None:
+                extra_body["service_tier"] = configured
+            provider = OpenAICodexProvider(extra_body=extra_body)
+            for choice in (None, True, False, None):
+                await provider.chat(
+                    [{"role": "user", "content": "synthetic prompt"}],
+                    reasoning_effort="low",
+                    provider_context=provider_base.ProviderCallContext(
+                        model_options=ModelOptions(codex_fast_mode=choice),
+                    ),
+                )
+            assert [b.get("service_tier") for b in bodies] == [configured, "priority", None, configured]
+            assert all(b["reasoning"]["effort"] == "low" for b in bodies)
+            assert all(b["text"] == {"verbosity": "low"} for b in bodies)
+            assert extra_body == {
+                "text": {"verbosity": "low"},
+                **({"service_tier": configured} if configured else {}),
+            }
+            await provider.aclose()
+
+    # Session overrides preset wire fields without changing other options
+    with monkeypatch.context() as mp:
+        _mock_codex_token(mp)
+        preset_bodies: list[dict[str, Any]] = []
+
+        async def capture_preset(_url, _headers, body, **_kwargs):
+            preset_bodies.append(body)
+            return provider_base.LLMResponse(content="synthetic answer")
+
+        mp.setattr("nanobot.providers.openai_codex_provider._request_codex", capture_preset)
+        config = Config.model_validate({
+            "providers": {"openaiCodex": {"extraBody": {"service_tier": "priority"}}},
+            "modelPresets": {
+                "standard": {
+                    "model": "gpt-6.2-sol",
+                    "provider": "openai_codex",
+                    "codexFastMode": "ultrafast",
+                    "extraBody": {"reasoning": {"effort": "high", "summary": "detailed"}},
+                },
+            },
+        })
+        preset_provider = make_provider(config, preset_name="standard")
+        try:
+            for options in (
+                ModelOptions(),
+                ModelOptions("low", True),
+                ModelOptions(codex_fast_mode=False),
+                ModelOptions(codex_fast_mode="ultrafast"),
+                ModelOptions(),
+            ):
+                await preset_provider.chat(
+                    [{"role": "user", "content": "synthetic prompt"}],
+                    reasoning_effort=options.reasoning_effort,
+                    provider_context=provider_base.ProviderCallContext(model_options=options),
+                )
+        finally:
+            await preset_provider.aclose()
+        assert [b.get("service_tier") for b in preset_bodies] == [
+            "ultrafast", "priority", None, "ultrafast", "ultrafast",
+        ]
+        assert "service_tier" not in preset_bodies[2]
+        assert [b["reasoning"] for b in preset_bodies] == [
+            {"effort": effort, "summary": "detailed"} for effort in ["high", "low", "high", "high", "high"]
+        ]
+
+
+@pytest.mark.asyncio
+async def test_codex_compacts_at_ninety_percent_and_disables_unsupported(monkeypatch) -> None:
+    # Compacts state at 90% before next request (with and without inline compaction)
+    for inline_compaction in (False, True):
+        with monkeypatch.context() as mp:
+            _mock_codex_token(mp)
+            provider = OpenAICodexProvider(default_model="openai-codex/gpt-5.6-sol")
+            state_provider = provider._responses_state_provider()
+            state = build_responses_state(
+                provider=state_provider,
+                model="gpt-5.6-sol",
+                input_items=[{"type": "message", "role": "user", "content": "old question"}],
+                output_items=[
+                    {"type": "reasoning", "encrypted_content": "old opaque reasoning"},
+                    {
+                        "type": "message",
+                        "role": "assistant",
+                        "content": [{"type": "output_text", "text": "old answer"}],
+                    },
+                ],
+                usage=provider_base.LLMUsage.reported(input_tokens=90, output_tokens=5),
+            )
+            bodies: list[dict[str, Any]] = []
+            timeline: list[str] = []
+            notices: list[ContextCompactionEvent] = []
+
+            async def observe(event, _tl=timeline, _n=notices) -> None:
+                if isinstance(event, ContextCompactionEvent):
+                    _tl.append(event.phase)
+                    _n.append(event)
+
+            async def answer_delta(text: str, _tl=timeline) -> None:
+                _tl.append(f"answer:{text}")
+
+            async def fake_request(
+                url, headers, body, verify, proxy=None,
+                on_content_delta=None, on_thinking_delta=None, on_tool_call_delta=None,
+                _bodies=bodies, _tl=timeline, _prov=provider, _sp=state_provider, _inline=inline_compaction,
+            ):
+                _ = (url, headers, verify, proxy, on_thinking_delta, on_tool_call_delta)
+                _bodies.append(body)
+                if body["input"][-1].get("type") == "compaction_trigger":
+                    _tl.append("compact-request")
+                    compact_item = {"type": "compaction", "encrypted_content": "compacted opaque state"}
+
+                    async def compact_events():
+                        yield {
+                            "type": "response.completed",
+                            "response": {
+                                "status": "completed",
+                                "output": [compact_item],
+                                "usage": {"input_tokens": 95, "output_tokens": 2},
+                            },
+                        }
+
+                    return await _prov._responses.consume(compact_events(), provider=_sp, body=body)
+                _tl.append("generation-request")
+
+                async def answer_events():
+                    yield {"type": "response.output_text.delta", "delta": "done"}
+                    yield {
+                        "type": "response.completed",
+                        "response": {
+                            "status": "completed",
+                            "output": [
+                                *([{"type": "compaction", "encrypted_content": "new inline state"}] if _inline else []),
+                                {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "done"}]},
+                            ],
+                        },
+                    }
+
+                return await _prov._responses.consume(
+                    answer_events(), provider=_sp, body=body, on_content_delta=on_content_delta,
+                )
+
+            mp.setattr("nanobot.providers.openai_codex_provider._request_codex", fake_request)
+            response = await provider.chat_stream_with_retry(
+                [{"role": "system", "content": "system"}, {"role": "user", "content": "new question"}],
+                max_tokens=5,
+                on_content_delta=answer_delta,
+                provider_context=provider_base.ProviderCallContext(
+                    conversation_state=state.with_pending_messages([{"role": "user", "content": "new question"}]),
+                    context_window_tokens=100,
+                    events=EventSink(observe),
+                ),
+            )
+            assert timeline == ["started", "compact-request", "succeeded", "generation-request", "answer:done"]
+            assert all(notice.reason == "provider_native" for notice in notices)
+            assert len({notice.compaction_id for notice in notices}) == 1
+            assert response.provider_compaction_event_id == (None if inline_compaction else notices[0].compaction_id)
+            assert response.content == "done"
+            assert response.provider_compaction_applied is True
+            assert response.provider_compaction_state is not None
+            assert response.provider_compaction_scope == ("current_request" if inline_compaction else "prior_context")
+            assert responses_state_items(response.provider_compaction_state) == [{
+                "type": "compaction",
+                "encrypted_content": "new inline state" if inline_compaction else "compacted opaque state",
+            }]
+            assert len(bodies) == 2
+            assert bodies[0]["input"][-1] == {"type": "compaction_trigger"}
+            assert not any(
+                item.get("role") == "user" and "new question" in str(item.get("content"))
+                for item in bodies[0]["input"]
+            )
+            compacted_entry = {"type": "compaction", "encrypted_content": "compacted opaque state"}
+            assert compacted_entry in bodies[1]["input"]
+            assert bodies[1]["input"].index(compacted_entry) < next(
+                index
+                for index, item in enumerate(bodies[1]["input"])
+                if item.get("role") == "user" and "new question" in str(item.get("content"))
+            )
+            assert not any(item.get("type") == "reasoning" for item in bodies[1]["input"])
+            assert any(
+                item.get("role") == "user" and "new question" in str(item.get("content"))
+                for item in bodies[1]["input"]
+            )
+
+    # Disables unsupported native compaction and continues (with and without retry)
+    for retry in (False, True):
+        with monkeypatch.context() as mp:
+            _mock_codex_token(mp)
+            provider = OpenAICodexProvider(default_model="openai-codex/gpt-5.6-sol")
+            state = build_responses_state(
+                provider=provider._responses_state_provider(),
+                model="gpt-5.6-sol",
+                input_items=[{"type": "message", "role": "user", "content": "old"}],
+                output_items=[{"type": "reasoning", "encrypted_content": "opaque"}],
+                usage=provider_base.LLMUsage.reported(input_tokens=90, output_tokens=5),
+            )
+            bodies: list[dict[str, Any]] = []
+            notices: list[ContextCompactionEvent] = []
+
+            async def observe_unsup(event, _n=notices) -> None:
+                if isinstance(event, ContextCompactionEvent):
+                    _n.append(event)
+
+            async def fake_unsup_request(_url, _headers, body, _b=bodies, **_kwargs):
+                _b.append(body)
+                if body["input"][-1].get("type") == "compaction_trigger":
+                    raise _CodexHTTPError(
+                        "HTTP 400: Codex API request failed",
+                        status_code=400,
+                        compaction_unsupported=True,
+                    )
+                return provider_base.LLMResponse(content="done")
+
+            mp.setattr("nanobot.providers.openai_codex_provider._request_codex", fake_unsup_request)
+            call = provider.chat_with_retry if retry else provider.chat
+            response = await call(
+                [{"role": "user", "content": "new"}],
+                max_tokens=5,
+                provider_context=provider_base.ProviderCallContext(
+                    conversation_state=state.with_pending_messages([{"role": "user", "content": "new"}]),
+                    context_window_tokens=100,
+                    events=EventSink(observe_unsup),
+                ),
+            )
+            assert response.content == "done"
+            assert [notice.phase for notice in notices] == ["started", "failed"]
+            assert all(notice.reason == "provider_native" for notice in notices)
+            assert len({notice.compaction_id for notice in notices}) == 1
+            assert len(bodies) == 2
+            assert bodies[0]["input"][-1] == {"type": "compaction_trigger"}
+            assert bodies[1]["input"][-1] != {"type": "compaction_trigger"}
+            assert provider.supports_native_compaction() is False
+
+
+@pytest.mark.asyncio
+async def test_codex_compaction_retries_share_one_lifecycle(monkeypatch) -> None:
+    for stream in (False, True):
+        for outcome in ("succeeded", "failed", "cancelled"):
+            with monkeypatch.context() as mp:
+                _mock_codex_token(mp)
+                provider = OpenAICodexProvider(default_model="openai-codex/gpt-5.6-sol")
+                state_provider = provider._responses_state_provider()
+                state = build_responses_state(
+                    provider=state_provider,
+                    model="gpt-5.6-sol",
+                    input_items=[{"type": "message", "role": "user", "content": "old"}],
+                    output_items=[{"type": "reasoning", "encrypted_content": "opaque"}],
+                )
+                notices: list[ContextCompactionEvent] = []
+                counts = {"attempts": 0, "generations": 0}
+                waiting = asyncio.Event()
+
+                async def observe(event, _n=notices) -> None:
+                    if isinstance(event, ContextCompactionEvent):
+                        _n.append(event)
+
+                async def fake_request(
+                    _url, _headers, body, _c=counts, _out=outcome, _sp=state_provider, **_kwargs,
+                ):
+                    if body["input"][-1].get("type") != "compaction_trigger":
+                        _c["generations"] += 1
+                        return provider_base.LLMResponse(content="done")
+                    _c["attempts"] += 1
+                    if _out != "succeeded" or _c["attempts"] <= 2:
+                        raise httpx.ReadTimeout("synthetic compaction timeout")
+                    return provider_base.LLMResponse(
+                        content=None,
+                        provider_state=build_responses_state(
+                            provider=_sp,
+                            model="gpt-5.6-sol",
+                            input_items=body["input"],
+                            output_items=[{"type": "compaction", "encrypted_content": "compacted"}],
+                        ),
+                    )
+
+                async def retry_wait(*_args, _w=waiting, _n=notices, _out=outcome, **_kwargs) -> None:
+                    _w.set()
+                    assert [notice.phase for notice in _n] == ["started"]
+                    if _out == "cancelled":
+                        await asyncio.Future()
+
+                mp.setattr("nanobot.providers.openai_codex_provider._request_codex", fake_request)
+                mp.setattr(provider, "_sleep_with_heartbeat", retry_wait)
+                context = provider_base.ProviderCallContext(
+                    conversation_state=state.with_pending_messages([{"role": "user", "content": "new"}]),
+                    context_window_tokens=4000,
+                    compaction_input_budget=10000,
+                    events=EventSink(observe),
+                )
+                call = provider.chat_stream_with_retry if stream else provider.chat_with_retry
+                task = asyncio.create_task(call(
+                    [{"role": "user", "content": "new"}], max_tokens=5, provider_context=context,
+                ))
+                if outcome == "cancelled":
+                    await asyncio.wait_for(waiting.wait(), timeout=2)
+                    task.cancel()
+                    with pytest.raises(asyncio.CancelledError):
+                        await task
+                else:
+                    response = await task
+                    assert response.finish_reason == ("stop" if outcome == "succeeded" else "error")
+                    assert counts["attempts"] == (
+                        3 if outcome == "succeeded" else len(provider._CHAT_RETRY_DELAYS) + 1
+                    )
+                    assert counts["generations"] == (1 if outcome == "succeeded" else 0)
+                    if outcome == "succeeded":
+                        assert response.provider_compaction_event_id == notices[0].compaction_id
+
+                assert [notice.phase for notice in notices] == ["started", outcome]
+                assert len({notice.compaction_id for notice in notices}) == 1
+                assert all(notice.reason == "provider_native" for notice in notices)
+
+                if outcome == "succeeded":
+                    first_id = notices[0].compaction_id
+                    notices.clear()
+                    response = await call(
+                        [{"role": "user", "content": "new"}], max_tokens=5, provider_context=context,
+                    )
+                    assert [notice.phase for notice in notices] == ["started", "succeeded"]
+                    assert notices[0].compaction_id != first_id
+                    assert response.provider_compaction_event_id == notices[0].compaction_id
+
+
+@pytest.mark.asyncio
+async def test_codex_native_compaction_terminal_survives_cancellation(monkeypatch) -> None:
+    for retry in (False, True):
+        for cancel_during in ("compaction", "terminal", "generation"):
+            with monkeypatch.context() as mp:
+                _mock_codex_token(mp)
+                provider = OpenAICodexProvider(default_model="openai-codex/gpt-5.6-sol")
+                state_provider = provider._responses_state_provider()
+                state = build_responses_state(
+                    provider=state_provider,
+                    model="gpt-5.6-sol",
+                    input_items=[{"type": "message", "role": "user", "content": "old"}],
+                    output_items=[{"type": "reasoning", "encrypted_content": "opaque"}],
+                    usage=provider_base.LLMUsage.reported(input_tokens=90, output_tokens=5),
+                )
+                entered = asyncio.Event()
+                settle = asyncio.Event()
+                notices: list[ContextCompactionEvent] = []
+                requests: list[str] = []
+
+                async def observe(event, _n=notices, _cd=cancel_during, _ent=entered, _set=settle) -> None:
+                    if isinstance(event, ContextCompactionEvent):
+                        _n.append(event)
+                        if _cd == "terminal" and event.phase == "succeeded":
+                            _ent.set()
+                            await _set.wait()
+
+                async def fake_request(
+                    _url, _headers, body, _req=requests, _cd=cancel_during, _ent=entered, _sp=state_provider, **_kwargs,
+                ):
+                    stage = "compaction" if body["input"][-1].get("type") == "compaction_trigger" else "generation"
+                    _req.append(stage)
+                    if stage == _cd:
+                        _ent.set()
+                        await asyncio.Future()
+                    return provider_base.LLMResponse(
+                        content=None,
+                        provider_state=build_responses_state(
+                            provider=_sp,
+                            model="gpt-5.6-sol",
+                            input_items=body["input"],
+                            output_items=[{"type": "compaction", "encrypted_content": "compacted"}],
+                        ),
+                    )
+
+                mp.setattr("nanobot.providers.openai_codex_provider._request_codex", fake_request)
+                call = provider.chat_with_retry if retry else provider.chat
+                task = asyncio.create_task(call(
+                    [{"role": "user", "content": "new"}],
+                    max_tokens=5,
+                    provider_context=provider_base.ProviderCallContext(
+                        conversation_state=state.with_pending_messages([{"role": "user", "content": "new"}]),
+                        context_window_tokens=100,
+                        events=EventSink(observe),
+                    ),
+                ))
+                await asyncio.wait_for(entered.wait(), timeout=2)
+                task.cancel()
+                settle.set()
+                with pytest.raises(asyncio.CancelledError):
+                    await task
+                terminal = "cancelled" if cancel_during == "compaction" else "succeeded"
+                assert [notice.phase for notice in notices] == ["started", terminal]
+                assert all(notice.reason == "provider_native" for notice in notices)
+                assert len({notice.compaction_id for notice in notices}) == 1
+                assert requests == (["compaction", "generation"] if cancel_during == "generation" else ["compaction"])

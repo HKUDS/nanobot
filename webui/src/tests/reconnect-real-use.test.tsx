@@ -1,4 +1,4 @@
-import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { useEffect, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -99,188 +99,195 @@ function harness() {
     close: () => { recovery.unmount(); client.close(); } };
 }
 
+function resetScenario() {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  webuiThreadCache.clear();
+  vi.clearAllTimers();
+}
+
 beforeEach(() => { vi.useFakeTimers(); webuiThreadCache.clear(); });
-afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); webuiThreadCache.clear(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); webuiThreadCache.clear(); });
 
 describe("reconnect across chat selection and transport generations", () => {
-  it("gives a mounted owner sole responsibility for a shared completed page", async () => {
-    const h = harness();
-    act(() => h.running("alpha", "turn-1", 100));
-    const selected = h.mount("alpha");
-    await act(async () => { h.reads[0].resolve(history("alpha", [], "turn-1")); });
-    const reconcile = vi.spyOn(h.client, "reconcileCanonicalCompletion");
-    await h.reopen();
-    await act(async () => { h.reads.at(-1)!.resolve(history("alpha", ["turn-1"])); });
+  it("settles mounted turns and anonymous recovery across shared reconnect handoffs", async () => {
+    const h1 = harness();
+    act(() => h1.running("alpha", "turn-1", 100));
+    const selected1 = h1.mount("alpha");
+    await act(async () => { h1.reads[0].resolve(history("alpha", [], "turn-1")); });
+    const reconcile = vi.spyOn(h1.client, "reconcileCanonicalCompletion");
+    await h1.reopen();
+    await act(async () => { h1.reads.at(-1)!.resolve(history("alpha", ["turn-1"])); });
     expect(reconcile).toHaveBeenCalledTimes(1);
-    expect(selected.result.current.messages.map((message) => message.content)).toContain("alpha answer turn-1");
-    expect(selected.result.current.isStreaming).toBe(false);
-    expect(h.client.getUnsettledRunChatIds()).toEqual([]);
-    selected.unmount();
-    h.close();
-  });
+    expect(selected1.result.current.messages.map((message) => message.content)).toContain("alpha answer turn-1");
+    expect(selected1.result.current.isStreaming).toBe(false);
+    expect(h1.client.getUnsettledRunChatIds()).toEqual([]);
+    selected1.unmount();
+    h1.close();
 
-  it("settles a mounted old turn when shared reconnect history precedes the newer running frame", async () => {
-    const h = harness();
-    act(() => h.running("alpha", "turn-1", 100));
-    const selected = h.mount("alpha");
-    await act(async () => { h.reads[0].resolve(history("alpha", [], "turn-1")); });
-    await h.reopen();
-    const read = h.reads.at(-1)!;
+    resetScenario();
+    const h2 = harness();
+    act(() => h2.running("alpha", "turn-1", 100));
+    const selected2 = h2.mount("alpha");
+    await act(async () => { h2.reads[0].resolve(history("alpha", [], "turn-1")); });
+    await h2.reopen();
+    const read = h2.reads.at(-1)!;
     expect(read.signal.aborted).toBe(false);
     await act(async () => { read.resolve(history("alpha", ["turn-1"], "turn-2")); });
-    const completedFirst = h.client.isRunCompleted("alpha", "turn-1");
+    const completedFirst = h2.client.isRunCompleted("alpha", "turn-1");
     act(() => {
-      h.running("alpha", "turn-2", 200);
-      h.socket().receive({ event: "message", chat_id: "alpha", turn_id: "turn-2", text: "alpha live answer" });
-      h.socket().receive({ event: "turn_end", chat_id: "alpha", turn_id: "turn-2" });
+      h2.running("alpha", "turn-2", 200);
+      h2.socket().receive({ event: "message", chat_id: "alpha", turn_id: "turn-2", text: "alpha live answer" });
+      h2.socket().receive({ event: "turn_end", chat_id: "alpha", turn_id: "turn-2" });
     });
-    const observed = { completedFirst, state: h.client.getRunState("alpha"),
-      streaming: selected.result.current.isStreaming,
-      contents: selected.result.current.messages.map((message) => message.content) };
-    selected.unmount();
-    h.close();
+    const observed = { completedFirst, state: h2.client.getRunState("alpha"),
+      streaming: selected2.result.current.isStreaming,
+      contents: selected2.result.current.messages.map((message) => message.content) };
+    selected2.unmount();
+    h2.close();
     expect(observed).toMatchObject({ completedFirst: true,
       state: { active: false, unsettled: false, latestTurnId: "turn-2" }, streaming: false,
       contents: expect.arrayContaining(["alpha answer turn-1", "alpha live answer"]) });
-  });
 
-  it.each(["before", "after"] as const)("keeps two chats isolated when obsolete responses arrive %s current recovery across two outages", async (obsoleteTiming) => {
-    const h = harness();
-    // Turn IDs are deliberately reused across chats; ownership is a chat/turn pair.
-    act(() => { h.running("alpha", "turn-1", 100); h.running("beta", "turn-1", 101); });
-    const selected = h.mount("alpha");
-    await act(async () => { h.reads[0].resolve(history("alpha", [], "turn-1")); });
-    await h.reopen();
-    const firstRecovery = h.reads.slice(1);
-    expect(firstRecovery.map((read) => read.chat).sort()).toEqual(["alpha", "beta"]);
-    selected.rerender({ chat: "beta" });
-    expect(h.client.hasTranscript("alpha")).toBe(false);
-    expect(h.client.hasTranscript("beta")).toBe(true);
-    act(() => { h.running("alpha", "turn-2", 200); h.running("beta", "turn-2", 201); });
-    // Cancel the whole first recovery batch before either old page returns.
-    await h.reopen();
-    expect(firstRecovery.every((read) => read.signal.aborted)).toBe(true);
-    const secondRecovery = h.reads.slice(3);
-    expect(secondRecovery.map((read) => read.chat).sort()).toEqual(["alpha", "beta"]);
-    const beforeStale = [h.client.getRunState("alpha"), h.client.getRunState("beta")];
-    const deliverObsolete = async () => {
-      const states = [h.client.getRunState("alpha"), h.client.getRunState("beta")];
-      const cached = [webuiThreadCache.get("websocket:alpha"), webuiThreadCache.get("websocket:beta")];
-      await act(async () => { for (const read of firstRecovery) read.resolve(history(read.chat, ["turn-1"])); });
-      expect([h.client.getRunState("alpha"), h.client.getRunState("beta")]).toEqual(states);
-      expect([webuiThreadCache.get("websocket:alpha"), webuiThreadCache.get("websocket:beta")]).toEqual(cached);
-    };
-    if (obsoleteTiming === "before") await deliverObsolete();
-    // Unmount beta while its shared current read survives in background recovery.
-    selected.rerender({ chat: "alpha" });
-    const secondAlpha = secondRecovery.find((read) => read.chat === "alpha")!;
-    const secondBeta = secondRecovery.find((read) => read.chat === "beta")!;
-    await act(async () => { secondBeta.resolve(history("beta", ["turn-1"], "turn-2")); });
-    expect(h.client.isRunCompleted("beta", "turn-1")).toBe(true);
-    expect(h.client.getRunState("alpha")).toEqual(beforeStale[0]);
-    const betaBeforeAlpha = h.client.getRunState("beta");
-    await act(async () => { secondAlpha.resolve(history("alpha", ["turn-1"], "turn-2")); });
-    expect(h.client.isRunCompleted("alpha", "turn-1")).toBe(true);
-    expect(h.client.getRunState("beta")).toEqual(betaBeforeAlpha);
-    if (obsoleteTiming === "after") await deliverObsolete();
-    for (const chat of ["alpha", "beta"]) expect(h.client.getRunState(chat)).toMatchObject({ active: true, latestTurnId: "turn-2" });
-    act(() => {
-      for (const chat of ["alpha", "beta"]) {
-        h.socket().receive({ event: "message", chat_id: chat, turn_id: "turn-2", turn_seq: 2,
-          projection_id: `${chat}-turn-2-answer`, text: `${chat} answer turn-2` });
-        h.socket().receive({ event: "turn_end", chat_id: chat, turn_id: "turn-2", turn_seq: 3 });
-      }
-    });
-    for (const chat of ["alpha", "beta"]) expect(h.client.getRunState(chat)).toMatchObject({ active: false, unsettled: false });
-    expect(h.client.getUnsettledRunChatIds()).toEqual([]);
-    expect(selected.result.current.messages.map((message) => message.content)).toEqual(expect.arrayContaining([
-      "alpha answer turn-1", "alpha answer turn-2",
-    ]));
-    expect(selected.result.current.messages.every((message) => !message.content.includes("beta"))).toBe(true);
-    act(() => h.running("alpha", "turn-3", 300));
-    const alphaThird = h.client.getRunState("alpha");
-    selected.rerender({ chat: "beta" });
-    await act(async () => { h.reads.at(-1)!.resolve(history("beta", ["turn-1", "turn-2"])); });
-    expect(h.client.getRunState("alpha")).toEqual(alphaThird);
-    expect(selected.result.current.messages.map((message) => message.content)).toEqual(expect.arrayContaining([
-      "beta answer turn-1", "beta answer turn-2",
-    ]));
-    expect(selected.result.current.messages.every((message) => !message.content.includes("alpha"))).toBe(true);
-    expect(selected.result.current.isStreaming).toBe(false);
-    act(() => {
-      h.socket().receive({ event: "message", chat_id: "alpha", turn_id: "turn-3", text: "alpha answer turn-3" });
-      h.socket().receive({ event: "turn_end", chat_id: "alpha", turn_id: "turn-3" });
-    });
-    expect(h.client.getUnsettledRunChatIds()).toEqual([]);
-    expect(selected.result.current.messages.every((message) => !message.content.includes("alpha"))).toBe(true);
-    selected.unmount();
-    h.close();
-  });
-
-  it("preserves anonymous recovery through a mounted full-page cache handoff", async () => {
-    const h = harness();
-    act(() => h.running("alpha", "turn-1", 100));
-    const selected = h.mount("alpha");
-    await act(async () => { h.reads[0].resolve(history("alpha", [], "turn-1")); });
-    act(() => h.socket().receive({ event: "recovery_state", chat_id: "alpha", status: "resuming",
+    resetScenario();
+    const h3 = harness();
+    act(() => h3.running("alpha", "turn-1", 100));
+    const selected3 = h3.mount("alpha");
+    await act(async () => { h3.reads[0].resolve(history("alpha", [], "turn-1")); });
+    act(() => h3.socket().receive({ event: "recovery_state", chat_id: "alpha", status: "resuming",
       recovery_id: "independent", attempts: 1 }));
-    await h.reopen();
+    await h3.reopen();
     const body = { ...history("alpha", ["turn-1"]), has_pending_tool_calls: true };
-    await act(async () => { h.reads.at(-1)!.resolve(body); });
-    expect(h.client.isRunCompleted("alpha", "turn-1")).toBe(true);
-    expect(h.client.getRunState("alpha")).toMatchObject({ active: true, unsettled: false, startedAt: null });
-    expect(selected.result.current.isStreaming).toBe(true);
-    act(() => h.socket().receive({ event: "recovery_state", chat_id: "alpha", status: "recovered",
+    await act(async () => { h3.reads.at(-1)!.resolve(body); });
+    expect(h3.client.isRunCompleted("alpha", "turn-1")).toBe(true);
+    expect(h3.client.getRunState("alpha")).toMatchObject({ active: true, unsettled: false, startedAt: null });
+    expect(selected3.result.current.isStreaming).toBe(true);
+    act(() => h3.socket().receive({ event: "recovery_state", chat_id: "alpha", status: "recovered",
       recovery_id: "independent", attempts: 1 }));
-    expect(h.client.getRunState("alpha")).toMatchObject({ active: false, unsettled: false });
-    expect(selected.result.current.isStreaming).toBe(false);
-    selected.unmount();
-    h.close();
+    expect(h3.client.getRunState("alpha")).toMatchObject({ active: false, unsettled: false });
+    expect(selected3.result.current.isStreaming).toBe(false);
+    selected3.unmount();
+    h3.close();
   });
 
-  it("rejects an abandoned chat's page after switching away and back without reconnecting", async () => {
-    const h = harness();
-    act(() => { h.running("alpha", "turn-1", 100); h.running("beta", "turn-1", 101); });
-    const selected = h.mount("alpha");
-    selected.rerender({ chat: "beta" });
-    selected.rerender({ chat: "alpha" });
-    const [abandonedAlpha, abandonedBeta, currentAlpha] = h.reads;
+  it("isolates chats across outages, abandoned switches, and scheduled refresh races", async () => {
+    for (const obsoleteTiming of ["before", "after"] as const) {
+      resetScenario();
+      const h = harness();
+      // Turn IDs are deliberately reused across chats; ownership is a chat/turn pair.
+      act(() => { h.running("alpha", "turn-1", 100); h.running("beta", "turn-1", 101); });
+      const selected = h.mount("alpha");
+      await act(async () => { h.reads[0].resolve(history("alpha", [], "turn-1")); });
+      await h.reopen();
+      const firstRecovery = h.reads.slice(1);
+      expect(firstRecovery.map((read) => read.chat).sort(), obsoleteTiming).toEqual(["alpha", "beta"]);
+      selected.rerender({ chat: "beta" });
+      expect(h.client.hasTranscript("alpha"), obsoleteTiming).toBe(false);
+      expect(h.client.hasTranscript("beta"), obsoleteTiming).toBe(true);
+      act(() => { h.running("alpha", "turn-2", 200); h.running("beta", "turn-2", 201); });
+      // Cancel the whole first recovery batch before either old page returns.
+      await h.reopen();
+      expect(firstRecovery.every((read) => read.signal.aborted), obsoleteTiming).toBe(true);
+      const secondRecovery = h.reads.slice(3);
+      expect(secondRecovery.map((read) => read.chat).sort(), obsoleteTiming).toEqual(["alpha", "beta"]);
+      const beforeStale = [h.client.getRunState("alpha"), h.client.getRunState("beta")];
+      const deliverObsolete = async () => {
+        const states = [h.client.getRunState("alpha"), h.client.getRunState("beta")];
+        const cached = [webuiThreadCache.get("websocket:alpha"), webuiThreadCache.get("websocket:beta")];
+        await act(async () => { for (const read of firstRecovery) read.resolve(history(read.chat, ["turn-1"])); });
+        expect([h.client.getRunState("alpha"), h.client.getRunState("beta")], obsoleteTiming).toEqual(states);
+        expect([webuiThreadCache.get("websocket:alpha"), webuiThreadCache.get("websocket:beta")], obsoleteTiming).toEqual(cached);
+      };
+      if (obsoleteTiming === "before") await deliverObsolete();
+      // Unmount beta while its shared current read survives in background recovery.
+      selected.rerender({ chat: "alpha" });
+      const secondAlpha = secondRecovery.find((read) => read.chat === "alpha")!;
+      const secondBeta = secondRecovery.find((read) => read.chat === "beta")!;
+      await act(async () => { secondBeta.resolve(history("beta", ["turn-1"], "turn-2")); });
+      expect(h.client.isRunCompleted("beta", "turn-1"), obsoleteTiming).toBe(true);
+      expect(h.client.getRunState("alpha"), obsoleteTiming).toEqual(beforeStale[0]);
+      const betaBeforeAlpha = h.client.getRunState("beta");
+      await act(async () => { secondAlpha.resolve(history("alpha", ["turn-1"], "turn-2")); });
+      expect(h.client.isRunCompleted("alpha", "turn-1"), obsoleteTiming).toBe(true);
+      expect(h.client.getRunState("beta"), obsoleteTiming).toEqual(betaBeforeAlpha);
+      if (obsoleteTiming === "after") await deliverObsolete();
+      for (const chat of ["alpha", "beta"]) expect(h.client.getRunState(chat), obsoleteTiming).toMatchObject({ active: true, latestTurnId: "turn-2" });
+      act(() => {
+        for (const chat of ["alpha", "beta"]) {
+          h.socket().receive({ event: "message", chat_id: chat, turn_id: "turn-2", turn_seq: 2,
+            projection_id: `${chat}-turn-2-answer`, text: `${chat} answer turn-2` });
+          h.socket().receive({ event: "turn_end", chat_id: chat, turn_id: "turn-2", turn_seq: 3 });
+        }
+      });
+      for (const chat of ["alpha", "beta"]) expect(h.client.getRunState(chat), obsoleteTiming).toMatchObject({ active: false, unsettled: false });
+      expect(h.client.getUnsettledRunChatIds(), obsoleteTiming).toEqual([]);
+      expect(selected.result.current.messages.map((message) => message.content), obsoleteTiming).toEqual(expect.arrayContaining([
+        "alpha answer turn-1", "alpha answer turn-2",
+      ]));
+      expect(selected.result.current.messages.every((message) => !message.content.includes("beta")), obsoleteTiming).toBe(true);
+      act(() => h.running("alpha", "turn-3", 300));
+      const alphaThird = h.client.getRunState("alpha");
+      selected.rerender({ chat: "beta" });
+      await act(async () => { h.reads.at(-1)!.resolve(history("beta", ["turn-1", "turn-2"])); });
+      expect(h.client.getRunState("alpha"), obsoleteTiming).toEqual(alphaThird);
+      expect(selected.result.current.messages.map((message) => message.content), obsoleteTiming).toEqual(expect.arrayContaining([
+        "beta answer turn-1", "beta answer turn-2",
+      ]));
+      expect(selected.result.current.messages.every((message) => !message.content.includes("alpha")), obsoleteTiming).toBe(true);
+      expect(selected.result.current.isStreaming, obsoleteTiming).toBe(false);
+      act(() => {
+        h.socket().receive({ event: "message", chat_id: "alpha", turn_id: "turn-3", text: "alpha answer turn-3" });
+        h.socket().receive({ event: "turn_end", chat_id: "alpha", turn_id: "turn-3" });
+      });
+      expect(h.client.getUnsettledRunChatIds(), obsoleteTiming).toEqual([]);
+      expect(selected.result.current.messages.every((message) => !message.content.includes("alpha")), obsoleteTiming).toBe(true);
+      selected.unmount();
+      h.close();
+    }
+
+    resetScenario();
+    const hSwitch = harness();
+    act(() => { hSwitch.running("alpha", "turn-1", 100); hSwitch.running("beta", "turn-1", 101); });
+    const selectedSwitch = hSwitch.mount("alpha");
+    selectedSwitch.rerender({ chat: "beta" });
+    selectedSwitch.rerender({ chat: "alpha" });
+    const [abandonedAlpha, abandonedBeta, currentAlpha] = hSwitch.reads;
     expect(abandonedAlpha.signal.aborted).toBe(true);
     expect(abandonedBeta.signal.aborted).toBe(true);
-    act(() => h.running("alpha", "turn-2", 200));
+    act(() => hSwitch.running("alpha", "turn-2", 200));
     await act(async () => { currentAlpha.resolve(history("alpha", ["turn-1"], "turn-2")); });
-    const before = h.client.getRunState("alpha");
+    const before = hSwitch.client.getRunState("alpha");
     await act(async () => {
       abandonedAlpha.resolve(history("alpha", [], "turn-1"));
       abandonedBeta.resolve(history("beta", ["turn-1"]));
     });
-    expect(h.client.getRunState("alpha")).toEqual(before);
-    expect(selected.result.current.messages.map((message) => message.content)).toContain("alpha answer turn-1");
-    expect(selected.result.current.messages.every((message) => !message.content.includes("beta"))).toBe(true);
-    expect(h.client.isRunCompleted("beta", "turn-1")).toBe(false);
+    expect(hSwitch.client.getRunState("alpha")).toEqual(before);
+    expect(selectedSwitch.result.current.messages.map((message) => message.content)).toContain("alpha answer turn-1");
+    expect(selectedSwitch.result.current.messages.every((message) => !message.content.includes("beta"))).toBe(true);
+    expect(hSwitch.client.isRunCompleted("beta", "turn-1")).toBe(false);
     act(() => {
       for (const [chat, turn] of [["alpha", "turn-2"], ["beta", "turn-1"]]) {
-        h.socket().receive({ event: "turn_end", chat_id: chat, turn_id: turn });
+        hSwitch.socket().receive({ event: "turn_end", chat_id: chat, turn_id: turn });
       }
     });
-    expect(h.client.getUnsettledRunChatIds()).toEqual([]);
-    selected.unmount();
-    h.close();
-  });
+    expect(hSwitch.client.getUnsettledRunChatIds()).toEqual([]);
+    selectedSwitch.unmount();
+    hSwitch.close();
 
-  it("does not strand an older turn when selection changes before the scheduled mounted refresh", async () => {
-    const h = harness();
-    act(() => h.running("alpha", "turn-1", 100));
-    const selected = h.mount("alpha");
-    await h.reopen();
-    const oldRead = h.reads.at(-1)!;
-    act(() => h.socket().close());
+    resetScenario();
+    const hRace = harness();
+    act(() => hRace.running("alpha", "turn-1", 100));
+    const selectedRace = hRace.mount("alpha");
+    await hRace.reopen();
+    const oldRead = hRace.reads.at(-1)!;
+    act(() => hRace.socket().close());
     await act(async () => { await vi.advanceTimersByTimeAsync(10); });
-    const canReconcile = h.client.canReconcileCanonicalCompletion.bind(h.client);
+    const canReconcile = hRace.client.canReconcileCanonicalCompletion.bind(hRace.client);
     let pageProcessed!: () => void;
     const processed = new Promise<void>((resolve) => { pageProcessed = resolve; });
     const preflights: boolean[] = [];
-    vi.spyOn(h.client, "canReconcileCanonicalCompletion").mockImplementation((...args) => {
+    vi.spyOn(hRace.client, "canReconcileCanonicalCompletion").mockImplementation((...args) => {
       const accepted = canReconcile(...args);
       if (args[2].includes("turn-1") && args[3]?.activeTurnId === "turn-2") {
         preflights.push(accepted);
@@ -290,67 +297,69 @@ describe("reconnect across chat selection and transport generations", () => {
     });
     let readsBeforeSwitch = 0;
     await act(async () => {
-      h.socket().open();
-      h.running("alpha", "turn-2", 200);
-      h.reads.at(-1)!.resolve(history("alpha", ["turn-1"], "turn-2"));
+      hRace.socket().open();
+      hRace.running("alpha", "turn-2", 200);
+      hRace.reads.at(-1)!.resolve(history("alpha", ["turn-1"], "turn-2"));
       await processed;
-      readsBeforeSwitch = h.reads.length;
-      selected.rerender({ chat: "beta" });
+      readsBeforeSwitch = hRace.reads.length;
+      selectedRace.rerender({ chat: "beta" });
     });
     act(() => {
-      h.socket().receive({ event: "turn_end", chat_id: "alpha", turn_id: "turn-2" });
-      h.socket().receive({ event: "session_updated", chat_id: "alpha", scope: "thread" });
+      hRace.socket().receive({ event: "turn_end", chat_id: "alpha", turn_id: "turn-2" });
+      hRace.socket().receive({ event: "session_updated", chat_id: "alpha", scope: "thread" });
     });
     const observed = { preflights, readsBeforeSwitch, oldReadAborted: oldRead.signal.aborted,
-      state: h.client.getRunState("alpha"), unsettled: h.client.getUnsettledRunChatIds() };
-    selected.unmount();
-    h.close();
+      state: hRace.client.getRunState("alpha"), unsettled: hRace.client.getUnsettledRunChatIds() };
+    selectedRace.unmount();
+    hRace.close();
     expect(observed).toMatchObject({ preflights: [false], readsBeforeSwitch: 3, oldReadAborted: true,
       state: { active: false, unsettled: false }, unsettled: [] });
   });
 
-  it.each(["failed", "fragment"] as const)("clears a completed run after reconnect with a %s history read", async (read) => {
-    const h = harness();
-    h.client.attach("alpha");
-    act(() => h.running("alpha", "turn-1", 100));
-    expect(h.client.getRunState("alpha").active).toBe(true);
-    await h.reopen();
-    await act(async () => {
-      const pending = h.reads.at(-1)!;
-      if (read === "failed") pending.fail(503);
-      else pending.resolve({ ...history("alpha", []), page: {
-        history_generation: "real-use", before_cursor: null, has_more_before: true,
-        record_range: { turn: 1, start: 1, end: 2 },
-      } });
-    });
-    expect(h.client.getRunState("alpha").active).toBe(true);
-    act(() => {
-      h.socket().receive({ event: "attached", chat_id: "alpha", live_turn_ids: [] });
-      h.running("alpha", "turn-1", 100); // An older running frame was still on the bus.
-    });
-    expect(h.client.getRunState("alpha").active).toBe(false);
-    h.close();
-  });
+  it("reconciles reattach state across failed or fragment reads and preserves live or newly submitted turns", async () => {
+    for (const read of ["failed", "fragment"] as const) {
+      resetScenario();
+      const h = harness();
+      h.client.attach("alpha");
+      act(() => h.running("alpha", "turn-1", 100));
+      expect(h.client.getRunState("alpha").active, read).toBe(true);
+      await h.reopen();
+      await act(async () => {
+        const pending = h.reads.at(-1)!;
+        if (read === "failed") pending.fail(503);
+        else pending.resolve({ ...history("alpha", []), page: {
+          history_generation: "real-use", before_cursor: null, has_more_before: true,
+          record_range: { turn: 1, start: 1, end: 2 },
+        } });
+      });
+      expect(h.client.getRunState("alpha").active, read).toBe(true);
+      act(() => {
+        h.socket().receive({ event: "attached", chat_id: "alpha", live_turn_ids: [] });
+        h.running("alpha", "turn-1", 100); // An older running frame was still on the bus.
+      });
+      expect(h.client.getRunState("alpha").active, read).toBe(false);
+      h.close();
+    }
 
-  it("preserves a still-live owner and a newly submitted turn on reattach", async () => {
-    const h = harness();
-    h.client.attach("alpha");
+    resetScenario();
+    const hLive = harness();
+    hLive.client.attach("alpha");
     act(() => {
-      h.running("alpha", "finished", 100);
-      h.running("alpha", "still-live", 200);
+      hLive.running("alpha", "finished", 100);
+      hLive.running("alpha", "still-live", 200);
     });
-    await h.reopen();
+    await hLive.reopen();
     act(() => {
-      h.client.sendMessage("alpha", "new submission", undefined, { turnId: "new" });
-      h.socket().receive({ event: "attached", chat_id: "alpha", live_turn_ids: ["still-live"] });
+      hLive.client.sendMessage("alpha", "new submission", undefined, { turnId: "new" });
+      hLive.socket().receive({ event: "attached", chat_id: "alpha", live_turn_ids: ["still-live"] });
     });
-    expect(h.client.getRunState("alpha").latestTurnId).toBe("new");
-    expect(h.client.isRunCompleted("alpha", "new")).toBe(false);
-    act(() => h.socket().receive({ event: "turn_end", chat_id: "alpha", turn_id: "new" }));
-    expect(h.client.getRunState("alpha").active).toBe(true);
-    act(() => h.socket().receive({ event: "turn_end", chat_id: "alpha", turn_id: "still-live" }));
-    expect(h.client.getRunState("alpha").active).toBe(false);
-    h.close();
+    expect(hLive.client.getRunState("alpha").latestTurnId).toBe("new");
+    expect(hLive.client.isRunCompleted("alpha", "new")).toBe(false);
+    act(() => hLive.socket().receive({ event: "turn_end", chat_id: "alpha", turn_id: "new" }));
+    expect(hLive.client.getRunState("alpha").active).toBe(true);
+    act(() => hLive.socket().receive({ event: "turn_end", chat_id: "alpha", turn_id: "still-live" }));
+    expect(hLive.client.getRunState("alpha").active).toBe(false);
+    hLive.close();
   });
 
   it("recovers six chats beyond the read-concurrency limit after a failed page and repeated drops", async () => {
@@ -385,30 +394,30 @@ describe("reconnect across chat selection and transport generations", () => {
     h.close();
   });
 
-  it("shows the non-blocking offline banner after 2s across reconnect retries, triggers immediate retry, and clears on open", async () => {
-    const sockets: Socket[] = [];
-    const client = new NanobotClient({
+  it("surfaces the offline banner across reconnects and lets the user cancel a stalled new-topic wait without losing draft", async () => {
+    const bannerSockets: Socket[] = [];
+    const bannerClient = new NanobotClient({
       url: "ws://test",
       reconnect: true,
       maxBackoffMs: 5_000,
       socketFactory: () => {
         const sock = new Socket();
-        sockets.push(sock);
+        bannerSockets.push(sock);
         return sock as unknown as WebSocket;
       },
     });
-    client.connect();
-    sockets[0].open();
+    bannerClient.connect();
+    bannerSockets[0].open();
 
-    const { unmount } = render(<GatewayOfflineBanner client={client} />, { wrapper: ToastProvider });
+    const { unmount: unmountBanner } = render(<GatewayOfflineBanner client={bannerClient} />, { wrapper: ToastProvider });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
     // Drop the socket and let a retry attempt bounce through connecting -> reconnecting.
-    act(() => sockets[0].close());
+    act(() => bannerSockets[0].close());
     await act(async () => { await vi.advanceTimersByTimeAsync(1_500); });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     // Simulate the reconnect attempt failing before 2s elapsed.
-    act(() => sockets.at(-1)?.close());
+    act(() => bannerSockets.at(-1)?.close());
     await act(async () => { await vi.advanceTimersByTimeAsync(600); });
 
     const alert = screen.getByRole("alert");
@@ -416,14 +425,14 @@ describe("reconnect across chat selection and transport generations", () => {
     fireEvent.click(screen.getByRole("button", { name: "Details" }));
     expect(screen.getByRole("dialog")).toHaveTextContent("nanobot webui");
 
-    const socketsBeforeRetry = sockets.length;
+    const socketsBeforeRetry = bannerSockets.length;
     act(() => {
       fireEvent.click(screen.getByRole("button", { name: "Retry now" }));
     });
-    expect(sockets.length).toBe(socketsBeforeRetry + 1);
+    expect(bannerSockets.length).toBe(socketsBeforeRetry + 1);
     expect(screen.getByRole("alert")).toHaveTextContent("Local gateway disconnected. Reconnecting…");
 
-    act(() => sockets.at(-1)!.open());
+    act(() => bannerSockets.at(-1)!.open());
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
     // Browser offline events (e.g., network drop or DevTools Offline) also surface the toast after 2s.
@@ -438,96 +447,92 @@ describe("reconnect across chat selection and transport generations", () => {
     });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
-    unmount();
-    client.close();
-  });
+    unmountBanner();
+    bannerClient.close();
 
-  it("lets the user cancel an in-flight new topic wait when the gateway disconnects and keeps the draft", async () => {
+    resetScenario();
     vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 404 })));
-    const sockets: Socket[] = [];
-    const client = new NanobotClient({
+    const waitSockets: Socket[] = [];
+    const waitClient = new NanobotClient({
       url: "ws://test",
       reconnect: true,
       maxBackoffMs: 5_000,
       socketFactory: () => {
         const sock = new Socket();
-        sockets.push(sock);
+        waitSockets.push(sock);
         return sock as unknown as WebSocket;
       },
     });
-    client.connect();
-    sockets[0].open();
+    waitClient.connect();
+    waitSockets[0].open();
 
-    const onCreateChat = vi.fn(() => client.newChat(60_000));
-    const { unmount } = render(
-      <ClientProvider client={client} token="synthetic-token">
+    const onCreateWait = vi.fn(() => waitClient.newChat(60_000));
+    const { unmount: unmountWait } = render(
+      <ClientProvider client={waitClient} token="synthetic-token">
         <ThreadShell
           session={null}
           title="New chat"
           onToggleSidebar={() => {}}
-          onCreateChat={onCreateChat}
+          onCreateChat={onCreateWait}
         />
       </ClientProvider>,
     );
 
-    const input = screen.getByLabelText("Message input");
-    fireEvent.change(input, { target: { value: "Start offline-safe topic" } });
-    fireEvent.keyDown(input, { key: "Enter" });
+    const waitInput = screen.getByLabelText("Message input");
+    fireEvent.change(waitInput, { target: { value: "Start offline-safe topic" } });
+    fireEvent.keyDown(waitInput, { key: "Enter" });
 
-    expect(onCreateChat).toHaveBeenCalledOnce();
+    expect(onCreateWait).toHaveBeenCalledOnce();
     expect(screen.getByText("Opening a new topic")).toBeInTheDocument();
 
     // Disconnect while chat creation is in flight: label updates and Cancel escapes cleanly.
-    act(() => sockets[0].close());
+    act(() => waitSockets[0].close());
     await act(async () => {});
-    // Starting another chat creation while disconnected is blocked by the composer,
-    // and canceling an in-flight opening wait keeps the draft editable.
-    unmount();
-    client.close();
-  });
+    unmountWait();
+    waitClient.close();
 
-  it("cancels a stalled Opening a new topic wait via the Cancel button and preserves the draft", async () => {
+    resetScenario();
     vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 404 })));
-    const sockets: Socket[] = [];
-    const client = new NanobotClient({
+    const cancelSockets: Socket[] = [];
+    const cancelClient = new NanobotClient({
       url: "ws://test",
       reconnect: true,
       maxBackoffMs: 5_000,
       socketFactory: () => {
         const sock = new Socket();
-        sockets.push(sock);
+        cancelSockets.push(sock);
         return sock as unknown as WebSocket;
       },
     });
-    client.connect();
-    sockets[0].open();
+    cancelClient.connect();
+    cancelSockets[0].open();
 
     let rejectCreate!: (err: Error) => void;
-    const onCreateChat = vi.fn(() => new Promise<string>((_resolve, reject) => {
+    const onCreateCancel = vi.fn(() => new Promise<string>((_resolve, reject) => {
       rejectCreate = reject;
     }));
-    const cancelSpy = vi.spyOn(client, "cancelPendingChat").mockImplementation(() => {
+    const cancelSpy = vi.spyOn(cancelClient, "cancelPendingChat").mockImplementation(() => {
       rejectCreate(new Error("cancelled"));
       return true;
     });
 
-    const { unmount } = render(
-      <ClientProvider client={client} token="synthetic-token">
+    const { unmount: unmountCancel } = render(
+      <ClientProvider client={cancelClient} token="synthetic-token">
         <ThreadShell
           session={null}
           title="New chat"
           onToggleSidebar={() => {}}
-          onCreateChat={onCreateChat}
+          onCreateChat={onCreateCancel}
         />
       </ClientProvider>,
     );
 
-    const input = screen.getByLabelText("Message input");
-    fireEvent.change(input, { target: { value: "Keep my draft" } });
-    fireEvent.keyDown(input, { key: "Enter" });
+    const cancelInput = screen.getByLabelText("Message input");
+    fireEvent.change(cancelInput, { target: { value: "Keep my draft" } });
+    fireEvent.keyDown(cancelInput, { key: "Enter" });
 
     expect(screen.getByText("Opening a new topic")).toBeInTheDocument();
-    act(() => sockets[0].close());
+    act(() => cancelSockets[0].close());
     expect(screen.getByText("Waiting for connection to restore…")).toBeInTheDocument();
 
     await act(async () => {
@@ -538,7 +543,7 @@ describe("reconnect across chat selection and transport generations", () => {
     expect(screen.queryByText("Waiting for connection to restore…")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Message input")).toHaveValue("Keep my draft");
 
-    unmount();
-    client.close();
+    unmountCancel();
+    cancelClient.close();
   });
 });

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { RUNTIME_CONFIG_FIELDS, RUNTIME_CONFIG_GROUPS } from "@/components/settings/system/runtime-config-fields";
@@ -30,10 +30,95 @@ function runtimeSettings() {
   return { ...payload, advanced: { ...payload.advanced, exec_max_runtime_limit: 86400 }, runtime_config: runtimeConfig };
 }
 
+function resetSubtest() {
+  cleanup();
+  localStorage.removeItem("nanobot-webui.settings-preferences");
+  vi.useRealTimers();
+  requestMutationMock.mockReset().mockResolvedValue(settingsPayload());
+  vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
+}
+
 describe("Runtime configuration settings", () => {
   installSettingsViewTestHooks();
 
-  it("keeps editing a number while its last autosave is in flight", async () => {
+  it("covers the wire-key catalog, places controls on feature pages, keeps permissions when tools are disabled, and saves Langfuse independently", async () => {
+    const paths = RUNTIME_CONFIG_FIELDS.map((field) => field.path);
+    expect(new Set(paths).size).toBe(paths.length);
+    const visibilityOnly = "tools.cli_apps.enable";
+    expect(RUNTIME_CONFIG_GROUPS.find((group) => group.id === "cli")?.enabledBy).toBe(visibilityOnly);
+    expect([...paths, visibilityOnly].sort()).toEqual([...runtimeConfigKeys].sort());
+
+    const langfusePayload = runtimeSettings();
+    langfusePayload.runtime_config["agents.defaults.langfuse_enabled"] = true;
+    requestMutationMock.mockResolvedValue({ ...langfusePayload, requires_restart: true,
+      runtime_config: { ...langfusePayload.runtime_config, "agents.defaults.langfuse_enabled": false } });
+    renderSettingsView({ initialSection: "runtime", initialSettings: langfusePayload });
+    const permission = screen.getByRole("switch", { name: "Allow Langfuse tracing" });
+    expect(permission).toBeChecked();
+    fireEvent.click(permission);
+    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+      "settings.runtime_config.update", { values: { "agents.defaults.langfuse_enabled": false } }, 20_000,
+    ));
+    expect(await screen.findByText("Changes take effect after restart")).toBeVisible();
+    expect(permission).not.toBeChecked();
+    resetSubtest();
+
+    const disabledPayload = runtimeSettings();
+    renderSettingsView({ initialSection: "advanced", initialSettings: {
+      ...disabledPayload, runtime_config: {
+        ...disabledPayload.runtime_config, "tools.exec.enable": false,
+        "tools.web.enable": false, "tools.cli_apps.enable": false,
+      },
+    } });
+    expect(screen.getByRole("switch", { name: "Local services" })).toBeVisible();
+    expect(screen.getByText("Default access")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Default Permission" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Full Access" })).toBeVisible();
+    resetSubtest();
+
+    const placementPayload = runtimeSettings();
+    placementPayload.image_generation.enabled = true;
+    renderSettingsView({ initialSection: "runtime", initialSettings: placementPayload });
+    expect(document.getElementById("runtime-tools.exec.enable")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
+    expect(document.getElementById("runtime-tools.exec.sandbox")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Capabilities" }));
+    fireEvent.click(within(screen.getByRole("region", { name: "Image generation" })).getByRole("button", { name: "Configure" }));
+    expect(document.getElementById("runtime-tools.image_generation.save_dir")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.getByRole("switch", { name: "Web access" })).toBeInTheDocument();
+  });
+
+  it("manages memory consolidation switch and unavailable fallback, and saves sandbox backends with path visibility", async () => {
+    const payload = runtimeSettings();
+    requestMutationMock.mockResolvedValue({ ...payload, runtime_config: { ...payload.runtime_config, "agents.defaults.dream.enabled": false } });
+    renderSettingsView({ initialSection: "memory", initialSettings: payload });
+    const memory = within(screen.getByRole("region", { name: "Memory consolidation" }));
+    expect(memory.getAllByRole("switch")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("switch", { name: "Memory consolidation" }));
+    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith("settings.runtime_config.update", { values: { "agents.defaults.dream.enabled": false } }, 20_000));
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Memory consolidation" })).not.toBeChecked());
+    resetSubtest();
+
+    renderSettingsView({ initialSection: "memory", initialSettings: settingsPayload() });
+    expect(screen.getByText("Update the gateway to edit these settings.")).toBeVisible();
+    resetSubtest();
+
+    for (const backend of ["bwrap", "seatbelt", ""]) {
+      const sandboxPayload = runtimeSettings();
+      sandboxPayload.runtime_config!["tools.exec.sandbox"] = backend ? "" : "seatbelt";
+      requestMutationMock.mockResolvedValue({ ...sandboxPayload, runtime_config: { ...sandboxPayload.runtime_config, "tools.exec.sandbox": backend } });
+      renderSettingsView({ initialSection: "advanced", initialSettings: sandboxPayload });
+      fireEvent.click(screen.getByRole("combobox", { name: "Command sandbox" }));
+      fireEvent.click(screen.getByRole("option", { name: backend || "None" }));
+      if (backend) expect(document.getElementById("runtime-tools.exec.sandbox_ro_binds"), backend).toBeVisible();
+      else expect(document.getElementById("runtime-tools.exec.sandbox_ro_binds"), "empty").not.toBeInTheDocument();
+      await waitFor(() => expect(requestMutationMock, backend).toHaveBeenCalledWith("settings.runtime_config.update", { values: { "tools.exec.sandbox": backend } }, 20_000));
+      resetSubtest();
+    }
+  });
+
+  it("keeps editing a number during in-flight autosave and edits list dialogs with cancel and failed-save retry", async () => {
     const payload = runtimeSettings(), path = "agents.defaults.max_tool_iterations";
     const persisted = (rounds: number) => ({ ...payload, runtime_config: { ...payload.runtime_config, [path]: rounds } });
     let acknowledge!: (snapshot: SettingsPayload) => void;
@@ -58,93 +143,10 @@ describe("Runtime configuration settings", () => {
     expect(field).toHaveValue(200);
     expect(field).toHaveFocus();
     expect(requestMutationMock).toHaveBeenCalledTimes(2);
-  });
+    resetSubtest();
 
-  it("covers the shared runtime wire-key catalogue without duplicate editors", () => {
-    const paths = RUNTIME_CONFIG_FIELDS.map((field) => field.path);
-    expect(new Set(paths).size).toBe(paths.length);
-    // This key gates the CLI group rather than having a separate editor.
-    const visibilityOnly = "tools.cli_apps.enable";
-    expect(RUNTIME_CONFIG_GROUPS.find((group) => group.id === "cli")?.enabledBy).toBe(visibilityOnly);
-    expect([...paths, visibilityOnly].sort()).toEqual([...runtimeConfigKeys].sort());
-  });
-
-  it("saves Langfuse tracing permission independently of environment credentials", async () => {
-    const payload = runtimeSettings();
-    payload.runtime_config["agents.defaults.langfuse_enabled"] = true;
-    requestMutationMock.mockResolvedValue({ ...payload, requires_restart: true,
-      runtime_config: { ...payload.runtime_config, "agents.defaults.langfuse_enabled": false } });
-    renderSettingsView({ initialSection: "runtime", initialSettings: payload });
-
-    const permission = screen.getByRole("switch", { name: "Allow Langfuse tracing" });
-    expect(permission).toBeChecked(); // The fixture has no environment credentials.
-    fireEvent.click(permission);
-    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
-      "settings.runtime_config.update", { values: { "agents.defaults.langfuse_enabled": false } }, 20_000,
-    ));
-    expect(await screen.findByText("Changes take effect after restart")).toBeVisible();
-    expect(permission).not.toBeChecked();
-  });
-
-  it("keeps chat permissions and local services available when tool families are disabled", () => {
-    const payload = runtimeSettings();
-    renderSettingsView({ initialSection: "advanced", initialSettings: {
-      ...payload, runtime_config: {
-        ...payload.runtime_config, "tools.exec.enable": false,
-        "tools.web.enable": false, "tools.cli_apps.enable": false,
-      },
-    } });
-    expect(screen.getByRole("switch", { name: "Local services" })).toBeVisible();
-    expect(screen.getByText("Default access")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Default Permission" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Full Access" })).toBeVisible();
-  });
-
-  it("places common settings in their feature pages and reserves advanced for low-frequency controls", () => {
-    const payload = runtimeSettings();
-    payload.image_generation.enabled = true;
-    renderSettingsView({ initialSection: "runtime", initialSettings: payload });
-    expect(document.getElementById("runtime-tools.exec.enable")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
-    expect(document.getElementById("runtime-tools.exec.sandbox")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Capabilities" }));
-    fireEvent.click(within(screen.getByRole("region", { name: "Image generation" })).getByRole("button", { name: "Configure" }));
-    expect(document.getElementById("runtime-tools.image_generation.save_dir")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    expect(screen.getByRole("switch", { name: "Web access" })).toBeInTheDocument();
-  });
-
-  it("offers only the memory consolidation switch and saves only dream.enabled", async () => {
-    const payload = runtimeSettings();
-    requestMutationMock.mockResolvedValue({ ...payload, runtime_config: { ...payload.runtime_config, "agents.defaults.dream.enabled": false } });
-    renderSettingsView({ initialSection: "memory", initialSettings: payload });
-    const memory = within(screen.getByRole("region", { name: "Memory consolidation" }));
-    expect(memory.getAllByRole("switch")).toHaveLength(1);
-    fireEvent.click(screen.getByRole("switch", { name: "Memory consolidation" }));
-    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith("settings.runtime_config.update", { values: { "agents.defaults.dream.enabled": false } }, 20_000));
-    await waitFor(() => expect(screen.getByRole("switch", { name: "Memory consolidation" })).not.toBeChecked());
-  });
-
-  it("explains unavailable memory settings instead of rendering a blank page", () => {
-    renderSettingsView({ initialSection: "memory", initialSettings: settingsPayload() });
-    expect(screen.getByText("Update the gateway to edit these settings.")).toBeVisible();
-  });
-
-  it.each(["bwrap", "seatbelt", ""])("saves the %s sandbox and reveals its path settings", async (backend) => {
-    const payload = runtimeSettings();
-    payload.runtime_config!["tools.exec.sandbox"] = backend ? "" : "seatbelt";
-    requestMutationMock.mockResolvedValue({ ...payload, runtime_config: { ...payload.runtime_config, "tools.exec.sandbox": backend } });
-    renderSettingsView({ initialSection: "advanced", initialSettings: payload });
-    fireEvent.click(screen.getByRole("combobox", { name: "Command sandbox" }));
-    fireEvent.click(screen.getByRole("option", { name: backend || "None" }));
-    if (backend) expect(document.getElementById("runtime-tools.exec.sandbox_ro_binds")).toBeVisible();
-    else expect(document.getElementById("runtime-tools.exec.sandbox_ro_binds")).not.toBeInTheDocument();
-    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith("settings.runtime_config.update", { values: { "tools.exec.sandbox": backend } }, 20_000));
-  });
-
-  it("edits lists in a dialog, cancels drafts, and retains failed saves for retry", async () => {
-    const payload = runtimeSettings();
-    renderSettingsView({ initialSection: "advanced", initialSettings: payload });
+    const listPayload = runtimeSettings();
+    renderSettingsView({ initialSection: "advanced", initialSettings: listPayload });
     const trigger = screen.getByRole("button", { name: "Environment variables", expanded: false });
     expect(screen.queryByRole("textbox", { name: "Environment variables" })).not.toBeInTheDocument();
     fireEvent.click(trigger);
@@ -169,8 +171,8 @@ describe("Runtime configuration settings", () => {
     expect(requestMutationMock).toHaveBeenLastCalledWith("settings.runtime_config.update", {
       values: { "tools.exec.allowed_env_keys": ["TERM", "COLORTERM"] },
     }, 20_000);
-    requestMutationMock.mockResolvedValueOnce({ ...payload, requires_restart: true,
-      runtime_config: { ...payload.runtime_config, "tools.exec.allowed_env_keys": ["TERM", "COLORTERM"] } });
+    requestMutationMock.mockResolvedValueOnce({ ...listPayload, requires_restart: true,
+      runtime_config: { ...listPayload.runtime_config, "tools.exec.allowed_env_keys": ["TERM", "COLORTERM"] } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(await screen.findByText("Changes take effect after restart")).toBeVisible();
@@ -178,88 +180,83 @@ describe("Runtime configuration settings", () => {
     expect(within(screen.getByRole("dialog")).getByRole("textbox")).toHaveValue("TERM\nCOLORTERM");
   });
 
-  it("saves only edited fields using the existing settings footer", async () => {
-    const payload = runtimeSettings();
-    requestMutationMock.mockResolvedValue({ ...payload, requires_restart: true,
-      runtime_config: { ...payload.runtime_config, "tools.exec.timeout": 90 } });
-    renderSettingsView({ initialSection: "advanced", initialSettings: payload });
+  it("saves custom exec runtimes, keeps typing editable through presets, and validates invalid numbers", async () => {
+    const savePayload = runtimeSettings();
+    requestMutationMock.mockResolvedValue({ ...savePayload, requires_restart: true,
+      runtime_config: { ...savePayload.runtime_config, "tools.exec.timeout": 90 } });
+    renderSettingsView({ initialSection: "advanced", initialSettings: savePayload });
     fireEvent.change(screen.getByRole("spinbutton", { name: "Custom runtime (seconds)" }), { target: { value: "90" } });
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
       "settings.runtime_config.update", { values: { "tools.exec.timeout": 90 } }, 20_000,
     ));
     expect(await screen.findByText("Changes take effect after restart")).toBeInTheDocument();
-  });
+    resetSubtest();
 
-  it("keeps a loaded custom runtime editable when typing through a preset", async () => {
-    const payload = runtimeSettings();
-    requestMutationMock.mockResolvedValue({ ...payload, runtime_config: {
-      ...payload.runtime_config, "tools.exec.timeout": 9000,
+    const typingPayload = runtimeSettings();
+    requestMutationMock.mockResolvedValue({ ...typingPayload, runtime_config: {
+      ...typingPayload.runtime_config, "tools.exec.timeout": 9000,
     } });
     const user = userEvent.setup();
-    renderSettingsView({ initialSection: "advanced", initialSettings: payload });
-    const field = screen.getByRole("spinbutton", { name: "Custom runtime (seconds)" });
-
-    await user.clear(field);
-    await user.type(field, "900");
-    expect(field).toHaveFocus();
-    expect(field).toHaveValue(900);
-    await user.type(field, "0");
-    expect(field).toHaveFocus();
-    expect(field).toHaveValue(9000);
-
+    renderSettingsView({ initialSection: "advanced", initialSettings: typingPayload });
+    const typingField = screen.getByRole("spinbutton", { name: "Custom runtime (seconds)" });
+    await user.clear(typingField);
+    await user.type(typingField, "900");
+    expect(typingField).toHaveFocus();
+    expect(typingField).toHaveValue(900);
+    await user.type(typingField, "0");
+    expect(typingField).toHaveFocus();
+    expect(typingField).toHaveValue(9000);
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
       "settings.runtime_config.update", { values: { "tools.exec.timeout": 9000 } }, 20_000,
     ));
-  });
+    resetSubtest();
 
-  it("validates numbers and keeps a failed draft editable", async () => {
     requestMutationMock.mockRejectedValue(new Error("Could not save settings"));
     renderSettingsView({ initialSection: "advanced", initialSettings: runtimeSettings() });
-    const field = screen.getByRole("spinbutton", { name: "Custom runtime (seconds)" });
-    fireEvent.change(field, { target: { value: "-1" } });
-    await waitFor(() => expect(field).toHaveFocus());
-    expect(field).toHaveAttribute("aria-invalid", "true");
+    const invalidField = screen.getByRole("spinbutton", { name: "Custom runtime (seconds)" });
+    fireEvent.change(invalidField, { target: { value: "-1" } });
+    await waitFor(() => expect(invalidField).toHaveFocus());
+    expect(invalidField).toHaveAttribute("aria-invalid", "true");
     expect(requestMutationMock).not.toHaveBeenCalled();
-    fireEvent.change(field, { target: { value: "17" } });
+    fireEvent.change(invalidField, { target: { value: "17" } });
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not save settings");
-    expect(field).toHaveValue(17);
+    expect(invalidField).toHaveValue(17);
   });
 
-  it.each([
-    ["24 hours", 86400],
-    ["No time limit", 0],
-  ])("saves the %s command runtime preset in seconds", async (label, seconds) => {
-    const payload = runtimeSettings();
-    payload.runtime_config["tools.exec.timeout"] = 3600;
-    requestMutationMock.mockResolvedValue({ ...payload, runtime_config: {
-      ...payload.runtime_config, "tools.exec.timeout": seconds,
+  it("applies runtime presets and rejects over-limit custom input without clamping", async () => {
+    for (const [label, seconds] of [
+      ["24 hours", 86400],
+      ["No time limit", 0],
+    ] as const) {
+      const payload = runtimeSettings();
+      payload.runtime_config["tools.exec.timeout"] = 3600;
+      requestMutationMock.mockResolvedValue({ ...payload, runtime_config: {
+        ...payload.runtime_config, "tools.exec.timeout": seconds,
+      } });
+      renderSettingsView({ initialSection: "advanced", initialSettings: payload });
+      const control = screen.getByRole("combobox", { name: "Command runtime" });
+      expect(control, label).toHaveTextContent("1 hour");
+      expect(screen.getByText("Timed runs: up to 24 hours"), label).toBeVisible();
+      fireEvent.click(control);
+      fireEvent.click(screen.getByRole("option", { name: label }));
+      await waitFor(() => expect(requestMutationMock, label).toHaveBeenCalledWith(
+        "settings.runtime_config.update", { values: { "tools.exec.timeout": seconds } }, 20_000,
+      ));
+      resetSubtest();
+    }
+
+    // Rejects over-limit custom input without clamping or saving it.
+    const overLimitPayload = runtimeSettings();
+    overLimitPayload.runtime_config["tools.exec.timeout"] = 3600;
+    requestMutationMock.mockResolvedValue({ ...overLimitPayload, runtime_config: {
+      ...overLimitPayload.runtime_config, "tools.exec.timeout": 86400,
     } });
-    renderSettingsView({ initialSection: "advanced", initialSettings: payload });
-
-    const control = screen.getByRole("combobox", { name: "Command runtime" });
-    expect(control).toHaveTextContent("1 hour");
-    expect(screen.getByText("Timed runs: up to 24 hours")).toBeVisible();
-    fireEvent.click(control);
-    fireEvent.click(screen.getByRole("option", { name: label }));
-
-    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
-      "settings.runtime_config.update", { values: { "tools.exec.timeout": seconds } }, 20_000,
-    ));
-  });
-
-  it("rejects over-limit custom input without clamping or saving it", async () => {
-    const payload = runtimeSettings();
-    payload.runtime_config["tools.exec.timeout"] = 3600;
-    requestMutationMock.mockResolvedValue({ ...payload, runtime_config: {
-      ...payload.runtime_config, "tools.exec.timeout": 86400,
-    } });
-    renderSettingsView({ initialSection: "advanced", initialSettings: payload });
+    renderSettingsView({ initialSection: "advanced", initialSettings: overLimitPayload });
     fireEvent.click(screen.getByRole("combobox", { name: "Command runtime" }));
     fireEvent.click(screen.getByRole("option", { name: "Custom (seconds)" }));
     const field = screen.getByRole("spinbutton", { name: "Custom runtime (seconds)" });
     expect(field).toHaveAttribute("max", "86400");
     fireEvent.change(field, { target: { value: "86401" } });
-
     expect(field).toHaveValue(3600);
     expect(field).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByRole("alert")).toHaveTextContent("1 to 86,400");
@@ -280,42 +277,43 @@ describe("Runtime configuration settings", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("1 to 86,400");
   });
 
-  it("starts a custom duration from No time limit without saving an empty value", async () => {
-    const payload = runtimeSettings();
-    payload.runtime_config["tools.exec.timeout"] = 0;
-    requestMutationMock.mockResolvedValue({ ...payload, runtime_config: {
-      ...payload.runtime_config, "tools.exec.timeout": 120,
+  it("supports custom duration from unlimited and respects configured or absent runtime limit metadata", async () => {
+    // Starts a custom duration from No time limit without saving an empty value.
+    const unlimitedPayload = runtimeSettings();
+    unlimitedPayload.runtime_config["tools.exec.timeout"] = 0;
+    requestMutationMock.mockResolvedValue({ ...unlimitedPayload, runtime_config: {
+      ...unlimitedPayload.runtime_config, "tools.exec.timeout": 120,
     } });
-    renderSettingsView({ initialSection: "advanced", initialSettings: payload });
+    renderSettingsView({ initialSection: "advanced", initialSettings: unlimitedPayload });
     fireEvent.click(screen.getByRole("combobox", { name: "Command runtime" }));
     fireEvent.click(screen.getByRole("option", { name: "Custom (seconds)" }));
-    const field = screen.getByRole("spinbutton", { name: "Custom runtime (seconds)" });
-    expect(field).toHaveValue(null);
+    const emptyField = screen.getByRole("spinbutton", { name: "Custom runtime (seconds)" });
+    expect(emptyField).toHaveValue(null);
     expect(requestMutationMock).not.toHaveBeenCalled();
-    fireEvent.change(field, { target: { value: "120" } });
+    fireEvent.change(emptyField, { target: { value: "120" } });
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
       "settings.runtime_config.update", { values: { "tools.exec.timeout": 120 } }, 20_000,
     ));
-  });
+    resetSubtest();
 
-  it("uses the gateway's configured runtime limit for presets and custom input", () => {
-    const payload = runtimeSettings();
-    payload.advanced.exec_max_runtime_limit = 7200;
-    renderSettingsView({ initialSection: "advanced", initialSettings: payload });
+    // Uses the gateway's configured runtime limit for presets and custom input.
+    const cappedPayload = runtimeSettings();
+    cappedPayload.advanced.exec_max_runtime_limit = 7200;
+    renderSettingsView({ initialSection: "advanced", initialSettings: cappedPayload });
     expect(screen.getByText("Timed runs: up to 2 hours")).toBeVisible();
     expect(screen.getByRole("spinbutton", { name: "Custom runtime (seconds)" })).toHaveAttribute("max", "7200");
     fireEvent.click(screen.getByRole("combobox", { name: "Command runtime" }));
     expect(screen.getByRole("option", { name: "2 hours" })).toBeVisible();
     expect(screen.queryByRole("option", { name: "24 hours" })).not.toBeInTheDocument();
-  });
+    resetSubtest();
 
-  it("keeps runtime editing available on a host without limit metadata", async () => {
-    const payload = runtimeSettings();
-    requestMutationMock.mockResolvedValue({ ...payload, runtime_config: {
-      ...payload.runtime_config, "tools.exec.timeout": 90,
+    // Keeps runtime editing available on a host without limit metadata.
+    const noMetaPayload = runtimeSettings();
+    requestMutationMock.mockResolvedValue({ ...noMetaPayload, runtime_config: {
+      ...noMetaPayload.runtime_config, "tools.exec.timeout": 90,
     } });
     renderSettingsView({ initialSection: "advanced", initialSettings: {
-      ...payload, advanced: settingsPayload().advanced,
+      ...noMetaPayload, advanced: settingsPayload().advanced,
     } });
     fireEvent.change(screen.getByRole("spinbutton", { name: "Custom runtime (seconds)" }), { target: { value: "90" } });
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
@@ -323,13 +321,13 @@ describe("Runtime configuration settings", () => {
     ));
   });
 
-  it("preserves drafts when navigating away and supports explicit clearing", async () => {
-    let payload = runtimeSettings();
+  it("preserves shared proxy drafts, supports explicit clearing, and encodes proxy credentials separately", async () => {
+    let clearPayload = runtimeSettings();
     requestMutationMock.mockImplementation(async (_method, update) => {
-      payload = { ...payload, runtime_config: { ...payload.runtime_config, ...update.values } };
-      return payload;
+      clearPayload = { ...clearPayload, runtime_config: { ...clearPayload.runtime_config, ...update.values } };
+      return clearPayload;
     });
-    renderSettingsView({ initialSection: "advanced", initialSettings: payload });
+    renderSettingsView({ initialSection: "advanced", initialSettings: clearPayload });
     const proxy = screen.getByRole("textbox", { name: "Shared proxy" });
     expect(proxy).toHaveAttribute("type", "text");
     expect(proxy).toHaveValue("http://localhost:8080");
@@ -344,15 +342,14 @@ describe("Runtime configuration settings", () => {
     fireEvent.click(screen.getByRole("button", { name: "System" }));
     fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
     expect(screen.getByLabelText("Shared proxy", { selector: "input" })).toHaveValue("");
-  });
+    resetSubtest();
 
-  it("saves proxy address and authentication together without exposing the password in the address", async () => {
-    const payload = runtimeSettings();
-    payload.runtime_config!["network.proxy"] = "http://old:p%40ss@proxy:8080";
+    const authPayload = runtimeSettings();
+    authPayload.runtime_config!["network.proxy"] = "http://old:p%40ss@proxy:8080";
     requestMutationMock.mockImplementation(async (_method, update) => ({
-      ...payload, runtime_config: { ...payload.runtime_config, ...update.values }, requires_restart: true,
+      ...authPayload, runtime_config: { ...authPayload.runtime_config, ...update.values }, requires_restart: true,
     }));
-    renderSettingsView({ initialSection: "advanced", initialSettings: payload });
+    renderSettingsView({ initialSection: "advanced", initialSettings: authPayload });
     const group = within(screen.getByRole("region", { name: "Shared proxy" }));
     expect(group.getByRole("textbox", { name: "Shared proxy" })).toHaveValue("http://proxy:8080");
     expect(group.getByLabelText("Password")).toHaveAttribute("type", "password");
@@ -367,7 +364,7 @@ describe("Runtime configuration settings", () => {
     expect(group.getByRole("textbox", { name: "Shared proxy" })).toHaveValue("http://proxy:8080");
   });
 
-  it("keeps an existing timezone alias selectable and accepts only listed search results", async () => {
+  it("supports timezone alias search and manual timezone persistence", async () => {
     const onChange = vi.fn();
     render(<TimezonePicker value="Asia/Calcutta" aria-label="Timezone" onChange={onChange} />);
     fireEvent.click(screen.getByRole("button", { name: "Timezone" }));
@@ -387,9 +384,8 @@ describe("Runtime configuration settings", () => {
     fireEvent.change(search, { target: { value: "Asia/Calcutta" } });
     fireEvent.keyDown(search, { key: "Enter" });
     expect(onChange).toHaveBeenCalledWith("Asia/Calcutta");
-  });
+    resetSubtest();
 
-  it("selects a manual timezone from search results and persists both fields", async () => {
     const payload = runtimeSettings();
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) =>
       jsonResponse(String(input) === "/api/settings" ? payload : {})));
@@ -400,9 +396,9 @@ describe("Runtime configuration settings", () => {
     const field = screen.getByRole("button", { name: "Timezone", expanded: false });
     expect(field).toBeEnabled();
     fireEvent.click(field);
-    const search = screen.getByRole("combobox", { name: "Search" });
-    fireEvent.change(search, { target: { value: "Shanghai" } });
-    fireEvent.keyDown(search, { key: "Tab" });
+    const tzSearch = screen.getByRole("combobox", { name: "Search" });
+    fireEvent.change(tzSearch, { target: { value: "Shanghai" } });
+    fireEvent.keyDown(tzSearch, { key: "Tab" });
     expect(screen.getByText("Results: 1")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("option", { name: /Asia\/Shanghai/ }));
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
@@ -417,16 +413,16 @@ describe("Runtime configuration settings", () => {
     expect(field).toHaveTextContent("Asia/Shanghai");
   });
 
-  it("flushes debounced auto-save edits immediately on unmount instead of discarding them", async () => {
-    const payload = runtimeSettings();
+  it("flushes debounced auto-save edits on unmount and waits for edits made during exit save", async () => {
+    const unmountPayload = runtimeSettings();
     requestMutationMock.mockResolvedValue({
-      ...payload,
-      runtime_config: { ...payload.runtime_config, "agents.defaults.max_tool_iterations": 150 },
+      ...unmountPayload,
+      runtime_config: { ...unmountPayload.runtime_config, "agents.defaults.max_tool_iterations": 150 },
     });
     vi.useFakeTimers();
-    const view = renderSettingsView({ initialSection: "advanced", initialSettings: payload });
-    const field = screen.getByRole("spinbutton", { name: "Tool rounds" });
-    fireEvent.change(field, { target: { value: "150" } });
+    const view = renderSettingsView({ initialSection: "advanced", initialSettings: unmountPayload });
+    const unmountField = screen.getByRole("spinbutton", { name: "Tool rounds" });
+    fireEvent.change(unmountField, { target: { value: "150" } });
     expect(requestMutationMock).not.toHaveBeenCalled();
     view.unmount();
     vi.useRealTimers();
@@ -434,119 +430,115 @@ describe("Runtime configuration settings", () => {
       "settings.runtime_config.update", { values: { "agents.defaults.max_tool_iterations": 150 } }, 20_000,
     ));
     expect(requestMutationMock).toHaveBeenCalledTimes(1);
-  });
+    resetSubtest();
 
-  it.each(["saved", "rejected"])("waits for edits made during the exit save (%s)", async (outcome) => {
-    const payload = runtimeSettings();
-    const leave = vi.fn();
-    const path = "agents.defaults.max_tool_iterations";
-    let acknowledge!: (ok?: boolean) => void;
-    requestMutationMock.mockImplementation((_method, { values }) => new Promise<SettingsPayload>((resolve, reject) => {
-      acknowledge = (ok = true) => ok
-        ? resolve({ ...payload, runtime_config: { ...payload.runtime_config, ...values } })
-        : reject(new Error("Could not save tool rounds"));
-    }));
-    renderSettingsView({ initialSection: "advanced", initialSettings: payload, onBackToChat: leave });
-    const field = screen.getByRole("spinbutton", { name: "Tool rounds" });
-    fireEvent.change(field, { target: { value: "150" } });
-    expect(requestMutationMock).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Back to chat" }));
-    await waitFor(() => expect(requestMutationMock).toHaveBeenNthCalledWith(1,
-      "settings.runtime_config.update", { values: { [path]: 150 } }, 20_000,
-    ));
-    expect(field).toBeEnabled();
-    fireEvent.change(field, { target: { value: "151" } });
-    acknowledge();
-    await waitFor(() => expect(requestMutationMock).toHaveBeenNthCalledWith(2,
-      "settings.runtime_config.update", { values: { [path]: 151 } }, 20_000,
-    ));
-    expect(leave).not.toHaveBeenCalled();
-    acknowledge(outcome === "saved");
-    if (outcome === "saved") {
-      await waitFor(() => expect(leave).toHaveBeenCalledTimes(1));
-    } else {
-      expect(await screen.findByText("Could not save tool rounds")).toBeVisible();
-      expect(leave).not.toHaveBeenCalled();
-      expect(field).toHaveValue(151);
+    for (const outcome of ["saved", "rejected"] as const) {
+      const payload = runtimeSettings();
+      const leave = vi.fn();
+      const path = "agents.defaults.max_tool_iterations";
+      let acknowledge!: (ok?: boolean) => void;
+      requestMutationMock.mockImplementation((_method, { values }) => new Promise<SettingsPayload>((resolve, reject) => {
+        acknowledge = (ok = true) => ok
+          ? resolve({ ...payload, runtime_config: { ...payload.runtime_config, ...values } })
+          : reject(new Error("Could not save tool rounds"));
+      }));
+      renderSettingsView({ initialSection: "advanced", initialSettings: payload, onBackToChat: leave });
+      const field = screen.getByRole("spinbutton", { name: "Tool rounds" });
+      fireEvent.change(field, { target: { value: "150" } });
+      expect(requestMutationMock, outcome).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Back to chat" }));
+      await waitFor(() => expect(requestMutationMock, outcome).toHaveBeenNthCalledWith(1,
+        "settings.runtime_config.update", { values: { [path]: 150 } }, 20_000,
+      ));
+      expect(field, outcome).toBeEnabled();
+      fireEvent.change(field, { target: { value: "151" } });
+      acknowledge();
+      await waitFor(() => expect(requestMutationMock, outcome).toHaveBeenNthCalledWith(2,
+        "settings.runtime_config.update", { values: { [path]: 151 } }, 20_000,
+      ));
+      expect(leave, outcome).not.toHaveBeenCalled();
+      acknowledge(outcome === "saved");
+      if (outcome === "saved") {
+        await waitFor(() => expect(leave, outcome).toHaveBeenCalledTimes(1));
+      } else {
+        expect(await screen.findByText("Could not save tool rounds"), outcome).toBeVisible();
+        expect(leave, outcome).not.toHaveBeenCalled();
+        expect(field, outcome).toHaveValue(151);
+      }
+      expect(requestMutationMock, outcome).toHaveBeenCalledTimes(2);
+      resetSubtest();
     }
-    expect(requestMutationMock).toHaveBeenCalledTimes(2);
   });
 
-  it("prompts before leaving with unsaved manual runtime config edits and supports cancel, discard, and save", async () => {
-    const payload = runtimeSettings();
-    payload.runtime_config!["gateway.host"] = "127.0.0.1";
-    payload.runtime_config!["gateway.port"] = 18790;
-    const leave = vi.fn();
+  it("guards unsaved manual drafts on exit with cancel, save, discard, idle timeout, and sandbox launcher checks", async () => {
+    const portPayload = runtimeSettings();
+    portPayload.runtime_config!["gateway.host"] = "127.0.0.1";
+    portPayload.runtime_config!["gateway.port"] = 18790;
+    const leaveSave = vi.fn();
     requestMutationMock.mockResolvedValue({
-      ...payload,
+      ...portPayload,
       requires_restart: true,
       restart_required_reasons: ["gateway.port"],
-      runtime_config: { ...payload.runtime_config, "gateway.port": 18791 },
+      runtime_config: { ...portPayload.runtime_config, "gateway.port": 18791 },
     });
-    renderSettingsView({ initialSection: "advanced", initialSettings: payload, onBackToChat: leave });
-
+    renderSettingsView({ initialSection: "advanced", initialSettings: portPayload, onBackToChat: leaveSave });
     const port = screen.getByRole("spinbutton", { name: "Gateway port" });
     fireEvent.change(port, { target: { value: "18791" } });
     expect(requestMutationMock).not.toHaveBeenCalled();
 
-    // Cancel keeps editing and preserves the draft.
     fireEvent.click(screen.getByRole("button", { name: "Back to chat" }));
     let dialog = screen.getByRole("dialog", { name: "Unsaved changes" });
-    expect(leave).not.toHaveBeenCalled();
+    expect(leaveSave).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(port).toHaveValue(18791);
-    expect(leave).not.toHaveBeenCalled();
+    expect(leaveSave).not.toHaveBeenCalled();
 
-    // Save changes persists the manual field and completes leaving without a redundant restart modal.
     fireEvent.click(screen.getByRole("button", { name: "Back to chat" }));
     dialog = screen.getByRole("dialog", { name: "Unsaved changes" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
       "settings.runtime_config.update", { values: { "gateway.port": 18791 } }, 20_000,
     ));
-    await waitFor(() => expect(leave).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(leaveSave).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  });
+    resetSubtest();
 
-  it("discards unsaved manual runtime config edits when the user chooses Discard changes", async () => {
-    const payload = runtimeSettings();
-    const leave = vi.fn();
-    renderSettingsView({ initialSection: "advanced", initialSettings: payload, onBackToChat: leave });
-
+    // Discards unsaved manual runtime config edits when choosing Discard changes.
+    const discardPayload = runtimeSettings();
+    const leaveDiscard = vi.fn();
+    renderSettingsView({ initialSection: "advanced", initialSettings: discardPayload, onBackToChat: leaveDiscard });
     fireEvent.change(screen.getByRole("textbox", { name: "Shared proxy" }), { target: { value: "http://proxy:9000" } });
     fireEvent.click(screen.getByRole("button", { name: "System" }));
     fireEvent.click(screen.getByRole("button", { name: "Back to chat" }));
-
-    const dialog = screen.getByRole("dialog", { name: "Unsaved changes" });
-    expect(leave).not.toHaveBeenCalled();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Discard changes" }));
-    expect(leave).toHaveBeenCalledTimes(1);
+    const discardDialog = screen.getByRole("dialog", { name: "Unsaved changes" });
+    expect(leaveDiscard).not.toHaveBeenCalled();
+    fireEvent.click(within(discardDialog).getByRole("button", { name: "Discard changes" }));
+    expect(leaveDiscard).toHaveBeenCalledTimes(1);
     expect(requestMutationMock).not.toHaveBeenCalled();
-  });
+    resetSubtest();
 
-  it("guards unsaved idle timeout and sandbox launcher manual drafts on exit", async () => {
-    const payload = runtimeSettings();
-    payload.runtime_config!["tools.exec.enable"] = true;
-    payload.runtime_config!["tools.exec.sandbox"] = "bwrap";
-    payload.runtime_config!["tools.exec.sandbox_launcher"] = "";
-    payload.advanced.exec_sandbox_status = {
+    // Guards unsaved idle timeout and sandbox launcher manual drafts on exit.
+    const draftPayload = runtimeSettings();
+    draftPayload.runtime_config!["tools.exec.enable"] = true;
+    draftPayload.runtime_config!["tools.exec.sandbox"] = "bwrap";
+    draftPayload.runtime_config!["tools.exec.sandbox_launcher"] = "";
+    draftPayload.advanced.exec_sandbox_status = {
       state: "unavailable", reason: "launcher_missing", launcher: null, revision: "r1", supported_backend: "bwrap",
     };
-    const leave = vi.fn();
+    const leaveDrafts = vi.fn();
     renderSettingsView({
       initialSection: "runtime",
-      initialSettings: payload,
+      initialSettings: draftPayload,
       webuiCapabilities: ["webui.sandbox-settings.v1"],
-      onBackToChat: leave,
+      onBackToChat: leaveDrafts,
     });
-
     fireEvent.change(screen.getByRole("textbox", { name: "Idle timeout" }), { target: { value: "45" } });
     fireEvent.click(screen.getByRole("button", { name: "Back to chat" }));
     expect(screen.getByRole("dialog", { name: "Unsaved changes" })).toBeVisible();
-    expect(leave).not.toHaveBeenCalled();
+    expect(leaveDrafts).not.toHaveBeenCalled();
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Discard changes" }));
-    expect(leave).toHaveBeenCalledTimes(1);
+    expect(leaveDrafts).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
     const sandbox = within(screen.getByRole("region", { name: "Command sandbox" }));
@@ -554,6 +546,6 @@ describe("Runtime configuration settings", () => {
     fireEvent.change(sandbox.getByRole("textbox", { name: "Trusted launcher path" }), { target: { value: "/usr/bin/bwrap" } });
     fireEvent.click(screen.getByRole("button", { name: "Back to chat" }));
     expect(screen.getByRole("dialog", { name: "Unsaved changes" })).toBeVisible();
-    expect(leave).toHaveBeenCalledTimes(1);
+    expect(leaveDrafts).toHaveBeenCalledTimes(1);
   });
 });

@@ -29,33 +29,49 @@ def _run_ctx() -> AgentRunHookContext:
     return AgentRunHookContext(messages=[])
 
 
-@pytest.mark.asyncio
-async def test_base_hook_emit_reasoning_is_noop():
-    hook = AgentHook()
-    result = await hook.emit_reasoning("should not raise")
-    assert result is None
+def _make_loop(tmp_path, hooks=None, hook_factories=None):
+    from nanobot.bus.queue import MessageBus
+
+    bus = MessageBus()
+    provider = MagicMock()
+    provider.get_default_model.return_value = "test-model"
+    provider.generation.max_tokens = 4096
+
+    with patch("nanobot.agent.loop.SubagentManager") as mock_sub_mgr, \
+         patch("nanobot.agent.loop.Consolidator"):
+        mock_sub_mgr.return_value.cancel_by_session = AsyncMock(return_value=0)
+        loop = make_agent_loop(
+            context_builder=MagicMock(workspace=tmp_path),
+            session_manager=mock_session_manager(),
+            bus=bus,
+            provider=provider,
+            workspace=tmp_path,
+            hooks=hooks,
+            hook_factories=hook_factories,
+        )
+    return loop
 
 
 @pytest.mark.asyncio
-async def test_composite_fans_out_before_iteration():
-    calls: list[str] = []
+async def test_composite_async_fanout_and_error_isolation():
+    # 1. Base hook emit_reasoning is a no-op
+    assert await AgentHook().emit_reasoning("should not raise") is None
 
-    class H(AgentHook):
+    # 2. Composite fans out before_iteration in order with context
+    iter_calls: list[str] = []
+
+    class H1(AgentHook):
         async def before_iteration(self, context: AgentHookContext) -> None:
-            calls.append(f"A:{context.iteration}")
+            iter_calls.append(f"A:{context.iteration}")
 
     class H2(AgentHook):
         async def before_iteration(self, context: AgentHookContext) -> None:
-            calls.append(f"B:{context.iteration}")
+            iter_calls.append(f"B:{context.iteration}")
 
-    hook = CompositeHook([H(), H2()])
-    ctx = _ctx()
-    await hook.before_iteration(ctx)
-    assert calls == ["A:0", "B:0"]
+    await CompositeHook([H1(), H2()]).before_iteration(_ctx())
+    assert iter_calls == ["A:0", "B:0"]
 
-
-@pytest.mark.asyncio
-async def test_composite_fans_out_all_async_methods():
+    # 3. Composite fans out all async hook methods across multiple hooks
     events: list[str] = []
 
     class RecordingHook(AgentHook):
@@ -137,122 +153,116 @@ async def test_composite_fans_out_all_async_methods():
         "on_finally", "on_finally",
     ]
 
-
-@pytest.mark.asyncio
-async def test_composite_error_isolation_before_iteration():
-    calls: list[str] = []
+    # 4. Composite isolates errors across all async hook methods so subsequent hooks still run
+    iso_calls: list[str] = []
 
     class Bad(AgentHook):
-        async def before_iteration(self, context: AgentHookContext) -> None:
+        async def before_run(self, context):
+            raise RuntimeError("err")
+
+        async def before_iteration(self, context):
             raise RuntimeError("boom")
 
-    class Good(AgentHook):
-        async def before_iteration(self, context: AgentHookContext) -> None:
-            calls.append("good")
+        async def emit_reasoning(self, reasoning_content):
+            raise RuntimeError("err")
 
-    hook = CompositeHook([Bad(), Good()])
-    await hook.before_iteration(_ctx())
-    assert calls == ["good"]
+        async def emit_reasoning_end(self):
+            raise RuntimeError("err")
 
-
-@pytest.mark.asyncio
-async def test_composite_error_isolation_on_stream():
-    calls: list[str] = []
-
-    class Bad(AgentHook):
-        async def on_stream(self, context: AgentHookContext, delta: str) -> None:
+        async def on_stream(self, context, delta):
             raise RuntimeError("stream-boom")
 
-    class Good(AgentHook):
-        async def on_stream(self, context: AgentHookContext, delta: str) -> None:
-            calls.append(delta)
-
-    hook = CompositeHook([Bad(), Good()])
-    await hook.on_stream(_ctx(), "delta")
-    assert calls == ["delta"]
-
-
-@pytest.mark.asyncio
-async def test_composite_error_isolation_all_async():
-    calls: list[str] = []
-
-    class Bad(AgentHook):
-        async def before_run(self, context):
-            raise RuntimeError("err")
-        async def emit_reasoning(self, reasoning_content):
-            raise RuntimeError("err")
-        async def emit_reasoning_end(self):
-            raise RuntimeError("err")
-        async def on_stream(self, context, delta):
-            raise RuntimeError("err")
         async def on_stream_end(self, context, *, resuming):
             raise RuntimeError("err")
+
         async def before_execute_tools(self, context):
             raise RuntimeError("err")
+
         async def before_execute_tool(self, context, tool_call, tool, params):
             raise RuntimeError("err")
+
         async def after_execute_tool(self, context, tool_call, tool, params, result):
             raise RuntimeError("err")
+
         async def on_execute_tool_error(self, context, tool_call, tool, params, error):
             raise RuntimeError("err")
+
         async def after_iteration(self, context):
             raise RuntimeError("err")
+
         async def after_run(self, context):
             raise RuntimeError("err")
+
         async def on_error(self, context):
             raise RuntimeError("err")
+
         async def on_finally(self, context):
             raise RuntimeError("err")
 
     class Good(AgentHook):
         async def before_run(self, context):
-            calls.append("before_run")
-        async def emit_reasoning(self, reasoning_content):
-            calls.append("emit_reasoning")
-        async def emit_reasoning_end(self):
-            calls.append("emit_reasoning_end")
-        async def on_stream(self, context, delta):
-            calls.append("on_stream")
-        async def on_stream_end(self, context, *, resuming):
-            calls.append("on_stream_end")
-        async def before_execute_tools(self, context):
-            calls.append("before_execute_tools")
-        async def before_execute_tool(self, context, tool_call, tool, params):
-            calls.append("before_execute_tool")
-        async def after_execute_tool(self, context, tool_call, tool, params, result):
-            calls.append("after_execute_tool")
-        async def on_execute_tool_error(self, context, tool_call, tool, params, error):
-            calls.append("on_execute_tool_error")
-        async def after_iteration(self, context):
-            calls.append("after_iteration")
-        async def after_run(self, context):
-            calls.append("after_run")
-        async def on_error(self, context):
-            calls.append("on_error")
-        async def on_finally(self, context):
-            calls.append("on_finally")
+            iso_calls.append("before_run")
 
-    hook = CompositeHook([Bad(), Good()])
-    ctx = _ctx()
-    run_ctx = _run_ctx()
-    await hook.before_run(run_ctx)
-    await hook.emit_reasoning("test")
-    await hook.emit_reasoning_end()
-    await hook.on_stream(ctx, "delta")
-    await hook.on_stream_end(ctx, resuming=False)
-    await hook.before_execute_tools(ctx)
-    await hook.before_execute_tool(ctx, object(), object(), {})
-    await hook.after_execute_tool(ctx, object(), object(), {}, "ok")
-    await hook.on_execute_tool_error(ctx, object(), object(), {}, "err")
-    await hook.after_iteration(ctx)
-    await hook.after_run(run_ctx)
-    await hook.on_error(run_ctx)
-    await hook.on_finally(run_ctx)
-    assert calls == [
+        async def before_iteration(self, context):
+            iso_calls.append("before_iteration")
+
+        async def emit_reasoning(self, reasoning_content):
+            iso_calls.append("emit_reasoning")
+
+        async def emit_reasoning_end(self):
+            iso_calls.append("emit_reasoning_end")
+
+        async def on_stream(self, context, delta):
+            iso_calls.append(f"on_stream:{delta}")
+
+        async def on_stream_end(self, context, *, resuming):
+            iso_calls.append("on_stream_end")
+
+        async def before_execute_tools(self, context):
+            iso_calls.append("before_execute_tools")
+
+        async def before_execute_tool(self, context, tool_call, tool, params):
+            iso_calls.append("before_execute_tool")
+
+        async def after_execute_tool(self, context, tool_call, tool, params, result):
+            iso_calls.append("after_execute_tool")
+
+        async def on_execute_tool_error(self, context, tool_call, tool, params, error):
+            iso_calls.append("on_execute_tool_error")
+
+        async def after_iteration(self, context):
+            iso_calls.append("after_iteration")
+
+        async def after_run(self, context):
+            iso_calls.append("after_run")
+
+        async def on_error(self, context):
+            iso_calls.append("on_error")
+
+        async def on_finally(self, context):
+            iso_calls.append("on_finally")
+
+    iso_hook = CompositeHook([Bad(), Good()])
+    await iso_hook.before_run(run_ctx)
+    await iso_hook.before_iteration(ctx)
+    await iso_hook.emit_reasoning("test")
+    await iso_hook.emit_reasoning_end()
+    await iso_hook.on_stream(ctx, "delta")
+    await iso_hook.on_stream_end(ctx, resuming=False)
+    await iso_hook.before_execute_tools(ctx)
+    await iso_hook.before_execute_tool(ctx, object(), object(), {})
+    await iso_hook.after_execute_tool(ctx, object(), object(), {}, "ok")
+    await iso_hook.on_execute_tool_error(ctx, object(), object(), {}, "err")
+    await iso_hook.after_iteration(ctx)
+    await iso_hook.after_run(run_ctx)
+    await iso_hook.on_error(run_ctx)
+    await iso_hook.on_finally(run_ctx)
+    assert iso_calls == [
         "before_run",
+        "before_iteration",
         "emit_reasoning",
         "emit_reasoning_end",
-        "on_stream",
+        "on_stream:delta",
         "on_stream_end",
         "before_execute_tools",
         "before_execute_tool",
@@ -265,145 +275,95 @@ async def test_composite_error_isolation_all_async():
     ]
 
 
-def test_composite_finalize_content_none_passthrough():
-    hook = CompositeHook([AgentHook()])
-    assert hook.finalize_content(_ctx(), None) is None
+@pytest.mark.asyncio
+async def test_composite_finalize_streaming_run_hooks_and_nesting():
+    # 1. finalize_content passthrough for None and chaining order
+    assert CompositeHook([AgentHook()]).finalize_content(_ctx(), None) is None
 
-
-def test_composite_finalize_content_ordering():
     steps: list[str] = []
 
-    class H1(AgentHook):
+    class UpperHook(AgentHook):
         def finalize_content(self, context, content):
             steps.append(f"H1:{content}")
             return content.upper()
 
-    class H2(AgentHook):
+    class ExclaimHook(AgentHook):
         def finalize_content(self, context, content):
             steps.append(f"H2:{content}")
             return content + "!"
 
-    hook = CompositeHook([H1(), H2()])
-    result = hook.finalize_content(_ctx(), "hi")
-    assert result == "HI!"
+    assert CompositeHook([UpperHook(), ExclaimHook()]).finalize_content(_ctx(), "hi") == "HI!"
     assert steps == ["H1:hi", "H2:HI"]
 
-
-def test_composite_wants_streaming_any_true():
-    class No(AgentHook):
+    # 2. wants_streaming (any true, all false, empty)
+    class NoStream(AgentHook):
         def wants_streaming(self):
             return False
 
-    class Yes(AgentHook):
+    class YesStream(AgentHook):
         def wants_streaming(self):
             return True
 
-    hook = CompositeHook([No(), Yes(), No()])
-    assert hook.wants_streaming() is True
+    assert CompositeHook([NoStream(), YesStream(), NoStream()]).wants_streaming() is True
+    assert CompositeHook([AgentHook(), AgentHook()]).wants_streaming() is False
+    assert CompositeHook([]).wants_streaming() is False
 
-
-def test_composite_wants_streaming_all_false():
-    hook = CompositeHook([AgentHook(), AgentHook()])
-    assert hook.wants_streaming() is False
-
-
-def test_composite_wants_streaming_empty():
-    hook = CompositeHook([])
-    assert hook.wants_streaming() is False
-
-
-def test_builtin_hooks_detect_run_snapshot_consumers():
+    # 3. has_run_hooks detection on builtins and nested composites
     assert AgentHook().has_run_hooks() is False
-    assert AgentProgressHook().has_run_hooks() is False
+    progress = AgentProgressHook()
+    assert progress.has_run_hooks() is False
     assert SDKCaptureHook().has_run_hooks() is True
     assert FileEditActivityHook(events=NO_EVENTS, workspace=None).has_run_hooks() is True
-
-
-def test_composite_detects_nested_run_snapshot_consumers():
-    progress = AgentProgressHook()
     assert CompositeHook([AgentHook(), CompositeHook([progress])]).has_run_hooks() is False
     assert CompositeHook([progress, CompositeHook([SDKCaptureHook()])]).has_run_hooks() is True
 
-
-@pytest.mark.asyncio
-async def test_composite_empty_hooks_no_ops():
-    hook = CompositeHook([])
-    assert hook.has_run_hooks() is False
+    # 4. Empty composite is a safe no-op for all methods
+    empty = CompositeHook([])
+    assert empty.has_run_hooks() is False
     ctx = _ctx()
     run_ctx = _run_ctx()
-    await hook.before_run(run_ctx)
-    await hook.before_iteration(ctx)
-    await hook.on_stream(ctx, "delta")
-    await hook.on_stream_end(ctx, resuming=False)
-    await hook.before_execute_tools(ctx)
-    await hook.before_execute_tool(ctx, object(), object(), {})
-    await hook.after_execute_tool(ctx, object(), object(), {}, None)
-    await hook.on_execute_tool_error(ctx, object(), object(), {}, "err")
-    await hook.after_iteration(ctx)
-    await hook.after_run(run_ctx)
-    await hook.on_error(run_ctx)
-    await hook.on_finally(run_ctx)
-    assert hook.finalize_content(ctx, "test") == "test"
+    await empty.before_run(run_ctx)
+    await empty.before_iteration(ctx)
+    await empty.on_stream(ctx, "delta")
+    await empty.on_stream_end(ctx, resuming=False)
+    await empty.before_execute_tools(ctx)
+    await empty.before_execute_tool(ctx, object(), object(), {})
+    await empty.after_execute_tool(ctx, object(), object(), {}, None)
+    await empty.on_execute_tool_error(ctx, object(), object(), {}, "err")
+    await empty.after_iteration(ctx)
+    await empty.after_run(run_ctx)
+    await empty.on_error(run_ctx)
+    await empty.on_finally(run_ctx)
+    assert empty.finalize_content(ctx, "test") == "test"
 
-
-@pytest.mark.asyncio
-async def test_composite_supports_legacy_hook_init_without_super():
-    calls: list[str] = []
+    # 5. Legacy hook without super().__init__ and nested CompositeHook wrapping
+    nested_calls: list[str] = []
 
     class LegacyHook(AgentHook):
         def __init__(self, label: str) -> None:
             self.label = label
 
         async def before_iteration(self, context: AgentHookContext) -> None:
-            calls.append(self.label)
-
-    hook = CompositeHook([LegacyHook("legacy")])
-    await hook.before_iteration(_ctx())
-    assert calls == ["legacy"]
-
-
-@pytest.mark.asyncio
-async def test_composite_can_wrap_another_composite():
-    calls: list[str] = []
+            nested_calls.append(self.label)
 
     class Inner(AgentHook):
         async def before_iteration(self, context: AgentHookContext) -> None:
-            calls.append("inner")
+            nested_calls.append("inner")
 
-    hook = CompositeHook([CompositeHook([Inner()])])
-    await hook.before_iteration(_ctx())
-    assert calls == ["inner"]
-
-
-def _make_loop(tmp_path, hooks=None, hook_factories=None):
-    from nanobot.bus.queue import MessageBus
-
-    bus = MessageBus()
-    provider = MagicMock()
-    provider.get_default_model.return_value = "test-model"
-    provider.generation.max_tokens = 4096
-
-    with patch("nanobot.agent.loop.SubagentManager") as mock_sub_mgr, \
-         patch("nanobot.agent.loop.Consolidator"):
-        mock_sub_mgr.return_value.cancel_by_session = AsyncMock(return_value=0)
-        loop = make_agent_loop(
-            context_builder=MagicMock(workspace=tmp_path), session_manager=mock_session_manager(),
-            bus=bus,
-            provider=provider,
-            workspace=tmp_path,
-            hooks=hooks,
-            hook_factories=hook_factories,
-        )
-    return loop
+    await CompositeHook([LegacyHook("legacy"), CompositeHook([Inner()])]).before_iteration(_ctx())
+    assert nested_calls == ["legacy", "inner"]
 
 
 @pytest.mark.asyncio
-async def test_agent_loop_extra_hook_receives_calls(tmp_path):
+async def test_agent_loop_extra_hooks_and_turn_factories(tmp_path):
     from nanobot.providers.base import LLMResponse
 
+    # 1. Extra hook receives run and iteration lifecycle calls
+    ws1 = tmp_path / "extra"
+    ws1.mkdir()
     events: list[str] = []
 
-    class TrackingHook(AgentHook):
+    class LifecycleHook(AgentHook):
         async def before_run(self, context):
             events.append("before_run")
 
@@ -416,7 +376,7 @@ async def test_agent_loop_extra_hook_receives_calls(tmp_path):
         async def after_run(self, context):
             events.append(f"after_run:{context.stop_reason}")
 
-    loop = _make_loop(tmp_path, hooks=[TrackingHook()])
+    loop = _make_loop(ws1, hooks=[LifecycleHook()])
     loop.provider.chat_stream_with_retry = AsyncMock(
         return_value=LLMResponse(content="done", tool_calls=[], usage=None)
     )
@@ -426,47 +386,44 @@ async def test_agent_loop_extra_hook_receives_calls(tmp_path):
         TranscriptInput(history=[{"role": "user", "content": "hi"}], current_message=None),
         runtime=loop.llm_runtime(),
     )
-
     assert result.final_content == "done"
     assert "before_run" in events
     assert "before_iter:0" in events
     assert "after_iter:0" in events
     assert "after_run:completed" in events
 
-
-@pytest.mark.asyncio
-async def test_agent_loop_turn_hook_factories_receive_context(tmp_path):
-    from nanobot.providers.base import LLMResponse
-
+    # 2. Registered and per-turn hook factories receive full AgentTurnHookContext
+    ws2 = tmp_path / "factories"
+    ws2.mkdir()
     captured: list[tuple[str, AgentTurnHookContext]] = []
-    events: list[str] = []
+    factory_events: list[str] = []
 
-    class TrackingHook(AgentHook):
+    class FactoryHook(AgentHook):
         def __init__(self, label: str) -> None:
             super().__init__()
             self._label = label
 
         async def before_iteration(self, context):
-            events.append(f"{self._label}:{context.iteration}")
+            factory_events.append(f"{self._label}:{context.iteration}")
 
     def factory(label: str):
         def _create(context: AgentTurnHookContext) -> AgentHook:
             captured.append((label, context))
-            return TrackingHook(label)
+            return FactoryHook(label)
 
         return _create
 
-    loop = _make_loop(tmp_path, hook_factories=[factory("registered")])
-    loop.provider.chat_stream_with_retry = AsyncMock(
+    f_loop = _make_loop(ws2, hook_factories=[factory("registered")])
+    f_loop.provider.chat_stream_with_retry = AsyncMock(
         return_value=LLMResponse(content="done", tool_calls=[], usage=None)
     )
-    loop.tools.get_definitions = MagicMock(return_value=[])
+    f_loop.tools.get_definitions = MagicMock(return_value=[])
 
     async def on_progress(*args, **kwargs):
         pass
 
-    runtime = loop.llm_runtime()
-    await loop._run_agent_loop(
+    runtime = f_loop.llm_runtime()
+    await f_loop._run_agent_loop(
         TranscriptInput(history=[{"role": "user", "content": "hi"}], current_message=None),
         runtime=runtime,
         events=output_events(on_progress=on_progress),
@@ -480,90 +437,81 @@ async def test_agent_loop_turn_hook_factories_receive_context(tmp_path):
         ),
         hook_factories=[factory("turn")],
     )
-
-    assert events == ["registered:0", "turn:0"]
+    assert factory_events == ["registered:0", "turn:0"]
     assert [label for label, _ in captured] == ["registered", "turn"]
     assert captured[0][1].events is captured[1][1].events
     assert captured[0][1].events.publish is not None
-    assert [context.workspace for _, context in captured] == [tmp_path, tmp_path]
+    assert [context.workspace for _, context in captured] == [ws2, ws2]
     assert [context.channel for _, context in captured] == ["websocket", "websocket"]
     assert [context.chat_id for _, context in captured] == ["chat-1", "chat-1"]
     assert [context.message_id for _, context in captured] == ["msg-1", "msg-1"]
-    assert [context.session_key for _, context in captured] == [
-        "websocket:chat-1",
-        "websocket:chat-1",
-    ]
-    assert [context.metadata for _, context in captured] == [
-        {"source": "test"},
-        {"source": "test"},
-    ]
+    assert [context.session_key for _, context in captured] == ["websocket:chat-1", "websocket:chat-1"]
+    assert [context.metadata for _, context in captured] == [{"source": "test"}, {"source": "test"}]
 
 
 @pytest.mark.asyncio
-async def test_agent_loop_extra_hook_error_isolation(tmp_path):
-    from nanobot.providers.base import LLMResponse
+async def test_agent_loop_hook_error_isolation_propagation_and_default(tmp_path):
+    from nanobot.providers.base import LLMResponse, ToolCallRequest
+
+    # 1. Broken extra hook is isolated so turn completes
+    ws1 = tmp_path / "isolated"
+    ws1.mkdir()
 
     class BadHook(AgentHook):
         async def before_iteration(self, context):
             raise RuntimeError("I am broken")
 
-    loop = _make_loop(tmp_path, hooks=[BadHook()])
-    loop.provider.chat_stream_with_retry = AsyncMock(
+    loop1 = _make_loop(ws1, hooks=[BadHook()])
+    loop1.provider.chat_stream_with_retry = AsyncMock(
         return_value=LLMResponse(content="still works", tool_calls=[], usage=None)
     )
-    loop.tools.get_definitions = MagicMock(return_value=[])
-
-    result = await loop._run_agent_loop(
+    loop1.tools.get_definitions = MagicMock(return_value=[])
+    res1 = await loop1._run_agent_loop(
         TranscriptInput(history=[{"role": "user", "content": "hi"}], current_message=None),
-        runtime=loop.llm_runtime(),
+        runtime=loop1.llm_runtime(),
     )
+    assert res1.final_content == "still works"
 
-    assert result.final_content == "still works"
-
-
-@pytest.mark.asyncio
-async def test_agent_loop_extra_hooks_do_not_swallow_loop_hook_errors(tmp_path):
-    from nanobot.providers.base import LLMResponse, ToolCallRequest
-
-    loop = _make_loop(tmp_path, hooks=[AgentHook()])
-    loop.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
+    # 2. Extra hooks do not swallow loop progress hook errors
+    ws2 = tmp_path / "propagate"
+    ws2.mkdir()
+    loop2 = _make_loop(ws2, hooks=[AgentHook()])
+    loop2.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
         content="working",
         tool_calls=[ToolCallRequest(id="c1", name="list_dir", arguments={"path": "."})],
         usage=None,
     ))
-    loop.tools.get_definitions = MagicMock(return_value=[])
-    loop.tools.execute = AsyncMock(return_value="ok")
+    loop2.tools.get_definitions = MagicMock(return_value=[])
+    loop2.tools.execute = AsyncMock(return_value="ok")
 
     async def bad_progress(*args, **kwargs):
         raise RuntimeError("progress failed")
 
     with pytest.raises(RuntimeError, match="progress failed"):
-        await loop._run_agent_loop(
+        await loop2._run_agent_loop(
             TranscriptInput(history=[], current_message=None),
-            runtime=loop.llm_runtime(),
+            runtime=loop2.llm_runtime(),
             events=output_events(on_progress=bad_progress),
         )
 
-
-@pytest.mark.asyncio
-async def test_agent_loop_no_hooks_backward_compat(tmp_path):
-    from nanobot.providers.base import LLMResponse, ToolCallRequest
-
-    loop = _make_loop(tmp_path)
-    loop.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
+    # 3. No hooks backward compatibility with max_tool_iterations
+    ws3 = tmp_path / "no_hooks"
+    ws3.mkdir()
+    loop3 = _make_loop(ws3)
+    loop3.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
         content="working",
         tool_calls=[ToolCallRequest(id="c1", name="list_dir", arguments={"path": "."})],
     ))
-    loop.tools.get_definitions = MagicMock(return_value=[])
-    loop.tools.execute = AsyncMock(return_value="ok")
-    loop.settings_store.update(max_tool_iterations=2)
+    loop3.tools.get_definitions = MagicMock(return_value=[])
+    loop3.tools.execute = AsyncMock(return_value="ok")
+    loop3.settings_store.update(max_tool_iterations=2)
 
-    result = await loop._run_agent_loop(
+    res3 = await loop3._run_agent_loop(
         TranscriptInput(history=[], current_message=None),
-        runtime=loop.llm_runtime(),
+        runtime=loop3.llm_runtime(),
     )
-    assert result.final_content == (
+    assert res3.final_content == (
         "I reached the maximum number of tool call iterations (2) "
         "without completing the task. You can try breaking the task into smaller steps."
     )
-    assert result.tools_used == ["list_dir", "list_dir"]
+    assert res3.tools_used == ["list_dir", "list_dir"]

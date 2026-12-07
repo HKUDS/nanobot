@@ -61,7 +61,6 @@ class _SetupChannel(_SingleChannel):
         }
 
 
-
 _SETUP_PLUGIN = ChannelPlugin(
     name=_SetupChannel.name,
     display_name=_SetupChannel.display_name,
@@ -81,42 +80,29 @@ _SINGLE_PLUGIN = ChannelPlugin(
 )
 
 
-def test_multi_instance_support_is_declared_by_management_spec() -> None:
+def test_management_spec_discovery_and_action_targets() -> None:
+    # Multi-instance declaration is controlled by the management spec.
     assert _SINGLE_PLUGIN.management.multi_instance is False
     assert load_channel_plugin("feishu").management.multi_instance is True
 
-
-@pytest.mark.parametrize(
-    "callback",
-    [
+    # Single-instance management specs reject multi-instance callbacks.
+    for callback in (
         "instance_specs",
         "update_instance_config",
         "runtime_name",
         "feature_instances",
-    ],
-)
-def test_single_instance_management_rejects_multi_instance_callbacks(callback: str) -> None:
-    with pytest.raises(ValueError, match=callback):
-        ChannelManagementSpec(**{callback: lambda *args, **kwargs: None})
+    ):
+        with pytest.raises(ValueError, match=callback):
+            ChannelManagementSpec(**{callback: lambda *args, **kwargs: None})
 
+    # Action target resolution defaults to "default" and preserves explicit instance ids.
+    for requested, expected in [(None, "default"), ("product", "product")]:
+        assert resolve_channel_action_target(requested) == expected, requested
 
-@pytest.mark.parametrize(
-    ("requested", "expected"),
-    [
-        pytest.param(None, "default", id="default-instance"),
-        pytest.param("product", "product", id="explicit-instance"),
-    ],
-)
-def test_channel_action_target_contract(
-    requested,
-    expected,
-) -> None:
-    assert resolve_channel_action_target(requested) == expected
-
-
-def test_contract_module_is_not_discovered_as_a_channel() -> None:
-    assert "contracts" not in discover_plugins()
-    assert "manifests" not in discover_plugins()
+    # Internal contract/manifest modules are never discovered as channel plugins.
+    discovered = discover_plugins()
+    assert "contracts" not in discovered
+    assert "manifests" not in discovered
 
 
 def test_settings_contract_import_does_not_eagerly_load_runtime_graph() -> None:
@@ -141,65 +127,59 @@ assert not unexpected, sorted(unexpected)
     assert result.returncode == 0, result.stderr
 
 
-@pytest.mark.parametrize(
-    ("section", "default", "include_instances", "expected"),
-    [
-        pytest.param({"enabled": True}, False, False, True, id="flat-enabled"),
-        pytest.param({}, True, False, True, id="flat-inherits-default"),
-        pytest.param(
+def test_channel_activation_normalizes_persisted_config() -> None:
+    cases = [
+        ("flat-enabled", {"enabled": True}, False, False, True),
+        ("flat-inherits-default", {}, True, False, True),
+        (
+            "single-instance-plugin-owns-instances-field",
             {"enabled": True, "instances": ["plugin-owned-value"]},
             False,
             False,
             True,
-            id="single-instance-plugin-owns-instances-field",
         ),
-        pytest.param(
+        (
+            "instance-overrides-parent",
             {"enabled": False, "instances": [{"enabled": True}]},
             False,
             True,
             True,
-            id="instance-overrides-parent",
         ),
-        pytest.param(
+        (
+            "instance-inherits-parent",
             {"enabled": True, "instances": [{}, {"enabled": False}]},
             False,
             True,
             True,
-            id="instance-inherits-parent",
         ),
-        pytest.param(
+        (
+            "empty-instance-list",
             {"enabled": True, "instances": []},
             False,
             True,
             False,
-            id="empty-instance-list",
         ),
-    ],
-)
-def test_channel_activation_normalizes_persisted_config(
-    section: dict[str, Any],
-    default: bool,
-    include_instances: bool,
-    expected: bool,
-) -> None:
-    activation = ChannelActivation.from_config(
-        section,
-        include_instances=include_instances,
-    )
-
-    assert activation.resolve(default=default) is expected
+    ]
+    for case_id, section, default, include_instances, expected in cases:
+        activation = ChannelActivation.from_config(
+            section,
+            include_instances=include_instances,
+        )
+        assert activation.resolve(default=default) is expected, case_id
 
 
-def _instance_contract_cases():
-    return [
-        pytest.param(
+def test_channel_instance_contract_round_trip_and_validation() -> None:
+    # 1. Round-trip spec listing, runtime naming, enable toggle, and config updates.
+    round_trip_cases = [
+        (
+            "single-instance-default",
             _SINGLE_PLUGIN,
             {"enabled": True, "token": "saved"},
             "default",
             {"default"},
-            id="single-instance-default",
         ),
-        pytest.param(
+        (
+            "feishu-multi-instance",
             load_channel_plugin("feishu"),
             {
                 "instances": [
@@ -219,55 +199,113 @@ def _instance_contract_cases():
             },
             "product",
             {"default", "product"},
-            id="feishu-multi-instance",
         ),
     ]
+    for case_id, plugin, section, target_id, expected_ids in round_trip_cases:
+        all_specs = channel_instance_specs(plugin, section, enabled_only=False)
+        enabled_specs = channel_instance_specs(plugin, section)
 
+        assert {spec.instance_id for spec in all_specs} == expected_ids, case_id
+        assert {spec.instance_id for spec in enabled_specs} == expected_ids, case_id
+        runtime_names = {channel_runtime_name(plugin, spec.instance_id) for spec in all_specs}
+        assert len(runtime_names) == len(all_specs), case_id
 
-@pytest.mark.parametrize(
-    ("plugin", "section", "target_id", "expected_ids"),
-    _instance_contract_cases(),
-)
-def test_channel_instance_contract_round_trip(
-    plugin,
-    section,
-    target_id,
-    expected_ids,
-) -> None:
-    all_specs = channel_instance_specs(plugin, section, enabled_only=False)
-    enabled_specs = channel_instance_specs(plugin, section)
+        disabled = channel_set_config_enabled(
+            plugin,
+            section,
+            False,
+            instance_id=target_id,
+        )
+        assert target_id not in {
+            spec.instance_id for spec in channel_instance_specs(plugin, disabled)
+        }, case_id
 
-    assert {spec.instance_id for spec in all_specs} == expected_ids
-    assert {spec.instance_id for spec in enabled_specs} == expected_ids
-    runtime_names = {channel_runtime_name(plugin, spec.instance_id) for spec in all_specs}
-    assert len(runtime_names) == len(all_specs)
+        values = channel_instance_config(plugin, disabled, instance_id=target_id)
+        values["contractMarker"] = "preserved"
+        updated = channel_update_instance_config(
+            plugin,
+            disabled,
+            values,
+            instance_id=target_id,
+        )
+        assert (
+            channel_instance_config(plugin, updated, instance_id=target_id)["contractMarker"]
+            == "preserved"
+        ), case_id
 
-    disabled = channel_set_config_enabled(
-        plugin,
-        section,
-        False,
-        instance_id=target_id,
+    # 2. Generator-based instance_specs are materialized cleanly.
+    def generate_specs(section, *, enabled_only=True):
+        yield ChannelInstanceSpec("default", section)
+        yield ChannelInstanceSpec("product", section)
+
+    generated_plugin = ChannelPlugin(
+        name="generated",
+        display_name="Generated",
+        runtime=f"{__name__}:_SingleChannel",
+        setup=ChannelSetupSpec(fields={}),
+        management=ChannelManagementSpec(
+            multi_instance=True,
+            instance_specs=generate_specs,
+            update_instance_config=lambda section, values, *, instance_id="default": values,
+            runtime_name=lambda name, instance_id: (
+                name if instance_id == "default" else f"{name}.{instance_id}"
+            ),
+        ),
     )
-    assert target_id not in {
-        spec.instance_id for spec in channel_instance_specs(plugin, disabled)
-    }
+    assert [
+        spec.instance_id for spec in channel_instance_specs(generated_plugin, {"enabled": True})
+    ] == ["default", "product"]
 
-    values = channel_instance_config(plugin, disabled, instance_id=target_id)
-    values["contractMarker"] = "preserved"
-    updated = channel_update_instance_config(
-        plugin,
-        disabled,
-        values,
-        instance_id=target_id,
+    # 3. Single-instance plugins preserve a plugin-owned `instances` field verbatim.
+    owned_section = {"enabled": True, "instances": ["plugin-owned-value"]}
+    assert channel_instance_specs(_SINGLE_PLUGIN, owned_section) == [
+        ChannelInstanceSpec("default", owned_section)
+    ]
+
+    # 4. Duplicate instance ids and duplicate runtime names are rejected.
+    invalid_cases = [
+        (["default", "default"], "duplicate instance id 'default'"),
+        (["default", "product"], "duplicate runtime name 'invalid'"),
+    ]
+    for instance_ids, message in invalid_cases:
+        invalid_plugin = ChannelPlugin(
+            name="invalid",
+            display_name="Invalid",
+            runtime=f"{__name__}:_SingleChannel",
+            setup=ChannelSetupSpec(fields={}),
+            management=ChannelManagementSpec(
+                multi_instance=True,
+                instance_specs=lambda section, *, enabled_only=True, ids=instance_ids: [
+                    ChannelInstanceSpec(instance_id, {}) for instance_id in ids
+                ],
+                update_instance_config=lambda section, values, *, instance_id="default": values,
+                runtime_name=lambda name, instance_id: name,
+            ),
+        )
+        with pytest.raises(ValueError, match=message):
+            channel_instance_specs(invalid_plugin, {"enabled": True})
+
+    # 5. Runtime names outside the plugin's namespace are rejected.
+    out_of_scope_plugin = ChannelPlugin(
+        name="invalid",
+        display_name="Invalid",
+        runtime=f"{__name__}:_SingleChannel",
+        setup=ChannelSetupSpec(fields={}),
+        management=ChannelManagementSpec(
+            multi_instance=True,
+            instance_specs=lambda section, *, enabled_only=True: [
+                ChannelInstanceSpec("default", section)
+            ],
+            update_instance_config=lambda section, values, *, instance_id="default": values,
+            runtime_name=lambda name, instance_id: "other",
+        ),
     )
-    assert channel_instance_config(
-        plugin,
-        updated,
-        instance_id=target_id,
-    )["contractMarker"] == "preserved"
+    with pytest.raises(ValueError, match="must be scoped under 'invalid'"):
+        channel_instance_specs(out_of_scope_plugin, {"enabled": True})
 
 
-def test_channel_feature_instances_use_generic_setup_snapshot() -> None:
+def test_channel_feature_instances_and_setup_contract() -> None:
+    # 1. Generic setup snapshot redacts secrets and normalizes config values.
     setup_spec = ChannelSetupSpec(
         fields={
             "token": ChannelFieldSpec(kind="secret"),
@@ -314,13 +352,7 @@ def test_channel_feature_instances_use_generic_setup_snapshot() -> None:
             }
         ]
     }
-
-    instances = channel_feature_instances(
-        plugin,
-        section,
-        setup_spec=setup_spec,
-    )
-
+    instances = channel_feature_instances(plugin, section, setup_spec=setup_spec)
     assert instances == [
         {
             "id": "product",
@@ -341,222 +373,8 @@ def test_channel_feature_instances_use_generic_setup_snapshot() -> None:
         }
     ]
 
-
-def test_feishu_instance_contract_skips_duplicate_app_identity() -> None:
-    section = {
-        "instances": [
-            {
-                "id": "default",
-                "enabled": True,
-                "appId": "cli_same",
-                "appSecret": "secret",
-                "domain": "feishu",
-            },
-            {
-                "id": "assistant-copy",
-                "enabled": True,
-                "appId": "cli_same",
-                "appSecret": "secret",
-                "domain": "feishu",
-            },
-        ]
-    }
-
-    specs = channel_instance_specs(load_channel_plugin("feishu"), section)
-
-    assert [spec.instance_id for spec in specs] == ["default"]
-
-
-def test_feishu_feature_state_matches_runtime_duplicate_filter() -> None:
-    section = {
-        "instances": [
-            {
-                "id": "default",
-                "enabled": True,
-                "appId": "cli_same",
-                "appSecret": "secret",
-                "domain": "feishu",
-            },
-            {
-                "id": "assistant-copy",
-                "enabled": True,
-                "appId": "cli_same",
-                "appSecret": "secret",
-                "domain": "feishu",
-            },
-        ]
-    }
-
-    instances = channel_feature_instances(
-        load_channel_plugin("feishu"),
-        section,
-        setup_spec=channel_setup_spec("feishu"),
-    )
-
-    assert instances is not None
-    assert [(item["id"], item["enabled"]) for item in instances] == [
-        ("default", True),
-        ("assistant-copy", False),
-    ]
-
-
-def test_feishu_runtime_duplicate_ignores_disabled_identity_owner() -> None:
-    section = {
-        "instances": [
-            {
-                "id": "default",
-                "enabled": False,
-                "appId": "cli_same",
-                "appSecret": "secret-a",
-                "domain": "feishu",
-            },
-            {
-                "id": "assistant-copy",
-                "enabled": True,
-                "appId": "cli_same",
-                "appSecret": "secret-b",
-                "domain": "feishu",
-            },
-        ]
-    }
-
-    specs = channel_instance_specs(load_channel_plugin("feishu"), section)
-
-    assert [spec.instance_id for spec in specs] == ["assistant-copy"]
-
-
-def test_feishu_instance_write_preserves_duplicate_app_identity() -> None:
-    section = {
-        "instances": [
-            {
-                "id": "default",
-                "enabled": True,
-                "appId": "cli_same",
-                "appSecret": "secret-a",
-            },
-            {
-                "id": "assistant-copy",
-                "enabled": True,
-                "appId": "cli_same",
-                "appSecret": "secret-b",
-            },
-        ]
-    }
-
-    updated = channel_set_config_enabled(
-        load_channel_plugin("feishu"),
-        section,
-        False,
-        instance_id="assistant-copy",
-    )
-
-    assert [instance["id"] for instance in updated["instances"]] == [
-        "default",
-        "assistant-copy",
-    ]
-    assert updated["instances"][0]["appSecret"] == "secret-a"
-    assert updated["instances"][1]["appId"] == "cli_same"
-    assert updated["instances"][1]["appSecret"] == "secret-b"
-    assert updated["instances"][1]["enabled"] is False
-
-
-def test_channel_instance_contract_materializes_generators() -> None:
-    def generate_specs(section, *, enabled_only=True):
-        yield ChannelInstanceSpec("default", section)
-        yield ChannelInstanceSpec("product", section)
-
-    plugin = ChannelPlugin(
-        name="generated",
-        display_name="Generated",
-        runtime=f"{__name__}:_SingleChannel",
-        setup=ChannelSetupSpec(fields={}),
-        management=ChannelManagementSpec(
-            multi_instance=True,
-            instance_specs=generate_specs,
-            update_instance_config=lambda section, values, *, instance_id="default": values,
-            runtime_name=lambda name, instance_id: (
-                name if instance_id == "default" else f"{name}.{instance_id}"
-            ),
-        ),
-    )
-
-    specs = channel_instance_specs(plugin, {"enabled": True})
-
-    assert [spec.instance_id for spec in specs] == ["default", "product"]
-
-
-def test_single_instance_contract_preserves_plugin_owned_instances_field() -> None:
-    section = {
-        "enabled": True,
-        "instances": ["plugin-owned-value"],
-    }
-
-    specs = channel_instance_specs(_SINGLE_PLUGIN, section)
-
-    assert specs == [ChannelInstanceSpec("default", section)]
-
-
-@pytest.mark.parametrize(
-    ("instance_ids", "message"),
-    [
-        pytest.param(
-            ["default", "default"],
-            "duplicate instance id 'default'",
-            id="duplicate-instance-id",
-        ),
-        pytest.param(
-            ["default", "product"],
-            "duplicate runtime name 'invalid'",
-            id="duplicate-runtime-name",
-        ),
-    ],
-)
-def test_channel_instance_contract_rejects_invalid_specs(instance_ids, message) -> None:
-    plugin = ChannelPlugin(
-        name="invalid",
-        display_name="Invalid",
-        runtime=f"{__name__}:_SingleChannel",
-        setup=ChannelSetupSpec(fields={}),
-        management=ChannelManagementSpec(
-            multi_instance=True,
-            instance_specs=lambda section, *, enabled_only=True: [
-                ChannelInstanceSpec(instance_id, {}) for instance_id in instance_ids
-            ],
-            update_instance_config=lambda section, values, *, instance_id="default": values,
-            runtime_name=lambda name, instance_id: name,
-        ),
-    )
-
-    with pytest.raises(ValueError, match=message):
-        channel_instance_specs(plugin, {"enabled": True})
-
-
-def test_channel_instance_contract_rejects_runtime_name_outside_namespace() -> None:
-    plugin = ChannelPlugin(
-        name="invalid",
-        display_name="Invalid",
-        runtime=f"{__name__}:_SingleChannel",
-        setup=ChannelSetupSpec(fields={}),
-        management=ChannelManagementSpec(
-            multi_instance=True,
-            instance_specs=lambda section, *, enabled_only=True: [
-                ChannelInstanceSpec("default", section)
-            ],
-            update_instance_config=lambda section, values, *, instance_id="default": values,
-            runtime_name=lambda name, instance_id: "other",
-        ),
-    )
-
-    with pytest.raises(ValueError, match="must be scoped under 'invalid'"):
-        channel_instance_specs(plugin, {"enabled": True})
-
-
-def test_channel_setup_contract_owns_fields_and_validation() -> None:
-    spec = channel_setup_spec(
-        _SetupChannel.name,
-        plugin=_SETUP_PLUGIN,
-    )
-
+    # 2. Setup contract exposes fields, validation, and public metadata.
+    spec = channel_setup_spec(_SetupChannel.name, plugin=_SETUP_PLUGIN)
     assert spec is not None
     assert spec.route_field_types == {"token": "secret"}
     assert spec.is_configured({"token": "saved"}) is True
@@ -574,3 +392,87 @@ def test_channel_setup_contract_owns_fields_and_validation() -> None:
             {"alternatives": [["channels.setup_contract.token"]]},
         ],
     }
+
+
+def test_feishu_duplicate_app_identity_contracts() -> None:
+    feishu = load_channel_plugin("feishu")
+
+    # 1. Runtime spec list skips duplicate enabled app identity, and feature state mirrors it.
+    duplicate_enabled = {
+        "instances": [
+            {
+                "id": "default",
+                "enabled": True,
+                "appId": "cli_same",
+                "appSecret": "secret",
+                "domain": "feishu",
+            },
+            {
+                "id": "assistant-copy",
+                "enabled": True,
+                "appId": "cli_same",
+                "appSecret": "secret",
+                "domain": "feishu",
+            },
+        ]
+    }
+    assert [spec.instance_id for spec in channel_instance_specs(feishu, duplicate_enabled)] == [
+        "default"
+    ]
+    feature_instances = channel_feature_instances(
+        feishu,
+        duplicate_enabled,
+        setup_spec=channel_setup_spec("feishu"),
+    )
+    assert feature_instances is not None
+    assert [(item["id"], item["enabled"]) for item in feature_instances] == [
+        ("default", True),
+        ("assistant-copy", False),
+    ]
+
+    # 2. A disabled owner does not block an enabled instance sharing the same app identity.
+    disabled_first = {
+        "instances": [
+            {
+                "id": "default",
+                "enabled": False,
+                "appId": "cli_same",
+                "appSecret": "secret-a",
+                "domain": "feishu",
+            },
+            {
+                "id": "assistant-copy",
+                "enabled": True,
+                "appId": "cli_same",
+                "appSecret": "secret-b",
+                "domain": "feishu",
+            },
+        ]
+    }
+    assert [spec.instance_id for spec in channel_instance_specs(feishu, disabled_first)] == [
+        "assistant-copy"
+    ]
+
+    # 3. Updating enabled state preserves both duplicate-identity entries and their secrets.
+    both_enabled = {
+        "instances": [
+            {
+                "id": "default",
+                "enabled": True,
+                "appId": "cli_same",
+                "appSecret": "secret-a",
+            },
+            {
+                "id": "assistant-copy",
+                "enabled": True,
+                "appId": "cli_same",
+                "appSecret": "secret-b",
+            },
+        ]
+    }
+    updated = channel_set_config_enabled(feishu, both_enabled, False, instance_id="assistant-copy")
+    assert [instance["id"] for instance in updated["instances"]] == ["default", "assistant-copy"]
+    assert updated["instances"][0]["appSecret"] == "secret-a"
+    assert updated["instances"][1]["appId"] == "cli_same"
+    assert updated["instances"][1]["appSecret"] == "secret-b"
+    assert updated["instances"][1]["enabled"] is False

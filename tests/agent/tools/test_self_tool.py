@@ -60,10 +60,10 @@ def _make_tool(loop=None):
     return MyTool(runtime_control=AgentRuntimeControl(loop))
 
 
-class TestInspectSummary:
+class TestInspect:
 
     @pytest.mark.asyncio
-    async def test_inspect_returns_current_state_and_description_keys(self):
+    async def test_inspect_summary_and_scratchpad(self):
         tool = _make_tool()
         result = await tool.execute(action="check")
         assert "max_iterations: 40" in result
@@ -73,123 +73,76 @@ class TestInspectSummary:
         assert "provider_retry_mode" in result
         assert "max_tool_result_chars" in result
 
-    @pytest.mark.asyncio
-    async def test_inspect_includes_scratchpad(self):
-        loop = _make_mock_loop()
-        tool = _make_tool(loop=loop)
         tool._runtime_control.set_scratchpad("task", "review", max_keys=64)
-        result = await tool.execute(action="check")
-        assert "task" in result
-
-
-class TestInspectSingleKey:
+        result_with_scratchpad = await tool.execute(action="check")
+        assert "task" in result_with_scratchpad
 
     @pytest.mark.asyncio
-    async def test_inspect_simple_value(self):
+    async def test_inspect_single_key_allowed_blocked_and_missing(self):
         tool = _make_tool()
-        result = await tool.execute(action="check", key="max_iterations")
-        assert "40" in result
+        assert "40" in await tool.execute(action="check", key="max_iterations")
+        assert "not found" in await tool.execute(action="check", key="nonexistent_attr_xyz")
+
+        for blocked_key in (
+            "bus",
+            "tools",
+            "restrict_to_workspace",
+            "__class__",
+            "__dict__",
+            "__bases__",
+            "__subclasses__",
+            "__mro__",
+        ):
+            result = await tool.execute(action="check", key=blocked_key)
+            assert "not accessible" in result, f"key={blocked_key}"
 
     @pytest.mark.asyncio
-    async def test_inspect_blocked_returns_error(self):
+    async def test_inspect_path_navigation_and_redaction(self):
         tool = _make_tool()
-        result = await tool.execute(action="check", key="bus")
-        assert "not accessible" in result
+        assert "True" in await tool.execute(action="check", key="web_config.enable")
+        assert "not accessible" in await tool.execute(action="check", key="bus.foo")
+        assert "Error" not in await tool.execute(action="check", key="exec_config")
+        assert "Error" not in await tool.execute(action="check", key="web_config")
 
-    @pytest.mark.asyncio
-    async def test_inspect_dunder_blocked(self):
-        tool = _make_tool()
-        for attr in ("__class__", "__dict__", "__bases__", "__subclasses__", "__mro__"):
-            result = await tool.execute(action="check", key=attr)
-            assert "not accessible" in result
-
-    @pytest.mark.asyncio
-    async def test_inspect_nonexistent_returns_not_found(self):
-        tool = _make_tool()
-        result = await tool.execute(action="check", key="nonexistent_attr_xyz")
-        assert "not found" in result
-
-
-class TestInspectPathNavigation:
-
-    @pytest.mark.asyncio
-    async def test_inspect_config_subfield(self):
-        loop = _make_mock_loop()
-        tool = _make_tool(loop=loop)
-        result = await tool.execute(action="check", key="web_config.enable")
-        assert "True" in result
-
-    @pytest.mark.asyncio
-    async def test_inspect_blocked_in_path(self):
-        tool = _make_tool()
-        result = await tool.execute(action="check", key="bus.foo")
-        assert "not accessible" in result
-
-    @pytest.mark.asyncio
-    async def test_inspect_tools_returns_blocked(self):
-        tool = _make_tool()
-        result = await tool.execute(action="check", key="tools")
-        assert "not accessible" in result
-
-    @pytest.mark.asyncio
-    async def test_inspect_nested_config_redacts_sensitive_scalar_fields(self):
+        # Nested config redacts sensitive scalar fields
         loop = _make_mock_loop()
         loop.web_config.search = WebSearchConfig(
             provider="tavily",
             api_key="sk-test-secret",
         )
-        tool = _make_tool(loop)
+        redacted_result = await _make_tool(loop).execute(action="check", key="web_config.search")
+        assert "tavily" in redacted_result
+        assert "sk-test-secret" not in redacted_result
+        assert "api_key" not in redacted_result.lower()
 
-        result = await tool.execute(action="check", key="web_config.search")
+        # Read-only MappingProxyType preset dotpath
+        presets = MappingProxyType({
+            "fast": ModelPresetConfig(model="fast-model"),
+        })
+        preset_tool = _make_tool(loop=_make_mock_loop(model_presets=presets))
+        assert (
+            await preset_tool.execute(action="check", key="model_presets.fast.model")
+            == "model_presets.fast.model: 'fast-model'"
+        )
 
-        assert "tavily" in result
-        assert "sk-test-secret" not in result
-        assert "api_key" not in result.lower()
 
-
-class TestModifyRestricted:
+class TestModifyRestrictedAndSettings:
 
     @pytest.mark.asyncio
-    async def test_modify_restricted_valid(self):
+    async def test_modify_restricted_valid_coercion_and_runtime_settings(self):
+        # Valid restricted int
         tool = _make_tool()
         result = await tool.execute(action="set", key="max_iterations", value=80)
         assert "Set max_iterations = 80" in result
         assert tool._runtime_control.snapshot().max_iterations == 80
 
-    @pytest.mark.asyncio
-    async def test_modify_restricted_out_of_range(self):
-        tool = _make_tool()
-        result = await tool.execute(action="set", key="max_iterations", value=0)
-        assert "Error" in result
-        assert tool._runtime_control.snapshot().max_iterations == 40
-
-    @pytest.mark.asyncio
-    async def test_modify_restricted_max_exceeded(self):
-        tool = _make_tool()
-        result = await tool.execute(action="set", key="max_iterations", value=999)
-        assert "Error" in result
-
-    @pytest.mark.asyncio
-    async def test_modify_restricted_wrong_type(self):
-        tool = _make_tool()
-        result = await tool.execute(action="set", key="max_iterations", value="not_an_int")
-        assert "Error" in result
-
-    @pytest.mark.asyncio
-    async def test_modify_restricted_bool_rejected(self):
-        tool = _make_tool()
-        result = await tool.execute(action="set", key="max_iterations", value=True)
-        assert "Error" in result
-
-    @pytest.mark.asyncio
-    async def test_modify_string_int_coerced(self):
+        # String int coercion
         tool = _make_tool()
         result = await tool.execute(action="set", key="max_iterations", value="80")
         assert "Set max_iterations" in result
         assert tool._runtime_control.snapshot().max_iterations == 80
 
-    @pytest.mark.asyncio
-    async def test_modify_context_window_valid(self):
+        # Context window routes through runtime setter
         loop = _make_mock_loop()
         tool = _make_tool(loop=loop)
         result = await tool.execute(action="set", key="context_window_tokens", value=131072)
@@ -197,500 +150,230 @@ class TestModifyRestricted:
         assert loop.context_window_tokens == 131072
         loop.set_runtime_context_window.assert_called_once_with(131072)
 
-    @pytest.mark.asyncio
-    async def test_modify_none_value_for_restricted_int(self):
-        tool = _make_tool()
-        result = await tool.execute(action="set", key="max_iterations", value=None)
-        assert "Error" in result
-
-
-class TestModifyBlocked:
-
-    @pytest.mark.asyncio
-    async def test_modify_bus_blocked(self):
-        tool = _make_tool()
-        result = await tool.execute(action="set", key="bus", value="hacked")
-        assert "protected" in result
-
-    @pytest.mark.asyncio
-    async def test_modify_provider_blocked(self):
-        tool = _make_tool()
-        result = await tool.execute(action="set", key="provider", value=None)
-        assert "protected" in result
-
-    @pytest.mark.asyncio
-    async def test_modify_running_blocked(self):
-        tool = _make_tool()
-        result = await tool.execute(action="set", key="_running", value=True)
-        assert "protected" in result
-
-    @pytest.mark.asyncio
-    async def test_modify_dunder_blocked(self):
-        tool = _make_tool()
-        result = await tool.execute(action="set", key="__class__", value="evil")
-        assert "protected" in result
-
-    @pytest.mark.asyncio
-    async def test_modify_dotpath_leaf_dunder_blocked(self):
-        tool = _make_tool()
-        result = await tool.execute(
-            action="set",
-            key="provider_retry_mode.__class__",
-            value="evil",
-        )
-        assert "not accessible" in result
-
-    @pytest.mark.asyncio
-    async def test_modify_dotpath_leaf_denied_attr_blocked(self):
-        tool = _make_tool()
-        result = await tool.execute(
-            action="set",
-            key="provider_retry_mode.__globals__",
-            value={},
-        )
-        assert "not accessible" in result
-
-
-class TestRuntimeSettingsAndScratchpad:
-
-    @pytest.mark.asyncio
-    async def test_set_updates_runtime_setting(self):
+        # Runtime setting update and workspace display compatibility
         tool = _make_tool()
         result = await tool.execute(action="set", key="provider_retry_mode", value="persistent")
         assert "Set provider_retry_mode" in result
         assert tool._runtime_control.snapshot().provider_retry_mode == "persistent"
 
-    @pytest.mark.asyncio
-    async def test_modify_new_key_stores_in_scratchpad(self):
-        tool = _make_tool()
-        result = await tool.execute(action="set", key="my_custom_var", value="hello")
-        assert "my_custom_var" in result
-        assert tool._runtime_control.snapshot().scratchpad["my_custom_var"] == "hello"
+        result = await tool.execute(action="set", key="workspace", value="/new/path")
+        assert "Set workspace" in result
+        assert tool._runtime_control.snapshot().workspace == "/new/path"
 
     @pytest.mark.asyncio
-    async def test_modify_rejects_callable(self):
-        tool = _make_tool()
-        result = await tool.execute(action="set", key="evil", value=lambda: None)
-        assert "callable" in result
+    async def test_modify_restricted_and_typed_attr_validation_errors(self):
+        for bad_value in (0, 999, "not_an_int", True, None):
+            tool = _make_tool()
+            result = await tool.execute(action="set", key="max_iterations", value=bad_value)
+            assert "Error" in result, f"value={bad_value!r}"
+            assert tool._runtime_control.snapshot().max_iterations == 40, f"value={bad_value!r}"
 
-    @pytest.mark.asyncio
-    async def test_modify_rejects_complex_objects(self):
-        tool = _make_tool()
-        result = await tool.execute(action="set", key="obj", value=Path("/tmp"))
-        assert "Error" in result
-
-    @pytest.mark.asyncio
-    async def test_modify_allows_list(self):
-        tool = _make_tool()
-        result = await tool.execute(action="set", key="items", value=[1, 2, 3])
-        assert result == "Set scratchpad.items = [1, 2, 3]"
-        assert tool._runtime_control.snapshot().scratchpad["items"] == [1, 2, 3]
-
-    @pytest.mark.asyncio
-    async def test_modify_allows_dict(self):
-        tool = _make_tool()
-        result = await tool.execute(action="set", key="data", value={"a": 1})
-        assert result == "Set scratchpad.data = {'a': 1}"
-        assert tool._runtime_control.snapshot().scratchpad["data"] == {"a": 1}
-
-    @pytest.mark.asyncio
-    async def test_modify_whitespace_key_rejected(self):
-        tool = _make_tool()
-        result = await tool.execute(action="set", key="   ", value="test")
-        assert "cannot be empty or whitespace" in result
-
-    @pytest.mark.asyncio
-    async def test_modify_nested_dict_with_object_rejected(self):
-        tool = _make_tool()
-        result = await tool.execute(action="set", key="evil", value={"nested": object()})
-        assert "Error" in result
-
-    @pytest.mark.asyncio
-    async def test_modify_deep_nesting_rejected(self):
-        tool = _make_tool()
-        deep = {"level": 0}
-        current = deep
-        for i in range(1, 15):
-            current["child"] = {"level": i}
-            current = current["child"]
-        result = await tool.execute(action="set", key="deep", value=deep)
-        assert "nesting too deep" in result
-
-    @pytest.mark.asyncio
-    async def test_modify_dict_with_non_str_key_rejected(self):
-        tool = _make_tool()
-        result = await tool.execute(action="set", key="evil", value={42: "value"})
-        assert "key must be str" in result
-
-    @pytest.mark.asyncio
-    async def test_modify_existing_attr_type_mismatch_rejected(self):
         tool = _make_tool()
         result = await tool.execute(action="set", key="provider_retry_mode", value=42)
         assert "Error" in result
         assert "str" in result
         assert tool._runtime_control.snapshot().provider_retry_mode == "standard"
 
-    @pytest.mark.asyncio
-    async def test_modify_existing_int_attr_wrong_type_rejected(self):
-        tool = _make_tool()
         result = await tool.execute(action="set", key="max_tool_result_chars", value="big")
         assert "Error" in result
         assert tool._runtime_control.snapshot().max_tool_result_chars == 16000
 
+    @pytest.mark.asyncio
+    async def test_unknown_action_and_readonly_mode(self):
+        tool = _make_tool()
+        assert "Unknown action" in await tool.execute(action="explode")
 
-class TestProtectedRuntimeState:
+        readonly_tool = MyTool(
+            runtime_control=AgentRuntimeControl(_make_mock_loop()),
+            modify_allowed=False,
+        )
+        assert "READ-ONLY MODE" in readonly_tool.description
+        assert "40" in await readonly_tool.execute(action="check", key="max_iterations")
+        assert "disabled" in await readonly_tool.execute(
+            action="set", key="max_iterations", value=80,
+        )
+
+
+class TestScratchpadAndJsonValidation:
 
     @pytest.mark.asyncio
-    async def test_modify_tools_blocked(self):
+    async def test_scratchpad_store_and_inspect_primitives_and_containers(self):
         tool = _make_tool()
-        new_registry = MagicMock()
-        result = await tool.execute(action="set", key="tools", value=new_registry)
-        assert "protected" in result
+
+        result = await tool.execute(action="set", key="my_custom_var", value="hello")
+        assert "my_custom_var" in result
+        assert tool._runtime_control.snapshot().scratchpad["my_custom_var"] == "hello"
+
+        result = await tool.execute(action="set", key="items", value=[1, 2, 3])
+        assert result == "Set scratchpad.items = [1, 2, 3]"
+        assert tool._runtime_control.snapshot().scratchpad["items"] == [1, 2, 3]
+
+        result = await tool.execute(action="set", key="data", value={"a": 1})
+        assert result == "Set scratchpad.data = {'a': 1}"
+        assert tool._runtime_control.snapshot().scratchpad["data"] == {"a": 1}
+
+        await tool.execute(action="set", key="user_prefers_concise", value=True)
+        assert "True" in await tool.execute(action="check", key="user_prefers_concise")
+
+        await tool.execute(action="set", key="current_project", value="nanobot")
+        assert "nanobot" in await tool.execute(action="check", key="current_project")
+
+        await tool.execute(action="set", key="task_meta", value={"step": 2, "total": 5})
+        meta_result = await tool.execute(action="check", key="task_meta")
+        assert "step" in meta_result
+        assert "2" in meta_result
 
     @pytest.mark.asyncio
-    async def test_modify_subagents_blocked(self):
+    async def test_scratchpad_rejects_invalid_keys_and_values(self):
         tool = _make_tool()
-        new_subagents = MagicMock()
-        result = await tool.execute(action="set", key="subagents", value=new_subagents)
-        assert "protected" in result
 
-    @pytest.mark.asyncio
-    async def test_modify_runner_blocked(self):
-        tool = _make_tool()
-        new_runner = MagicMock()
-        result = await tool.execute(action="set", key="runner", value=new_runner)
-        assert "protected" in result
+        assert "callable" in await tool.execute(action="set", key="evil", value=lambda: None)
+        assert "Error" in await tool.execute(action="set", key="obj", value=Path("/tmp"))
+        assert "cannot be empty or whitespace" in await tool.execute(
+            action="set", key="   ", value="test",
+        )
+        assert "Error" in await tool.execute(
+            action="set", key="evil", value={"nested": object()},
+        )
+        assert "key must be str" in await tool.execute(
+            action="set", key="evil", value={42: "value"},
+        )
 
-    @pytest.mark.asyncio
-    async def test_modify_sessions_blocked(self):
-        tool = _make_tool()
-        new_sessions = MagicMock()
-        result = await tool.execute(action="set", key="sessions", value=new_sessions)
-        assert "protected" in result
+        deep: dict = {"level": 0}
+        current = deep
+        for i in range(1, 15):
+            current["child"] = {"level": i}
+            current = current["child"]
+        assert "nesting too deep" in await tool.execute(action="set", key="deep", value=deep)
 
-    @pytest.mark.asyncio
-    async def test_modify_consolidator_blocked(self):
-        tool = _make_tool()
-        new_consolidator = MagicMock()
-        result = await tool.execute(action="set", key="consolidator", value=new_consolidator)
-        assert "protected" in result
-
-    @pytest.mark.asyncio
-    async def test_modify_dream_blocked(self):
-        tool = _make_tool()
-        new_dream = MagicMock()
-        result = await tool.execute(action="set", key="dream", value=new_dream)
-        assert "protected" in result
-
-    @pytest.mark.asyncio
-    async def test_modify_auto_compact_blocked(self):
-        tool = _make_tool()
-        new_auto_compact = MagicMock()
-        result = await tool.execute(action="set", key="auto_compact", value=new_auto_compact)
-        assert "protected" in result
-
-    @pytest.mark.asyncio
-    async def test_modify_context_blocked(self):
-        tool = _make_tool()
-        new_context = MagicMock()
-        result = await tool.execute(action="set", key="context", value=new_context)
-        assert "protected" in result
-
-    @pytest.mark.asyncio
-    async def test_modify_commands_blocked(self):
-        tool = _make_tool()
-        new_commands = MagicMock()
-        result = await tool.execute(action="set", key="commands", value=new_commands)
-        assert "protected" in result
-
-    @pytest.mark.asyncio
-    async def test_modify_workspace_preserves_display_compatibility(self):
-        tool = _make_tool()
-        result = await tool.execute(action="set", key="workspace", value="/new/path")
-        assert "Set workspace" in result
-        assert tool._runtime_control.snapshot().workspace == "/new/path"
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize(
-        "key",
-        [
-            pytest.param("_pending_queues", id="pending_queues_blocked"),
-            pytest.param("_session_locks", id="session_locks_blocked"),
-            pytest.param("_active_tasks", id="active_tasks_blocked"),
-        ],
-    )
-    async def test_modify_runtime_coordination_state_blocked(self, key):
-        tool = _make_tool()
-        result = await tool.execute(action="set", key=key, value={})
-        assert "protected" in result
-
-    @pytest.mark.asyncio
-    async def test_modify_background_tasks_blocked(self):
-        tool = _make_tool()
-        result = await tool.execute(action="set", key="_background_tasks", value=[])
-        assert "protected" in result
-
-    @pytest.mark.asyncio
-    async def test_modify_wrapped_denied(self):
-        tool = _make_tool()
-        result = await tool.execute(action="set", key="__wrapped__", value="evil")
-        assert "protected" in result
-
-    @pytest.mark.asyncio
-    async def test_modify_closure_denied(self):
-        tool = _make_tool()
-        result = await tool.execute(action="set", key="__closure__", value="evil")
-        assert "protected" in result
-
-
-class TestValidateJsonSafe:
-
-    def test_single_list_passes(self):
         assert MyTool._validate_json_safe(list(range(500))) is None
-
-    def test_deeply_nested_within_limit(self):
-        value = {"level1": {"level2": {"level3": list(range(100))}}}
-        assert MyTool._validate_json_safe(value) is None
-
-
-class TestUnknownAction:
+        assert MyTool._validate_json_safe(
+            {"level1": {"level2": {"level3": list(range(100))}}}
+        ) is None
 
     @pytest.mark.asyncio
-    async def test_unknown_action(self):
-        tool = _make_tool()
-        result = await tool.execute(action="explode")
-        assert "Unknown action" in result
-
-
-class TestScratchpadLimits:
-
-    @pytest.mark.asyncio
-    async def test_scratchpad_rejects_at_max_keys(self):
+    async def test_scratchpad_max_keys_boundary(self):
         tool = _make_tool()
         for i in range(64):
             tool._runtime_control.set_scratchpad(f"key_{i}", i, max_keys=64)
-        result = await tool.execute(action="set", key="overflow", value="data")
-        assert "full" in result
+
+        overflow_result = await tool.execute(action="set", key="overflow", value="data")
+        assert "full" in overflow_result
         assert "overflow" not in tool._runtime_control.snapshot().scratchpad
 
-    @pytest.mark.asyncio
-    async def test_scratchpad_allows_update_existing_key_at_max(self):
-        tool = _make_tool()
-        for i in range(64):
-            tool._runtime_control.set_scratchpad(f"key_{i}", i, max_keys=64)
-        result = await tool.execute(action="set", key="key_0", value="updated")
-        assert "Error" not in result
+        update_result = await tool.execute(action="set", key="key_0", value="updated")
+        assert "Error" not in update_result
         assert tool._runtime_control.snapshot().scratchpad["key_0"] == "updated"
 
 
-class TestDeniedAttrs:
+class TestSecurityAndProtectedState:
 
     @pytest.mark.asyncio
-    async def test_modify_denied_non_dunder_blocked(self):
+    async def test_modify_protected_top_level_and_dunder_attrs_blocked(self):
+        protected_cases = [
+            ("bus", "hacked"),
+            ("provider", None),
+            ("_running", True),
+            ("__class__", "evil"),
+            ("tools", MagicMock()),
+            ("subagents", MagicMock()),
+            ("runner", MagicMock()),
+            ("sessions", MagicMock()),
+            ("consolidator", MagicMock()),
+            ("dream", MagicMock()),
+            ("auto_compact", MagicMock()),
+            ("context", MagicMock()),
+            ("commands", MagicMock()),
+            ("_pending_queues", {}),
+            ("_session_locks", {}),
+            ("_active_tasks", {}),
+            ("_background_tasks", []),
+            ("__wrapped__", "evil"),
+            ("__closure__", "evil"),
+            ("func_globals", "evil"),
+            ("func_code", "evil"),
+            ("restrict_to_workspace", True),
+            ("channels_config", {}),
+            ("api_key", "evil"),
+        ]
+        for key, value in protected_cases:
+            tool = _make_tool()
+            result = await tool.execute(action="set", key=key, value=value)
+            assert "protected" in result, f"{key} should be protected"
+
+    @pytest.mark.asyncio
+    async def test_modify_dotpath_dunder_and_denied_attrs_blocked(self):
         tool = _make_tool()
-        for attr in ("func_globals", "func_code"):
-            result = await tool.execute(action="set", key=attr, value="evil")
-            assert "protected" in result, f"{attr} should be blocked"
-
-
-class TestReadOnlyMode:
-
-    def _make_readonly_tool(self):
-        loop = _make_mock_loop()
-        return MyTool(
-            runtime_control=AgentRuntimeControl(loop),
-            modify_allowed=False,
-        )
+        for key, value in (
+            ("provider_retry_mode.__class__", "evil"),
+            ("provider_retry_mode.__globals__", {}),
+        ):
+            result = await tool.execute(action="set", key=key, value=value)
+            assert "not accessible" in result, f"key={key}"
 
     @pytest.mark.asyncio
-    async def test_inspect_allowed_in_readonly(self):
-        tool = self._make_readonly_tool()
-        result = await tool.execute(action="check", key="max_iterations")
-        assert "40" in result
-
-    @pytest.mark.asyncio
-    async def test_modify_blocked_in_readonly(self):
-        tool = self._make_readonly_tool()
-        result = await tool.execute(action="set", key="max_iterations", value=80)
-        assert "disabled" in result
-
-    def test_description_shows_readonly(self):
-        tool = self._make_readonly_tool()
-        assert "READ-ONLY MODE" in tool.description
-
-
-class TestScratchpadInspection:
-
-    @pytest.mark.asyncio
-    async def test_inspect_scratchpad_value_after_modify(self):
-        tool = _make_tool()
-        await tool.execute(action="set", key="user_prefers_concise", value=True)
-        result = await tool.execute(action="check", key="user_prefers_concise")
-        assert "True" in result
-
-    @pytest.mark.asyncio
-    async def test_inspect_scratchpad_string(self):
-        tool = _make_tool()
-        await tool.execute(action="set", key="current_project", value="nanobot")
-        result = await tool.execute(action="check", key="current_project")
-        assert "nanobot" in result
-
-    @pytest.mark.asyncio
-    async def test_inspect_scratchpad_dict(self):
-        tool = _make_tool()
-        await tool.execute(action="set", key="task_meta", value={"step": 2, "total": 5})
-        result = await tool.execute(action="check", key="task_meta")
-        assert "step" in result
-        assert "2" in result
-
-
-class TestSensitiveSubFieldBlocking:
-
-    @pytest.mark.asyncio
-    async def test_inspect_api_key_blocked(self):
-        tool = _make_tool()
-        result = await tool.execute(action="check", key="web_config.search.api_key")
-        assert "not accessible" in result
-
-    @pytest.mark.asyncio
-    async def test_inspect_password_blocked(self):
+    async def test_sensitive_subfields_blocked_for_inspect_and_modify(self):
         loop = _make_mock_loop()
         loop.some_config = MagicMock()
         loop.some_config.password = "hunter2"
-        tool = _make_tool(loop=loop)
-        result = await tool.execute(action="check", key="some_config.password")
-        assert "not accessible" in result
-
-    @pytest.mark.asyncio
-    async def test_inspect_secret_blocked(self):
-        loop = _make_mock_loop()
         loop.vault = MagicMock()
         loop.vault.secret = "classified"
-        tool = _make_tool(loop=loop)
-        result = await tool.execute(action="check", key="vault.secret")
-        assert "not accessible" in result
-
-    @pytest.mark.asyncio
-    async def test_inspect_token_blocked(self):
-        loop = _make_mock_loop()
         loop.auth_data = MagicMock()
         loop.auth_data.token = "jwt-payload"
         tool = _make_tool(loop=loop)
-        result = await tool.execute(action="check", key="auth_data.token")
-        assert "not accessible" in result
+
+        for key in (
+            "web_config.search.api_key",
+            "some_config.password",
+            "vault.secret",
+            "auth_data.token",
+        ):
+            result = await tool.execute(action="check", key=key)
+            assert "not accessible" in result, f"inspect key={key}"
+
+        api_key_set = await tool.execute(
+            action="set", key="web_config.search.api_key", value="evil",
+        )
+        assert "read-only" in api_key_set or "not accessible" in api_key_set
+
+        password_set = await tool.execute(
+            action="set", key="some_config.password", value="evil",
+        )
+        assert "not accessible" in password_set
 
     @pytest.mark.asyncio
-    async def test_modify_api_key_blocked(self):
+    async def test_read_only_config_and_presets_cannot_be_modified(self):
         tool = _make_tool()
-        result = await tool.execute(action="set", key="web_config.search.api_key", value="evil")
-        assert "read-only" in result or "not accessible" in result
+        for key, value in (
+            ("exec_config", MagicMock()),
+            ("web_config", MagicMock()),
+            ("exec_config.enable", False),
+            ("web_config.enable", False),
+        ):
+            result = await tool.execute(action="set", key=key, value=value)
+            assert "read-only" in result, f"key={key}"
 
-    @pytest.mark.asyncio
-    async def test_modify_password_blocked(self):
-        loop = _make_mock_loop()
-        loop.some_config = MagicMock()
-        tool = _make_tool(loop=loop)
-        result = await tool.execute(action="set", key="some_config.password", value="evil")
-        assert "not accessible" in result
-
-    @pytest.mark.asyncio
-    async def test_modify_sensitive_top_level_blocked(self):
-        tool = _make_tool()
-        result = await tool.execute(action="set", key="api_key", value="evil")
-        assert "protected" in result
-
-
-class TestSecurityAttributeProtection:
-
-    @pytest.mark.asyncio
-    async def test_modify_restrict_to_workspace_blocked(self):
-        tool = _make_tool()
-        result = await tool.execute(action="set", key="restrict_to_workspace", value=True)
-        assert "protected" in result
-
-    @pytest.mark.asyncio
-    async def test_modify_exec_config_blocked(self):
-        tool = _make_tool()
-        result = await tool.execute(action="set", key="exec_config", value=MagicMock())
-        assert "read-only" in result
-
-    @pytest.mark.asyncio
-    async def test_modify_web_config_blocked(self):
-        tool = _make_tool()
-        result = await tool.execute(action="set", key="web_config", value=MagicMock())
-        assert "read-only" in result
-
-    @pytest.mark.asyncio
-    async def test_modify_channels_config_blocked(self):
-        tool = _make_tool()
-        result = await tool.execute(action="set", key="channels_config", value={})
-        assert "protected" in result
-
-    @pytest.mark.asyncio
-    async def test_inspect_restrict_to_workspace_blocked(self):
-        tool = _make_tool()
-        result = await tool.execute(action="check", key="restrict_to_workspace")
-        assert "not accessible" in result
-
-    @pytest.mark.asyncio
-    async def test_inspect_exec_config_allowed(self):
-        tool = _make_tool()
-        result = await tool.execute(action="check", key="exec_config")
-        assert "Error" not in result
-
-    @pytest.mark.asyncio
-    async def test_inspect_web_config_allowed(self):
-        tool = _make_tool()
-        result = await tool.execute(action="check", key="web_config")
-        assert "Error" not in result
-
-    @pytest.mark.asyncio
-    async def test_modify_exec_config_dotpath_blocked(self):
-        tool = _make_tool()
-        result = await tool.execute(action="set", key="exec_config.enable", value=False)
-        assert "read-only" in result
-
-    @pytest.mark.asyncio
-    async def test_modify_web_config_dotpath_blocked(self):
-        tool = _make_tool()
-        result = await tool.execute(action="set", key="web_config.enable", value=False)
-        assert "read-only" in result
-
-    @pytest.mark.asyncio
-    async def test_modify_model_presets_dotpath_blocked(self):
         presets = {"fast": ModelPresetConfig(model="fast-model")}
-        tool = _make_tool(loop=_make_mock_loop(model_presets=presets))
-
-        result = await tool.execute(
+        preset_tool = _make_tool(loop=_make_mock_loop(model_presets=presets))
+        result = await preset_tool.execute(
             action="set",
             key="model_presets.other",
             value={"model": "other-model"},
         )
-
         assert "read-only" in result
         assert presets == {"fast": ModelPresetConfig(model="fast-model")}
-
-    @pytest.mark.asyncio
-    async def test_inspect_read_only_model_preset_dotpath(self):
-        presets = MappingProxyType({
-            "fast": ModelPresetConfig(model="fast-model"),
-        })
-        tool = _make_tool(loop=_make_mock_loop(model_presets=presets))
-
-        result = await tool.execute(action="check", key="model_presets.fast.model")
-
-        assert result == "model_presets.fast.model: 'fast-model'"
 
 
 class TestRequestContext:
 
     @pytest.mark.asyncio
-    async def test_check_exposes_current_routing_metadata_on_demand(self):
+    async def test_request_context_routing_metadata_read_only_and_audit(self):
         tool = _make_tool()
         ctx = RequestContext(
             channel="feishu",
             chat_id="oc_abc123",
             sender_id="ou_user456",
+            session_key="feishu:oc_abc123",
         )
 
         with request_context(ctx):
@@ -708,25 +391,12 @@ class TestRequestContext:
         assert "oc_abc123" not in summary
         assert "ou_user456" not in summary
 
-    @pytest.mark.asyncio
-    async def test_request_routing_metadata_is_read_only(self):
-        tool = _make_tool()
-
-        result = await tool.execute(
+        set_result = await tool.execute(
             action="set",
             key="request.chat_id",
             value="replacement",
         )
-
-        assert "read-only" in result
-
-    def test_audit_reads_bound_session(self):
-        tool = _make_tool()
-        ctx = RequestContext(
-            channel="feishu",
-            chat_id="oc_abc123",
-            session_key="feishu:oc_abc123",
-        )
+        assert "read-only" in set_result
 
         with patch("nanobot.agent.tools.self.logger.info") as info:
             with request_context(ctx):

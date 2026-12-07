@@ -11,6 +11,7 @@ from nanobot.agent.skills import SkillsLoader
 from nanobot.agent.tools.filesystem import ListDirTool, WriteFileTool
 from nanobot.agent.tools.search import GrepTool
 from nanobot.config import paths
+from nanobot.context_sources import capture_sources
 
 
 def _write_skill(
@@ -26,61 +27,78 @@ def _write_skill(
     lines = ["---"]
     if metadata_json is not None:
         payload = json.dumps({"nanobot": metadata_json}, separators=(",", ":"))
-        lines.append(f'metadata: {payload}')
+        lines.append(f"metadata: {payload}")
     lines.extend(["---", "", body])
     path = skill_dir / "SKILL.md"
     path.write_text("\n".join(lines), encoding="utf-8")
     return path
 
 
-def test_list_skills_empty_when_skills_dir_missing(tmp_path: Path) -> None:
-    workspace = tmp_path / "ws"
-    workspace.mkdir()
-    builtin = tmp_path / "builtin"
-    builtin.mkdir()
-    loader = SkillsLoader(workspace, builtin_skills_dir=builtin)
-    assert loader.list_skills(filter_unavailable=False) == []
+def _make_dirs(root: Path, *, create_ws_skills: bool = True, create_builtin: bool = True) -> tuple[Path, Path]:
+    workspace = root / "ws"
+    if create_ws_skills:
+        (workspace / "skills").mkdir(parents=True)
+    else:
+        workspace.mkdir(parents=True)
+    builtin = root / "builtin"
+    if create_builtin:
+        builtin.mkdir(parents=True)
+    return workspace, builtin
 
 
-def test_list_skills_empty_when_skills_dir_exists_but_empty(tmp_path: Path) -> None:
-    workspace = tmp_path / "ws"
-    (workspace / "skills").mkdir(parents=True)
-    builtin = tmp_path / "builtin"
-    builtin.mkdir()
-    loader = SkillsLoader(workspace, builtin_skills_dir=builtin)
-    assert loader.list_skills(filter_unavailable=False) == []
+def test_list_skills_discovery_filtering_and_source_precedence(tmp_path: Path) -> None:
+    # Missing skills dir -> empty.
+    ws_missing, bi_missing = _make_dirs(tmp_path / "missing_dir", create_ws_skills=False)
+    assert SkillsLoader(ws_missing, builtin_skills_dir=bi_missing).list_skills(filter_unavailable=False) == []
 
+    # Existing empty skills dir -> empty.
+    ws_empty, bi_empty = _make_dirs(tmp_path / "empty_dir")
+    assert SkillsLoader(ws_empty, builtin_skills_dir=bi_empty).list_skills(filter_unavailable=False) == []
 
-def test_list_skills_workspace_entry_shape_and_source(tmp_path: Path) -> None:
-    workspace = tmp_path / "ws"
-    skills_root = workspace / "skills"
-    skills_root.mkdir(parents=True)
-    skill_path = _write_skill(skills_root, "alpha", body="# Alpha")
-    builtin = tmp_path / "builtin"
-    builtin.mkdir()
-
-    loader = SkillsLoader(workspace, builtin_skills_dir=builtin)
-    entries = loader.list_skills(filter_unavailable=False)
-    assert entries == [
-        {"name": "alpha", "path": str(skill_path), "source": "workspace"},
+    # Workspace entry shape and source.
+    ws_shape, bi_shape = _make_dirs(tmp_path / "shape")
+    alpha_path = _write_skill(ws_shape / "skills", "alpha", body="# Alpha")
+    assert SkillsLoader(ws_shape, builtin_skills_dir=bi_shape).list_skills(filter_unavailable=False) == [
+        {"name": "alpha", "path": str(alpha_path), "source": "workspace"},
     ]
 
-
-def test_list_skills_skips_non_directories_and_missing_skill_md(tmp_path: Path) -> None:
-    workspace = tmp_path / "ws"
-    skills_root = workspace / "skills"
-    skills_root.mkdir(parents=True)
-    (skills_root / "not_a_dir.txt").write_text("x", encoding="utf-8")
-    (skills_root / "no_skill_md").mkdir()
-    ok_path = _write_skill(skills_root, "ok", body="# Ok")
-    builtin = tmp_path / "builtin"
-    builtin.mkdir()
-
-    loader = SkillsLoader(workspace, builtin_skills_dir=builtin)
-    entries = loader.list_skills(filter_unavailable=False)
-    names = {entry["name"] for entry in entries}
-    assert names == {"ok"}
+    # Skips non-directories and directories without SKILL.md.
+    ws_skip, bi_skip = _make_dirs(tmp_path / "skip")
+    (ws_skip / "skills" / "not_a_dir.txt").write_text("x", encoding="utf-8")
+    (ws_skip / "skills" / "no_skill_md").mkdir()
+    ok_path = _write_skill(ws_skip / "skills", "ok", body="# Ok")
+    entries = SkillsLoader(ws_skip, builtin_skills_dir=bi_skip).list_skills(filter_unavailable=False)
+    assert {entry["name"] for entry in entries} == {"ok"}
     assert entries[0]["path"] == str(ok_path)
+
+    # Workspace shadows builtin with the same name.
+    ws_shadow, bi_shadow = _make_dirs(tmp_path / "shadow")
+    ws_dup = _write_skill(ws_shadow / "skills", "dup", body="# Workspace wins")
+    _write_skill(bi_shadow, "dup", body="# Builtin")
+    shadow_entries = SkillsLoader(ws_shadow, builtin_skills_dir=bi_shadow).list_skills(filter_unavailable=False)
+    assert len(shadow_entries) == 1
+    assert shadow_entries[0]["source"] == "workspace"
+    assert shadow_entries[0]["path"] == str(ws_dup)
+
+    # Merges distinct workspace and builtin skills.
+    ws_merge, bi_merge = _make_dirs(tmp_path / "merge")
+    ws_only = _write_skill(ws_merge / "skills", "ws_only", body="# W")
+    bi_only = _write_skill(bi_merge, "bi_only", body="# B")
+    merged = sorted(
+        SkillsLoader(ws_merge, builtin_skills_dir=bi_merge).list_skills(filter_unavailable=False),
+        key=lambda item: item["name"],
+    )
+    assert merged == [
+        {"name": "bi_only", "path": str(bi_only), "source": "builtin"},
+        {"name": "ws_only", "path": str(ws_only), "source": "workspace"},
+    ]
+
+    # Missing builtin dir is omitted cleanly.
+    ws_nobi, missing_builtin = _make_dirs(tmp_path / "no_builtin", create_builtin=False)
+    solo_path = _write_skill(ws_nobi / "skills", "solo", body="# S")
+    assert SkillsLoader(ws_nobi, builtin_skills_dir=missing_builtin).list_skills(filter_unavailable=False) == [
+        {"name": "solo", "path": str(solo_path), "source": "workspace"},
+    ]
 
 
 def test_shared_skill_discovery_and_invocation(tmp_path: Path) -> None:
@@ -138,241 +156,119 @@ def test_discovery_skips_reading_disabled_and_shadowed_shared_files(tmp_path: Pa
     assert [item["name"] for item in loader.list_skills()] == ["shadowed"]
 
 
-def test_list_skills_workspace_shadows_builtin_same_name(tmp_path: Path) -> None:
-    workspace = tmp_path / "ws"
-    ws_skills = workspace / "skills"
-    ws_skills.mkdir(parents=True)
-    ws_path = _write_skill(ws_skills, "dup", body="# Workspace wins")
-
-    builtin = tmp_path / "builtin"
-    _write_skill(builtin, "dup", body="# Builtin")
-
-    loader = SkillsLoader(workspace, builtin_skills_dir=builtin)
-    entries = loader.list_skills(filter_unavailable=False)
-    assert len(entries) == 1
-    assert entries[0]["source"] == "workspace"
-    assert entries[0]["path"] == str(ws_path)
-
-
-def test_list_skills_merges_workspace_and_builtin(tmp_path: Path) -> None:
-    workspace = tmp_path / "ws"
-    ws_skills = workspace / "skills"
-    ws_skills.mkdir(parents=True)
-    ws_path = _write_skill(ws_skills, "ws_only", body="# W")
-    builtin = tmp_path / "builtin"
-    bi_path = _write_skill(builtin, "bi_only", body="# B")
-
-    loader = SkillsLoader(workspace, builtin_skills_dir=builtin)
-    entries = sorted(loader.list_skills(filter_unavailable=False), key=lambda item: item["name"])
-    assert entries == [
-        {"name": "bi_only", "path": str(bi_path), "source": "builtin"},
-        {"name": "ws_only", "path": str(ws_path), "source": "workspace"},
-    ]
-
-
-def test_list_skills_builtin_omitted_when_dir_missing(tmp_path: Path) -> None:
-    workspace = tmp_path / "ws"
-    ws_skills = workspace / "skills"
-    ws_skills.mkdir(parents=True)
-    ws_path = _write_skill(ws_skills, "solo", body="# S")
-    missing_builtin = tmp_path / "no_such_builtin"
-
-    loader = SkillsLoader(workspace, builtin_skills_dir=missing_builtin)
-    entries = loader.list_skills(filter_unavailable=False)
-    assert entries == [{"name": "solo", "path": str(ws_path), "source": "workspace"}]
-
-
-def test_list_skills_filter_unavailable_excludes_unmet_bin_requirement(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_list_skills_filters_bin_env_and_openclaw_requirements(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    workspace = tmp_path / "ws"
-    skills_root = workspace / "skills"
-    skills_root.mkdir(parents=True)
-    _write_skill(
-        skills_root,
+    # Unmet bin excluded when filter_unavailable=True, kept when False, included when met.
+    ws_bin, bi_bin = _make_dirs(tmp_path / "bins")
+    bin_path = _write_skill(
+        ws_bin / "skills",
         "needs_bin",
         metadata_json={"requires": {"bins": ["nanobot_test_fake_binary"]}},
     )
-    builtin = tmp_path / "builtin"
-    builtin.mkdir()
+    loader_bin = SkillsLoader(ws_bin, builtin_skills_dir=bi_bin)
+    with monkeypatch.context() as mp:
+        mp.setattr(
+            "nanobot.agent.skills.shutil.which",
+            lambda cmd: None if cmd == "nanobot_test_fake_binary" else "/usr/bin/true",
+        )
+        assert loader_bin.list_skills(filter_unavailable=True) == []
+        assert loader_bin.list_skills(filter_unavailable=False) == [
+            {"name": "needs_bin", "path": str(bin_path), "source": "workspace"},
+        ]
+    with monkeypatch.context() as mp:
+        mp.setattr(
+            "nanobot.agent.skills.shutil.which",
+            lambda cmd: "/fake/nanobot_test_fake_binary" if cmd == "nanobot_test_fake_binary" else None,
+        )
+        assert loader_bin.list_skills(filter_unavailable=True) == [
+            {"name": "needs_bin", "path": str(bin_path), "source": "workspace"},
+        ]
 
-    def fake_which(cmd: str) -> str | None:
-        if cmd == "nanobot_test_fake_binary":
-            return None
-        return "/usr/bin/true"
-
-    monkeypatch.setattr("nanobot.agent.skills.shutil.which", fake_which)
-
-    loader = SkillsLoader(workspace, builtin_skills_dir=builtin)
-    assert loader.list_skills(filter_unavailable=True) == []
-
-
-def test_list_skills_filter_unavailable_includes_when_bin_requirement_met(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    workspace = tmp_path / "ws"
-    skills_root = workspace / "skills"
-    skills_root.mkdir(parents=True)
-    skill_path = _write_skill(
-        skills_root,
-        "has_bin",
-        metadata_json={"requires": {"bins": ["nanobot_test_fake_binary"]}},
-    )
-    builtin = tmp_path / "builtin"
-    builtin.mkdir()
-
-    def fake_which(cmd: str) -> str | None:
-        if cmd == "nanobot_test_fake_binary":
-            return "/fake/nanobot_test_fake_binary"
-        return None
-
-    monkeypatch.setattr("nanobot.agent.skills.shutil.which", fake_which)
-
-    loader = SkillsLoader(workspace, builtin_skills_dir=builtin)
-    entries = loader.list_skills(filter_unavailable=True)
-    assert entries == [
-        {"name": "has_bin", "path": str(skill_path), "source": "workspace"},
-    ]
-
-
-def test_list_skills_filter_unavailable_false_keeps_unmet_requirements(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    workspace = tmp_path / "ws"
-    skills_root = workspace / "skills"
-    skills_root.mkdir(parents=True)
-    skill_path = _write_skill(
-        skills_root,
-        "blocked",
-        metadata_json={"requires": {"bins": ["nanobot_test_fake_binary"]}},
-    )
-    builtin = tmp_path / "builtin"
-    builtin.mkdir()
-
-    monkeypatch.setattr("nanobot.agent.skills.shutil.which", lambda _cmd: None)
-
-    loader = SkillsLoader(workspace, builtin_skills_dir=builtin)
-    entries = loader.list_skills(filter_unavailable=False)
-    assert entries == [
-        {"name": "blocked", "path": str(skill_path), "source": "workspace"},
-    ]
-
-
-def test_list_skills_filter_unavailable_excludes_unmet_env_requirement(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    workspace = tmp_path / "ws"
-    skills_root = workspace / "skills"
-    skills_root.mkdir(parents=True)
+    # Unmet env requirement excluded when filter_unavailable=True.
+    ws_env, bi_env = _make_dirs(tmp_path / "env")
     _write_skill(
-        skills_root,
+        ws_env / "skills",
         "needs_env",
         metadata_json={"requires": {"env": ["NANOBOT_SKILLS_TEST_ENV_VAR"]}},
     )
-    builtin = tmp_path / "builtin"
-    builtin.mkdir()
+    with monkeypatch.context() as mp:
+        mp.delenv("NANOBOT_SKILLS_TEST_ENV_VAR", raising=False)
+        assert SkillsLoader(ws_env, builtin_skills_dir=bi_env).list_skills(filter_unavailable=True) == []
 
-    monkeypatch.delenv("NANOBOT_SKILLS_TEST_ENV_VAR", raising=False)
-
-    loader = SkillsLoader(workspace, builtin_skills_dir=builtin)
-    assert loader.list_skills(filter_unavailable=True) == []
-
-
-def test_list_skills_openclaw_metadata_parsed_for_requirements(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    workspace = tmp_path / "ws"
-    skills_root = workspace / "skills"
-    skills_root.mkdir(parents=True)
-    skill_dir = skills_root / "openclaw_skill"
-    skill_dir.mkdir(parents=True)
-    skill_path = skill_dir / "SKILL.md"
+    # OpenClaw metadata namespace is parsed for bin requirements.
+    ws_oc, bi_oc = _make_dirs(tmp_path / "openclaw")
+    oc_dir = ws_oc / "skills" / "openclaw_skill"
+    oc_dir.mkdir(parents=True)
+    oc_path = oc_dir / "SKILL.md"
     oc_payload = json.dumps({"openclaw": {"requires": {"bins": ["nanobot_oc_bin"]}}}, separators=(",", ":"))
-    skill_path.write_text(
-        "\n".join(["---", f"metadata: {oc_payload}", "---", "", "# OC"]),
-        encoding="utf-8",
-    )
-    builtin = tmp_path / "builtin"
-    builtin.mkdir()
-
-    monkeypatch.setattr("nanobot.agent.skills.shutil.which", lambda _cmd: None)
-
-    loader = SkillsLoader(workspace, builtin_skills_dir=builtin)
-    assert loader.list_skills(filter_unavailable=True) == []
-
-    monkeypatch.setattr(
-        "nanobot.agent.skills.shutil.which",
-        lambda cmd: "/x" if cmd == "nanobot_oc_bin" else None,
-    )
-    entries = loader.list_skills(filter_unavailable=True)
-    assert entries == [
-        {"name": "openclaw_skill", "path": str(skill_path), "source": "workspace"},
-    ]
+    oc_path.write_text("\n".join(["---", f"metadata: {oc_payload}", "---", "", "# OC"]), encoding="utf-8")
+    loader_oc = SkillsLoader(ws_oc, builtin_skills_dir=bi_oc)
+    with monkeypatch.context() as mp:
+        mp.setattr("nanobot.agent.skills.shutil.which", lambda _cmd: None)
+        assert loader_oc.list_skills(filter_unavailable=True) == []
+        mp.setattr(
+            "nanobot.agent.skills.shutil.which",
+            lambda cmd: "/x" if cmd == "nanobot_oc_bin" else None,
+        )
+        assert loader_oc.list_skills(filter_unavailable=True) == [
+            {"name": "openclaw_skill", "path": str(oc_path), "source": "workspace"},
+        ]
 
 
-def test_disabled_skills_excluded_from_list(tmp_path: Path) -> None:
-    workspace = tmp_path / "ws"
-    ws_skills = workspace / "skills"
-    ws_skills.mkdir(parents=True)
-    _write_skill(ws_skills, "alpha", body="# Alpha")
-    beta_path = _write_skill(ws_skills, "beta", body="# Beta")
-    builtin = tmp_path / "builtin"
-    builtin.mkdir()
+def test_disabled_skills_filtering_across_list_load_summary_and_always(tmp_path: Path) -> None:
+    ws, bi = _make_dirs(tmp_path / "disabled")
+    _write_skill(ws / "skills", "alpha", body="# Alpha")
+    beta_path = _write_skill(ws / "skills", "beta", body="# Beta")
 
-    loader = SkillsLoader(workspace, builtin_skills_dir=builtin, disabled_skills={"alpha"})
+    # Empty disabled set has no effect.
+    loader_all = SkillsLoader(ws, builtin_skills_dir=bi, disabled_skills=set())
+    assert len(loader_all.list_skills(filter_unavailable=False)) == 2
+
+    # Disabled skill excluded from list_skills, load_skill, and build_skills_summary.
+    loader = SkillsLoader(ws, builtin_skills_dir=bi, disabled_skills={"alpha"})
     entries = loader.list_skills(filter_unavailable=False)
     assert len(entries) == 1
     assert entries[0]["name"] == "beta"
     assert entries[0]["path"] == str(beta_path)
     assert loader.load_skill("alpha") is None
-
-
-def test_disabled_skills_empty_set_no_effect(tmp_path: Path) -> None:
-    workspace = tmp_path / "ws"
-    ws_skills = workspace / "skills"
-    ws_skills.mkdir(parents=True)
-    _write_skill(ws_skills, "alpha", body="# Alpha")
-    _write_skill(ws_skills, "beta", body="# Beta")
-    builtin = tmp_path / "builtin"
-    builtin.mkdir()
-
-    loader = SkillsLoader(workspace, builtin_skills_dir=builtin, disabled_skills=set())
-    entries = loader.list_skills(filter_unavailable=False)
-    assert len(entries) == 2
-
-
-def test_disabled_skills_excluded_from_build_skills_summary(tmp_path: Path) -> None:
-    workspace = tmp_path / "ws"
-    ws_skills = workspace / "skills"
-    ws_skills.mkdir(parents=True)
-    _write_skill(ws_skills, "alpha", body="# Alpha")
-    _write_skill(ws_skills, "beta", body="# Beta")
-    builtin = tmp_path / "builtin"
-    builtin.mkdir()
-
-    loader = SkillsLoader(workspace, builtin_skills_dir=builtin, disabled_skills={"alpha"})
     summary = loader.build_skills_summary()
     assert "alpha" not in summary
     assert "beta" in summary
 
+    # Disabled skill excluded from get_always_skills.
+    ws_always, bi_always = _make_dirs(tmp_path / "always")
+    _write_skill(ws_always / "skills", "alpha", metadata_json={"always": True}, body="# Alpha")
+    _write_skill(ws_always / "skills", "beta", metadata_json={"always": True}, body="# Beta")
+    always = SkillsLoader(ws_always, builtin_skills_dir=bi_always, disabled_skills={"alpha"}).get_always_skills()
+    assert "alpha" not in always
+    assert "beta" in always
 
-def test_build_skills_summary_keeps_builtin_root_absolute_in_agent_workspace(tmp_path: Path) -> None:
-    workspace = tmp_path / "ws"
-    workspace_skills = workspace / "skills"
-    workspace_skills.mkdir(parents=True)
-    workspace_path = _write_skill(workspace_skills, "alpha", body="# Alpha")
-    builtin = tmp_path / "builtin"
-    builtin_path = _write_skill(builtin, "beta", body="# Beta")
 
-    summary = SkillsLoader(workspace, builtin_skills_dir=builtin).build_skills_summary()
+def test_build_skills_summary_roots_for_workspace_and_selected_project(tmp_path: Path) -> None:
+    ws, bi = _make_dirs(tmp_path / "roots")
+    ws_skills = ws / "skills"
+    ws_path = _write_skill(ws_skills, "alpha", body="# Alpha")
+    bi_path = _write_skill(bi, "beta", body="# Beta")
+    loader = SkillsLoader(ws, builtin_skills_dir=bi)
 
-    assert str(workspace_skills) not in summary
-    assert f"### Built-in skills (`{builtin.resolve()}`)" in summary
-    assert str(workspace_path) not in summary
-    assert str(builtin_path) not in summary
+    # Default agent workspace uses relative `skills` heading and absolute builtin root.
+    summary = loader.build_skills_summary()
+    assert str(ws_skills) not in summary
+    assert f"### Built-in skills (`{bi.resolve()}`)" in summary
+    assert str(ws_path) not in summary
+    assert str(bi_path) not in summary
     assert summary.count("(`skills`)") == 1
     assert "`alpha/SKILL.md`" in summary
     assert "`beta/SKILL.md`" in summary
+
+    # Selected project keeps both workspace and builtin roots absolute, without leaking project path.
+    project = tmp_path / "project"
+    project.mkdir()
+    project_summary = loader.build_skills_summary(workspace=project)
+    assert project_summary.count(str(ws_skills.resolve())) == 1
+    assert project_summary.count(str(bi.resolve())) == 1
+    assert str(project.resolve()) not in project_summary
 
 
 async def test_builtin_summary_root_supports_restricted_reference_search(tmp_path: Path) -> None:
@@ -406,194 +302,163 @@ async def test_builtin_summary_root_supports_restricted_reference_search(tmp_pat
     assert guide.read_text(encoding="utf-8") == "Choose a timezone"
 
 
-def test_build_skills_summary_keeps_absolute_roots_for_selected_project(tmp_path: Path) -> None:
-    workspace = tmp_path / "ws"
-    workspace_skills = workspace / "skills"
-    workspace_skills.mkdir(parents=True)
-    _write_skill(workspace_skills, "alpha", body="# Alpha")
-    builtin = tmp_path / "builtin"
-    _write_skill(builtin, "beta", body="# Beta")
-    project = tmp_path / "project"
-    project.mkdir()
-
-    summary = SkillsLoader(workspace, builtin_skills_dir=builtin).build_skills_summary(workspace=project)
-
-    assert summary.count(str(workspace_skills.resolve())) == 1
-    assert summary.count(str(builtin.resolve())) == 1
-    assert str(project.resolve()) not in summary
-
-
-def test_disabled_skills_excluded_from_get_always_skills(tmp_path: Path) -> None:
-    workspace = tmp_path / "ws"
-    ws_skills = workspace / "skills"
-    ws_skills.mkdir(parents=True)
-    _write_skill(ws_skills, "alpha", metadata_json={"always": True}, body="# Alpha")
-    _write_skill(ws_skills, "beta", metadata_json={"always": True}, body="# Beta")
-    builtin = tmp_path / "builtin"
-    builtin.mkdir()
-
-    loader = SkillsLoader(workspace, builtin_skills_dir=builtin, disabled_skills={"alpha"})
-    always = loader.get_always_skills()
-    assert "alpha" not in always
-    assert "beta" in always
-
-
-def test_explicit_skill_references_resolve_available_enabled_names_in_order(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+def test_explicit_skill_invocation_ordering_and_fast_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    workspace = tmp_path / "ws"
-    skills_root = workspace / "skills"
-    skills_root.mkdir(parents=True)
-    _write_skill(skills_root, "alpha", body="# Alpha")
-    _write_skill(skills_root, "beta", body="# Beta")
+    # Resolves only available, enabled skills in order without duplicates.
+    ws_res, bi_res = _make_dirs(tmp_path / "resolve")
+    _write_skill(ws_res / "skills", "alpha", body="# Alpha")
+    _write_skill(ws_res / "skills", "beta", body="# Beta")
     _write_skill(
-        skills_root,
+        ws_res / "skills",
         "blocked",
         metadata_json={"requires": {"env": ["MISSING_SKILL_TEST_ENV"]}},
         body="# Blocked",
     )
-    builtin = tmp_path / "builtin"
-    builtin.mkdir()
-    monkeypatch.delenv("MISSING_SKILL_TEST_ENV", raising=False)
-    loader = SkillsLoader(
-        workspace,
-        builtin_skills_dir=builtin,
-        disabled_skills={"beta"},
-    )
+    with monkeypatch.context() as mp:
+        mp.delenv("MISSING_SKILL_TEST_ENV", raising=False)
+        loader_res = SkillsLoader(ws_res, builtin_skills_dir=bi_res, disabled_skills={"beta"})
+        assert loader_res.get_explicitly_invoked_skills(
+            "Use $alpha, then $unknown, $alpha again, $beta, and $blocked."
+        ) == ["alpha"]
 
-    invoked = loader.get_explicitly_invoked_skills(
-        "Use $alpha, then $unknown, $alpha again, $beta, and $blocked."
-    )
-
-    assert invoked == ["alpha"]
-
-
-def test_multiple_explicit_skills_share_one_ordered_runtime_context(tmp_path: Path) -> None:
-    workspace = tmp_path / "ws"
-    skills_root = workspace / "skills"
-    skills_root.mkdir(parents=True)
-    _write_skill(skills_root, "alpha", body="Alpha instructions")
-    _write_skill(skills_root, "beta", body="Beta instructions")
-    _write_skill(
-        skills_root,
-        "always",
-        metadata_json={"always": True},
-        body="Always instructions",
-    )
-    builtin = tmp_path / "builtin"
-    builtin.mkdir()
-    loader = SkillsLoader(workspace, builtin_skills_dir=builtin)
-
-    context = loader.build_explicit_skill_runtime_context(
+    # Multiple explicit skills share one ordered runtime context and omit always-skills.
+    ws_ctx, bi_ctx = _make_dirs(tmp_path / "context")
+    _write_skill(ws_ctx / "skills", "alpha", body="Alpha instructions")
+    _write_skill(ws_ctx / "skills", "beta", body="Beta instructions")
+    _write_skill(ws_ctx / "skills", "always", metadata_json={"always": True}, body="Always instructions")
+    context = SkillsLoader(ws_ctx, builtin_skills_dir=bi_ctx).build_explicit_skill_runtime_context(
         "Use $beta, then $alpha, $beta again, and $always."
     )
-
     assert context is not None
     assert context.source == "explicit_skills"
     assert context.content.count("### Skill: beta") == 1
     assert context.content.count("### Skill: alpha") == 1
-    assert context.content.index("### Skill: beta") < context.content.index(
-        "### Skill: alpha"
-    )
+    assert context.content.index("### Skill: beta") < context.content.index("### Skill: alpha")
     assert "### Skill: always" not in context.content
 
+    # Plain message without explicit $references skips skill discovery completely.
+    loader_plain = SkillsLoader(tmp_path / "plain")
+    with monkeypatch.context() as mp:
+        mp.setattr(
+            loader_plain,
+            "_discover_skills",
+            lambda: pytest.fail("ordinary chat must not scan skills for explicit references"),
+        )
+        assert loader_plain.build_explicit_skill_runtime_context("Explain this project") is None
 
-def test_plain_message_skips_explicit_skill_discovery(tmp_path: Path, monkeypatch) -> None:
-    loader = SkillsLoader(tmp_path)
 
-    def unexpected_discovery():
-        pytest.fail("ordinary chat must not scan skills for explicit references")
-
-    monkeypatch.setattr(loader, "_discover_skills", unexpected_discovery)
-    assert loader.build_explicit_skill_runtime_context("Explain this project") is None
-
-
-@pytest.mark.parametrize("explicit", [False, True])
-def test_prompt_reads_skills_once_and_refreshes_on_next_build(
-    tmp_path: Path, monkeypatch, explicit: bool,
+def test_prompt_and_context_skill_reads_cache_refresh_and_aliases(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
-    builtin = tmp_path / "builtin"
-    builtin.mkdir()
-    skills = workspace / "skills"
-    alpha = _write_skill(skills, "alpha", metadata_json={"always": True}, body="First instructions")
-    beta = _write_skill(skills, "beta", metadata_json={"requires": {"bins": ["prompt-test-cli"]}})
-    builder = ContextBuilder(workspace)
-    builder.skills = SkillsLoader(workspace, builtin_skills_dir=builtin)
-    documents = {alpha, beta}
-    reads: list[Path] = []
-    parses: list[str] = []
-    original_read = Path.read_text
-    original_parse = agent_skills.parse_skill_metadata
-    original_discover = builder.skills._discover_skills
-    discoveries = 0
-    command_available = False
-    checks: list[str] = []
+    # Prompt builds read/parse/discover each skill once and refresh on the next build.
+    for explicit in (False, True):
+        case_dir = tmp_path / f"prompt_explicit_{explicit}"
+        workspace = case_dir / "workspace"
+        workspace.mkdir(parents=True)
+        builtin = case_dir / "builtin"
+        builtin.mkdir()
+        skills = workspace / "skills"
+        alpha = _write_skill(skills, "alpha", metadata_json={"always": True}, body="First instructions")
+        beta = _write_skill(skills, "beta", metadata_json={"requires": {"bins": ["prompt-test-cli"]}})
+        builder = ContextBuilder(workspace)
+        builder.skills = SkillsLoader(workspace, builtin_skills_dir=builtin)
+        documents = {alpha, beta}
+        reads: list[Path] = []
+        parses: list[str] = []
+        original_read = Path.read_text
+        original_parse = agent_skills.parse_skill_metadata
+        original_discover = builder.skills._discover_skills
+        discoveries = 0
+        command_available = False
+        checks: list[str] = []
 
-    def discover():
-        nonlocal discoveries
-        discoveries += 1
-        return original_discover()
+        def discover():
+            nonlocal discoveries
+            discoveries += 1
+            return original_discover()
 
-    def read(path, *args, **kwargs):
-        if path in documents:
-            reads.append(path)
-        return original_read(path, *args, **kwargs)
+        def read(path, *args, **kwargs):
+            if path in documents:
+                reads.append(path)
+            return original_read(path, *args, **kwargs)
 
-    def parse(content):
-        parses.append(content)
-        return original_parse(content)
+        def parse(content):
+            parses.append(content)
+            return original_parse(content)
 
-    def which(command):
-        checks.append(command)
-        return "installed-command" if command_available else None
+        def which(command):
+            checks.append(command)
+            return "installed-command" if command_available else None
 
-    def build_prompt():
-        if explicit:
-            messages = builder.build_messages(history=[], current_message="Use $alpha and $beta")
-            return "\n".join(message["content"] for message in messages)
-        return builder.build_system_prompt()
+        def build_prompt():
+            if explicit:
+                messages = builder.build_messages(history=[], current_message="Use $alpha and $beta")
+                return "\n".join(message["content"] for message in messages)
+            return builder.build_system_prompt()
 
-    monkeypatch.setattr(builder.skills, "_discover_skills", discover)
-    monkeypatch.setattr(Path, "read_text", read)
-    monkeypatch.setattr(agent_skills, "parse_skill_metadata", parse)
-    monkeypatch.setattr("nanobot.agent.skills.shutil.which", which)
-    first = build_prompt()
-    assert "First instructions" in first
-    assert "**beta**" not in first
-    assert discoveries == 1
-    assert all(reads.count(path) == 1 for path in documents)
-    assert len(parses) == len(documents)
-    assert checks == ["prompt-test-cli"]
+        with monkeypatch.context() as mp:
+            mp.setattr(builder.skills, "_discover_skills", discover)
+            mp.setattr(Path, "read_text", read)
+            mp.setattr(agent_skills, "parse_skill_metadata", parse)
+            mp.setattr("nanobot.agent.skills.shutil.which", which)
 
-    alpha.write_text(original_read(alpha).replace("First instructions", "Updated instructions"), encoding="utf-8")
-    beta.write_text(original_read(beta).replace("---\n", "---\ndescription: Updated description\n", 1), encoding="utf-8")
-    command_available = True
-    documents.add(_write_skill(skills, "gamma", body="New skill"))
-    reads.clear()
-    parses.clear()
-    checks.clear()
-    second = build_prompt()
-    assert "Updated instructions" in second and "First instructions" not in second
-    assert "Updated description" in second
-    assert "**beta**" in second
-    assert "**gamma**" in second
-    assert discoveries == 2
-    assert all(reads.count(path) == 1 for path in documents)
-    assert len(parses) == len(documents)
-    assert checks == ["prompt-test-cli"]
+            first = build_prompt()
+            assert "First instructions" in first
+            assert "**beta**" not in first
+            assert discoveries == 1
+            assert all(reads.count(path) == 1 for path in documents)
+            assert len(parses) == len(documents)
+            assert checks == ["prompt-test-cli"]
+
+            alpha.write_text(original_read(alpha).replace("First instructions", "Updated instructions"), encoding="utf-8")
+            beta.write_text(original_read(beta).replace("---\n", "---\ndescription: Updated description\n", 1), encoding="utf-8")
+            command_available = True
+            documents.add(_write_skill(skills, "gamma", body="New skill"))
+            reads.clear()
+            parses.clear()
+            checks.clear()
+
+            second = build_prompt()
+            assert "Updated instructions" in second and "First instructions" not in second
+            assert "Updated description" in second
+            assert "**beta**" in second
+            assert "**gamma**" in second
+            assert discoveries == 2
+            assert all(reads.count(path) == 1 for path in documents)
+            assert len(parses) == len(documents)
+            assert checks == ["prompt-test-cli"]
+
+    # Context skill loading resolves aliases, observes captured sources, and shares one discovery.
+    alias_dir = tmp_path / "aliases"
+    canonical_path = _write_skill(alias_dir / "skills", "canonical", metadata_json={}, body="# Instructions")
+    loader = SkillsLoader(alias_dir, builtin_skills_dir=alias_dir / "builtin")
+    discover_orig = loader._discover_skills
+    alias_discoveries: list[bool] = []
+
+    def counted_discovery():
+        alias_discoveries.append(True)
+        return discover_orig()
+
+    with monkeypatch.context() as mp:
+        mp.setattr(loader, "_skill_aliases", lambda: {"legacy": "canonical"})
+        mp.setattr(loader, "_discover_skills", counted_discovery)
+        with capture_sources() as sources:
+            content = loader.load_skills_for_context(["legacy", "canonical"])
+    assert content.count("# Instructions") == 2
+    assert [source.path for source in sources.sources] == [canonical_path, canonical_path]
+    assert all(source.content == "# Instructions" for source in sources.sources)
+    assert len(alias_discoveries) == 1
 
 
-def test_build_skills_summary_folded_description(tmp_path: Path) -> None:
-    workspace = tmp_path / "ws"
-    ws_skills = workspace / "skills"
-    ws_skills.mkdir(parents=True)
-    skill_dir = ws_skills / "pdf"
-    skill_dir.mkdir(parents=True)
-    skill_path = skill_dir / "SKILL.md"
-    skill_path.write_text(
+def test_skill_metadata_yaml_descriptions_types_and_null_requirements(tmp_path: Path) -> None:
+    ws, bi = _make_dirs(tmp_path / "yaml_meta")
+    ws_skills = ws / "skills"
+
+    # Folded `>` description renders in skills summary.
+    pdf_dir = ws_skills / "pdf"
+    pdf_dir.mkdir(parents=True)
+    (pdf_dir / "SKILL.md").write_text(
         "---\n"
         "name: pdf\n"
         "description: >\n"
@@ -602,23 +467,11 @@ def test_build_skills_summary_folded_description(tmp_path: Path) -> None:
         "---\n\n# PDF Skill\n",
         encoding="utf-8",
     )
-    builtin = tmp_path / "builtin"
-    builtin.mkdir()
 
-    loader = SkillsLoader(workspace, builtin_skills_dir=builtin)
-    summary = loader.build_skills_summary()
-    assert "pdf" in summary
-    assert "visual quality" in summary
-
-
-def test_build_skills_summary_literal_description(tmp_path: Path) -> None:
-    workspace = tmp_path / "ws"
-    ws_skills = workspace / "skills"
-    ws_skills.mkdir(parents=True)
-    skill_dir = ws_skills / "multi"
-    skill_dir.mkdir(parents=True)
-    skill_path = skill_dir / "SKILL.md"
-    skill_path.write_text(
+    # Literal `|` description preserves multi-line metadata text.
+    multi_dir = ws_skills / "multi"
+    multi_dir.mkdir(parents=True)
+    (multi_dir / "SKILL.md").write_text(
         "---\n"
         "name: multi\n"
         "description: |\n"
@@ -627,27 +480,12 @@ def test_build_skills_summary_literal_description(tmp_path: Path) -> None:
         "---\n\n# Multi\n",
         encoding="utf-8",
     )
-    builtin = tmp_path / "builtin"
-    builtin.mkdir()
 
-    loader = SkillsLoader(workspace, builtin_skills_dir=builtin)
-    meta = loader.get_skill_metadata("multi")
-    assert meta is not None
-    desc = meta.get("description")
-    assert isinstance(desc, str)
-    assert "Line one" in desc
-    assert "Line two" in desc
-
-
-def test_get_skill_metadata_handles_yaml_types(tmp_path: Path) -> None:
-    workspace = tmp_path / "ws"
-    ws_skills = workspace / "skills"
-    ws_skills.mkdir(parents=True)
-    skill_dir = ws_skills / "typed"
-    skill_dir.mkdir(parents=True)
+    # YAML types (`always: true` and JSON dict `metadata`).
+    typed_dir = ws_skills / "typed"
+    typed_dir.mkdir(parents=True)
     payload = json.dumps({"nanobot": {"requires": {"bins": ["gh"]}, "always": True}}, separators=(",", ":"))
-    skill_path = skill_dir / "SKILL.md"
-    skill_path.write_text(
+    (typed_dir / "SKILL.md").write_text(
         "---\n"
         "name: typed\n"
         f"metadata: {payload}\n"
@@ -655,26 +493,9 @@ def test_get_skill_metadata_handles_yaml_types(tmp_path: Path) -> None:
         "---\n\n# Typed\n",
         encoding="utf-8",
     )
-    builtin = tmp_path / "builtin"
-    builtin.mkdir()
 
-    loader = SkillsLoader(workspace, builtin_skills_dir=builtin)
-    meta = loader.get_skill_metadata("typed")
-    assert meta is not None
-    assert meta.get("always") is True
-    assert isinstance(meta.get("metadata"), dict)
-
-
-def test_check_requirements_tolerates_null_requires_and_lists(tmp_path: Path) -> None:
-    workspace = tmp_path / "ws"
-    ws_skills = workspace / "skills"
-    ws_skills.mkdir(parents=True)
-    _write_skill(
-        ws_skills,
-        "null-requires",
-        metadata_json={"always": True, "requires": None},
-        body="# Null requires",
-    )
+    # Null requires / null bins&env / null elements are tolerated.
+    _write_skill(ws_skills, "null-requires", metadata_json={"always": True, "requires": None}, body="# Null requires")
     _write_skill(
         ws_skills,
         "null-bins",
@@ -687,15 +508,28 @@ def test_check_requirements_tolerates_null_requires_and_lists(tmp_path: Path) ->
         metadata_json={"always": True, "requires": {"bins": [None, ""], "env": [None]}},
         body="# Null elems",
     )
-    builtin = tmp_path / "builtin"
-    builtin.mkdir()
-    loader = SkillsLoader(workspace, builtin_skills_dir=builtin)
 
-    assert loader._check_requirements(loader._get_skill_meta("null-requires")) is True
-    assert loader._check_requirements(loader._get_skill_meta("null-bins")) is True
-    assert loader._check_requirements(loader._get_skill_meta("null-elems")) is True
-    always = loader.get_always_skills()
-    assert set(always) >= {"null-requires", "null-bins", "null-elems"}
+    loader = SkillsLoader(ws, builtin_skills_dir=bi)
+
+    summary = loader.build_skills_summary()
+    assert "pdf" in summary
+    assert "visual quality" in summary
+
+    multi_meta = loader.get_skill_metadata("multi")
+    assert multi_meta is not None
+    desc = multi_meta.get("description")
+    assert isinstance(desc, str)
+    assert "Line one" in desc
+    assert "Line two" in desc
+
+    typed_meta = loader.get_skill_metadata("typed")
+    assert typed_meta is not None
+    assert typed_meta.get("always") is True
+    assert isinstance(typed_meta.get("metadata"), dict)
+
+    for skill_name in ("null-requires", "null-bins", "null-elems"):
+        assert loader._check_requirements(loader._get_skill_meta(skill_name)) is True, skill_name
+    assert set(loader.get_always_skills()) >= {"null-requires", "null-bins", "null-elems"}
     listed = {e["name"] for e in loader.list_skills(filter_unavailable=True)}
     assert {"null-requires", "null-bins", "null-elems"} <= listed
     assert loader.get_skill_requirements("null-requires") == {
@@ -704,25 +538,3 @@ def test_check_requirements_tolerates_null_requires_and_lists(tmp_path: Path) ->
         "missing_bins": [],
         "missing_env": [],
     }
-
-
-def test_context_skills_observe_resolved_alias_and_share_discovery(tmp_path, monkeypatch):
-    from nanobot.context_sources import capture_sources
-
-    path = _write_skill(tmp_path / "skills", "canonical", metadata_json={}, body="# Instructions")
-    loader = SkillsLoader(tmp_path, builtin_skills_dir=tmp_path / "builtin")
-    monkeypatch.setattr(loader, "_skill_aliases", lambda: {"legacy": "canonical"})
-    discover = loader._discover_skills
-    discoveries = []
-
-    def counted_discovery():
-        discoveries.append(True)
-        return discover()
-
-    monkeypatch.setattr(loader, "_discover_skills", counted_discovery)
-    with capture_sources() as sources:
-        content = loader.load_skills_for_context(["legacy", "canonical"])
-    assert content.count("# Instructions") == 2
-    assert [source.path for source in sources.sources] == [path, path]
-    assert all(source.content == "# Instructions" for source in sources.sources)
-    assert len(discoveries) == 1

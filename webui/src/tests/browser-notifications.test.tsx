@@ -27,7 +27,7 @@ function LifecycleHarness({ settings = true }: { settings?: boolean }) {
     onChangeLocalPrefs={(update) => writeLocalPreferences(typeof update === "function" ? update(readLocalPreferences()) : update)} /> : null;
 }
 
-beforeEach(() => {
+function setupNotificationEnv() {
   vi.stubGlobal("isSecureContext", true);
   vi.stubGlobal("Notification", { permission: "default", requestPermission });
   vi.stubGlobal("MessageChannel", class {
@@ -35,16 +35,17 @@ beforeEach(() => {
     port2 = { reply: (data: unknown) => this.port1.onmessage?.({ data } as MessageEvent) };
   });
   Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: Object.assign(new EventTarget(), { getRegistration, controller: worker }) });
-  getRegistration.mockResolvedValue({ active: worker });
-  postMessage.mockImplementation((data, ports) => { queueMicrotask(() => ports[0].reply(data.type === "nanobot:notification-probe" ? "ready" : "submitted")); });
-  requestPermission.mockImplementation(() => {
+  getRegistration.mockReset().mockResolvedValue({ active: worker });
+  postMessage.mockReset().mockImplementation((data, ports) => { queueMicrotask(() => ports[0].reply(data.type === "nanobot:notification-probe" ? "ready" : "submitted")); });
+  requestPermission.mockReset().mockImplementation(() => {
     vi.stubGlobal("Notification", { permission: "granted", requestPermission });
     return Promise.resolve("granted");
   });
   Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
   writeLocalPreferences({ ...DEFAULT_LOCAL_PREFS, browserNotifications: true });
-});
-afterEach(() => {
+}
+
+function teardownNotificationEnv() {
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -53,64 +54,75 @@ afterEach(() => {
   delete (navigator as unknown as { serviceWorker?: unknown }).serviceWorker;
   Reflect.deleteProperty(document, "visibilityState");
   localStorage.clear();
-});
+}
+
+function resetNotificationEnv() {
+  teardownNotificationEnv();
+  setupNotificationEnv();
+}
+
+beforeEach(setupNotificationEnv);
+afterEach(teardownNotificationEnv);
 
 describe("notification permission and delivery boundary", () => {
-  it("distinguishes insecure contexts, missing APIs, and browser denial", () => {
+  it("validates permission boundaries, synchronous gesture requests, registration failures, and wait timeouts", async () => {
+    // Insecure context, missing API, and browser denial.
     vi.stubGlobal("isSecureContext", false);
     expect(notificationProblem()).toBe("insecure");
-    vi.stubGlobal("isSecureContext", true); // Includes localhost, decided by the browser.
+    vi.stubGlobal("isSecureContext", true);
     vi.stubGlobal("Notification", undefined);
     expect(notificationProblem()).toBe("unsupported");
     vi.stubGlobal("Notification", { permission: "denied" });
     expect(notificationProblem()).toBe("denied");
-  });
+    resetNotificationEnv();
 
-  it.each(["default", "denied"])("reports a permission response of %s", async (permission) => {
-    requestPermission.mockResolvedValue(permission);
-    expect(await enableBrowserNotifications()).toBe(permission === "default" ? "dismissed" : "denied");
-  });
+    // Permission responses default/denied.
+    for (const permission of ["default", "denied"] as const) {
+      requestPermission.mockResolvedValue(permission);
+      expect(await enableBrowserNotifications(), permission).toBe(permission === "default" ? "dismissed" : "denied");
+      resetNotificationEnv();
+    }
 
-  it("requests permission synchronously from the user gesture and requires an active worker", async () => {
+    // Requests permission synchronously from user gesture and requires an active worker.
     const enabling = enableBrowserNotifications();
     expect(requestPermission).toHaveBeenCalledTimes(1);
     expect(await enabling).toBeNull();
     getRegistration.mockResolvedValue({ installing: worker });
     expect(await enableBrowserNotifications()).toBe("workerUnavailable");
-  });
+    resetNotificationEnv();
 
-  it("handles permission and registration failures without rejected promises", async () => {
+    // Handles permission and registration failures without rejected promises.
     requestPermission.mockRejectedValue(new Error("permission blocked"));
     expect(await enableBrowserNotifications()).toBe("permissionFailed");
     requestPermission.mockResolvedValue("granted");
     getRegistration.mockRejectedValue(new Error("storage blocked"));
     expect(await enableBrowserNotifications()).toBe("workerUnavailable");
-  });
+    resetNotificationEnv();
 
-  it("bounds registration and worker response waits", async () => {
+    // Bounds registration and worker response waits.
     vi.useFakeTimers();
     vi.stubGlobal("Notification", { permission: "granted" });
     getRegistration.mockImplementationOnce(() => new Promise(() => {}));
-    const enabling = enableBrowserNotifications();
+    const boundedEnable = enableBrowserNotifications();
     await vi.advanceTimersByTimeAsync(5_001);
-    expect(await enabling).toBe("workerUnavailable");
+    expect(await boundedEnable).toBe("workerUnavailable");
     postMessage.mockImplementation(() => {});
     const showing = showBrowserNotification("Task completed", { key: "one", url: notificationChatUrl("one", false) });
     await vi.advanceTimersByTimeAsync(5_001);
     expect(await showing).toBe("workerUnavailable");
-  });
+    resetNotificationEnv();
 
-  it("reports an older active worker that does not understand the notification protocol", async () => {
+    // Reports an older active worker that does not understand the notification protocol.
     vi.useFakeTimers();
     vi.stubGlobal("Notification", { permission: "granted" });
     postMessage.mockImplementation(() => {});
-    const enabling = enableBrowserNotifications();
+    const legacyEnable = enableBrowserNotifications();
     await vi.advanceTimersByTimeAsync(5_001);
-    expect(await enabling).toBe("workerUnavailable");
+    expect(await legacyEnable).toBe("workerUnavailable");
     expect(requestPermission).not.toHaveBeenCalled();
   });
 
-  it("uses the worker without constructing Notification, and isolates a post failure", async () => {
+  it("delivers via worker without Notification constructor, skips when visible/disabled, gates reply previews, and builds credential-free URLs", async () => {
     const constructor = vi.fn(() => { throw new TypeError("Mobile constructor unavailable"); });
     vi.stubGlobal("Notification", Object.assign(constructor, { permission: "granted" }));
     const options = { key: "one", url: notificationChatUrl("one", false) };
@@ -118,11 +130,10 @@ describe("notification permission and delivery boundary", () => {
     expect(constructor).not.toHaveBeenCalled();
     postMessage.mockImplementation(() => { throw new Error("worker stopped"); });
     expect(await showBrowserNotification("Task completed", options)).toBe("workerUnavailable");
-  });
+    resetNotificationEnv();
 
-  it("does not notify while visible, disabled, or disabled during a lookup", async () => {
+    // Does not notify while visible, disabled, or disabled during lookup.
     vi.stubGlobal("Notification", { permission: "granted" });
-    const options = { key: "one", url: notificationChatUrl("one", false) };
     Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
     expect(await showBrowserNotification("Task completed", options)).toBe("skipped");
     Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
@@ -134,24 +145,23 @@ describe("notification permission and delivery boundary", () => {
     expect(await pending).toBe("skipped");
     expect(await showBrowserNotification("Task completed", options)).toBe("skipped");
     expect(postMessage).not.toHaveBeenCalled();
-  });
+    resetNotificationEnv();
 
-  it("does not send reply text to the worker when preview is turned off during lookup", async () => {
+    // Does not send reply text to the worker when preview is turned off during lookup.
     vi.stubGlobal("Notification", { permission: "granted" });
     writeLocalPreferences({ ...readLocalPreferences(), notificationReplyPreview: true });
-    const pending = showBrowserNotification("Task completed", {
+    const previewPending = showBrowserNotification("Task completed", {
       key: "one",
       url: notificationChatUrl("one", false),
       readPreview: () => ({ title: "secret prompt", body: "secret" }),
     });
     writeLocalPreferences({ ...readLocalPreferences(), notificationReplyPreview: false });
-    expect(await pending).toBe("submitted");
+    expect(await previewPending).toBe("submitted");
     expect(postMessage.mock.calls[0][0].body).toBe("Task completed");
     expect(postMessage.mock.calls[0][0].title).toBeUndefined();
     expect(JSON.stringify(postMessage.mock.calls[0][0])).not.toContain("secret");
-  });
 
-  it("keeps links on this gateway without copying query credentials", () => {
+    // Keeps links on this gateway without copying query credentials.
     window.history.replaceState(null, "", "/?token=secret#/chat/old");
     expect(notificationChatUrl("a/b", false)).toBe(`${window.location.origin}/#/chat/websocket%3Aa%2Fb`);
     expect(notificationChatUrl("temp", true)).toBe(`${window.location.origin}/#/temporary/temp`);
@@ -160,7 +170,7 @@ describe("notification permission and delivery boundary", () => {
 });
 
 describe("notification settings", () => {
-  it("keeps completion sound independent when browser notifications are unavailable", () => {
+  it("keeps sound independent, explains unavailable support, and supports permission retry, test, disable, and opt-in reply preview", async () => {
     vi.stubGlobal("Notification", undefined);
     function Page() {
       const [preferences, setPreferences] = useState(DEFAULT_LOCAL_PREFS);
@@ -173,16 +183,15 @@ describe("notification settings", () => {
     fireEvent.click(sound);
     expect(sound).toHaveAttribute("aria-checked", "true");
     expect(screen.getByRole("switch", { name: "Browser notifications" })).toHaveAttribute("aria-checked", "false");
-  });
+    resetNotificationEnv();
 
-  it("explains unavailable notification support beside a disabled switch", () => {
     vi.stubGlobal("Notification", undefined);
     render(<Harness />);
     expect(screen.getByRole("switch", { name: "Browser notifications" })).toBeDisabled();
     expect(screen.getByRole("status")).toHaveTextContent("This browser doesn’t support notifications");
-  });
+    resetNotificationEnv();
 
-  it("reports dismissal and lets the user retry, test, and disable", async () => {
+    // Reports dismissal and lets the user retry, test, and disable.
     requestPermission.mockResolvedValueOnce("default").mockImplementationOnce(() => {
       vi.stubGlobal("Notification", { permission: "granted", requestPermission });
       return Promise.resolve("granted");
@@ -200,28 +209,25 @@ describe("notification settings", () => {
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-checked", "false");
     expect(screen.queryByRole("button", { name: "Test notification" })).not.toBeInTheDocument();
-  });
+    resetNotificationEnv();
 
-  it("shows reply preview toggle only when notifications are enabled and keeps it opt-in", async () => {
+    // Shows reply preview toggle only when notifications are enabled and keeps it opt-in.
     vi.stubGlobal("Notification", { permission: "granted", requestPermission });
     render(<Harness />);
     expect(screen.queryByRole("switch", { name: "Show reply preview" })).not.toBeInTheDocument();
-
     const notificationsToggle = screen.getByRole("switch", { name: "Browser notifications" });
     fireEvent.click(notificationsToggle);
     const previewToggle = await screen.findByRole("switch", { name: "Show reply preview" });
     expect(previewToggle).toHaveAttribute("aria-checked", "false");
-
     fireEvent.click(previewToggle);
     expect(previewToggle).toHaveAttribute("aria-checked", "true");
     fireEvent.click(previewToggle);
     expect(previewToggle).toHaveAttribute("aria-checked", "false");
-
     fireEvent.click(notificationsToggle);
     expect(screen.queryByRole("switch", { name: "Show reply preview" })).not.toBeInTheDocument();
   });
 
-  it("reconciles revocation outside settings and requires opt-in after regranting permission", async () => {
+  it("reconciles external revocation, supports unavailable worker retry, and ignores late permission results after unmount", async () => {
     vi.stubGlobal("Notification", { permission: "granted" });
     writeLocalPreferences({ ...DEFAULT_LOCAL_PREFS, browserNotifications: true, notificationSound: true });
     const { rerender } = render(<LifecycleHarness settings={false} />);
@@ -238,9 +244,9 @@ describe("notification settings", () => {
     expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "false");
     fireEvent.click(screen.getByRole("switch"));
     await waitFor(() => expect(screen.getByRole("switch", { name: "Browser notifications" })).toHaveAttribute("aria-checked", "true"));
-  });
+    resetNotificationEnv();
 
-  it("allows opt-out and an explicit readiness retry when the worker is unavailable", async () => {
+    // Allows opt-out and an explicit readiness retry when the worker is unavailable.
     vi.stubGlobal("Notification", { permission: "granted" });
     getRegistration.mockResolvedValue(null);
     render(<Harness enabled />);
@@ -253,9 +259,9 @@ describe("notification settings", () => {
     fireEvent.click(retry);
     await waitFor(() => expect(screen.queryByRole("button", { name: "Check again" })).not.toBeInTheDocument());
     expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "false");
-  });
+    resetNotificationEnv();
 
-  it("does not save late permission results after leaving settings", async () => {
+    // Does not save late permission results after leaving settings.
     let resolve!: (permission: string) => void;
     requestPermission.mockImplementation(() => new Promise((done) => { resolve = done; }));
     const save = vi.fn();
@@ -267,7 +273,7 @@ describe("notification settings", () => {
   });
 });
 
-it("subscribes outside a chat, uses generic localized text, and cleans up", async () => {
+it("subscribes to task notices with localized text, opt-in reply previews, and cancellation/interruption/recovery keying", async () => {
   vi.stubGlobal("Notification", { permission: "granted" });
   await i18n.changeLanguage("zh-CN");
   let handler!: (notice: TaskNotice) => void;
@@ -275,52 +281,54 @@ it("subscribes outside a chat, uses generic localized text, and cleans up", asyn
   const client = { readTurnReply: vi.fn(), readTurnPrompt: vi.fn(), onTaskNotice: (value: typeof handler) => { handler = value; return unsubscribe; } };
   const { unmount } = render(<BrowserNotifications client={client} />);
   writeLocalPreferences({ ...readLocalPreferences(), notificationReplyPreview: true });
-  const event = { event: "turn_end", chat_id: "other", turn_id: "turn", outcome: "failed", failure_message: "PRIVATE TOKEN" } as const;
-  handler({ event, temporary: false });
+  const failedEvent = { event: "turn_end", chat_id: "other", turn_id: "turn", outcome: "failed", failure_message: "PRIVATE TOKEN" } as const;
+  handler({ event: failedEvent, temporary: false });
   await waitFor(() => expect(postMessage).toHaveBeenCalled());
   expect(postMessage.mock.calls[0][0]).toMatchObject({ body: "任务失败，点击查看详情。", url: notificationChatUrl("other", false) });
   expect(JSON.stringify(postMessage.mock.calls[0][0])).not.toContain("PRIVATE TOKEN");
   expect(client.readTurnReply).not.toHaveBeenCalled();
   expect(client.readTurnPrompt).not.toHaveBeenCalled();
-  expect(taskNoticeKey({ event, temporary: false })).toBe('["other","turn","end"]');
+  expect(taskNoticeKey({ event: failedEvent, temporary: false })).toBe('["other","turn","end"]');
   unmount();
   expect(unsubscribe).toHaveBeenCalledOnce();
-});
+  resetNotificationEnv();
 
-it("previews only the completed turn with a reply, after opt-in", async () => {
+  // Previews only the completed turn with a reply, after opt-in.
   vi.stubGlobal("Notification", { permission: "granted" });
   await i18n.changeLanguage("en");
-  let handler!: (notice: TaskNotice) => void;
   const readTurnReply = vi.fn((chat: string, turn: string) => chat === "one" && turn === "second" ? "Two tests passed." : undefined);
   const readTurnPrompt = vi.fn((chat: string, turn: string) => chat === "one" && turn === "second" ? "Run the suite" : undefined);
   render(<BrowserNotifications client={{ readTurnReply, readTurnPrompt, onTaskNotice: (value) => { handler = value; return () => {}; } }} />);
-  const event = { event: "turn_end", chat_id: "one", turn_id: "first" } as const;
-  handler({ event, temporary: false });
+  const completeEvent = { event: "turn_end", chat_id: "one", turn_id: "first" } as const;
+  handler({ event: completeEvent, temporary: false });
   await waitFor(() => expect(postMessage).toHaveBeenCalledTimes(1));
   expect(readTurnReply).not.toHaveBeenCalled();
   expect(readTurnPrompt).not.toHaveBeenCalled();
   writeLocalPreferences({ ...readLocalPreferences(), notificationReplyPreview: true });
-  handler({ event: { ...event, turn_id: "second" }, temporary: false });
+  handler({ event: { ...completeEvent, turn_id: "second" }, temporary: false });
   handler({ event: { event: "turn_end", chat_id: "temp", turn_id: "empty" }, temporary: true });
   await waitFor(() => expect(postMessage).toHaveBeenCalledTimes(3));
   expect(postMessage.mock.calls[1][0]).toMatchObject({ title: "Run the suite", body: "Two tests passed.", url: notificationChatUrl("one", false) });
   expect(postMessage.mock.calls[2][0]).toMatchObject({ body: "Task completed. Click to view the result.", url: notificationChatUrl("temp", true) });
   expect(postMessage.mock.calls[2][0].title).toBeUndefined();
-});
+  resetNotificationEnv();
 
-it("does not report cancellation or interruption as completion", async () => {
+  // Does not report cancellation or interruption as completion.
   vi.stubGlobal("Notification", { permission: "granted" });
-  await i18n.changeLanguage("en");
-  let handler!: (notice: TaskNotice) => void;
-  const client = { readTurnReply: vi.fn(), readTurnPrompt: vi.fn(), onTaskNotice: (value: typeof handler) => { handler = value; return () => {}; } };
-  render(<BrowserNotifications client={client} />);
-  const event = { event: "turn_end", chat_id: "one", turn_id: "turn", outcome: "cancelled" } as const;
-  handler({ event, temporary: false });
-  expect(taskNoticeKey({ event, temporary: false })).toBeNull();
+  const outcomeClient = { readTurnReply: vi.fn(), readTurnPrompt: vi.fn(), onTaskNotice: (value: typeof handler) => { handler = value; return () => {}; } };
+  render(<BrowserNotifications client={outcomeClient} />);
+  const cancelledEvent = { event: "turn_end", chat_id: "one", turn_id: "turn", outcome: "cancelled" } as const;
+  handler({ event: cancelledEvent, temporary: false });
+  expect(taskNoticeKey({ event: cancelledEvent, temporary: false })).toBeNull();
   expect(postMessage).not.toHaveBeenCalled();
-  handler({ event: { ...event, outcome: "interrupted" }, temporary: false });
+  handler({ event: { ...cancelledEvent, outcome: "interrupted" }, temporary: false });
   await waitFor(() => expect(postMessage).toHaveBeenCalled());
   expect(postMessage.mock.calls[0][0]).toMatchObject({ body: "Task needs attention. Click to continue." });
+
+  // Keys recovery alerts by recovery identity, not by chat mounting.
+  const recoveryEvent = { event: "recovery_state", chat_id: "one", recovery_id: "attempt", status: "awaiting_user" } as const;
+  expect(taskNoticeKey({ event: recoveryEvent, temporary: false })).toBe('["one","attempt","awaiting_user"]');
+  expect(taskNoticeKey({ event: { ...recoveryEvent, status: "recovered" }, temporary: false })).toBeNull();
 });
 
 it("keeps validated notification navigation alive through sign-out and reveals the owning host", () => {
@@ -350,10 +358,4 @@ it("keeps validated notification navigation alive through sign-out and reveals t
   expect(window.location.hash).toBe("#/chat/websocket%3Aclicked");
   window.removeEventListener(NOTIFICATION_OPEN_EVENT, reveal);
   window.history.replaceState(null, "", "/");
-});
-
-it("keys recovery alerts by recovery identity, not by chat mounting", () => {
-  const event = { event: "recovery_state", chat_id: "one", recovery_id: "attempt", status: "awaiting_user" } as const;
-  expect(taskNoticeKey({ event, temporary: false })).toBe('["one","attempt","awaiting_user"]');
-  expect(taskNoticeKey({ event: { ...event, status: "recovered" }, temporary: false })).toBeNull();
 });

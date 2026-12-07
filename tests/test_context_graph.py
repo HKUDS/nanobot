@@ -18,7 +18,18 @@ def graph_from_build(build):
     return graph_from_observations([*sources.sources, *(sources.system_sources or [])])
 
 
-def test_markdown_discovers_only_real_local_links_without_reading_targets(tmp_path: Path):
+def test_source_receipt_markdown_links_tokens_cache_and_webui_boundary(tmp_path: Path, monkeypatch):
+    from collections import OrderedDict
+
+    import tiktoken
+
+    import nanobot.file_references as references
+    from nanobot.webui.history import fact_from_record, record_from_fact
+    from nanobot.webui.transcript import _client_projection_event
+
+    # Markdown discovers only real local links without reading targets
+    c1 = tmp_path / "md_links"
+    c1.mkdir()
     content = """[Guide](references/guide.md#setup)
 [Other][ref]
 
@@ -31,10 +42,49 @@ def test_markdown_discovers_only_real_local_links_without_reading_targets(tmp_pa
 [example](also-not-a-link.md)
 ```
 """
-    source = source_receipt(tmp_path / "SKILL.md", content)
-    assert source["links"] == [str(tmp_path / "references" / "guide.md"), str(tmp_path / "other.md")]
+    source = source_receipt(c1 / "SKILL.md", content)
+    assert source["links"] == [str(c1 / "references" / "guide.md"), str(c1 / "other.md")]
     graph = graph_from_sources([source])
     assert [node["state"] for node in graph["nodes"]] == ["loaded", "discovered", "discovered"]
+
+    # Source receipt counts ordinary tokens
+    with monkeypatch.context() as mp:
+        token_text = "Hello world <|endoftext|>"
+        encoding = tiktoken.get_encoding("cl100k_base")
+        mp.setattr(references, "get_token_encoding", lambda: encoding)
+        assert source_receipt(c1 / "source.txt", token_text)["tokens"] == len(encoding.encode_ordinary(token_text))
+
+    # Source analysis cache evicts by byte budget and preserves LRU results
+    c2 = tmp_path / "budget"
+    c2.mkdir()
+    with monkeypatch.context() as mp:
+        calls = []
+
+        class Parser:
+            def references(self, text):
+                calls.append(text)
+                yield text.strip() + ".md"
+
+        mp.setattr(references, "_analysis_cache", OrderedDict())
+        mp.setattr(references, "_analysis_bytes", 0)
+        mp.setattr(references, "_ANALYSIS_SOURCE_BYTES", 120)
+        mp.setitem(references.REFERENCE_PARSERS, ".budget", Parser())
+        budget_source = c2 / "source.budget"
+        first, second, third = (name.ljust(60) for name in ("first", "second", "third"))
+        for body in (first, second, first, third, first):
+            assert source_receipt(budget_source, body)["links"] == [str(c2 / (body.strip() + ".md"))]
+        assert calls == [first, second, third]
+        source_receipt(budget_source, second)
+        assert calls == [first, second, third, second]
+
+    # Graph survives WebUI history fact roundtrip and client projection
+    g = graph_from_sources([source_receipt(c1 / "guide.md", "Read me")])
+    event = {"event": "model_request", "request_id": "request", "run_id": "run",
+             "sequence": 1, "phase": "completed", "context_graph": g}
+    restored = record_from_fact(fact_from_record(event), "websocket:context-test")
+    projected = _client_projection_event(restored, augment_user_media=None,
+                                         augment_assistant_media=None, augment_assistant_text=None)
+    assert projected["context_graph"] == g
 
 
 def test_repeated_source_analysis_resolves_links_in_the_current_directory(tmp_path: Path):
@@ -58,201 +108,152 @@ def test_repeated_source_analysis_resolves_links_in_the_current_directory(tmp_pa
     assert source_receipt(first / "SKILL.md", "[New](new.md)")["links"] == [str(first / "new.md")]
 
 
-def test_source_receipt_counts_ordinary_tokens(tmp_path: Path, monkeypatch):
-    import tiktoken
-
-    import nanobot.file_references as context_graph
-
-    content = "Hello world <|endoftext|>"
-    encoding = tiktoken.get_encoding("cl100k_base")
-    monkeypatch.setattr(context_graph, "get_token_encoding", lambda: encoding)
-    assert source_receipt(tmp_path / "source.txt", content)["tokens"] == len(encoding.encode_ordinary(content))
-
-
-@pytest.mark.asyncio
-async def test_prompt_working_set_reuses_analysis_and_invalidates_changed_content(tmp_path: Path, monkeypatch):
-    from nanobot.context_sources import PromptSource
-    from nanobot.file_references import MarkdownReferences
-    from nanobot.webui.context_observer import ContextGraphObserver
-
-    calls = []
-    original = MarkdownReferences.references
-
-    def references(self, content):
-        calls.append(content)
-        yield from original(self, content)
-
-    monkeypatch.setattr(MarkdownReferences, "references", references)
-    sources = tuple(PromptSource(tmp_path / f"{index}.md", f"{tmp_path} source {index}\n[Guide](guide.md)\n" + "text " * 1600)
-                    for index in range(20))
-    observer = ContextGraphObserver(None)
-    await observer.observe_prompt("chat", sources, {}, persistent=False)
-    await observer.observe_prompt("chat", sources, {}, persistent=False)
-    assert len(calls) == 20
-    moved = tuple(PromptSource(tmp_path / "other" / source.path.name, source.content) for source in sources)
-    await observer.observe_prompt("other-chat", moved, {}, persistent=False)
-    assert len(calls) == 20
-    graph = await observer.snapshot("other-chat", {}, persistent=False)
-    assert str(tmp_path / "other" / "guide.md") in {node["path"] for node in graph["nodes"]}
-    changed = (PromptSource(sources[0].path, f"{tmp_path}\n[New](new.md)"), *sources[1:])
-    await observer.observe_prompt("chat", changed, {}, persistent=False)
-    assert len(calls) == 21
-    graph = await observer.snapshot("chat", {}, persistent=False)
-    assert str(tmp_path / "new.md") in {node["path"] for node in graph["nodes"]}
-
-
-def test_source_analysis_evicts_by_budget_and_preserves_recent_results(tmp_path: Path, monkeypatch):
-    from collections import OrderedDict
-
-    import nanobot.file_references as references
-
-    calls = []
-
-    class Parser:
-        def references(self, content):
-            calls.append(content)
-            yield content.strip() + ".md"
-
-    monkeypatch.setattr(references, "_analysis_cache", OrderedDict())
-    monkeypatch.setattr(references, "_analysis_bytes", 0)
-    monkeypatch.setattr(references, "_ANALYSIS_SOURCE_BYTES", 120)
-    monkeypatch.setitem(references.REFERENCE_PARSERS, ".budget", Parser())
-    source = tmp_path / "source.budget"
-    first, second, third = (name.ljust(60) for name in ("first", "second", "third"))
-    for content in (first, second, first, third, first):
-        assert source_receipt(source, content)["links"] == [str(tmp_path / (content.strip() + ".md"))]
-    assert calls == [first, second, third]
-    source_receipt(source, second)
-    assert calls == [first, second, third, second]
-
-
-def test_system_sources_track_actual_injection_and_skill_metadata(tmp_path: Path):
-    from nanobot.agent.context import ContextBuilder
-
-    (tmp_path / "SOUL.md").write_text("Be precise", encoding="utf-8")
-    skill = tmp_path / "skills" / "example"
-    skill.mkdir(parents=True)
-    (skill / "SKILL.md").write_text("---\nname: example\ndescription: Example\n---\n[Reference](ref.md)", encoding="utf-8")
-    graph = graph_from_build(lambda: ContextBuilder(tmp_path).build_messages([], "Hello"))
-    by_path = {node["path"]: node for node in graph["nodes"]}
-    assert by_path[str(tmp_path / "SOUL.md")]["state"] == "loaded"
-    assert by_path[str(skill / "SKILL.md")]["state"] == "discovered"
-    assert str(skill / "ref.md") not in by_path
-
-
-def test_default_workspace_files_are_discoverable_without_claiming_loaded(tmp_path: Path):
+def test_context_builder_system_defaults_and_explicit_skill_sources(tmp_path: Path):
     from nanobot.agent.context import ContextBuilder
     from nanobot.utils.helpers import load_bundled_template
 
-    (tmp_path / "memory").mkdir()
+    # System sources track actual injection and skill metadata
+    c1 = tmp_path / "system"
+    c1.mkdir()
+    (c1 / "SOUL.md").write_text("Be precise", encoding="utf-8")
+    skill1 = c1 / "skills" / "example"
+    skill1.mkdir(parents=True)
+    (skill1 / "SKILL.md").write_text("---\nname: example\ndescription: Example\n---\n[Reference](ref.md)", encoding="utf-8")
+    graph1 = graph_from_build(lambda: ContextBuilder(c1).build_messages([], "Hello"))
+    by_path = {node["path"]: node for node in graph1["nodes"]}
+    assert by_path[str(c1 / "SOUL.md")]["state"] == "loaded"
+    assert by_path[str(skill1 / "SKILL.md")]["state"] == "discovered"
+    assert str(skill1 / "ref.md") not in by_path
+
+    # Default bundled workspace templates remain discoverable with 0 tokens
+    c2 = tmp_path / "defaults"
+    (c2 / "memory").mkdir(parents=True)
     for name in ("AGENTS.md", "USER.md", "memory/MEMORY.md"):
-        (tmp_path / name).write_text(load_bundled_template(name), encoding="utf-8")
-    nodes = graph_from_build(lambda: ContextBuilder(tmp_path).build_messages([], "Hello"))["nodes"]
+        (c2 / name).write_text(load_bundled_template(name), encoding="utf-8")
+    nodes2 = graph_from_build(lambda: ContextBuilder(c2).build_messages([], "Hello"))["nodes"]
     for name in ("AGENTS.md", "USER.md", "MEMORY.md"):
-        node = next(node for node in nodes if node["name"] == name)
+        node = next(n for n in nodes2 if n["name"] == name)
         assert node["state"] == "discovered"
         assert node["tokens"] == 0
 
-
-def test_graph_survives_webui_history_boundary(tmp_path: Path):
-    from nanobot.webui.history import fact_from_record, record_from_fact
-    from nanobot.webui.transcript import _client_projection_event
-
-    content = "Read me"
-    graph = graph_from_sources([source_receipt(tmp_path / "guide.md", content)])
-    event = {"event": "model_request", "request_id": "request", "run_id": "run",
-             "sequence": 1, "phase": "completed", "context_graph": graph}
-    restored = record_from_fact(fact_from_record(event), "websocket:context-test")
-    projected = _client_projection_event(restored, augment_user_media=None,
-                                         augment_assistant_media=None, augment_assistant_text=None)
-    assert projected["context_graph"] == graph
-
-
-def test_explicit_skill_sources_in_current_message(tmp_path: Path):
-    from nanobot.agent.context import ContextBuilder
-
-    skill = tmp_path / 'skills' / 'example'
-    skill.mkdir(parents=True)
-    (skill / 'SKILL.md').write_text('---\nname: example\ndescription: Example\n---\n[Guide](references/guide.md)', encoding='utf-8')
-    builder = ContextBuilder(tmp_path)
-    block = builder.skills.build_explicit_skill_runtime_context('$example')
+    # Explicit skill sources in current message
+    c3 = tmp_path / "explicit_skill"
+    skill3 = c3 / "skills" / "example"
+    skill3.mkdir(parents=True)
+    (skill3 / "SKILL.md").write_text("---\nname: example\ndescription: Example\n---\n[Guide](references/guide.md)", encoding="utf-8")
+    builder3 = ContextBuilder(c3)
+    block = builder3.skills.build_explicit_skill_runtime_context("$example")
     assert block is not None
-    graph = graph_from_build(lambda: builder.build_current_message('$example', runtime_context_blocks=[block]))
-    nodes = {node['path']: node for node in graph['nodes']}
-    assert nodes[str(skill / 'SKILL.md')]['state'] == 'loaded'
-    assert nodes[str(skill / 'references/guide.md')]['state'] == 'discovered'
-    assert graph['edges'] == [{'source': str(skill / 'SKILL.md'), 'target': str(skill / 'references/guide.md')}]
+    graph3 = graph_from_build(lambda: builder3.build_current_message("$example", runtime_context_blocks=[block]))
+    nodes3 = {node["path"]: node for node in graph3["nodes"]}
+    assert nodes3[str(skill3 / "SKILL.md")]["state"] == "loaded"
+    assert nodes3[str(skill3 / "references/guide.md")]["state"] == "discovered"
+    assert graph3["edges"] == [{"source": str(skill3 / "SKILL.md"), "target": str(skill3 / "references/guide.md")}]
+
+    # Image with explicit skill reports loaded skill source and edges
+    c4 = tmp_path / "image_skill"
+    skill4 = c4 / "skills" / "example"
+    skill4.mkdir(parents=True)
+    (skill4 / "SKILL.md").write_text("---\nname: example\ndescription: Example\n---\n[Guide](guide.md)")
+    image = c4 / "image.png"
+    image.write_bytes(bytes.fromhex("89504e470d0a1a0a") + b"image")
+    with capture_sources() as sources:
+        current = ContextBuilder(c4).build_current_message("$example", media=[str(image)])
+    assert isinstance(current["content"], list)
+    graph4 = graph_from_observations(sources.sources)
+    assert graph4["nodes"][0]["state"] == "loaded"
+    assert graph4["edges"] == [{"source": str(skill4 / "SKILL.md"), "target": str(skill4 / "guide.md")}]
 
 
-async def test_queued_skill_sources_reach_the_request(tmp_path: Path):
+@pytest.mark.asyncio
+async def test_async_context_observer_queued_skills_and_read_file_links(tmp_path: Path, monkeypatch):
     import asyncio
     from unittest.mock import AsyncMock, MagicMock
 
     from nanobot.agent.context import TranscriptInput
     from nanobot.agent.tools.context import RequestContext
+    from nanobot.agent.tools.filesystem import ReadFileTool
     from nanobot.bus.events import InboundMessage
     from nanobot.bus.queue import MessageBus
+    from nanobot.context_sources import PromptSource
+    from nanobot.events import EventSink
+    from nanobot.file_references import MarkdownReferences
     from nanobot.providers.base import LLMResponse
+    from nanobot.webui.context_observer import ContextGraphObserver, read_source
+    from nanobot.webui.context_source_hook import create_context_source_hook
 
-    skill = tmp_path / 'skills' / 'example'
+    # Prompt working set reuses analysis across chats and invalidates changed content
+    c1 = tmp_path / "observer"
+    c1.mkdir()
+    with monkeypatch.context() as mp:
+        calls = []
+        original = MarkdownReferences.references
+
+        def references(self, content):
+            calls.append(content)
+            yield from original(self, content)
+
+        mp.setattr(MarkdownReferences, "references", references)
+        sources = tuple(PromptSource(c1 / f"{index}.md", f"{c1} source {index}\n[Guide](guide.md)\n" + "text " * 1600)
+                        for index in range(20))
+        observer = ContextGraphObserver(None)
+        await observer.observe_prompt("chat", sources, {}, persistent=False)
+        await observer.observe_prompt("chat", sources, {}, persistent=False)
+        assert len(calls) == 20
+        moved = tuple(PromptSource(c1 / "other" / source.path.name, source.content) for source in sources)
+        await observer.observe_prompt("other-chat", moved, {}, persistent=False)
+        assert len(calls) == 20
+        graph = await observer.snapshot("other-chat", {}, persistent=False)
+        assert str(c1 / "other" / "guide.md") in {node["path"] for node in graph["nodes"]}
+        changed = (PromptSource(sources[0].path, f"{c1}\n[New](new.md)"), *sources[1:])
+        await observer.observe_prompt("chat", changed, {}, persistent=False)
+        assert len(calls) == 21
+        graph = await observer.snapshot("chat", {}, persistent=False)
+        assert str(c1 / "new.md") in {node["path"] for node in graph["nodes"]}
+
+    # Queued skill sources reach the request and emit PromptSourcesEvent
+    c2 = tmp_path / "queued_skill"
+    skill = c2 / "skills" / "example"
     skill.mkdir(parents=True)
-    (skill / 'SKILL.md').write_text('---\nname: example\ndescription: Example\n---\n[Guide](guide.md)', encoding='utf-8')
-    provider = MagicMock()
-    provider.get_default_model.return_value = 'test-model'
-    provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content='Done', tool_calls=[], usage=None))
-    loop = make_agent_loop(bus=MessageBus(), provider=provider, workspace=tmp_path, model='test-model')
+    (skill / "SKILL.md").write_text("---\nname: example\ndescription: Example\n---\n[Guide](guide.md)", encoding="utf-8")
+    provider = MagicMock(aclose=AsyncMock())
+    provider.get_default_model.return_value = "test-model"
+    provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="Done", tool_calls=[], usage=None))
+    loop = make_agent_loop(bus=MessageBus(), provider=provider, workspace=c2, model="test-model")
     loop.tools.get_definitions = MagicMock(return_value=[])
-    session = await loop.sessions.state.get('websocket:skill-provenance')
-    message = InboundMessage(channel='websocket', sender_id='user', chat_id='skill-provenance', content='$example')
+    session = await loop.sessions.state.get("websocket:skill-provenance")
+    message = InboundMessage(channel="websocket", sender_id="user", chat_id="skill-provenance", content="$example")
     runtime = loop.llm_runtime()
-    request = RequestContext(channel='websocket', chat_id='skill-provenance', session_key=session.key,
-                             runtime=runtime, original_user_text='$example')
+    request = RequestContext(channel="websocket", chat_id="skill-provenance", session_key=session.key,
+                             runtime=runtime, original_user_text="$example")
     blocks = await loop._resolve_runtime_context_for_request(request, loop.tools, include_memory=True)
     assert await loop._persist_user_message_early(message, session, runtime_context_blocks=blocks)
-    expected_path = str(skill / 'SKILL.md')
-    from nanobot.events import EventSink
-    from nanobot.webui.context_source_hook import create_context_source_hook
+    expected_path = str(skill / "SKILL.md")
     events = []
+
     async def publish(event):
         events.append(event)
 
     pending = asyncio.Queue()
     await pending.put(message)
-    await loop._run_agent_loop(TranscriptInput(history=[{'role': 'user', 'content': 'Initial'}], current_message=None),
+    await loop._run_agent_loop(TranscriptInput(history=[{"role": "user", "content": "Initial"}], current_message=None),
                                runtime=runtime, session=session, request_context=request, pending_queue=pending,
                                events=EventSink(publish), hook_factories=[create_context_source_hook])
     injected = [m for call in provider.chat_stream_with_retry.call_args_list
-                for m in call.kwargs['messages'] if m.get('role') == 'user' and '$example' in str(m.get('content'))]
+                for m in call.kwargs["messages"] if m.get("role") == "user" and "$example" in str(m.get("content"))]
     assert injected
-    graph = graph_from_observations([source for event in events if isinstance(event, PromptSourcesEvent)
-                                     for source in (*event.sources, *(event.system_sources or ()))])
-    assert any(node['path'] == expected_path and node['state'] == 'loaded' for node in graph['nodes'])
-    assert {'source': expected_path, 'target': str(skill / 'guide.md')} in graph['edges']
+    q_graph = graph_from_observations([source for event in events if isinstance(event, PromptSourcesEvent)
+                                       for source in (*event.sources, *(event.system_sources or ()))])
+    assert any(node["path"] == expected_path and node["state"] == "loaded" for node in q_graph["nodes"])
+    assert {"source": expected_path, "target": str(skill / "guide.md")} in q_graph["edges"]
+    await loop.aclose()
 
-
-async def test_read_file_ignores_invalid_markdown_link_targets(tmp_path: Path):
-    from nanobot.agent.tools.filesystem import ReadFileTool
-    from nanobot.webui.context_observer import read_source
-
-    path = tmp_path / "guide.md"
+    # read_file ignores invalid markdown link targets
+    c3 = tmp_path / "read_file"
+    c3.mkdir()
+    path = c3 / "guide.md"
     path.write_text("[Invalid](foo%00.md)\n[Guide](valid.md)", encoding="utf-8")
-    result = await ReadFileTool(workspace=tmp_path).execute(path=str(path))
+    result = await ReadFileTool(workspace=c3).execute(path=str(path))
     assert "[Invalid](foo%00.md)" in str(result)
     source = read_source({"name": "read_file", "phase": "end", "arguments": {"path": str(path)}, "result": result})
-    assert source["links"] == [str(tmp_path / "valid.md")]
-
-
-def test_image_with_explicit_skill_reports_sources(tmp_path: Path):
-    from nanobot.agent.context import ContextBuilder
-
-    skill = tmp_path / "skills" / "example"
-    skill.mkdir(parents=True)
-    (skill / "SKILL.md").write_text("---\nname: example\ndescription: Example\n---\n[Guide](guide.md)")
-    image = tmp_path / "image.png"
-    image.write_bytes(bytes.fromhex("89504e470d0a1a0a") + b"image")
-    with capture_sources() as sources:
-        current = ContextBuilder(tmp_path).build_current_message("$example", media=[str(image)])
-    assert isinstance(current["content"], list)
-    graph = graph_from_observations(sources.sources)
-    assert graph["nodes"][0]["state"] == "loaded"
-    assert graph["edges"] == [{"source": str(skill / "SKILL.md"), "target": str(skill / "guide.md")}]
+    assert source["links"] == [str(c3 / "valid.md")]
