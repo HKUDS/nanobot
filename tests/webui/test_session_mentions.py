@@ -168,3 +168,11 @@ def test_persisted_session_mentions_validate_fields() -> None:
         "session_key": "telegram:valid",
         "title": "",
     }]
+
+
+def test_persisted_session_mentions_keep_all_nine_targets() -> None:
+    mentions = [
+        {"name": f"chat{i}", "session_key": f"websocket:chat{i}", "title": f"Chat {i}"}
+        for i in range(9)
+    ]
+    assert normalize_session_mentions_metadata(mentions) == mentions

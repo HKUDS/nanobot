@@ -1989,8 +1989,7 @@
         "label": "等待傳送",
         "guide": "立即傳送",
         "delete": "刪除訊息",
-        "edit": "編輯訊息",
-        "tooManyMentions": "每則訊息最多提及 {{max}} 個對話"
+        "edit": "編輯訊息"
       },
       "attachImage": "附加檔案",
       "tools": {

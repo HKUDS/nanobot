@@ -268,7 +268,7 @@ describe("merged waiting messages", () => {
     ]);
   });
 
-  it("retains a ninth session target in the input instead of silently dropping its reference", () => {
+  it("sends all nine session targets when appending to a queued message", () => {
     const mentions = Array.from({ length: 8 }, (_, index) => mention(`target${index}`));
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify([
       { id: "first", text: mentions.map((item) => `@${item.name}`).join(" "), sessionMentions: mentions },
@@ -281,12 +281,13 @@ describe("merged waiting messages", () => {
     fireEvent.change(screen.getByLabelText("Message input"), { target: { value: "@target8" } });
     fireEvent.mouseDown(screen.getByRole("option", { name: /target8/i }));
     fireEvent.keyDown(screen.getByLabelText("Message input"), { key: "Enter" });
-    expect(screen.getByLabelText("Message input")).toHaveValue("@target8 ");
-    expect(screen.getByText("A message can mention up to 8 chats")).toBeInTheDocument();
-    expect(onSend).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Send now" }));
+    expect(onSend.mock.calls[0]?.[2].sessionMentions).toEqual([
+      ...mentions, expect.objectContaining({ session_key: "websocket:target8" }),
+    ]);
   });
 
-  it("keeps all legacy session targets after editing and refreshing an over-limit draft", () => {
+  it("sends all nine legacy session targets after editing and refreshing a draft", () => {
     const targets = Array.from({ length: 9 }, (_, index) => mention(`target${index}`));
     const text = targets.map((item) => `@${item.name}`).join(" ");
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify([
@@ -302,8 +303,7 @@ describe("merged waiting messages", () => {
     expect(refreshed.get("chat-a", true)?.sessionMentions).toEqual(targets);
     render(<ThreadComposer {...props} draftStore={refreshed} />, { wrapper: ToastProvider });
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-    expect(screen.getByText("A message can mention up to 8 chats")).toBeInTheDocument();
-    expect(onSend).not.toHaveBeenCalled();
+    expect(onSend.mock.calls[0]?.[2].sessionMentions).toEqual(targets);
   });
 
   it("retains a rejected message until an explicit Enter retries the whole message", () => {

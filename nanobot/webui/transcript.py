@@ -114,7 +114,6 @@ _TURN_DISPLAY_EVENTS: frozenset[str] = frozenset({
     "model_request",
     "turn_end",
 })
-MAX_SESSION_MENTIONS = 8
 _SESSION_MENTION_NAME_RE = re.compile(r"^[\w-]+$")
 _SESSION_HANDLE_ID_RE = re.compile(r"^handle_[0-9a-f]{32}$")
 
@@ -441,7 +440,7 @@ def normalize_session_mentions_metadata(raw: object) -> list[dict[str, str]]:
     if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes, bytearray)):
         return []
     normalized: list[dict[str, str]] = []
-    for raw_item in cast(Sequence[object], raw)[:MAX_SESSION_MENTIONS]:
+    for raw_item in cast(Sequence[object], raw):
         if not isinstance(raw_item, Mapping):
             continue
         item = cast(Mapping[str, object], raw_item)

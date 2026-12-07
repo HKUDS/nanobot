@@ -1989,8 +1989,7 @@
         "label": "Aguardando envio",
         "guide": "Enviar agora",
         "delete": "Excluir mensagem",
-        "edit": "Editar mensagem",
-        "tooManyMentions": "Uma mensagem pode mencionar até {{max}} conversas"
+        "edit": "Editar mensagem"
       },
       "attachImage": "Anexar imagem",
       "tools": {
