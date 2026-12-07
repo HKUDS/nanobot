@@ -1,20 +1,22 @@
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, type RefObject } from "react";
+import { useTranslation } from "react-i18next";
 
 import type { SettingsSectionKey } from "@/components/settings/contracts";
 import {
   CLI_APPS_REFRESH_MAX_RETRIES,
   CLI_APPS_REFRESH_RETRY_MS,
 } from "@/components/settings/system/AppsSettings";
+import { catalogRequestErrorMessage } from "@/components/settings/system/catalog-request-error";
 import type { SystemSettingsState } from "@/components/settings/system/useSystemSettingsState";
 import {
-  fetchApiService,
   fetchAutomations,
-  fetchCliApps,
-  fetchMcpPresets,
   fetchNanobotFeatures,
 } from "@/lib/api";
+import type { McpPresetInfo, RestartState, SettingsPayload } from "@/lib/types";
 
 interface SystemSettingsEffectsOptions {
+  latestSettings: RefObject<SettingsPayload>;
+  applyRestartState: (payload: Partial<RestartState>) => void;
   state: SystemSettingsState;
   activeSection: SettingsSectionKey;
   getToken: () => string;
@@ -22,30 +24,40 @@ interface SystemSettingsEffectsOptions {
 }
 
 const MCP_RUNTIME_STATUS_REFRESH_MS = 1_000;
+const mcpNeedsRefresh = (preset: McpPresetInfo) => preset.proxy_apply_status === "applying" || preset.runtime_status === "connecting";
 
 export function useSystemSettingsEffects({
   state,
   activeSection,
   getToken,
   pageVisible,
+  latestSettings,
+  applyRestartState,
 }: SystemSettingsEffectsOptions) {
+  const { t } = useTranslation();
   const {
-    setApiService,
-    setApiServiceError,
-    setApiServiceLoading,
+    automationRevision,
     setAutomations,
     setAutomationsError,
     setAutomationsLoading,
-    setCliApps,
+    toolsCatalog,
+    toolsCatalogInvalidation,
     setCliAppsError,
     setCliAppsLoading,
     setMcpError,
-    setMcpPresets,
     setMcpPresetsLoading,
     setNanobotFeatures,
     setNanobotFeaturesError,
     setNanobotFeaturesLoading,
   } = state;
+
+  useEffect(() => {
+    setCliAppsError(null);
+    setMcpError(null);
+  }, [toolsCatalog]);
+
+  const cliPending = Boolean(state.cliApps?.catalog_refresh_pending);
+  const mcpConnecting = Boolean(state.mcpPresets?.presets.some(mcpNeedsRefresh));
 
   useEffect(() => {
     if (activeSection !== "apps") return;
@@ -54,33 +66,35 @@ export function useSystemSettingsEffects({
     let retryCount = 0;
     const loadCliApps = (showLoading: boolean) => {
       if (showLoading) setCliAppsLoading(true);
-      fetchCliApps(getToken())
-        .then((payload) => {
+      toolsCatalog.loadCliApps()
+        .then(() => {
           if (cancelled) return;
-          if (payload.catalog_refresh_pending && retryCount < CLI_APPS_REFRESH_MAX_RETRIES) {
+          if (toolsCatalog.getSnapshot().cliApps?.catalog_refresh_pending && retryCount < CLI_APPS_REFRESH_MAX_RETRIES) {
             retryCount += 1;
             retry = window.setTimeout(() => {
               retry = null;
               loadCliApps(false);
             }, CLI_APPS_REFRESH_RETRY_MS);
           }
-          setCliApps(payload);
           setCliAppsError(null);
           setCliAppsLoading(false);
         })
         .catch((err) => {
           if (!cancelled) {
-            setCliAppsError((err as Error).message);
+            setCliAppsError(catalogRequestErrorMessage(err, t));
             setCliAppsLoading(false);
           }
         });
     };
-    loadCliApps(true);
+    const cached = toolsCatalog.getSnapshot().cliApps;
+    setCliAppsLoading(!cached);
+    if (!toolsCatalog.cliFresh()) loadCliApps(!cached);
+    else if (cliPending) retry = window.setTimeout(() => loadCliApps(false), CLI_APPS_REFRESH_RETRY_MS);
     return () => {
       cancelled = true;
       if (retry !== null) window.clearTimeout(retry);
     };
-  }, [activeSection, getToken]);
+  }, [activeSection, toolsCatalog, toolsCatalogInvalidation, cliPending, t]);
 
   useEffect(() => {
     if (
@@ -91,19 +105,29 @@ export function useSystemSettingsEffects({
     }
     let cancelled = false;
     let refreshing = false;
+    let readError: string | null = null;
     const refresh = async (showLoading = false): Promise<void> => {
       if (refreshing) return;
       refreshing = true;
+      const previous = latestSettings.current;
       if (showLoading) setNanobotFeaturesLoading(true);
       try {
         const payload = await fetchNanobotFeatures(getToken());
         if (!cancelled) {
           setNanobotFeatures(payload);
-          setNanobotFeaturesError(null);
+          if (latestSettings.current === previous) applyRestartState(payload);
+          if (readError) {
+            const recovered = readError;
+            setNanobotFeaturesError((error) => error === recovered ? null : error);
+            readError = null;
+          }
         }
       } catch (err) {
         const message = (err as Error).message;
-        if (!cancelled && message !== "HTTP 404") setNanobotFeaturesError(message);
+        if (!cancelled && message !== "HTTP 404") {
+          readError = message;
+          setNanobotFeaturesError(message);
+        }
       } finally {
         refreshing = false;
         if (!cancelled && showLoading) setNanobotFeaturesLoading(false);
@@ -126,42 +150,20 @@ export function useSystemSettingsEffects({
       window.removeEventListener("focus", refreshOnFocus);
       document.removeEventListener("visibilitychange", refreshOnFocus);
     };
-  }, [activeSection, getToken, pageVisible]);
-
-  useEffect(() => {
-    if (activeSection !== "runtime") return;
-    let cancelled = false;
-    setApiServiceLoading(true);
-    fetchApiService(getToken())
-      .then((payload) => {
-        if (!cancelled) {
-          setApiService(payload);
-          setApiServiceError(null);
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) setApiServiceError((err as Error).message);
-      })
-      .finally(() => {
-        if (!cancelled) setApiServiceLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeSection, getToken]);
+  }, [activeSection, getToken, pageVisible, latestSettings, applyRestartState]);
 
   useEffect(() => {
     if (activeSection !== "apps" || !pageVisible) return;
     let cancelled = false;
     let retry: number | null = null;
+    let readFailed = false;
     const loadMcpPresets = (showLoading: boolean) => {
       if (showLoading) setMcpPresetsLoading(true);
-      fetchMcpPresets(getToken())
-        .then((payload) => {
+      toolsCatalog.loadMcpPresets()
+        .then(() => {
           if (cancelled) return;
-          setMcpPresets(payload);
-          setMcpError(null);
-          if (payload.presets.some((preset) => preset.runtime_status === "connecting")) {
+          readFailed = false;
+          if (toolsCatalog.getSnapshot().mcpPresets?.presets.some(mcpNeedsRefresh)) {
             retry = window.setTimeout(() => {
               retry = null;
               loadMcpPresets(false);
@@ -169,24 +171,32 @@ export function useSystemSettingsEffects({
           }
         })
         .catch((err) => {
-          if (!cancelled) setMcpError((err as Error).message);
+          if (cancelled) return;
+          if (!readFailed) setMcpError(catalogRequestErrorMessage(err, t));
+          readFailed = true;
+          if (mcpConnecting) retry = window.setTimeout(() => loadMcpPresets(false), 5_000);
         })
         .finally(() => {
           if (!cancelled && showLoading) setMcpPresetsLoading(false);
         });
     };
-    loadMcpPresets(true);
+    const cached = toolsCatalog.getSnapshot().mcpPresets;
+    setMcpPresetsLoading(!cached);
+    if (!toolsCatalog.mcpFresh()) loadMcpPresets(!cached);
+    else if (mcpConnecting) retry = window.setTimeout(() => loadMcpPresets(false), MCP_RUNTIME_STATUS_REFRESH_MS);
     return () => {
       cancelled = true;
       if (retry !== null) window.clearTimeout(retry);
     };
-  }, [activeSection, getToken, pageVisible]);
+  }, [activeSection, toolsCatalog, toolsCatalogInvalidation, pageVisible, mcpConnecting, t]);
 
   const refreshAutomations = useCallback(
     async (showLoading = false) => {
       if (showLoading) setAutomationsLoading(true);
       try {
+        const revision = automationRevision.current;
         const payload = await fetchAutomations(getToken());
+        if (automationRevision.current !== revision) return;
         setAutomations(payload);
         setAutomationsError(null);
       } catch (err) {
@@ -195,7 +205,7 @@ export function useSystemSettingsEffects({
         if (showLoading) setAutomationsLoading(false);
       }
     },
-    [getToken],
+    [automationRevision, getToken],
   );
 
   useEffect(() => {
@@ -207,8 +217,9 @@ export function useSystemSettingsEffects({
       refreshing = true;
       if (showLoading) setAutomationsLoading(true);
       try {
+        const revision = automationRevision.current;
         const payload = await fetchAutomations(getToken());
-        if (cancelled) return;
+        if (cancelled || automationRevision.current !== revision) return;
         setAutomations(payload);
         setAutomationsError(null);
       } catch (err) {
@@ -227,7 +238,7 @@ export function useSystemSettingsEffects({
       window.clearInterval(interval);
       window.removeEventListener("focus", refreshOnFocus);
     };
-  }, [activeSection, getToken, pageVisible]);
+  }, [activeSection, automationRevision, getToken, pageVisible]);
 
   return { refreshAutomations };
 }

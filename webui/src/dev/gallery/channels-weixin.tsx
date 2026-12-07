@@ -40,7 +40,7 @@ function WeixinConnectPreview() {
     <StatePicker label={t("previews.weixinConnect.state")} value={mode}
       options={["starting", "scan", "verify", "verify-error", "connected", "expired", "failed", "cancelled", "error"]}
       onChange={setMode} />
-    <WeixinConnectFlowView connect={connect} busy={mode === "starting"} autoStart minimalPending
+    <WeixinConnectFlowView connect={connect} busy={mode === "starting"} autoStart
       error={mode === "error" ? t("previews.weixinConnect.error") : null}
       onStart={() => { setMode("scan"); setNotice("previews.weixinConnect.refreshed"); }}
       onCancel={() => setMode("cancelled")}
@@ -92,7 +92,7 @@ function WeixinPanelPreview() {
       saving={mode === "saving" && !edited} saveState={mode === "saved" || edited ? "saved" : "idle"}
       saveError={mode === "save-error" && !edited ? g("previews.linearPanel.saveError") : null}
       connectFlow={mode === "unconfigured" || mode === "auth-expired" ? <WeixinConnectFlowView
-        connect={connect} busy={false} error={null} autoStart minimalPending
+        connect={connect} busy={false} error={null} autoStart
         suppressSucceeded={mode === "auth-expired"}
         onStart={() => setConnect(scan)} onCancel={() => setConnect({ ...scan, status: "cancelled" })}
         onPoll={async () => connect} /> : null}
@@ -109,5 +109,5 @@ export const weixinChannelExamples: ComponentExample[] = [
   { title: "previews.weixinConnect.title", files: ["nanobot/channels/weixin/webui/WeixinConnectFlowView.tsx"],
     Preview: WeixinConnectPreview, description: "previews.weixinConnect.description",
     options: "previews.weixinConnect.options",
-    code: '<WeixinConnectFlowView connect={connect} busy={busy} error={error} autoStart minimalPending onStart={start} onCancel={cancel} onPoll={verify} />' },
+    code: '<WeixinConnectFlowView connect={connect} busy={busy} error={error} autoStart onStart={start} onCancel={cancel} onPoll={verify} />' },
 ];

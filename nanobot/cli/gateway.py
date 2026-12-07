@@ -1,17 +1,23 @@
-"""Typer commands for foreground and background gateway control."""
-
 from __future__ import annotations
 
 import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import typer
 from loguru import logger
 from rich.console import Console
 
+from nanobot.cli.runtime_config import resolve_launch_selectors
+from nanobot.cli.webui_support import (
+    _gateway_health_bind_note,
+    _gateway_health_url,
+    _local_http_url,
+    _webui_channel_enabled,
+    _webui_config_dict,
+)
 from nanobot.config.schema import Config
 from nanobot.gateway import (
     GatewayAlreadyRunningError,
@@ -38,7 +44,6 @@ WebUIBundlePreparer = Callable[[Config, BuildMode], None]
 
 
 def _resolved_config_selector(config: str | None) -> Path:
-    """Return the one canonical config identity used by every local client."""
     if config:
         return Path(config).expanduser().resolve(strict=False)
     from nanobot.config.loader import get_config_path
@@ -100,6 +105,7 @@ def create_gateway_app(
         workspace: str | None,
         config: str | None,
         loaded_config: Config | None = None,
+        webui_port: int | None = None,
     ) -> GatewayStartOptions:
         cfg = loaded_config or load_runtime_config(config, workspace)
         return instance_for_selectors(
@@ -108,15 +114,77 @@ def create_gateway_app(
         ).start_options(
             port=port if port is not None else cfg.gateway.port,
             verbose=verbose,
+            auto_gateway_port=port is None,
+            webui_port=webui_port,
         )
 
-    def print_status(status: GatewayStatus) -> None:
+    def _configured_webui_endpoint(
+        config_path: str | None,
+    ) -> tuple[str, int] | None:
+        if not config_path:
+            return None
+        import json
+
+        try:
+            raw = cast(object, json.loads(Path(config_path).read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            return None
+        if not isinstance(raw, dict):
+            return None
+        raw_dict = cast(dict[str, Any], raw)
+        channels = raw_dict.get("channels")
+        ws = cast(dict[str, Any], channels).get("websocket") if isinstance(channels, dict) else None
+        if ws is None:
+            return ("127.0.0.1", 8765)
+        if not isinstance(ws, dict):
+            return None
+        ws_dict = cast(dict[str, Any], ws)
+        if ws_dict.get("enabled") is False:
+            return None
+        if str(ws_dict.get("unixSocketPath") or ws_dict.get("unix_socket_path") or "").strip():
+            return None
+        host = str(ws_dict.get("host") or "127.0.0.1")
+        raw_port = ws_dict.get("port", 8765)
+        if isinstance(raw_port, bool) or not isinstance(raw_port, int):
+            return None
+        return (host, raw_port)
+
+    def _resolve_webui_endpoint(
+        status: GatewayStatus,
+        *,
+        config: Config | None = None,
+    ) -> tuple[str, int] | None:
+        if status.webui_port is not None:
+            return (status.webui_host or "127.0.0.1", status.webui_port)
+        if config is not None:
+            if not _webui_channel_enabled(config):
+                return None
+            ws_cfg = _webui_config_dict(config)
+            if str(ws_cfg.get("unixSocketPath") or "").strip():
+                return None
+            return (str(ws_cfg.get("host") or "127.0.0.1"), int(ws_cfg.get("port") or 8765))
+        if status.running:
+            return _configured_webui_endpoint(status.config_path)
+        return None
+
+    def print_status(status: GatewayStatus, *, config: Config | None = None) -> None:
         console.print(f"Running: {'yes' if status.running else 'no'}")
         console.print(f"Reason: {status.reason}")
         if status.pid is not None:
             console.print(f"PID: {status.pid}")
         if status.port is not None:
-            console.print(f"Port: {status.port}")
+            health_host = status.health_host or (config.gateway.host if config is not None else "127.0.0.1")
+            health_url = _gateway_health_url(health_host, status.port)
+            console.print(
+                f"Health Endpoint ({status.port}): {health_url}{_gateway_health_bind_note(health_host)}"
+            )
+        webui_endpoint = _resolve_webui_endpoint(status, config=config)
+        if webui_endpoint is not None:
+            webui_host, webui_port = webui_endpoint
+            webui_url = _local_http_url(webui_host, webui_port)
+            console.print(
+                f"WebUI Endpoint ({webui_port}): {webui_url}{_gateway_health_bind_note(webui_host)}"
+            )
         if status.started_at is not None:
             console.print(f"Started At: {status.started_at}")
         if status.running:
@@ -148,6 +216,7 @@ def create_gateway_app(
         config: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
         foreground: bool = typer.Option(False, "--foreground", help="Run in the foreground"),
         background: bool = typer.Option(False, "--background", help="Start as a background process"),
+        webui_port: int | None = typer.Option(None, "--webui-port", min=1, max=65535, hidden=True),
     ) -> None:
         """Start the nanobot gateway."""
         if ctx.invoked_subcommand is not None:
@@ -161,6 +230,7 @@ def create_gateway_app(
         if foreground and background:
             console.print("[red]Error: --foreground and --background cannot be used together.[/red]")
             raise typer.Exit(1)
+        config, workspace = resolve_launch_selectors(config, workspace)
         if background:
             cfg = load_runtime_config(config, workspace)
             if validate_startup_config is not None:
@@ -175,6 +245,7 @@ def create_gateway_app(
                     workspace=workspace,
                     config=config,
                     loaded_config=cfg,
+                    webui_port=webui_port,
                 )
             )
             if (
@@ -183,11 +254,11 @@ def create_gateway_app(
             ):
                 console.print(
                     "[yellow]Gateway is already running in the foreground; "
-                    "an attached process cannot be detached in place.[/yellow]"
+                    "it cannot be detached in place.[/yellow]"
                 )
                 console.print(
-                    "[dim]Stop it in its current terminal, then run "
-                    "`nanobot gateway --background`.[/dim]"
+                    "[dim]Stop it with its service manager if supervised, or use "
+                    "`nanobot gateway stop`; then run `nanobot gateway --background`.[/dim]"
                 )
                 print_status(result.status)
                 raise typer.Exit(1)
@@ -208,7 +279,7 @@ def create_gateway_app(
                 raise typer.Exit(1)
             if result.ok:
                 console.print("[green]Gateway started in the background.[/green]")
-                print_status(runtime.status())
+                print_status(runtime.status(), config=cfg)
                 return
             if result.message == "gateway_already_running":
                 if result.promoted:
@@ -225,7 +296,7 @@ def create_gateway_app(
                         "[yellow]Gateway is already running in persistent "
                         "background mode.[/yellow]"
                     )
-                print_status(runtime.status())
+                print_status(runtime.status(), config=cfg)
                 return
             console.print(f"[yellow]Gateway was not started: {result.message}[/yellow]")
             print_status(result.status)
@@ -245,6 +316,7 @@ def create_gateway_app(
                 webui_bundle_mode=interactive_build_mode(),
                 unconfigured_provider_error=unconfigured_provider_error,
                 gateway_instance=instance,
+                **({"webui_port": webui_port} if webui_port is not None else {}),
             )
         except GatewayAlreadyRunningError as exc:
             console.print("[yellow]Gateway is already running.[/yellow]")
@@ -303,15 +375,31 @@ def create_gateway_app(
         timeout: int = typer.Option(20, "--timeout", help="Restart timeout in seconds"),
     ) -> None:
         """Restart the background gateway."""
+        from nanobot.config.home import get_selected_home_path
+
+        runtime = runtime_for_instance(workspace=workspace, config=config)
+        webui_port: int | None = None
+        if get_selected_home_path() is not None:
+            current = runtime.status()
+            if current.running:
+                config = config or current.config_path
+                workspace = workspace or current.workspace
+                if "--webui-port" in current.command:
+                    index = current.command.index("--webui-port")
+                    raw_port = current.command[index + 1] if index + 1 < len(current.command) else ""
+                    webui_port = int(raw_port) if raw_port.isdigit() else current.webui_port
+                if port is None and "--port" in current.command:
+                    port = current.port
+        config, workspace = resolve_launch_selectors(config, workspace)
         cfg = load_runtime_config(config, workspace)
         if validate_startup_config is not None:
             validate_startup_config(cfg)
         if prepare_webui_bundle is not None:
             prepare_webui_bundle(cfg, interactive_build_mode())
-        runtime = runtime_for_instance(workspace=workspace, config=config)
         result = runtime.restart(
             start_options(
                 port=port,
+                webui_port=webui_port,
                 verbose=verbose,
                 workspace=workspace,
                 config=config,
@@ -321,7 +409,7 @@ def create_gateway_app(
         )
         if result.ok:
             console.print("[green]Gateway restarted in the background.[/green]")
-            print_status(result.status)
+            print_status(result.status, config=cfg)
             return
         if result.message == "gateway_not_running":
             console.print("[yellow]Gateway is not running; there is nothing to restart.[/yellow]")
@@ -332,12 +420,12 @@ def create_gateway_app(
             raise typer.Exit(1)
         if result.message == "gateway_foreground_restart_required":
             console.print(
-                "[yellow]Gateway is attached to a foreground terminal and cannot "
+                "[yellow]Gateway is running in the foreground and cannot "
                 "be restarted as a background process.[/yellow]"
             )
             console.print(
-                "[dim]Restart it in that terminal, or stop it and run "
-                "`nanobot gateway --background`.[/dim]"
+                "[dim]Restart it with its service manager if supervised, or stop it "
+                "and run `nanobot gateway --background`.[/dim]"
             )
             print_status(result.status)
             raise typer.Exit(1)
@@ -358,6 +446,7 @@ def create_gateway_app(
         dry_run: bool = typer.Option(False, "--dry-run", help="Print generated service without installing"),
     ) -> None:
         """Install a systemd user service or macOS LaunchAgent for the gateway."""
+        config, workspace = resolve_launch_selectors(config, workspace)
         options = GatewayServiceOptions(
             start=start_options(port=port, verbose=verbose, workspace=workspace, config=config),
             name=name,

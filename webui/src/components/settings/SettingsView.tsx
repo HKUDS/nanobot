@@ -1,5 +1,5 @@
 import { SettingsPage } from "@/components/settings/SettingsPage";
-import type { SettingsExitGuard, SettingsSectionKey } from "@/components/settings/contracts";
+import type { SettingsExitGuard, SettingsFocusTarget, SettingsSectionKey } from "@/components/settings/contracts";
 import { useSettingsController } from "@/components/settings/useSettingsController";
 import type { SendAttachment, SendOptions } from "@/hooks/useNanobotStream";
 import type { ThemePreference } from "@/hooks/useTheme";
@@ -11,6 +11,7 @@ interface SettingsViewProps {
   registerExitGuard?: (guard: SettingsExitGuard | null) => void;
   themePreference: ThemePreference;
   initialSection?: SettingsSectionKey;
+  focusTarget?: SettingsFocusTarget;
   initialSettings?: SettingsPayload | null;
   showSidebar?: boolean;
   mainNavigationExpanded?: boolean;
@@ -35,12 +36,15 @@ interface SettingsViewProps {
   onNativeEngineRestart?: () => Promise<string>;
   isRestarting?: boolean;
   hostChromeInset?: boolean;
+  hideHostSwitcher?: boolean;
+  hideBackButton?: boolean;
 }
 
 export function SettingsView({
   registerExitGuard,
   themePreference,
   initialSection = "overview",
+  focusTarget,
   initialSettings = null,
   showSidebar = true,
   mainNavigationExpanded = false,
@@ -60,11 +64,14 @@ export function SettingsView({
   onNativeEngineRestart,
   isRestarting = false,
   hostChromeInset = false,
+  hideHostSwitcher = false,
+  hideBackButton = false,
 }: SettingsViewProps) {
   const controller = useSettingsController({
     initialSection,
     initialSettings,
     onModelNameChange,
+    onBackToChat,
     onSettingsChange,
     onSectionChange,
     onRestart,
@@ -74,6 +81,7 @@ export function SettingsView({
   return (
     <SettingsPage
       registerExitGuard={registerExitGuard}
+      focusTarget={focusTarget}
       controller={controller}
       themePreference={themePreference}
       showSidebar={showSidebar}
@@ -89,6 +97,8 @@ export function SettingsView({
       onLogout={onLogout}
       isRestarting={isRestarting}
       hostChromeInset={hostChromeInset}
+      hideHostSwitcher={hideHostSwitcher}
+      hideBackButton={hideBackButton}
     />
   );
 }

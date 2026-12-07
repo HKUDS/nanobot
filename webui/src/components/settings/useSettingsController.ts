@@ -2,21 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { imageGenerationFormFromPayload } from "@/components/settings/capabilities/ImageGenerationSettings";
-import {
-  networkSafetyFormFromPayload,
-  visibleWebuiDefaultAccessMode,
-} from "@/components/settings/capabilities/SecuritySettings";
-import {
-  DEFAULT_TRANSCRIPTION_SETTINGS,
-  transcriptionFormFromPayload,
-} from "@/components/settings/capabilities/TranscriptionSettings";
+import { networkSafetyFormFromPayload } from "@/components/settings/capabilities/SecuritySettings";
+import { transcriptionFormFromPayload } from "@/components/settings/capabilities/TranscriptionSettings";
 import { useCapabilitySettingsActions } from "@/components/settings/capabilities/useCapabilitySettingsActions";
 import { useCapabilitySettingsState } from "@/components/settings/capabilities/useCapabilitySettingsState";
 import { webSearchDraftState, webSearchFormFromPayload } from "@/components/settings/capabilities/WebSettings";
 import type {
   ApplySettingsPayload,
-  PendingRestartSections,
-  RestartAwarePayload,
   SettingsSectionKey,
 } from "@/components/settings/contracts";
 import { agentDraftFromPayload } from "@/components/settings/models/ModelsSettings";
@@ -33,9 +25,10 @@ import { useRuntimeConfigSettings } from "@/components/settings/system/RuntimeCo
 import { createSystemSettingsActions } from "@/components/settings/system/createSystemSettingsActions";
 import { useSystemSettingsEffects } from "@/components/settings/system/useSystemSettingsEffects";
 import { useSystemSettingsState } from "@/components/settings/system/useSystemSettingsState";
+import { getToolsCatalog } from "@/lib/tools-catalog-cache";
 import { usePageVisibility } from "@/hooks/usePageVisibility";
 import { useEditCompletion } from "@/components/settings/shared/useEditCompletion";
-import { cancelProviderOAuth, fetchSettings, fetchSettingsUsage } from "@/lib/api";
+import { cancelProviderOAuth, fetchSettings } from "@/lib/api";
 import {
   LOCAL_PREFS_CHANGED_EVENT,
   readLocalPreferences,
@@ -43,45 +36,46 @@ import {
   type LocalPreferences,
 } from "@/lib/local-preferences";
 import { isLoopbackHost } from "@/lib/network";
-import type { SettingsPayload } from "@/lib/types";
+import type { RestartState, SettingsPayload } from "@/lib/types";
 import { useClient } from "@/providers/ClientProvider";
 
 interface SettingsControllerOptions {
   initialSection: SettingsSectionKey;
   initialSettings: SettingsPayload | null;
   onModelNameChange: (modelName: string | null) => void;
+  onBackToChat?: () => void;
   onSettingsChange?: (payload: SettingsPayload) => void;
   onSectionChange?: (section: SettingsSectionKey) => void;
   onRestart?: () => void;
   onNativeEngineRestart?: () => Promise<string>;
 }
 
-const EMPTY_PENDING_RESTART_SECTIONS: PendingRestartSections = {
-  runtime: false,
-  browser: false,
-  image: false,
-};
+function sameList(left: string[], right: string[]) {
+  return left.length === right.length && left.every((value, i) => value === right[i]);
+}
 
-function pendingRestartSectionsFromPayload(payload: SettingsPayload): PendingRestartSections {
-  const sections = payload.restart_required_sections ?? [];
-  return {
-    runtime: sections.includes("runtime"),
-    browser: sections.includes("browser"),
-    image: sections.includes("image"),
-  };
+// Compare only fields supplied by the host (e.g. image request overrides are optional).
+function useCapabilityDirty<T extends object>(settings: SettingsPayload | null, draft: T, fromPayload: (payload: SettingsPayload) => T) {
+  const saved = useMemo(() => settings && fromPayload(settings), [settings, fromPayload]);
+  return useMemo(() => {
+    if (!saved) return false;
+    for (const key in saved) if (saved[key] !== draft[key]) return true;
+    return false;
+  }, [saved, draft]);
 }
 
 export function useSettingsController({
   initialSection,
   initialSettings,
   onModelNameChange,
+  onBackToChat,
   onSettingsChange,
   onSectionChange,
   onRestart,
   onNativeEngineRestart,
 }: SettingsControllerOptions) {
   const { t } = useTranslation();
-  const { client, getToken, token } = useClient();
+  const { client, getToken, token, webuiCapabilities } = useClient();
   const pageVisible = usePageVisibility();
   const remoteBrowserAccess =
     typeof window !== "undefined" && !isLoopbackHost(window.location.hostname);
@@ -90,9 +84,8 @@ export function useSettingsController({
   const [hostEngineApplying, setHostEngineApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<SettingsSectionKey>(initialSection);
-  const [pendingRestartSections, setPendingRestartSections] = useState<PendingRestartSections>(
-    EMPTY_PENDING_RESTART_SECTIONS,
-  );
+  const latestSettings = useRef(initialSettings);
+  const earlyCatalogRestart = useRef<RestartState | null>(null);
   const previousInitialSettingsRef = useRef(initialSettings);
   const latestInitialSettingsRef = useRef(initialSettings);
   latestInitialSettingsRef.current = initialSettings;
@@ -113,7 +106,7 @@ export function useSettingsController({
   } = capabilityState;
   const draftsRef = useRef({ form, imageGenerationForm, networkSafetyForm, transcriptionForm, webSearchForm });
   draftsRef.current = { form, imageGenerationForm, networkSafetyForm, transcriptionForm, webSearchForm };
-  const systemState = useSystemSettingsState();
+  const systemState = useSystemSettingsState(getToolsCatalog(client, token));
   const featureCatalog = systemState.nanobotFeatures?.features ?? [];
 
   useEffect(() => {
@@ -132,6 +125,11 @@ export function useSettingsController({
       payload: SettingsPayload,
       options: { preserveAgentForm?: boolean; preserveCapabilityForms?: boolean } = {},
     ) => {
+      if (!latestSettings.current && earlyCatalogRestart.current) {
+        payload = { ...payload, ...earlyCatalogRestart.current };
+        earlyCatalogRestart.current = null;
+      }
+      latestSettings.current = payload;
       setSettings(payload);
       if (!options.preserveAgentForm) {
         const nextForm = agentDraftFromPayload(payload);
@@ -146,13 +144,29 @@ export function useSettingsController({
         setTranscriptionForm(transcriptionFormFromPayload(payload));
         setNetworkSafetyForm(networkSafetyFormFromPayload(payload));
       }
-      if (payload.restart_required_sections) {
-        setPendingRestartSections(pendingRestartSectionsFromPayload(payload));
-      }
       onSettingsChange?.(payload);
     },
     [onSettingsChange],
   );
+
+  // Catalog reads can omit restart metadata. Only a complete snapshot can replace it.
+  const applyRestartState = useCallback((payload: Partial<RestartState>) => {
+    const { requires_restart, restart_required_sections, restart_required_reasons } = payload;
+    if (requires_restart === undefined || !restart_required_sections || !restart_required_reasons) return;
+    const state = { requires_restart, restart_required_sections, restart_required_reasons };
+    const current = latestSettings.current;
+    if (!current) {
+      earlyCatalogRestart.current = state;
+      return;
+    }
+    if (current.requires_restart === requires_restart &&
+      sameList(current.restart_required_sections, restart_required_sections) &&
+      sameList(current.restart_required_reasons, restart_required_reasons)) return;
+    const next = { ...current, ...state };
+    latestSettings.current = next;
+    setSettings(next);
+    onSettingsChange?.(next);
+  }, [onSettingsChange]);
 
   const runtimeConfigState = useRuntimeConfigSettings(settings, client, applyPayload);
 
@@ -197,23 +211,28 @@ export function useSettingsController({
     applyPayload(initialSettings, { preserveAgentForm: true, preserveCapabilityForms: true });
   }, [applyPayload, initialSettings, settings]);
 
+  const applyRefreshedSettings = useCallback((payload: SettingsPayload, requestDrafts: typeof draftsRef.current) => {
+    const current = draftsRef.current;
+    applyPayload(payload, {
+      preserveAgentForm: current.form !== requestDrafts.form,
+      preserveCapabilityForms: current.imageGenerationForm !== requestDrafts.imageGenerationForm ||
+        current.networkSafetyForm !== requestDrafts.networkSafetyForm ||
+        current.transcriptionForm !== requestDrafts.transcriptionForm || current.webSearchForm !== requestDrafts.webSearchForm,
+    });
+    setError(null);
+  }, [applyPayload]);
+
   useEffect(() => {
     let cancelled = false;
     const showLoading = settings === null;
+    const requestSettings = latestSettings.current;
     const requestInitialSettings = latestInitialSettingsRef.current;
     const requestDrafts = draftsRef.current;
     if (showLoading) setLoading(true);
-    fetchSettings(getToken())
+    fetchSettings(getToken(), "", client)
       .then((payload) => {
-        if (!cancelled && latestInitialSettingsRef.current === requestInitialSettings) {
-          const current = draftsRef.current;
-          applyPayload(payload, {
-            preserveAgentForm: current.form !== requestDrafts.form,
-            preserveCapabilityForms: current.imageGenerationForm !== requestDrafts.imageGenerationForm ||
-              current.networkSafetyForm !== requestDrafts.networkSafetyForm ||
-              current.transcriptionForm !== requestDrafts.transcriptionForm || current.webSearchForm !== requestDrafts.webSearchForm,
-          });
-          setError(null);
+        if (!cancelled && latestSettings.current === requestSettings && latestInitialSettingsRef.current === requestInitialSettings) {
+          applyRefreshedSettings(payload, requestDrafts);
         }
       })
       .catch((err) => {
@@ -227,42 +246,15 @@ export function useSettingsController({
     return () => {
       cancelled = true;
     };
-  }, [applyPayload, getToken]);
+  }, [applyRefreshedSettings, client, getToken]);
 
-  const hasSettings = settings !== null;
-  useEffect(() => {
-    if (activeSection !== "overview" || !hasSettings || !pageVisible) return;
-    let cancelled = false;
-    let refreshing = false;
-    const refresh = async () => {
-      if (refreshing) return;
-      refreshing = true;
-      try {
-        const usage = await fetchSettingsUsage(getToken());
-        if (!cancelled) {
-          setSettings((current) => (current ? { ...current, usage } : current));
-        }
-      } catch {
-        // Usage is best-effort telemetry; the settings snapshot remains usable.
-      } finally {
-        refreshing = false;
-      }
-    };
-    void refresh();
-    const interval = window.setInterval(() => void refresh(), 5000);
-    const onFocus = () => void refresh();
-    window.addEventListener("focus", onFocus);
-    return () => {
-      cancelled = true;
-      window.clearInterval(interval);
-      window.removeEventListener("focus", onFocus);
-    };
-  }, [activeSection, getToken, hasSettings, pageVisible]);
   const { refreshAutomations } = useSystemSettingsEffects({
     state: systemState,
     activeSection,
     getToken,
     pageVisible,
+    latestSettings,
+    applyRestartState,
   });
 
   useEffect(() => {
@@ -296,6 +288,8 @@ export function useSettingsController({
       form.contextWindowTokens !== normalizeContextWindowTokens(selectedPreset.context_window_tokens) ||
       form.temperature !== selectedPreset.temperature ||
       form.reasoningEffort !== (selectedPreset.reasoning_effort ?? "") ||
+      form.codexFastMode !== (selectedPreset.codex_fast_mode ?? null) ||
+      form.supportsImages !== (selectedPreset.supports_images ?? true) ||
       modelAPISelection(form.api) !== modelAPISelection(selectedPreset.api) ||
       form.extraHeaders !== providerJsonValue(selectedPreset.extra_headers) ||
       form.extraQuery !== providerJsonValue(selectedPreset.extra_query) ||
@@ -303,45 +297,9 @@ export function useSettingsController({
     );
   }, [form, modelPresetEditingName, settings]);
 
-  const imageGenerationDirty = useMemo(() => {
-    if (!settings) return false;
-    return (
-      imageGenerationForm.enabled !== settings.image_generation.enabled ||
-      imageGenerationForm.provider !== settings.image_generation.provider ||
-      imageGenerationForm.model !== settings.image_generation.model ||
-      imageGenerationForm.defaultAspectRatio !== settings.image_generation.default_aspect_ratio ||
-      imageGenerationForm.defaultImageSize !== settings.image_generation.default_image_size ||
-      imageGenerationForm.maxImagesPerTurn !== settings.image_generation.max_images_per_turn ||
-      (settings.image_generation.request_overrides_supported && (
-        imageGenerationForm.extraHeaders !== providerJsonValue(settings.image_generation.extra_headers) ||
-        imageGenerationForm.extraBody !== providerJsonValue(settings.image_generation.extra_body)
-      )) === true
-    );
-  }, [imageGenerationForm, settings]);
-
-  const transcriptionDirty = useMemo(() => {
-    if (!settings) return false;
-    const transcription = settings.transcription ?? DEFAULT_TRANSCRIPTION_SETTINGS;
-    return (
-      transcriptionForm.enabled !== transcription.enabled ||
-      transcriptionForm.provider !== transcription.provider ||
-      transcriptionForm.model !== transcription.model ||
-      transcriptionForm.language !== (transcription.language ?? "") ||
-      transcriptionForm.maxDurationSec !== transcription.max_duration_sec ||
-      transcriptionForm.maxUploadMb !== transcription.max_upload_mb
-    );
-  }, [settings, transcriptionForm]);
-
-  const networkSafetyDirty = useMemo(() => {
-    if (!settings) return false;
-    const currentLocalServiceAccess =
-      settings.advanced.webui_allow_local_service_access ?? settings.advanced.allow_local_preview_access ?? true;
-    const currentDefaultAccess = visibleWebuiDefaultAccessMode(settings.advanced.webui_default_access_mode);
-    return (
-      networkSafetyForm.webuiAllowLocalServiceAccess !== currentLocalServiceAccess ||
-      networkSafetyForm.webuiDefaultAccessMode !== currentDefaultAccess
-    );
-  }, [networkSafetyForm, settings]);
+  const imageGenerationDirty = useCapabilityDirty(settings, imageGenerationForm, imageGenerationFormFromPayload);
+  const transcriptionDirty = useCapabilityDirty(settings, transcriptionForm, transcriptionFormFromPayload);
+  const networkSafetyDirty = useCapabilityDirty(settings, networkSafetyForm, networkSafetyFormFromPayload);
 
   const configuredModelProviderOptions = useMemo(
     () =>
@@ -362,16 +320,8 @@ export function useSettingsController({
       const requestDrafts = draftsRef.current;
       try {
         const nextToken = await onNativeEngineRestart();
-        const payload = await fetchSettings(nextToken);
-        const current = draftsRef.current;
-        applyPayload(payload, {
-          preserveAgentForm: current.form !== requestDrafts.form,
-          preserveCapabilityForms: current.imageGenerationForm !== requestDrafts.imageGenerationForm ||
-            current.networkSafetyForm !== requestDrafts.networkSafetyForm ||
-            current.transcriptionForm !== requestDrafts.transcriptionForm || current.webSearchForm !== requestDrafts.webSearchForm,
-        });
-        setPendingRestartSections(EMPTY_PENDING_RESTART_SECTIONS);
-        setError(null);
+        const payload = await fetchSettings(nextToken, "", client);
+        applyRefreshedSettings(payload, requestDrafts);
       } catch (err) {
         setError((err as Error).message);
       } finally {
@@ -380,46 +330,15 @@ export function useSettingsController({
       return;
     }
     onRestart?.();
-  }, [applyPayload, onNativeEngineRestart, onRestart, settings]);
+  }, [applyRefreshedSettings, onNativeEngineRestart, onRestart, settings]);
 
-  const maybeRestartHostEngine = useCallback(
-    async (payload: RestartAwarePayload) => {
-      const surface = payload.surface ?? payload.runtime_surface ?? settings?.surface ?? settings?.runtime_surface;
-      const capabilities = payload.runtime_capabilities ?? settings?.runtime_capabilities;
-      const isNativeHost = surface === "native";
-      if (
-        !payload.requires_restart ||
-        !isNativeHost ||
-        !capabilities?.can_restart_engine ||
-        !onNativeEngineRestart
-      ) {
-        return;
-      }
-      setHostEngineApplying(true);
-      try {
-        const nextToken = await onNativeEngineRestart();
-        const refreshed = await fetchSettings(nextToken);
-        applyPayload(refreshed, { preserveAgentForm: true, preserveCapabilityForms: true });
-        setPendingRestartSections(EMPTY_PENDING_RESTART_SECTIONS);
-        setError(null);
-      } catch (err) {
-        setError((err as Error).message);
-      } finally {
-        setHostEngineApplying(false);
-      }
-    },
-    [applyPayload, onNativeEngineRestart, settings],
-  );
   const systemActions = createSystemSettingsActions({
     state: systemState,
     featureCatalog,
     client,
-    token,
     getToken,
     t,
-    applyPayload,
-    maybeRestartHostEngine,
-    setPendingRestartSections,
+    applyRestartState,
     refreshAutomations,
   });
   const { installCapabilities } = systemActions;
@@ -429,11 +348,11 @@ export function useSettingsController({
     client,
     t,
     applyPayload,
-    maybeRestartHostEngine,
-    setPendingRestartSections,
     setError,
     onModelNameChange,
+    onBackToChat,
     remoteBrowserAccess,
+    optimizedPresetSave: webuiCapabilities.includes("webui.model-preset-save.v1"),
     closeProviderOAuthFlow,
     installCapabilities,
     configuredModelProviderOptions,
@@ -444,8 +363,6 @@ export function useSettingsController({
     client,
     t,
     applyPayload,
-    maybeRestartHostEngine,
-    setPendingRestartSections,
     installCapabilities,
   });
   const modelEdits = useEditCompletion(form, modelDirty, modelActions.saveModelSettings,
@@ -484,7 +401,6 @@ export function useSettingsController({
     localPrefs,
     modelDirty,
     networkSafetyDirty,
-    pendingRestartSections,
     remoteBrowserAccess,
     restartViaSettingsSurface,
     selectSection,

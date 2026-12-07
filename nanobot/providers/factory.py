@@ -1,5 +1,3 @@
-"""Create LLM providers from config."""
-
 from __future__ import annotations
 
 from copy import deepcopy
@@ -8,7 +6,6 @@ from pathlib import Path
 
 from nanobot.config.schema import (
     Config,
-    InlineFallbackConfig,
     ModelPresetConfig,
     ProviderConfig,
     RequestOverrides,
@@ -60,7 +57,6 @@ def _make_provider_core(
     preset: ModelPresetConfig,
     model: str | None = None,
 ) -> LLMProvider:
-    """Create a plain LLM provider without failover wrapping."""
     setup = resolve_provider_route(
         config,
         preset=preset,
@@ -80,6 +76,7 @@ def _make_provider_core(
             default_model=model,
             proxy=proxy,
             extra_body=p.extra_body if p else None,
+            fast_mode=preset.codex_fast_mode,
             provider_name=provider_name,
         )
     elif backend == "xai_grok":
@@ -156,41 +153,15 @@ def _make_provider_core(
         )
 
     provider.generation = preset.to_generation_settings()
+    provider.supports_images = preset.supports_images
     return provider
 
 
-def _inline_fallback_preset(
-    primary: ModelPresetConfig,
-    fallback: InlineFallbackConfig,
-) -> ModelPresetConfig:
-    return ModelPresetConfig(
-        model=fallback.model,
-        provider=fallback.provider,
-        max_tokens=fallback.max_tokens if fallback.max_tokens is not None else primary.max_tokens,
-        context_window_tokens=(
-            fallback.context_window_tokens
-            if fallback.context_window_tokens is not None
-            else primary.context_window_tokens
-        ),
-        temperature=(
-            fallback.temperature if fallback.temperature is not None else primary.temperature
-        ),
-        reasoning_effort=fallback.reasoning_effort,
-        api=fallback.api,
-        extra_headers=fallback.extra_headers,
-        extra_query=fallback.extra_query,
-        extra_body=fallback.extra_body,
-    )
-
-
 def _resolve_fallback_presets(config: Config, primary: ModelPresetConfig) -> list[ModelPresetConfig]:
-    presets: list[ModelPresetConfig] = []
-    for fallback in config.agents.defaults.fallback_models:
-        if isinstance(fallback, str):
-            presets.append(config.model_presets[fallback])
-        else:
-            presets.append(_inline_fallback_preset(primary, fallback))
-    return presets
+    return [
+        config.model_presets[fallback] if isinstance(fallback, str) else fallback.to_preset(primary)
+        for fallback in config.agents.defaults.fallback_models
+    ]
 
 
 def make_provider(
@@ -250,6 +221,7 @@ def _preset_provider_signature(
     return (
         preset.model,
         preset.provider,
+        preset.supports_images,
         provider_name,
         config.get_api_key(preset.model, preset=preset),
         config.get_api_base(preset.model, preset=preset),
@@ -262,6 +234,7 @@ def _preset_provider_signature(
         preset.max_tokens,
         preset.temperature,
         preset.reasoning_effort,
+        preset.codex_fast_mode,
         preset.context_window_tokens,
         preset.api.model_dump_json() if preset.api is not None else None,
         config.network.resolve_proxy(provider_config.use_proxy) if provider_config else None,

@@ -60,6 +60,7 @@
   "custom": {
     "qrAlt": "微信登录二维码",
     "scanTitle": "使用微信扫码",
+    "scanDescription": "使用微信扫一扫连接。",
     "waiting": "等待用微信扫码…",
     "connected": "微信已连接。",
     "stopped": "微信登录已停止。",

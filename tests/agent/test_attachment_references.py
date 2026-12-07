@@ -1,35 +1,36 @@
 import asyncio
 import base64
+import json
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
+import httpx
 import pytest
+from openai import AsyncOpenAI
 
+from agent.session_helpers import make_agent_loop
 from nanobot.agent.context import TranscriptInput
 from nanobot.agent.loop import AgentLoop, TurnContext, TurnKind
 from nanobot.agent.tools.context import RequestContext
 from nanobot.agent.tools.filesystem import ReadFileTool
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.queue import MessageBus
-from nanobot.config.schema import ChannelsConfig
 from nanobot.providers.base import LLMResponse
+from nanobot.providers.openai_compat_provider import OpenAICompatProvider
+from nanobot.providers.registry import ModelAPICapabilities
 from nanobot.runtime_context import public_history_message
 from nanobot.utils.document import reference_non_image_attachments
 
 
-def _make_loop(
-    workspace: Path,
-    channels_config: ChannelsConfig | None = None,
-) -> AgentLoop:
+def _make_loop(workspace: Path) -> AgentLoop:
     provider = MagicMock()
     provider.get_default_model.return_value = "test-model"
     provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="ok"))
-    return AgentLoop(
+    return make_agent_loop(
         bus=MessageBus(),
         provider=provider,
         workspace=workspace,
         model="test-model",
-        channels_config=channels_config,
     )
 
 
@@ -45,11 +46,9 @@ def _turn_context(loop: AgentLoop, msg: InboundMessage) -> TurnContext:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("extract_document_text", [True, False])
 async def test_document_attachment_is_referenced_and_read_on_demand(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    extract_document_text: bool,
 ) -> None:
     workspace = tmp_path / "workspace"
     workspace.mkdir()
@@ -57,12 +56,9 @@ async def test_document_attachment_is_referenced_and_read_on_demand(
     media_dir.mkdir()
     csv_path = media_dir / "report.csv"
     csv_path.write_text("name,value\nnanobot,1", encoding="utf-8")
-    monkeypatch.setattr("nanobot.agent.tools.path_utils.get_media_dir", lambda: media_dir)
+    monkeypatch.setattr("nanobot.config.loader._current_config_path", tmp_path / "config.json")
 
-    loop = _make_loop(
-        workspace,
-        ChannelsConfig(extract_document_text=extract_document_text),
-    )
+    loop = _make_loop(workspace)
     msg = InboundMessage(
         channel="websocket",
         sender_id="u",
@@ -215,6 +211,20 @@ def test_attachment_references_canonicalize_existing_relative_paths(
     assert f"[Attachment: {doc_path.resolve()}]" in content
 
 
+def test_same_named_documents_match_their_verified_paths_not_caption_order(tmp_path: Path) -> None:
+    paths = [tmp_path / location / "report.csv" for location in ("old", "new")]
+    for path in paths:
+        path.parent.mkdir()
+        path.write_text("id,value", encoding="utf-8")
+    caption = "Edit [File #2: report.csv]; leave [File #1: report.csv] alone."
+    text, images = reference_non_image_attachments(caption, list(map(str, paths)))
+    assert images == []
+    assert text.splitlines() == [caption, ""] + [
+        f"[Attachment: {path}] = [File #{i}: report.csv]" for i, path in enumerate(paths, 1)
+    ]
+    assert reference_non_image_attachments(caption, []) == (caption, [])
+
+
 @pytest.mark.asyncio
 async def test_borrowed_image_origin_survives_canonical_reload(tmp_path: Path) -> None:
     from nanobot.webui.transcript import build_session_thread_response
@@ -237,28 +247,66 @@ async def test_borrowed_image_origin_survives_canonical_reload(tmp_path: Path) -
     augment = MagicMock(return_value=[{"kind": "image", "url": "/borrowed"}])
     response = build_session_thread_response(persisted, augment_user_media=augment)
     augment.assert_called_once_with([str(source)], [str(source)])
+    assert response["events"][0]["text"] == "look"
     assert response["events"][0]["media_urls"][0]["url"] == "/borrowed"
 
 
 @pytest.mark.asyncio
-async def test_image_path_remains_visible_once_after_session_reload(tmp_path: Path) -> None:
-    image = tmp_path / "original.png"
-    image.write_bytes(base64.b64decode(
-        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+yF9kAAAAASUVORK5CYII="
-    ))
-    loop = _make_loop(tmp_path)
-    loop.provider.aclose = AsyncMock()
+@pytest.mark.parametrize("prompt", ["Compare these images", "", "Keep [Image #2: second.gif]; edit [Image #1: first.png]."])
+async def test_user_images_replay_in_order_after_cold_reload(tmp_path: Path, prompt: str) -> None:
+    png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+yF9kAAAAASUVORK5CYII="
+    gif = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
+    first, second = tmp_path / "first.png", tmp_path / "second.gif"
+    first.write_bytes(base64.b64decode(png))
+    second.write_bytes(base64.b64decode(gif))
+    expected = [
+        {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{png}"}},
+        {"type": "image_url", "image_url": {"url": f"data:image/gif;base64,{gif}"}},
+    ]
+    if prompt:
+        expected.append({"type": "text", "text": prompt})
+    key = "websocket:image-reference"
+    requests = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        requests.append(body["messages"])
+        event = {
+            "id": "chat_1", "created": 1, "object": "chat.completion.chunk", "model": body["model"],
+            "choices": [{"index": 0, "delta": {"content": "answer"}, "finish_reason": "stop"}],
+        }
+        return httpx.Response(
+            200, headers={"content-type": "text/event-stream"},
+            text=f"data: {json.dumps(event)}\n\ndata: [DONE]\n\n",
+        )
+
+    def new_loop() -> AgentLoop:
+        provider = OpenAICompatProvider(
+            api_key="fixture", default_model="gpt-4o",
+            model_api=ModelAPICapabilities(("chat_completions",), "chat_completions"),
+        )
+        provider._client = AsyncOpenAI(
+            api_key="fixture", http_client=httpx.AsyncClient(transport=httpx.MockTransport(handle)),
+        )
+        return make_agent_loop(bus=MessageBus(), provider=provider, workspace=tmp_path, model="gpt-4o")
+
+    loop = new_loop()
     try:
-        await loop.process_direct("edit this image", session_key="websocket:image-reference", channel="websocket", chat_id="image-reference", media=[str(image)])
-        initial = loop.provider.chat_stream_with_retry.call_args.kwargs["messages"]
-        current = initial[-1]["content"]
-        assert any(block.get("type") == "image_url" for block in current)
-        assert sum(block.get("text", "").count(str(image)) for block in current) == 1
-        loop.sessions.invalidate("websocket:image-reference")
-        await loop.process_direct("which file was that?", session_key="websocket:image-reference", channel="websocket", chat_id="image-reference")
-        following = loop.provider.chat_stream_with_retry.call_args.kwargs["messages"]
-        previous = next(message["content"] for message in following if message["role"] == "user")
-        previous_text = previous if isinstance(previous, str) else "\n".join(block.get("text", "") for block in previous)
-        assert previous_text.count(str(image)) == 1
+        await loop.process_direct(prompt, session_key=key, media=[str(first), str(second)])
     finally:
         await loop.aclose()
+
+    first.unlink()
+    cold = new_loop()
+    try:
+        await cold.process_direct("What was in the first image?", session_key=key)
+        initial, following = requests
+        first_request = initial[-1]["content"]
+        assert first_request[:len(expected)] == expected
+        previous = next(message for message in following if message["role"] == "user")
+        assert previous["content"] == first_request
+        stored = cold.sessions.get_or_create(key).messages[0]
+        assert stored["media"] == [str(first), str(second)]
+        assert "base64," not in repr(stored)
+    finally:
+        await cold.aclose()

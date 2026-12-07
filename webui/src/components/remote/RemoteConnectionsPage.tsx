@@ -1,5 +1,17 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { AlertCircle, ArrowUpRight, Check, ChevronDown, ChevronLeft, FolderOpen, Laptop, Loader2, MoreHorizontal, Plus, Server } from "lucide-react";
+import { LoadingRing } from "@/components/ui/loading-ring";
+import {
+  AlertCircle,
+  ArrowUpRight,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  FolderOpen,
+  Laptop,
+  MoreHorizontal,
+  Plus,
+  Server,
+} from "@/icons";
 import { useTranslation } from "react-i18next";
 import { SettingsGroup } from "@/components/settings/shared/SettingsControls";
 import { CodeBlock } from "@/components/CodeBlock";
@@ -8,9 +20,11 @@ import { Input } from "@/components/ui/input";
 import { DisclosureContent } from "@/components/ui/disclosure";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { useToast } from "@/components/ui/toast";
 import { useClient } from "@/providers/ClientProvider";
 import { groupRemoteProfiles, isCompatibilityError, remoteAction, type RemoteInspection, type RemoteProfile } from "@/lib/remote-instances";
 import { cn } from "@/lib/utils";
+import { hasOpenDialogSurface } from "@/lib/dom-overlays";
 import { parseSSHAddress } from "@/lib/ssh-address";
 import { clearPairReturn, readPairReturn, subscribePairReturn } from "@/lib/remote-pair-return";
 import { useRemoteConnections } from "./remote-context";
@@ -19,6 +33,8 @@ import { QuickPairSetup } from "./QuickPairSetup";
 import { PairRouteSettings } from "./PairRouteSettings";
 import { HostConnectionStatus } from "./HostConnectionStatus";
 import { HostCompatibilityDialog } from "./HostCompatibilityDialog";
+import { RemoteDirectoryPlaceholder } from "@/components/settings/shared/RemoteDirectoryPlaceholder";
+import { SkeletonStatus } from "@/components/settings/shared/SkeletonStatus";
 import "./remote-layout.css";
 
 const emptyProfile = (): Omit<RemoteProfile, "id" | "connected"> => ({
@@ -26,15 +42,11 @@ const emptyProfile = (): Omit<RemoteProfile, "id" | "connected"> => ({
   config_path: "~/.nanobot/config.json", runtime_user: "",
 });
 
-/** The page is a server directory. Add/edit/first-use verification share one dialog. */
-export function RemoteConnectionsPage({ mainNavigationExpanded = false, hostChromeInset = false, onBackToChat }: {
-  mainNavigationExpanded?: boolean;
-  hostChromeInset?: boolean;
-  onBackToChat: () => void;
-}) {
+export function RemoteConnectionsPage({ hostChromeInset = false }: { hostChromeInset?: boolean }) {
   const { t } = useTranslation();
   const { client } = useClient();
   const connections = useRemoteConnections();
+  const showToast = useToast();
   const [form, setForm] = useState(emptyProfile);
   const [editorOpen, setEditorOpen] = useState(false);
   const returnedPair = useSyncExternalStore(subscribePairReturn, readPairReturn);
@@ -72,6 +84,9 @@ export function RemoteConnectionsPage({ mainNavigationExpanded = false, hostChro
   const nameId = useId();
   const nameInput = useRef<HTMLInputElement>(null);
   const refresh = connections?.refresh;
+  const watchDirectory = connections?.watchDirectory;
+  const visible = connections?.localActive || connections?.managing;
+  useEffect(() => { if (visible) return watchDirectory?.(); }, [visible, watchDirectory]);
   const page = useRef<HTMLDivElement>(null);
   useEffect(() => { if (connections?.managing) page.current?.focus({ preventScroll: true }); }, [connections?.managing]);
 
@@ -135,7 +150,7 @@ export function RemoteConnectionsPage({ mainNavigationExpanded = false, hostChro
   const filePicker = (field: "ssh_config" | "identity_file") => <Button type="button" variant="ghost" size="icon" className="shrink-0"
     disabled={!!busy} title={t("remote.setup.chooseFile", { field: t(`remote.${field}`) })}
     aria-label={t("remote.setup.chooseFile", { field: t(`remote.${field}`) })} onClick={() => { void pickFile(field); }}>
-    {busy === `pick-${field}` ? <Loader2 className="h-4 w-4 animate-spin" /> : <FolderOpen className="h-4 w-4" />}
+    {busy === `pick-${field}` ? <LoadingRing className="h-4 w-4" /> : <FolderOpen className="h-4 w-4" />}
   </Button>;
 
   const connect = async (id: string, attempt = ++operation.current, inspect = false) => {
@@ -188,6 +203,15 @@ export function RemoteConnectionsPage({ mainNavigationExpanded = false, hostChro
           if (wanted(attempt)) setFingerprint({ id, ...result, inspect });
         } catch (scanError) { if (wanted(attempt)) showError(scanError); }
       } else {
+        // Opening an alias of the local gateway needs no recovery. A dialog
+        // (including the pairing popup) can hide the shell's toast viewport.
+        if (reason instanceof Error && reason.message === "same_instance" && showToast
+          && !editorOpen && !fingerprint && !detailsOpen && page.current
+          && !page.current.closest("[hidden], [inert], [aria-hidden='true']")
+          && !hasOpenDialogSurface()) {
+          showToast({ message: t("remote.errors.same_instance"), tone: "error", dedupeKey: "remote-same-instance" });
+          return;
+        }
         if (!editorOpen) {
           const profile = directory?.profiles.find((item) => item.id === id);
           if (profile && !profile.paired) {
@@ -216,6 +240,8 @@ export function RemoteConnectionsPage({ mainNavigationExpanded = false, hostChro
   };
 
   const save = async () => {
+    if (busy) return;
+    if (locationStep && !form.config_path.trim()) { setErrorCode("location_required"); return; }
     const attempt = ++operation.current;
     setBusy("save"); setErrorCode("");
     try {
@@ -246,13 +272,17 @@ export function RemoteConnectionsPage({ mainNavigationExpanded = false, hostChro
     finally { if (mounted.current) setBusy(""); }
   };
   const rename = async () => {
-    if (!renaming || busy || !name.trim() || name.trim() === renaming.name) return;
-    setBusy("rename"); setRenameError("");
+    if (!renaming || busy) return;
+    if (!name.trim()) { setRenameError(t("common.nameRequired", "Enter a name.")); nameInput.current?.focus(); return; }
+    if (name.trim() === renaming.name) { setRenaming(null); return; }
+    setBusy("rename"); setRenameError(""); setRenaming(null);
     try {
       await connections.rename(renaming.id, name.trim());
-      if (mounted.current) setRenaming(null);
     } catch (reason) {
-      if (mounted.current) setRenameError(t(`remote.errors.${reason instanceof Error ? reason.message : "unknown"}`, { defaultValue: t("remote.errors.unknown") }));
+      if (mounted.current) {
+        setRenaming(renaming);
+        setRenameError(t(`remote.errors.${reason instanceof Error ? reason.message : "unknown"}`, { defaultValue: t("remote.errors.unknown") }));
+      }
     } finally { if (mounted.current) setBusy(""); }
   };
   const disconnect = async (id: string) => {
@@ -262,8 +292,8 @@ export function RemoteConnectionsPage({ mainNavigationExpanded = false, hostChro
     finally { if (mounted.current) setBusy(""); }
   };
   const pageError = error || (directoryError ? t("remote.errors.directory_unavailable") : "");
-  const nanobotError = /^(config_|runtime_user_|webui_|remote_auth_|remote_unreachable|incompatible_gateway|public_ws_|python_|probe_failed)/.test(errorCode);
-  const locationStep = !!inspection || manualLocation || nanobotError;
+  const nanobotError = /^(config_|runtime_user_|webui_|remote_auth_|remote_unreachable|incompatible_gateway|python_|probe_failed)/.test(errorCode);
+  const locationStep = !!inspection || manualLocation || nanobotError || errorCode === "location_required";
   const openingProfile = !editorOpen && !fingerprint && !removing && !disconnecting
     ? directory?.profiles.find((profile) => profile.id === busy) : null;
   const editorAction = editing ? "remote.save" : locationStep ? "remote.setup.openNanobot" : "remote.connect";
@@ -289,17 +319,11 @@ export function RemoteConnectionsPage({ mainNavigationExpanded = false, hostChro
 
   return <div ref={page} tabIndex={-1} role="region" aria-label={t("remote.title")} className="flex min-h-0 flex-1 flex-col overflow-hidden bg-settings-canvas outline-none">
     <div className="min-w-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
-      <div data-settings-section="remote" data-main-navigation-expanded={mainNavigationExpanded}
+      <div data-settings-section="remote"
         className={cn("settings-grid settings-feature-page mx-auto w-full animate-in fade-in-0 slide-in-from-bottom-1 py-6 duration-200 ease-out motion-reduce:animate-none sm:py-8 lg:py-12",
           hostChromeInset && "pt-[4.25rem] sm:pt-[4.25rem] lg:pt-[4.75rem]")}>
-        <div className="settings-feature-header mb-7">
-          <Button variant="ghost" size="sm" className={cn("touch-target mb-4 gap-1", !connections.managing && "lg:hidden")} onClick={onBackToChat}>
-            <ChevronLeft className="h-4 w-4" />{t(connections.managing ? "remote.back" : "settings.backToChat")}
-          </Button>
-          <h1 className="text-[24px] font-normal leading-tight tracking-normal text-foreground sm:text-[28px]">{t("remote.title")}</h1>
-        </div>
+        <h1 className="sr-only">{t("remote.title")}</h1>
         <div className="settings-stack">
-          <p className="settings-list-inset text-[13px] leading-6 text-muted-foreground">{t("remote.description")}</p>
           {directory?.available && <>
             <SettingsGroup>
               <button type="button" className="settings-list-row settings-hover flex w-full items-center gap-3 py-3 text-left"
@@ -317,7 +341,7 @@ export function RemoteConnectionsPage({ mainNavigationExpanded = false, hostChro
                   className="flex min-h-[60px] min-w-0 flex-1 items-center gap-3 rounded-xl py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" disabled={!!busy} onClick={(event) => {
                   editorTrigger.current = event.currentTarget; void connect(profile.id);
                 }}>
-                  {busy === profile.id ? <Loader2 className="h-[18px] w-[18px] shrink-0 animate-spin text-muted-foreground" /> : <Server className="h-[18px] w-[18px] shrink-0 text-muted-foreground" />}
+                  {busy === profile.id ? <LoadingRing className="h-[18px] w-[18px] shrink-0 text-muted-foreground" /> : <Server className="h-[18px] w-[18px] shrink-0 text-muted-foreground" />}
                   <span className="min-w-0 flex-1"><span className="block truncate text-[14px] font-medium">{profile.name}</span><span className="mt-0.5 block truncate text-xs text-muted-foreground">{profile.host}</span>
                     {groups.some((other) => other.id !== groupId && other.profile.name === profile.name && other.profile.host === profile.host) && <span className="mt-0.5 block truncate text-xs text-muted-foreground" title={profile.config_path}>{profile.port ? <span className="mr-2">:{profile.port}</span> : null}{profile.config_path}</span>}
                     <span id={`${statusId}-${profile.id}`} className="mt-1 block"><HostConnectionStatus state={connections.hostStates[profile.id] || "closed"} /></span>
@@ -353,7 +377,7 @@ export function RemoteConnectionsPage({ mainNavigationExpanded = false, hostChro
               editorTrigger.current = event.currentTarget; setQuickReturn(null); setQuickOpen(true);
             }}><Plus className="h-4 w-4" />{t("remote.add")}</Button></div>
           </>}
-          {!directory && !directoryError && <div role="status" className="settings-list-inset flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />{t("remote.loading")}</div>}
+          {!directory && !directoryError && <SkeletonStatus label={t("remote.loading")} className=""><RemoteDirectoryPlaceholder /></SkeletonStatus>}
           {directory && !directory.available && <p className="settings-list-inset text-sm text-muted-foreground">{t("remote.unavailable")}</p>}
           {pageError && !editorOpen && !fingerprint && !removing && !disconnecting && <div className="settings-list-inset space-y-2">
             <p role="alert" className="remote-alert items-start gap-2 text-[13px] leading-5 text-foreground"><AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />{pageError}</p>
@@ -375,16 +399,19 @@ export function RemoteConnectionsPage({ mainNavigationExpanded = false, hostChro
           <DialogTitle>{t("remote.rename.title")}</DialogTitle>
           <DialogDescription>{t("remote.rename.hint")}</DialogDescription>
         </DialogHeader>
-        <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void rename(); }}>
-          <Input ref={nameInput} id={nameId} value={name} maxLength={64} required disabled={!!busy}
-            aria-label={t("remote.rename.name")}
-            aria-invalid={!!renameError} aria-describedby={renameError ? `${nameId}-error` : undefined}
-            onChange={(event) => { setName(event.target.value); setRenameError(""); }} />
-          {renameError && <p id={`${nameId}-error`} role="alert" className="text-[13px] leading-5 text-foreground">{renameError}</p>}
+        <form noValidate className="space-y-4" onSubmit={(event) => { event.preventDefault(); void rename(); }}>
+          <div className="space-y-1.5">
+            <label htmlFor={nameId} className="block text-xs font-medium text-foreground">{t("remote.rename.name")}</label>
+            <Input ref={nameInput} id={nameId} value={name} maxLength={64} required disabled={!!busy}
+              aria-label={t("remote.rename.name")}
+              aria-invalid={!!renameError} aria-describedby={renameError ? `${nameId}-error` : undefined}
+              onChange={(event) => { setName(event.target.value); setRenameError(""); }} />
+            {renameError && <p id={`${nameId}-error`} role="alert" className="text-xs leading-5 text-destructive">{renameError}</p>}
+          </div>
           <div className="remote-dialog-actions">
             <Button type="button" variant="ghost" disabled={!!busy} onClick={() => setRenaming(null)}>{t("common.cancel")}</Button>
-            <Button type="submit" disabled={!!busy || !name.trim() || name.trim() === renaming?.name} aria-busy={!!busy}>
-              {busy && <Loader2 aria-hidden className="mr-2 h-4 w-4 animate-spin motion-reduce:animate-none" />}{t(busy ? "remote.saving" : "remote.save")}
+            <Button type="submit" disabled={!!busy} aria-busy={!!busy}>
+              {busy && <LoadingRing className="mr-2 h-4 w-4" />}{t(busy ? "remote.saving" : "remote.save")}
             </Button>
           </div>
         </form>
@@ -443,9 +470,9 @@ export function RemoteConnectionsPage({ mainNavigationExpanded = false, hostChro
           <div className="remote-dialog-actions">
             {editorOpen && <Button variant="ghost" disabled={!!busy} className="gap-1" onClick={() => { setFingerprint(null); setErrorCode(""); setInspection(null); setInspectBeforeConnect(true); }}><ChevronLeft className="h-4 w-4" />{t("remote.back")}</Button>}
             <Button variant="ghost" onClick={closeEditor}>{t("common.cancel")}</Button>
-            <Button className="col-span-2 h-auto min-h-10 whitespace-normal" disabled={!!busy} aria-busy={!!busy} onClick={() => { void trustHost(); }}>{busy && <Loader2 aria-hidden className="mr-2 h-4 w-4 shrink-0 animate-spin motion-reduce:animate-none" />}{t("remote.verifyConnect")}</Button>
+            <Button className="col-span-2 h-auto min-h-10 whitespace-normal" disabled={!!busy} aria-busy={!!busy} onClick={() => { void trustHost(); }}>{busy && <LoadingRing className="mr-2 h-4 w-4 shrink-0" />}{t("remote.verifyConnect")}</Button>
           </div>
-        </> : <form onSubmit={(event) => { event.preventDefault(); if (!busy && form.host.trim() && (!locationStep || form.config_path.trim())) void save(); }} className="flex min-h-0 flex-col gap-4">
+        </> : <form onSubmit={(event) => { event.preventDefault(); void save(); }} className="flex min-h-0 flex-col gap-4">
           <div className="-mx-1 min-h-0 space-y-4 overflow-y-auto overscroll-contain px-1">
           {!editing && <ol aria-label={t("remote.setup.progress")} className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
             <li aria-current={!locationStep ? "step" : undefined} className={cn("flex items-center gap-1.5", !locationStep && "text-foreground")}>
@@ -484,7 +511,7 @@ export function RemoteConnectionsPage({ mainNavigationExpanded = false, hostChro
             <button type="button" disabled={!!busy} aria-expanded={sshOptions} aria-controls={optionsId}
               className="flex min-h-9 items-center gap-2 rounded-xl text-[13px] text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               onClick={() => setSSHOptions(!sshOptions)}>
-              <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", sshOptions && "rotate-180")} />{t("remote.connectionOptions")}
+              <ChevronDown className={cn("h-3.5 w-3.5 motion-safe:transition-transform", sshOptions && "rotate-180")} />{t("remote.connectionOptions")}
             </button>
             <DisclosureContent id={optionsId} open={sshOptions} className="space-y-3 pb-1 pt-3">
             <RemoteField label={t("remote.ssh_config")} value={form.ssh_config} placeholder="~/.ssh/config" disabled={!!busy} onChange={(ssh_config) => setForm({ ...form, ssh_config })} action={filePicker("ssh_config")} />
@@ -496,7 +523,7 @@ export function RemoteConnectionsPage({ mainNavigationExpanded = false, hostChro
             </DisclosureContent>
             </div>
           </>}
-          {(editing || manualLocation || nanobotError) && <div className="space-y-3">
+          {(editing || manualLocation || nanobotError || (errorCode === "location_required" && !inspection)) && <div className="space-y-3">
             <RemoteField label={t("remote.config_path")} value={form.config_path} disabled={!!busy} onChange={(config_path) => setForm({ ...form, config_path })} />
             <RemoteField label={t("remote.runtime_user")} value={form.runtime_user} disabled={!!busy} onChange={(runtime_user) => setForm({ ...form, runtime_user })} />
             <p className="text-xs leading-5 text-muted-foreground">{t("remote.setup.locationHint")}</p>
@@ -510,8 +537,8 @@ export function RemoteConnectionsPage({ mainNavigationExpanded = false, hostChro
           {busy.startsWith("pick-") && <p role="status" className="text-xs text-muted-foreground">{t("remote.setup.pickingFile")}</p>}
           <div className="remote-dialog-actions">
             <Button type="button" variant="ghost" onClick={closeEditor}>{t("common.cancel")}</Button>
-            <Button type="submit" className="min-w-0" aria-label={t(editorLabel)} aria-busy={!!busy} disabled={!!busy || !form.host.trim() || (locationStep && !form.config_path.trim())}>
-              {busy && !busy.startsWith("pick-") && <Loader2 aria-hidden className="mr-2 h-4 w-4 shrink-0 animate-spin motion-reduce:animate-none" />}
+            <Button type="submit" className="min-w-0" aria-label={t(editorLabel)} aria-busy={!!busy} disabled={!!busy}>
+              {busy && !busy.startsWith("pick-") && <LoadingRing className="mr-2 h-4 w-4 shrink-0" />}
               <span role={busy && !busy.startsWith("pick-") ? "status" : undefined} className="min-w-0">{t(editorLabel)}</span>
             </Button>
           </div>
@@ -522,7 +549,7 @@ export function RemoteConnectionsPage({ mainNavigationExpanded = false, hostChro
     <Dialog open={!!disconnecting} onOpenChange={(value) => { if (!value && !busy) setDisconnecting(null); }}>
       <DialogContent className="remote-dialog max-h-[85dvh] max-w-sm overflow-y-auto"><DialogHeader className="pr-5 text-left"><DialogTitle className="leading-snug [overflow-wrap:anywhere]">{t("remote.disconnectTitle", { name: disconnectProfile?.name })}</DialogTitle><DialogDescription>{t("remote.disconnectDescription")}</DialogDescription></DialogHeader>
         {error && <p role="alert" className="remote-alert items-start gap-2 text-[13px] leading-5 text-foreground"><AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" /><span>{error}</span></p>}
-        <div className="remote-dialog-actions"><Button variant="ghost" disabled={!!busy} onClick={() => setDisconnecting(null)}>{t("common.cancel")}</Button><Button variant="outline" className="min-w-0" disabled={!!busy} aria-busy={!!busy} onClick={() => { if (disconnecting) void disconnect(disconnecting.id); }}>{busy && <Loader2 aria-hidden className="mr-2 h-4 w-4 shrink-0 animate-spin motion-reduce:animate-none" />}<span>{t("remote.disconnect")}</span></Button></div>
+        <div className="remote-dialog-actions"><Button variant="ghost" disabled={!!busy} onClick={() => setDisconnecting(null)}>{t("common.cancel")}</Button><Button variant="outline" className="min-w-0" disabled={!!busy} aria-busy={!!busy} onClick={() => { if (disconnecting) void disconnect(disconnecting.id); }}>{busy && <LoadingRing className="mr-2 h-4 w-4 shrink-0" />}<span>{t("remote.disconnect")}</span></Button></div>
       </DialogContent>
     </Dialog>
     <Dialog open={!!removing} onOpenChange={(value) => { if (!value && !busy) setRemoving(null); }}>
@@ -530,7 +557,7 @@ export function RemoteConnectionsPage({ mainNavigationExpanded = false, hostChro
         {removalProfile && (removalProfile.connected || connections.openHostIds.includes(removalProfile.id)) && <p role="note" className="rounded-xl bg-muted/40 p-3 text-xs leading-5">{t("remote.activeForgetWarning")}</p>}
         {removalProfile?.paired && <div className="space-y-2 text-xs leading-5 text-muted-foreground"><p>{t("remote.pair.forgetHint")}</p>{removalProfile.revoke_command && <CodeBlock language="bash" code={removalProfile.revoke_command} highlight={false} className="min-w-0 [&_pre]:[overflow-wrap:anywhere]" />}</div>}
         {error && <p role="alert" className="remote-alert items-start gap-2 text-[13px] leading-5 text-foreground"><AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" /><span>{error}</span></p>}
-        <div className="remote-dialog-actions"><Button variant="ghost" disabled={!!busy} onClick={() => setRemoving(null)}>{t("common.cancel")}</Button><Button variant="destructive" className="h-auto min-h-10 min-w-0" disabled={!!busy} aria-busy={!!busy} onClick={() => { void remove(); }}>{busy && <Loader2 aria-hidden className="mr-2 h-4 w-4 shrink-0 animate-spin motion-reduce:animate-none" />}<span className="whitespace-normal break-words">{t(removalIsShared ? "remote.sameInstance.forgetAction" : "remote.forget")}</span></Button></div>
+        <div className="remote-dialog-actions"><Button variant="ghost" disabled={!!busy} onClick={() => setRemoving(null)}>{t("common.cancel")}</Button><Button variant="destructive" className="h-auto min-h-10 min-w-0" disabled={!!busy} aria-busy={!!busy} onClick={() => { void remove(); }}>{busy && <LoadingRing className="mr-2 h-4 w-4 shrink-0" />}<span className="whitespace-normal break-words">{t(removalIsShared ? "remote.sameInstance.forgetAction" : "remote.forget")}</span></Button></div>
       </DialogContent>
     </Dialog>
   </div>;

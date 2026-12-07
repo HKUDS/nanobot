@@ -40,11 +40,13 @@ export function removeReloadCache(name: string): void {
 export function clearReloadCache(): void {
   scope = null;
   removeReloadCache("sessions");
+  removeReloadCache("activeSessions");
+  removeReloadCache("dialogueViews");
   removeReloadCache("thread");
 }
 
 export function readReloadSessions(): ChatSummary[] {
-  const value = readReloadCache("sessions");
+  const value = readReloadCache("activeSessions");
   if (!Array.isArray(value)) return [];
   return value.flatMap((row): ChatSummary[] => {
     if (!isRecord(row) || typeof row.key !== "string" || typeof row.channel !== "string"
@@ -55,6 +57,7 @@ export function readReloadSessions(): ChatSummary[] {
       title: typeof row.title === "string" ? row.title : undefined,
       createdAt: typeof row.createdAt === "string" ? row.createdAt : null,
       updatedAt: typeof row.updatedAt === "string" ? row.updatedAt : null,
+      conversationActivityMs: typeof row.conversationActivityMs === "number" ? row.conversationActivityMs : null,
       ...(typeof row.modelPreset === "string" ? { modelPreset: row.modelPreset } : {}),
       ...(typeof row.runStartedAt === "number" ? { runStartedAt: row.runStartedAt } : {}),
       ...(workspaceScope ? { workspaceScope } : {}),

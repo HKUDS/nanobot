@@ -26,16 +26,33 @@ export function isReasoningOnlyAssistant(message: UIMessage): boolean {
     || !!message.media?.length
     || !!message.images?.length
   ) return false;
-  return !!(message.reasoning?.length || message.reasoningStreaming || message.isStreaming);
+  return !!(message.reasoning?.trim() || message.reasoningStreaming);
 }
 
-export function isAgentActivityMember(message: UIMessage): boolean {
+function isAgentActivityMember(message: UIMessage): boolean {
   return isReasoningOnlyAssistant(message) || message.kind === "trace" || message.activityKind === "model";
+}
+
+/** Empty transport rows do not split an activity run at the history window boundary. */
+export function isActivityWindowMember(message: UIMessage): boolean {
+  return isAgentActivityMember(message) || isDisplayNoop(message);
+}
+
+/** Count transport rows before the first displayable row in a history window. */
+export function leadingDisplayNoopCount(messages: UIMessage[]): number {
+  const first = messages.findIndex((message) => !isDisplayNoop(message));
+  return first < 0 ? messages.length : first;
+}
+
+function isPendingActivityMember(message: UIMessage): boolean {
+  // An empty streamed answer can still indicate an unfinished turn on replay,
+  // without representing a reasoning step in the visible timeline.
+  return isAgentActivityMember(message) || (!!message.isStreaming && isDisplayNoop(message));
 }
 
 export function hasPendingAgentActivity(messages: UIMessage[]): boolean {
   const last = messages.at(-1);
-  if (!last || !isAgentActivityMember(last)) return false;
+  if (!last || !isPendingActivityMember(last)) return false;
   if (last.isStreaming || last.reasoningStreaming) return true;
 
   const lastTurnId = last.turnId;
@@ -44,9 +61,19 @@ export function hasPendingAgentActivity(messages: UIMessage[]): boolean {
   // final assistant answer exists after it, the activity is simply history.
   return !previous
     || previous.role !== "assistant"
-    || isAgentActivityMember(previous)
+    || isPendingActivityMember(previous)
     || previous.turnId !== lastTurnId;
 }
+
+interface TimelineCacheEntry {
+  messages: UIMessage[];
+  units: TurnUnit[];
+  userBoundaries: Array<{ msgIndex: number; unitIndex: number }>;
+}
+
+const TIMELINE_CACHE_LIMIT = 4;
+const timelineCache: TimelineCacheEntry[] = [];
+const singleAnswerCache = new WeakMap<UIMessage, UIMessage>();
 
 /** Project gateway rows without changing their causal order.
  *
@@ -54,16 +81,58 @@ export function hasPendingAgentActivity(messages: UIMessage[]): boolean {
  * when every row provides one, and stable arrival order otherwise. Only contiguous rows of the same
  * display class are combined: activity rows share a collapsible surface, and
  * adjacent answer slices share an answer bubble. A visible answer is always a
- * hard boundary between activity surfaces; completed empty transport frames
- * have no display semantics and therefore create no boundary.
+ * hard boundary between activity surfaces; empty transport frames have no
+ * display semantics and therefore create no boundary, even during streaming.
  */
 export function normalizeActivityTimeline(
   messages: UIMessage[],
 ): TurnUnit[] {
-  const units: TurnUnit[] = [];
+  let bestEntry: TimelineCacheEntry | null = null;
+  let bestMatchLen = 0;
+
+  for (let c = timelineCache.length - 1; c >= 0; c -= 1) {
+    const entry = timelineCache[c];
+    if (entry.messages === messages) return entry.units;
+    const limit = Math.min(entry.messages.length, messages.length);
+    if (limit === 0 || entry.messages[0] !== messages[0]) continue;
+    let matched = 1;
+    while (matched < limit && entry.messages[matched] === messages[matched]) {
+      matched += 1;
+    }
+    if (matched === messages.length && messages.length === entry.messages.length) {
+      return entry.units;
+    }
+    if (matched > bestMatchLen) {
+      bestMatchLen = matched;
+      bestEntry = entry;
+    }
+  }
+
+  let startMsgIndex = 0;
+  let units: TurnUnit[] = [];
+  let userBoundaries: Array<{ msgIndex: number; unitIndex: number }> = [];
+
+  if (bestEntry && bestMatchLen > 0) {
+    const boundaries = bestEntry.userBoundaries;
+    let chosenIdx = -1;
+    for (let b = boundaries.length - 1; b >= 0; b -= 1) {
+      if (boundaries[b].msgIndex <= bestMatchLen) {
+        chosenIdx = b;
+        break;
+      }
+    }
+    if (chosenIdx >= 0) {
+      const boundary = boundaries[chosenIdx];
+      startMsgIndex = boundary.msgIndex;
+      units = bestEntry.units.slice(0, boundary.unitIndex);
+      userBoundaries = boundaries.slice(0, chosenIdx);
+    }
+  }
+
   let turnMessages: UIMessage[] = [];
   let activeTurnId: string | undefined;
   let activeTurnStartedAtMs: number | undefined;
+  let leadingNoopSourceMessageCount = 0;
 
   const flushTurn = () => {
     if (!turnMessages.length) {
@@ -77,10 +146,12 @@ export function normalizeActivityTimeline(
       activeTurnStartedAtMs,
     );
     if (projected.length) {
+      projected[0].sourceMessageCount += leadingNoopSourceMessageCount;
+      leadingNoopSourceMessageCount = 0;
       units.push(...projected);
     } else if (units.length) {
-      // A turn containing only completed transport placeholders has no
-      // display surface. Keep its source count on the preceding prompt so
+      // A turn containing only transport placeholders has no display surface.
+      // Keep its source count on the preceding prompt so
       // persisted fork-boundary offsets still map to a visible unit.
       const lastIndex = units.length - 1;
       const last = units[lastIndex];
@@ -88,6 +159,8 @@ export function normalizeActivityTimeline(
         ...last,
         sourceMessageCount: last.sourceMessageCount + turnMessages.length,
       };
+    } else {
+      leadingNoopSourceMessageCount += turnMessages.length;
     }
 
     turnMessages = [];
@@ -95,10 +168,15 @@ export function normalizeActivityTimeline(
     activeTurnStartedAtMs = undefined;
   };
 
-  for (const message of messages) {
+  for (let index = startMsgIndex; index < messages.length; index += 1) {
+    const message = messages[index];
     if (message.role === "user") {
       flushTurn();
-      units.push({ type: "message", message, sourceMessageCount: 1 });
+      if (leadingNoopSourceMessageCount === 0) {
+        userBoundaries.push({ msgIndex: index, unitIndex: units.length });
+      }
+      units.push({ type: "message", message, sourceMessageCount: 1 + leadingNoopSourceMessageCount });
+      leadingNoopSourceMessageCount = 0;
       activeTurnId = message.turnId;
       activeTurnStartedAtMs = validCreatedAtMs(message.createdAt);
       continue;
@@ -109,6 +187,20 @@ export function normalizeActivityTimeline(
   }
 
   flushTurn();
+
+  const snapshot: TimelineCacheEntry = {
+    messages: messages.slice(),
+    units,
+    userBoundaries,
+  };
+  if (bestEntry) {
+    const idx = timelineCache.indexOf(bestEntry);
+    if (idx >= 0) timelineCache.splice(idx, 1);
+  } else if (timelineCache.length >= TIMELINE_CACHE_LIMIT) {
+    timelineCache.shift();
+  }
+  timelineCache.push(snapshot);
+
   return units;
 }
 
@@ -169,13 +261,20 @@ function projectOrderedTurn(
       activitySourceMessageCount += 1;
     } else if (answers.length) {
       answerSourceMessageCount += 1;
+    } else if (units.length) {
+      const lastIndex = units.length - 1;
+      units[lastIndex] = { ...units[lastIndex], sourceMessageCount: units[lastIndex].sourceMessageCount + 1 };
     } else {
       leadingNoopSourceMessageCount += 1;
     }
   };
 
-  for (const message of messages) {
-    if (message.kind === "compaction" || message.renderAs === "text") {
+  for (const message of anchorTurnFileEdits(messages)) {
+    if (!message) {
+      absorbDisplayNoop();
+      continue;
+    }
+    if (message.kind === "compaction" || message.renderAs === "text" || message.sideChannel) {
       flushActivity();
       flushAnswers();
       units.push({
@@ -185,11 +284,11 @@ function projectOrderedTurn(
       });
       continue;
     }
-    if (isCompletedDisplayNoop(message)) {
+    if (isDisplayNoop(message)) {
       absorbDisplayNoop();
       continue;
     }
-    if (isRawActivity(message)) {
+    if (isAgentActivityMember(message)) {
       appendActivity(message, 1);
       continue;
     }
@@ -229,18 +328,43 @@ function projectOrderedTurn(
   return units;
 }
 
-function isRawActivity(message: UIMessage): boolean {
-  return isAgentActivityMember(message);
+/** File rows span activity surfaces; answers, non-file traces and source counts
+ * stay in sequence. Never mutate cached transcript messages or their arrays. */
+function anchorTurnFileEdits(messages: UIMessage[]): (UIMessage | null)[] {
+  const anchors = new Map<string, number>();
+  const editsByIndex = new Map<number, NonNullable<UIMessage["fileEdits"]>>();
+  const changed = new Set<number>();
+  for (const [index, message] of messages.entries()) {
+    if (message.kind !== "trace" || !message.fileEdits?.length) continue;
+    editsByIndex.set(index, []);
+    for (const edit of message.fileEdits) {
+      const path = edit.absolute_path || edit.path;
+      const anchor = anchors.get(path) ?? index;
+      if (path) anchors.set(path, anchor);
+      editsByIndex.get(anchor)!.push(edit);
+      if (anchor !== index) { changed.add(anchor); changed.add(index); }
+    }
+  }
+  if (!changed.size) return messages;
+  return messages.map((message, index) => {
+    if (!changed.has(index)) return message;
+    const fileEdits = editsByIndex.get(index)!;
+    if (fileEdits.length || message.content || message.traces?.length || message.toolEvents?.length || message.media?.length) {
+      return { ...message, fileEdits };
+    }
+    return null;
+  });
 }
 
-/** A completed transport placeholder carries ordering/accounting metadata but
- * no user-visible semantics, so it cannot define a display boundary. */
-function isCompletedDisplayNoop(message: UIMessage): boolean {
+/** A transport placeholder carries ordering/accounting metadata but no
+ * user-visible semantics, so it cannot define a display boundary. */
+function isDisplayNoop(message: UIMessage): boolean {
   return (
     message.role === "assistant"
     && message.kind !== "trace"
+    && message.kind !== "compaction"
+    && message.renderAs !== "text"
     && message.activityKind !== "model"
-    && !message.isStreaming
     && !message.reasoningStreaming
     && message.content.trim().length === 0
     && !message.reasoning?.trim()
@@ -279,6 +403,33 @@ function orderMessagesByTurnSeq(messages: UIMessage[]): UIMessage[] {
 }
 
 function mergeAssistantAnswers(answers: UIMessage[]): UIMessage {
+  if (answers.length === 1) {
+    const only = answers[0];
+    const cached = singleAnswerCache.get(only);
+    if (cached) return cached;
+    const trimmedContent = only.content.trim();
+    const isStreaming = Boolean(only.isStreaming);
+    const hasEmptyMedia = only.media !== undefined && only.media.length === 0;
+    const hasEmptyImages = only.images !== undefined && only.images.length === 0;
+    if (
+      only.content === trimmedContent
+      && only.isStreaming === isStreaming
+      && !hasEmptyMedia
+      && !hasEmptyImages
+    ) {
+      singleAnswerCache.set(only, only);
+      return only;
+    }
+    const merged: UIMessage = {
+      ...only,
+      content: trimmedContent,
+      isStreaming,
+    };
+    if (hasEmptyMedia) delete merged.media;
+    if (hasEmptyImages) delete merged.images;
+    singleAnswerCache.set(only, merged);
+    return merged;
+  }
   const first = answers[0];
   const last = answers.at(-1)!;
   const media = answers.flatMap((message) => message.media ?? []);
@@ -317,6 +468,9 @@ function reasoningOnlyMessageFromAnswer(message: UIMessage): UIMessage {
 }
 
 function stripInlineReasoning(message: UIMessage): UIMessage {
+  if (message.reasoning === undefined && message.reasoningStreaming === undefined) {
+    return message;
+  }
   const next = { ...message };
   delete next.reasoning;
   delete next.reasoningStreaming;

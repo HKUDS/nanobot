@@ -355,7 +355,7 @@ async def prepare_job(plan: UpdatePlan, feed: ReleaseFeed) -> Path:
         # replace its archive or begin another preparation while it is active.
         with file_access(root / "prepare-native.lock", exclusive=True):
             archive = directory / "worker.pyz"
-            archive.unlink(missing_ok=True)  # No committed request exists above.
+            archive.unlink(missing_ok=True)
             _worker_archive(archive)
             process = PreparationProcess.create(directory, plan.installation.environment)
         JobStatus(plan.id, Phase.PREPARING, 0, False,
@@ -591,7 +591,9 @@ def _spawn_worker(directory: Path, spec: WorkerSpec, *, handoff: bool = False,
     else:
         command.extend(["--handoff", str(directory)] if handoff else [str(directory)])
     if os.name == "nt":
+        # Give descendants a windowless console to inherit. DETACHED_PROCESS leaves
+        # the worker without a console, so Windows opens one for its first console child.
         return subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                cwd=directory, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS)
+                                cwd=directory, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW)
     return subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                             cwd=directory, start_new_session=True)

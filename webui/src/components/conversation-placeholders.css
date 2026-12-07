@@ -1,0 +1,27 @@
+:is(.conversation-project, .conversation-transcript) i { display: block; height: 12px; border-radius: 4px; background: var(--startup-fill, hsl(var(--muted-foreground) / .2)); }
+.conversation-project .conversation-project-heading { display: flex; align-items: center; height: 31px; padding-bottom: 6px; margin-bottom: 4px; border-bottom: 1px solid var(--startup-fill, hsl(var(--border) / .3)); }
+.conversation-project-heading i { width: 64px; }
+.conversation-project .conversation-project-row { display: flex; height: 44px; align-items: center; gap: 12px; }
+.conversation-project-row i:first-child { width: 14px; height: 14px; margin-inline: 1px; border-radius: 50%; }
+.conversation-project-row i:nth-child(2) { width: 40%; }
+.conversation-project-row:nth-child(odd) i:nth-child(2) { width: 53%; }
+.conversation-project-row i:last-child { margin-left: auto; width: 32px; height: 10px; }
+
+/* Same transcript for the route boundary and ThreadShell's pending history. The column
+   accounts for the space reserved for message actions, including in a narrow pane. */
+.conversation-transcript { container: conversation-transcript / inline-size; overflow: hidden; }
+.conversation-transcript .conversation-turn { --margin: calc((100% - var(--content-column-width)) / 2); padding-inline: max(96px, var(--margin)) max(68px, var(--margin)); }
+.conversation-transcript .conversation-turn:first-child { padding-top: 48px; }
+@container conversation-transcript (width > 59rem) {
+  .conversation-transcript .conversation-turn { padding-left: max(132px, var(--margin)); }
+}
+@container conversation-transcript (width < 768px) {
+  .conversation-transcript .conversation-turn { padding-inline: 16px; }
+}
+@media (hover: none) {
+  .conversation-transcript .conversation-turn { padding-inline: max(16px, var(--margin)); }
+}
+.conversation-transcript .conversation-prompt { width: 40%; height: 40px; margin-left: auto; border-radius: 18px; }
+.conversation-transcript .conversation-reply { display: grid; gap: 10px; margin-top: 20px; }
+.conversation-reply i:first-child { width: 80%; }
+.conversation-reply i:last-child { width: 58%; }

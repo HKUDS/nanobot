@@ -1,11 +1,14 @@
-import { Suspense, lazy, memo, startTransition, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Check, Copy } from "lucide-react";
+import "./code-content.css";
+
+import { Component, Suspense, lazy, memo, startTransition, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Check, Copy } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { useThemeValue } from "@/hooks/useTheme";
 import { hasAnsi, parseAnsiSegments, stripAnsi } from "@/lib/ansi";
-import { copyTextToClipboard } from "@/lib/clipboard";
+import { useCopyFeedback } from "@/hooks/useCopyFeedback";
 import { normalizeCodeLanguage } from "@/lib/code-language";
+import { discardCodeHighlight } from "@/lib/code-highlight-cache";
 import { cn } from "@/lib/utils";
 
 interface CodeBlockProps {
@@ -13,6 +16,7 @@ interface CodeBlockProps {
   code: string;
   className?: string;
   chrome?: "default" | "none";
+  copyAdjacentAction?: ReactNode;
   highlight?: boolean;
   ansi?: boolean;
   showLineNumbers?: boolean;
@@ -20,78 +24,40 @@ interface CodeBlockProps {
   viewportHighlight?: boolean;
 }
 
-interface HighlightedCodeProps {
-  language?: string;
-  code: string;
-  chrome: "default" | "none";
-  showLineNumbers: boolean;
-  wrapLongLines: boolean;
-  viewportHighlight: boolean;
-}
-
 const ANSI_LANGUAGES = new Set(["ansi", "ansi-output"]);
 
 const LazyHighlightedCode = lazy(async () => {
-  const [
-    { default: SyntaxHighlighter },
-    { ViewportCodeRows },
-  ] = await Promise.all([
-    import("react-syntax-highlighter/dist/esm/prism-async-light"),
-    import("@/components/ViewportCodeRows"),
-  ]);
-
-  return {
-    default({
-      language,
-      code,
-      chrome,
-      showLineNumbers,
-      wrapLongLines,
-      viewportHighlight,
-    }: HighlightedCodeProps) {
-      return (
-        <SyntaxHighlighter
-          language={language || "text"}
-          useInlineStyles={false}
-          style={{}}
-          customStyle={{
-            background: "transparent",
-            margin: 0,
-            padding: chrome === "none" ? "0.75rem 1rem" : "1rem 3.5rem 1rem 1.25rem",
-            fontFamily: "inherit",
-            fontSize: "inherit",
-            lineHeight: "inherit",
-            tabSize: 2,
-            // FilePreviewPanel owns both scroll axes. Replacing this <pre>
-            // during progressive highlighting must not reset horizontal scroll.
-            ...(viewportHighlight ? { overflow: "visible" } : {}),
-          }}
-          codeTagProps={{
-            style: {
-              background: "transparent",
-              fontFamily: "inherit",
-              fontSize: "inherit",
-              ...(viewportHighlight ? { lineHeight: "inherit" } : {}),
-            },
-          }}
-          lineNumberStyle={{
-            minWidth: "2.6em",
-            paddingRight: "1.15rem",
-            color: "var(--code-comment)",
-            fontFamily: "inherit",
-            userSelect: "none",
-          }}
-          PreTag="pre"
-          showLineNumbers={showLineNumbers && !viewportHighlight}
-          wrapLongLines={wrapLongLines}
-          renderer={viewportHighlight ? props => <ViewportCodeRows {...props} /> : undefined}
-        >
-          {code}
-        </SyntaxHighlighter>
-      );
-    },
-  };
+  const { HighlightedCode } = await import("./HighlightedCode");
+  return { default: HighlightedCode };
 });
+
+class CodeHighlightBoundary extends Component<{
+  code: string;
+  language: string;
+  fallback: ReactNode;
+  children: ReactNode;
+}, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch(error: Error) {
+    discardCodeHighlight(this.props.code, this.props.language);
+    console.warn("Code highlighting failed.", error);
+  }
+
+  componentDidUpdate(previous: Readonly<{ code: string; language: string }>) {
+    if (this.state.failed && (previous.code !== this.props.code || previous.language !== this.props.language)) {
+      this.setState({ failed: false });
+    }
+  }
+
+  render() {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
+}
 
 function renderPlainText(value: string): ReactNode {
   return value;
@@ -130,8 +96,8 @@ function CodeTextBlock({
         compact ? "overflow-visible" : "overflow-x-auto",
         showLineNumbers ? "whitespace-pre" : "whitespace-pre-wrap",
         chrome === "default"
-          ? "py-4 pl-5 pr-14"
-          : compact ? "px-4 py-3" : "p-3",
+          ? "py-4 pl-5 pr-[var(--code-action-gutter,3.5rem)]"
+          : compact ? "py-3 pl-2 pr-4" : "p-3",
         className,
       )}
       data-testid={testId}
@@ -140,7 +106,7 @@ function CodeTextBlock({
         {showLineNumbers && compact ? (
           <span className="flex min-w-max">
             <span aria-hidden className="shrink-0 select-none pr-[1.15rem] text-right text-muted-foreground"
-              style={{ minWidth: "4.25em" }}>{lines.map((_, index) => index + 1).join("\n")}</span>
+              style={{ minWidth: `calc(${String(lines.length).length}ch + 1.15rem)` }}>{lines.map((_, index) => index + 1).join("\n")}</span>
             <span>{renderText(code)}</span>
           </span>
         ) : showLineNumbers ? (
@@ -169,6 +135,7 @@ export const CodeBlock = memo(function CodeBlock({
   code,
   className,
   chrome = "default",
+  copyAdjacentAction,
   highlight = true,
   ansi = true,
   showLineNumbers = false,
@@ -177,7 +144,6 @@ export const CodeBlock = memo(function CodeBlock({
 }: CodeBlockProps) {
   const { t } = useTranslation();
   const rootRef = useRef<HTMLDivElement>(null);
-  const [copied, setCopied] = useState(false);
   const [highlightedSource, setHighlightedSource] = useState<string | null>(null);
   const renderAnsi = useMemo(() => ansi && shouldRenderAnsi(language, code), [ansi, language, code]);
   const plainCode = useMemo(() => renderAnsi ? stripAnsi(code) : code, [renderAnsi, code]);
@@ -185,7 +151,7 @@ export const CodeBlock = memo(function CodeBlock({
   const hasChrome = chrome === "default";
   const syntaxLanguage = normalizeCodeLanguage(language);
   const useViewportHighlight = viewportHighlight && showLineNumbers && !wrapLongLines;
-  // Minified/very large previews must not monopolize the main thread in Prism.
+  // Minified/very large previews must not monopolize the main thread during highlighting.
   // Plain text still contains the entire preview, with normal selection and find.
   const withinHighlightBudget = useMemo(() => {
     if (!useViewportHighlight) return true;
@@ -222,15 +188,10 @@ export const CodeBlock = memo(function CodeBlock({
       document.removeEventListener("selectionchange", enhance);
     };
   }, [code, deferHighlight]);
+  const { copied, copy: onCopy } = useCopyFeedback(plainCode);
   const copyLabel = copied ? t("code.copied") : t("code.copyAria");
-
-  const onCopy = useCallback(() => {
-    void copyTextToClipboard(plainCode).then((ok) => {
-      if (!ok) return;
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1_500);
-    });
-  }, [plainCode]);
+  const plainBlock = <CodeTextBlock code={code} chrome={chrome} showLineNumbers={showLineNumbers}
+    testId="plain-code-fallback" compact={useViewportHighlight} />;
 
   return (
     <div
@@ -239,6 +200,7 @@ export const CodeBlock = memo(function CodeBlock({
         "not-prose relative code-content font-mono text-code",
         useViewportHighlight ? "overflow-visible" : "overflow-hidden",
         hasChrome && "rounded-floating bg-secondary/70",
+        hasChrome && copyAdjacentAction && "[--code-action-gutter:5.75rem]",
         className,
       )}
       data-language={language || t("code.fallbackLanguage")}
@@ -253,53 +215,40 @@ export const CodeBlock = memo(function CodeBlock({
           compact={useViewportHighlight}
         />
       ) : highlight && withinHighlightBudget && (!deferHighlight || highlightedSource === code) ? (
-        <Suspense
-          fallback={
-            <CodeTextBlock
+        <CodeHighlightBoundary code={code} language={syntaxLanguage} fallback={plainBlock}>
+          <Suspense fallback={plainBlock}>
+            <LazyHighlightedCode
+              language={syntaxLanguage}
               code={code}
               chrome={chrome}
               showLineNumbers={showLineNumbers}
-              testId="plain-code-fallback"
-              compact={useViewportHighlight}
+              wrapLongLines={wrapLongLines}
+              viewportHighlight={useViewportHighlight}
             />
-          }
-        >
-          <LazyHighlightedCode
-            language={syntaxLanguage}
-            code={code}
-            chrome={chrome}
-            showLineNumbers={showLineNumbers}
-            wrapLongLines={wrapLongLines}
-            viewportHighlight={useViewportHighlight}
-          />
-        </Suspense>
-      ) : (
-        <CodeTextBlock
-          code={code}
-          chrome={chrome}
-          showLineNumbers={showLineNumbers}
-          testId="plain-code-fallback"
-          compact={useViewportHighlight}
-        />
-      )}
+          </Suspense>
+        </CodeHighlightBoundary>
+      ) : plainBlock}
       {hasChrome ? (
-        <button
-          type="button"
-          onClick={onCopy}
-          className={cn(
-            "absolute right-2.5 top-2.5 z-10 inline-flex h-8 w-8 items-center justify-center rounded-full",
-            "text-muted-foreground transition-colors hover:text-foreground",
-            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
-          )}
-          aria-label={copyLabel}
-          title={copyLabel}
-        >
-          {copied ? (
-            <Check className="h-4 w-4" aria-hidden />
-          ) : (
-            <Copy className="h-4 w-4" aria-hidden />
-          )}
-        </button>
+        <div className="absolute right-2.5 top-2.5 z-10 flex items-center gap-1">
+          {copyAdjacentAction}
+          <button
+            type="button"
+            onClick={onCopy}
+            className={cn(
+              "inline-flex h-8 w-8 items-center justify-center rounded-full",
+              "text-muted-foreground transition-colors hover:text-foreground",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+            )}
+            aria-label={copyLabel}
+            title={copyLabel}
+          >
+            {copied ? (
+              <Check className="h-4 w-4" aria-hidden />
+            ) : (
+              <Copy className="h-4 w-4" aria-hidden />
+            )}
+          </button>
+        </div>
       ) : null}
     </div>
   );

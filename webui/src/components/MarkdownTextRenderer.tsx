@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, Globe2 } from "lucide-react";
+import { Check, Globe2 } from "@/icons";
 import remarkCjkFriendly from "remark-cjk-friendly/parseOnly";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
@@ -16,6 +16,7 @@ import remarkMath from "remark-math";
 import { Streamdown, type Components, type StreamdownProps } from "streamdown";
 import remend from "remend";
 import type { ListItem, Nodes, Root } from "mdast";
+import type { Plugin } from "unified";
 
 import { parseMathAwareMarkdownBlocks } from "@/lib/markdown-streaming-blocks";
 
@@ -166,6 +167,11 @@ function normalizeSafeInlineHtml(children: MarkdownAstNode[]): MarkdownAstNode[]
       node.children = normalizeSafeInlineHtml(node.children);
     }
 
+    if (node.type === "html" && /^<br\s*\/?>$/i.test(node.value ?? "")) {
+      next.push(safeHtmlNode("br", []));
+      continue;
+    }
+
     const tag = htmlTag(node);
     if (!tag || tag.closing || !SAFE_INLINE_HTML_TAGS.has(tag.tag)) {
       next.push(node);
@@ -258,8 +264,23 @@ function remarkSafeHtmlSubset() {
   };
 }
 
+// CommonMark also emits a code node at EOF without a closing fence. Mark only
+// a real closing delimiter, while its code body is still on the compiler stack.
+const remarkClosedMermaidFences: Plugin<[], Root> = function () {
+  const data = this.data();
+  (data.fromMarkdownExtensions ??= []).push({ enter: {
+    codeFencedFenceSequence() {
+      const code = this.stack.at(-2);
+      if (code?.type === "code" && code.lang?.toLowerCase() === "mermaid") {
+        (code.data ??= {}).hProperties = { "data-fence-closed": "true" };
+      }
+    },
+  } });
+};
+
 const remarkPlugins: NonNullable<StreamdownProps["remarkPlugins"]> = [
   remarkCjkFriendly,
+  remarkClosedMermaidFences,
   remarkBreaks,
   [remarkGfm, { singleTilde: false }],
   remarkCjkAutolinks,
@@ -454,7 +475,7 @@ function InlineLinkPreviewRow({ link }: { link: InlineLinkPreview }) {
   const { t } = useTranslation();
   const { favicon, onFaviconError, onFaviconLoad } = useFaviconFallback(link.host);
   const label = link.prefix
-    ? `${link.prefix} — ${link.title}`
+    ? `${link.prefix} - ${link.title}`
     : link.title;
 
   return (
@@ -509,22 +530,19 @@ function useFaviconFallback(host: string) {
   };
 }
 
-function codeFenceFromPreChild(value: ReactNode): { code: string; language?: string } | null {
+function codeFenceFromPreChild(value: ReactNode): { code: string; language?: string; closed: boolean } | null {
   if (!isValidElement(value)) return null;
-  const props = value.props as { className?: unknown; children?: ReactNode };
+  const props = value.props as { className?: unknown; children?: ReactNode; "data-fence-closed"?: string };
   if (!("children" in props)) return null;
   const className = typeof props.className === "string" ? props.className : "";
   const language = /language-([^\s]+)/.exec(className)?.[1];
   return {
+    closed: props["data-fence-closed"] === "true",
     code: nodeText(props.children).replace(/\n$/, ""),
     language,
   };
 }
 
-/**
- * Heavy markdown stack (GFM, math, KaTeX, syntax highlighting) kept in a
- * separate chunk so the app shell can paint sooner on refresh.
- */
 export default function MarkdownTextRenderer({
   children,
   className,
@@ -558,18 +576,19 @@ export default function MarkdownTextRenderer({
           return (
             <AvailableFileReferenceChip
               path={raw}
+              display="inline-code"
               onOpen={onOpenFilePreview}
             />
           );
         }
-        /** Plain fenced ``` blocks (no language) & wide one-liners: block monospace, not inline pill. */
-        const widePlainBlock = raw.includes("\n") || raw.length > 120;
-        if (widePlainBlock) {
+        const multiline = raw.includes("\n");
+        if (multiline || raw.length > 120) {
           return (
             <code
               className={cn(
                 "block min-w-0 max-w-full overflow-x-auto whitespace-pre bg-transparent p-0 font-mono text-code",
                 "text-inherit",
+                !multiline && "markdown-wide-inline-code",
                 cls,
               )}
               {...props}
@@ -596,7 +615,7 @@ export default function MarkdownTextRenderer({
         const fence = codeFenceFromPreChild(lone);
         if (fence) {
           return (
-            <MarkdownCodeBlock language={fence.language} code={fence.code} />
+            <MarkdownCodeBlock {...fence} />
           );
         }
         return (
@@ -699,18 +718,18 @@ export default function MarkdownTextRenderer({
             className={cn(
               "not-prose mb-5 mt-3 w-full max-w-full overflow-x-auto rounded-lg",
               "border border-border/65 bg-muted/20",
-              "overscroll-x-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "overscroll-x-contain outline-none focus-visible:ring-2 focus-visible:ring-ring",
             )}
           >
             <table
               className={cn(
-                "w-full table-fixed border-collapse text-reading-small",
+                "w-full table-auto border-collapse text-reading-small",
                 "[&_thead]:bg-muted/45 [&_thead]:text-muted-foreground",
-                "[&_th]:border-b [&_th]:border-border/65 [&_th]:px-3 [&_th]:py-2",
+                "[&_th]:border-b [&_th]:border-border/65 [&_th]:px-3 [&_th]:py-2 max-sm:[&_th]:min-w-[6.75rem] max-sm:[&_th]:px-2.5 max-sm:[&_th]:py-1.5",
                 "[&_th]:text-left [&_th]:font-medium [&_th]:whitespace-normal",
-                "[&_th]:[overflow-wrap:anywhere]",
-                "[&_td]:border-b [&_td]:border-border/55 [&_td]:px-3 [&_td]:py-2",
-                "[&_td]:whitespace-normal [&_td]:[overflow-wrap:anywhere]",
+                "[&_th]:[overflow-wrap:normal]",
+                "[&_td]:border-b [&_td]:border-border/55 [&_td]:px-3 [&_td]:py-2 max-sm:[&_td]:min-w-[6.75rem] max-sm:[&_td]:px-2.5 max-sm:[&_td]:py-1.5",
+                "[&_td]:whitespace-normal [&_td]:[overflow-wrap:normal]",
                 "[&_th:not(:last-child)]:border-r [&_th:not(:last-child)]:border-border/45",
                 "[&_td:not(:last-child)]:border-r [&_td:not(:last-child)]:border-border/45",
                 "[&_tbody_tr:last-child_td]:border-b-0",
@@ -763,7 +782,7 @@ export default function MarkdownTextRenderer({
               checked && "border-solid border-emerald-500 bg-emerald-500 text-white",
             )}
           >
-            {checked ? <Check className="h-[0.75em] w-[0.75em] stroke-[3]" /> : null}
+            {checked ? <Check className="h-[0.75em] w-[0.75em]" /> : null}
           </span>
         );
       },
@@ -820,8 +839,13 @@ export default function MarkdownTextRenderer({
     [onOpenFilePreview, documentPath, t],
   );
 
+  const codeContextValue = useMemo(
+    () => ({ streaming, highlight: highlightCode }),
+    [streaming, highlightCode],
+  );
+
   return (
-    <MarkdownCodeContext.Provider value={{ streaming, highlight: highlightCode }}>
+    <MarkdownCodeContext.Provider value={codeContextValue}>
     <Streamdown
       key={needsMath && mathPlugin ? "math" : "text"}
       mode={streaming || preserveStreamingLayout ? "streaming" : "static"}
@@ -836,9 +860,6 @@ export default function MarkdownTextRenderer({
       components={components}
       className={cn(
         "markdown-content prose max-w-none dark:prose-invert",
-        "prose-headings:mt-4 prose-headings:mb-2 prose-headings:tracking-tight",
-        "prose-p:my-2",
-        "prose-ul:my-2 prose-ol:my-2 prose-li:my-0.5",
         "prose-blockquote:my-3 prose-blockquote:border-l-2 prose-blockquote:font-normal",
         "prose-blockquote:not-italic prose-blockquote:text-foreground/80",
         "prose-a:text-content-link prose-a:underline-offset-2 hover:prose-a:text-content-link-hover",

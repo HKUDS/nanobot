@@ -16,7 +16,7 @@ async function openWithKeyboard(page: Page, trigger: Locator) {
   await page.keyboard.press("Tab");
   await expect(trigger).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("menuitemradio", { name: "Default Permission" })).toBeFocused();
+  await expect(page.getByRole("menuitemradio", { name: "Workspace only" })).toBeFocused();
 }
 
 async function expectPointerDismissal(page: Page, trigger: Locator) {
@@ -31,8 +31,8 @@ async function expectPointerDismissal(page: Page, trigger: Locator) {
 test("pointer selection does not refocus the trigger or reopen its tooltip", async ({ page }) => {
   const trigger = page.locator(".thread-composer-access");
   await trigger.click();
-  await page.getByRole("menuitemradio", { name: "Default Permission" }).click();
-  await expect(trigger).toHaveAccessibleName("Workspace access mode: Default Permission");
+  await page.getByRole("menuitemradio", { name: "Workspace only" }).click();
+  await expect(trigger).toHaveAccessibleName("Workspace access mode: Workspace only");
   await expectPointerDismissal(page, trigger);
 });
 
@@ -41,7 +41,7 @@ test("keyboard selection restores visible focus to the permission trigger", asyn
   await openWithKeyboard(page, trigger);
   await page.keyboard.press("Enter");
   await expect(page.getByRole("menu")).toHaveCount(0);
-  await expect(trigger).toHaveAccessibleName("Workspace access mode: Default Permission");
+  await expect(trigger).toHaveAccessibleName("Workspace access mode: Workspace only");
   await expect(trigger).toBeFocused();
   expect(await trigger.evaluate(element => element.matches(":focus-visible"))).toBe(true);
 });
@@ -49,10 +49,13 @@ test("keyboard selection restores visible focus to the permission trigger", asyn
 test("Escape restores keyboard focus even after pointer entry", async ({ page }) => {
   const trigger = page.locator(".thread-composer-access");
   await trigger.click();
-  await expect(page.getByRole("menu")).toBeVisible();
+  const menu = page.getByRole("menu");
+  // Reduced motion can expose the surface before Radix finishes its focus/layer setup.
+  await expect(menu).toBeFocused();
+  await expect(menu).toHaveCSS("pointer-events", "auto");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toHaveCount(0);
-  await expect(trigger).toHaveAccessibleName("Workspace access mode: Full Access");
+  await expect(trigger).toHaveAccessibleName("Workspace access mode: Full access");
   await expect(trigger).toBeFocused();
   expect(await trigger.evaluate(element => element.matches(":focus-visible"))).toBe(true);
 });
@@ -60,14 +63,14 @@ test("Escape restores keyboard focus even after pointer entry", async ({ page })
 test("pointer selection after keyboard entry does not restore keyboard focus", async ({ page }) => {
   const trigger = page.locator(".thread-composer-access");
   await openWithKeyboard(page, trigger);
-  await page.getByRole("menuitemradio", { name: "Default Permission" }).click();
+  await page.getByRole("menuitemradio", { name: "Workspace only" }).click();
   await expectPointerDismissal(page, trigger);
 });
 
 test("pointer dismissal outside a keyboard-opened menu does not refocus the trigger", async ({ page }) => {
   const trigger = page.locator(".thread-composer-access");
   await openWithKeyboard(page, trigger);
-  const greeting = (await page.getByTestId("hero-greeting").boundingBox())!;
-  await page.mouse.click(greeting.x + 8, greeting.y + 8);
+  const mark = (await page.getByTestId("thread-welcome-mark").boundingBox())!;
+  await page.mouse.click(mark.x + 8, mark.y + 8);
   await expectPointerDismissal(page, trigger);
 });

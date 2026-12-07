@@ -1,5 +1,6 @@
 import { useId, useRef, type ReactNode } from "react";
-import { AlertCircle, ArrowLeft, Check, ChevronDown, Copy, Loader2 } from "lucide-react";
+import { LoadingRing } from "@/components/ui/loading-ring";
+import { AlertCircle, ArrowLeft, Check, ChevronDown, Copy } from "@/icons";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -145,7 +146,7 @@ export function QuickPairSetupView({
           : <Button className="remote-action" variant="ghost" onClick={onCancel}>{t("common.cancel")}</Button>
       )}
       <Button variant={showCopied ? "outline" : "default"} className={showCopied ? "remote-action bg-transparent" : "remote-action"} aria-label={t(showBusy ? busyLabel : actionLabel)} aria-busy={pending} disabled={busy || waitingForLocal || (!restartAvailable && (!request || (!visiblePreview && (manual || reviewingReturn ? !code.trim() : !request.command))))} onClick={() => { if (restartAvailable) onStart(); else if (visiblePreview) onConnect(); else if (manual || reviewingReturn) onReview(); else onCopyCommand(); }}>
-        {showBusy ? <Loader2 aria-hidden="true" className="mr-2 h-4 w-4 shrink-0 animate-spin motion-reduce:animate-none" /> : !restartAvailable && !visiblePreview && !manual && !reviewingReturn ? <Copy aria-hidden="true" className="mr-2 h-4 w-4 shrink-0" /> : null}
+        {showBusy ? <LoadingRing className="mr-2 h-4 w-4 shrink-0" /> : !restartAvailable && !visiblePreview && !manual && !reviewingReturn ? <Copy aria-hidden="true" className="mr-2 h-4 w-4 shrink-0" /> : null}
         <span role="status" className="min-w-0">{t(showBusy ? busyLabel : actionLabel)}</span>
       </Button>
       {!visiblePreview && <div className="remote-pair-alternatives -mx-3 gap-1">
@@ -167,7 +168,6 @@ export function QuickPairSetupView({
   </div>;
 }
 
-/** Decorative overview, not a live connection-status indicator. */
 function RemoteConnectionIllustration() {
   return <svg viewBox="0 0 208 88" width="184" height="78" aria-hidden="true" focusable="false" className="mx-auto mb-4 shrink-0 text-foreground/70" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
     <path d="M78 51 C111 65 114 28 146 36" className="text-muted-foreground/50" strokeWidth="2.5" />

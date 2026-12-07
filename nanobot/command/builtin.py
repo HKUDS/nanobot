@@ -1,251 +1,69 @@
-"""Built-in slash command handlers."""
-
 from __future__ import annotations
 
 import asyncio
 import os
 import subprocess
 import sys
-import time
+from collections.abc import Callable
 from contextlib import suppress
-from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any, Literal, cast
+from dataclasses import replace
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+from uuid import uuid4
 
 from loguru import logger
 
 from nanobot import __version__
-from nanobot.bus.events import INBOUND_META_USER_SHELL, InboundMessage, OutboundMessage
-from nanobot.command.router import CommandContext, CommandRouter, normalize_command_text
+from nanobot.agent.model_presets import UnknownModelPresetError
+from nanobot.bus.events import (
+    INBOUND_META_MODEL_CONTROL,
+    INBOUND_META_TRIGGER_CONTROL,
+    OutboundMessage,
+)
+from nanobot.bus.outbound_events import CommandLine
+from nanobot.command.results import command_reply, line, render
+from nanobot.command.router import CommandContext, CommandRouter, Handler
+from nanobot.command.spec import BuiltinCommandSpec
+from nanobot.command.spec import CommandLifecycle as CommandLifecycle
+from nanobot.command.status import status_lines
+from nanobot.command.user_shell import cmd_user_shell
 from nanobot.providers.base import LLMUsage
-from nanobot.session.history_visibility import HIDDEN_HISTORY_META
 from nanobot.utils.cancellation import shield_and_drain
-from nanobot.utils.helpers import build_status_content
+from nanobot.utils.gitstore import GitStoreDirtyError
 from nanobot.utils.restart import set_restart_notice_to_env
 from nanobot.utils.workspace_prompts import initialize_workspace_prompt
 
 if TYPE_CHECKING:
     from nanobot.agent.loop import AgentLoop
-    from nanobot.session.manager import Session
-    from nanobot.utils.gitstore import CommitInfo
 
-# WebUI protocol contract for how a slash command participates in turn state:
-# - side_channel: returns control text without starting or ending an agent turn.
-# - finalize_active_turn: side-channel command that also closes the active UI turn.
-# - stop_active_turn: cancels the active turn; WebUI may intercept exact submits.
-# - agent_turn: always enters the normal agent path.
-# - agent_turn_with_args: no args is side-channel usage; args enter the agent path.
-CommandLifecycle = Literal[
-    "side_channel",
-    "finalize_active_turn",
-    "stop_active_turn",
-    "agent_turn",
-    "agent_turn_with_args",
-]
-
+_RESTART_ACK_TIMEOUT_S = 10.0
 USER_SHELL_COMMAND = "/__shell"
-
-
-@dataclass(frozen=True)
-class BuiltinCommandSpec:
-    command: str
-    title: str
-    description: str
-    icon: str
-    arg_hint: str = ""
-    lifecycle: CommandLifecycle = "side_channel"
-    accepts_args: bool = False
-
-    def as_dict(self) -> dict[str, str | bool]:
-        return {
-            "command": self.command,
-            "title": self.title,
-            "description": self.description,
-            "icon": self.icon,
-            "arg_hint": self.arg_hint,
-            "lifecycle": self.lifecycle,
-            "accepts_args": self.accepts_args,
-        }
-
-
-BUILTIN_COMMAND_SPECS: tuple[BuiltinCommandSpec, ...] = (
-    BuiltinCommandSpec(
-        "/new",
-        "New chat",
-        "Reset this chat and start a fresh conversation.",
-        "square-pen",
-        lifecycle="finalize_active_turn",
-    ),
-    BuiltinCommandSpec(
-        "/compact",
-        "Compact context",
-        "Compact this chat's context and continue the conversation.",
-        "archive",
-    ),
-    BuiltinCommandSpec(
-        "/stop",
-        "Stop current task",
-        "Cancel the active agent turn for this chat.",
-        "square",
-        lifecycle="stop_active_turn",
-    ),
-    BuiltinCommandSpec(
-        "/restart",
-        "Restart nanobot",
-        "Restart the bot process.",
-        "rotate-cw",
-    ),
-    BuiltinCommandSpec(
-        "/status",
-        "Show status",
-        "Display runtime, provider, and channel status.",
-        "activity",
-    ),
-    BuiltinCommandSpec(
-        "/model",
-        "Switch model preset",
-        "Show or switch the active model preset.",
-        "brain",
-        "[preset]",
-        accepts_args=True,
-    ),
-    BuiltinCommandSpec(
-        "/history",
-        "Show conversation history",
-        "Print the last N persisted conversation messages.",
-        "history",
-        "[n]",
-        accepts_args=True,
-    ),
-    BuiltinCommandSpec(
-        "/goal",
-        "Start long-running goal",
-        "Tell the agent to treat the request as a long-running goal.",
-        "activity",
-        "<goal>",
-        lifecycle="agent_turn_with_args",
-        accepts_args=True,
-    ),
-    BuiltinCommandSpec(
-        "/trigger",
-        "Create named local trigger",
-        "Create a named CLI trigger bound to this chat session.",
-        "zap",
-        "<name>",
-        accepts_args=True,
-    ),
-    BuiltinCommandSpec(
-        "/dream",
-        "Run Dream",
-        "Manually trigger memory consolidation.",
-        "sparkles",
-    ),
-    BuiltinCommandSpec(
-        "/dream-log",
-        "Show Dream log",
-        "Show what the last Dream consolidation changed.",
-        "book-open",
-        accepts_args=True,
-    ),
-    BuiltinCommandSpec(
-        "/dream-restore",
-        "Restore memory",
-        "Revert memory to a previous Dream snapshot.",
-        "undo-2",
-        accepts_args=True,
-    ),
-    BuiltinCommandSpec(
-        "/dream-prompt",
-        "Dream memory",
-        "Tell Dream how to organize this workspace's memory.",
-        "file-text",
-        "[init]",
-        accepts_args=True,
-    ),
-    BuiltinCommandSpec(
-        "/evaluator-prompt",
-        "Heartbeat evaluator",
-        "Customize the heartbeat notification gate prompt for this workspace.",
-        "file-text",
-        "[init]",
-        accepts_args=True,
-    ),
-    BuiltinCommandSpec(
-        "/skill",
-        "List skills",
-        "List all enabled skills available to the agent.",
-        "wrench",
-    ),
-    BuiltinCommandSpec(
-        "/help",
-        "Show help",
-        "List available slash commands.",
-        "circle-help",
-    ),
-    BuiltinCommandSpec(
-        "/pairing",
-        "Manage pairing",
-        "List, approve, deny or revoke pairing requests.",
-        "shield",
-        "[list|approve <code>|deny <code>|revoke <user_id>]",
-        accepts_args=True,
-    ),
-)
-
-
-def builtin_command_palette() -> list[dict[str, str | bool]]:
-    """Return structured command metadata for UI command palettes."""
-    return [spec.as_dict() for spec in BUILTIN_COMMAND_SPECS]
-
-
-def builtin_command_starts_agent_turn(text: str) -> bool:
-    """Return whether WebUI ingress should expect a normal agent lifecycle."""
-    normalized = normalize_command_text(text)
-    command, separator, args = normalized.partition(" ")
-    spec = next(
-        (item for item in BUILTIN_COMMAND_SPECS if item.command == command.lower()),
-        None,
-    )
-    if spec is None or (separator and not spec.accepts_args):
-        return True
-    if spec.lifecycle == "agent_turn":
-        return True
-    return spec.lifecycle == "agent_turn_with_args" and bool(args.strip())
+# Both graphical and terminal chat composers provide the $ skill picker.
+CHAT_UI_COMMAND_REPLACEMENTS = {"/skill": "$"}
 
 
 async def cmd_stop(ctx: CommandContext) -> OutboundMessage:
     """Cancel all active tasks and subagents for the session."""
     loop = ctx.loop
     msg = ctx.msg
-    total = await loop._cancel_active_tasks(ctx.key)  # pyright: ignore[reportPrivateUsage]
-    # Also drain pending queue to prevent mid-turn injection deadlock
-    pending = loop._pending_queues.pop(ctx.key, None)  # pyright: ignore[reportPrivateUsage]
-    if pending is not None:
-        while not pending.empty():
-            try:
-                pending.get_nowait()
-                total += 1
-            except Exception:
-                break
-    content = f"Stopped {total} task(s)." if total else "No active task to stop."
-    return OutboundMessage(
-        channel=msg.channel, chat_id=msg.chat_id, content=content,
-        metadata=dict(msg.metadata or {})
-    )
+    await loop._cancel_active_tasks(ctx.key)  # pyright: ignore[reportPrivateUsage]
+    return command_reply(msg, "/stop", line("stop.done"), outcome="stopped")
 
 
 async def cmd_restart(ctx: CommandContext) -> OutboundMessage:
     """Restart the process."""
     msg = ctx.msg
-    set_restart_notice_to_env(
-        channel=msg.channel,
-        chat_id=msg.chat_id,
-        metadata=dict(msg.metadata or {}),
-    )
+    restart_mode = ctx.loop.settings_store.current.restart_mode or "auto"
 
-    async def _do_restart():
-        await asyncio.sleep(1)
+    def _do_restart(confirmed: bool) -> None:
+        if deadline.cancelled():
+            return
+        deadline.cancel()
+        if not confirmed:
+            logger.warning("Restarting without send confirmation after {}s", _RESTART_ACK_TIMEOUT_S)
+        set_restart_notice_to_env(channel=msg.channel, chat_id=msg.chat_id, metadata=msg.metadata)
         argv = [sys.executable, "-m", "nanobot"] + sys.argv[1:]
-        mode = ctx.loop.restart_mode or "auto"
+        mode = restart_mode
         if mode == "auto":
             mode = "spawn" if sys.platform == "win32" else "exec"
         if mode == "exec":
@@ -258,11 +76,16 @@ async def cmd_restart(ctx: CommandContext) -> OutboundMessage:
             subprocess.Popen(argv, **kwargs)
         os._exit(0)
 
-    asyncio.create_task(_do_restart())
-    return OutboundMessage(
-        channel=msg.channel, chat_id=msg.chat_id, content="Restarting...",
-        metadata=dict(msg.metadata or {})
-    )
+    def on_confirmation(sent: asyncio.Future[None]) -> None:
+        if not sent.cancelled() and sent.exception() is None:
+            _do_restart(True)
+
+    loop = asyncio.get_running_loop()
+    deadline = loop.call_later(_RESTART_ACK_TIMEOUT_S, _do_restart, False)
+    reply = command_reply(msg, "/restart", line("restart.started"))
+    reply.sent = loop.create_future()
+    reply.sent.add_done_callback(on_confirmation)
+    return reply
 
 
 async def cmd_status(ctx: CommandContext) -> OutboundMessage:
@@ -270,18 +93,26 @@ async def cmd_status(ctx: CommandContext) -> OutboundMessage:
     loop = ctx.loop
     session = ctx.session or await loop.sessions.state.get(ctx.key)
     runtime = ctx.runtime or await loop.runtime_for_session(session)
-    ctx_est = 0
-    with suppress(Exception):
-        ctx_est, _ = loop.consolidator.estimate_session_prompt_tokens(
-            session,
-            runtime=runtime,
-        )
     last_usage = LLMUsage.from_dict(session.metadata.get("_last_usage"))
-    if ctx_est <= 0:
-        ctx_est = last_usage.input_tokens if last_usage is not None else 0
+    snapshot = await loop.sessions.state.project_history(
+        ctx.key, lambda history: history.latest_context_usage(session.generation),
+    )
+    if snapshot is not None:
+        context_tokens, window, estimated = snapshot
+        recorded = not estimated
+    else:
+        recorded = False
+        window = runtime.context_window_tokens
+        context_tokens = None
+        with suppress(Exception):
+            estimate, _ = await asyncio.to_thread(
+                loop.consolidator.estimate_session_prompt_tokens, session, runtime=runtime,
+            )
+            if estimate > 0:
+                context_tokens = estimate
 
     # Await web search provider usage; network requests have a bounded timeout.
-    search_usage_text: str | None = None
+    usage = None
     # Never let usage fetch break /status
     with suppress(Exception):
         from nanobot.utils.searchusage import fetch_search_usage
@@ -290,26 +121,16 @@ async def cmd_status(ctx: CommandContext) -> OutboundMessage:
             provider=search_cfg.provider,
             api_key=search_cfg.api_key or None,
         )
-        search_usage_text = usage.format()
     active_tasks = loop._active_tasks.get(ctx.key, [])  # pyright: ignore[reportPrivateUsage]
     task_count = sum(1 for t in active_tasks if not t.done())
     with suppress(Exception):
         task_count += loop.subagents.get_running_count_by_session(ctx.key)
-    return OutboundMessage(
-        channel=ctx.msg.channel,
-        chat_id=ctx.msg.chat_id,
-        content=build_status_content(
-            version=__version__, model=runtime.model,
-            start_time=loop._start_time, last_usage=last_usage,  # pyright: ignore[reportPrivateUsage]
-            context_window_tokens=runtime.context_window_tokens,
-            session_msg_count=len(session.get_history(max_messages=0)),
-            context_tokens_estimate=ctx_est,
-            search_usage_text=search_usage_text,
-            active_task_count=task_count,
-            max_completion_tokens=runtime.generation.max_tokens,
-        ),
-        metadata={**dict(ctx.msg.metadata or {}), "render_as": "text"},
-    )
+    return command_reply(ctx.msg, "/status", *status_lines(
+        version=__version__, model=runtime.model, start_time=loop._start_time,  # pyright: ignore[reportPrivateUsage]
+        last_usage=last_usage, context_window_tokens=window,
+        session_msg_count=len(session.get_text_history()), context_tokens=context_tokens,
+        recorded_context=recorded, search_usage=usage, active_task_count=task_count,
+    ))
 
 
 async def cmd_new(ctx: CommandContext) -> OutboundMessage:
@@ -329,6 +150,7 @@ async def cmd_new(ctx: CommandContext) -> OutboundMessage:
             metadata=dict(session.metadata),
             provider_state=None,
         )
+
     async def reset_and_schedule_archive() -> None:
         await loop.sessions.state.reset(session.key)
         if archive_snapshot is not None and runtime is not None:
@@ -341,14 +163,11 @@ async def cmd_new(ctx: CommandContext) -> OutboundMessage:
             )
 
     await shield_and_drain(reset_and_schedule_archive())
-    return OutboundMessage(
-        channel=ctx.msg.channel, chat_id=ctx.msg.chat_id,
-        content="New session started.",
-        metadata=dict(ctx.msg.metadata or {})
-    )
+    ctx.record_exchange = False
+    return command_reply(ctx.msg, "/new", line("new.done"), outcome="session_reset")
 
 
-async def cmd_compact(ctx: CommandContext) -> None:
+async def cmd_compact(ctx: CommandContext) -> OutboundMessage | None:
     """Compact the current session without resetting the conversation."""
     loop = ctx.loop
     session = ctx.session or await loop.sessions.state.get(ctx.key)
@@ -356,7 +175,7 @@ async def cmd_compact(ctx: CommandContext) -> None:
     delivery = loop.turn_delivery_factory.create(ctx.msg, ctx.key)
 
     try:
-        await loop.consolidator.compact_idle_session(
+        summary = await loop.consolidator.compact_idle_session(
             ctx.key,
             runtime=runtime,
             events=delivery.events,
@@ -365,12 +184,16 @@ async def cmd_compact(ctx: CommandContext) -> None:
         )
     except Exception:
         logger.exception("Manual context compaction failed for {}", ctx.key)
-        return
-
+        return None
+    if summary == "":
+        # A no-op should not create new history or reset the archive's idle timer.
+        ctx.record_exchange = False
+        return command_reply(ctx.msg, "/compact", line("compact.empty"))
+    return None
 
 
 def _format_preset_names(names: list[str]) -> str:
-    return ", ".join(f"`{name}`" for name in names) if names else "(none configured)"
+    return ", ".join(f"`{name}`" for name in names)
 
 
 def _model_preset_names(loop: AgentLoop) -> list[str]:
@@ -383,70 +206,37 @@ def _command_error_message(exc: Exception) -> str:
     return str(exc.args[0]) if isinstance(exc, KeyError) and exc.args else str(exc)
 
 
-async def _model_command_status(loop: AgentLoop, session: Session) -> str:
-    names = _model_preset_names(loop)
-    try:
-        runtime = await loop.runtime_for_session(session, recover_removed=False)
-    except (KeyError, ValueError) as exc:
-        return "\n".join([
-            "## Model",
-            f"- Current selection error: {_command_error_message(exc)}",
-            f"- Available presets: {_format_preset_names(names)}",
-            "- Switch with `/model <preset>`.",
-        ])
-    active = runtime.model_preset or "default"
-    return "\n".join([
-        "## Model",
-        f"- Current model: `{runtime.model}`",
-        f"- Current preset: `{active}`",
-        f"- Available presets: {_format_preset_names(names)}",
-    ])
-
-
 async def cmd_model(ctx: CommandContext) -> OutboundMessage:
-    """Show or switch model presets."""
+    if ctx.msg.metadata.get(INBOUND_META_MODEL_CONTROL) is True:
+        ctx.record_exchange = False
     loop = ctx.loop
-    args = ctx.args.strip()
-    metadata = {**dict(ctx.msg.metadata or {}), "render_as": "text"}
-
-    if not args:
+    name = ctx.args.strip()
+    available = line("model.options", names=_format_preset_names(_model_preset_names(loop)))
+    parts: list[str | CommandLine]
+    switched_preset = None
+    if not name:
         session = ctx.session or await loop.sessions.state.get(ctx.key)
-        return OutboundMessage(
-            channel=ctx.msg.channel,
-            chat_id=ctx.msg.chat_id,
-            content=await _model_command_status(loop, session),
-            metadata=metadata,
-        )
-
-    name = args
-    try:
-        runtime = await loop.set_session_model_preset(ctx.key, name)
-    except (KeyError, ValueError) as exc:
-        names = _model_preset_names(loop)
-        return OutboundMessage(
-            channel=ctx.msg.channel,
-            chat_id=ctx.msg.chat_id,
-            content=(
-                f"Could not switch model preset: {_command_error_message(exc)}\n\n"
-                f"Available presets: {_format_preset_names(names)}"
-            ),
-            metadata=metadata,
-        )
-
-    max_tokens = runtime.generation.max_tokens
-    lines = [
-        f"Switched model preset to `{runtime.model_preset}`.",
-        "- Scope: current session",
-        f"- Model: `{runtime.model}`",
-        f"- Context window: {runtime.context_window_tokens}",
-    ]
-    lines.append(f"- Max output tokens: {max_tokens}")
-    return OutboundMessage(
-        channel=ctx.msg.channel,
-        chat_id=ctx.msg.chat_id,
-        content="\n".join(lines),
-        metadata=metadata,
-    )
+        try:
+            runtime = await loop.runtime_for_session(session, recover_removed=False)
+        except UnknownModelPresetError as exc:
+            parts = [line("model.notFound", preset=exc.name), available, line("model.hint")]
+        except (KeyError, ValueError) as exc:
+            parts = [line("model.invalid", error=_command_error_message(exc)), available, line("model.hint")]
+        else:
+            parts = [line("model.current", model=runtime.model), line("model.preset", preset=runtime.model_preset or "default"), available]
+    else:
+        try:
+            runtime = await loop.set_session_model_preset(ctx.key, name)
+        except UnknownModelPresetError as exc:
+            parts = [line("model.notFound", preset=exc.name), available]
+        except (KeyError, ValueError) as exc:
+            parts = [line("model.failed", error=_command_error_message(exc)), "", available]
+        else:
+            switched_preset = runtime.model_preset or "default"
+            parts = [line("model.switched", preset=switched_preset), line("model.scope"),
+                     line("model.name", model=runtime.model), line("model.window", tokens=runtime.context_window_tokens),
+                     line("model.max", tokens=runtime.generation.max_tokens)]
+    return command_reply(ctx.msg, "/model", *parts, switched_preset=switched_preset)
 
 
 async def cmd_dream(ctx: CommandContext) -> OutboundMessage:
@@ -454,120 +244,54 @@ async def cmd_dream(ctx: CommandContext) -> OutboundMessage:
     import time
 
     loop = ctx.loop
-    msg = ctx.msg
+    msg = replace(ctx.msg, metadata=dict(ctx.msg.metadata))
 
-    async def _run_dream():
-        from nanobot.agent.memory import MemoryStore
+    async def _run_dream() -> None:
+        from nanobot.agent.dream import run_dream
 
-        async def _silent(*_args: Any, **_kwargs: Any) -> None:
-            pass
-
-        dream_session_key = MemoryStore.dream_session_key
-        build_dream_commit_message = MemoryStore.build_dream_commit_message
-
-        store = loop.context.memory
-        content = ""
-        resp = None
-        diff_body = ""
         t0 = time.monotonic()
-        try:
-            result = store.build_dream_prompt()
-            if result is None:
-                await loop.bus.publish_outbound(OutboundMessage(
-                    channel=msg.channel, chat_id=msg.chat_id,
-                    content=_format_dream_no_input_message(),
-                    metadata={"render_as": "text"},
-                ))
-                return
-            prompt, last_cursor = result
-            key = dream_session_key()
-            dream_runtime = loop.dream_runtime()
-            resp = await loop.process_direct(
-                prompt,
-                session_key=key,
-                ephemeral=True,
-                tools=store.build_dream_tools(),
-                on_progress=_silent,
-                runtime=dream_runtime,
-            )
-            elapsed = time.monotonic() - t0
-            # The real file delta grounds the audit record; normal completion
-            # decides whether this history batch has finished processing.
-            diff_body = store.dream_content_diff()
-            completed = MemoryStore.dream_run_completed(resp)
-            if completed:
-                store.set_last_dream_cursor(last_cursor)
-                if diff_body:
-                    content = f"Dream completed in {elapsed:.1f}s."
-                else:
-                    content = f"Dream completed in {elapsed:.1f}s; no memory changes."
-            else:
-                reason = MemoryStore.dream_incompletion_reason(resp)
-                content = (
-                    f"Dream did not complete after {elapsed:.1f}s ({reason}); "
-                    "memory cursor was not advanced."
-                )
-        except Exception as e:
-            elapsed = time.monotonic() - t0
-            content = f"Dream failed after {elapsed:.1f}s: {e}"
-        finally:
-            if store.git.is_initialized():
-                commit_msg = build_dream_commit_message("dream: manual run", diff_body)
-                sha = store.git.auto_commit(commit_msg)
-                if sha:
-                    content += f" (commit {sha})"
-            store.compact_history()
-            await loop.sessions.state.prune_dream_sessions()
-        await loop.bus.publish_outbound(OutboundMessage(
-            channel=msg.channel, chat_id=msg.chat_id, content=content,
+        result = await run_dream(loop, commit_prefix="dream: manual run")
+        elapsed = f"{time.monotonic() - t0:.1f}"
+        if result.error:
+            outcome = line("dream.failed", elapsed=elapsed, error=result.error)
+        elif not result.had_input:
+            outcome = line("dream.no_input")
+        elif result.changed:
+            outcome = line("dream.completed", elapsed=elapsed)
+        else:
+            outcome = line("dream.unchanged", elapsed=elapsed)
+        parts = [outcome]
+        if result.commit_sha:
+            parts.append(line("dream.commit", sha=result.commit_sha))
+        await loop.bus.publish_outbound(command_reply(
+            msg, "/dream", *parts,
+            notification_id=f"command-result:{uuid4().hex}",
         ))
 
-    asyncio.create_task(_run_dream())
-    return OutboundMessage(
-        channel=msg.channel, chat_id=msg.chat_id, content="Dreaming...",
-    )
+    ctx.after_reply = lambda: loop.schedule_background(_run_dream())
+    return command_reply(msg, "/dream", line("dream.started"))
+
+
+def _workspace_prompt_reply(
+    ctx: CommandContext, name: str, path: Path, default_prompt: Callable[[], str], has_override: Callable[[], bool],
+) -> OutboundMessage:
+    command = f"/{name}-prompt"
+    display_path = path.relative_to(ctx.loop.context.memory.workspace).as_posix()
+    args = ctx.args.strip().lower()
+    if args == "init":
+        status = "created" if initialize_workspace_prompt(path, default_prompt()) else "exists"
+    elif args:
+        return command_reply(ctx.msg, command, line("dream.prompt.usage", command=command))
+    else:
+        status = "custom" if has_override() else "default"
+    return command_reply(ctx.msg, command, line(f"{name}.prompt.{status}", path=display_path))
 
 
 async def cmd_dream_prompt(ctx: CommandContext) -> OutboundMessage:
     """Show or set up the workspace Dream memory instructions."""
     store = ctx.loop.context.memory
-    path = store.dream_prompt_file
-    display_path = path.relative_to(store.workspace).as_posix()
-    args = ctx.args.strip().lower()
-
-    if args == "init":
-        if not initialize_workspace_prompt(path, store.default_dream_prompt()):
-            content = (
-                f"Dream memory instructions already exist at `{display_path}`.\n\n"
-                "Edit that file, or delete/empty it to return to nanobot's default."
-            )
-        else:
-            content = (
-                f"Created Dream memory instructions at `{display_path}`.\n\n"
-                "Edit that file to teach Dream how to organize memory. "
-                "This fully replaces nanobot's default Dream guide for this workspace. "
-                "Delete or empty it to return to nanobot's default."
-            )
-    elif args:
-        content = "Usage: /dream-prompt [init]"
-    elif store.has_dream_prompt_override():
-        content = (
-            "Dream memory instructions: custom for this workspace\n\n"
-            f"- Path: `{display_path}`\n"
-            "- Delete or empty this file to return to nanobot's default."
-        )
-    else:
-        content = (
-            "Dream memory instructions: nanobot default\n\n"
-            f"- Editable file: `{display_path}`\n"
-            "- Run `/dream-prompt init` to create an editable copy."
-        )
-
-    return OutboundMessage(
-        channel=ctx.msg.channel,
-        chat_id=ctx.msg.chat_id,
-        content=content,
-        metadata={**dict(ctx.msg.metadata or {}), "render_as": "text"},
+    return _workspace_prompt_reply(
+        ctx, "dream", store.dream_prompt_file, store.default_dream_prompt, store.has_dream_prompt_override,
     )
 
 
@@ -580,73 +304,19 @@ async def cmd_evaluator_prompt(ctx: CommandContext) -> OutboundMessage:
     )
 
     workspace = ctx.loop.context.memory.workspace
-    path = evaluator_prompt_file(workspace)
-    display_path = path.relative_to(workspace).as_posix()
-    args = ctx.args.strip().lower()
-
-    if args == "init":
-        if not initialize_workspace_prompt(path, default_evaluator_prompt()):
-            content = (
-                f"Heartbeat evaluator prompt already exists at `{display_path}`.\n\n"
-                "Edit that file, or delete/empty it to return to nanobot's default."
-            )
-        else:
-            content = (
-                f"Created heartbeat evaluator prompt at `{display_path}`.\n\n"
-                "Edit that file to control when the heartbeat notification gate speaks. "
-                "It must still instruct the model to call the `evaluate_notification` tool, "
-                "otherwise the gate fails closed and stays silent. "
-                "Delete or empty it to return to nanobot's default."
-            )
-    elif args:
-        content = "Usage: /evaluator-prompt [init]"
-    elif has_evaluator_prompt_override(workspace):
-        content = (
-            "Heartbeat evaluator prompt: custom for this workspace\n\n"
-            f"- Path: `{display_path}`\n"
-            "- Delete or empty this file to return to nanobot's default."
-        )
-    else:
-        content = (
-            "Heartbeat evaluator prompt: nanobot default\n\n"
-            f"- Editable file: `{display_path}`\n"
-            "- Run `/evaluator-prompt init` to create an editable copy."
-        )
-
-    return OutboundMessage(
-        channel=ctx.msg.channel,
-        chat_id=ctx.msg.chat_id,
-        content=content,
-        metadata={**dict(ctx.msg.metadata or {}), "render_as": "text"},
+    return _workspace_prompt_reply(
+        ctx, "evaluator", evaluator_prompt_file(workspace), default_evaluator_prompt,
+        lambda: has_evaluator_prompt_override(workspace),
     )
 
 
-def _format_dream_no_input_message() -> str:
-    return "\n".join([
-        "Dream has no conversation history to process yet.",
-        "",
-        "Dream reads new entries from `memory/history.jsonl` after the current Dream cursor.",
-        (
-            "Short chats only reach that file after token compaction or idle auto-compact, "
-            "so a fresh or short WebUI chat may leave Dream with no input."
-        ),
-        "",
-        "Next steps:",
-        "- Enable `agents.defaults.idleCompactAfterMinutes` so completed chats become Dream input automatically.",
-        "- Compact the current chat into memory once that manual action is available.",
-        "- If you expected history to exist, check whether `memory/history.jsonl` has new entries after the Dream cursor.",
-        "- Use `/dream-prompt` to see or change how Dream organizes memory.",
-    ])
-
-
 def _extract_changed_files(diff: str) -> list[str]:
-    """Extract changed file paths from a unified diff."""
     files: list[str] = []
     seen: set[str] = set()
-    for line in diff.splitlines():
-        if not line.startswith("diff --git "):
+    for diff_line in diff.splitlines():
+        if not diff_line.startswith("diff --git "):
             continue
-        parts = line.split()
+        parts = diff_line.split()
         if len(parts) < 4:
             continue
         path = parts[3]
@@ -659,333 +329,134 @@ def _extract_changed_files(diff: str) -> list[str]:
     return files
 
 
-def _format_changed_files(diff: str) -> str:
-    files = _extract_changed_files(diff)
-    if not files:
-        return "No tracked memory files changed."
-    return ", ".join(f"`{path}`" for path in files)
-
-
 _DREAM_COMMIT_PREFIX = "dream:"
 
 
-def _format_dream_log_content(
-    commit: CommitInfo,
-    diff: str,
-    *,
-    requested_sha: str | None = None,
-) -> str:
-    files_line = _format_changed_files(diff)
-    lines = [
-        "## Dream Update",
-        "",
-        "Here is the selected Dream memory change." if requested_sha else "Here is the latest Dream memory change.",
-        "",
-        f"- Commit: `{commit.sha}`",
-        f"- Time: {commit.timestamp}",
-        f"- Changed files: {files_line}",
-    ]
-    if diff:
-        lines.extend([
-            "",
-            f"Use `/dream-restore {commit.sha}` to undo this change.",
-            "",
-            "```diff",
-            diff.rstrip(),
-            "```",
-        ])
-    else:
-        lines.extend([
-            "",
-            "Dream recorded this version, but there is no file diff to display.",
-        ])
-    return "\n".join(lines)
-
-
-def _format_dream_restore_list(commits: list[CommitInfo]) -> str:
-    lines = [
-        "## Dream Restore",
-        "",
-        "Choose a Dream memory version to restore. Latest first:",
-        "",
-    ]
-    for c in commits:
-        lines.append(f"- `{c.sha}` {c.timestamp} - {c.subject()}")
-    lines.extend([
-        "",
-        "Preview a version with `/dream-log <sha>` before restoring it.",
-        "Restore a version with `/dream-restore <sha>`.",
-    ])
-    return "\n".join(lines)
-
-
 async def cmd_dream_log(ctx: CommandContext) -> OutboundMessage:
-    """Show what the last Dream changed.
-
-    Default: diff of the latest Dream commit versus its parent.
-    With /dream-log <sha>: diff of that specific commit.
-    """
+    """Show the diff for the latest Dream commit, or for the requested SHA."""
     store = ctx.loop.consolidator.store
     git = store.git
-
     if not git.is_initialized():
-        if store.get_last_dream_cursor() == 0:
-            msg = (
-                "Dream has not run yet. Run `/dream`, or wait for the next scheduled Dream cycle.\n\n"
-                "Use `/dream-prompt` to see or change how Dream organizes memory."
-            )
-        else:
-            msg = "Dream history is not available because memory versioning is not initialized."
-        return OutboundMessage(
-            channel=ctx.msg.channel, chat_id=ctx.msg.chat_id,
-            content=msg, metadata={"render_as": "text"},
-        )
+        result = line("dream.log.not_run") if store.get_last_dream_cursor() == 0 else line("dream.history_unavailable")
+        return command_reply(ctx.msg, "/dream-log", result)
 
-    args = ctx.args.strip()
-
+    args = ctx.args.split()
     if args:
-        # Show diff of a specific commit
-        sha = args.split()[0]
-        result = git.show_commit_diff(sha)
-        if not result:
-            content = (
-                f"Couldn't find Dream change `{sha}`.\n\n"
-                "Use `/dream-restore` to list recent versions, "
-                "or `/dream-log` to inspect the latest one."
-            )
-        else:
-            commit, diff = result
-            content = _format_dream_log_content(commit, diff, requested_sha=sha)
+        change = git.show_commit_diff(args[0])
+        if not change:
+            return command_reply(ctx.msg, "/dream-log", line("dream.log.not_found", sha=args[0]))
     else:
-        # Default: show the latest Dream commit's diff
         commits = git.log(max_entries=1, message_prefix=_DREAM_COMMIT_PREFIX)
-        result = (
-            git.show_commit_diff(
-                commits[0].sha,
-                max_entries=1,
-                message_prefix=_DREAM_COMMIT_PREFIX,
-            )
+        change = (
+            git.show_commit_diff(commits[0].sha, max_entries=1, message_prefix=_DREAM_COMMIT_PREFIX)
             if commits else None
         )
-        if result:
-            commit, diff = result
-            content = _format_dream_log_content(commit, diff)
-        else:
-            content = (
-                "Dream memory has no saved versions yet.\n\n"
-                "Use `/dream-prompt` to see or change how Dream organizes memory."
-            )
+        if not change:
+            return command_reply(ctx.msg, "/dream-log", line("dream.log.empty"))
 
-    return OutboundMessage(
-        channel=ctx.msg.channel, chat_id=ctx.msg.chat_id,
-        content=content, metadata={"render_as": "text"},
-    )
+    commit, diff = change
+    files = ", ".join(f"`{path}`" for path in _extract_changed_files(diff))
+    parts: list[str | CommandLine] = [
+        line("dream.log.selected") if args else line("dream.log.latest"), "",
+        line("dream.log.details", sha=commit.sha, timestamp=commit.timestamp),
+        line("dream.log.files", files=files) if files else line("dream.log.no_files"), "",
+    ]
+    if diff:
+        fenced_diff = "```diff\n" + diff + ("" if diff.endswith("\n") else "\n") + "```"
+        parts.extend([line("dream.log.undo", sha=commit.sha), "", fenced_diff])
+    else:
+        parts.append(line("dream.log.no_diff"))
+    return command_reply(ctx.msg, "/dream-log", *parts)
 
 
 async def cmd_dream_restore(ctx: CommandContext) -> OutboundMessage:
-    """Restore memory files from a previous dream commit.
-
-    Usage:
-        /dream-restore          — list recent commits
-        /dream-restore <sha>    — revert a specific commit
-    """
+    """List recent Dream versions or revert the selected Dream change."""
     store = ctx.loop.consolidator.store
     git = store.git
     if not git.is_initialized():
-        return OutboundMessage(
-            channel=ctx.msg.channel, chat_id=ctx.msg.chat_id,
-            content="Dream history is not available because memory versioning is not initialized.",
-        )
+        return command_reply(ctx.msg, "/dream-restore", line("dream.history_unavailable"))
 
-    args = ctx.args.strip()
+    args = ctx.args.split()
+    parts: list[str | CommandLine]
     if not args:
-        # Show recent Dream commits for the user to pick
         commits = git.log(max_entries=10, message_prefix=_DREAM_COMMIT_PREFIX)
-        if not commits:
-            content = "Dream memory has no saved versions to restore yet."
+        if commits:
+            parts = [
+                line("dream.restore.list"), "",
+                *(f"- `{c.sha}` {c.timestamp} - {c.subject()}" for c in commits),
+                "", line("dream.restore.guide"),
+            ]
         else:
-            content = _format_dream_restore_list(commits)
+            parts = [line("dream.restore.empty")]
     else:
-        sha = args.split()[0]
-        result = git.show_commit_diff(sha, message_prefix=_DREAM_COMMIT_PREFIX)
-        if not result:
-            content = (
-                f"Couldn't restore Dream change `{sha}`.\n\n"
-                "Only Dream memory versions can be restored. "
-                "Use `/dream-restore` to list recent versions."
-            )
+        sha = args[0]
+        change = git.show_commit_diff(sha, message_prefix=_DREAM_COMMIT_PREFIX)
+        if not change:
+            parts = [line("dream.restore.not_found", sha=sha)]
         else:
-            changed_files = _format_changed_files(result[1])
-            new_sha = git.revert(sha, message_prefix=_DREAM_COMMIT_PREFIX)
-            if new_sha:
-                content = (
-                    f"Restored Dream memory to the state before `{sha}`.\n\n"
-                    f"- New safety commit: `{new_sha}`\n"
-                    f"- Restored files: {changed_files}\n\n"
-                    f"Use `/dream-log {new_sha}` to inspect the restore diff."
-                )
+            try:
+                async with store.dream_lock:
+                    new_sha = git.revert(sha, message_prefix=_DREAM_COMMIT_PREFIX)
+            except GitStoreDirtyError as exc:
+                reason = (line("dream.restore.dirty_file", sha=sha, path=exc.path) if exc.path is not None
+                          else line("dream.restore.staged", sha=sha))
+                parts = [reason, "", line("dream.restore.retry")]
             else:
-                content = (
-                    f"Couldn't restore Dream change `{sha}`.\n\n"
-                    "It may be the first saved version with no earlier state to restore."
-                )
-    return OutboundMessage(
-        channel=ctx.msg.channel, chat_id=ctx.msg.chat_id,
-        content=content, metadata={"render_as": "text"},
-    )
-
-
-_HISTORY_DEFAULT_COUNT = 10
-_HISTORY_MAX_COUNT = 50
-_HISTORY_MAX_CONTENT_CHARS = 200
-
-
-def _format_history_message(msg: dict[str, Any]) -> str | None:
-    """Format a single history message for display. Returns None to skip."""
-    role = msg.get("role")
-    if role not in ("user", "assistant"):
-        return None
-    content = msg.get("content") or ""
-    if isinstance(content, list):
-        parts = [
-            text
-            for block in cast(list[object], content)
-            if (item := cast(dict[str, Any], block) if isinstance(block, dict) else None)
-            and item.get("type") == "text"
-            and isinstance(text := item.get("text"), str)
-        ]
-        content = " ".join(parts)
-    content = str(content).strip()
-    if not content:
-        return None
-    if len(content) > _HISTORY_MAX_CONTENT_CHARS:
-        content = content[:_HISTORY_MAX_CONTENT_CHARS] + "…"
-    label = "👤 You" if role == "user" else "🤖 Bot"
-    return f"{label}: {content}"
-
-
-async def cmd_history(ctx: CommandContext) -> OutboundMessage:
-    """Show the last N messages of the current session (default 10, max 50).
-
-    Usage: /history [count]
-    """
-    count = _HISTORY_DEFAULT_COUNT
-    if ctx.args.strip():
-        try:
-            count = max(1, min(int(ctx.args.strip()), _HISTORY_MAX_COUNT))
-        except ValueError:
-            return OutboundMessage(
-                channel=ctx.msg.channel, chat_id=ctx.msg.chat_id,
-                content="Usage: /history [count] — e.g. /history 5 (default: 10, max: 50)",
-                metadata=dict(ctx.msg.metadata or {}),
-            )
-
-    session = ctx.session or await ctx.loop.sessions.state.get(ctx.key)
-    history = session.get_history(max_messages=0, include_runtime_context=False)
-    visible = [_format_history_message(m) for m in history]
-    visible = [m for m in visible if m is not None]
-    recent = visible[-count:]
-
-    if not recent:
-        return OutboundMessage(
-            channel=ctx.msg.channel, chat_id=ctx.msg.chat_id,
-            content="No conversation history yet.",
-            metadata=dict(ctx.msg.metadata or {}),
-        )
-
-    header = f"Last {len(recent)} message(s):\n"
-    return OutboundMessage(
-        channel=ctx.msg.channel, chat_id=ctx.msg.chat_id,
-        content=header + "\n".join(recent),
-        metadata={**dict(ctx.msg.metadata or {}), "render_as": "text"},
-    )
-
-
-async def cmd_goal(ctx: CommandContext) -> InboundMessage | OutboundMessage:
-    """Expand an explicit goal command into model-only input."""
-    goal = ctx.args.strip()
-    if not goal:
-        return OutboundMessage(
-            channel=ctx.msg.channel,
-            chat_id=ctx.msg.chat_id,
-            content="Usage: /goal <long-running task description>",
-            metadata={**dict(ctx.msg.metadata or {}), "render_as": "text"},
-        )
-    if not ctx.is_user_turn:
-        return OutboundMessage(
-            channel=ctx.msg.channel,
-            chat_id=ctx.msg.chat_id,
-            content="Goal mode can only be started by a user `/goal <task>` command.",
-            metadata={**dict(ctx.msg.metadata or {}), "render_as": "text"},
-        )
-
-    session = ctx.session or await ctx.loop.sessions.state.get(ctx.key)
-    session.add_message("user", ctx.msg.content, _command=True, media=list(ctx.msg.media))
-    await ctx.loop.sessions.state.prepare_input(session)
-    return replace(
-        ctx.msg,
-        content=goal,
-        metadata={
-            **ctx.msg.metadata,
-            "original_command": "/goal",
-            "original_content": ctx.msg.content,
-            "goal_requested": True,
-            "goal_started_at": time.time(),
-            HIDDEN_HISTORY_META: {"kind": "goal_request"},
-        },
-    )
+                if new_sha:
+                    files = ", ".join(f"`{path}`" for path in _extract_changed_files(change[1]))
+                    parts = [
+                        line("dream.restore.done", sha=sha, new_sha=new_sha),
+                        line("dream.restore.files", files=files) if files else line("dream.restore.no_files"),
+                        "", line("dream.restore.inspect", sha=new_sha),
+                    ]
+                else:
+                    parts = [line("dream.restore.no_parent", sha=sha)]
+    return command_reply(ctx.msg, "/dream-restore", *parts)
 
 
 async def cmd_pairing(ctx: CommandContext) -> OutboundMessage:
     """List, approve, deny or revoke pairing requests."""
-    from nanobot.pairing import PAIRING_COMMAND_META_KEY, handle_pairing_command
+    from nanobot.pairing import PAIRING_COMMAND_META_KEY
+    from nanobot.pairing.command import pairing_command_lines
     from nanobot.pairing.events import PairingChanged
 
     def changed() -> None:
         ctx.loop.bus.publish_nowait(PairingChanged())
 
-    reply = handle_pairing_command(ctx.msg.channel, ctx.args, on_change=changed)
-    return OutboundMessage(
-        channel=ctx.msg.channel,
-        chat_id=ctx.msg.chat_id,
-        content=reply,
-        metadata={PAIRING_COMMAND_META_KEY: True},
-    )
+    parts = pairing_command_lines(ctx.msg.channel, ctx.args, on_change=changed)
+    return command_reply(ctx.msg, "/pairing", *parts, metadata={PAIRING_COMMAND_META_KEY: True})
 
 
 async def cmd_skill(ctx: CommandContext) -> OutboundMessage:
     """List all enabled skills (name and description only)."""
     loop = ctx.loop
-    skills = loop.context.skills.list_skills(filter_unavailable=False)
-    if not skills:
-        content = "No skills available."
-    else:
-        lines = [f"Available skills ({len(skills)}):", ""]
-        for entry in skills:
-            desc = loop.context.skills.get_skill_description(entry["name"])
-            lines.append(f"- **{entry['name']}** — {desc}")
-        content = "\n".join(lines)
-    return OutboundMessage(
-        channel=ctx.msg.channel,
-        chat_id=ctx.msg.chat_id,
-        content=content,
-        metadata=dict(ctx.msg.metadata or {}),
-    )
+    session = ctx.session
+    if session is None and ctx.msg.channel == loop.workspace_scopes.scoped_channel:
+        session = await loop.sessions.state.read_header(ctx.key)
+
+    def list_reply() -> OutboundMessage:
+        scope = loop.workspace_scopes.for_turn(
+            channel=ctx.msg.channel, message_metadata=ctx.msg.metadata,
+            session_metadata=session.metadata if session else None,
+        )
+        loader = loop.context.skills
+        with loader.snapshot(scope.project_path):
+            skills = loader.list_skills(filter_unavailable=False)
+            if not skills:
+                return command_reply(ctx.msg, "/skill", line("skill.empty"))
+            return command_reply(ctx.msg, "/skill", line("skill.list", count=len(skills)), "", *(
+                line("skill.item", name=entry["name"], description=loader.get_skill_description(entry["name"]))
+                for entry in skills
+            ))
+
+    return await asyncio.to_thread(list_reply)
 
 
 async def cmd_trigger(ctx: CommandContext) -> OutboundMessage:
     """Create a local trigger bound to the current session."""
     name = ctx.args.strip()
     if not name:
-        return OutboundMessage(
-            channel=ctx.msg.channel,
-            chat_id=ctx.msg.chat_id,
-            content=(
-                "Usage: /trigger <name>\n\n"
-                "Create a named local trigger bound to this chat session."
-            ),
-            metadata={**dict(ctx.msg.metadata or {}), "render_as": "text"},
-        )
+        return command_reply(ctx.msg, "/trigger", line("trigger.usage"), "", line("palette.trigger.description"))
 
     from nanobot.triggers.local_store import LocalTriggerStore
 
@@ -994,106 +465,89 @@ async def cmd_trigger(ctx: CommandContext) -> OutboundMessage:
     if store is None:
         store = LocalTriggerStore(loop.workspace)
 
-    from nanobot.session.keys import UNIFIED_SESSION_KEY
+    try:
+        trigger = store.create(
+            name=name, channel=ctx.msg.channel, chat_id=ctx.msg.chat_id,
+            session_key=ctx.key, origin_metadata=ctx.msg.metadata,
+        )
+    except Exception:
+        logger.exception("Could not save local trigger in {}", store.root)
+        return command_reply(
+            ctx.msg, "/trigger", "Could not save the trigger. Check the gateway log and verify that "
+            "the workspace's triggers directory is writable, then retry.",
+        )
+    if ctx.msg.metadata.get(INBOUND_META_TRIGGER_CONTROL) is True:
+        ctx.record_exchange = False
+    command = store.command_for(trigger.id)
+    return command_reply(ctx.msg, "/trigger", line("trigger.created", name=trigger.name),
+                         line("trigger.id", id=trigger.id), "", line("trigger.command"), command,
+                         created_trigger={"id": trigger.id, "name": trigger.name, "command": command})
 
-    session_key = (
-        ctx.msg.session_key
-        if ctx.key == UNIFIED_SESSION_KEY
-        else ctx.key
-    )
-    trigger = store.create(
-        name=name,
-        channel=ctx.msg.channel,
-        chat_id=ctx.msg.chat_id,
-        session_key=session_key,
-        sender_id="trigger",
-        origin_metadata=dict(ctx.msg.metadata or {}),
-    )
-    command = f'nanobot trigger {trigger.id} "message"'
-    return OutboundMessage(
-        channel=ctx.msg.channel,
-        chat_id=ctx.msg.chat_id,
-        content=(
-            f"Trigger created: {trigger.name}\n"
-            f"ID: {trigger.id}\n\n"
-            f"Command:\n{command}"
-        ),
-        metadata={**dict(ctx.msg.metadata or {}), "render_as": "text"},
-    )
+
+def _help_parts(specs: tuple[BuiltinCommandSpec, ...]) -> list[CommandLine | str]:
+    parts: list[CommandLine | str] = [line("help.title")]
+    for spec in specs:
+        syntax = f"{spec.command} {spec.arg_hint}" if spec.arg_hint else spec.command
+        prefix = f"{syntax} — "
+        parts.append(
+            CommandLine(prefix=prefix, key=spec.description_key, values={})
+            if spec.description_key else prefix + spec.description
+        )
+    return parts
+
 
 async def cmd_help(ctx: CommandContext) -> OutboundMessage:
-    """Return available slash commands."""
-    return OutboundMessage(
-        channel=ctx.msg.channel,
-        chat_id=ctx.msg.chat_id,
-        content=build_help_text(),
-        metadata={**dict(ctx.msg.metadata or {}), "render_as": "text"},
+    specs = ctx.loop.commands.specs
+    if ctx.msg.channel == "websocket" and ctx.msg.metadata.get("webui") is True:
+        specs = tuple(spec for spec in specs if spec.command not in CHAT_UI_COMMAND_REPLACEMENTS)
+    return command_reply(ctx.msg, "/help", *_help_parts(specs))
+
+
+def _binding(
+    command: str, handler: Handler, icon: str, arg_hint: str = "", *,
+    lifecycle: CommandLifecycle = "side_channel", accepts_args: bool = False,
+) -> tuple[BuiltinCommandSpec, Handler]:
+    spec = BuiltinCommandSpec.localized(
+        command, icon, arg_hint, lifecycle=lifecycle, accepts_args=bool(arg_hint) or accepts_args,
     )
+    return spec, handler
 
 
-async def cmd_user_shell(ctx: CommandContext) -> OutboundMessage:
-    """Run a trusted local ``!command`` through nanobot's exec policy."""
-    metadata = dict(ctx.msg.metadata or {})
-    if (
-        ctx.msg.channel != "websocket"
-        or metadata.get("webui") is not True
-        or metadata.get(INBOUND_META_USER_SHELL) is not True
-    ):
-        return OutboundMessage(
-            channel=ctx.msg.channel,
-            chat_id=ctx.msg.chat_id,
-            content="Shell commands are only available from a trusted local client.",
-            metadata={**metadata, "render_as": "text"},
-        )
-    if not ctx.args.strip():
-        return OutboundMessage(
-            channel=ctx.msg.channel,
-            chat_id=ctx.msg.chat_id,
-            content="Type a command after `!`, for example `!pwd`.",
-            metadata={**metadata, "render_as": "text"},
-        )
-    return await ctx.loop.execute_user_shell_command(ctx)
+_CORE_BINDINGS = (
+    _binding("/new", cmd_new, "square-pen", lifecycle="finalize_active_turn"),
+    _binding("/compact", cmd_compact, "archive"),
+    _binding("/stop", cmd_stop, "square", lifecycle="stop_active_turn"),
+    _binding("/restart", cmd_restart, "rotate-cw"),
+    _binding("/status", cmd_status, "activity"),
+    _binding("/model", cmd_model, "brain", "[preset]"),
+    _binding("/trigger", cmd_trigger, "zap", "<name>"),
+    _binding("/dream", cmd_dream, "sparkles"),
+    _binding("/dream-log", cmd_dream_log, "book-open", accepts_args=True),
+    _binding("/dream-restore", cmd_dream_restore, "undo-2", accepts_args=True),
+    _binding("/dream-prompt", cmd_dream_prompt, "file-text", "[init]"),
+    _binding("/evaluator-prompt", cmd_evaluator_prompt, "file-text", "[init]"),
+    _binding("/skill", cmd_skill, "wrench"),
+    _binding("/help", cmd_help, "circle-help"),
+    _binding("/pairing", cmd_pairing, "shield", "[list|approve <code>|deny <code>|revoke <user_id>]"),
+)
+CORE_COMMAND_SPECS = tuple(spec for spec, _ in _CORE_BINDINGS)
 
 
-def build_help_text() -> str:
-    """Build canonical help text shared across channels."""
-    lines = ["🐈 nanobot commands:"]
-    for spec in BUILTIN_COMMAND_SPECS:
+def build_help_text(specs: tuple[BuiltinCommandSpec, ...] = CORE_COMMAND_SPECS, *, locale: object = None) -> str:
+    return render(tuple({"text": p} if isinstance(p, str) else p for p in _help_parts(specs)), locale)
+
+
+def register_core_commands(router: CommandRouter) -> None:
+    """Register slash commands owned by the core runtime."""
+    for spec, handler in _CORE_BINDINGS:
+        router.add_spec(spec)
         command = spec.command
-        if spec.arg_hint:
-            command = f"{command} {spec.arg_hint}"
-        lines.append(f"{command} — {spec.description}")
-    return "\n".join(lines)
-
-
-def register_builtin_commands(router: CommandRouter) -> None:
-    """Register the default set of slash commands."""
-    router.priority("/stop", cmd_stop)
-    router.priority("/restart", cmd_restart)
-    router.priority("/status", cmd_status)
-    router.exact("/new", cmd_new)
-    router.exact("/compact", cmd_compact, session_queue=True)
-    router.exact("/status", cmd_status)
-    router.exact("/model", cmd_model)
-    router.prefix("/model ", cmd_model)
-    router.exact("/history", cmd_history)
-    router.prefix("/history ", cmd_history)
-    router.exact("/goal", cmd_goal)
-    router.prefix("/goal ", cmd_goal)
-    router.exact("/trigger", cmd_trigger)
-    router.prefix("/trigger ", cmd_trigger)
-    router.exact("/dream", cmd_dream)
-    router.exact("/dream-log", cmd_dream_log)
-    router.prefix("/dream-log ", cmd_dream_log)
-    router.exact("/dream-restore", cmd_dream_restore)
-    router.prefix("/dream-restore ", cmd_dream_restore)
-    router.exact("/dream-prompt", cmd_dream_prompt)
-    router.prefix("/dream-prompt ", cmd_dream_prompt)
-    router.exact("/evaluator-prompt", cmd_evaluator_prompt)
-    router.prefix("/evaluator-prompt ", cmd_evaluator_prompt)
-    router.exact("/skill", cmd_skill)
-    router.exact("/help", cmd_help)
-    router.exact("/pairing", cmd_pairing)
-    router.prefix("/pairing ", cmd_pairing)
+        if command in {"/stop", "/restart", "/status"}:
+            router.priority(command, handler)
+            if command != "/status":
+                continue
+        router.exact(command, handler, session_queue=command == "/compact")
+        if spec.accepts_args:
+            router.prefix(f"{command} ", handler)
     router.exact(USER_SHELL_COMMAND, cmd_user_shell)
     router.prefix(f"{USER_SHELL_COMMAND} ", cmd_user_shell)

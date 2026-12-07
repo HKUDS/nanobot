@@ -1,5 +1,3 @@
-"""System and channel settings domain logic."""
-
 from __future__ import annotations
 
 import asyncio
@@ -9,16 +7,18 @@ import platform
 import re
 import subprocess
 import time
-from collections.abc import Awaitable, Callable, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, TypedDict, cast
+from typing import TYPE_CHECKING, Any, NotRequired, TypedDict, cast
 from zoneinfo import ZoneInfo
 
 import httpx
 from pydantic import ValidationError
 from pydantic.alias_generators import to_snake
 
+from nanobot.agent.tools.mcp_metadata import MCPRuntimeSnapshot
+from nanobot.agent.tools.sandbox_check import check_sandbox, sandbox_settings_status
 from nanobot.build_info import COMMIT
 from nanobot.channels._setup import channel_setup_spec
 from nanobot.channels.connect import ChannelConnectError, ChannelConnector, ManagedChannelConnector
@@ -52,10 +52,12 @@ from nanobot.update_service import (
 )
 from nanobot.webui.settings_capabilities import network_safety_payload
 from nanobot.webui.settings_contracts import (
+    MutationParams,
     QueryParams,
     SettingsRequest,
     SettingsRouteResult,
     WebUISettingsError,
+    bounded_int,
     query_first,
     query_first_alias,
 )
@@ -85,7 +87,8 @@ class SystemSettingsOperations:
     deny_code: SettingsOperation
     mcp_presets_action: SettingsOperation
     reload_mcp: SettingsOperation
-    mcp_runtime_status: Callable[[], Mapping[str, str]] | None
+    apply_mcp_proxy: Callable[[str, str], None] | None
+    mcp_runtime_snapshot: Callable[[], MCPRuntimeSnapshot] | None
     check_for_update: Callable[[], Awaitable[dict[str, Any]]]
     channel_feature_action: SettingsOperation | None = None
     channel_runtime_status: Callable[[], dict[str, Any]] | None = None
@@ -101,7 +104,7 @@ class GatewayEnvironmentPayload(TypedDict):
 class SystemSettingsPayload(TypedDict):
     runtime_config: dict[str, Any]
     runtime: dict[str, Any]
-    usage: dict[str, Any]
+    usage: NotRequired[dict[str, Any]]
     advanced: dict[str, Any]
     version: dict[str, Any]
     environment: GatewayEnvironmentPayload
@@ -137,6 +140,7 @@ def system_settings_payload(
     *,
     config_path: Path,
     version: str,
+    include_usage: bool = True,
 ) -> SystemSettingsPayload:
     defaults = config.agents.defaults
     exec_config = config.tools.exec
@@ -144,7 +148,7 @@ def system_settings_payload(
         restrict_to_workspace=config.tools.restrict_to_workspace,
         workspace=config.workspace_path,
     )
-    return {
+    payload: SystemSettingsPayload = {
         "runtime_config": runtime_config_payload(config),
         "runtime": {
             "config_path": str(config_path.expanduser()),
@@ -158,9 +162,7 @@ def system_settings_payload(
             "dream": {
                 "schedule": defaults.dream.describe_schedule(),
             },
-            "unified_session": defaults.unified_session,
         },
-        "usage": llm_usage_payload(timezone_name=defaults.timezone),
         "advanced": {
             "restrict_to_workspace": config.tools.restrict_to_workspace,
             "workspace_sandbox": sandbox_status.as_dict(),
@@ -169,6 +171,7 @@ def system_settings_payload(
             "exec_enabled": exec_config.enable,
             "exec_max_runtime_limit": exec_config.max_runtime_limit,
             "exec_sandbox": exec_config.sandbox or None,
+            "exec_sandbox_status": sandbox_settings_status(exec_config, config.workspace_path),
             "exec_path_prepend_set": bool(exec_config.path_prepend),
             "exec_path_append_set": bool(exec_config.path_append),
         },
@@ -181,17 +184,22 @@ def system_settings_payload(
         },
         "docs": docs_payload(version),
     }
+    if include_usage:
+        payload["usage"] = llm_usage_payload(timezone_name=defaults.timezone)
+    return payload
 
 
-def settings_usage_payload(config: Config) -> dict[str, Any]:
-    """Return the lightweight token usage slice for Overview refreshes."""
-    return llm_usage_payload(timezone_name=config.agents.defaults.timezone)
+def settings_usage_payload(config: Config, *, details: bool = False) -> dict[str, Any]:
+    """Return only the 30-day usage projection currently displayed."""
+    return llm_usage_payload(
+        timezone_name=config.agents.defaults.timezone,
+        view="models" if details else "overview",
+    )
 
 
 def update_agent_system_settings(config: Config, query: QueryParams) -> tuple[bool, bool]:
     defaults = config.agents.defaults
-    changed = False
-    restart_required = False
+    before = defaults.model_copy()
 
     timezone = query_first(query, "timezone")
     if timezone is not None:
@@ -202,12 +210,8 @@ def update_agent_system_settings(config: Config, query: QueryParams) -> tuple[bo
             ZoneInfo(timezone)
         except Exception:
             raise WebUISettingsError("invalid timezone") from None
-        timezone_changed = defaults.timezone != timezone
-        if timezone_changed or defaults.timezone_mode != "manual":
-            defaults.timezone = timezone
-            defaults.timezone_mode = "manual"
-            changed = True
-            restart_required = timezone_changed
+        defaults.timezone = timezone
+        defaults.timezone_mode = "manual"
 
     tool_hint_max_length = query_first_alias(
         query,
@@ -215,21 +219,9 @@ def update_agent_system_settings(config: Config, query: QueryParams) -> tuple[bo
         "toolHintMaxLength",
     )
     if tool_hint_max_length is not None:
-        try:
-            parsed = int(tool_hint_max_length)
-        except ValueError:
-            raise WebUISettingsError(
-                "tool_hint_max_length must be an integer"
-            ) from None
-        if parsed < 20 or parsed > 500:
-            raise WebUISettingsError(
-                "tool_hint_max_length must be between 20 and 500"
-            )
-        if defaults.tool_hint_max_length != parsed:
-            defaults.tool_hint_max_length = parsed
-            changed = True
-            restart_required = True
-    return changed, restart_required
+        defaults.tool_hint_max_length = bounded_int(tool_hint_max_length, "tool_hint_max_length", 20, 500)
+    restart = defaults.timezone != before.timezone or defaults.tool_hint_max_length != before.tool_hint_max_length
+    return defaults != before, restart
 
 
 def save_channel_config_values(
@@ -459,6 +451,7 @@ class SystemSettingsHandler:
         self._closing_connectors = False
         self._update_jobs = UpdateJobService()
         self._remove_update_work: Callable[[], None] | None = None
+        self._sandbox_check_running = False
 
     def _has_pending_connectors(self) -> bool:
         return self._closing_connectors or any(
@@ -505,6 +498,17 @@ class SystemSettingsHandler:
         channel_name: str | None = None,
         connect_action: str | None = None,
     ) -> SettingsRouteResult:
+        if action == "sandbox-check":
+            if self._sandbox_check_running:
+                return SettingsRouteResult.failure(409, "sandbox_check_busy")
+            self._sandbox_check_running = True
+            try:
+                config = await asyncio.to_thread(self.settings.config.load)
+                return SettingsRouteResult.success({
+                    "sandbox": await check_sandbox(config.tools.exec, config.workspace_path),
+                })
+            finally:
+                self._sandbox_check_running = False
         if action == "runtime-config-update":
             values = (request.payload or {}).get("values")
             if not isinstance(values, dict):
@@ -519,7 +523,7 @@ class SystemSettingsHandler:
             except WebUISettingsError as exc:
                 return SettingsRouteResult.failure(exc.status, exc.message)
             return SettingsRouteResult.success(
-                payload, decorate_restart=True, restart_section="runtime",
+                payload, decorate_restart=True,
             )
         if action == "cli-list":
             return await self._cli_apps(request, operations)
@@ -737,7 +741,7 @@ class SystemSettingsHandler:
             self.logger.exception("failed to load nanobot features")
             return SettingsRouteResult.failure(500, "failed to load nanobot features")
         return SettingsRouteResult.success(
-            self._with_channel_runtime_status(payload, operations)
+            self._with_channel_runtime_status(payload, operations), decorate_restart=True,
         )
 
     def _nanobot_features_payload(
@@ -746,19 +750,12 @@ class SystemSettingsHandler:
     ) -> dict[str, Any]:
         return operations.nanobot_features_payload(config_path=self.settings.config.path)
 
-    def _nanobot_features_action(
-        self,
-        action: str,
-        query: QueryParams,
-        operations: SystemSettingsOperations,
-        *,
-        allow_install: bool = True,
+    async def _run_feature_action(
+        self, request: SettingsRequest, action: str, query: QueryParams, operations: SystemSettingsOperations,
     ) -> dict[str, Any]:
-        return self.settings.mutate(
-            operations.nanobot_features_action,
-            action,
-            query,
-            allow_install=allow_install,
+        allow_install = action != "enable" or self.allow_feature_package_install(request)
+        return await asyncio.to_thread(
+            self.settings.mutate, operations.nanobot_features_action, action, query, allow_install=allow_install,
         )
 
     async def _features_action(
@@ -773,16 +770,7 @@ class SystemSettingsHandler:
             in {"1", "true", "yes"}
         )
         try:
-            payload = await asyncio.to_thread(
-                self._nanobot_features_action,
-                action,
-                request.query,
-                operations,
-                allow_install=(
-                    action != "enable"
-                    or self.allow_feature_package_install(request)
-                ),
-            )
+            payload = await self._run_feature_action(request, action, request.query, operations)
         except OptionalFeatureError as exc:
             return SettingsRouteResult.failure(exc.status, exc.message)
         except Exception as exc:
@@ -804,10 +792,12 @@ class SystemSettingsHandler:
                 operations,
             )
         payload = self._with_channel_runtime_status(payload, operations)
+        name = query_first(request.query, "name") or ""
         return SettingsRouteResult.success(
-            payload,
-            decorate_restart=True,
-            restart_section="runtime",
+            payload, decorate_restart=True,
+            restart_reason=f"feature:{name}" if install_only or payload.get("installed_now") or not any(
+                row["name"] == name and row["type"] == "channel" for row in payload["features"]
+            ) else f"channel:{name}",
         )
 
     def _with_channel_runtime_status(
@@ -839,10 +829,14 @@ class SystemSettingsHandler:
         payload: dict[str, Any],
         operations: SystemSettingsOperations,
     ) -> dict[str, Any]:
-        if operations.channel_feature_action is None:
-            return payload
         name = (query_first(query, "name") or "").strip()
-        if not name:
+        if payload.get("installed_now") and any(
+            row["name"] == name and row["type"] == "channel" for row in payload["features"]
+        ):
+            self._pending_channel_restarts.add(name)
+        if action == "enable" and name in self._pending_channel_restarts:
+            return self.feature_runtime_fallback(payload, message="Restart nanobot to load the newly installed channel dependencies.")
+        if operations.channel_feature_action is None or not name:
             return payload
         try:
             instance_id = operations.nanobot_feature_instance_target(query)
@@ -868,37 +862,29 @@ class SystemSettingsHandler:
         updated["requires_restart"] = bool(result.get("requires_restart"))
         message = result.get("message")
         if isinstance(message, str) and message:
-            last_action = dict(updated.get("last_action") or {})
-            previous = last_action.get("message")
-            last_action["message"] = (
-                f"{previous}. {message}"
-                if isinstance(previous, str) and previous
-                else message
+            last_action = self._hot_reload_action(
+                payload, message, hot_reload=bool(result.get("ok")) and not updated["requires_restart"],
             )
-            last_action["hot_reload"] = not updated["requires_restart"]
             if "ok" in result:
                 last_action["ok"] = bool(result["ok"])
             updated["last_action"] = last_action
         return updated
 
     @staticmethod
-    def feature_runtime_fallback(
-        payload: dict[str, Any],
-        *,
-        message: str,
-    ) -> dict[str, Any]:
-        updated = dict(payload)
-        updated["requires_restart"] = True
-        last_action = dict(updated.get("last_action") or {})
+    def _hot_reload_action(payload: dict[str, Any], message: str, *, hot_reload: bool) -> dict[str, Any]:
+        last_action = dict(payload.get("last_action") or {})
         previous = last_action.get("message")
-        last_action["message"] = (
-            f"{previous}. {message}"
-            if isinstance(previous, str) and previous
-            else message
-        )
-        last_action["hot_reload"] = False
-        updated["last_action"] = last_action
-        return updated
+        last_action["message"] = f"{previous}. {message}" if isinstance(previous, str) and previous else message
+        last_action["hot_reload"] = hot_reload
+        return last_action
+
+    @staticmethod
+    def feature_runtime_fallback(payload: dict[str, Any], *, message: str) -> dict[str, Any]:
+        return {
+            **payload,
+            "requires_restart": True,
+            "last_action": SystemSettingsHandler._hot_reload_action(payload, message, hot_reload=False),
+        }
 
     async def _channel_configure(
         self,
@@ -945,7 +931,6 @@ class SystemSettingsHandler:
             return SettingsRouteResult.success(
                 payload,
                 decorate_restart=True,
-                restart_section="runtime",
                 restart_payload_key="nanobot_features",
             )
 
@@ -953,13 +938,7 @@ class SystemSettingsHandler:
         if instance_id:
             feature_query["instance_id"] = [instance_id]
         try:
-            features = await asyncio.to_thread(
-                self._nanobot_features_action,
-                "enable",
-                feature_query,
-                operations,
-                allow_install=self.allow_feature_package_install(request),
-            )
+            features = await self._run_feature_action(request, "enable", feature_query, operations)
         except OptionalFeatureError as exc:
             return SettingsRouteResult.failure(
                 exc.status,
@@ -988,7 +967,7 @@ class SystemSettingsHandler:
         return SettingsRouteResult.success(
             payload,
             decorate_restart=True,
-            restart_section="runtime",
+            restart_reason=f"feature:{name}" if name in self._pending_channel_restarts else f"channel:{name}",
             restart_payload_key="nanobot_features",
         )
 
@@ -1071,7 +1050,16 @@ class SystemSettingsHandler:
             )
 
         try:
-            payload = await connector.handle(action, request.query)
+            query = request.query
+            if isinstance(query, MutationParams):
+                # Channel connectors expose a scalar form interface, not structured JSON fields.
+                query = {
+                    key: [value]
+                    for key in query.values
+                    if key not in {"channel", "values", "authorization_response"}
+                    and (value := query_first(query, key)) is not None
+                }
+            payload = await connector.handle(action, query)
         except ChannelConnectError as exc:
             return SettingsRouteResult.failure(exc.status, exc.message)
         except Exception:
@@ -1096,7 +1084,7 @@ class SystemSettingsHandler:
         return SettingsRouteResult.success(
             payload,
             decorate_restart=True,
-            restart_section="runtime",
+            restart_reason=f"feature:{channel_name}" if channel_name in self._pending_channel_restarts else f"channel:{channel_name}",
             restart_payload_key="nanobot_features",
         )
 
@@ -1111,13 +1099,7 @@ class SystemSettingsHandler:
         if payload.get("instance_id"):
             target["instance_id"] = [str(payload["instance_id"])]
         try:
-            features = await asyncio.to_thread(
-                self._nanobot_features_action,
-                "enable",
-                target,
-                operations,
-                allow_install=self.allow_feature_package_install(request),
-            )
+            features = await self._run_feature_action(request, "enable", target, operations)
         except OptionalFeatureError as exc:
             features = self.feature_runtime_fallback(
                 self._nanobot_features_payload(operations),
@@ -1210,7 +1192,8 @@ class SystemSettingsHandler:
                 action,
                 request.query,
                 reload_mcp=operations.reload_mcp,
-                mcp_runtime_status=operations.mcp_runtime_status,
+                apply_mcp_proxy=operations.apply_mcp_proxy,
+                mcp_runtime_snapshot=operations.mcp_runtime_snapshot,
                 config=self.settings.config,
             )
         except Exception as exc:
@@ -1224,8 +1207,7 @@ class SystemSettingsHandler:
             return SettingsRouteResult.failure(status, message)
         return SettingsRouteResult.success(
             payload,
-            decorate_restart=action is not None,
-            restart_section="runtime" if action is not None else None,
+            decorate_restart=True,
         )
 
     async def _version_check(

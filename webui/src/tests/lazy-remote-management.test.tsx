@@ -10,7 +10,6 @@ vi.mock("@/lib/bootstrap", async (original) => ({
   fetchBootstrap: vi.fn(async () => ({ token: "test", api_token: "test", ws_path: "/" })),
   deriveWsUrl: () => "ws://test",
 }));
-// Keep this suite focused on App's remote boundary rather than the chat implementation.
 vi.mock("@/components/thread/ThreadShell", () => ({
   ThreadShell: () => <textarea aria-label="Local draft" />,
 }));
@@ -26,6 +25,7 @@ const connection = {
 
 class TestSocket {
   static current: TestSocket;
+  static connected = false;
   readyState = 0;
   sent: Outbound[] = [];
   onopen: (() => void) | null = null;
@@ -42,6 +42,7 @@ class TestSocket {
     const frame = JSON.parse(data) as Outbound;
     this.sent.push(frame);
     if (frame.type !== "webui_request") return;
+    if (frame.action === "remote.connect") TestSocket.connected = true;
     const result = frame.action === "remote.connect" ? connection
       : frame.action === "remote.pair_start" ? { id: "test-pair", command: "nanobot remote pair nbpr1.test", expires: Date.now() / 1000 + 600 }
       : frame.action === "remote.discover" ? { hosts: [], files: [], incomplete: false } : {};
@@ -88,12 +89,13 @@ async function manageConnections() {
 }
 
 function managementSkeleton() {
-  const status = screen.getByText("Loading nanobot…", { selector: "[role=status]" });
+  const status = screen.getByText("Loading nanobot", { selector: "[role=status]" });
   const skeleton = status.closest("section");
   expect(skeleton).toBeVisible();
   expect(skeleton).toHaveAttribute("aria-busy", "true");
   expect(skeleton).toHaveAttribute("data-startup-surface", "remote");
-  expect(skeleton).toHaveAttribute("data-embedded", "true");
+  expect(skeleton?.querySelector(".startup-directory-local")).toBeVisible();
+  expect(skeleton?.querySelector(".startup-topbar")).toBeNull();
   return skeleton;
 }
 
@@ -102,10 +104,12 @@ beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   window.history.replaceState(null, "", "/#/new");
+  TestSocket.connected = false;
   vi.stubGlobal("WebSocket", TestSocket);
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
-    const path = String(input);
-    if (path === "/api/remote-instances") return Response.json({ available: true, machine_name: "Local machine", profiles: [profile] });
+    const path = String(input).split("?")[0];
+    if (path === "/api/remote-instances") return Response.json({ available: true, machine_name: "Local machine",
+      profiles: [TestSocket.connected ? { ...connection, connected: true, health_check: 1 } : profile] });
     if (path === "/api/sessions") return Response.json({ sessions: [] });
     if (path === "/api/webui/sidebar-state") return Response.json({});
     return new Response(null, { status: 404 });
@@ -141,7 +145,7 @@ describe("lazy remote management", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Manage connections" }));
     await screen.findByRole("heading", { name: "Remote connections" });
     expect(loaded).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     expect(screen.getByRole("textbox", { name: "Local draft" })).toBe(draft);
     expect(draft).toHaveValue("Keep my local draft");
     await manageConnections();
@@ -160,7 +164,10 @@ describe("lazy remote management", () => {
     const hostPicker = screen.getByRole("button", { name: "Switch host" });
     await manageConnections();
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Couldn't load this view. Go back, or reload the page to try again.");
+    expect(alert).toHaveTextContent("This page couldn’t be loaded.");
+    const reload = vi.spyOn(window.location, "reload").mockImplementation(() => {});
+    fireEvent.click(screen.getByRole("button", { name: "Reload page" }));
+    expect(reload).toHaveBeenCalledOnce();
     expect(screen.getByRole("button", { name: "Switch host" })).toBe(hostPicker);
     expect(hostPicker).toBeVisible();
     expect(draft).toBeInTheDocument();
@@ -188,8 +195,10 @@ describe("lazy remote management", () => {
     fireEvent.pointerDown(screen.getByRole("button", { name: "Other ways" }), { button: 0, ctrlKey: false });
     fireEvent.click(screen.getByRole("menuitem", { name: "SSH connection" }));
     expect(await screen.findByRole("textbox", { name: "SSH address" })).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Back to chat" }));
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "SSH address" }), { key: "Escape" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Remote connections" })).toBeVisible();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     expect(await screen.findByRole("textbox", { name: "Local draft" })).toBeVisible();
     expect(loaded).toHaveBeenCalledTimes(1);
   });
@@ -203,12 +212,12 @@ describe("lazy remote management", () => {
     await manageConnections();
     await waitFor(() => expect(loaded).toHaveBeenCalledTimes(1));
     managementSkeleton();
-    fireEvent.click(screen.getByRole("button", { name: "New topic" }));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     expect(screen.getByRole("textbox", { name: "Local draft" })).toBe(draft);
     expect(draft).toHaveValue("Unsent local draft");
     await finishManagementImport();
     expect(screen.queryByRole("region", { name: "Remote connections" })).not.toBeInTheDocument();
-    expect(screen.queryByText("Loading nanobot…")).not.toBeInTheDocument();
+    expect(screen.queryByText("Loading nanobot")).not.toBeInTheDocument();
     expect(TestSocket.current.sent.filter((frame) => frame.type === "webui_request" && frame.action.startsWith("remote."))).toEqual([]);
   });
 
@@ -228,12 +237,12 @@ describe("lazy remote management", () => {
     await manageConnections();
     await waitFor(() => expect(loaded).toHaveBeenCalledTimes(1));
     managementSkeleton();
-    expect(screen.getByTestId("remote-management-surface")).toBeVisible();
+    expect(screen.getByTestId("remote-management-surface")).toContainElement(document.activeElement as HTMLElement);
     expect(screen.getByTitle("nanobot on Team server")).toBe(frame);
     expect(readSelectedRemote()?.id).toBe(profile.id);
     expect(window.location.hash).toBe(hash);
     expect(document.title).toBe(title);
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     expect(frame).toBeVisible();
     expect(readSelectedRemote()?.id).toBe(profile.id);
     await manageConnections();
@@ -243,7 +252,7 @@ describe("lazy remote management", () => {
     const host = within(page).getByRole("button", { name: "Team server ubuntu@example.test" });
     expect(host).toHaveAttribute("aria-current", "true");
     expect(within(host).getByRole("status")).toHaveTextContent("Connected");
-    fireEvent.click(within(page).getByRole("button", { name: "Back" }));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     expect(screen.getByTitle("nanobot on Team server")).toBe(frame);
     expect(frame).toBeVisible();
     expect(frame).toHaveAttribute("src", connection.url);

@@ -20,9 +20,11 @@ export interface HostPicker {
   cancel: () => void;
   clearError: () => void;
   restoreFocus: () => void;
+  watchDirectory?: () => () => void;
 }
 export interface EmbeddedPicker extends EmbeddedHost {
   kind: "embedded";
+  manage: () => void;
   open: (anchor: HostAnchor) => void;
 }
 export const HostNavigationContext = createContext<HostPicker | EmbeddedPicker | null>(null);

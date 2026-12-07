@@ -1,11 +1,7 @@
 import { useCallback, useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import type { TFunction } from "i18next";
 
-import type {
-  ApplySettingsPayload,
-  MaybeRestartHostEngine,
-  PendingRestartSections,
-} from "@/components/settings/contracts";
+import type { ApplySettingsPayload } from "@/components/settings/contracts";
 import { agentDraftFromPayload } from "@/components/settings/models/ModelsSettings";
 import { modelAPISelection } from "@/components/settings/models/modelAPI";
 import type { RequestParameterDraft } from "@/components/settings/models/ProviderParameterFields";
@@ -17,6 +13,7 @@ import {
 } from "@/components/settings/models/providerForm";
 import type { ModelSettingsState } from "@/components/settings/models/useModelSettingsState";
 import { normalizeContextWindowTokens } from "@/components/settings/shared/ModelControls";
+import { useToast } from "@/components/ui/toast";
 import {
   ApiError,
   cancelProviderOAuth,
@@ -27,12 +24,14 @@ import {
   loginProviderOAuth,
   logoutProviderOAuth,
   migrateModelConfigurations,
+  testProviderConnection,
   updateModelCallOrder,
   updateModelConfiguration,
   updateProviderSettings,
 } from "@/lib/api";
 import type { NanobotClient } from "@/lib/nanobot-client";
 import type {
+  ProviderConnectionTestRequest,
   ProviderOAuthAuthorizationRequired,
   ProviderOAuthCompletionResult,
   ProviderOAuthLoginResult,
@@ -59,11 +58,11 @@ interface ModelSettingsActionsOptions {
   client: NanobotClient;
   t: TFunction;
   applyPayload: ApplySettingsPayload;
-  maybeRestartHostEngine: MaybeRestartHostEngine;
-  setPendingRestartSections: Dispatch<SetStateAction<PendingRestartSections>>;
   setError: Dispatch<SetStateAction<string | null>>;
   onModelNameChange: (modelName: string | null) => void;
+  onBackToChat?: () => void;
   remoteBrowserAccess: boolean;
+  optimizedPresetSave: boolean;
   closeProviderOAuthFlow: (cancelPending?: boolean) => void;
   installCapabilities: (names: string[]) => Promise<boolean>;
   configuredModelProviderOptions: Array<{ name: string; label: string }>;
@@ -75,15 +74,16 @@ export function useModelSettingsActions({
   client,
   t,
   applyPayload,
-  maybeRestartHostEngine,
-  setPendingRestartSections,
   setError,
   onModelNameChange,
+  onBackToChat,
   remoteBrowserAccess,
+  optimizedPresetSave,
   closeProviderOAuthFlow,
   installCapabilities,
   configuredModelProviderOptions,
 }: ModelSettingsActionsOptions) {
+  const showToast = useToast();
   const oauthMounted = useRef(true);
   useEffect(() => {
     oauthMounted.current = true;
@@ -115,6 +115,7 @@ export function useModelSettingsActions({
     setModelPresetEditingName,
     setModelPresetNameError,
     setModelPresetPendingDelete,
+    setModelPresetDeleteError,
     setProviderForms,
     setProviderOAuthCompleting,
     setProviderOAuthDialogError,
@@ -164,6 +165,15 @@ export function useModelSettingsActions({
     setError((reason as Error).message);
   };
 
+  // A display-only snapshot of the submitted fields, not a settings payload:
+  // provider credentials, request overrides and runtime facts stay with their owners.
+  const previewPreset = (previousName: string | null) => state.setPresetPreview({ previousName, preset: {
+    name: form.modelPreset.trim(), provider: form.provider, model: form.model,
+    context_window_tokens: form.contextWindowTokens, max_tokens: form.maxTokens,
+    temperature: form.temperature, reasoning_effort: form.reasoningEffort || null,
+    is_default: false, active: false,
+  } });
+
   const saveModelSettings = async () => {
     if (
       !settings ||
@@ -196,10 +206,12 @@ export function useModelSettingsActions({
         showPresetNameConflict();
         return false;
       }
+      const wasFirstPreset = !settings.model_presets.some((preset) => !preset.is_default);
       setModelPresetNameError(null);
       setModelConfigurationSaving(true);
+      previewPreset(null);
       try {
-        const payload = await createModelConfiguration(client, {
+        const result = await createModelConfiguration(client, {
           name,
           provider,
           model,
@@ -207,41 +219,54 @@ export function useModelSettingsActions({
           contextWindowTokens: form.contextWindowTokens,
           temperature: form.temperature,
           reasoningEffort: form.reasoningEffort || null,
+          codexFastMode: form.codexFastMode ?? undefined,
+          supportsImages: form.supportsImages,
           api: form.api ?? undefined,
           ...(settings.model_request_overrides_supported ? {
             extraHeaders: form.extraHeaders,
             extraQuery: form.extraQuery,
             extraBody: form.extraBody,
           } : {}),
-        });
+        }, optimizedPresetSave);
+        let payload: SettingsPayload = { ...result, usage: result.usage ?? latestSettings.current?.usage ?? settings.usage };
         const createdPreset = payload.created_model_preset;
-        const nextOrder = createdPreset ? [...modelCallOrder, createdPreset] : null;
+        if (!optimizedPresetSave && createdPreset) {
+          applyPayload(payload, { preserveCapabilityForms: true });
+          setForm(agentDraftFromPayload(payload, createdPreset));
+          setModelPresetEditingName(createdPreset);
+          payload = await updateModelCallOrder(client, [...modelCallOrder, createdPreset]);
+        }
         applyPayload(payload, { preserveCapabilityForms: true });
         if (createdPreset) {
           setForm(agentDraftFromPayload(payload, createdPreset));
           setModelPresetEditingName(createdPreset);
         }
-
-        let finalPayload = payload;
-        if (nextOrder) {
-          const orderedPayload = await updateModelCallOrder(client, nextOrder);
-          applyPayload(orderedPayload, { preserveCapabilityForms: true });
-          finalPayload = orderedPayload;
-        }
-        if (createdPreset) {
-          setForm(agentDraftFromPayload(finalPayload, createdPreset));
-          setModelPresetEditingName(createdPreset);
-        }
         modelPresetBeforeCreateRef.current = null;
-        onModelNameChange(finalPayload.agent.model || null);
+        onModelNameChange(payload.agent.model || null);
         setModelPresetNameError(null);
         setError(null);
+        showToast?.({
+          tone: "success",
+          message: t("settings.models.presetCreated", { defaultValue: "Preset saved" }),
+          detail: createdPreset || name,
+          dedupeKey: "settings:models:preset-created",
+          ...(wasFirstPreset && onBackToChat
+            ? {
+                action: {
+                  label: t("settings.backToChat", { defaultValue: "Back to chat" }),
+                  run: onBackToChat,
+                },
+              }
+            : {}),
+        });
+        return true;
       } catch (err) {
         handlePresetSaveError(err);
+        return false;
       } finally {
+        state.setPresetPreview(null);
         setModelConfigurationSaving(false);
       }
-      return false;
     }
 
     const targetName = editTarget.name;
@@ -257,9 +282,10 @@ export function useModelSettingsActions({
     }
     setModelPresetNameError(null);
     const reasoningEffort = form.reasoningEffort || null;
+    previewPreset(selectedPreset.name);
     setSaving(true);
     try {
-      const payload = await updateModelConfiguration(client, {
+      const result = await updateModelConfiguration(client, {
         name: selectedPreset.name,
         newName: nameChanged ? nextName : undefined,
         model: form.model !== selectedPreset.model ? form.model : undefined,
@@ -275,6 +301,10 @@ export function useModelSettingsActions({
           form.temperature !== selectedPreset.temperature ? form.temperature : undefined,
         reasoningEffort:
           reasoningEffort !== selectedPreset.reasoning_effort ? reasoningEffort : undefined,
+        codexFastMode: form.codexFastMode !== (selectedPreset.codex_fast_mode ?? null)
+          ? form.codexFastMode : undefined,
+        supportsImages: form.supportsImages !== (selectedPreset.supports_images ?? true)
+          ? form.supportsImages : undefined,
         api: modelAPISelection(form.api) !== modelAPISelection(selectedPreset.api)
           ? form.api : undefined,
         ...(settings.model_request_overrides_supported ? {
@@ -282,7 +312,8 @@ export function useModelSettingsActions({
           extraQuery: form.extraQuery !== providerJsonValue(selectedPreset.extra_query) ? form.extraQuery : undefined,
           extraBody: form.extraBody !== providerJsonValue(selectedPreset.extra_body) ? form.extraBody : undefined,
         } : {}),
-      });
+      }, optimizedPresetSave);
+      const payload = { ...result, usage: result.usage ?? latestSettings.current?.usage ?? settings.usage };
       latestSettings.current = payload;
       editTarget.name = nextName;
       applyPayload(payload, { preserveAgentForm: true, preserveCapabilityForms: true });
@@ -298,17 +329,20 @@ export function useModelSettingsActions({
       handlePresetSaveError(err);
       return false;
     } finally {
+      state.setPresetPreview(null);
       setSaving(false);
     }
   };
 
   const saveModelRequestSettings = async (values: Partial<RequestParameterDraft>) => {
+    if (!settings) return;
     setSaving(true);
     try {
-      const payload = await updateModelConfiguration(client, {
+      const result = await updateModelConfiguration(client, {
         name: modelPresetEditingName,
         ...values,
-      });
+      }, optimizedPresetSave);
+      const payload = { ...result, usage: result.usage ?? latestSettings.current?.usage ?? settings.usage };
       applyPayload(payload, { preserveAgentForm: true, preserveCapabilityForms: true });
       setForm((current) => current === form ? agentDraftFromPayload(payload, modelPresetEditingName) : current);
       setError(null);
@@ -336,6 +370,7 @@ export function useModelSettingsActions({
       modelPreset: "",
       provider,
       model: "",
+      supportsImages: true,
       api: null,
       extraHeaders: "",
       extraQuery: "",
@@ -346,6 +381,7 @@ export function useModelSettingsActions({
       ),
       temperature: primaryPreset?.temperature ?? settings.agent.temperature,
       reasoningEffort: primaryPreset?.reasoning_effort ?? settings.agent.reasoning_effort ?? "",
+      codexFastMode: null,
     }));
     setModelPresetCreating(true);
   };
@@ -384,7 +420,15 @@ export function useModelSettingsActions({
       setError(null);
     } catch (err) {
       setModelCallOrder(previousOrder);
-      setError((err as Error).message);
+      if (showToast && err instanceof ApiError && (err.status === 503 || err.status === 504)) {
+        showToast({
+          tone: "error",
+          message: t("message.agentActivity.updateAgentSettingsFailed"),
+          dedupeKey: "settings:models:call-order",
+        });
+      } else {
+        setError((err as Error).message);
+      }
     } finally {
       setModelCallOrderSaving(false);
     }
@@ -415,16 +459,18 @@ export function useModelSettingsActions({
       return false;
     }
     setSaving(true);
+    setModelPresetDeleteError(null);
+    state.setPresetPreview({ previousName: modelPresetPendingDelete.name, preset: null });
     try {
       const payload = await deleteModelConfiguration(client, modelPresetPendingDelete.name);
       applyPayload(payload, { preserveCapabilityForms: true });
       setModelPresetPendingDelete(null);
-      setError(null);
       return true;
     } catch (err) {
-      setError((err as Error).message);
+      setModelPresetDeleteError(err instanceof Error ? err.message : String(err));
       return false;
     } finally {
+      state.setPresetPreview(null);
       setSaving(false);
     }
   };
@@ -470,10 +516,6 @@ export function useModelSettingsActions({
       }
       const payload = await updateProviderSettings(client, update);
       applyPayload(payload, { preserveAgentForm: true, preserveCapabilityForms: true });
-      if (payload.requires_restart) {
-        setPendingRestartSections((prev) => ({ ...prev, image: true }));
-      }
-      await maybeRestartHostEngine(payload);
       setProviderForms((prev) => {
         const next = { ...prev };
         delete next[providerName];
@@ -633,6 +675,9 @@ export function useModelSettingsActions({
     });
   };
 
+  const testProvider = (params: ProviderConnectionTestRequest) =>
+    testProviderConnection(client, params);
+
   return {
     modelEditIdentity: String(editTarget.identity),
     beginModelPresetCreation,
@@ -647,6 +692,7 @@ export function useModelSettingsActions({
     saveModelSettings,
     saveModelRequestSettings,
     saveProvider,
+    testProvider,
     toggleProviderKeyEditing,
     toggleProviderKeyVisibility,
   };

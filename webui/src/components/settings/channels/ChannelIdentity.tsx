@@ -1,5 +1,5 @@
 import i18n from "i18next";
-import { useMemo, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -19,7 +19,6 @@ import type {
 import { channelValidationMessage } from "@/components/settings/channels/validationMessages";
 import { useLogoFallback } from "@/hooks/useLogoFallback";
 import { normalizeLocale } from "@/i18n/config";
-import { logoFallbackUrls } from "@/lib/provider-brand";
 import type { ChannelRuntimeStatus, NanobotFeatureInfo } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -154,23 +153,17 @@ export function ChannelLogo({
     ?? channelUiPresentation(feature.name);
   const initials = presentation?.initials ?? feature.display_name.slice(0, 2).toUpperCase();
   const Icon = presentation?.icon;
-  const logoUrls = useMemo(() => {
-    const fallbackUrls = logoFallbackUrls(presentation?.logoFallbackUrl ?? presentation?.logoUrl);
-    return presentation?.logoUrl && presentation.logoFallbackUrl
-      ? [...new Set([presentation.logoUrl, ...fallbackUrls])]
-      : fallbackUrls;
-  }, [presentation?.logoUrl, presentation?.logoFallbackUrl]);
-  const { logoUrl, logoLoaded, onLogoError, onLogoLoad } = useLogoFallback(logoUrls);
-  const showRemoteLogo = showBrandLogos && Boolean(logoUrl);
-  const showLoadedLogo = showRemoteLogo && logoLoaded;
-  const isLogoTile = presentation?.logoLayout === "tile" && logoUrl === presentation.logoUrl;
+  const brandLogoUrl = presentation?.logoUrl;
+  const { logoUrl, logoLoaded, onLogoError, onLogoLoad } = useLogoFallback(brandLogoUrl ? [brandLogoUrl] : undefined);
+  const showLogo = showBrandLogos && Boolean(logoUrl);
+  const showLoadedLogo = showLogo && logoLoaded;
 
   return (
     <span
       data-testid={`channel-logo-${feature.name}`}
       className={cn(
         "relative grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded-[9px] text-[11px] font-semibold text-muted-foreground",
-        showLoadedLogo ? (isLogoTile ? "bg-transparent" : "bg-white") : "bg-muted",
+        showLoadedLogo ? "bg-white" : "bg-muted",
       )}
       aria-hidden
     >
@@ -178,9 +171,9 @@ export function ChannelLogo({
         "transition-opacity duration-150 motion-reduce:transition-none",
         showLoadedLogo ? "opacity-0" : "opacity-100",
       )}>
-        {Icon ? <Icon className="h-6 w-6" strokeWidth={2} /> : initials}
+        {Icon ? <Icon className="h-6 w-6" /> : initials}
       </span>
-      {showRemoteLogo ? <img
+      {showLogo ? <img
         src={logoUrl}
         alt=""
         decoding="async"
@@ -188,8 +181,7 @@ export function ChannelLogo({
         referrerPolicy="no-referrer"
         draggable={false}
         className={cn(
-          "absolute object-contain transition-opacity duration-150 motion-reduce:transition-none",
-          isLogoTile ? "h-8 w-8" : "h-6 w-6",
+          "absolute h-6 w-6 object-contain transition-opacity duration-150 motion-reduce:transition-none",
           logoLoaded ? "opacity-100" : "opacity-0",
         )}
         onLoad={onLogoLoad}
@@ -213,10 +205,6 @@ export function localizedChannelDisplayName(
 
 export function channelIsRunning(feature: NanobotFeatureInfo): boolean {
   return feature.runtime_status === "running";
-}
-
-export function channelToggleChecked(feature: NanobotFeatureInfo): boolean {
-  return feature.runtime_status === "running" || feature.runtime_status === "starting";
 }
 
 export function channelStatusLabel(
@@ -245,7 +233,7 @@ export function ChannelStatusBadge({
 }) {
   return (
     <span className={[
-      "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium leading-4",
+      "shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium leading-4",
       status === "failed"
         ? "bg-destructive/10 text-destructive"
         : status === "running"

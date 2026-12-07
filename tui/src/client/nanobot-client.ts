@@ -1,3 +1,4 @@
+import { terminalLocale } from "../platform/locale"
 import { uploadAttachments, uploadCapability, isLocalAttachment, type AttachmentReference, type UploadCapability } from "../../../packages/client-events/attachments"
 import { DeliveryReceipts } from "../../../packages/client-events/delivery"
 import { isRecoveryState } from "../../../packages/client-events/notifications"
@@ -196,6 +197,7 @@ export class NanobotClient {
       content,
       turn_id: turnId,
       webui: true,
+      ...(content.trimStart().startsWith("/") ? { locale: terminalLocale() } : {}),
       ...(this.workspaceScope ? { workspace_scope: this.workspaceScope } : {}),
       ...(options.userShell ? { user_shell: true } : {}),
       ...(references?.length ? { media: references } : {}),
@@ -232,6 +234,16 @@ export class NanobotClient {
     if (!this.chatId) throw new Error("chat is not ready")
     this.workspaceScope = scope
     this.write({ type: "set_workspace_scope", chat_id: this.chatId, workspace_scope: scope })
+  }
+
+  async editMessage(sourceId: string, text: string, turnId: string): Promise<void> {
+    if (!this.chatId) throw new Error("chat is not ready")
+    const result = await this.requestMutation<unknown>("chat.edit", {
+      chat_id: this.chatId, source_id: sourceId, text, turn_id: turnId,
+    })
+    if (!isRecord(result) || result.accepted !== true || result.turn_id !== turnId) {
+      throw new Error("gateway returned an invalid edit receipt")
+    }
   }
 
   updateRecovery(

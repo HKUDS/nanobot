@@ -4,12 +4,6 @@ import type { LocalAttachment } from "../../../packages/client-events/attachment
 import { encodeImage, type EncodeFailure } from "@/lib/imageEncode";
 import type { WebUIIngressLimits } from "@/lib/types";
 
-/** Lifecycle stages of one attachment:
- *
- * - ``encoding``  — posted to the Worker / read from disk; chip shows a spinner
- * - ``ready``     — ``dataUrl`` available; safe to submit
- * - ``error``     — validation / decode failure; chip shows inline error
- */
 type AttachmentStatus = "encoding" | "ready" | "error";
 export type AttachmentKind = "image" | "video" | "file";
 
@@ -18,17 +12,16 @@ interface AttachedAttachment {
   kind: AttachmentKind;
   file: Pick<File, "name" | "size" | "type">;
   local?: LocalAttachment;
-  /** Optimistic ``blob:`` preview URL; revoked on ``remove`` / ``clear`` /
-   * unmount. */
+  /** Preview URL; owned ``blob:`` URLs are revoked on removal, clearing or unmount. */
   previewUrl?: string;
   status: AttachmentStatus;
-  /** Populated when ``status === "ready"``. */
+  /** Encoded payload; ready local attachments use ``local`` instead. */
   dataUrl?: string;
   /** Size of the final encoded payload (base64 bytes decoded). */
   encodedBytes?: number;
-  /** Whether the Worker re-encoded the image to hit the size budget. */
+  /** Whether image bytes were re-encoded to meet the size budget. */
   normalized?: boolean;
-  /** Human-readable validation / encoding error when ``status === "error"``. */
+  /** Machine-readable error code for callers to localize when ``status === "error"``. */
   error?: AttachmentError;
 }
 
@@ -47,12 +40,12 @@ export type RestoredReadyImage = RestoredReadyAttachment;
  *
  * Callers localize these via the ``composer.imageRejected.*`` i18n table. */
 export type AttachmentError =
-  | "unsupported_type"   // server whitelist excludes this MIME
-  | "empty_file"         // attachments must contain bytes
+  | "unsupported_type"
+  | "empty_file"
   | "too_many_attachments" // non-video per-message cap reached before enqueue
   | "too_many_videos"      // video slot is already occupied
   | "total_too_large"    // decoded attachments exceed the business-policy total
-  | "magic_mismatch"     // extension lies about the real content
+  | "magic_mismatch"     // bytes lack a supported image signature
   | "decode_failed"      // Worker couldn't decode / re-encode
   | "too_large"          // even after normalization we exceed the budget
   | "io";                // file read failed at the browser layer
@@ -170,6 +163,19 @@ function uuid(): string {
   return `img-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
+function readyLocalAttachment(local: LocalAttachment): AttachedAttachment {
+  return {
+    id: uuid(), kind: local.kind, local, status: "ready", encodedBytes: local.size,
+    file: { name: local.name, size: local.size, type: local.mime },
+    ...(local.kind === "image" ? { previewUrl: local.url } : {}),
+  };
+}
+
+function releasePreview({ previewUrl }: AttachedAttachment): void {
+  if (!previewUrl?.startsWith("blob:")) return;
+  try { URL.revokeObjectURL(previewUrl); } catch { /* best effort on teardown */ }
+}
+
 function bufferToBase64(buf: ArrayBuffer): string {
   const bytes = new Uint8Array(buf);
   let binary = "";
@@ -231,17 +237,15 @@ export interface UseAttachedImagesApi {
   };
   addLocal: (attachment: LocalAttachment, options?: { restoringDraft: boolean }) => AttachmentCountError | null;
   remove: (id: string) => { nextFocusId: string | null };
-  /** Revoke every staged blob URL and drop all attachments. Called after a
-   * successful submit — the optimistic bubble holds onto an independent
-   * ``data:`` URL so tearing down blob previews here is safe. */
+  /** Revoke owned blob previews and clear staged entries; submitted attachments
+   * retain independent data URLs or local references. */
   clear: () => void;
-  /** Restore already-encoded attachments, e.g. a queued composer draft moving
-   * back into the input. These entries are immediately sendable and use image
-   * ``data:`` URLs as stable previews. */
+  /** Restore ready encoded payloads or local references, preserving draft overflow
+   * for the user to resolve before sending. */
   restoreReadyImages: (images: RestoredReadyAttachment[]) => void;
   /** ``true`` when at least one attachment is still encoding — Send should wait. */
   encoding: boolean;
-  /** ``true`` when we've hit ``MAX_ATTACHMENTS_PER_MESSAGE``. */
+  /** ``true`` when both the non-video and video attachment quotas are full. */
   full: boolean;
 }
 
@@ -249,14 +253,6 @@ interface UseAttachedImagesOptions {
   ingressLimits?: WebUIIngressLimits | null;
 }
 
-/** Manage the lifecycle of attachments in the Composer.
- *
- * Responsibilities in one place:
- *   - validation (MIME whitelist, count cap)
- *   - blob URL creation + revocation
- *   - Worker orchestration
- *   - focus bookkeeping so keyboard delete doesn't strand the user
- */
 export function useAttachedImages({
   ingressLimits = null,
 }: UseAttachedImagesOptions = {}): UseAttachedImagesApi {
@@ -385,11 +381,7 @@ export function useAttachedImages({
     if (!restoringDraft && (local.kind === "video" ? videos >= MAX_VIDEOS_PER_MESSAGE : current.length - videos >= maxAttachments)) {
       return local.kind === "video" ? "too_many_videos" : "too_many_attachments";
     }
-    const next: AttachedAttachment[] = [...current, {
-      id: uuid(), kind: local.kind, local, status: "ready", encodedBytes: local.size,
-      file: { name: local.name, size: local.size, type: local.mime },
-      ...(local.kind === "image" ? { previewUrl: local.url } : {}),
-    }];
+    const next = [...current, readyLocalAttachment(local)];
     imagesRef.current = next;
     setImages(next);
     return null;
@@ -400,17 +392,9 @@ export function useAttachedImages({
     setImages((prev) => {
       const idx = prev.findIndex((img) => img.id === id);
       if (idx === -1) return prev;
-      const target = prev[idx];
-      if (target.previewUrl) {
-        try {
-          URL.revokeObjectURL(target.previewUrl);
-        } catch {
-          // No-op: previewUrl revocation is best-effort.
-        }
-      }
+      releasePreview(prev[idx]);
       const next = [...prev.slice(0, idx), ...prev.slice(idx + 1)];
       imagesRef.current = next;
-      // Prefer moving focus to the chip at the same index, else previous.
       const candidate = next[idx] ?? next[idx - 1];
       nextFocusId = candidate?.id ?? null;
       return next;
@@ -418,32 +402,9 @@ export function useAttachedImages({
     return { nextFocusId };
   }, []);
 
-  const clear = useCallback(() => {
-    setImages((prev) => {
-      for (const img of prev) {
-        if (img.previewUrl) {
-          try {
-            URL.revokeObjectURL(img.previewUrl);
-          } catch {
-            // revoke is best-effort
-          }
-        }
-      }
-      imagesRef.current = [];
-      return [];
-    });
-  }, []);
-
   const restoreReadyImages = useCallback((restored: RestoredReadyAttachment[]) => {
     const toRestore = restored.flatMap((img): AttachedAttachment[] => {
-      if (img.local) {
-        const local = img.local;
-        return [{
-          id: uuid(), kind: local.kind, local, status: "ready", encodedBytes: local.size,
-          file: { name: local.name, size: local.size, type: local.mime },
-          ...(local.kind === "image" ? { previewUrl: local.url } : {}),
-        }];
-      }
+      if (img.local) return [readyLocalAttachment(img.local)];
       if (!img.dataUrl) return [];
       const file = dataUrlToFile(img.dataUrl, img.name);
       if (!acceptedAttachmentKind(file)) return [];
@@ -454,36 +415,14 @@ export function useAttachedImages({
       }];
     });
     setImages((prev) => {
-      for (const img of prev) {
-        if (img.previewUrl) {
-          try {
-            URL.revokeObjectURL(img.previewUrl);
-          } catch {
-            // revoke is best-effort
-          }
-        }
-      }
+      prev.forEach(releasePreview);
       imagesRef.current = toRestore;
       return toRestore;
     });
   }, []);
 
-  // Final safety net: revoke any outstanding blob URLs on unmount. Safe
-  // under StrictMode double-invoke because revoked blob URLs are only
-  // referenced from in-hook chip state, which is rebuilt on remount.
-  useEffect(() => {
-    return () => {
-      for (const img of imagesRef.current) {
-        if (img.previewUrl) {
-          try {
-            URL.revokeObjectURL(img.previewUrl);
-          } catch {
-            // best-effort cleanup on unmount
-          }
-        }
-      }
-    };
-  }, []);
+  const clear = useCallback(() => restoreReadyImages([]), [restoreReadyImages]);
+  useEffect(() => () => imagesRef.current.forEach(releasePreview), []);
 
   const encoding = images.some((img) => img.status === "encoding");
   const videos = images.filter((image) => image.kind === "video").length;

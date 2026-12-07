@@ -1,5 +1,3 @@
-"""Configuration loading and diagnostics shared by CLI commands."""
-
 from pathlib import Path
 
 import typer
@@ -22,13 +20,13 @@ __all__ = [
     "_print_runtime_config_validation_error",
     "_provider_setup_error",
     "_validate_session_storage",
+    "resolve_launch_selectors",
 ]
 
 console = Console()
 
 
 def _model_display(config: Config) -> tuple[str, str]:
-    """Return (resolved_model_name, preset_tag) for display strings."""
     resolved = config.resolve_preset()
     name = config.agents.defaults.model_preset
     tag = f" (preset: {name})" if name else ""
@@ -36,10 +34,9 @@ def _model_display(config: Config) -> tuple[str, str]:
 
 
 def _print_config_error(error: Exception) -> None:
-    """Render a configuration failure without exposing traceback internals."""
     from nanobot.config.errors import ConfigLoadError
 
-    console.print(Text(str(error), style="red"))
+    console.print(Text(str(error), style="red"), soft_wrap=True)
     if isinstance(error, ConfigLoadError):
         command = _status_command(error.path)
         console.print(f"[dim]Check again after editing: {escape(command)}[/dim]")
@@ -53,7 +50,6 @@ def _print_runtime_config_validation_error(
     path_prefix: tuple[str | int, ...],
     retry_command: str,
 ) -> None:
-    """Render a runtime-owned Pydantic config error without exposing input values."""
     from nanobot.config.errors import ConfigIssue, ConfigLoadError, validation_issues
 
     issues = tuple(
@@ -73,19 +69,35 @@ def _print_runtime_config_validation_error(
     console.print(f"[dim]Fix the listed setting, then retry: {escape(retry_command)}[/dim]")
 
 
+def _command_for_config(subcommand: list[str], config_path: Path) -> str:
+    import shlex
+
+    from nanobot.config.home import get_selected_home_path
+
+    home = get_selected_home_path()
+    if home is not None:
+        parts = ["nanobot", "--home", str(home), *subcommand]
+        if config_path != home / "config.json":
+            parts.extend(["--config", str(config_path)])
+        return shlex.join(parts)
+    return f'nanobot {" ".join(subcommand)} --config "{config_path}"'
+
+
 def _status_command(config_path: Path) -> str:
-    return f'nanobot status --config "{config_path}"'
+    return _command_for_config(["status"], config_path)
 
 
 def _print_model_setup_steps(config_path: Path) -> None:
-    """Show the shortest setup routes shared by Status and Agent startup."""
-    config_arg = f'--config "{config_path}"'
     console.print(
-        f"  WebUI: run [cyan]nanobot webui {escape(config_arg)}[/cyan], "
-        "then open Settings → Models"
+        f"  WebUI: run [cyan]{escape(_command_for_config(['webui'], config_path))}[/cyan], "
+        "then open Settings → Models",
+        soft_wrap=True,
     )
-    console.print(f"  CLI:   run [cyan]nanobot onboard --wizard {escape(config_arg)}[/cyan]")
-    console.print(f"  Check: [cyan]{escape(_status_command(config_path))}[/cyan]")
+    console.print(
+        f"  CLI:   run [cyan]{escape(_command_for_config(['onboard', '--wizard'], config_path))}[/cyan]",
+        soft_wrap=True,
+    )
+    console.print(f"  Check: [cyan]{escape(_status_command(config_path))}[/cyan]", soft_wrap=True)
 
 
 def _print_agent_start_error(error: ValueError) -> None:
@@ -101,7 +113,6 @@ def _load_config_for_cli(
     *,
     resolve_env: bool = False,
 ) -> Config:
-    """Load CLI configuration and turn expected failures into a clean exit."""
     from nanobot.config.errors import ConfigLoadError
     from nanobot.config.loader import load_config, resolve_config_env_vars
 
@@ -115,9 +126,24 @@ def _load_config_for_cli(
         raise typer.Exit(1) from exc
 
 
+def resolve_launch_selectors(
+    config: str | None, workspace: str | None, *, live: tuple[str | None, str | None] | None = None,
+) -> tuple[str | None, str | None]:
+    from nanobot.config.home import get_selected_home_path
+    from nanobot.config.selectors import HomeSelectorMismatchError, resolve_home_selectors
+
+    try:
+        return resolve_home_selectors(get_selected_home_path(), config, workspace, live=live)
+    except HomeSelectorMismatchError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    except ValueError as exc:
+        _print_config_error(exc)
+        raise typer.Exit(1) from exc
+
+
 def _load_runtime_config(config: str | None = None, workspace: str | None = None) -> Config:
-    """Load config and optionally override the active workspace."""
     from nanobot.config.loader import set_config_path
+    from nanobot.providers import langfuse
 
     config_path = None
     if config:
@@ -132,11 +158,11 @@ def _load_runtime_config(config: str | None = None, workspace: str | None = None
     if workspace:
         loaded.agents.defaults.workspace = workspace
     _validate_session_storage(loaded, workspace_override=workspace)
+    langfuse.enabled = loaded.agents.defaults.langfuse_enabled
     return loaded
 
 
 def _validate_session_storage(config: Config, *, workspace_override: str | None = None) -> None:
-    """Reject overlapping session storage before startup creates workspace files."""
     from nanobot.config.loader import get_config_path
 
     config_path = get_config_path().expanduser().resolve(strict=False)
@@ -164,10 +190,10 @@ def _load_inspection_config(
     config: str | None = None,
     workspace: str | None = None,
 ) -> tuple[Path, Config]:
-    """Load config for diagnostic commands without resolving secret env refs."""
     from nanobot.config.errors import ConfigLoadError
     from nanobot.config.loader import get_config_path, load_config, set_config_path
 
+    config, workspace = resolve_launch_selectors(config, workspace)
     config_path = None
     if config:
         config_path = Path(config).expanduser().resolve(strict=False)
@@ -189,7 +215,6 @@ def _load_inspection_config(
 
 
 def _migrate_cron_store(config: "Config") -> None:
-    """One-time migration: move legacy global cron store into the workspace."""
     from nanobot.config.paths import get_cron_dir
 
     legacy_path = get_cron_dir() / "jobs.json"
@@ -202,7 +227,6 @@ def _migrate_cron_store(config: "Config") -> None:
 
 
 def _provider_setup_error(config: Config) -> str | None:
-    """Return a local provider/model configuration error, or None."""
     from nanobot.providers.factory import validate_provider_setup
 
     try:

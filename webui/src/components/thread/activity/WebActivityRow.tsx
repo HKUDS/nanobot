@@ -1,4 +1,4 @@
-import { Globe2 } from "lucide-react";
+import { Globe2 } from "@/icons";
 import { useMemo } from "react";
 
 import { ActivityStep, type ActivityStepTone } from "@/components/thread/activity/ActivityStep";
@@ -33,11 +33,11 @@ export function WebActivityRow({
           target="_blank"
           rel="noreferrer noopener"
           aria-label={`${title}, ${displayUrl}`}
-          className="flex min-w-0 items-center gap-2 overflow-hidden text-content-link hover:text-content-link-hover"
+          className="flex min-w-0 items-center gap-2 overflow-hidden text-content-link hover:text-[var(--web-activity-link-hover)]"
         >
           <span className="min-w-0 truncate font-medium">{title}</span>
           <span
-            className="max-w-[9rem] shrink truncate rounded-full bg-muted/65 px-2 py-0.5 font-mono text-[10px] leading-4 text-muted-foreground sm:max-w-[18rem]"
+            className="max-w-[9rem] shrink truncate rounded-full bg-muted/65 px-2.5 py-0.5 font-mono text-ui-label leading-4 text-muted-foreground sm:max-w-[18rem]"
             data-testid="activity-web-url"
           >
             {displayUrl}
@@ -61,7 +61,7 @@ function WebFavicon({ host, active }: { host: string; active: boolean }) {
     <img
       src={logoUrl}
       alt=""
-      className={`h-4 w-4 shrink-0 rounded-mark object-contain${active ? " animate-pulse" : ""}`}
+      className={`h-4 w-4 shrink-0 rounded-mark object-contain${active ? " motion-safe:animate-pulse" : ""}`}
       decoding="async"
       loading="lazy"
       referrerPolicy="no-referrer"

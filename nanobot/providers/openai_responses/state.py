@@ -1,7 +1,6 @@
-"""Opaque conversation state for Responses API item replay."""
-
 from __future__ import annotations
 
+import json
 from copy import deepcopy
 from typing import Any, cast
 
@@ -9,6 +8,11 @@ from loguru import logger
 
 from nanobot.providers.base import LLMResponse, LLMUsage, ProviderConversationState
 from nanobot.providers.openai_responses.converters import convert_messages
+from nanobot.providers.openai_responses.errors import (
+    COMPACTION_FEATURES,
+    is_unsupported_feature_error,
+    response_error_details,
+)
 
 RESPONSES_STATE_KIND = "openai_responses"
 RESPONSES_STATE_VERSION = 1
@@ -52,21 +56,22 @@ def prepare_responses_input(
     When no compatible state exists, it is converted normally as a safe
     fallback.
     """
-    instructions, fallback_items = convert_messages(
-        messages,
-        preserve_reasoning=preserve_reasoning,
+    prior_items = (
+        _state_items(state)
+        if state is not None and responses_state_matches(state, provider=provider, model=model)
+        else None
     )
-    if state is None or not responses_state_matches(
-        state,
-        provider=provider,
-        model=model,
-    ):
-        return instructions, fallback_items, False
-
-    prior_items = _state_items(state)
     if prior_items is None:
-        return instructions, fallback_items, False
+        instructions, items = convert_messages(messages, preserve_reasoning=preserve_reasoning)
+        return instructions, items, False
 
+    instructions = ""
+    for message in reversed(messages):
+        if message.get("role") == "system":
+            content = message.get("content")
+            instructions = content if isinstance(content, str) else ""
+            break
+    assert state is not None
     _, delta_items = convert_messages(
         state.pending_messages,
         preserve_reasoning=preserve_reasoning,
@@ -163,8 +168,135 @@ def responses_state_items(
     return deepcopy(items) if items is not None else None
 
 
+def responses_state_before_input(
+    state: ProviderConversationState | None,
+    messages: list[dict[str, Any]],
+    boundary: int,
+) -> ProviderConversationState | None:
+    """Recover native items strictly before the original user record at *boundary*.
+
+    Walk from both origins, including the target as a witness but not in the
+    result. Never search forward to resynchronize: repeated turns are legal.
+    """
+    if (
+        state is None or state.kind != RESPONSES_STATE_KIND
+        or state.version != RESPONSES_STATE_VERSION or state.pending_messages
+        or not 0 < boundary < len(messages) or messages[boundary].get("role") != "user"
+        or messages[0].get("role") != "user"
+    ):
+        return None
+    items = _state_items(state)
+    if not items or any(isinstance(kind := item.get("type"), str) and kind in _COMPACTION_ITEM_TYPES
+                        for item in items):
+        return None
+
+    cursor = 0
+
+    def take(*, assistant: bool = False) -> dict[str, Any]:
+        nonlocal cursor
+        while cursor < len(items):
+            item = items[cursor]
+            cursor += 1
+            if item.get("status") not in (None, "completed"):
+                break
+            # Only an assistant record can anchor otherwise opaque reasoning.
+            if not assistant or item.get("type") != "reasoning":
+                return item
+        return {}
+
+    seen: set[str] = set()
+    pending: set[str] = set()
+    for index in range(boundary + 1):
+        message = messages[index]
+        role, content = message.get("role"), message.get("content")
+        if pending and role != "tool":
+            return None
+        if role == "user":
+            start = cursor
+            if not _matches_text_item(take(), "user", content):
+                return None
+            if index == boundary:
+                return ProviderConversationState(
+                    kind=state.kind, version=state.version, provider=state.provider, model=state.model,
+                    payload={_ITEMS_KEY: deepcopy(items[:start])},
+                )
+        elif role == "assistant":
+            calls = message.get("tool_calls", [])
+            if not isinstance(calls, list) or (content in (None, "") and not calls):
+                return None
+            if content not in (None, "") and not _matches_text_item(take(assistant=True), role, content):
+                return None
+            for call in cast(list[object], calls):
+                full_id = _matched_call_id(call, take(assistant=True))
+                if full_id is None or (call_id := full_id.partition("|")[0]) in seen:
+                    return None
+                seen.add(call_id)
+                pending.add(full_id)
+        elif role == "tool":
+            full_id = message.get("tool_call_id")
+            item = take()
+            if (not isinstance(full_id, str) or full_id not in pending or not isinstance(content, str)
+                    or item.get("type") != "function_call_output" or item.get("output") != content
+                    or item.get("call_id") != full_id.partition("|")[0]):
+                return None
+            pending.remove(full_id)
+        else:
+            return None
+    return None
+
+
+def _matches_text_item(item: dict[str, Any], role: str, text: Any) -> bool:
+    if not isinstance(text, str) or item.get("role") != role or item.get("type", "message") != "message":
+        return False
+    content = item.get("content")
+    if isinstance(content, str):
+        return content == text
+    if not isinstance(content, list):
+        return False
+    blocks = cast(list[object], content)
+    if len(blocks) != 1 or not isinstance(blocks[0], dict):
+        return False
+    block = cast(dict[str, Any], blocks[0])
+    return block.get("type") == ("input_text" if role == "user" else "output_text") and block.get("text") == text
+
+
+def _matched_call_id(raw: object, item: dict[str, Any]) -> str | None:
+    if not isinstance(raw, dict) or item.get("type") != "function_call":
+        return None
+    call = cast(dict[str, Any], raw)
+    full_id, fn = call.get("id"), call.get("function")
+    if not isinstance(full_id, str) or not isinstance(fn, dict) or call.get("type", "function") != "function":
+        return None
+    function = cast(dict[str, Any], fn)
+    call_id, _, item_id = full_id.partition("|")
+    name, arguments = function.get("name"), function.get("arguments")
+    if (call_id and item.get("call_id") == call_id and (not item_id or item.get("id") in (None, item_id))
+            and isinstance(name, str) and name and item.get("name") == name
+            and isinstance(arguments, str) and _same_call_arguments(arguments, item.get("arguments"))):
+        return full_id
+    return None
+
+
+def _same_call_arguments(chat: str, native: Any) -> bool:
+    # Accept exact JSON or the two common JSON serializations. Requiring both
+    # sides to round-trip avoids equating duplicate keys or repaired arguments.
+    if not isinstance(native, str):
+        return False
+    try:
+        value = json.loads(chat)
+        if not isinstance(value, dict):
+            return False
+        if native == chat:
+            return True
+        forms = (json.dumps(value, ensure_ascii=False, allow_nan=False),
+                 json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":")))
+        return chat in forms and native in forms
+    except (ValueError, RecursionError):
+        return False
+
+
 def responses_state_context_tokens(state: ProviderConversationState) -> int:
-    """Return the last server-reported active context size."""
+    """Return the reported active size or a locally estimated compacted prefix size."""
     value = state.payload.get(_CONTEXT_TOKENS_KEY)
     if isinstance(value, bool) or not isinstance(value, int):
         return 0
@@ -195,24 +327,8 @@ def is_compaction_compatibility_error(exc: Exception) -> bool:
     """Recognize endpoints that reject native Responses compaction fields."""
     if getattr(exc, "compaction_unsupported", False) is True:
         return True
-    response = getattr(exc, "response", None)
-    status_code = getattr(exc, "status_code", None)
-    if status_code is None and response is not None:
-        status_code = getattr(response, "status_code", None)
-    body = (
-        getattr(exc, "body", None)
-        or getattr(exc, "doc", None)
-        or getattr(response, "text", None)
-        or str(exc)
-    )
-    text = str(body).lower()
-    has_compaction_marker = any(
-        marker in text
-        for marker in ("context_management", "compact_threshold", "compaction_trigger")
-    )
-    if not has_compaction_marker:
-        return False
-    return isinstance(exc, TypeError) or status_code in {400, 404, 422}
+    status, body = response_error_details(exc)
+    return is_unsupported_feature_error(status, body, COMPACTION_FEATURES)
 
 
 def _prune_before_latest_output_compaction(

@@ -1,5 +1,3 @@
-"""Short, pronounceable public handles for persisted sessions."""
-
 from __future__ import annotations
 
 import hashlib
@@ -103,7 +101,6 @@ def _tier_size(syllable_count: int) -> int:
 
 
 def _name_parts_at(syllable_count: int, index: int) -> tuple[str, ...]:
-    """Decode one permutation index without materializing the candidate space."""
     size = _tier_size(syllable_count)
     if not 0 <= index < size:
         raise ValueError("session handle candidate index is invalid")
@@ -118,7 +115,6 @@ def _name_parts_at(syllable_count: int, index: int) -> tuple[str, ...]:
 
 
 def _candidate_indexes(syllable_count: int):
-    """Visit every candidate once in a stable, non-alphabetical order."""
     size = _tier_size(syllable_count)
     seed = hashlib.sha256(f"nanobot-handle-v1:{syllable_count}".encode()).digest()
     start = int.from_bytes(seed[:8], "big") % size
@@ -148,20 +144,11 @@ def allocate_session_handle_name(used: set[str]) -> str:
 _allocate_name = allocate_session_handle_name
 
 
-def allocate_session_handles(
-    rows: list[dict[str, Any]], types: SessionTypes,
-) -> tuple[dict[str, str], dict[str, str]]:
-    """Return valid existing names and metadata updates for missing handles."""
+def _stored_names(rows: list[dict[str, Any]], types: SessionTypes) -> tuple[dict[str, str], list[str]]:
     used: set[str] = set()
     names: dict[str, str] = {}
     pending: list[str] = []
-    for row in sorted(
-        rows,
-        key=lambda item: (
-            str(item.get("created_at", "")),
-            str(item.get("key", "")),
-        ),
-    ):
+    for row in rows:
         raw_key = row.get("key")
         if not isinstance(raw_key, str):
             continue
@@ -179,7 +166,18 @@ def allocate_session_handles(
             continue
         names[raw_key] = name
         used.add(name)
+    return names, pending
 
+
+def allocate_session_handles(
+    rows: list[dict[str, Any]], types: SessionTypes,
+) -> tuple[dict[str, str], dict[str, str]]:
+    """The oldest session keeps a contested name; allocate the rest in stable order."""
+    ordered = sorted(rows, key=lambda row: (str(row.get("created_at", "")), str(row.get("key", ""))))
+    names, pending = _stored_names(ordered, types)
+    if not pending:
+        return names, {}
+    used = set(names.values())
     updates: dict[str, str] = {}
     for key in pending:
         name = allocate_session_handle_name(used)
@@ -210,16 +208,13 @@ class SessionHandleResolver:
         }
 
     def handles_from_metadata(
-        self, rows: list[dict[str, Any]],
+        self, rows: list[dict[str, Any]], *, headers: list[dict[str, Any]],
     ) -> dict[str, SessionHandle] | None:
-        """Resolve a detached snapshot, or request allocation through the owner."""
-        names, updates = allocate_session_handles(rows, self._sessions.types)
-        if updates:
+        """Validate global names but only build handles for the requested rows."""
+        names, pending = _stored_names(headers, self._sessions.types)
+        if pending:
             return None
-        return {
-            key: session_handle_for_name(key, name)
-            for key, name in names.items()
-        }
+        return {key: session_handle_for_name(key, names[key]) for row in rows if (key := row["key"]) in names}
 
     def handle_for_session(self, session_key: str) -> SessionHandle | None:
         """Offline compatibility API; runtime callers must use ahandle_for_session()."""

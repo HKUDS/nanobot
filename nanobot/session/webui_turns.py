@@ -1,10 +1,7 @@
-"""Session turn helpers for WebUI-capable WebSocket sessions."""
-
 from __future__ import annotations
 
-import re
 import time
-from collections.abc import Awaitable, Callable, Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from typing import Any, cast
@@ -19,7 +16,6 @@ from nanobot.bus.outbound_events import (
     GoalStateSyncEvent,
     GoalStatusEvent,
     RuntimeModelUpdatedEvent,
-    SessionUpdatedEvent,
     TurnEndEvent,
     TurnModelUpdatedEvent,
     UserInputEvent,
@@ -37,22 +33,17 @@ from nanobot.bus.runtime_events import (
     TurnRuntimeAdmitted,
     UserInputAccepted,
 )
-from nanobot.llm_usage.context import llm_usage_source
-from nanobot.providers.base import LLMProvider, LLMUsage
+from nanobot.providers.base import LLMUsage
 from nanobot.providers.fallback_provider import FallbackModelObserver, FallbackModelSelection
-from nanobot.runtime_context import public_history_message
 from nanobot.session.display_history import HISTORY_GENERATION_METADATA_KEY
-from nanobot.session.goal_state import goal_state_ws_blob
-from nanobot.session.history_visibility import is_hidden_history_message
 from nanobot.session.manager import Session, SessionManager
-from nanobot.session.session_handles import session_handle_for_name
 from nanobot.session.session_messages import (
-    SessionMessageEnvelope,
+    SESSION_MESSAGE_METADATA_KEY,
     session_message_envelope,
+    session_message_public_metadata,
 )
 from nanobot.session.sqlite_store import SessionConflictError
-from nanobot.utils.helpers import strip_think, truncate_text
-from nanobot.utils.llm_runtime import LLMRuntime
+from nanobot.webui.goal_state import goal_state_ws_blob
 from nanobot.webui.metadata import (
     WEBSOCKET_TURN_OWNER_METADATA_KEY,
     WEBUI_TURN_METADATA_KEY,
@@ -60,13 +51,9 @@ from nanobot.webui.metadata import (
 from nanobot.webui.recovery import RecoveryCoordinator
 from nanobot.webui.session_identity import is_webui_session_key, webui_session_key
 from nanobot.webui.star_prompt import update_star_prompt
-from nanobot.webui.transcript import append_session_message_input
+from nanobot.webui.transcript import WebUITranscriptRecorder
 
 WEBUI_SESSION_METADATA_KEY = "webui"
-WEBUI_TITLE_METADATA_KEY = "title"
-WEBUI_TITLE_USER_EDITED_METADATA_KEY = "title_user_edited"
-TITLE_MAX_CHARS = 60
-TITLE_GENERATION_MAX_TOKENS = 96
 
 # Latest active turn projection per ``chat_id`` (websocket only). It survives browser refresh
 # while the gateway process stays up and is implicitly dropped on restart.
@@ -80,29 +67,12 @@ class _WebsocketTurn:
     started_at: float
     turn_id: str | None
     transcript_persistence_failed: bool = False
+    ended: bool = False
 
 
-# All in-flight lifecycle owners per chat, in admission order. The three maps
-# above remain the latest-owner projection consumed by the HTTP API.
+# In-flight owners and any retained transcript-recovery markers, in admission
+# order. The three maps above remain the latest-owner projection for the HTTP API.
 _WEBSOCKET_ACTIVE_TURNS: dict[str, dict[str, _WebsocketTurn]] = {}
-
-
-def _session_message_public_metadata(
-    envelope: SessionMessageEnvelope,
-) -> dict[str, Any]:
-    source = session_handle_for_name(
-        envelope["source_session_key"],
-        envelope["source_handle"],
-    )
-    return {
-        "message_id": envelope["message_id"],
-        "session": source.public_payload(),
-    }
-
-
-def _validated_llm_runtime(value: object) -> LLMRuntime | None:
-    """Keep runtime-event consumers defensive if an external publisher violates the contract."""
-    return value if isinstance(value, LLMRuntime) else None
 
 
 def _sync_websocket_turn_projection(chat_id: str) -> None:
@@ -132,223 +102,29 @@ def mark_webui_session(session: Session, metadata: dict[str, Any]) -> bool:
     return True
 
 
-def clean_generated_title(raw: str | None) -> str:
-    text = (raw or "").strip()
-    if not text:
-        return ""
-    text = re.sub(r"^\s*(title|标题)\s*[:：]\s*", "", text, flags=re.IGNORECASE)
-    text = text.strip().strip("\"'`“”‘’")
-    text = strip_think(text)
-    text = re.sub(r"\s+", " ", text).strip()
-    text = text.rstrip("。.!！?？,，;；:")
-    if len(text) > TITLE_MAX_CHARS:
-        text = text[: TITLE_MAX_CHARS - 1].rstrip() + "…"
-    return text
-
-
-def _title_inputs(session: Session) -> tuple[str, str]:
-    user_text = ""
-    assistant_text = ""
-    for message in session.messages:
-        if message.get("_command") is True:
-            continue
-        if is_hidden_history_message(message):
-            continue
-        message = public_history_message(message)
-        role = message.get("role")
-        content = message.get("content")
-        if not isinstance(content, str) or not content.strip():
-            continue
-        content = strip_think(content)
-        if not content:
-            continue
-        if role == "user" and not user_text:
-            user_text = content.strip()
-        elif role == "assistant" and not assistant_text:
-            assistant_text = content.strip()
-        if user_text and assistant_text:
-            break
-    return user_text, assistant_text
-
-
-def _latest_title_inputs(session: Session) -> tuple[str, str]:
-    """Latest user/assistant texts, for turns executed on a shared session."""
-    user_text = ""
-    assistant_text = ""
-    for message in reversed(session.messages):
-        if message.get("_command") is True:
-            continue
-        if is_hidden_history_message(message):
-            continue
-        message = public_history_message(message)
-        role = message.get("role")
-        content = message.get("content")
-        if not isinstance(content, str) or not content.strip():
-            continue
-        content = strip_think(content)
-        if not content:
-            continue
-        if role == "user" and not user_text:
-            user_text = content.strip()
-        elif role == "assistant" and not assistant_text:
-            assistant_text = content.strip()
-        if user_text and assistant_text:
-            break
-    return user_text, assistant_text
-
-
-async def maybe_generate_webui_title(
-    *,
-    sessions: SessionManager,
-    session_key: str,
-    provider: LLMProvider,
-    model: str,
-    target_session_key: str | None = None,
-) -> bool:
-    """Generate and persist a short title for WebUI-owned sessions.
-
-    ``session_key`` owns the conversation content. Under unified-session
-    routing this is the shared session while WebUI renders per-chat sessions,
-    so pass ``target_session_key`` to project the title onto that per-chat
-    session instead of storing it on the shared one.
-    """
-    routed_session = await sessions.state.read(session_key)
-    if routed_session is None:
-        return False
-    target_is_routed = target_session_key is None or target_session_key == session_key
-    if target_is_routed or target_session_key is None:
-        target_session = routed_session
-    else:
-        target_session = await sessions.state.get(target_session_key)
-    if (
-        routed_session.metadata.get(WEBUI_SESSION_METADATA_KEY) is not True
-        and target_session.metadata.get(WEBUI_SESSION_METADATA_KEY) is not True
-    ):
-        return False
-    if target_session.metadata.get(WEBUI_TITLE_USER_EDITED_METADATA_KEY) is True:
-        return False
-    current_title = target_session.metadata.get(WEBUI_TITLE_METADATA_KEY)
-    if isinstance(current_title, str) and current_title.strip():
-        cleaned_current_title = clean_generated_title(current_title)
-        if cleaned_current_title:
-            if cleaned_current_title != current_title:
-                def clean_title(metadata: dict[str, Any]) -> None:
-                    if (metadata.get(WEBUI_TITLE_METADATA_KEY) == current_title
-                            and metadata.get(WEBUI_TITLE_USER_EDITED_METADATA_KEY) is not True):
-                        metadata[WEBUI_TITLE_METADATA_KEY] = cleaned_current_title
-                await sessions.state.mutate_metadata(
-                    target_session.key, clean_title, expected_generation=target_session.generation,
-                )
-            return False
-        target_session.metadata.pop(WEBUI_TITLE_METADATA_KEY, None)
-
-    if target_is_routed:
-        user_text, assistant_text = _title_inputs(routed_session)
-    else:
-        # Shared-session content mixes every channel; generation runs right
-        # after this turn, so its exchange is the latest pair.
-        user_text, assistant_text = _latest_title_inputs(routed_session)
-    if not user_text:
-        return False
-
-    prompt = (
-        "Generate a concise title for this chat.\n"
-        "Rules:\n"
-        "- Use the same language as the user when practical.\n"
-        "- 3 to 8 words.\n"
-        "- No quotes.\n"
-        "- No punctuation at the end.\n"
-        "- Return only the title.\n\n"
-        f"User: {truncate_text(user_text, 1_000)}"
-    )
-    if assistant_text:
-        prompt += f"\nAssistant: {truncate_text(assistant_text, 1_000)}"
-
-    try:
-        with (
-            llm_usage_source("system"),
-            logger.contextualize(purpose="webui_title", session_key=target_session.key),
-        ):
-            response = await provider.chat_stream_with_retry(
-                [
-                    {
-                        "role": "system",
-                        "content": (
-                            "You write short, neutral chat titles. "
-                            "Return only the title text."
-                        ),
-                    },
-                    {"role": "user", "content": prompt},
-                ],
-                tools=None,
-                model=model,
-                max_tokens=TITLE_GENERATION_MAX_TOKENS,
-                temperature=0.2,
-                reasoning_effort=None,
-                retry_mode="standard",
-            )
-    except Exception:
-        logger.opt(exception=True).debug(
-            "Failed to generate webui session title for {}", session_key
-        )
-        return False
-
-    title = clean_generated_title(response.content)
-    if not title or title.lower().startswith("error"):
-        logger.debug(
-            "WebUI title generation returned no usable title for {} (finish_reason={})",
-            session_key,
-            response.finish_reason,
-        )
-        return False
-    def set_title(metadata: dict[str, Any]) -> bool:
-        if metadata.get(WEBUI_TITLE_USER_EDITED_METADATA_KEY) is True:
-            return False
-        if metadata.get(WEBUI_TITLE_METADATA_KEY) != current_title:
-            return False
-        metadata[WEBUI_TITLE_METADATA_KEY] = title
-        return True
-    try:
-        changed, _ = await sessions.state.mutate_metadata(
-            target_session.key, set_title, expected_generation=target_session.generation,
-        )
-    except SessionConflictError:
-        return False
-    return changed
-
-
-async def maybe_generate_webui_title_after_turn(
-    *,
-    channel: str,
-    chat_id: str,
-    metadata: dict[str, Any],
-    sessions: SessionManager,
-    session_key: str,
-    provider: LLMProvider,
-    model: str,
-) -> bool:
-    if channel != "websocket" or metadata.get(WEBUI_SESSION_METADATA_KEY) is not True:
-        return False
-    origin_session_key = f"{channel}:{chat_id}"
-    return await maybe_generate_webui_title(
-        sessions=sessions,
-        session_key=session_key,
-        provider=provider,
-        model=model,
-        target_session_key=(
-            origin_session_key if origin_session_key != session_key else None
-        ),
-    )
-
-
 def websocket_turn_wall_started_at(chat_id: str) -> float | None:
-    """Return ``time.time()`` when the active user turn began, if still running."""
+    """Return the start time for the latest transcript owner, even if retired."""
     return _WEBSOCKET_TURN_WALL_STARTED_AT.get(chat_id)
 
 
 def websocket_turn_id(chat_id: str) -> str | None:
-    """Return the WebUI identity of the active turn, when one was provided."""
+    """Return the latest transcript owner's WebUI identity, even if retired."""
     return _WEBSOCKET_TURN_IDS.get(chat_id)
+
+
+def live_websocket_turns(chat_id: str) -> tuple[tuple[float, str | None], ...]:
+    """Return queued/running owners, excluding retired transcript-recovery markers."""
+    turns = _WEBSOCKET_ACTIVE_TURNS.get(chat_id)
+    if turns is None:
+        return ()
+    # HTTP session lists also sample from a reader thread.
+    return tuple((turn.started_at, turn.turn_id) for turn in turns.copy().values() if not turn.ended)
+
+
+def latest_live_websocket_turn(chat_id: str) -> tuple[float, str | None] | None:
+    """Return the latest queued or running turn for status and admission."""
+    turns = live_websocket_turns(chat_id)
+    return turns[-1] if turns else None
 
 
 def register_queued_websocket_turn_if_idle(
@@ -356,7 +132,7 @@ def register_queued_websocket_turn_if_idle(
     turn_id: str | None,
 ) -> str | None:
     """Track an accepted WebUI turn while it waits for AgentLoop admission."""
-    if websocket_turn_wall_started_at(chat_id) is not None:
+    if latest_live_websocket_turn(chat_id) is not None:
         return None
     owner = uuid4().hex
     _WEBSOCKET_ACTIVE_TURNS.setdefault(chat_id, {})[owner] = _WebsocketTurn(
@@ -394,7 +170,7 @@ def mark_websocket_turn_transcript_persistence_failed(
     chat_id: str,
     owner: str | None,
 ) -> bool:
-    """Keep a turn active when any canonical display event could not be written."""
+    """Remember that this owner's canonical transcript may be incomplete."""
     if not owner:
         return False
     turns = _WEBSOCKET_ACTIVE_TURNS.get(chat_id)
@@ -410,13 +186,14 @@ def clear_websocket_turn_if_current(
     *,
     preserve_persistence_failure: bool = False,
 ) -> bool:
-    """Clear one lifecycle owner without disturbing concurrent turns for the chat."""
+    """Retire one owner, optionally keeping its transcript-recovery marker."""
     if not owner:
         return False
     turns = _WEBSOCKET_ACTIVE_TURNS.get(chat_id)
     if turns is None or owner not in turns:
         return False
     if preserve_persistence_failure and turns[owner].transcript_persistence_failed:
+        turns[owner] = replace(turns[owner], ended=True)
         return False
     turns.pop(owner)
     _sync_websocket_turn_projection(chat_id)
@@ -545,7 +322,7 @@ class WebuiTurnRoutePolicy:
         if revision is None:
             raise SessionConflictError("display destination is no longer active")
         admitted = metadata.get(HISTORY_GENERATION_METADATA_KEY)
-        # A distinct alias admitted by the WebSocket edge must still be current.
+        # An admitted display destination must still be current.
         if admitted not in (None, generation, revision[0]):
             raise SessionConflictError("display destination generation was replaced")
         metadata[HISTORY_GENERATION_METADATA_KEY] = revision[0]
@@ -589,7 +366,6 @@ class WebuiTurnCoordinator:
 
     bus: MessageBus
     sessions: SessionManager
-    schedule_background: Callable[[Awaitable[None]], None]
     recovery: RecoveryCoordinator | None = None
 
     def subscribe(self) -> Callable[[], None]:
@@ -676,20 +452,16 @@ class WebuiTurnCoordinator:
         )
         if metadata is None or metadata.get(WEBUI_SESSION_METADATA_KEY) is not True:
             return
-        public_metadata = _session_message_public_metadata(envelope)
-        try:
-            await append_session_message_input(
-                session_key,
-                sessions=self.sessions,
-                content=event.content,
-                created_at_ms=envelope["created_at_ms"],
-                session_message=public_metadata,
-            )
-        except (OSError, TypeError, ValueError, SessionConflictError):
-            logger.opt(exception=True).warning(
-                "Failed to persist session input {}",
-                envelope["message_id"],
-            )
+        public_metadata = session_message_public_metadata(envelope)
+        revision = await self.sessions.state.project_history(session_key, lambda history: history.revision)
+        if revision is None:
+            return
+        generation = event.context.session_generation or revision[0]
+        metadata = {SESSION_MESSAGE_METADATA_KEY: envelope, HISTORY_GENERATION_METADATA_KEY: generation}
+        if not await WebUITranscriptRecorder(self.sessions).append_user_message(
+            session_key.split(":", 1)[1], event.content, metadata=metadata,
+        ):
+            logger.warning("Failed to persist session input {}", envelope["message_id"])
             return
         await self.bus.publish_outbound(outbound_message_for_event(
             channel="websocket",
@@ -697,6 +469,7 @@ class WebuiTurnCoordinator:
             event=UserInputEvent(
                 content=event.content,
                 created_at_ms=envelope["created_at_ms"],
+                input_id=f"session-message:{envelope['message_id']}",
                 provenance={"session_message": public_metadata},
             ),
         ))
@@ -756,10 +529,19 @@ class WebuiTurnCoordinator:
             failure_attempts=event.failure_attempts,
         )
         if self.recovery is not None:
+            runtime = event.runtime
+            failure_provider = (
+                getattr(runtime.provider, "provider_name", None)
+                if runtime is not None else None
+            )
+            failure_model = runtime.model if runtime is not None else None
             await self.recovery.turn_completed(
                 event.context.session_key,
                 failure_kind=event.failure_kind,
                 failure_error_kind=event.failure_error_kind,
+                failure_provider=failure_provider if isinstance(failure_provider, str) else None,
+                failure_model=failure_model,
+                failure_detail=event.failure_message,
             )
         if event.outcome == "completed" and is_webui_session_key(event.context.session_key):
             turn_id = event.context.metadata.get(WEBUI_TURN_METADATA_KEY)
@@ -768,7 +550,6 @@ class WebuiTurnCoordinator:
                     update_star_prompt("completed", turn_id=turn_id)
                 except (OSError, ValueError, TimeoutError):
                     logger.warning("Could not persist Star invitation usage")
-        self._schedule_title_update_from_event(event)
 
     async def _handle_goal_state_changed(self, event: GoalStateChanged) -> None:
         if not self._is_websocket_event(event.context):
@@ -837,60 +618,7 @@ class WebuiTurnCoordinator:
                     failure_kind=failure_kind,
                     failure_error_kind=failure_error_kind,
                     failure_attempts=failure_attempts,
-                    failure_message=(
-                        "Model provider request failed. Check the provider configuration or "
-                        "service status, then try again."
-                        if failure_kind == "model"
-                        else "This turn failed and has ended."
-                        if outcome == "failed"
-                        else None
-                    ),
                 ),
                 metadata=msg.metadata,
-            )
-        )
-
-    def _schedule_title_update_from_event(self, event: TurnCompleted) -> None:
-        title_context = _validated_llm_runtime(event.runtime)
-        if (
-            event.context.metadata.get("webui") is not True
-            or title_context is None
-        ):
-            return
-
-        async def _generate_title_and_notify(
-            title_llm: LLMRuntime = title_context,
-        ) -> None:
-            generated = await maybe_generate_webui_title_after_turn(
-                channel=event.context.channel,
-                chat_id=event.context.chat_id,
-                metadata=event.context.metadata,
-                sessions=self.sessions,
-                session_key=event.context.session_key,
-                provider=title_llm.provider,
-                model=title_llm.model,
-            )
-            if generated:
-                await self._publish_session_metadata_updated(
-                    channel=event.context.channel,
-                    chat_id=event.context.chat_id,
-                    metadata=event.context.metadata,
-                )
-
-        self.schedule_background(_generate_title_and_notify())
-
-    async def _publish_session_metadata_updated(
-        self,
-        *,
-        channel: str,
-        chat_id: str,
-        metadata: dict[str, Any],
-    ) -> None:
-        await self.bus.publish_outbound(
-            outbound_message_for_event(
-                channel=channel,
-                chat_id=chat_id,
-                event=SessionUpdatedEvent(scope="metadata"),
-                metadata=metadata,
             )
         )

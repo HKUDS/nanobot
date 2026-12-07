@@ -16,6 +16,7 @@ import pytest
 
 from nanobot.agent.tools.exec_session import ExecSessionManager, ExecSessionTool
 from nanobot.agent.tools.shell import ExecTool
+from nanobot.execution import processes
 
 _WINDOWS_ENV_KEYS = {
     "APPDATA", "LOCALAPPDATA", "ProgramData",
@@ -55,13 +56,9 @@ class _FakeWindowsJob:
         pass
 
 
-# ---------------------------------------------------------------------------
-# _build_env
-# ---------------------------------------------------------------------------
-
 class TestBuildEnvUnix:
 
-    def test_expected_keys(self):
+    def test_unix_env_keys_home_and_secret_exclusion(self, monkeypatch):
         with patch("nanobot.agent.tools.shell._IS_WINDOWS", False):
             env = ExecTool()._build_env()
         expected = {"HOME", "LANG", "TERM", "PYTHONUNBUFFERED"}
@@ -69,21 +66,21 @@ class TestBuildEnvUnix:
         if sys.platform != "win32":
             assert set(env) == expected
 
-    def test_home_from_environ(self, monkeypatch):
-        monkeypatch.setenv("HOME", "/Users/dev")
-        with patch("nanobot.agent.tools.shell._IS_WINDOWS", False):
-            env = ExecTool()._build_env()
-        assert env["HOME"] == "/Users/dev"
+        with monkeypatch.context() as mp:
+            mp.setenv("HOME", "/Users/dev")
+            with patch("nanobot.agent.tools.shell._IS_WINDOWS", False):
+                home_env = ExecTool()._build_env()
+        assert home_env["HOME"] == "/Users/dev"
 
-    def test_secrets_excluded(self, monkeypatch):
-        monkeypatch.setenv("OPENAI_API_KEY", "sk-secret")
-        monkeypatch.setenv("NANOBOT_TOKEN", "tok-secret")
-        with patch("nanobot.agent.tools.shell._IS_WINDOWS", False):
-            env = ExecTool()._build_env()
-        assert "OPENAI_API_KEY" not in env
-        assert "NANOBOT_TOKEN" not in env
-        for v in env.values():
-            assert "secret" not in v.lower()
+        with monkeypatch.context() as mp:
+            mp.setenv("OPENAI_API_KEY", "sk-secret")
+            mp.setenv("NANOBOT_TOKEN", "tok-secret")
+            with patch("nanobot.agent.tools.shell._IS_WINDOWS", False):
+                scrubbed = ExecTool()._build_env()
+        assert "OPENAI_API_KEY" not in scrubbed
+        assert "NANOBOT_TOKEN" not in scrubbed
+        for value in scrubbed.values():
+            assert "secret" not in value.lower()
 
 
 class TestBuildEnvWindows:
@@ -94,39 +91,34 @@ class TestBuildEnvWindows:
         *_WINDOWS_ENV_KEYS,
     }
 
-    def test_expected_keys(self):
+    def test_windows_env_keys_defaults_forwarding_and_secret_exclusion(self, monkeypatch):
         with patch("nanobot.agent.tools.shell._IS_WINDOWS", True):
             env = ExecTool()._build_env()
         assert set(env) == self._EXPECTED_KEYS
 
-    def test_secrets_excluded(self, monkeypatch):
-        monkeypatch.setenv("OPENAI_API_KEY", "sk-secret")
-        monkeypatch.setenv("NANOBOT_TOKEN", "tok-secret")
-        with patch("nanobot.agent.tools.shell._IS_WINDOWS", True):
-            env = ExecTool()._build_env()
-        assert "OPENAI_API_KEY" not in env
-        assert "NANOBOT_TOKEN" not in env
-        for v in env.values():
-            assert "secret" not in v.lower()
+        with monkeypatch.context() as mp:
+            mp.setenv("OPENAI_API_KEY", "sk-secret")
+            mp.setenv("NANOBOT_TOKEN", "tok-secret")
+            with patch("nanobot.agent.tools.shell._IS_WINDOWS", True):
+                scrubbed = ExecTool()._build_env()
+        assert "OPENAI_API_KEY" not in scrubbed
+        assert "NANOBOT_TOKEN" not in scrubbed
+        for value in scrubbed.values():
+            assert "secret" not in value.lower()
 
-    def test_path_has_sensible_default(self):
         with (
             patch("nanobot.agent.tools.shell._IS_WINDOWS", True),
             patch.dict("os.environ", {}, clear=True),
         ):
-            env = ExecTool()._build_env()
-        assert "system32" in env["PATH"].lower()
+            default_env = ExecTool()._build_env()
+        assert "system32" in default_env["PATH"].lower()
 
-    def test_systemroot_forwarded(self, monkeypatch):
-        monkeypatch.setenv("SYSTEMROOT", r"D:\Windows")
-        with patch("nanobot.agent.tools.shell._IS_WINDOWS", True):
-            env = ExecTool()._build_env()
-        assert env["SYSTEMROOT"] == r"D:\Windows"
+        with monkeypatch.context() as mp:
+            mp.setenv("SYSTEMROOT", r"D:\Windows")
+            with patch("nanobot.agent.tools.shell._IS_WINDOWS", True):
+                forwarded = ExecTool()._build_env()
+        assert forwarded["SYSTEMROOT"] == r"D:\Windows"
 
-
-# ---------------------------------------------------------------------------
-# argument-vector PATH
-# ---------------------------------------------------------------------------
 
 class TestArgumentVectorPath:
 
@@ -147,20 +139,16 @@ class TestArgumentVectorPath:
         assert "NANOBOT_SECRET_TOKEN" not in prepared.env
 
 
-# ---------------------------------------------------------------------------
-# _spawn
-# ---------------------------------------------------------------------------
-
 class TestSpawnUnix:
 
     @pytest.mark.asyncio
-    async def test_uses_bash(self):
+    async def test_uses_bash_with_devnull_and_new_session(self):
         with (
-            patch("nanobot.agent.tools.shell._IS_WINDOWS", False),
+            patch.object(processes, "_IS_WINDOWS", False),
             patch("asyncio.create_subprocess_exec", new_callable=AsyncMock) as mock_exec,
         ):
             mock_exec.return_value = AsyncMock()
-            await ExecTool._spawn("echo hi", "/tmp", {"HOME": "/tmp"})
+            await processes.spawn_process_tree("echo hi", "/tmp", {"HOME": "/tmp"})
 
         args = mock_exec.call_args[0]
         assert "bash" in args[0]
@@ -168,203 +156,124 @@ class TestSpawnUnix:
         assert "-c" in args
         assert "echo hi" in args
 
-        kwargs = mock_exec.call_args[1]
+        kwargs = mock_exec.call_args.kwargs
         assert kwargs["stdin"] == asyncio.subprocess.DEVNULL
-
-    @pytest.mark.asyncio
-    async def test_process_tree_starts_new_session(self):
-        with (
-            patch("nanobot.agent.tools.shell._IS_WINDOWS", False),
-            patch("asyncio.create_subprocess_exec", new_callable=AsyncMock) as mock_exec,
-        ):
-            mock_exec.return_value = AsyncMock()
-            await ExecTool._spawn(
-                "echo hi",
-                "/tmp",
-                {"HOME": "/tmp"},
-                process_tree=True,
-            )
-
-        assert mock_exec.call_args.kwargs["start_new_session"] is True
+        assert kwargs["start_new_session"] is True
 
 
 class TestSpawnWindows:
+    @pytest.fixture(autouse=True)
+    def windows_launcher(self, monkeypatch):
+        monkeypatch.setattr(processes, "_IS_WINDOWS", True)
+        monkeypatch.setattr(processes, "_create_windows_job", _FakeWindowsJob)
 
     @pytest.mark.asyncio
     async def test_job_assignment_failure_kills_suspended_process(self):
         env = {"PATH": ""}
-        process = AsyncMock()
-        process.pid = 123
-        process.returncode = None
-        process.kill = MagicMock()
-        process.wait.return_value = -9
-        job = MagicMock(spec=_FakeWindowsJob)
-        job.creation_flags = 0x4
-        job.assign_and_resume.side_effect = OSError("OpenProcess failed")
-
-        with (
-            patch("nanobot.agent.tools.shell._IS_WINDOWS", True),
-            patch("nanobot.agent.tools.shell.sys", MagicMock(platform="win32")),
-            patch("asyncio.create_subprocess_exec", new_callable=AsyncMock) as mock_exec,
-            patch.object(ExecTool, "_create_windows_job", return_value=job),
-            pytest.raises(OSError, match="OpenProcess failed"),
+        for command, shell_program in (
+            ("echo hi", None),
+            ("echo hi", "cmd"),
+            ([sys.executable, "--version"], None),
         ):
-            mock_exec.return_value = process
-            await ExecTool._spawn("echo hi", r"C:\work", env, process_tree=True)
+            process = AsyncMock()
+            process.pid = 123
+            process.returncode = None
+            process.kill = MagicMock()
+            process.wait.return_value = -9
+            job = MagicMock(spec=_FakeWindowsJob)
+            job.creation_flags = 0x4
+            job.assign_and_resume.side_effect = OSError("OpenProcess failed")
 
-        job.terminate.assert_called_once_with()
-        process.kill.assert_called_once_with()
-        process.wait.assert_awaited_once_with()
+            with (
+                patch("asyncio.create_subprocess_exec", return_value=process) as mock_exec,
+                patch("asyncio.create_subprocess_shell", return_value=process) as mock_shell,
+                patch.object(processes, "_create_windows_job", return_value=job),
+                pytest.raises(OSError, match="OpenProcess failed"),
+            ):
+                await processes.spawn_process_tree(command, r"C:\work", env, shell_program)
+
+            launcher = mock_shell if shell_program == "cmd" else mock_exec
+            assert launcher.call_args.kwargs["creationflags"] == job.creation_flags
+            job.assign_and_resume.assert_called_once_with(process.pid)
+            job.terminate.assert_called_once_with()
+            process.kill.assert_called_once_with()
+            process.wait.assert_awaited_once_with()
 
     @pytest.mark.asyncio
-    async def test_single_line_uses_powershell(self):
-        """Single-line commands on Windows now route through PowerShell."""
-        env = {"COMSPEC": r"C:\Windows\system32\cmd.exe", "PATH": ""}
-        with (
-            patch("nanobot.agent.tools.shell._IS_WINDOWS", True),
-            patch("asyncio.create_subprocess_exec", new_callable=AsyncMock) as mock_exec,
-        ):
+    async def test_shell_selection_wrapping_utf8_and_cmd_passthrough(self):
+        # Single-line uses PowerShell with DEVNULL stdin, cwd, and env
+        single_env = {"COMSPEC": r"C:\Windows\system32\cmd.exe", "PATH": "/usr/bin"}
+        with patch("asyncio.create_subprocess_exec", new_callable=AsyncMock) as mock_exec:
             mock_exec.return_value = AsyncMock()
-            await ExecTool._spawn("dir", r"C:\work", env)
-
-        args = mock_exec.call_args[0]
+            await processes.spawn_process_tree("dir", r"C:\work", single_env)
+        args, kwargs = mock_exec.call_args[0], mock_exec.call_args[1]
         assert any(shell in args[0].lower() for shell in ("pwsh", "powershell"))
         assert "-NoProfile" in args
         assert "-NonInteractive" in args
         assert "-Command" in args
         assert "dir" in args[-1]
-
-        kwargs = mock_exec.call_args[1]
         assert kwargs["stdin"] == asyncio.subprocess.DEVNULL
-
-    @pytest.mark.asyncio
-    async def test_single_line_passes_cwd_and_env(self):
-        """PowerShell should receive cwd and env from the caller."""
-        env = {"PATH": "/usr/bin"}
-        with (
-            patch("nanobot.agent.tools.shell._IS_WINDOWS", True),
-            patch("asyncio.create_subprocess_exec", new_callable=AsyncMock) as mock_exec,
-        ):
-            mock_exec.return_value = AsyncMock()
-            await ExecTool._spawn("echo hi", r"C:\work", env)
-
-        kwargs = mock_exec.call_args[1]
         assert kwargs["cwd"] == r"C:\work"
-        assert kwargs["env"] == env
+        assert kwargs["env"] == single_env
 
-    @pytest.mark.asyncio
-    async def test_multiline_uses_powershell(self):
-        env = {"PATH": ""}
-        with (
-            patch("nanobot.agent.tools.shell._IS_WINDOWS", True),
-            patch("asyncio.create_subprocess_exec", new_callable=AsyncMock) as mock_exec,
-        ):
+        # Multiline uses PowerShell and preserves cwd and env
+        with patch("asyncio.create_subprocess_exec", new_callable=AsyncMock) as mock_exec:
             mock_exec.return_value = AsyncMock()
-            await ExecTool._spawn('python -c "print(1)\nprint(2)"', r"C:\work", env)
-
-        args = mock_exec.call_args[0]
+            await processes.spawn_process_tree(
+                'python -c "print(1)\nprint(2)"', r"C:\work", {"PATH": ""},
+            )
+        args, kwargs = mock_exec.call_args[0], mock_exec.call_args[1]
         assert any(shell in args[0].lower() for shell in ("pwsh", "powershell"))
         assert "-NoProfile" in args
         assert "-NonInteractive" in args
         assert "-Command" in args
         assert "print(1)" in args[-1]
         assert "print(2)" in args[-1]
-
-        kwargs = mock_exec.call_args[1]
         assert kwargs["cwd"] == r"C:\work"
-        assert kwargs["env"] == env
+        assert kwargs["env"] == {"PATH": ""}
 
-    @pytest.mark.asyncio
-    async def test_explicit_cmd_shell_uses_raw_shell_string(self):
-        """Explicit shell='cmd' should preserve raw cmd.exe quoting semantics."""
-        env = {"COMSPEC": r"C:\Windows\system32\cmd.exe", "PATH": ""}
-        with (
-            patch("nanobot.agent.tools.shell._IS_WINDOWS", True),
-            patch("asyncio.create_subprocess_shell", new_callable=AsyncMock) as mock_shell,
-        ):
+        # Explicit cmd.exe uses raw shell string
+        cmd_env = {"COMSPEC": r"C:\Windows\system32\cmd.exe", "PATH": ""}
+        with patch("asyncio.create_subprocess_shell", new_callable=AsyncMock) as mock_shell:
             mock_shell.return_value = AsyncMock()
-            await ExecTool._spawn(
-                'echo "a & b"', r"C:\work", env,
+            await processes.spawn_process_tree(
+                'echo "a & b"', r"C:\work", cmd_env,
                 shell_program=r"C:\Windows\system32\cmd.exe",
             )
+        assert mock_shell.call_args[0] == ('echo "a & b"',)
+        assert mock_shell.call_args[1]["cwd"] == r"C:\work"
+        assert mock_shell.call_args[1]["env"] == cmd_env
 
-        args = mock_shell.call_args[0]
-        assert args == ('echo "a & b"',)
-        kwargs = mock_shell.call_args[1]
-        assert kwargs["cwd"] == r"C:\work"
-        assert kwargs["env"] == {
-            "COMSPEC": r"C:\Windows\system32\cmd.exe",
-            "PATH": "",
-        }
-
-    @pytest.mark.asyncio
-    async def test_powershell_preserves_last_native_exit_code(self):
-        """PowerShell -Command should forward native process exit codes."""
-        env = {"PATH": ""}
-        with (
-            patch("nanobot.agent.tools.shell._IS_WINDOWS", True),
-            patch("asyncio.create_subprocess_exec", new_callable=AsyncMock) as mock_exec,
-        ):
+        # PowerShell preserves last native exit code and configures UTF-8 I/O
+        with patch("asyncio.create_subprocess_exec", new_callable=AsyncMock) as mock_exec:
             mock_exec.return_value = AsyncMock()
-            await ExecTool._spawn("cmd /c exit 7", r"C:\work", env)
+            await processes.spawn_process_tree("cmd /c exit 7", r"C:\work", {"PATH": ""})
+        exit_cmd = mock_exec.call_args[0][-1]
+        assert "cmd /c exit 7" in exit_cmd
+        assert "if ($LASTEXITCODE -ne $null) { exit $LASTEXITCODE }" in exit_cmd
 
-        command = mock_exec.call_args[0][-1]
-        assert "cmd /c exit 7" in command
-        assert "if ($LASTEXITCODE -ne $null) { exit $LASTEXITCODE }" in command
-
-    @pytest.mark.asyncio
-    async def test_powershell_configures_utf8_io(self):
-        """PowerShell should use UTF-8 for captured output, native input, and redirections."""
-        env = {"PATH": ""}
-        with (
-            patch("nanobot.agent.tools.shell._IS_WINDOWS", True),
-            patch("asyncio.create_subprocess_exec", new_callable=AsyncMock) as mock_exec,
-        ):
+        with patch("asyncio.create_subprocess_exec", new_callable=AsyncMock) as mock_exec:
             mock_exec.return_value = AsyncMock()
-            await ExecTool._spawn("Write-Output 'café 你好'", r"C:\work", env)
-
-        command = mock_exec.call_args[0][-1]
-        assert "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)" in command
+            await processes.spawn_process_tree("Write-Output 'café 你好'", r"C:\work", {"PATH": ""})
+        utf8_cmd = mock_exec.call_args[0][-1]
+        assert "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)" in utf8_cmd
         assert (
             "if ($PSVersionTable.PSVersion.Major -lt 6) { "
             "$OutputEncoding = [Console]::OutputEncoding }"
-        ) in command
-        assert "$PSDefaultParameterValues['Out-File:Encoding'] = 'utf8'" in command
+        ) in utf8_cmd
+        assert "$PSDefaultParameterValues['Out-File:Encoding'] = 'utf8'" in utf8_cmd
 
-    @pytest.mark.asyncio
-    async def test_powershell_invokes_quoted_windows_executable_path(self):
-        """PowerShell needs & before quoted executable paths with arguments."""
-        env = {"PATH": ""}
-        command = r'"D:\Program Files\Python\python.exe" -u -c "print(1)"'
-        with (
-            patch("nanobot.agent.tools.shell._IS_WINDOWS", True),
-            patch("asyncio.create_subprocess_exec", new_callable=AsyncMock) as mock_exec,
+        # Quoted Windows executables with and without arguments get & call operator
+        for quoted_cmd in (
+            r'"D:\Program Files\Python\python.exe" -u -c "print(1)"',
+            r'"D:\Program Files\Git\cmd\git.exe"',
         ):
-            mock_exec.return_value = AsyncMock()
-            await ExecTool._spawn(command, r"C:\work", env)
+            with patch("asyncio.create_subprocess_exec", new_callable=AsyncMock) as mock_exec:
+                mock_exec.return_value = AsyncMock()
+                await processes.spawn_process_tree(quoted_cmd, r"C:\work", {"PATH": ""})
+            assert f"\n& {quoted_cmd}\n" in mock_exec.call_args[0][-1], quoted_cmd
 
-        powershell_command = mock_exec.call_args[0][-1]
-        assert f"\n& {command}\n" in powershell_command
-
-    @pytest.mark.asyncio
-    async def test_powershell_invokes_quoted_windows_executable_without_arguments(self):
-        """A quoted executable path is still a command when it has no arguments."""
-        env = {"PATH": ""}
-        command = r'"D:\Program Files\Git\cmd\git.exe"'
-        with (
-            patch("nanobot.agent.tools.shell._IS_WINDOWS", True),
-            patch("asyncio.create_subprocess_exec", new_callable=AsyncMock) as mock_exec,
-        ):
-            mock_exec.return_value = AsyncMock()
-            await ExecTool._spawn(command, r"C:\work", env)
-
-        powershell_command = mock_exec.call_args[0][-1]
-        assert f"\n& {command}\n" in powershell_command
-
-    @pytest.mark.asyncio
-    async def test_prefers_pwsh_when_available(self):
-        env = {"PATH": ""}
-
+        # Prefers pwsh when both pwsh and powershell are available
         def fake_which(command):
             if command == "pwsh":
                 return r"C:\Program Files\PowerShell\7\pwsh.exe"
@@ -373,502 +282,316 @@ class TestSpawnWindows:
             return None
 
         with (
-            patch("nanobot.agent.tools.shell._IS_WINDOWS", True),
-            patch("nanobot.agent.tools.shell.shutil.which", side_effect=fake_which),
+            patch.object(processes.shutil, "which", side_effect=fake_which),
             patch("asyncio.create_subprocess_exec", new_callable=AsyncMock) as mock_exec,
         ):
             mock_exec.return_value = AsyncMock()
-            await ExecTool._spawn("dir", r"C:\work", env)
+            await processes.spawn_process_tree("dir", r"C:\work", {"PATH": ""})
+        assert "pwsh" in mock_exec.call_args[0][0].lower()
 
-        args = mock_exec.call_args[0]
-        assert "pwsh" in args[0].lower()
-
-
-# ---------------------------------------------------------------------------
-# path_append
-# ---------------------------------------------------------------------------
 
 class TestPathAppendPlatform:
 
     @pytest.mark.asyncio
-    async def test_unix_uses_env_var_in_fixed_export(self):
-        """On Unix, path_append must not be interpolated into shell source."""
-        mock_proc = _CompletedProcess(b"ok")
+    async def test_unix_path_prepend_and_append_export_safely(self):
+        cases = [
+            (
+                {"path_append": "/opt/bin; echo INJECTED"},
+                "ls",
+                'export PATH="$PATH:$NANOBOT_PATH_APPEND"; ls',
+                {"NANOBOT_PATH_APPEND": "/opt/bin; echo INJECTED"},
+            ),
+            (
+                {"path_prepend": "/venv/bin; echo INJECTED"},
+                "python --version",
+                'export PATH="$NANOBOT_PATH_PREPEND:$PATH"; python --version',
+                {"NANOBOT_PATH_PREPEND": "/venv/bin; echo INJECTED"},
+            ),
+            (
+                {"path_prepend": "/venv/bin", "path_append": "/usr/sbin"},
+                "python --version",
+                'export PATH="$NANOBOT_PATH_PREPEND:$PATH:$NANOBOT_PATH_APPEND"; python --version',
+                {"NANOBOT_PATH_PREPEND": "/venv/bin", "NANOBOT_PATH_APPEND": "/usr/sbin"},
+            ),
+        ]
+        for tool_kwargs, command, expected_cmd, expected_env in cases:
+            captured_cmd = None
+            captured_env: dict[str, str] = {}
 
-        captured_cmd = None
-        captured_env = {}
+            async def capture_spawn(
+                cmd, cwd, env, shell_program=None, login=True, *, stdin=None,
+                _captured_env=captured_env,
+            ):
+                nonlocal captured_cmd
+                captured_cmd = cmd
+                _captured_env.update(env)
+                return processes.ProcessTree(_CompletedProcess(b"ok"))
 
-        async def capture_spawn(
-            cmd, cwd, env, shell_program=None, login=True, *, stdin=None, process_tree=False,
-        ):
-            nonlocal captured_cmd
-            captured_cmd = cmd
-            captured_env.update(env)
-            return mock_proc
+            with (
+                patch("nanobot.agent.tools.shell._IS_WINDOWS", False),
+                patch("nanobot.agent.tools.shell.os.pathsep", ":"),
+                patch.object(processes, "spawn_process_tree", side_effect=capture_spawn),
+                patch.object(ExecTool, "_guard_command", return_value=None),
+            ):
+                await ExecTool(**tool_kwargs).execute(command=command)
 
-        with (
-            patch("nanobot.agent.tools.shell._IS_WINDOWS", False),
-            patch("nanobot.agent.tools.shell.os.pathsep", ":"),
-            patch.object(ExecTool, "_spawn", side_effect=capture_spawn),
-            patch.object(ExecTool, "_guard_command", return_value=None),
-        ):
-            tool = ExecTool(path_append="/opt/bin; echo INJECTED")
-            await tool.execute(command="ls")
-
-        assert captured_cmd == 'export PATH="$PATH:$NANOBOT_PATH_APPEND"; ls'
-        assert captured_env["NANOBOT_PATH_APPEND"] == "/opt/bin; echo INJECTED"
-        assert "INJECTED" not in captured_cmd
-
-    @pytest.mark.asyncio
-    async def test_unix_path_prepend_uses_env_var_in_fixed_export(self):
-        """On Unix, path_prepend must not be interpolated into shell source."""
-        mock_proc = _CompletedProcess(b"ok")
-
-        captured_cmd = None
-        captured_env = {}
-
-        async def capture_spawn(
-            cmd, cwd, env, shell_program=None, login=True, *, stdin=None, process_tree=False,
-        ):
-            nonlocal captured_cmd
-            captured_cmd = cmd
-            captured_env.update(env)
-            return mock_proc
-
-        with (
-            patch("nanobot.agent.tools.shell._IS_WINDOWS", False),
-            patch("nanobot.agent.tools.shell.os.pathsep", ":"),
-            patch.object(ExecTool, "_spawn", side_effect=capture_spawn),
-            patch.object(ExecTool, "_guard_command", return_value=None),
-        ):
-            tool = ExecTool(path_prepend="/venv/bin; echo INJECTED")
-            await tool.execute(command="python --version")
-
-        assert captured_cmd == 'export PATH="$NANOBOT_PATH_PREPEND:$PATH"; python --version'
-        assert captured_env["NANOBOT_PATH_PREPEND"] == "/venv/bin; echo INJECTED"
-        assert "INJECTED" not in captured_cmd
+            assert captured_cmd == expected_cmd
+            assert "INJECTED" not in captured_cmd
+            for key, value in expected_env.items():
+                assert captured_env[key] == value
 
     @pytest.mark.asyncio
-    async def test_unix_path_prepend_and_append_order(self):
-        mock_proc = _CompletedProcess(b"ok")
-
-        captured_cmd = None
-        captured_env = {}
+    async def test_windows_path_prepend_and_append_modifies_env(self):
+        # Append onto default Windows PATH
+        captured_env: dict[str, str] = {}
 
         async def capture_spawn(
-            cmd, cwd, env, shell_program=None, login=True, *, stdin=None, process_tree=False,
+            cmd, cwd, env, shell_program=None, login=True, *, stdin=None,
         ):
-            nonlocal captured_cmd
-            captured_cmd = cmd
+            captured_env.clear()
             captured_env.update(env)
-            return mock_proc
-
-        with (
-            patch("nanobot.agent.tools.shell._IS_WINDOWS", False),
-            patch("nanobot.agent.tools.shell.os.pathsep", ":"),
-            patch.object(ExecTool, "_spawn", side_effect=capture_spawn),
-            patch.object(ExecTool, "_guard_command", return_value=None),
-        ):
-            tool = ExecTool(path_prepend="/venv/bin", path_append="/usr/sbin")
-            await tool.execute(command="python --version")
-
-        assert captured_cmd == (
-            'export PATH="$NANOBOT_PATH_PREPEND:$PATH:$NANOBOT_PATH_APPEND"; python --version'
-        )
-        assert captured_env["NANOBOT_PATH_PREPEND"] == "/venv/bin"
-        assert captured_env["NANOBOT_PATH_APPEND"] == "/usr/sbin"
-
-    @pytest.mark.asyncio
-    async def test_windows_modifies_env(self):
-        """On Windows, path_append is appended to PATH in the env dict."""
-        mock_proc = _CompletedProcess(b"ok")
-
-        captured_env = {}
-
-        async def capture_spawn(
-            cmd, cwd, env, shell_program=None, login=True, *, stdin=None, process_tree=False,
-        ):
-            captured_env.update(env)
-            return mock_proc
+            return processes.ProcessTree(_CompletedProcess(b"ok"))
 
         with (
             patch("nanobot.agent.tools.shell._IS_WINDOWS", True),
             patch("nanobot.agent.tools.shell.os.pathsep", ";"),
-            patch.object(ExecTool, "_spawn", side_effect=capture_spawn),
+            patch.object(processes, "spawn_process_tree", side_effect=capture_spawn),
             patch.object(ExecTool, "_guard_command", return_value=None),
         ):
-            tool = ExecTool(path_append=r"C:\tools\bin")
-            await tool.execute(command="dir")
-
+            await ExecTool(path_append=r"C:\tools\bin").execute(command="dir")
         assert captured_env["PATH"].endswith(r";C:\tools\bin")
 
-    @pytest.mark.asyncio
-    async def test_windows_path_prepend_and_append_order(self):
-        mock_proc = _CompletedProcess(b"ok")
-
-        captured_env = {}
-
-        async def capture_spawn(
-            cmd, cwd, env, shell_program=None, login=True, *, stdin=None, process_tree=False,
-        ):
-            captured_env.update(env)
-            return mock_proc
-
+        # Prepend and append preserve order around base PATH
         with (
             patch("nanobot.agent.tools.shell._IS_WINDOWS", True),
             patch("nanobot.agent.tools.shell.os.pathsep", ";"),
             patch.object(ExecTool, "_build_env", return_value={"PATH": r"C:\Windows\System32"}),
-            patch.object(ExecTool, "_spawn", side_effect=capture_spawn),
+            patch.object(processes, "spawn_process_tree", side_effect=capture_spawn),
             patch.object(ExecTool, "_guard_command", return_value=None),
         ):
-            tool = ExecTool(path_prepend=r"C:\venv\Scripts", path_append=r"C:\tools\bin")
-            await tool.execute(command="python --version")
+            await ExecTool(
+                path_prepend=r"C:\venv\Scripts", path_append=r"C:\tools\bin",
+            ).execute(command="python --version")
+        assert captured_env["PATH"] == r"C:\venv\Scripts;C:\Windows\System32;C:\tools\bin"
 
-        assert captured_env["PATH"] == (
-            r"C:\venv\Scripts;C:\Windows\System32;C:\tools\bin"
-        )
-
-
-# ---------------------------------------------------------------------------
-# sandbox
-# ---------------------------------------------------------------------------
 
 class TestSandboxPlatform:
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("backend", ["bwrap", "seatbelt"])
-    async def test_sandbox_skipped_on_windows(self, backend):
-        """Configured Unix backends preserve the Windows native fallback."""
-        mock_proc = _CompletedProcess(b"ok")
+    async def test_sandbox_windows_skip_and_unix_launch_binds(self, tmp_path):
+        for backend in ("bwrap", "seatbelt"):
+            # Skipped on Windows
+            with (
+                patch("nanobot.agent.tools.shell._IS_WINDOWS", True),
+                patch.object(
+                    processes, "spawn_process_tree",
+                    return_value=processes.ProcessTree(_CompletedProcess(b"ok")),
+                ) as mock_spawn,
+                patch.object(ExecTool, "_guard_command", return_value=None),
+            ):
+                result = await ExecTool(sandbox=backend).execute(command="dir")
+            assert "ok" in result, backend
+            assert backend not in mock_spawn.call_args[0][0]
 
-        with (
-            patch("nanobot.agent.tools.shell._IS_WINDOWS", True),
-            patch.object(ExecTool, "_spawn", return_value=mock_proc) as mock_spawn,
-            patch.object(ExecTool, "_guard_command", return_value=None),
-        ):
-            tool = ExecTool(sandbox=backend)
-            result = await tool.execute(command="dir")
+            # Unix launch uses trusted launcher and configured RO/RW binds
+            case_dir = tmp_path / backend
+            case_dir.mkdir()
+            trusted_bin = case_dir / "trusted-bin"
+            launcher = trusted_bin / ("bwrap" if backend == "bwrap" else "sandbox-exec")
+            workspace = case_dir / "project"
+            tool_bin = case_dir / "tool-bin"
+            tool_cache = case_dir / "tool-cache"
 
-        assert "ok" in result
-        spawned_cmd = mock_spawn.call_args[0][0]
-        assert backend not in spawned_cmd
+            with (
+                patch("nanobot.agent.tools.shell._IS_WINDOWS", False),
+                patch("nanobot.execution.sandbox.resolve_sandbox_launcher", return_value=str(launcher)),
+                patch.object(
+                    processes, "spawn_process_tree",
+                    return_value=processes.ProcessTree(_CompletedProcess(b"sandboxed")),
+                ) as mock_spawn,
+                patch.object(ExecTool, "_guard_command", return_value=None),
+            ):
+                tool = ExecTool(
+                    sandbox=backend,
+                    working_dir=str(workspace),
+                    sandbox_ro_binds=[str(tool_bin)],
+                    sandbox_rw_binds=[str(tool_cache)],
+                )
+                result = await tool.execute(command="ls")
 
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize("backend", ["bwrap", "seatbelt"])
-    async def test_sandbox_applied_on_unix(self, backend):
-        """On Unix, sandbox wrapping should still happen normally."""
-        mock_proc = _CompletedProcess(b"sandboxed")
+            assert "sandboxed" in result, backend
+            command, cwd, *_ = mock_spawn.call_args.args
+            assert isinstance(command, list)
+            assert command[0] == str(launcher)
+            assert cwd == str(workspace.resolve())
+            if backend == "bwrap":
+                assert command[-9:-3] == [
+                    "--bind-try", str(tool_cache.resolve()), str(tool_cache.resolve()),
+                    "--chdir", cwd, "--",
+                ]
+                assert command[-12:-9] == [
+                    "--ro-bind-try", str(tool_bin.resolve()), str(tool_bin.resolve()),
+                ]
+            else:
+                profile = command[2]
+                ro = str(tool_bin.resolve()).replace("\\", "\\\\")
+                rw = str(tool_cache.resolve()).replace("\\", "\\\\")
+                assert f'(deny file-write* (subpath "{ro}"))' in profile
+                assert f'(allow file-read* file-write* (subpath "{rw}"))' in profile
 
-        with (
-            patch("nanobot.agent.tools.shell._IS_WINDOWS", False),
-            patch("nanobot.agent.tools.shell.wrap_command", return_value=f"{backend} -- sh -c ls") as mock_wrap,
-            patch.object(ExecTool, "_spawn", return_value=mock_proc) as mock_spawn,
-            patch.object(ExecTool, "_guard_command", return_value=None),
-        ):
-            tool = ExecTool(sandbox=backend, working_dir="/workspace")
-            await tool.execute(command="ls")
-
-        mock_wrap.assert_called_once()
-        spawned_cmd = mock_spawn.call_args[0][0]
-        assert backend in spawned_cmd
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize("backend", ["bwrap", "seatbelt"])
-    async def test_sandbox_receives_configured_bind_roots(self, tmp_path, backend):
-        """Configured bind roots should be forwarded to the sandbox wrapper."""
-        mock_proc = _CompletedProcess(b"sandboxed")
-        tool_bin = tmp_path / "tool-bin"
-        tool_cache = tmp_path / "tool-cache"
-
-        with (
-            patch("nanobot.agent.tools.shell._IS_WINDOWS", False),
-            patch("nanobot.agent.tools.shell.wrap_command", return_value=f"{backend} -- sh -c ls") as mock_wrap,
-            patch.object(ExecTool, "_spawn", return_value=mock_proc),
-            patch.object(ExecTool, "_guard_command", return_value=None),
-        ):
-            tool = ExecTool(
-                sandbox=backend,
-                working_dir="/workspace",
-                sandbox_ro_binds=[str(tool_bin)],
-                sandbox_rw_binds=[str(tool_cache)],
-            )
-            await tool.execute(command="ls")
-
-        kwargs = mock_wrap.call_args.kwargs
-        assert kwargs["sandbox_ro_binds"] == [
-            str(tool_bin.resolve(strict=False))
-        ]
-        assert kwargs["sandbox_rw_binds"] == [
-            str(tool_cache.resolve(strict=False))
-        ]
-
-
-# ---------------------------------------------------------------------------
-# end-to-end (mocked subprocess, full execute path)
-# ---------------------------------------------------------------------------
 
 class TestExecuteEndToEnd:
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize(
-        "yield_time_ms, stdin",
-        [(None, asyncio.subprocess.DEVNULL), (1000, asyncio.subprocess.PIPE)],
-    )
-    async def test_windows_full_path(self, yield_time_ms, stdin):
-        """Full execute() flow on Windows: env, spawn, output formatting."""
-        mock_proc = _CompletedProcess(b"hello world\r\n")
-
-        with (
-            patch("nanobot.agent.tools.shell._IS_WINDOWS", True),
-            patch.object(ExecTool, "_spawn", return_value=mock_proc) as mock_spawn,
-            patch.object(ExecTool, "_guard_command", return_value=None),
+    async def test_windows_and_unix_execution_paths_and_login_default(self):
+        for yield_time_ms, stdin in (
+            (None, asyncio.subprocess.DEVNULL),
+            (1000, asyncio.subprocess.PIPE),
         ):
-            tool = ExecTool()
-            result = await tool.execute(command="echo hello world", yield_time_ms=yield_time_ms)
+            # Windows full path
+            mock_proc = _CompletedProcess(b"hello world\r\n")
+            job = MagicMock(spec=_FakeWindowsJob)
+            job.creation_flags = 0x4
+            with (
+                patch("nanobot.agent.tools.shell._IS_WINDOWS", True),
+                patch.object(processes, "_IS_WINDOWS", True),
+                patch.object(processes, "_create_windows_job", return_value=job),
+                patch("asyncio.create_subprocess_exec", return_value=mock_proc) as mock_exec,
+                patch.object(ExecTool, "_guard_command", return_value=None),
+            ):
+                result = await ExecTool().execute(command="echo hello world", yield_time_ms=yield_time_ms)
+            assert "hello world" in result
+            assert "Exit code: 0" in result
+            assert "session_id:" not in result
+            assert mock_exec.call_args.kwargs["stdin"] == stdin
+            job.assign_and_resume.assert_called_once_with(mock_proc.pid)
+            job.release.assert_called_once_with()
+            job.terminate.assert_not_called()
 
-        assert "hello world" in result
-        assert "Exit code: 0" in result
-        assert "session_id:" not in result
-        assert mock_spawn.call_args.kwargs.get("stdin", asyncio.subprocess.DEVNULL) == stdin
-        assert mock_spawn.call_args.kwargs["process_tree"] is True
+            # Unix full path
+            unix_proc = _CompletedProcess(b"hello world\n")
+            with (
+                patch("nanobot.agent.tools.shell._IS_WINDOWS", False),
+                patch.object(
+                    processes, "spawn_process_tree", return_value=processes.ProcessTree(unix_proc),
+                ) as mock_spawn,
+                patch.object(ExecTool, "_guard_command", return_value=None),
+            ):
+                result = await ExecTool().execute(command="echo hello world", yield_time_ms=yield_time_ms)
+            assert "hello world" in result
+            assert "Exit code: 0" in result
+            assert "session_id:" not in result
+            assert mock_spawn.call_args.kwargs.get("stdin", asyncio.subprocess.DEVNULL) == stdin
 
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize(
-        "yield_time_ms, stdin",
-        [(None, asyncio.subprocess.DEVNULL), (1000, asyncio.subprocess.PIPE)],
-    )
-    async def test_unix_full_path(self, yield_time_ms, stdin):
-        """Full execute() flow on Unix: env, spawn, output formatting."""
-        mock_proc = _CompletedProcess(b"hello world\n")
-
-        with (
-            patch("nanobot.agent.tools.shell._IS_WINDOWS", False),
-            patch.object(ExecTool, "_spawn", return_value=mock_proc) as mock_spawn,
-            patch.object(ExecTool, "_guard_command", return_value=None),
-        ):
-            tool = ExecTool()
-            result = await tool.execute(command="echo hello world", yield_time_ms=yield_time_ms)
-
-        assert "hello world" in result
-        assert "Exit code: 0" in result
-        assert "session_id:" not in result
-        assert mock_spawn.call_args.kwargs.get("stdin", asyncio.subprocess.DEVNULL) == stdin
-        assert mock_spawn.call_args.kwargs["process_tree"] is True
-
-    @pytest.mark.asyncio
-    async def test_execute_defaults_to_non_login_shell(self):
-        """The public execute path must not silently request a login shell."""
-        captured_login = []
+        # Defaults to non-login shell unless login=True
+        captured_login: list[bool | None] = []
 
         async def capture_spawn(
-            cmd, cwd, env, shell_program=None, login=None, *, stdin=None, process_tree=False,
+            cmd, cwd, env, shell_program=None, login=None, *, stdin=None,
         ):
             captured_login.append(login)
-            return _CompletedProcess(b"ok\n")
+            return processes.ProcessTree(_CompletedProcess(b"ok\n"))
 
         with (
             patch("nanobot.agent.tools.shell._IS_WINDOWS", False),
-            patch.object(ExecTool, "_spawn", side_effect=capture_spawn),
+            patch.object(processes, "spawn_process_tree", side_effect=capture_spawn),
             patch.object(ExecTool, "_guard_command", return_value=None),
         ):
             tool = ExecTool()
             await tool.execute(command="echo ok")
             await tool.execute(command="echo ok", login=True)
-
         assert captured_login == [False, True]
 
 
-# ---------------------------------------------------------------------------
-# _extract_absolute_paths - UNC path support
-# ---------------------------------------------------------------------------
-
 class TestExtractAbsolutePaths:
-    """Tests for Windows UNC path extraction in shell commands."""
 
-    def test_windows_drive_path(self):
-        """Test extraction of standard Windows drive paths."""
-        cmd = r"dir C:\Users\Public"
-        paths = ExecTool._extract_absolute_paths(cmd)
-        assert r"C:\Users\Public" in paths
+    def test_extracts_windows_unc_unix_home_and_empty_paths(self):
+        assert r"C:\Users\Public" in ExecTool._extract_absolute_paths(r"dir C:\Users\Public")
+        assert r"\\server\share" in ExecTool._extract_absolute_paths(r"dir \\server\share")
 
-    def test_windows_drive_path_root(self):
-        """Test extraction of Windows drive root paths."""
-        cmd = r"dir C:\temp"
-        paths = ExecTool._extract_absolute_paths(cmd)
-        assert any("C:\\" in p for p in paths)
+        copy_paths = ExecTool._extract_absolute_paths(
+            r"copy \\server\share\folder\file.txt D:\backup"
+        )
+        assert r"\\server\share\folder\file.txt" in copy_paths
+        assert r"D:\backup" in copy_paths
 
-    def test_unc_path_simple(self):
-        """Test extraction of simple UNC paths."""
-        cmd = r"dir \\server\share"
-        paths = ExecTool._extract_absolute_paths(cmd)
-        assert r"\\server\share" in paths
+        assert r"\\server\share\docs\readme.txt" in ExecTool._extract_absolute_paths(
+            r'type "\\server\share\docs\readme.txt"'
+        )
 
-    def test_unc_path_with_subdirs(self):
-        """Test extraction of UNC paths with subdirectories."""
-        cmd = r"copy \\server\share\folder\file.txt D:\backup"
-        paths = ExecTool._extract_absolute_paths(cmd)
-        assert r"\\server\share\folder\file.txt" in paths
-        assert r"D:\backup" in paths
+        mixed_paths = ExecTool._extract_absolute_paths(
+            r'copy \\server\data\file.txt C:\local\temp && ls /tmp'
+        )
+        assert r"\\server\data\file.txt" in mixed_paths
+        assert any("C:\\" in p for p in mixed_paths)
+        assert "/tmp" in mixed_paths
 
-    def test_unc_path_in_quotes(self):
-        """Test extraction of UNC paths enclosed in quotes."""
-        cmd = r'type "\\server\share\docs\readme.txt"'
-        paths = ExecTool._extract_absolute_paths(cmd)
-        assert r"\\server\share\docs\readme.txt" in paths
+        assert "~/config.txt" in ExecTool._extract_absolute_paths("cat ~/config.txt")
+        assert ExecTool._extract_absolute_paths("echo hello") == []
 
-    def test_mixed_paths(self):
-        """Test extraction of mixed UNC, drive, and POSIX paths."""
-        cmd = r'copy \\server\data\file.txt C:\local\temp && ls /tmp'
-        paths = ExecTool._extract_absolute_paths(cmd)
-        assert r"\\server\data\file.txt" in paths
-        assert any("C:\\" in p for p in paths)
-        assert "/tmp" in paths
-
-    def test_home_path(self):
-        """Test extraction of home directory shortcuts."""
-        cmd = "cat ~/config.txt"
-        paths = ExecTool._extract_absolute_paths(cmd)
-        assert "~/config.txt" in paths
-
-    def test_no_paths(self):
-        """Test command with no absolute paths."""
-        cmd = "echo hello"
-        paths = ExecTool._extract_absolute_paths(cmd)
-        assert paths == []
-
-
-# ---------------------------------------------------------------------------
-# Windows multi-line command PowerShell fallback
-# ---------------------------------------------------------------------------
 
 class TestWindowsMultilineExec:
-    """Verify commands on Windows route through PowerShell (now the default)."""
 
     @pytest.mark.asyncio
-    async def test_multiline_python_uses_powershell(self):
-        mock_proc = _CompletedProcess(b"1\n2\n")
+    async def test_multiline_python_and_node_use_powershell(self):
+        cases = [
+            ('python -c "print(1)\nprint(2)"', b"1\n2\n", ["1", "2", "Exit code: 0"]),
+            ('node -e "console.log(1)\nconsole.log(2)"', b"1\n", ["1"]),
+        ]
+        for command, stdout, expected_tokens in cases:
+            with (
+                patch("nanobot.agent.tools.shell._IS_WINDOWS", True),
+                patch("asyncio.create_subprocess_exec", new_callable=AsyncMock) as mock_exec,
+                patch.object(processes, "_IS_WINDOWS", True),
+                patch.object(processes, "_create_windows_job", side_effect=_FakeWindowsJob),
+                patch.object(ExecTool, "_guard_command", return_value=None),
+            ):
+                mock_exec.return_value = _CompletedProcess(stdout)
+                result = await ExecTool().execute(command=command)
 
-        with (
-            patch("nanobot.agent.tools.shell._IS_WINDOWS", True),
-            patch("asyncio.create_subprocess_exec", new_callable=AsyncMock) as mock_exec,
-            patch.object(ExecTool, "_create_windows_job", side_effect=_FakeWindowsJob),
-            patch.object(ExecTool, "_guard_command", return_value=None),
-        ):
-            mock_exec.return_value = mock_proc
-            tool = ExecTool()
-            result = await tool.execute(command='python -c "print(1)\nprint(2)"')
+            for token in expected_tokens:
+                assert token in result, f"command={command}"
+            args = mock_exec.call_args[0]
+            assert any(shell in args[0].lower() for shell in ("pwsh", "powershell"))
 
-        assert "1" in result
-        assert "2" in result
-        assert "Exit code: 0" in result
-        args = mock_exec.call_args[0]
-        assert any(shell in args[0].lower() for shell in ("pwsh", "powershell"))
-
-    @pytest.mark.asyncio
-    async def test_multiline_node_uses_powershell(self):
-        mock_proc = _CompletedProcess(b"1\n")
-
-        with (
-            patch("nanobot.agent.tools.shell._IS_WINDOWS", True),
-            patch("asyncio.create_subprocess_exec", new_callable=AsyncMock) as mock_exec,
-            patch.object(ExecTool, "_create_windows_job", side_effect=_FakeWindowsJob),
-            patch.object(ExecTool, "_guard_command", return_value=None),
-        ):
-            mock_exec.return_value = mock_proc
-            tool = ExecTool()
-            result = await tool.execute(command='node -e "console.log(1)\nconsole.log(2)"')
-
-        assert "1" in result
-        args = mock_exec.call_args[0]
-        assert any(shell in args[0].lower() for shell in ("pwsh", "powershell"))
-
-    @pytest.mark.asyncio
-    async def test_single_line_uses_powershell(self):
-        """Single-line commands also route through PowerShell now."""
-        mock_proc = _CompletedProcess(b"1\n")
-
-        with (
-            patch("nanobot.agent.tools.shell._IS_WINDOWS", True),
-            patch.object(ExecTool, "_spawn", return_value=mock_proc) as mock_spawn,
-            patch.object(ExecTool, "_guard_command", return_value=None),
-        ):
-            tool = ExecTool()
-            result = await tool.execute(command='python -c "print(1)"')
-
-        assert "1" in result
-        mock_spawn.assert_called_once()
-
-    @pytest.mark.asyncio
-    async def test_unix_unchanged(self):
-        mock_proc = _CompletedProcess(b"1\n2\n")
-
-        with (
-            patch("nanobot.agent.tools.shell._IS_WINDOWS", False),
-            patch.object(ExecTool, "_spawn", return_value=mock_proc) as mock_spawn,
-            patch.object(ExecTool, "_guard_command", return_value=None),
-        ):
-            tool = ExecTool()
-            result = await tool.execute(command='python -c "print(1)\nprint(2)"')
-
-        assert "1" in result
-        mock_spawn.assert_called_once()
-
-
-# ---------------------------------------------------------------------------
-# _resolve_shell — Windows support
-# ---------------------------------------------------------------------------
 
 class TestResolveShellWindows:
-    """shell parameter is now accepted on Windows."""
 
     @pytest.mark.asyncio
-    async def test_shell_powershell_accepted(self):
-        """shell='powershell' should resolve and route through PowerShell."""
-        mock_proc = _CompletedProcess(b"hello\n")
-
+    async def test_resolves_allowed_and_rejected_windows_shells(self):
+        # PowerShell accepted
         with (
             patch("nanobot.agent.tools.shell._IS_WINDOWS", True),
             patch("asyncio.create_subprocess_exec", new_callable=AsyncMock) as mock_exec,
-            patch.object(ExecTool, "_create_windows_job", side_effect=_FakeWindowsJob),
+            patch.object(processes, "_IS_WINDOWS", True),
+            patch.object(processes, "_create_windows_job", side_effect=_FakeWindowsJob),
             patch.object(ExecTool, "_guard_command", return_value=None),
         ):
-            mock_exec.return_value = mock_proc
-            tool = ExecTool()
-            result = await tool.execute(command="echo hello", shell="powershell")
+            mock_exec.return_value = _CompletedProcess(b"hello\n")
+            ps_result = await ExecTool().execute(command="echo hello", shell="powershell")
+        assert "hello" in ps_result
+        ps_args = mock_exec.call_args[0]
+        assert "powershell" in ps_args[0].lower()
+        assert "-NonInteractive" in ps_args
 
-        assert "hello" in result
-        args = mock_exec.call_args[0]
-        assert "powershell" in args[0].lower()
-        assert "-NonInteractive" in args
-
-    @pytest.mark.asyncio
-    async def test_shell_cmd_accepted(self):
-        """shell='cmd' should preserve the command string for cmd.exe parsing."""
-        mock_proc = _CompletedProcess(b'"a & b"\n')
-
+        # cmd accepted
         with (
             patch("nanobot.agent.tools.shell._IS_WINDOWS", True),
             patch("asyncio.create_subprocess_shell", new_callable=AsyncMock) as mock_shell,
-            patch.object(ExecTool, "_create_windows_job", side_effect=_FakeWindowsJob),
+            patch.object(processes, "_IS_WINDOWS", True),
+            patch.object(processes, "_create_windows_job", side_effect=_FakeWindowsJob),
             patch.object(ExecTool, "_guard_command", return_value=None),
         ):
-            mock_shell.return_value = mock_proc
-            tool = ExecTool()
-            result = await tool.execute(command='echo "a & b"', shell="cmd")
+            mock_shell.return_value = _CompletedProcess(b'"a & b"\n')
+            cmd_result = await ExecTool().execute(command='echo "a & b"', shell="cmd")
+        assert '"a & b"' in cmd_result
+        assert mock_shell.call_args[0] == ('echo "a & b"',)
 
-        assert '"a & b"' in result
-        args = mock_shell.call_args[0]
-        assert args == ('echo "a & b"',)
-
-    @pytest.mark.asyncio
-    async def test_shell_bash_rejected_on_windows(self):
-        """shell='bash' should still be rejected on Windows."""
+        # bash rejected on Windows
         with patch("nanobot.agent.tools.shell._IS_WINDOWS", True):
-            tool = ExecTool()
-            result = await tool.execute(command="echo hello", shell="bash")
-
-        assert "Error: unsupported shell" in result
-        assert "Allowed: powershell, pwsh, cmd" in result
+            bash_result = await ExecTool().execute(command="echo hello", shell="bash")
+        assert "Error: unsupported shell" in bash_result
+        assert "Allowed: powershell, pwsh, cmd" in bash_result
 
 
 @pytest.mark.skipif(
@@ -901,22 +624,19 @@ class TestWindowsRealExec:
         assert "Exit code: 0" in result
 
     @pytest.mark.asyncio
-    async def test_explicit_cmd_preserves_embedded_quotes(self):
-        result = await self._execute(command='echo "a & b"', shell="cmd", timeout=10)
+    async def test_real_windows_cmd_exit_code_and_powershell_utf8(self, tmp_path):
+        # Explicit cmd preserves embedded quotes
+        cmd_result = await self._execute(command='echo "a & b"', shell="cmd", timeout=10)
+        assert '"a & b"' in cmd_result
+        assert r'\"a & b\"' not in cmd_result
+        assert "Exit code: 0" in cmd_result
 
-        assert '"a & b"' in result
-        assert r'\"a & b\"' not in result
-        assert "Exit code: 0" in result
+        # Default PowerShell preserves native exit code
+        exit_result = await self._execute(command="cmd /c exit 7", timeout=10)
+        assert "Exit code: 7" in exit_result
 
-    @pytest.mark.asyncio
-    async def test_default_powershell_preserves_native_exit_code(self):
-        result = await self._execute(command="cmd /c exit 7", timeout=10)
-
-        assert "Exit code: 7" in result
-
-    @pytest.mark.asyncio
-    async def test_windows_powershell_output_and_redirection_are_utf8(self, tmp_path):
-        result = await self._execute(
+        # Windows PowerShell stdout, stderr, and redirection are UTF-8
+        utf8_result = await self._execute(
             working_dir=str(tmp_path), timeout=180,
             command=(
                 "Write-Output 'file café λ 你好' > marker.txt; "
@@ -925,20 +645,17 @@ class TestWindowsRealExec:
             ),
             shell="powershell",
         )
-
-        assert "café λ 你好" in result
-        assert "warn λ 你好" in result
-        assert "\x00" not in result
-        assert "Exit code: 0" in result
-
+        assert "café λ 你好" in utf8_result
+        assert "warn λ 你好" in utf8_result
+        assert "\x00" not in utf8_result
+        assert "Exit code: 0" in utf8_result
         data = (tmp_path / "marker.txt").read_bytes()
         assert b"\x00" not in data
         assert data.decode("utf-8-sig").strip() == "file café λ 你好"
 
-    @pytest.mark.asyncio
-    async def test_windows_powershell_native_pipeline_input_is_utf8(self):
+        # Windows PowerShell native pipeline input is UTF-8
         python = sys.executable.replace("'", "''")
-        result = await self._execute(
+        pipe_result = await self._execute(
             timeout=180,
             command=(
                 f"[string][char]0x4F1A | & '{python}' "
@@ -946,40 +663,36 @@ class TestWindowsRealExec:
             ),
             shell="powershell",
         )
+        assert "e4bc9a0d0a" in pipe_result
+        assert "Exit code: 0" in pipe_result
 
-        assert "e4bc9a0d0a" in result
-        assert "Exit code: 0" in result
-
-    @pytest.mark.asyncio
-    async def test_windows_powershell_session_output_is_utf8(self):
+        # Windows PowerShell interactive session output is UTF-8
         manager = ExecSessionManager()
         try:
-            result = await ExecTool(timeout=180, session_manager=manager).execute(
+            session_result = await ExecTool(timeout=180, session_manager=manager).execute(
                 command="Start-Sleep -Milliseconds 1500; Write-Output 'café λ 你好'",
                 shell="powershell",
                 yield_time_ms=1000,
             )
-
-            if "session_id:" in result:
-                session_id = result.split("session_id:", 1)[1].splitlines()[0].strip()
+            if "session_id:" in session_result:
+                session_id = session_result.split("session_id:", 1)[1].splitlines()[0].strip()
                 poll_result = await ExecSessionTool(manager=manager).execute(
                     session_id=session_id,
                     input="",
                     wait_for="café λ 你好",
                     timeout_ms=120_000,
                 )
-                result += "\n" + poll_result
+                session_result += "\n" + poll_result
                 if "Process running." in poll_result:
                     final_result = await ExecSessionTool(manager=manager).execute(
                         session_id=session_id,
                         input="",
                         timeout_ms=30_000,
                     )
-                    result += "\n" + final_result
+                    session_result += "\n" + final_result
                     assert "Process running." not in final_result
-
-            assert "café λ 你好" in result
-            assert "Exit code: 0" in result
-            assert "\x00" not in result
+            assert "café λ 你好" in session_result
+            assert "Exit code: 0" in session_result
+            assert "\x00" not in session_result
         finally:
             await manager.close_all()

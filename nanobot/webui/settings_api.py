@@ -31,28 +31,13 @@ RuntimeSurface = Literal["browser", "native"]
 
 # Preserve established direct imports of focused helpers.
 _docs_version = system.docs_version
-_parse_bool = contracts.parse_bool
 _query_first = contracts.query_first
-_query_first_alias = contracts.query_first_alias
-_query_has_alias = contracts.query_has_alias
 _model_catalog_kind = models.model_catalog_kind
 _oauth_provider_status = models.oauth_provider_status
-_provider_requires_api_key = models.provider_requires_api_key
-_reasoning_effort_values_for = models.reasoning_effort_values_for
 
 
-_RUNTIME_CAPABILITIES = {
-    "can_restart_engine": False,
-    "can_open_logs": False,
-    "can_export_diagnostics": False,
-}
-_NATIVE_RUNTIME_CAPABILITIES = {
-    **_RUNTIME_CAPABILITIES,
-    "can_restart_engine": True,
-    "can_open_logs": True,
-    "can_export_diagnostics": True,
-}
-_BROWSER_RESTART_BEHAVIOR_BY_SECTION = {
+_NATIVE_CAPABILITIES = ("can_restart_engine", "can_open_logs", "can_export_diagnostics")
+_RESTART_BEHAVIOR_BY_SECTION = {
     "appearance": "none",
     "models": "none",
     "providers": "none",
@@ -61,13 +46,6 @@ _BROWSER_RESTART_BEHAVIOR_BY_SECTION = {
     "image": "engineRestart",
     "apps": "engineRestart",
     "advanced": "appRestart",
-}
-_NATIVE_RESTART_BEHAVIOR_BY_SECTION = {
-    **_BROWSER_RESTART_BEHAVIOR_BY_SECTION,
-    "runtime": "engineRestart",
-    "browser": "engineRestart",
-    "image": "engineRestart",
-    "apps": "engineRestart",
 }
 
 
@@ -94,12 +72,8 @@ def runtime_capabilities(
     surface: str | None = "browser",
     overrides: dict[str, Any] | None = None,
 ) -> dict[str, bool]:
-    base = (
-        _NATIVE_RUNTIME_CAPABILITIES
-        if _normalize_surface(surface) == "native"
-        else _RUNTIME_CAPABILITIES
-    )
-    result = dict(base)
+    native = _normalize_surface(surface) == "native"
+    result: dict[str, bool] = {key: native for key in _NATIVE_CAPABILITIES}
     for key, value in (overrides or {}).items():
         if key in result:
             result[key] = bool(value)
@@ -107,11 +81,7 @@ def runtime_capabilities(
 
 
 def restart_behavior_by_section(surface: str | None = "browser") -> dict[str, str]:
-    return dict(
-        _NATIVE_RESTART_BEHAVIOR_BY_SECTION
-        if _normalize_surface(surface) == "native"
-        else _BROWSER_RESTART_BEHAVIOR_BY_SECTION
-    )
+    return dict(_RESTART_BEHAVIOR_BY_SECTION)
 
 
 def decorate_settings_payload(
@@ -161,6 +131,7 @@ def settings_payload(
     restart_required_sections: list[str] | None = None,
     apply_state: dict[str, Any] | None = None,
     config_path: Path | None = None,
+    include_usage: bool = False,
 ) -> dict[str, Any]:
     config = _load_settings_config(config_path)
     payload: dict[str, Any] = {
@@ -176,6 +147,7 @@ def settings_payload(
             config,
             config_path=_settings_config_path(config_path),
             version=__version__,
+            include_usage=include_usage,
         ),
         "requires_restart": requires_restart,
     }
@@ -188,8 +160,20 @@ def settings_payload(
     )
 
 
-def settings_usage_payload(*, config_path: Path | None = None) -> dict[str, Any]:
-    return system.settings_usage_payload(_load_settings_config(config_path))
+def settings_usage_payload(
+    *, config_path: Path | None = None, details: bool = False,
+) -> dict[str, Any]:
+    return system.settings_usage_payload(_load_settings_config(config_path), details=details)
+
+
+def _updated_settings(
+    config: Config, config_path: Path | None, changed: bool, *, requires_restart: bool | None = None,
+) -> dict[str, Any]:
+    if changed:
+        _save_settings_config(config, config_path)
+    if requires_restart is None:
+        return settings_payload(config_path=config_path)
+    return settings_payload(requires_restart=requires_restart, config_path=config_path)
 
 
 def update_agent_settings(
@@ -204,12 +188,7 @@ def update_agent_settings(
         oauth_status=_oauth_provider_status,
     )
     system_changed, restart_required = system.update_agent_system_settings(config, query)
-    if model_changed or system_changed:
-        _save_settings_config(config, config_path)
-    return settings_payload(
-        requires_restart=restart_required,
-        config_path=config_path,
-    )
+    return _updated_settings(config, config_path, model_changed or system_changed, requires_restart=restart_required)
 
 
 def create_model_configuration(
@@ -223,8 +202,12 @@ def create_model_configuration(
         query,
         oauth_status=_oauth_provider_status,
     )
+    if _query_first(query, "append_to_order") == "true":
+        models.append_model_call_order(config, name, oauth_status=_oauth_provider_status)
     _save_settings_config(config, config_path)
-    payload = settings_payload(config_path=config_path)
+    payload = settings_payload(
+        config_path=config_path, include_usage=_query_first(query, "include_usage") != "false",
+    )
     payload["created_model_preset"] = name
     return payload
 
@@ -259,7 +242,9 @@ def update_model_configuration(
                 raise
         else:
             _save_settings_config(config, config_path)
-    return settings_payload(config_path=config_path)
+    return settings_payload(
+        config_path=config_path, include_usage=_query_first(query, "include_usage") != "false",
+    )
 
 
 def update_model_call_order(
@@ -268,13 +253,8 @@ def update_model_call_order(
     config_path: Path | None = None,
 ) -> dict[str, Any]:
     config = _load_settings_config(config_path)
-    if models.update_model_call_order(
-        config,
-        query,
-        oauth_status=_oauth_provider_status,
-    ):
-        _save_settings_config(config, config_path)
-    return settings_payload(config_path=config_path)
+    changed = models.update_model_call_order(config, query, oauth_status=_oauth_provider_status)
+    return _updated_settings(config, config_path, changed)
 
 
 def migrate_model_configurations(
@@ -283,12 +263,8 @@ def migrate_model_configurations(
     config_path: Path | None = None,
 ) -> dict[str, Any]:
     config = _load_settings_config(config_path)
-    if models.migrate_model_configurations(
-        config,
-        oauth_status=_oauth_provider_status,
-    ):
-        _save_settings_config(config, config_path)
-    return settings_payload(config_path=config_path)
+    changed = models.migrate_model_configurations(config, oauth_status=_oauth_provider_status)
+    return _updated_settings(config, config_path, changed)
 
 
 def delete_model_configuration(
@@ -322,12 +298,7 @@ def update_provider_settings(
 ) -> dict[str, Any]:
     config = _load_settings_config(config_path)
     changed, restart_required = models.update_provider_settings(config, query)
-    if changed:
-        _save_settings_config(config, config_path)
-    return settings_payload(
-        requires_restart=restart_required,
-        config_path=config_path,
-    )
+    return _updated_settings(config, config_path, changed, requires_restart=restart_required)
 
 
 def model_api_resolution_payload(
@@ -344,6 +315,18 @@ def provider_models_payload(
     config_path: Path | None = None,
 ) -> dict[str, Any]:
     return models.provider_models_payload(
+        _load_settings_config(config_path),
+        query,
+        http_get=httpx.get,
+    )
+
+
+def provider_connection_test_payload(
+    query: QueryParams,
+    *,
+    config_path: Path | None = None,
+) -> dict[str, Any]:
+    return models.provider_connection_test_payload(
         _load_settings_config(config_path),
         query,
         http_get=httpx.get,
@@ -421,23 +404,7 @@ def update_web_search_settings(
 ) -> dict[str, Any]:
     config = _load_settings_config(config_path)
     changed, restart_required = capabilities.update_web_search_settings(config, query)
-    if changed:
-        _save_settings_config(config, config_path)
-    return settings_payload(
-        requires_restart=restart_required,
-        config_path=config_path,
-    )
-
-
-def update_api_settings(
-    query: QueryParams,
-    *,
-    config_path: Path | None = None,
-) -> dict[str, Any]:
-    config = _load_settings_config(config_path)
-    capabilities.update_api_settings(config, query)
-    _save_settings_config(config, config_path)
-    return settings_payload(config_path=config_path)
+    return _updated_settings(config, config_path, changed, requires_restart=restart_required)
 
 
 def update_image_generation_settings(
@@ -451,9 +418,7 @@ def update_image_generation_settings(
         query,
         oauth_status=_oauth_provider_status,
     )
-    if changed:
-        _save_settings_config(config, config_path)
-    return settings_payload(requires_restart=changed, config_path=config_path)
+    return _updated_settings(config, config_path, changed, requires_restart=changed)
 
 
 def update_transcription_settings(
@@ -462,9 +427,8 @@ def update_transcription_settings(
     config_path: Path | None = None,
 ) -> dict[str, Any]:
     config = _load_settings_config(config_path)
-    if capabilities.update_transcription_settings(config, query):
-        _save_settings_config(config, config_path)
-    return settings_payload(config_path=config_path)
+    changed = capabilities.update_transcription_settings(config, query)
+    return _updated_settings(config, config_path, changed)
 
 
 def update_runtime_config_settings(
@@ -472,9 +436,4 @@ def update_runtime_config_settings(
 ) -> dict[str, Any]:
     config = _load_settings_config(config_path)
     changed = runtime.update_runtime_config(config, values, local_browser=local_browser)
-    if changed:
-        _save_settings_config(config, config_path)
-    return settings_payload(
-        requires_restart=changed,
-        config_path=config_path,
-    )
+    return _updated_settings(config, config_path, changed, requires_restart=changed)

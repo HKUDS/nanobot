@@ -1,7 +1,6 @@
+import { ModelOptionsControl, type ModelOptionsControlProps } from "@/components/thread/ModelOptionsControl";
 import { formatModelContextWindow } from "@/lib/model-context-format";
-import {
-  ModelsIcon,
-} from "@/components/icons/product-icons";
+import { Check, ModelsIcon } from "@/icons";
 import {
   useEffect,
   useLayoutEffect,
@@ -10,7 +9,6 @@ import {
   type KeyboardEvent,
   type PointerEvent,
 } from "react";
-import { Check } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -20,10 +18,12 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useLogoFallback } from "@/hooks/useLogoFallback";
+import { useOverlayEscapeFocus } from "@/hooks/useOverlayEscapeFocus";
 import { inferProviderFromModelName, providerBrand } from "@/lib/provider-brand";
 import { cn } from "@/lib/utils";
 
 const pickerWidthClassName = "w-[min(18rem,calc(100vw-2rem))]";
+const speedPickerWidthClassName = "w-max max-w-[min(22rem,calc(100vw-1rem))]";
 const LONG_PRESS_MS = 400;
 const PRESS_SLOP_PX = 8;
 const PILL_GAP_PX = 4;
@@ -88,42 +88,56 @@ export interface ModelPresetOption {
 
 interface ModelPresetBadgeProps {
   label: string;
+  disabled?: boolean;
   modelDetail?: string | null;
   modelPreset?: string | null;
   modelPresets?: ModelPresetOption[];
   onPresetChange?: (name: string) => void;
+  modelOptionsControl?: ModelOptionsControlProps;
+  onMenuOpenChange?: (open: boolean) => void;
   onManageModels?: () => void;
   onRequestComposerFocus?: () => void;
   provider?: string | null;
   providerLabel?: string | null;
   needsSetup?: boolean;
-  attentionRequest?: number;
+  setupAttempt?: number;
   isHero: boolean;
+  compactMeta?: boolean;
+  iconOnly?: boolean;
   onClick?: () => void;
 }
 
 export function ModelPresetBadge({
   label,
+  disabled,
   modelDetail,
   modelPreset,
   modelPresets = [],
   onPresetChange,
+  modelOptionsControl,
+  onMenuOpenChange,
   onManageModels,
   onRequestComposerFocus,
   provider,
   providerLabel,
   needsSetup = false,
-  attentionRequest = 0,
+  setupAttempt = 0,
   isHero,
+  compactMeta = false,
+  iconOnly = false,
   onClick,
 }: ModelPresetBadgeProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [tooltipOpen, setTooltipOpen] = useState(false);
+  useEffect(() => { onMenuOpenChange?.(open); }, [onMenuOpenChange, open]);
   const [motion, setMotion] = useState<PresetMotion | null>(null);
   const [motionWidth, setMotionWidth] = useState<number | null>(null);
   const gestureRef = useRef<PresetGesture | null>(null);
   const suppressClickRef = useRef(false);
+  const escapeFocus = useOverlayEscapeFocus();
+  const pickerRef = useRef<HTMLDivElement>(null);
+  const focusAfterClose = useRef<"composer" | "management" | null>(null);
   const activeName = modelPreset?.trim() || "";
   const listedIndex = modelPresets.findIndex((preset) => preset.name === activeName);
   const activePreset: ModelPresetOption = {
@@ -148,22 +162,25 @@ export function ModelPresetBadge({
       : modelPresets.map((preset, index) => index === listedIndex ? activePreset : preset);
   const opensSetup = Boolean(onClick);
   const canSwitch = !opensSetup && Boolean(onPresetChange) && activeName !== "" && presets.length > 1;
-  const canOpenPicker = !opensSetup && (canSwitch || Boolean(onManageModels));
+  const canOpenPicker = !opensSetup && (canSwitch || Boolean(onManageModels) || Boolean(modelOptionsControl?.data));
+  const showsSpeedControl = Boolean(modelOptionsControl?.data?.capability.codex_fast_mode);
   const pickerPresets = activeName && onPresetChange ? presets : [activePreset];
   const currentIndex = Math.max(0, presets.findIndex((preset) => preset.name === activeName));
-  const pillHeight = isHero ? 32 : 36;
+  const pillHeight = compactMeta ? 28 : isHero ? 32 : 36;
   const pillStride = pillHeight + PILL_GAP_PX;
   const switchModelLabel = t("thread.composer.switchModel", {
     defaultValue: "Switch model for this chat",
   });
 
   const selectPreset = (name: string) => {
+    if (open) focusAfterClose.current = "composer";
+    else requestAnimationFrame(() => onRequestComposerFocus?.());
     setOpen(false);
     if (name !== activeName) onPresetChange?.(name);
-    requestAnimationFrame(() => onRequestComposerFocus?.());
   };
 
   const openModelSettings = () => {
+    focusAfterClose.current = "management";
     setOpen(false);
     onManageModels?.();
   };
@@ -278,13 +295,14 @@ export function ModelPresetBadge({
 
   const pill = (
     <PresetPill
-      key={needsSetup ? attentionRequest : undefined}
+      key={needsSetup ? setupAttempt : undefined}
       label={label}
       modelDetail={modelDetail}
       provider={provider}
       needsSetup={needsSetup}
-      needsAttention={needsSetup && attentionRequest > 0}
       isHero={isHero}
+      compactMeta={compactMeta}
+      iconOnly={iconOnly}
     />
   );
 
@@ -292,34 +310,35 @@ export function ModelPresetBadge({
   const badge = !canOpenPicker ? (
     <TooltipTrigger asChild>
       <Container
+        data-setup-feedback={needsSetup && setupAttempt > 0 || undefined}
         aria-label={label}
         tabIndex={opensSetup ? undefined : 0}
         type={opensSetup ? "button" : undefined}
+        disabled={opensSetup ? disabled : undefined}
         onClick={opensSetup ? onClick : undefined}
         className={cn(
           "thread-composer-model-badge group inline-flex w-fit min-w-0 max-w-[min(18rem,44vw)] appearance-none border-0 bg-transparent p-0 shadow-none focus-visible:outline-none",
           opensSetup && "cursor-pointer",
-          isHero ? "h-8" : "h-9",
+          compactMeta ? "touch-target h-7 max-w-[9rem]" : isHero ? "h-8" : "h-9",
         )}
       >
         {pill}
       </Container>
     </TooltipTrigger>
   ) : (
-    <Popover
-      open={open}
-      onOpenChange={(nextOpen) => {
-        setOpen(nextOpen);
-        if (!nextOpen) requestAnimationFrame(() => onRequestComposerFocus?.());
-      }}
-    >
+    <Popover open={open} onOpenChange={(next) => {
+      if (next) focusAfterClose.current = null;
+      setOpen(next);
+    }}>
       <PopoverTrigger asChild>
         <TooltipTrigger asChild>
           <button
             type="button"
+            disabled={disabled}
             data-switching={motion ? "true" : undefined}
             aria-label={label}
             aria-expanded={open}
+            {...escapeFocus.triggerProps}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerLeave={(event) => {
@@ -348,7 +367,7 @@ export function ModelPresetBadge({
               "thread-composer-model-badge group relative inline-flex w-fit min-w-0 max-w-[min(18rem,44vw)] cursor-pointer appearance-none border-0 bg-transparent p-0 shadow-none focus-visible:outline-none",
               motion && "z-10 cursor-grabbing",
               canSwitch && !motion && "cursor-grab",
-              isHero ? "h-8" : "h-9",
+              compactMeta ? "touch-target h-7 max-w-[9rem]" : isHero ? "h-8" : "h-9",
             )}
           >
             {motion ? (
@@ -385,6 +404,7 @@ export function ModelPresetBadge({
                           modelDetail={preset.model}
                           provider={preset.provider}
                           isHero={isHero}
+                          compactMeta={compactMeta}
                           offset={offset}
                           scale={motion.settling ? 1 : dockScale(offset - motion.remainder)}
                         />
@@ -398,12 +418,28 @@ export function ModelPresetBadge({
         </TooltipTrigger>
       </PopoverTrigger>
       <PopoverContent
+        ref={pickerRef}
         align="end"
         side="top"
         sideOffset={10}
-        collisionPadding={12}
+        collisionPadding={showsSpeedControl ? 8 : 12}
         role="dialog"
         aria-label={switchModelLabel}
+        onEscapeKeyDown={escapeFocus.contentProps.onEscapeKeyDown}
+        onCloseAutoFocus={(event) => {
+          // The old focus scope can finish after a new picker has mounted.
+          if (pickerRef.current) {
+            event.preventDefault();
+            return;
+          }
+          if (focusAfterClose.current === "management") event.preventDefault();
+          else if (focusAfterClose.current === "composer" && onRequestComposerFocus) {
+            event.preventDefault();
+            onRequestComposerFocus();
+          }
+          escapeFocus.contentProps.onCloseAutoFocus(event);
+          focusAfterClose.current = null;
+        }}
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           const content = event.currentTarget;
@@ -414,8 +450,8 @@ export function ModelPresetBadge({
           selected?.focus();
         }}
         className={cn(
-          pickerWidthClassName,
-          "origin-[var(--radix-popover-content-transform-origin)] p-1.5 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-bottom-1 data-[state=open]:slide-in-from-bottom-1 duration-200 ease-out motion-reduce:animate-none",
+          showsSpeedControl ? speedPickerWidthClassName : pickerWidthClassName,
+          "inset-scrollbar flex max-h-[var(--radix-popover-content-available-height)] flex-col overflow-y-auto",
         )}
       >
         <div
@@ -432,7 +468,7 @@ export function ModelPresetBadge({
             event.preventDefault();
             options[wrapIndex(target, options.length)].focus();
           }}
-          className="max-h-[min(16rem,var(--radix-popover-content-available-height))] overflow-y-auto py-1 scrollbar-thin scrollbar-track-transparent"
+          className="inset-scrollbar min-h-11 max-h-64 overflow-y-auto py-1 [scrollbar-gutter:stable]"
         >
           {pickerPresets.map((preset) => (
             <PresetOption
@@ -444,18 +480,19 @@ export function ModelPresetBadge({
             />
           ))}
         </div>
+        {modelOptionsControl ? <ModelOptionsControl {...modelOptionsControl} /> : null}
         {onManageModels ? (
-          <div className="mt-1 border-t border-border/55 pt-1">
+          <div className="mt-1 shrink-0 border-t border-border/55 pt-1">
             <button
               type="button"
               onClick={openModelSettings}
               className={cn(
                 floatingItemClassName,
                 floatingItemFocusClassName,
-                "flex min-h-9 w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground",
+                "flex min-h-9 w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground max-sm:min-h-11",
               )}
             >
-              <ModelsIcon className="size-4 shrink-0" strokeWidth={1.75} />
+              <ModelsIcon className="size-4 shrink-0" />
               <span>{t("thread.composer.manageModels")}</span>
             </button>
           </div>
@@ -524,8 +561,9 @@ function PresetPill({
   modelDetail,
   provider,
   needsSetup = false,
-  needsAttention = false,
   isHero,
+  compactMeta = false,
+  iconOnly = false,
   offset,
   scale,
 }: {
@@ -533,13 +571,14 @@ function PresetPill({
   modelDetail?: string | null;
   provider?: string | null;
   needsSetup?: boolean;
-  needsAttention?: boolean;
   isHero: boolean;
+  compactMeta?: boolean;
+  iconOnly?: boolean;
   offset?: number;
   scale?: number;
 }) {
+  const showLabel = !iconOnly || needsSetup;
   const labelRef = useRef<HTMLSpanElement | null>(null);
-  const [labelOverflows, setLabelOverflows] = useState(false);
   const inferredProvider = needsSetup
     ? null
     : provider || inferProviderFromModelName(modelDetail || label);
@@ -547,28 +586,38 @@ function PresetPill({
   useLayoutEffect(() => {
     const node = labelRef.current;
     if (!node) return;
-    const update = () => setLabelOverflows(node.scrollWidth > node.clientWidth + 1);
-    update();
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
-    observer?.observe(node);
-    return () => observer?.disconnect();
-  }, [label]);
+    const update = () => node.toggleAttribute("data-overflow", node.scrollWidth > node.clientWidth + 1);
+    if (typeof ResizeObserver === "undefined") { update(); return; }
+    // The initial resize delivery already has layout. The fade changes paint only.
+    const observer = new ResizeObserver(update);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [label, showLabel]);
 
   return (
     <span
       data-needs-setup={needsSetup ? "true" : undefined}
       data-preset-offset={offset}
       className={cn(
-        "composer-model-badge composer-model-pill inline-flex h-full max-w-full min-w-0 shrink-0 items-center rounded-full border border-border/55 bg-card font-medium text-foreground/70",
+        "composer-model-badge composer-model-pill inline-flex h-full max-w-full min-w-0 shrink-0 items-center rounded-full font-medium text-foreground/70",
         "w-fit",
         "transition-[color,background-color,border-color,transform] duration-150 ease-out group-focus-visible:ring-2 group-focus-visible:ring-ring/45",
-        isHero ? "gap-1.5 px-2.5 text-[12px]" : "gap-2 px-3 text-[12.5px]",
+        compactMeta
+          ? cn(
+              "border border-transparent bg-transparent text-[12px] hover:bg-foreground/[0.04]",
+              iconOnly && !needsSetup ? "justify-center px-1.5" : needsSetup ? "px-2.5" : "gap-1.5 ps-2 pe-2.5",
+            )
+          : cn(
+              "border border-border/55 bg-card",
+              isHero
+                ? cn("gap-1.5 text-[12px]", needsSetup ? "px-3.5" : "ps-2.5 pe-3.5")
+                : cn("gap-2 text-[12.5px]", needsSetup ? "px-4" : "ps-3 pe-4"),
+            ),
         needsSetup && "composer-model-pill-setup",
-        needsAttention && "composer-model-pill-setup-attention",
         offset !== undefined && "composer-model-pill-dock",
       )}
       style={scale === undefined ? undefined : {
-        height: `${isHero ? 32 : 36}px`,
+        height: `${compactMeta ? 28 : isHero ? 32 : 36}px`,
         transform: `scale(${scale.toFixed(4)})`,
         zIndex: Math.round(scale * 100),
       }}
@@ -579,18 +628,17 @@ function PresetPill({
           modelDetail={modelDetail}
           provider={inferredProvider}
           testId={`composer-model-logo${inferredProvider ? `-${inferredProvider}` : ""}`}
-          isHero={isHero}
+          isHero={isHero || compactMeta}
         />
       ) : null}
-      <span
-        ref={labelRef}
-        className={cn(
-          "thread-composer-model-label min-w-0 overflow-hidden whitespace-nowrap text-center",
-          labelOverflows && "thread-composer-model-label-fade",
-        )}
-      >
-        {needsSetup ? <SetupPromptLabel label={label} /> : label}
-      </span>
+      {showLabel ? (
+        <span
+          ref={labelRef}
+          className="thread-composer-model-label min-w-0 overflow-hidden whitespace-nowrap text-center leading-[1.25]"
+        >
+          {needsSetup ? <SetupPromptLabel label={label} /> : label}
+        </span>
+      ) : null}
     </span>
   );
 }

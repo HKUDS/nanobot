@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { channelUiPresentation, registeredChannelUiContributions } from "@/channel-plugins/registry";
 import { ChannelLogo } from "@/components/settings/channels/ChannelIdentity";
 import { __clearLogoFallbackCacheForTests } from "@/hooks/useLogoFallback";
-import { logoFallbackUrls } from "@/lib/provider-brand";
 import type { NanobotFeatureInfo } from "@/lib/types";
 
 function feature(name: string): NanobotFeatureInfo {
@@ -31,104 +30,94 @@ describe("channel logos", () => {
   beforeEach(__clearLogoFallbackCacheForTests);
   afterEach(cleanup);
 
-  const remoteChannels = registeredChannelUiContributions()
-    .filter(({ contribution }) => contribution.presentation.logoUrl)
-    .map(({ channel }) => channel);
+  function resetScenario() {
+    cleanup();
+    __clearLogoFallbackCacheForTests();
+  }
 
-  it.each(remoteChannels)("keeps %s in one stable tile while loading", (channel) => {
-    const { container } = render(<ChannelLogo feature={feature(channel)} showBrandLogos />);
-    const icon = container.firstElementChild!;
-    const image = icon.querySelector("img")!;
-    const fallback = icon.querySelector("span")!;
-    const presentation = channelUiPresentation(channel)!;
+  it("loads bundled marks in stable tiles and shows initials without images when no bundled mark exists", () => {
+    const channelsWithBrandMarks = registeredChannelUiContributions()
+      .filter(({ contribution }) => contribution.presentation.logoUrl)
+      .map(({ channel }) => channel);
 
-    expectFootprint(icon);
-    expect(icon).toHaveClass("bg-muted");
-    expect(fallback).toHaveClass("opacity-100");
-    expect(image).toHaveAttribute("src", presentation.logoUrl);
-    expect(image).toHaveAttribute("alt", "");
-    expect(image).toHaveAttribute("referrerpolicy", "no-referrer");
-    expect(image).toHaveClass("object-contain", "opacity-0");
-
-    fireEvent.load(image);
-
-    expectFootprint(icon);
-    expect(fallback).toHaveClass("opacity-0");
-    expect(image).toHaveClass("opacity-100");
-    for (const className of ["invert", "grayscale", "object-cover"]) {
-      expect(image).not.toHaveClass(className);
-    }
-    expect(icon).toHaveClass(presentation.logoLayout === "tile" ? "bg-transparent" : "bg-white");
-    expect(image).toHaveClass(...(presentation.logoLayout === "tile" ? ["h-8", "w-8"] : ["h-6", "w-6"]));
-  });
-
-  it.each(["linear", "feishu", "lark"])("insets unknown %s fallback assets instead of stretching them", (channel) => {
-    const { container } = render(<ChannelLogo feature={feature(channel)} showBrandLogos />);
-    const icon = container.firstElementChild!;
-    const image = icon.querySelector("img")!;
-    fireEvent.load(image);
-    expect(icon).toHaveClass("bg-transparent");
-    expect(image).toHaveClass("h-8", "w-8");
-
-    fireEvent.error(image);
-    expect(icon).toHaveClass("bg-muted");
-    expect(image).toHaveClass("h-6", "w-6", "opacity-0");
-    fireEvent.load(image);
-    expect(icon).toHaveClass("bg-white");
-    expectFootprint(icon);
-  });
-
-  it("falls back to initials after all remote sources fail without changing size", () => {
-    const { container } = render(<ChannelLogo feature={feature("slack")} showBrandLogos />);
-    const icon = container.firstElementChild!;
-    for (const url of logoFallbackUrls(channelUiPresentation("slack")!.logoUrl)) {
+    for (const channel of channelsWithBrandMarks) {
+      resetScenario();
+      const { container } = render(<ChannelLogo feature={feature(channel)} showBrandLogos />);
+      const icon = container.firstElementChild!;
       const image = icon.querySelector("img")!;
-      expect(image).toHaveAttribute("src", url);
-      fireEvent.error(image);
-      expect(container.firstElementChild).toBe(icon);
+      const fallback = icon.querySelector("span")!;
+      const presentation = channelUiPresentation(channel)!;
+
       expectFootprint(icon);
       expect(icon).toHaveClass("bg-muted");
-      expect(icon.querySelector("span")).toHaveClass("opacity-100");
+      expect(fallback).toHaveClass("opacity-100");
+      expect(presentation.logoUrl, `bundled mark ${channel}`).toMatch(/^\/brand\//);
+      expect(image).toHaveAttribute("src", presentation.logoUrl);
+      expect(image).toHaveAttribute("alt", "");
+      expect(image).toHaveAttribute("referrerpolicy", "no-referrer");
+      expect(image).toHaveClass("object-contain", "opacity-0");
+
+      fireEvent.load(image);
+
+      expectFootprint(icon);
+      expect(fallback).toHaveClass("opacity-0");
+      expect(image).toHaveClass("opacity-100");
+      for (const className of ["invert", "grayscale", "object-cover"]) {
+        expect(image).not.toHaveClass(className);
+      }
+      expect(icon).toHaveClass("bg-white");
+      expect(image).toHaveClass("h-6", "w-6");
     }
-    expect(icon.querySelector("img")).toBeNull();
-    expect(icon).toHaveTextContent(channelUiPresentation("slack")!.initials!);
+
+    for (const channel of ["dingtalk", "feishu", "lark", "mochat", "msteams", "napcat", "slack", "wecom"]) {
+      resetScenario();
+      const { container } = render(<ChannelLogo feature={feature(channel)} showBrandLogos />);
+      const icon = container.firstElementChild!;
+      expectFootprint(icon);
+      expect(icon, `initials ${channel}`).toHaveTextContent(channelUiPresentation(channel)!.initials!);
+      expect(icon.querySelector("img")).toBeNull();
+    }
   });
 
-  it("respects the brand logo preference even for cached images", () => {
-    const { container, rerender } = render(<ChannelLogo feature={feature("slack")} showBrandLogos />);
+  it("falls back cleanly when a bundled SVG fails and respects the brand logo toggle for cached images", () => {
+    const qq = render(<ChannelLogo feature={feature("qq")} showBrandLogos />);
+    const qqIcon = qq.container.firstElementChild!;
+    const qqImage = qqIcon.querySelector("img")!;
+    expect(qqImage).toHaveAttribute("src", "/brand/channels/qq.svg");
+    fireEvent.error(qqImage);
+    expect(qq.container.firstElementChild).toBe(qqIcon);
+    expectFootprint(qqIcon);
+    expect(qqIcon).toHaveClass("bg-muted");
+    expect(qqIcon.querySelector("span")).toHaveClass("opacity-100");
+    expect(qqIcon).toHaveTextContent("QQ");
+    expect(qqIcon.querySelector("img")).toBeNull();
+
+    resetScenario();
+
+    const { container, rerender } = render(<ChannelLogo feature={feature("linear")} showBrandLogos />);
     const icon = container.firstElementChild!;
     fireEvent.load(icon.querySelector("img")!);
 
-    rerender(<ChannelLogo feature={feature("slack")} showBrandLogos={false} />);
+    rerender(<ChannelLogo feature={feature("linear")} showBrandLogos={false} />);
     expectFootprint(icon);
     expect(icon.querySelector("img")).toBeNull();
     expect(icon).toHaveClass("bg-muted");
     expect(icon.querySelector("span")).toHaveClass("opacity-100");
 
-    rerender(<ChannelLogo feature={feature("slack")} showBrandLogos />);
+    rerender(<ChannelLogo feature={feature("linear")} showBrandLogos />);
     expect(icon.querySelector("img")).toHaveClass("opacity-100");
     expect(icon).toHaveClass("bg-white");
   });
 
-  it("uses a generic envelope for Email without requesting a vendor logo", () => {
-    const { container } = render(<ChannelLogo feature={feature("email")} showBrandLogos />);
-    expectFootprint(container.firstElementChild!);
-    expect(container.querySelector("svg.lucide-mail")).not.toBeNull();
-    expect(container.querySelector("img")).toBeNull();
+  it("renders the generic Email envelope, local nanobot mark, and unknown channel initials", () => {
+    const email = render(<ChannelLogo feature={feature("email")} showBrandLogos />);
+    expectFootprint(email.container.firstElementChild!);
+    expect(email.container.querySelector('svg[data-icon="mail"]')).not.toBeNull();
+    expect(email.container.querySelector("img")).toBeNull();
     expect(channelUiPresentation("email")?.logoUrl).toBeUndefined();
-  });
 
-  it("falls back to QQ's official favicon rather than its CDN's identity", () => {
-    const { container } = render(<ChannelLogo feature={feature("qq")} showBrandLogos />);
-    const image = container.querySelector("img")!;
-    expect(image).toHaveAttribute("src", channelUiPresentation("qq")!.logoUrl);
-    fireEvent.error(image);
-    expect(image).toHaveAttribute("src", "https://im.qq.com/favicon.ico");
-    fireEvent.load(image);
-    expect(container.firstElementChild).toHaveClass("bg-white");
-  });
+    resetScenario();
 
-  it("keeps the local nanobot mark and unknown channel initials readable", () => {
     const { container, rerender } = render(<ChannelLogo feature={feature("websocket")} showBrandLogos />);
     expectFootprint(container.firstElementChild!);
     expect(container.querySelector("img")).toHaveAttribute("src", "/brand/nanobot_mark.svg");

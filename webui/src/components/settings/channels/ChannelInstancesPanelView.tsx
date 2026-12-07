@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { ChevronDown, Loader2 } from "lucide-react";
+import { LoadingRing } from "@/components/ui/loading-ring";
+import { ChevronDown } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { channelUiPresentation } from "@/channel-plugins/registry";
@@ -23,7 +24,6 @@ import {
 } from "@/components/settings/channels/ChannelIdentity";
 import { Button } from "@/components/ui/button";
 import { useLogoFallback } from "@/hooks/useLogoFallback";
-import { logoFallbackUrls } from "@/lib/provider-brand";
 import type {
   NanobotChannelInstanceInfo,
   NanobotFeatureInfo,
@@ -137,7 +137,7 @@ export function ChannelInstancesPanelView({
         {instances.map((instance) => {
           const expanded = selected?.id === instance.id && editor?.expanded === true;
           const toggling = pendingToggle?.id === instance.id;
-          const checked = toggling ? pendingToggle.checked : instanceToggleChecked(instance);
+          const checked = toggling ? pendingToggle.checked : instance.enabled;
           const instanceSummary = customization.renderInstanceSummary
             ? customization.renderInstanceSummary(instance)
             : instance.id;
@@ -193,14 +193,14 @@ export function ChannelInstancesPanelView({
                     </button>
                   ) : null}
                   {toggling ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" aria-hidden />
+                    <LoadingRing className="h-3.5 w-3.5 text-muted-foreground" />
                   ) : null}
                   <ToggleButton
                     checked={checked}
                     disabled={
                       Boolean(pendingToggle)
                       || savingFields
-                      || !instance.configured
+                      || (!instance.enabled && !instance.configured)
                     }
                     ariaLabel={customization.toggleAriaLabel?.(instance)
                       ?? t("settings.channels.toggleInstance", {
@@ -252,11 +252,11 @@ export function ChannelInstancesPanelView({
                             type="submit"
                             size="sm"
                             variant="secondary"
-                            className="h-8 rounded-full bg-muted/70 px-3 text-[12px] font-semibold settings-hover"
+                            className="h-8 rounded-full bg-muted/70 px-3.5 text-[12px] font-semibold settings-hover"
                             disabled={savingFields || Boolean(pendingToggle)}
                           >
                             {savingFields ? (
-                              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden />
+                              <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
                             ) : null}
                             {tx("settings.channels.saveSettings", "Save settings")}
                           </Button>
@@ -290,10 +290,6 @@ function channelInstanceDisplayName(instance: NanobotChannelInstanceInfo): strin
   return instance.id;
 }
 
-function instanceToggleChecked(instance: NanobotChannelInstanceInfo): boolean {
-  return instance.runtime_status === "running" || instance.runtime_status === "starting";
-}
-
 function ChannelInstanceStatusBadge({
   instance,
   configuredLabel,
@@ -323,7 +319,7 @@ function ChannelInstanceStatusBadge({
   return (
     <span
       className={cn(
-        "inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] font-medium",
+        "inline-flex shrink-0 items-center gap-1.5 rounded-full ps-2.5 pe-3 py-1 text-[11.5px] font-medium",
         channelValidationStatusClass(status),
       )}
     >
@@ -344,8 +340,8 @@ function ChannelInstanceAvatar({
 }) {
   const presentation = channelUiPresentation(feature.name, feature.webui);
   const [avatarFailed, setAvatarFailed] = useState(false);
-  const fallbackLogoUrls = useMemo(() => logoFallbackUrls(presentation?.logoUrl), [presentation?.logoUrl]);
-  const { logoUrl, onLogoError, onLogoLoad } = useLogoFallback(fallbackLogoUrls);
+  const brandLogoUrl = presentation?.logoUrl;
+  const { logoUrl, onLogoError, onLogoLoad } = useLogoFallback(brandLogoUrl ? [brandLogoUrl] : undefined);
   const remoteAvatarUrl = !avatarFailed ? instance.avatar_url?.trim() : "";
   const imageUrl = remoteAvatarUrl || (showBrandLogos ? logoUrl : "");
   const Icon = presentation?.icon;
@@ -382,7 +378,7 @@ function ChannelInstanceAvatar({
           onError={onLogoError}
         />
       ) : Icon ? (
-        <Icon className="h-5 w-5" strokeWidth={2.25} />
+        <Icon className="h-5 w-5" />
       ) : (
         initials
       )}

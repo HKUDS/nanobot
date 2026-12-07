@@ -1,8 +1,7 @@
-"""One-time JSONL import, introduced in 0.3.6 and removed in 0.5.0.
+"""One-time JSONL import, supported from 0.3.6 through 0.5.0.
 
-0.4.x is the final migration release line. Older installations must pass through
-that line before upgrading to 0.5.0. Workspace sources move to private backups
-after the import commits; failed imports leave their source files unchanged.
+Workspace sources move to private backups after the import commits;
+failed imports leave their source files unchanged.
 """
 
 from __future__ import annotations
@@ -26,9 +25,7 @@ from nanobot.session.manager import Session
 if TYPE_CHECKING:
     from nanobot.session.sqlite_store import SqliteSessionStore
 
-INTRODUCED_VERSION = "0.3.6"
-LAST_SUPPORTED_RELEASE_LINE = "0.4.x"
-SUNSET_VERSION = "0.5.0"
+SUNSET_VERSION = "0.5.1"
 WORKSPACE_BACKUP_DIR = "jsonl-backup"
 _WORKSPACE_SOURCES_KEY = "jsonl_workspace_sources"
 

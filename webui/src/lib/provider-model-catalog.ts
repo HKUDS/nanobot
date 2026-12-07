@@ -12,7 +12,7 @@ export function isCatalogAvailable(payload: ProviderModelsPayload | null): boole
 }
 
 function catalogFailed(payload: ProviderModelsPayload): boolean {
-  return payload.status === "error" || Boolean(payload.error_kind)
+  return payload.status === "error" || payload.status === "auth_error" || Boolean(payload.error_kind)
     || payload.source === "stale" || payload.source === "fallback";
 }
 
@@ -76,4 +76,9 @@ export function getProviderModelCatalog(revision: object, token: string, provide
     entries.set(key, catalog);
   }
   return catalog;
+}
+
+/** Shared recommendations for both the settings picker and current-chat controls. */
+export function reasoningEffortValues(payload: ProviderModelsPayload | null, model: string, savedValues?: string[]): string[] {
+  return [...new Set((payload?.models.find((entry) => entry.id === model)?.reasoning_efforts ?? savedValues ?? []).filter(Boolean))];
 }

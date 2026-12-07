@@ -1,5 +1,5 @@
 import { useRef, useState, type CSSProperties, type ReactNode } from "react";
-import type { LucideIcon } from "lucide-react";
+import type { IconComponent } from "@/icons";
 
 import { StreamingLabelSheen } from "@/components/ui/streaming-label-sheen";
 import { formControlFocusClassName } from "@/components/ui/form-control";
@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 export type ActivityStepTone = "neutral" | "active" | "success" | "error";
 
 export interface ActivityStepProps {
-  icon?: LucideIcon;
+  icon?: IconComponent;
   marker?: ReactNode;
   markerLabel?: string;
   showMarker?: boolean;
@@ -52,8 +52,9 @@ export function ActivityStep({
   const textLabel = typeof label === "string" ? [label, detail].filter(Boolean).join("\n") : undefined;
   const activityMarker = (
     <span
+      data-activity-marker=""
       className={cn(
-        "flex h-5 w-[1.125rem] shrink-0 items-start justify-center pt-[3px]",
+        "flex h-5 w-[1.125rem] shrink-0 items-center justify-center",
         markerLabel && ["rounded-sm", formControlFocusClassName],
       )}
       aria-hidden={markerLabel ? undefined : true}
@@ -69,7 +70,7 @@ export function ActivityStep({
             markerClassName,
           )}
         >
-          {Icon ? <Icon className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden /> : null}
+          {Icon ? <Icon className="h-3.5 w-3.5" aria-hidden /> : null}
         </span>
       )}
     </span>

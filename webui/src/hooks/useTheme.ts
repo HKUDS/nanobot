@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
+import { finishSessionTransition } from "@/components/thread/session-transition";
 import "./theme-transition.css";
 
 import { useMediaQuery } from "@/hooks/useMediaQuery";
@@ -65,6 +66,7 @@ export function useTheme(): {
     viewTransition.current = null;
     delete document.documentElement.dataset.themeTransition;
     delete document.documentElement.dataset.themeSnapshot;
+    delete document.documentElement.dataset.themeFade;
   }, []);
 
   useEffect(() => {
@@ -93,9 +95,11 @@ export function useTheme(): {
     // Same-palette choices, such as switching to System, must remain selectable.
     if (changesPalette) {
       if (switchTimer.current !== null || viewTransition.current !== null) return;
+      finishSessionTransition();
       root.dataset.themeTransition = next;
       switchTimer.current = setTimeout(() => {
         switchTimer.current = null;
+        delete root.dataset.themeFade;
         if (viewTransition.current === null) delete root.dataset.themeTransition;
       }, 600);
     }
@@ -124,6 +128,7 @@ export function useTheme(): {
       };
       void transition.finished.then(release, release);
     } else {
+      if (changesPalette) root.dataset.themeFade = next;
       setPreference(value);
     }
     // Only user choices persist. Resolved system changes and other tabs never write back.

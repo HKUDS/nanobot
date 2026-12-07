@@ -1,26 +1,29 @@
-"""Runtime path helpers derived from the active config context."""
-
 from __future__ import annotations
 
 from pathlib import Path
 
-from nanobot.config.home import get_home_path
+from nanobot.config.home import get_home_path, get_selected_home_path
 from nanobot.utils.file_io import ensure_dir
+
+MEMORY_JOURNAL_PATH = Path("memory/history.jsonl")
+MEMORY_CURSOR_PATH = Path("memory/.cursor")
+DREAM_CURSOR_PATH = Path("memory/.dream_cursor")
 
 
 def get_config_path() -> Path:
-    """Get the configuration file path (lazy import to break circular dependency).
-
-    Delegates to ``nanobot.config.loader.get_config_path`` at call time so
-    that importing this module never triggers a circular import during startup.
-    """
+    """Import the loader lazily to avoid a startup import cycle."""
     from nanobot.config.loader import get_config_path as _loader_get_config_path
     return _loader_get_config_path()
 
 
-def get_data_dir() -> Path:
-    """Return the instance-level runtime data directory."""
-    return ensure_dir(get_config_path().parent)
+def resolve_data_dir(config_path: Path | None = None) -> Path:
+    """Locate instance state without creating directories during inspection."""
+    return get_selected_home_path() or (config_path or get_config_path()).parent
+
+
+def get_data_dir(config_path: Path | None = None) -> Path:
+    """Ensure the selected home, or the legacy config directory when no home was given."""
+    return ensure_dir(resolve_data_dir(config_path))
 
 
 def get_runtime_subdir(name: str) -> Path:
@@ -53,6 +56,10 @@ def get_workspace_path(workspace: str | Path | None = None) -> Path:
     """Resolve and ensure the agent workspace path."""
     path = Path(workspace).expanduser() if workspace else get_home_path() / "workspace"
     return ensure_dir(path)
+
+
+def get_shared_skills_dir() -> Path:
+    return Path.home().resolve() / ".agents" / "skills"
 
 
 def is_default_workspace(workspace: str | Path | None) -> bool:

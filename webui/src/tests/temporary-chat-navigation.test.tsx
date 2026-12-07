@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "@/App";
+import { openOverview } from "./open-overview";
 import { ThreadMessageCache } from "@/lib/thread-message-cache";
 import { FilePreviewStore } from "@/hooks/useFilePreviewState";
 import type { InboundEvent, Outbound } from "@/lib/types";
@@ -10,6 +11,7 @@ import { canonicalThreadPayload } from "./thread-test-payload";
 
 let groupedTopics = false;
 let withFiles = false;
+let withPairing = false;
 const previewFile = (path: string) => ({
   path: `/workspace/${path}`, display_path: path, project_path: "/workspace",
   language: "text", content: `Preview of ${path}`, size: 20, truncated: false,
@@ -21,7 +23,6 @@ vi.mock("@/lib/bootstrap", async (importOriginal) => ({
   deriveWsUrl: () => "ws://test",
 }));
 
-// Only the network is fake: App, the workbench, stream hook and multiplexed client are real.
 class TestSocket {
   static current: TestSocket;
   readyState = 0;
@@ -54,7 +55,7 @@ class TestSocket {
     this.sent.push(frame);
     if (frame.type === "new_temporary_chat") {
       const chatId = `00000000-0000-4000-8000-${String(++this.nextChat).padStart(12, "0")}`;
-      queueMicrotask(() => this.receive({ event: "attached", chat_id: chatId, temporary: true }));
+      queueMicrotask(() => this.receive({ event: "attached", chat_id: chatId, temporary: true, request_id: frame.request_id }));
     } else if (frame.type === "set_sidebar_state") {
       queueMicrotask(() => this.receive({ event: "sidebar_state_updated", state: frame.state }));
     } else if (frame.type === "webui_request" && frame.action === "temporary_chat.file_preview") {
@@ -68,7 +69,39 @@ class TestSocket {
   }
 }
 
+async function openNewTopic() {
+  const newTopic = await screen.findByTestId("topbar-new-chat-button");
+  if (!screen.queryByRole("button", { name: "Temporary chat" })) {
+    fireEvent.click(newTopic);
+  }
+  await screen.findByRole("button", { name: "Temporary chat" });
+}
+
+function escapeRegExp(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function ensureSwitcherOpen() {
+  if (!screen.queryByTestId("topbar-session-switcher-popover")) {
+    fireEvent.pointerDown(screen.getByTestId("topbar-session-switcher"), { button: 0 });
+  }
+  return screen.getByTestId("topbar-session-switcher-popover");
+}
+
+function findTopicButton(container: HTMLElement, name: string) {
+  const exact = within(container).queryAllByRole("button", { name });
+  if (exact.length > 0) return exact[exact.length - 1];
+  const exactMenu = within(container).queryAllByRole("menuitem", { name });
+  if (exactMenu.length > 0) return exactMenu[exactMenu.length - 1];
+  const pattern = new RegExp(`^${escapeRegExp(name)}(?:\\b|\\s|$)`);
+  const prefixed = within(container).queryAllByRole("button", { name: pattern });
+  if (prefixed.length > 0) return prefixed[prefixed.length - 1];
+  const prefixedMenu = within(container).getAllByRole("menuitem", { name: pattern });
+  return prefixedMenu[prefixedMenu.length - 1];
+}
+
 async function startTemporaryChat(text: string) {
+  await openNewTopic();
   fireEvent.click(await screen.findByRole("button", { name: "Temporary chat" }));
   fireEvent.change(screen.getByLabelText("Message input"), { target: { value: text } });
   fireEvent.click(screen.getByRole("button", { name: "Send message" }));
@@ -90,8 +123,93 @@ async function startTemporaryChat(text: string) {
 }
 
 async function selectTopic(name: string) {
-  const sidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
-  fireEvent.click(within(sidebar).getByRole("button", { name }));
+  if (name === "New topic") {
+    fireEvent.click(screen.getByTestId("topbar-new-chat-button"));
+    return;
+  }
+  const activeClose = within(screen.getByTestId("workspace-top-bar")).queryByRole("button", { name });
+  if (name.startsWith("Close temporary chat:") && activeClose) {
+    fireEvent.click(activeClose);
+    return;
+  }
+  if (name.startsWith("Close temporary chat:") && screen.queryByTestId("topbar-session-switcher")) {
+    const popover = ensureSwitcherOpen();
+    fireEvent.click(findTopicButton(popover, name));
+    return;
+  }
+  const overview = await openOverview();
+  const rows = Array.from(overview.querySelectorAll<HTMLButtonElement>("button[data-mission-session-row]"));
+  const row = rows.find((node) => within(node).queryByText(name, { exact: true }));
+  fireEvent.click(row ?? findTopicButton(overview, name));
+}
+
+function setupScenario() {
+  vi.mocked(fetchBootstrap).mockReset().mockResolvedValue({ token: "test", api_token: "test", ws_path: "/" });
+  groupedTopics = false;
+  withFiles = false;
+  withPairing = false;
+  localStorage.clear();
+  sessionStorage.clear();
+  window.history.replaceState(null, "", "/");
+  vi.stubGlobal("WebSocket", TestSocket);
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+    const path = String(input);
+    if (path === "/api/settings/pairing") {
+      return Response.json({ requests: withPairing ? [{ code: "ABCD-EFGH", channel: "telegram", sender_id: "1" }] : [] });
+    }
+    if (path.split("?")[0] === "/api/sessions") {
+      return Response.json({
+        sessions: ["regular", ...(groupedTopics ? ["child"] : [])].map((id) => ({
+          key: `websocket:${id}`,
+          title: id === "regular" ? "Regular topic" : "Second pane",
+          created_at: "2026-09-01T00:00:00Z",
+          updated_at: "2026-09-01T00:00:00Z",
+        })),
+      });
+    }
+    if (path === "/api/webui/sidebar-state") {
+      if (!groupedTopics) return Response.json({});
+      return Response.json({
+        workbench: {
+          version: 1,
+          tabs: {
+            "tab:websocket:regular": {
+              explicit: true, title: "Regular topic",
+              paneKeys: ["websocket:regular", "websocket:child"], layout: "columns",
+            },
+          },
+        },
+      });
+    }
+    if (path.includes("/file-preview?")) {
+      const query = new URL(path, "http://test").searchParams;
+      if (query.has("metadata")) return Response.json({ path: `/workspace/${query.get("path")}`, relative_path: query.get("path") });
+      return Response.json(query.has("probe") ? { available: true } : previewFile(query.get("path")!));
+    }
+    if (withFiles && path.includes("/webui-thread")) {
+      return Response.json(canonicalThreadPayload({
+        schemaVersion: 3,
+        messages: [{
+          id: "file-reply", role: "assistant", createdAt: 1,
+          content: "Files: [notes.txt](notes.txt) and [second.txt](second.txt). [Website](https://example.com/demo)",
+        }],
+      }));
+    }
+    return new Response(null, { status: 404 });
+  }));
+}
+
+function teardownScenario() {
+  cleanup();
+  if (vi.isFakeTimers()) vi.clearAllTimers();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+}
+
+function resetScenario() {
+  teardownScenario();
+  setupScenario();
 }
 
 describe("temporary chat navigation", () => {
@@ -102,103 +220,78 @@ describe("temporary chat navigation", () => {
     ]);
   });
 
-  beforeEach(() => {
-    vi.mocked(fetchBootstrap).mockReset().mockResolvedValue({ token: "test", api_token: "test", ws_path: "/" });
-    groupedTopics = false;
-    withFiles = false;
-    localStorage.clear();
-    sessionStorage.clear();
-    window.history.replaceState(null, "", "/");
-    vi.stubGlobal("WebSocket", TestSocket);
-    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
-      const path = String(input);
-      if (path === "/api/sessions") {
-        return Response.json({ sessions: ["regular", ...(groupedTopics ? ["child"] : [])].map((id) => ({
-          key: `websocket:${id}`,
-          title: id === "regular" ? "Regular topic" : "Second pane",
-          created_at: "2026-09-01T00:00:00Z",
-          updated_at: "2026-09-01T00:00:00Z",
-        })) });
-      }
-      if (path === "/api/webui/sidebar-state") {
-        if (!groupedTopics) return Response.json({});
-        return Response.json({ workbench: { version: 1, tabs: {
-          "tab:websocket:regular": {
-            explicit: true, title: "Regular topic",
-            paneKeys: ["websocket:regular", "websocket:child"], layout: "columns",
-          },
-        } } });
-      }
-      if (path.includes("/file-preview?")) {
-        const query = new URL(path, "http://test").searchParams;
-        if (query.has("metadata")) return Response.json({ path: `/workspace/${query.get("path")}`, relative_path: query.get("path") });
-        return Response.json(query.has("probe") ? { available: true } : previewFile(query.get("path")!));
-      }
-      if (withFiles && path.includes("/webui-thread")) {
-        return Response.json(canonicalThreadPayload({
-          schemaVersion: 3,
-          messages: [{
-            id: "file-reply", role: "assistant", createdAt: 1,
-            content: "Files: [notes.txt](notes.txt) and [second.txt](second.txt). [Website](https://example.com/demo)",
-          }],
-        }));
-      }
-      return new Response(null, { status: 404 });
-    }));
-  });
+  beforeEach(setupScenario);
+  afterEach(teardownScenario);
 
-  afterEach(() => {
-    cleanup();
-    if (vi.isFakeTimers()) vi.clearAllTimers();
-    vi.useRealTimers();
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
-  });
-
-  it.each(["settings", "apps", "automations", "skills", "channels"])(
-    "opens %s directly without mounting chat or retaining a chat query",
-    async (view) => {
+  it("opens standalone views directly without mounting chat and lets users start a chat while loading", async () => {
+    for (const [view, canonicalHash] of [
+      ["settings", "#/settings"],
+      ["apps", "#/apps"],
+      ["automations", "#/automations"],
+      ["skills", "#/apps?section=skills"],
+      ["channels", "#/apps?section=channels"],
+    ] as const) {
       window.history.replaceState(null, "", `/#/${view}?chat=websocket%3Aregular`);
       render(<App />);
-      await screen.findByRole("button", { name: "Back to chat" });
+      if (view === "settings") {
+        await screen.findByRole("navigation", { name: "Settings sections" });
+      } else {
+        await screen.findByRole("button", { name: "Back to chat" });
+      }
       act(() => TestSocket.current.open());
-      await waitFor(() => expect(window.location.hash).toBe(`#/${view}`));
-      expect(window.history.state.nanobotReturnChat.key).toBe("websocket:regular");
-      expect(screen.queryByTestId("thread-message-region")).not.toBeInTheDocument();
+      await waitFor(() => expect(window.location.hash, view).toBe(canonicalHash));
+      expect(window.history.state.nanobotReturnChat.key, view).toBe("websocket:regular");
+      expect(screen.queryByTestId("thread-message-region"), view).not.toBeInTheDocument();
       const requests = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
-      expect(requests.filter((url) => url.includes("/webui-thread") || url === "/api/commands")).toEqual([]);
-    },
-  );
+      expect(requests.filter((url) => url.includes("/webui-thread") || url === "/api/commands"), view).toEqual([]);
+      resetScenario();
+    }
 
-  it("restores the return destination after refreshing a clean settings URL", async () => {
+    const original = vi.mocked(fetch).getMockImplementation()!;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    vi.stubGlobal("fetch", vi.fn(async (...args: Parameters<typeof fetch>) => {
+      if (String(args[0]).split("?")[0] === "/api/sessions") await gate;
+      return original(...args);
+    }));
+    render(<App />);
+    fireEvent.click(await screen.findByTestId("topbar-new-chat-button"));
+    await screen.findByLabelText("Message input");
+    await act(async () => { release(); });
+    expect(window.location.hash).toBe("#/new");
+    expect(screen.getByLabelText("Message input")).toBeInTheDocument();
+  });
+
+  it("restores return destinations from settings for regular refreshes and temporary chats", async () => {
     const first = render(<App />);
-    await screen.findByRole("button", { name: "Temporary chat" });
+    await screen.findByTestId("workspace-top-bar");
     act(() => TestSocket.current.open());
     await selectTopic("Regular topic");
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    await screen.findByRole("button", { name: "Back to chat" });
+    fireEvent.pointerDown(screen.getByTestId("topbar-global-menu"), { button: 0, ctrlKey: false });
+    fireEvent.click(await screen.findByRole("menuitem", { name: /^Settings/ }));
+    await screen.findByRole("navigation", { name: "Settings sections" });
     expect(window.location.hash).toBe("#/settings");
     first.unmount();
     vi.mocked(fetch).mockClear();
     render(<App />);
-    await screen.findByRole("button", { name: "Back to chat" });
+    await screen.findByRole("navigation", { name: "Settings sections" });
     act(() => TestSocket.current.open());
     expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes("/webui-thread"))).toEqual([]);
-    fireEvent.click(screen.getByRole("button", { name: "Back to chat" }));
+    fireEvent.click(screen.getByTestId("topbar-back-to-chat"));
     await waitFor(() => expect(window.location.hash).toBe("#/chat/websocket%3Aregular"));
     await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("/webui-thread"))).toBe(true));
-  });
+    resetScenario();
 
-  it("returns from settings to the same temporary chat and keeps its live messages", async () => {
     render(<App />);
-    await screen.findByRole("button", { name: "Temporary chat" });
+    await openNewTopic();
     act(() => TestSocket.current.open());
     const chatId = await startTemporaryChat("Temporary navigation check");
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    await screen.findByRole("button", { name: "Back to chat" });
+    fireEvent.pointerDown(screen.getByTestId("topbar-global-menu"), { button: 0, ctrlKey: false });
+    fireEvent.click(await screen.findByRole("menuitem", { name: /^Settings/ }));
+    await screen.findByRole("navigation", { name: "Settings sections" });
     expect(window.location.hash).toBe("#/settings");
     act(() => TestSocket.current.receive({ event: "message", chat_id: chatId, text: "Reply while in settings" }));
-    fireEvent.click(screen.getByRole("button", { name: "Back to chat" }));
+    fireEvent.click(screen.getByTestId("topbar-back-to-chat"));
     await waitFor(() => expect(window.location.hash).toBe(`#/temporary/${chatId}`));
     await screen.findByText("Reply while in settings");
     expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes(chatId))).toEqual([]);
@@ -211,7 +304,7 @@ describe("temporary chat navigation", () => {
       .mockResolvedValueOnce({ token: "old", api_token: "old", ws_path: "/", expires_in: 30 })
       .mockResolvedValue({ token: "renewed", api_token: "renewed", ws_path: "/", expires_in: 300 });
     render(<App />);
-    await screen.findByRole("button", { name: "Temporary chat" });
+    await screen.findByTestId("workspace-top-bar");
     act(() => TestSocket.current.open());
     await selectTopic("Regular topic");
     fireEvent.click(await screen.findByRole("button", { name: "notes.txt" }));
@@ -222,7 +315,6 @@ describe("temporary chat navigation", () => {
     expect(fullPreviewRequests()).toHaveLength(1);
     await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
     expect(fetchBootstrap).toHaveBeenCalledTimes(2);
-    // Lazy syntax highlighting can replace text spans independently of token refresh.
     expect(screen.getByTestId("file-preview-panel")).toBe(panel);
     expect(screen.getByText("Preview of notes.txt")).toBeInTheDocument();
     expect(fullPreviewRequests()).toHaveLength(1);
@@ -231,7 +323,7 @@ describe("temporary chat navigation", () => {
     expect(new Headers(fullPreviewRequests().at(-1)?.[1]?.headers).get("Authorization")).toBe("Bearer renewed");
   });
 
-  it.each([false, true])("restores file previews after pane navigation (temporary=%s)", async (temporary) => {
+  async function verifyFilePreviewRestoration(temporary: boolean) {
     withFiles = true;
     groupedTopics = true;
     vi.stubGlobal("matchMedia", (query: string) => ({
@@ -239,7 +331,7 @@ describe("temporary chat navigation", () => {
       addEventListener: vi.fn(), removeEventListener: vi.fn(),
     }));
     render(<App />);
-    await screen.findByRole("button", { name: "Temporary chat" });
+    await openNewTopic();
     act(() => TestSocket.current.open());
     if (temporary) {
       const chatId = await startTemporaryChat("Show example files");
@@ -302,7 +394,6 @@ describe("temporary chat navigation", () => {
     expect(screen.getByRole("tab", { name: "notes.txt" })).toHaveAttribute("aria-selected", "true");
     expect(screen.queryByText("Preview of second.txt")).not.toBeInTheDocument();
 
-    // Explicit close must stick even if switching interrupts the close animation.
     fireEvent.click(screen.getByRole("button", { name: "Close preview pane" }));
     await selectTopic("Second pane");
     await selectTopic(temporary ? "Show example files" : "Regular topic");
@@ -317,12 +408,20 @@ describe("temporary chat navigation", () => {
       expect(JSON.stringify(values)).not.toContain("/workspace/notes.txt");
       expect(JSON.stringify(values)).not.toContain("Preview of notes.txt");
     }
+  }
+
+  it("restores file previews across regular pane navigation", async () => {
+    await verifyFilePreviewRestoration(false);
   });
 
-  it("keeps the sidebar mounted across tabs, deduplicates repeated opens, and handles Escape below dialogs", async () => {
+  it("restores file previews across temporary pane navigation", async () => {
+    await verifyFilePreviewRestoration(true);
+  });
+
+  it("manages preview tabs, Escape priority below dialogs, resize drag, and cleanup on close or disconnect", async () => {
     withFiles = true;
     render(<App />);
-    await screen.findByRole("button", { name: "Temporary chat" });
+    await openNewTopic();
     act(() => TestSocket.current.open());
     await selectTopic("Regular topic");
     fireEvent.click(await screen.findByRole("button", { name: "notes.txt" }));
@@ -340,25 +439,52 @@ describe("temporary chat navigation", () => {
     expect(screen.getAllByRole("tab")).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "notes.txt" }));
     await screen.findByText("Preview of notes.txt");
-    const dialog = document.createElement("div");
-    dialog.setAttribute("role", "dialog");
-    document.body.append(dialog);
-    fireEvent.keyDown(window, { key: "Escape" });
+    withPairing = true;
+    act(() => TestSocket.current.receive({ event: "pairing_changed" }));
+    const dialog = await screen.findByRole("dialog", { name: "Pair account" });
+    fireEvent.keyDown(within(dialog).getByRole("textbox", { name: "Pairing code" }), { key: "Escape" });
     expect(screen.getByTestId("file-preview-panel")).toBeInTheDocument();
-    dialog.remove();
-    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Handle later" }));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    fireEvent.keyDown(screen.getByRole("button", { name: "notes.txt" }), { key: "Escape" });
     await waitFor(() => expect(screen.queryByTestId("file-preview-panel")).not.toBeInTheDocument());
-  });
+    resetScenario();
 
-  it("forgets preview paths on temporary close and disconnect", async () => {
+    withFiles = true;
+    render(<App />);
+    await openNewTopic();
+    act(() => TestSocket.current.open());
+    await selectTopic("Regular topic");
+    fireEvent.click(await screen.findByRole("button", { name: "notes.txt" }));
+    await screen.findByText("Preview of notes.txt");
+    const resizePanel = screen.getByTestId("preview-pane");
+    vi.spyOn(resizePanel.parentElement!, "getBoundingClientRect")
+      .mockReturnValue(DOMRect.fromRect({ width: 1_200 }));
+    fireEvent(window, new Event("resize"));
+    const handle = screen.getByRole("button", { name: "Resize file preview" });
+    const { cursor, userSelect } = document.body.style;
+    fireEvent.pointerDown(handle, { clientX: 700 });
+    expect(document.body.style.cursor).toBe("col-resize");
+    fireEvent.pointerMove(window, { clientX: 570 });
+    fireEvent.pointerUp(window);
+    expect(resizePanel.style.getPropertyValue("--file-preview-width")).toBe("630px");
+    expect(document.body.style.cursor).toBe(cursor);
+
+    fireEvent.pointerDown(handle, { clientX: 600 });
+    fireEvent.click(screen.getByRole("button", { name: "Close notes.txt" }));
+    expect(document.body.style.cursor).toBe(cursor);
+    expect(document.body.style.userSelect).toBe(userSelect);
+    await waitFor(() => expect(resizePanel).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "notes.txt" }));
+    expect(screen.getByTestId("preview-pane").style.getPropertyValue("--file-preview-width")).toBe("630px");
+    resetScenario();
+
     const update = vi.spyOn(FilePreviewStore.prototype, "open");
     render(<App />);
-    await screen.findByRole("button", { name: "Temporary chat" });
+    await openNewTopic();
     act(() => TestSocket.current.open());
     const chatId = await startTemporaryChat("Show example files");
-    act(() => TestSocket.current.receive({
-      event: "message", chat_id: chatId, text: "[notes.txt](notes.txt)",
-    }));
+    act(() => TestSocket.current.receive({ event: "message", chat_id: chatId, text: "[notes.txt](notes.txt)" }));
     fireEvent.click(await screen.findByRole("button", { name: "notes.txt" }));
     await screen.findByText("Preview of notes.txt");
     const store = update.mock.contexts.find((value): value is FilePreviewStore =>
@@ -373,28 +499,41 @@ describe("temporary chat navigation", () => {
     expect(store.get("websocket:regular").tabs).toEqual([]);
   });
 
-  it("keeps messages when navigating to a regular workbench and back", async () => {
+  it("preserves temporary messages across workbench navigation and compact unmounts", async () => {
     render(<App />);
-    await screen.findByRole("button", { name: "Temporary chat" });
+    await openNewTopic();
     act(() => TestSocket.current.open());
     const chatId = await startTemporaryChat("Count from one to three");
-
     await selectTopic("Regular topic");
     await waitFor(() => expect(window.location.hash).toBe("#/chat/websocket%3Aregular"));
     await selectTopic("Count from one to three");
     await waitFor(() => expect(window.location.hash).toBe(`#/temporary/${chatId}`));
+    expect(TestSocket.current.sent.filter((frame) => frame.type === "update_active_dialogue")).toEqual([
+      { type: "update_active_dialogue", key: "websocket:regular", viewed: true, unread: false },
+    ]);
+    expect(within(screen.getByTestId("thread-message-region")).getByText("Count from one to three")).toBeInTheDocument();
+    expect(screen.queryByTestId("thread-welcome-mark")).not.toBeInTheDocument();
+    resetScenario();
 
-    expect(within(screen.getByTestId("thread-message-region")).getByText(
-      "Count from one to three",
-    )).toBeInTheDocument();
-    expect(screen.queryByTestId("hero-greeting")).not.toBeInTheDocument();
+    groupedTopics = true;
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("max-width: 767px"), media: query,
+      addEventListener: vi.fn(), removeEventListener: vi.fn(),
+    }));
+    render(<App />);
+    await openNewTopic();
+    act(() => TestSocket.current.open());
+    await startTemporaryChat("Count from one to three");
+    await selectTopic("Second pane");
+    expect(screen.queryByTestId("workbench-pane-websocket:regular")).not.toBeInTheDocument();
+    await selectTopic("Count from one to three");
+    expect(within(screen.getByTestId("thread-message-region")).getByText("Count from one to three")).toBeInTheDocument();
   });
 
-  it.each(["before leaving", "while away", "after returning"])(
-    "preserves streamed output when the turn finishes %s",
-    async (completion) => {
+  it("preserves streamed output across navigation regardless of turn completion timing", async () => {
+    for (const completion of ["before leaving", "while away", "after returning"] as const) {
       render(<App />);
-      await screen.findByRole("button", { name: "Temporary chat" });
+      await openNewTopic();
       act(() => TestSocket.current.open());
       const chatId = await startTemporaryChat("Count from one to three");
       const socket = TestSocket.current;
@@ -418,83 +557,86 @@ describe("temporary chat navigation", () => {
       }
 
       await waitFor(() => expect(within(screen.getByTestId("thread-message-region"))
-        .getAllByText("one two three")).toHaveLength(1));
+        .getAllByText("one two three"), completion).toHaveLength(1));
       expect(within(screen.getByTestId("thread-message-region"))
-        .getAllByText("Count from one to three")).toHaveLength(1);
-      expect(screen.queryByRole("button", { name: "Stop response" })).not.toBeInTheDocument();
-    },
-  );
+        .getAllByText("Count from one to three"), completion).toHaveLength(1);
+      expect(screen.queryByRole("button", { name: "Stop response" }), completion).not.toBeInTheDocument();
+      resetScenario();
+    }
+  });
 
-  it("keeps temporary messages when a compact workbench unmounts the root pane", async () => {
-    groupedTopics = true;
-    vi.stubGlobal("matchMedia", (query: string) => ({
-      matches: query.includes("max-width: 767px"), media: query,
-      addEventListener: vi.fn(), removeEventListener: vi.fn(),
-    }));
+  it("does not truncate a temporary reply that keeps streaming while away", async () => {
     render(<App />);
-    await screen.findByRole("button", { name: "Temporary chat" });
+    await openNewTopic();
     act(() => TestSocket.current.open());
-    await startTemporaryChat("Count from one to three");
-    await selectTopic("Second pane");
-    expect(screen.queryByTestId("workbench-pane-websocket:regular")).not.toBeInTheDocument();
+    const chatId = await startTemporaryChat("Count from one to three");
+    const turnId = TestSocket.current.sent.find((frame) => frame.type === "message")?.turn_id;
+    await selectTopic("Regular topic");
+    const chunks = Array.from({ length: 2_010 }, (_, i) => `word${i} `);
+    act(() => {
+      for (const text of chunks) {
+        TestSocket.current.receive({ event: "delta", chat_id: chatId, turn_id: turnId, text });
+      }
+      TestSocket.current.receive({ event: "turn_end", chat_id: chatId, turn_id: turnId });
+    });
     await selectTopic("Count from one to three");
-    expect(within(screen.getByTestId("thread-message-region"))
-      .getByText("Count from one to three")).toBeInTheDocument();
+    await waitFor(() => expect(within(screen.getByTestId("thread-message-region"))
+      .getAllByText(chunks.join("").trim())).toHaveLength(1));
   });
 
   it("retains deltas received just before switching away, before the next paint", async () => {
     render(<App />);
-    await screen.findByRole("button", { name: "Temporary chat" });
+    await openNewTopic();
     act(() => TestSocket.current.open());
-    const chatId = await startTemporaryChat("Count from one to three");
-    const turnId = TestSocket.current.sent.find((frame) => frame.type === "message")?.turn_id;
+    const deltaChatId = await startTemporaryChat("Count from one to three");
+    const deltaTurnId = TestSocket.current.sent.find((frame) => frame.type === "message")?.turn_id;
+    const deltaPopover = ensureSwitcherOpen();
     act(() => {
-      TestSocket.current.receive({ event: "delta", chat_id: chatId, turn_id: turnId, text: "one" });
-      const sidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
-      fireEvent.click(within(sidebar).getByRole("button", { name: "Regular topic" }));
+      TestSocket.current.receive({ event: "delta", chat_id: deltaChatId, turn_id: deltaTurnId, text: "one" });
+      fireEvent.click(findTopicButton(deltaPopover, "Regular topic"));
     });
     await selectTopic("Count from one to three");
     await waitFor(() => expect(within(screen.getByTestId("thread-message-region"))
       .getAllByText("one")).toHaveLength(1));
   });
 
-  it.each(["stream_end", "turn_end", "message"] as const)(
-    "retains a received %s when navigation unmounts the pane before React commits",
-    async (event) => {
+  it("retains terminal events when navigation unmounts the pane before React commits", async () => {
+    for (const event of ["stream_end", "turn_end", "message"] as const) {
       groupedTopics = true;
       vi.stubGlobal("matchMedia", (query: string) => ({
         matches: query.includes("max-width: 767px"), media: query,
         addEventListener: vi.fn(), removeEventListener: vi.fn(),
       }));
       render(<App />);
-      await screen.findByRole("button", { name: "Temporary chat" });
+      await openNewTopic();
       act(() => TestSocket.current.open());
       const chatId = await startTemporaryChat("Count from one to three");
       const turnId = TestSocket.current.sent.find((frame) => frame.type === "message")?.turn_id;
+      const popover = ensureSwitcherOpen();
       act(() => {
         if (event !== "message") {
           TestSocket.current.receive({ event: "delta", chat_id: chatId, turn_id: turnId, text: "one two three" });
         }
         TestSocket.current.receive({ event, chat_id: chatId, turn_id: turnId, text: "one two three" });
-        const sidebar = screen.getByRole("navigation", { name: "Sidebar navigation" });
-        fireEvent.click(within(sidebar).getByRole("button", { name: "Second pane" }));
+        fireEvent.click(findTopicButton(popover, "Second pane"));
       });
-      expect(screen.queryByTestId("workbench-pane-websocket:regular")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("workbench-pane-websocket:regular"), event).not.toBeInTheDocument();
       await selectTopic("Count from one to three");
       const region = screen.getByTestId("thread-message-region");
-      expect(region.textContent).toContain("one two three");
-      expect(within(region).getAllByText("one two three")).toHaveLength(1);
-      expect(within(region).getAllByText("Count from one to three")).toHaveLength(1);
+      expect(region.textContent, event).toContain("one two three");
+      expect(within(region).getAllByText("one two three"), event).toHaveLength(1);
+      expect(within(region).getAllByText("Count from one to three"), event).toHaveLength(1);
       if (event === "turn_end") {
         expect(screen.queryByRole("button", { name: "Stop response" })).not.toBeInTheDocument();
       }
-    },
-  );
+      resetScenario();
+    }
+  });
 
-  it("keeps multiple temporary chats isolated and releases the closed chat's cache", async () => {
+  it("isolates multiple temporary chats and clears caches on explicit close or disconnect", async () => {
     const deleteCache = vi.spyOn(ThreadMessageCache.prototype, "delete");
     render(<App />);
-    await screen.findByRole("button", { name: "Temporary chat" });
+    await openNewTopic();
     act(() => TestSocket.current.open());
     const firstChatId = await startTemporaryChat("Count from one to three");
     const firstTurnId = TestSocket.current.sent.find((frame) => frame.type === "message")?.turn_id;
@@ -509,11 +651,9 @@ describe("temporary chat navigation", () => {
     await selectTopic("Count from one to three");
     await waitFor(() => expect(within(screen.getByTestId("thread-message-region"))
       .getAllByText("one two three")).toHaveLength(1));
-    expect(within(screen.getByTestId("thread-message-region"))
-      .queryByText("List three colors")).not.toBeInTheDocument();
+    expect(within(screen.getByTestId("thread-message-region")).queryByText("List three colors")).not.toBeInTheDocument();
     await selectTopic("List three colors");
-    expect(within(screen.getByTestId("thread-message-region"))
-      .getAllByText("List three colors")).toHaveLength(1);
+    expect(within(screen.getByTestId("thread-message-region")).getAllByText("List three colors")).toHaveLength(1);
 
     await selectTopic("Close temporary chat: Count from one to three");
     expect(deleteCache).toHaveBeenCalledWith(firstChatId);
@@ -521,14 +661,13 @@ describe("temporary chat navigation", () => {
     expect(window.location.hash).toBe(`#/temporary/${secondChatId}`);
     await selectTopic("Close temporary chat: List three colors");
     expect(deleteCache).toHaveBeenCalledWith(secondChatId);
-    expect(await screen.findByTestId("hero-greeting")).toBeInTheDocument();
+    expect(await screen.findByTestId("thread-welcome-mark")).toBeInTheDocument();
     for (const cache of deleteCache.mock.contexts) {
       if (!(cache instanceof ThreadMessageCache)) throw new Error("Expected thread message cache");
       expect(cache.get(firstChatId)).toBeUndefined();
       expect(cache.get(secondChatId)).toBeUndefined();
     }
 
-    // No history reads, sidebar persistence or browser storage may contain these chats.
     const requests = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
     for (const chatId of [firstChatId, secondChatId]) {
       expect(requests.some((url) => url.includes(chatId))).toBe(false);
@@ -536,47 +675,24 @@ describe("temporary chat navigation", () => {
         .not.toContain(chatId);
     }
     for (const storage of [localStorage, sessionStorage]) {
-      const values = Array.from({ length: storage.length }, (_, index) => storage.getItem(storage.key(index)!));
+      const values = Array.from({ length: storage.length }, (_, i) => storage.getItem(storage.key(i)!));
       expect(JSON.stringify(values)).not.toMatch(/Count from one to three|List three colors|one two three/);
     }
-    deleteCache.mockRestore();
-  });
+    resetScenario();
 
-  it("still ends temporary chats and clears their cache on disconnect", async () => {
-    const deleteCache = vi.spyOn(ThreadMessageCache.prototype, "delete");
+    const disconnectDelete = vi.spyOn(ThreadMessageCache.prototype, "delete");
     render(<App />);
-    await screen.findByRole("button", { name: "Temporary chat" });
+    await openNewTopic();
     act(() => TestSocket.current.open());
     const chatId = await startTemporaryChat("Count from one to three");
     await selectTopic("Regular topic");
-    // Do not let the synthetic disconnected client reconnect after teardown.
     vi.useFakeTimers();
     await act(async () => TestSocket.current.close());
-    expect(deleteCache).toHaveBeenCalledWith(chatId);
-    for (const cache of deleteCache.mock.contexts) {
+    expect(disconnectDelete).toHaveBeenCalledWith(chatId);
+    for (const cache of disconnectDelete.mock.contexts) {
       if (!(cache instanceof ThreadMessageCache)) throw new Error("Expected thread message cache");
       expect(cache.get(chatId)).toBeUndefined();
     }
     expect(screen.queryByRole("button", { name: "Count from one to three" })).not.toBeInTheDocument();
-    deleteCache.mockRestore();
-  });
-
-  it("does not truncate a temporary reply that keeps streaming while away", async () => {
-    render(<App />);
-    await screen.findByRole("button", { name: "Temporary chat" });
-    act(() => TestSocket.current.open());
-    const chatId = await startTemporaryChat("Count from one to three");
-    const turnId = TestSocket.current.sent.find((frame) => frame.type === "message")?.turn_id;
-    await selectTopic("Regular topic");
-    const chunks = Array.from({ length: 2_010 }, (_, index) => `word${index} `);
-    act(() => {
-      for (const text of chunks) {
-        TestSocket.current.receive({ event: "delta", chat_id: chatId, turn_id: turnId, text });
-      }
-      TestSocket.current.receive({ event: "turn_end", chat_id: chatId, turn_id: turnId });
-    });
-    await selectTopic("Count from one to three");
-    await waitFor(() => expect(within(screen.getByTestId("thread-message-region"))
-      .getAllByText(chunks.join("").trim())).toHaveLength(1));
   });
 });

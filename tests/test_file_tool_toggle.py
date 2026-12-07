@@ -9,7 +9,6 @@ from nanobot.config.schema import Config, ToolsConfig
 
 FILE_TOOL_NAMES = {
     "apply_patch",
-    "edit_file",
     "find_files",
     "grep",
     "rg",

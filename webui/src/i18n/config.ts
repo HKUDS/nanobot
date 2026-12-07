@@ -11,6 +11,7 @@ export const supportedLocales = [
   { code: "pt-BR", nativeLabel: "Português (Brasil)" },
   { code: "vi", nativeLabel: "Tiếng Việt" },
   { code: "id", nativeLabel: "Bahasa Indonesia" },
+  { code: "he", nativeLabel: "עברית" },
 ] as const;
 
 export type SupportedLocale = (typeof supportedLocales)[number]["code"];
@@ -62,7 +63,9 @@ function readStoredLocale(): SupportedLocale | null {
 }
 
 export function resolveInitialLocale(): SupportedLocale {
-  return readStoredLocale() ?? defaultLocale;
+  return readStoredLocale() ?? normalizeLocale(
+    typeof navigator === "undefined" ? null : navigator.languages?.[0] || navigator.language,
+  );
 }
 
 export function persistLocale(locale: SupportedLocale): void {

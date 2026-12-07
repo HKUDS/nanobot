@@ -1,10 +1,10 @@
-"""Configuration loading utilities."""
-
 import json
 import os
 import re
+import threading
+from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Any, cast, overload
+from typing import Any, TypeVar, cast, overload
 
 from pydantic import BaseModel, ValidationError
 from pydantic_settings import SettingsError
@@ -15,19 +15,28 @@ from nanobot.config.network import NetworkConfig
 from nanobot.config.schema import Config
 from nanobot.utils.file_io import write_text_atomic
 
-# Global variable to store current config path (for multi-instance support)
 _current_config_path: Path | None = None
+_CONFIG_CACHE_LOCK = threading.Lock()
+_CONFIG_CACHE_MAX = 8
+_CONFIG_CACHE: dict[
+    tuple[str, int, int, int, tuple[tuple[str, str], ...]],
+    Config,
+] = {}
+
+
+def _nanobot_env_fingerprint() -> tuple[tuple[str, str], ...]:
+    return tuple(sorted((k, v) for k, v in os.environ.items() if k.startswith("NANOBOT_")))
 
 
 def _as_config_object(value: object) -> dict[str, Any] | None:
-    """Narrow an untrusted JSON configuration value to an object."""
     return cast(dict[str, Any], value) if isinstance(value, dict) else None
 
 
-def set_config_path(path: Path) -> None:
-    """Set the current config path (used to derive data directory)."""
+def set_config_path(path: Path | None) -> Path | None:
+    """Set the current config path and return the previous override, if any."""
     global _current_config_path
-    _current_config_path = path
+    previous, _current_config_path = _current_config_path, path
+    return previous
 
 
 def get_config_path() -> Path:
@@ -38,20 +47,37 @@ def get_config_path() -> Path:
 
 
 def load_config(config_path: Path | None = None) -> Config:
-    """
-    Load configuration from file or create default.
+    """Read runtime settings, including environment-only installations."""
+    return _load_config(config_path or get_config_path(), Config)[0]
 
-    Args:
-        config_path: Optional path to config file. Uses default if not provided.
 
-    Returns:
-        Loaded configuration object.
-    """
-    path = config_path or get_config_path()
+def load_config_for_setup(config_path: Path | None = None) -> tuple[Config, bool]:
+    """Return the profile and whether setup is creating it rather than loading it."""
+    return _load_config(config_path or get_config_path(), Config.for_new_profile)
 
-    if not path.exists():
+
+def _load_config(path: Path, if_missing: Callable[[], Config]) -> tuple[Config, bool]:
+    try:
+        stat = path.stat()
+        cache_key = (
+            str(path),
+            stat.st_ino,
+            stat.st_mtime_ns,
+            stat.st_size,
+            _nanobot_env_fingerprint(),
+        )
+        with _CONFIG_CACHE_LOCK:
+            cached = _CONFIG_CACHE.get(cache_key)
+        if cached is not None:
+            clone = cached.model_copy(deep=True)
+            clone.bind_source_path(path)
+            _apply_ssrf_whitelist(clone)
+            return clone, False
+        with path.open(encoding="utf-8") as handle:
+            data = json.load(handle)
+    except FileNotFoundError:
         try:
-            config = Config()
+            config = if_missing()
         except SettingsError as exc:
             raise ConfigLoadError(
                 path,
@@ -70,11 +96,7 @@ def load_config(config_path: Path | None = None) -> Config:
             ) from exc
         config.bind_source_path(path)
         _apply_ssrf_whitelist(config)
-        return config
-
-    try:
-        with path.open(encoding="utf-8") as handle:
-            data = json.load(handle)
+        return config, True
     except json.JSONDecodeError as exc:
         raise ConfigLoadError(
             path,
@@ -126,11 +148,14 @@ def load_config(config_path: Path | None = None) -> Config:
 
     config.bind_source_path(path)
     _apply_ssrf_whitelist(config)
-    return config
+    with _CONFIG_CACHE_LOCK:
+        if len(_CONFIG_CACHE) >= _CONFIG_CACHE_MAX:
+            _CONFIG_CACHE.pop(next(iter(_CONFIG_CACHE)))
+        _CONFIG_CACHE[cache_key] = config.model_copy(deep=True)
+    return config, False
 
 
 def _apply_ssrf_whitelist(config: Config) -> None:
-    """Apply SSRF whitelist from config to the network security module."""
     from nanobot.security.network import configure_ssrf_whitelist
 
     configure_ssrf_whitelist(config.tools.ssrf_whitelist)
@@ -185,14 +210,15 @@ def merge_missing_defaults(existing: object, defaults: object) -> object:
 
 
 _ENV_REF_PATTERN = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
+_ConfigValue = TypeVar("_ConfigValue")
 
 
 def resolve_config_env_vars(
-    config: Config,
+    config: _ConfigValue,
     *,
     config_path: Path | None = None,
-) -> Config:
-    """Return *config* with ``${VAR}`` env-var references resolved.
+) -> _ConfigValue:
+    """Return a config or config subtree with ``${VAR}`` references resolved.
 
     Walks in place so fields declared with ``exclude=True`` survive;
     returns the same instance when no references are present.
@@ -250,15 +276,11 @@ def _resolve_in_place(obj: Any) -> Any:
             if new is not old:
                 updates[name] = new
         extras = obj.__pydantic_extra__
-        new_extras: dict[str, Any] | None = None
-        if extras:
-            resolved = {k: _resolve_in_place(v) for k, v in extras.items()}
-            if any(resolved[k] is not extras[k] for k in extras):
-                new_extras = resolved
-        if not updates and new_extras is None:
+        new_extras = _resolve_in_place(extras) if extras else extras
+        if not updates and new_extras is extras:
             return obj
-        copy = obj.model_copy(update=updates) if updates else obj.model_copy()
-        if new_extras is not None:
+        copy = obj.model_copy(update=updates)
+        if new_extras is not extras:
             copy.__pydantic_extra__ = new_extras
         return copy
     if isinstance(obj, dict):
@@ -280,45 +302,31 @@ def _resolve_in_place(obj: Any) -> Any:
     return obj
 
 
+def _config_children(obj: Any) -> Iterator[tuple[str | int, Any]]:
+    if isinstance(obj, BaseModel):
+        for name, field in type(obj).model_fields.items():
+            yield field.serialization_alias or field.alias or name, getattr(obj, name)
+        yield from (obj.__pydantic_extra__ or {}).items()
+    elif isinstance(obj, dict):
+        yield from cast(dict[str | int, Any], obj).items()
+    elif isinstance(obj, list):
+        yield from enumerate(cast(list[Any], obj))
+
+
 def _missing_env_issues(
     obj: Any,
     path: tuple[str | int, ...] = (),
-) -> list[ConfigIssue]:
+) -> Iterator[ConfigIssue]:
     if isinstance(obj, str):
-        return [
-            ConfigIssue(
-                path=path,
-                message=f"Environment variable '{name}' is not set.",
-            )
-            for name in dict.fromkeys(_ENV_REF_PATTERN.findall(obj))
-            if name not in os.environ
-        ]
-    if isinstance(obj, BaseModel):
-        issues: list[ConfigIssue] = []
-        for name, field in type(obj).model_fields.items():
-            alias = field.serialization_alias or field.alias or name
-            part = alias
-            issues.extend(_missing_env_issues(getattr(obj, name), (*path, part)))
-        for name, value in (obj.__pydantic_extra__ or {}).items():
-            issues.extend(_missing_env_issues(value, (*path, name)))
-        return issues
-    if isinstance(obj, dict):
-        object_dict = cast(dict[str | int, Any], obj)
-        issues = []
-        for name, value in object_dict.items():
-            part = name
-            issues.extend(_missing_env_issues(value, (*path, part)))
-        return issues
-    if isinstance(obj, list):
-        issues = []
-        for index, value in enumerate(cast(list[Any], obj)):
-            issues.extend(_missing_env_issues(value, (*path, index)))
-        return issues
-    return []
+        for name in dict.fromkeys(_ENV_REF_PATTERN.findall(obj)):
+            if name not in os.environ:
+                yield ConfigIssue(path=path, message=f"Environment variable '{name}' is not set.")
+    else:
+        for key, value in _config_children(obj):
+            yield from _missing_env_issues(value, (*path, key))
 
 
 def _resolve_env_vars(obj: object) -> object:
-    """Recursively resolve ``${VAR}`` patterns in plain strings/dicts/lists."""
     if isinstance(obj, str):
         return _ENV_REF_PATTERN.sub(_env_replace, obj)
     if isinstance(obj, dict):
@@ -342,8 +350,6 @@ def _env_replace(match: re.Match[str]) -> str:
 
 
 def _migrate_config(data: dict[str, Any]) -> dict[str, Any]:
-    """Migrate old config formats to current."""
-    # Move tools.exec.restrictToWorkspace → tools.restrictToWorkspace
     tools_value = data.get("tools", {})
     if not isinstance(tools_value, dict):
         return data

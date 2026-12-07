@@ -15,8 +15,28 @@ for (const width of [390, 1280]) {
 
     if (width === 390) {
       expect(await model.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+      await row.focus();
+      await page.keyboard.press("Tab");
+      await expect(row.getByRole("button", { name: /openai-codex/ })).toBeFocused();
+      await expect(page.getByRole("tooltip")).toContainText("openai-codex/gpt-6.1-sol");
+      await page.keyboard.press("Tab");
+      await expect(page.getByRole("tooltip")).not.toBeVisible();
       await model.hover();
-      await expect(page.getByRole("tooltip")).toHaveText("openai-codex/gpt-6.1-sol");
+      await expect(page.getByRole("tooltip")).toContainText("openai-codex/gpt-6.1-sol");
     }
+
+    await page.getByRole("button", { name: "New preset", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "New preset", exact: true });
+    const imageInput = dialog.getByRole("switch", { name: "Image input", exact: true });
+    await expect(imageInput).toBeVisible();
+    await expect(imageInput).toBeChecked();
+    await imageInput.focus();
+    await imageInput.press("Space");
+    await expect(imageInput).not.toBeChecked();
+    expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(dialog).not.toBeVisible();
+    await page.getByRole("button", { name: "New preset", exact: true }).click();
+    await expect(imageInput).toBeChecked();
   });
 }

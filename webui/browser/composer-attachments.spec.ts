@@ -31,6 +31,7 @@ async function expectAttachmentDetails(page: Page, chip: Locator, name: string, 
   const details = page.getByRole("dialog", { name, exact: true });
   await expect(details.getByText(name, { exact: true })).toBeVisible();
   await expect(details.getByText(size!, { exact: true })).toBeVisible();
+  await expect(info).toHaveCSS("outline-style", "none");
   await page.keyboard.press("Escape");
   await expect(details).toHaveCount(0);
   await expect(info).toBeFocused();
@@ -40,6 +41,58 @@ async function expectAttachmentDetails(page: Page, chip: Locator, name: string, 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("nanobot.locale", "en"));
   await page.route("**/api/**", route => route.fulfill({ json: {} }));
+});
+
+test("locates two same-named pasted images before sending and in the sent sentence", async ({ page }, testInfo) => {
+  await page.route("**/api/media/*/chart.png", async route => {
+    const color = route.request().url().includes("/keep/") ? "#47745d" : "#b06b46";
+    await route.fulfill({ contentType: "image/svg+xml", body: `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="100"><rect width="160" height="100" fill="${color}"/></svg>` });
+  });
+  await page.goto("/browser/fixture.html?case=composer-action&composerVariant=thread&paths");
+  const input = page.getByRole("textbox");
+  await input.fill("Edit ; keep .");
+  for (const [offset, path, value] of [
+    [12, "./keep/chart.png", "Edit ; keep chart.png."],
+    [5, "./edit/chart.png", "Edit chart.png; keep chart.png."],
+  ] as const) {
+    await input.evaluate((node: HTMLTextAreaElement, { offset, path }) => {
+      node.setSelectionRange(offset, offset);
+      const data = new DataTransfer();
+      data.setData("text/plain", path);
+      node.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    }, { offset, path });
+    await expect(input).toHaveValue(value);
+  }
+  await page.reload();
+  await expect(input).toHaveValue("Edit chart.png; keep chart.png.");
+  await input.evaluate((node: HTMLTextAreaElement) => {
+    node.focus();
+    node.setSelectionRange(5, 14);
+  });
+  await page.keyboard.insertText("other.png");
+  await input.press("Control+z");
+  await expect(input).toHaveValue("Edit chart.png; keep chart.png.");
+  await input.press("Control+Shift+z");
+  await expect(input).toHaveValue("Edit other.png; keep chart.png.");
+  await input.press("Control+z");
+  const filenames = page.locator('form [aria-hidden="true"]').getByText("chart.png", { exact: true });
+  await expect(filenames).toHaveCount(2);
+  await input.press("ArrowLeft");
+  const box = (await filenames.first().boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  const target = page.getByTestId("composer-chip").nth(1).getByRole("button", { name: "chart.png", exact: true });
+  await expect(target).toBeFocused();
+  await expect(page.getByRole("tooltip")).toContainText("chart.png");
+  await page.getByRole("button", { name: "Send message", exact: true }).click();
+  const sentRef = page.getByRole("button", { name: "[Image #2: chart.png]", exact: true });
+  await sentRef.hover();
+  await expect(page.getByRole("tooltip")).toHaveText("[Image #2: chart.png]");
+  await expect(sentRef).not.toHaveAttribute("title");
+  await sentRef.click();
+  await expect(page.locator(":focus img")).toHaveAttribute("src", "/api/media/edit/chart.png");
+  await page.getByRole("button", { name: "[Image #1: chart.png]", exact: true }).click();
+  await expect(page.locator(":focus img")).toHaveAttribute("src", "/api/media/keep/chart.png");
+  await page.locator("main").screenshot({ path: testInfo.outputPath("inline-attachments.png") });
 });
 
 for (const { width, dark, variant } of [
@@ -82,12 +135,20 @@ for (const { width, dark, variant } of [
         expect(target.y).toBeCloseTo(box.y + 1);
         await expectAttachmentDetails(page, chip, name, width < 640);
       }
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Shift+Tab");
+      const notes = chips.getByRole("button", { name: "notes.png", exact: true });
+      await expect(notes).toBeFocused();
+      await expect(notes).toHaveCSS("outline-style", "solid");
       const document = chips.filter({ has: page.getByRole("button", { name: "report.pdf", exact: true }) });
-      await expect(document).toHaveText("PDF");
+      await expect(document).toContainText("report.pdf");
+      await expect(document).toContainText("pdf");
+      await expect(document).toContainText(`${files[3].buffer.byteLength} B`);
+      await expect(document).not.toContainText("·");
       await expect(document.getByRole("button", { name: "report.pdf", exact: true })).toHaveAccessibleDescription(`${files[3].buffer.byteLength} B`);
       const documentBox = (await document.boundingBox())!;
-      expect(documentBox.width).toBe(96);
-      expect(documentBox.height).toBe(96);
+      expect(documentBox.width).toBe(176);
+      expect(documentBox.height).toBe(56);
       await expectAttachmentDetails(page, document, "report.pdf", width < 640);
       expect(await page.evaluate(() => window.document.documentElement.scrollWidth)).toBe(width);
       await page.getByRole("textbox").fill("Compare these images with the report.");
@@ -121,7 +182,7 @@ test("shows a readable error card and allows removal of a corrupt image", async 
   const broken = Buffer.from("not a PNG image");
   await page.locator('input[type="file"]').setInputFiles({ name: "broken.png", mimeType: "image/png", buffer: broken });
   const chip = page.getByTestId("composer-chip");
-  await expect(chip.getByRole("button", { name: "broken.png", exact: true })).toHaveText("PNG");
+  await expect(chip.getByRole("button", { name: "broken.png", exact: true })).toHaveText("png");
   await expect(chip.getByText("File doesn't look like a real image", { exact: true })).toBeVisible();
   await expectAttachmentDetails(page, chip, "broken.png");
   await expect(page.getByRole("button", { name: "Send message", exact: true })).toBeDisabled();

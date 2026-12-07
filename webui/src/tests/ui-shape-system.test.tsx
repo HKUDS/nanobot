@@ -30,7 +30,8 @@ describe("UI shape system", () => {
       <DialogDescription>Content that can outgrow a keyboard-fitted frame.</DialogDescription>
     </DialogContent></Dialog>);
     const dialog = screen.getByRole("dialog");
-    expect(dialog.parentElement).toHaveClass("items-start", "overflow-y-auto");
+    expect(dialog.parentElement).toHaveClass("items-start", placement === "bottom" ? "overflow-clip" : "overflow-y-auto");
+    if (placement === "bottom") expect(dialog).toHaveClass("overflow-y-auto");
     // The scroll owner stays inside Radix's overlay/scroll-lock boundary.
     expect(dialog.parentElement?.parentElement).toHaveAttribute("data-state", "open");
     expect(dialog).toHaveClass(placement === "bottom" ? "mt-auto" : "my-auto");
@@ -40,13 +41,15 @@ describe("UI shape system", () => {
     render(
       <>
         <Button>Continue</Button>
+        <Button size="sm" className="rounded-full">Save</Button>
         <Input aria-label="Name" />
         <Textarea aria-label="Description" />
       </>,
     );
 
     expect(screen.getByRole("button", { name: "Continue" })).toHaveClass("rounded-control");
-    expect(screen.getByRole("textbox", { name: "Name" })).toHaveClass("rounded-full");
+    expect(screen.getByRole("button", { name: "Save" })).toHaveClass("rounded-full", "px-4");
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveClass("rounded-full", "px-4");
     expect(screen.getByRole("textbox", { name: "Description" })).toHaveClass(
       "rounded-control",
     );

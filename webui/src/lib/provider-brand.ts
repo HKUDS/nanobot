@@ -159,6 +159,7 @@ const PROVIDER_LABEL_ALIASES: Record<string, string> = {
 
 const PROVIDER_BRANDS: Record<string, ProviderBrand> = {
   aihubmix: { ...brand("aihubmix.com", "#111827", "AH"), logoLayout: "tile" },
+  aimlapi_gateway: brand("aimlapi.com", "#111827", "AM"),
   ant_ling: brand("ant-ling.com", "#7C3AED", "AL"),
   anthropic: brand("anthropic.com", "#D97757", "A", [anthropicLogo]),
   assemblyai: brand("assemblyai.com", "#111827", "AA"),
@@ -227,6 +228,9 @@ const PROVIDER_BRANDS: Record<string, ProviderBrand> = {
     color: "#3050FF",
     initials: "SX",
   },
+  shengsuanyun: { ...brand("shengsuanyun.com", "#5742EE", "SSY", [
+    "https://www.shengsuanyun.com/svg/logo-C_e87Vaj.svg",
+  ]), logoLayout: "tile" },
   siliconflow: brand("siliconflow.cn", "#111827", "SF"),
   skywork: brand("skywork.ai", "#5B5BF6", "SW"),
   stepfun: brand("stepfun.com", "#2F6BFF", "SF", [

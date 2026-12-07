@@ -1,15 +1,19 @@
-"""Base channel interface for chat platforms."""
-
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from loguru import logger
 
 from nanobot.bus.events import InboundMessage, OutboundMessage
+from nanobot.bus.outbound_events import ProgressEvent, TurnFailureNotice
 from nanobot.bus.queue import MessageBus
+from nanobot.channels.turn_notices import turn_failure_notice_text
+from nanobot.command.results import as_text_message
+from nanobot.config.live_settings import SettingsStore
 from nanobot.config.network import NetworkConfig
 from nanobot.pairing import (
     PAIRING_CODE_META_KEY,
@@ -19,6 +23,7 @@ from nanobot.pairing import (
     record_delivery,
 )
 from nanobot.pairing.events import PairingChanged
+from nanobot.utils.tool_hints import format_tool_event_hints
 
 
 class BaseChannel(ABC):
@@ -53,6 +58,7 @@ class BaseChannel(ABC):
         self.network = network if network is not None else NetworkConfig()
         self.logger = logger.bind(channel=self.name)
         self.bus = bus
+        self._settings_store: SettingsStore | None = None
         self._running = False
 
     async def transcribe_audio(self, file_path: str | Path) -> str:
@@ -68,6 +74,10 @@ class BaseChannel(ABC):
         except Exception:
             self.logger.exception("Audio transcription failed")
             return ""
+
+    async def send_command_result(self, msg: OutboundMessage) -> Literal["queued"] | None:
+        """Present a command receipt. Buffered adapters return 'queued' and confirm after writing."""
+        await self.send(as_text_message(msg))
 
     async def login(self, force: bool = False) -> bool:
         """
@@ -114,6 +124,50 @@ class BaseChannel(ABC):
         A normal return confirms this adapter completed, not a recipient read receipt.
         """
         pass
+
+    def can_batch_send(self, previous: OutboundMessage, following: OutboundMessage) -> bool:
+        """Opt in to sending adjacent, unscheduled envelopes together.
+
+        The synchronous predicate must preserve channel-owned event, turn and
+        generation boundaries. Returning True requires implementing ``send_batch``.
+        """
+        return False
+
+    async def send_batch(self, messages: Sequence[OutboundMessage]) -> None:
+        """Send an ordered batch approved by ``can_batch_send``.
+
+        The manager does not retry a batch: a failure may follow partial delivery.
+        Like ``send``, returning confirms completion of the adapter's work.
+        """
+        raise NotImplementedError("Channels opting into batching must implement send_batch")
+
+    def format_turn_failure_notice(self, notice: TurnFailureNotice, msg: OutboundMessage) -> str:
+        """Return sendable notice text, using the destination's routing/locale if needed.
+
+        Scheduled delivery persists this projection so retries do not render it again.
+        """
+        return turn_failure_notice_text(notice)
+
+    def bind_settings(self, store: SettingsStore) -> None:
+        self._settings_store = store
+
+    @property
+    def tool_hint_max_length(self) -> int:
+        """Read the current hint limit when projecting structured tool activity."""
+        return self._settings_store.current.tool_hint_max_length if self._settings_store is not None else 40
+
+    def prepare_tool_events(self, msg: OutboundMessage) -> OutboundMessage:
+        """Project tool activity once before delivery; override for native UI.
+
+        Keep the core event unchanged and reuse the returned envelope throughout
+        retries, including adapters that track already-sent multipart messages.
+        """
+        event = msg.event
+        if isinstance(event, ProgressEvent) and event.tool_hint and event.tool_events:
+            return replace(msg, content=format_tool_event_hints(
+                event.tool_events, max_length=self.tool_hint_max_length,
+            ))
+        return msg
 
     @property
     def has_pending_delivery(self) -> bool:
@@ -291,8 +345,12 @@ class BaseChannel(ABC):
         authorization_id: str | None = None,
         require_existing_session: bool = False,
         session_generation: str | None = None,
-    ) -> None:
+    ) -> bool:
         """Handle a message after checking its authorization subject.
+
+        Return True only after the inbound bus accepts the message. Return False
+        for a denied message, including when a pairing reply was sent. Delivery
+        errors propagate; callers must not acknowledge on an exception.
 
         ``sender_id`` is the identity recorded on the inbound message.  Channels
         where access is scoped to another entity (for example, a group or room)
@@ -310,7 +368,7 @@ class BaseChannel(ABC):
                     self.logger.warning(
                         "Pairing store unavailable; dropping DM from {}", sender_id
                     )
-                    return
+                    return False
                 record_delivery(code, "sending", on_change=self._pairing_changed)
                 try:
                     await self.send(
@@ -335,7 +393,7 @@ class BaseChannel(ABC):
                     "Add them to allowFrom list in config to grant access.",
                     sender_id,
                 )
-            return
+            return False
 
         meta = metadata or {}
         if self.supports_streaming:
@@ -354,6 +412,7 @@ class BaseChannel(ABC):
         )
 
         await self.bus.publish_inbound(msg)
+        return True
 
     @classmethod
     def default_config(cls) -> dict[str, Any]:

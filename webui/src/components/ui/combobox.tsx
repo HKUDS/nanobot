@@ -128,7 +128,7 @@ export function useComboboxNavigation({
     };
   };
 
-  return { inputProps, listProps, getOptionProps };
+  return { inputProps, listProps, getOptionProps, activeIndex };
 }
 
 const ComboboxOption = React.forwardRef<
