@@ -492,6 +492,8 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     render(topBar({ temporarySessions: [session], onCloseTemporaryChat, onSelectSession }));
     screen.getByRole("button", { name: "Switch session" }).focus();
     await user.keyboard("{ArrowDown}");
+    expect(screen.getByRole("menuitem", { name: "New topic" })).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
     expect(screen.getByRole("menuitem", { name: "Private draft" })).toHaveFocus();
     await user.keyboard("{ArrowDown}");
     expect(screen.getByRole("menuitem", { name: "Close temporary chat: Private draft" })).toHaveFocus();
@@ -524,5 +526,69 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     expect(matches).toHaveLength(1);
     fireEvent.click(matches[0]);
     expect(onSelectSession).toHaveBeenCalledWith("websocket:alpha-run");
+  });
+
+  it("hides session detail behind the hover region and starts new topics in the chosen workspace", async () => {
+    const user = userEvent.setup();
+    const onNewChat = vi.fn();
+    const onNewChatInProject = vi.fn();
+    const intelligence = buildFixture([
+      {
+        key: "websocket:web-1",
+        channel: "websocket",
+        chatId: "web-1",
+        createdAt: minsAgo(40),
+        updatedAt: minsAgo(5),
+        title: "Polish landing page",
+        preview: "Updated hero",
+        workspaceScope: { project_path: "/code/web", project_name: "web", access_mode: "restricted" },
+        projectLocked: true,
+      },
+      {
+        key: "websocket:general-1",
+        channel: "websocket",
+        chatId: "general-1",
+        createdAt: minsAgo(50),
+        updatedAt: minsAgo(10),
+        title: "Quick scratchpad",
+        preview: "Notes",
+        workspaceScope: { project_path: "/workspace", project_name: "Workspace", access_mode: "restricted" },
+        projectLocked: false,
+      },
+    ]);
+    render(topBar({
+      intelligence,
+      activeSession: intelligence.byKey.get("websocket:alpha-ready")!,
+      onNewChat,
+      onNewChatInProject,
+    }));
+
+    const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+    expect(breadcrumb).toHaveClass("session-crumb-region");
+    expect(breadcrumb).not.toHaveAttribute("data-menu-open");
+
+    await user.click(within(breadcrumb).getByRole("button", { name: "Switch session" }));
+    expect(breadcrumb).toHaveAttribute("data-menu-open", "true");
+    const switcherMenu = within(screen.getByTestId("topbar-session-switcher-popover"));
+    await user.click(switcherMenu.getByRole("menuitem", { name: "New topic" }));
+    expect(onNewChatInProject).toHaveBeenLastCalledWith("/code/infra", "infra");
+
+    await user.click(within(breadcrumb).getByRole("button", { name: "Switch project" }));
+    expect(breadcrumb).toHaveAttribute("data-menu-open", "true");
+    screen.getByRole("menuitem", { name: "web" }).focus();
+    await user.keyboard("{ArrowRight}");
+    const webNewTopic = await screen.findByRole("menuitem", { name: "New topic" });
+    expect(webNewTopic).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(onNewChatInProject).toHaveBeenLastCalledWith("/code/web", "web");
+
+    await user.click(within(breadcrumb).getByRole("button", { name: "Switch project" }));
+    screen.getByRole("menuitem", { name: "General" }).focus();
+    await user.keyboard("{ArrowRight}");
+    const generalNewTopic = await screen.findByRole("menuitem", { name: "New topic" });
+    expect(generalNewTopic).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(onNewChatInProject).toHaveBeenLastCalledWith();
+    expect(onNewChat).not.toHaveBeenCalled();
   });
 });
