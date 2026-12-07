@@ -50,7 +50,9 @@ async def test_mcp_discovery_and_concurrent_dispatch_use_each_originating_chat(g
         view = tool_view(registry)
         with request_context(ctx):
             assert mcp_server_directory(view) == (
-                MCPServerInfo("nanobot_op", description="Operations on the current saved WebUI chat."),
+                MCPServerInfo("nanobot_op", description=(
+                    "Start independent saved WebUI chats, rename the current chat, or archive a named idle chat in its project."
+                )),
             )
             hint, = await resolve_runtime_context(view.get_runtime_context_providers(), ctx)
             assert _RENAME in hint.content

@@ -26,8 +26,6 @@ from nanobot.webui.title_context import (
 if TYPE_CHECKING:
     from mcp.server import Server
 
-    from nanobot.webui.workbench_sessions import ArchiveIfIdle
-
 _SERVER_INFO = MCPServerInfo(NANOBOT_OP_SERVER, description=(
     "Start independent saved WebUI chats, rename the current chat, or archive a named idle chat in its project."
 ))
@@ -62,9 +60,7 @@ _ARCHIVE = _Operation(
 _OPERATIONS = (_RENAME, _START, _ARCHIVE)
 
 
-def create_nanobot_op_server(
-    sessions: SessionManager, bus: MessageBus, *, archive_if_idle: ArchiveIfIdle | None = None,
-) -> Server:
+def create_nanobot_op_server(sessions: SessionManager, bus: MessageBus) -> Server:
     from mcp import types
     from mcp.server import Server
 
@@ -92,7 +88,7 @@ def create_nanobot_op_server(
                 _, handle = await start_workbench_session(sessions, bus, request, title, arguments["task"])
                 text = f"Started {handle}."
         elif name == _ARCHIVE.name:
-            await archive_saved_session(sessions, bus, request, arguments["handle"], archive_if_idle)
+            await archive_saved_session(sessions, bus, request, arguments["handle"])
             text = f"Archived {arguments['handle']}. Its history is preserved."
         else:
             raise ValueError("Unknown operation.")
@@ -139,10 +135,8 @@ class _GatewayOperation(MCPTool):
         return ToolResult.error(text) if result.isError else text
 
 
-def register_nanobot_op_tools(
-    registry: ToolRegistry, sessions: SessionManager, bus: MessageBus, *, archive_if_idle: ArchiveIfIdle | None = None,
-) -> None:
-    server = create_nanobot_op_server(sessions, bus, archive_if_idle=archive_if_idle)
+def register_nanobot_op_tools(registry: ToolRegistry, sessions: SessionManager, bus: MessageBus) -> None:
+    server = create_nanobot_op_server(sessions, bus)
     for op in _OPERATIONS:
         provider = partial(webui_title_context, sessions) if op is _RENAME else None
         registry.register(_GatewayOperation(op, server, provider))

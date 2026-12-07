@@ -50,7 +50,7 @@ async def gateway(tmp_path, monkeypatch):
         "webui": True, WORKSPACE_SCOPE_METADATA_KEY: scope.metadata(),
     })
     request = RequestContext("websocket", "parent", session_key="websocket:parent", session_generation=generation,
-                             workspace_scope=scope, metadata={WEBUI_SESSION_TOOLS_METADATA_KEY: True,
+                             workspace_scope=scope, metadata={WEBUI_SESSION_TOOLS_METADATA_KEY: ["parent", "websocket:parent"],
                                                              INBOUND_META_USER_SHELL: True})
     try:
         yield sessions, MessageBus(), request
@@ -88,6 +88,9 @@ async def test_saved_child_is_directly_usable_and_result_enters_parent_dispatch(
             return "test-model"
 
         async def chat(self, messages, **kwargs):
+            if not scopes:  # The launched chat is executing its first turn.
+                with pytest.raises(ValueError, match="pending"):
+                    await archive_saved_session(sessions, bus, request, handle)
             scopes.append(current_workspace_scope())
             return LLMResponse(content="/stop", finish_reason="stop")
 
@@ -123,9 +126,10 @@ async def test_queued_child_cannot_be_archived_or_launch_another_child(gateway):
     key, handle = await start_workbench_session(sessions, bus, request, "Check", "Count")
     task = bus.inbound.get_nowait()
     with pytest.raises(ValueError, match="pending"):
-        await archive_saved_session(sessions, bus, request, handle, idle)
+        await archive_saved_session(sessions, bus, request, handle)
     assert not await sessions.state.archived_keys()
-    child_request = replace(request, chat_id=task.chat_id, session_key=key, session_generation=task.session_generation)
+    child_request = replace(request, chat_id=task.chat_id, session_key=key, session_generation=task.session_generation,
+                            metadata={WEBUI_SESSION_TOOLS_METADATA_KEY: [task.chat_id, key]})
     with pytest.raises(ValueError, match="another child"):
         await start_workbench_session(sessions, bus, child_request, "Nested", "Count")
     await sessions.state.reset(key)
@@ -133,12 +137,7 @@ async def test_queued_child_cannot_be_archived_or_launch_another_child(gateway):
     assert bus.inbound.empty()
 
 
-async def idle(_key, operation):
-    await operation()
-    return True
-
-
-async def test_archive_named_preexisting_session_preserves_history_and_checks_scope(gateway):
+async def test_archive_named_preexisting_session_preserves_history_and_checks_scope(gateway, monkeypatch):
     sessions, bus, request = gateway
     key = "websocket:older"
     draft = await sessions.state.get(key)
@@ -148,18 +147,22 @@ async def test_archive_named_preexisting_session_preserves_history_and_checks_sc
     name = "@" + (await SessionHandleResolver(sessions).ahandle_for_session(key)).name
     other = replace(request, workspace_scope=replace(request.workspace_scope, project_path=request.workspace_scope.project_path.parent))
     with pytest.raises(ValueError, match="current project"):
-        await archive_saved_session(sessions, bus, other, name, idle)
+        await archive_saved_session(sessions, bus, other, name)
     assert not await sessions.state.archived_keys()
-    await archive_saved_session(sessions, bus, request, name, idle)
+    archive_snapshot = sessions.state.archive_snapshot
+
+    async def update_before_archive(snapshot):
+        await sessions.state.update_metadata(key, {"title": "New title"})
+        await archive_snapshot(snapshot)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(sessions.state, "archive_snapshot", update_before_archive)
+        with pytest.raises(SessionConflictError, match="changed"):
+            await archive_saved_session(sessions, bus, request, name)
+    assert not await sessions.state.archived_keys()
+    await archive_saved_session(sessions, bus, request, name)
     assert await sessions.state.archived_keys() == [key]
     assert (await sessions.state.read(key)).messages[0]["content"] == "old message"
-
-    async def replace_before_archive(_, operation):
-        await sessions.state.reset(key)
-        return await idle(key, operation)
-
-    with pytest.raises(SessionConflictError, match="changed"):
-        await archive_saved_session(sessions, bus, request, name, replace_before_archive)
 
 
 async def test_replaced_parent_cannot_launch_resolve_or_receive_old_work(gateway):
@@ -170,7 +173,7 @@ async def test_replaced_parent_cannot_launch_resolve_or_receive_old_work(gateway
     with pytest.raises(ValueError, match="originating chat"):
         await start_workbench_session(sessions, bus, request, "Stale", "Count")
     with pytest.raises(ValueError, match="originating chat"):
-        await archive_saved_session(sessions, bus, request, handle, idle)
+        await archive_saved_session(sessions, bus, request, handle)
     await handoff_workbench_result(sessions, bus, completion(task, response_text="stale parent"))
     assert bus.inbound.empty() and await sessions.state.read_header(key) is not None
 
