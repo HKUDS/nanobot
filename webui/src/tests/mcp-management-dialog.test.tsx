@@ -95,6 +95,60 @@ describe("McpManagementDialog", () => {
     expect(onAction).toHaveBeenCalledWith("reconnect", "docs", {});
   });
 
+  it("disables redundant bulk toggles, resets dirty drafts, refreshes loaded tools, and recovers empty search", async () => {
+    const onAction = vi.fn();
+    renderDialog({ initialTab: "tools", onAction });
+
+    const dialog = screen.getByRole("dialog", { name: "Docs MCP" });
+    expect(within(dialog).getByRole("tab", { name: "Tools" })).toHaveAttribute("aria-selected", "true");
+
+    const enableAll = within(dialog).getByRole("button", { name: "Enable all" });
+    const disableAll = within(dialog).getByRole("button", { name: "Disable all" });
+    expect(enableAll).toBeDisabled();
+    expect(disableAll).toBeEnabled();
+
+    fireEvent.click(disableAll);
+    expect(within(dialog).getByText("0 enabled")).toBeInTheDocument();
+    expect(enableAll).toBeEnabled();
+    expect(disableAll).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Save changes" })).toBeVisible();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(within(dialog).getByText("3 enabled")).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Refresh tools" }));
+    expect(onAction).toHaveBeenCalledWith("test", "docs");
+
+    const search = within(dialog).getByRole("textbox", { name: "Search tools" });
+    fireEvent.change(search, { target: { value: "missing_tool" } });
+    await waitFor(() => expect(within(dialog).getByText("No tools match this search")).toBeVisible());
+    expect(within(dialog).getByText("0 / 3")).toBeVisible();
+
+    fireEvent.click(within(dialog).getByText("Clear search"));
+    await waitFor(() => expect(within(dialog).getByRole("checkbox", { name: /search_docs/ })).toBeVisible());
+    cleanup();
+
+    renderDialog({
+      initialTab: "tools",
+      preset: {
+        ...connectedPreset,
+        tool_descriptions: {
+          search_docs: "Full-text query across indexed knowledge articles.",
+          write_note: "Create or update a markdown note in the workspace.",
+        },
+      },
+    });
+    const describedDialog = screen.getByRole("dialog", { name: "Docs MCP" });
+    expect(within(describedDialog).getByText("Full-text query across indexed knowledge articles.")).toBeVisible();
+    fireEvent.change(within(describedDialog).getByRole("textbox", { name: "Search tools" }), {
+      target: { value: "markdown" },
+    });
+    await waitFor(() => expect(within(describedDialog).queryByRole("checkbox", { name: /search_docs/ })).not.toBeInTheDocument());
+    expect(within(describedDialog).getByRole("checkbox", { name: /write_note/ })).toBeInTheDocument();
+    expect(within(describedDialog).getByText("markdown", { selector: "mark" })).toBeVisible();
+  });
+
   it("handles proxy edits, retries, guidance, OAuth reconnect flags, and stdio hiding", async () => {
     for (const transport of ["streamableHttp", "sse"] as const) {
       const onAction = vi.fn();

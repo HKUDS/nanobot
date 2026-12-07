@@ -484,6 +484,7 @@ def _custom_payload(
     cfg: MCPServerConfig,
     *,
     tool_names: list[str] | None = None,
+    tool_descriptions: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     transport = cfg.type
     if not transport:
@@ -512,6 +513,7 @@ def _custom_payload(
         "connection_summary": _connection_summary(cfg),
         "enabled_tools": _tool_allowlist(cfg),
         "tool_names": tool_names or [],
+        **({"tool_descriptions": dict(tool_descriptions)} if tool_descriptions else {}),
         "source": "custom",
         "manifest": _custom_manifest(name, cfg),
     }
@@ -549,6 +551,7 @@ def mcp_presets_payload(
     *,
     last_action: dict[str, Any] | None = None,
     tool_preview: Mapping[str, list[str]] | None = None,
+    tool_descriptions: Mapping[str, Mapping[str, str]] | None = None,
     runtime_snapshot: MCPRuntimeSnapshot | None = None,
     config_path: Path | None = None,
 ) -> dict[str, Any]:
@@ -557,10 +560,20 @@ def mcp_presets_payload(
     preset_rows = [
         _preset_payload(preset, config.tools.mcp_servers)
         | ({"tool_names": tool_preview.get(preset.name, [])} if tool_preview and preset.name in tool_preview else {})
+        | (
+            {"tool_descriptions": dict(tool_descriptions[preset.name])}
+            if tool_descriptions and tool_descriptions.get(preset.name)
+            else {}
+        )
         for preset in MCP_PRESETS
     ]
     custom_rows = [
-        _custom_payload(name, cfg, tool_names=(tool_preview or {}).get(name))
+        _custom_payload(
+            name,
+            cfg,
+            tool_names=(tool_preview or {}).get(name),
+            tool_descriptions=(tool_descriptions or {}).get(name),
+        )
         for name, cfg in sorted(config.tools.mcp_servers.items())
         if name not in known
     ]
@@ -717,6 +730,20 @@ def _checked_at() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+def _tool_description(tool: Any, tool_name: str, server_name: str) -> str:
+    raw = getattr(tool, "description", "")
+    if not isinstance(raw, str):
+        return ""
+    text = " ".join(raw.split()).strip()
+    if not text:
+        return ""
+    wrapped_prefix = f"mcp_{server_name}_"
+    short_name = tool_name[len(wrapped_prefix):] if tool_name.startswith(wrapped_prefix) else tool_name
+    if text in (tool_name, short_name):
+        return ""
+    return text[:280]
+
+
 def _failed_test_action(message: str, error: str) -> dict[str, Any]:
     return {
         "ok": False,
@@ -724,6 +751,7 @@ def _failed_test_action(message: str, error: str) -> dict[str, Any]:
         "error": error,
         "tool_count": 0,
         "tool_names": [],
+        "tool_descriptions": {},
         "checked_at": _checked_at(),
     }
 
@@ -798,6 +826,7 @@ async def mcp_presets_test_action(
 
     registry = ToolRegistry()
     stacks: dict[str, Any] = {}
+    discovered_descriptions: dict[str, str] = {}
     inspection_cfg = cfg.model_copy(update={"enabled_tools": ["*"]})
     try:
         stacks = await asyncio.wait_for(
@@ -810,7 +839,13 @@ async def mcp_presets_test_action(
             for tool_name in registry.tool_names
             if tool_name.startswith(tool_prefix)
         )
+        tool_descriptions = {
+            tool_name: desc
+            for tool_name in tool_names
+            if (desc := _tool_description(registry.get(tool_name), tool_name, name))
+        }
         if name in stacks:
+            discovered_descriptions = tool_descriptions
             last_action = {
                 "ok": True,
                 "message": (
@@ -820,6 +855,7 @@ async def mcp_presets_test_action(
                 ),
                 "tool_count": len(tool_names),
                 "tool_names": tool_names,
+                "tool_descriptions": tool_descriptions,
                 "checked_at": _checked_at(),
             }
         else:
@@ -833,10 +869,14 @@ async def mcp_presets_test_action(
 
     tool_names = last_action.get("tool_names", [])
     preview = {name: tool_names} if tool_names else None
+    descriptions_preview: dict[str, dict[str, str]] | None = (
+        {name: discovered_descriptions} if discovered_descriptions else None
+    )
     return await asyncio.to_thread(
         mcp_presets_payload,
         last_action=last_action,
         tool_preview=preview,
+        tool_descriptions=descriptions_preview,
         config_path=config_path,
     )
 

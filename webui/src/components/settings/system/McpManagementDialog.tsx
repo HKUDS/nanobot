@@ -5,6 +5,7 @@ import {
   Check,
   ExternalLink,
   RotateCcw,
+  Search,
   Server,
   Trash2,
   X,
@@ -22,6 +23,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { HoverHint } from "@/components/ui/hover-hint";
 import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { LocalToastViewport } from "@/components/ui/toast";
@@ -31,6 +33,9 @@ import { cn } from "@/lib/utils";
 export type McpManagementTab = "overview" | "tools" | "connection";
 
 type McpAction = "enable" | "disable" | "remove" | "test" | "reconnect" | "proxy";
+
+const CARD_SURFACE_CLASS =
+  "rounded-floating border border-foreground/[0.08] bg-background/85 shadow-[0_1px_3px_hsl(var(--foreground)/0.04)] dark:border-white/[0.09] dark:bg-card/55";
 
 interface McpManagementDialogProps {
   preset: McpPresetInfo;
@@ -70,6 +75,11 @@ export function McpManagementDialog({
   const inventoryRef = useRef(preset.tool_names ?? []);
   if (preset.tool_names?.length) inventoryRef.current = preset.tool_names;
   const toolNames = inventoryRef.current;
+  const descriptionsRef = useRef<Record<string, string>>(preset.tool_descriptions ?? {});
+  if (preset.tool_descriptions && Object.keys(preset.tool_descriptions).length) {
+    descriptionsRef.current = preset.tool_descriptions;
+  }
+  const toolDescriptions = descriptionsRef.current;
   const [toolQuery, setToolQuery] = useState("");
   const [draftEnabledTools, setDraftEnabledTools] = useState<string[]>(
     preset.enabled_tools ?? ["*"],
@@ -102,7 +112,24 @@ export function McpManagementDialog({
     { value: "overview", label: tx("settings.mcp.overviewTab", "Overview") },
     {
       value: "tools",
-      label: tx("settings.mcp.toolScope", "Tools"),
+      label: (
+        <span className="inline-flex items-center justify-center gap-1.5">
+          <span>{tx("settings.mcp.toolScope", "Tools")}</span>
+          {knownToolCount > 0 ? (
+            <span
+              aria-hidden
+              className={cn(
+                "rounded-full px-1.5 py-0.5 text-[11px] font-medium leading-none tabular-nums transition-colors",
+                tab === "tools"
+                  ? "bg-foreground/[0.08] text-foreground/80 dark:bg-white/[0.12] dark:text-foreground"
+                  : "bg-foreground/[0.06] text-muted-foreground dark:bg-white/[0.08]",
+              )}
+            >
+              {knownToolCount}
+            </span>
+          ) : null}
+        </span>
+      ),
     },
     { value: "connection", label: tx("settings.mcp.connectionTab", "Connection") },
   ];
@@ -156,6 +183,8 @@ export function McpManagementDialog({
     onAction("test", preset.name);
   }, [busy, configuredInstalled, onAction, preset.error, preset.name, tab, toolNames.length]);
 
+  const toolsPinnedLayout = tab === "tools" && (toolNames.length > 0 || testBusy);
+
   return (
     <Dialog open onOpenChange={onOpenChange}>
       <DialogContent
@@ -165,47 +194,55 @@ export function McpManagementDialog({
         )}
       >
         <LocalToastViewport surface="catalog" />
-        <div className="flex shrink-0 items-center gap-3 border-b border-border/45 px-5 py-3.5 sm:px-6">
-          <div className="shrink-0">{icon}</div>
-          <div className="min-w-0 flex-1">
-            <DialogTitle className="truncate text-[17px] leading-6 tracking-[-0.01em]">
-              {preset.display_name}
-            </DialogTitle>
-            <DialogDescription className="sr-only">
-              {description}
-            </DialogDescription>
+        <div className="shrink-0 border-b border-foreground/[0.07] px-5 pt-4 pb-3.5 dark:border-white/[0.08] sm:px-6">
+          <div className="flex items-center gap-3">
+            <div className="shrink-0">{icon}</div>
+            <div className="min-w-0 flex-1">
+              <DialogTitle className="truncate text-[16.5px] font-semibold leading-6 tracking-[-0.015em]">
+                {preset.display_name}
+              </DialogTitle>
+              <DialogDescription className="sr-only">
+                {description}
+              </DialogDescription>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <StatusPill tone={statusTone}>{statusLabel}</StatusPill>
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                aria-label={tx("common.close", "Close")}
+                onClick={() => onOpenChange(false)}
+                className="-mr-1 h-8 w-8 shrink-0 rounded-full text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.08]"
+              >
+                <X className="h-4 w-4" aria-hidden />
+              </Button>
+            </div>
           </div>
-          <div className="flex shrink-0 items-center gap-1">
-            <StatusPill tone={statusTone}>{statusLabel}</StatusPill>
-            <Button
-              type="button"
-              size="icon"
-              variant="ghost"
-              aria-label={tx("common.close", "Close")}
-              onClick={() => onOpenChange(false)}
-              className="-mr-2 h-10 w-10 shrink-0 rounded-full text-muted-foreground"
-            >
-              <X className="h-4 w-4" aria-hidden />
-            </Button>
-          </div>
-        </div>
 
-        <div className="shrink-0 border-b border-border/45 px-5 py-3 sm:px-6">
-          <SegmentedControl
-            value={tab}
-            options={tabs}
-            onChange={onTabChange}
-            mode="tabs"
-            ariaLabel={tx("settings.mcp.manageTabs", "MCP management sections")}
-            className="w-full max-w-[22rem]"
-            itemClassName="flex-1"
-          />
+          <div className="mt-3.5">
+            <SegmentedControl
+              value={tab}
+              options={tabs}
+              onChange={onTabChange}
+              mode="tabs"
+              ariaLabel={tx("settings.mcp.manageTabs", "MCP management sections")}
+              className="w-full bg-foreground/[0.055] p-1 dark:bg-white/[0.06]"
+              itemClassName="flex-1 py-1.5 text-[13px] font-medium"
+              indicatorClassName="dark:bg-white/[0.14] dark:ring-white/[0.1] dark:shadow-[0_1px_2px_rgb(0_0_0/0.25)]"
+            />
+          </div>
         </div>
 
         <div
           role="tabpanel"
           aria-label={activePanelLabel}
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5 scrollbar-thin scrollbar-track-transparent sm:px-6"
+          className={cn(
+            "min-h-0 flex-1 px-5 sm:px-6",
+            toolsPinnedLayout
+              ? "flex flex-col overflow-hidden py-4"
+              : "overflow-y-auto overscroll-contain py-5 inset-scrollbar",
+          )}
         >
           {tab === "overview" ? (
             <OverviewPanel
@@ -219,6 +256,7 @@ export function McpManagementDialog({
             <ToolsPanel
               preset={preset}
               toolNames={toolNames}
+              toolDescriptions={toolDescriptions}
               query={toolQuery}
               selectedTools={selectedTools}
               selectedToolCount={selectedToolCount}
@@ -254,20 +292,36 @@ export function McpManagementDialog({
         </div>
 
         {tab === "tools" && toolsDirty ? (
-          <div className="flex shrink-0 items-center justify-end border-t border-border/45 bg-background/95 px-5 py-3 sm:px-6">
-            <Button
-              type="button"
-              disabled={toolsBusy || !toolNames.length}
-              onClick={() => onToolsChange(preset.name, draftEnabledTools)}
-              className="h-9 rounded-full ps-3.5 pe-4 text-[13px] font-semibold"
-            >
-              {toolsBusy ? (
-                <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
-              ) : (
-                <Check className="mr-1.5 h-3.5 w-3.5" aria-hidden />
-              )}
-              {tx("settings.mcp.applyChanges", "Apply changes")}
-            </Button>
+          <div className="flex shrink-0 items-center justify-between gap-3 border-t border-foreground/[0.07] bg-foreground/[0.025] px-5 py-3 dark:border-white/[0.08] dark:bg-white/[0.025] sm:px-6">
+            <span className="inline-flex min-w-0 items-center gap-2 text-[12.5px] font-medium text-muted-foreground">
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-blue-500 dark:bg-blue-400" aria-hidden />
+              <span className="truncate">{tx("settings.status.unsaved", "Unsaved changes.")}</span>
+            </span>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={toolsBusy}
+                onClick={() => setDraftEnabledTools(preset.enabled_tools ?? ["*"])}
+                className="h-8 rounded-full px-3 text-[12.5px] font-medium text-muted-foreground hover:text-foreground"
+              >
+                {tx("settings.actions.cancel", "Cancel")}
+              </Button>
+              <Button
+                type="button"
+                disabled={toolsBusy || !toolNames.length}
+                onClick={() => onToolsChange(preset.name, draftEnabledTools)}
+                className="h-8 rounded-full ps-3 pe-3.5 text-[12.5px] font-semibold"
+              >
+                {toolsBusy ? (
+                  <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
+                ) : (
+                  <Check className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                )}
+                {tx("settings.mcp.applyChanges", "Save changes")}
+              </Button>
+            </div>
           </div>
         ) : null}
       </DialogContent>
@@ -350,6 +404,7 @@ function OverviewPanel({
 function ToolsPanel({
   preset,
   toolNames,
+  toolDescriptions,
   query,
   selectedTools,
   selectedToolCount,
@@ -365,6 +420,7 @@ function ToolsPanel({
 }: {
   preset: McpPresetInfo;
   toolNames: string[];
+  toolDescriptions: Record<string, string>;
   query: string;
   selectedTools: Set<string>;
   selectedToolCount: number;
@@ -384,34 +440,52 @@ function ToolsPanel({
   const input = useRef<HTMLInputElement>(null);
   const normalizedQuery = search.query.trim().toLowerCase();
   const filteredTools = useMemo(
-    () => toolNames.filter((name) => name.toLowerCase().includes(normalizedQuery)),
-    [normalizedQuery, toolNames],
+    () => toolNames.filter((name) => {
+      if (!normalizedQuery) return true;
+      const desc = toolDescriptions[name] ?? "";
+      return name.toLowerCase().includes(normalizedQuery)
+        || desc.toLowerCase().includes(normalizedQuery);
+    }),
+    [normalizedQuery, toolDescriptions, toolNames],
   );
+  const allSelected = toolNames.length > 0 && selectedToolCount >= toolNames.length;
+  const noneSelected = selectedToolCount === 0;
+
   if (!toolNames.length && testBusy) {
     return (
-      <SkeletonStatus label={tx("settings.mcp.loadingTools", "Loading tools…")} className="space-y-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <div className="h-10 min-w-0 rounded-full bg-muted-foreground/20 sm:flex-1" />
-          <div className="flex items-center justify-between gap-2 sm:justify-end">
-            <div className="relative mr-auto text-[13px] tabular-nums sm:mr-1">
-              <span className="invisible">{tx("settings.mcp.selectedCount", "{{count}} selected").replace("{{count}}", String(selectedToolCount))}</span>
+      <SkeletonStatus label={tx("settings.mcp.loadingTools", "Loading tools…")} className="flex flex-col gap-3">
+        <div className="flex shrink-0 items-center gap-2">
+          <div className="h-9 min-w-0 flex-1 rounded-control bg-muted-foreground/20" />
+          {configuredInstalled ? (
+            <div className="h-9 w-9 shrink-0 rounded-control bg-muted-foreground/20" />
+          ) : null}
+        </div>
+        <div className={cn(CARD_SURFACE_CLASS, "overflow-hidden")}>
+          <div className="flex items-center justify-between gap-2 border-b border-foreground/[0.06] bg-foreground/[0.02] px-3.5 py-2 dark:border-white/[0.07] dark:bg-white/[0.02]">
+            <div className="relative text-[12.5px] font-medium tabular-nums">
+              <span className="invisible">{tx("settings.mcp.selectedCount", "{{count}} enabled").replace("{{count}}", String(selectedToolCount))}</span>
               <div className="absolute inset-x-0 top-1/2 h-3 -translate-y-1/2 rounded bg-muted-foreground/20" />
             </div>
-            {[tx("settings.mcp.allTools", "All"), tx("settings.mcp.noTools", "None")].map((label) => (
-              <div key={label} className="relative flex h-8 items-center px-3 text-[12.5px] font-semibold">
-                <span className="invisible">{label}</span>
-                <div className="absolute inset-x-3 top-1/2 h-3 -translate-y-1/2 rounded bg-muted-foreground/20" />
+            <div className="flex items-center gap-1">
+              {[tx("settings.mcp.allTools", "Enable all"), tx("settings.mcp.noTools", "Disable all")].map((label) => (
+                <div key={label} className="relative flex h-7 items-center px-2.5 text-[12px] font-medium">
+                  <span className="invisible">{label}</span>
+                  <div className="absolute inset-x-2.5 top-1/2 h-3 -translate-y-1/2 rounded bg-muted-foreground/20" />
+                </div>
+              ))}
+            </div>
+          </div>
+          <div>
+            {Array.from({ length: 6 }, (_, index) => (
+              <div key={index} className="flex min-h-11 items-center justify-between gap-3 border-b border-foreground/[0.055] px-3.5 py-2.5 last:border-b-0 dark:border-white/[0.06]">
+                <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                  <div className="h-1.5 w-1.5 shrink-0 rounded-full bg-muted-foreground/20" />
+                  <div className={cn("h-3.5 max-w-[68%] rounded bg-muted-foreground/20", index % 2 ? "w-40" : "w-52")} />
+                </div>
+                <div className="h-[18px] w-8 shrink-0 rounded-full bg-muted-foreground/20" />
               </div>
             ))}
           </div>
-        </div>
-        <div className="overflow-hidden rounded-floating border border-border/55">
-          {Array.from({ length: 6 }, (_, index) => (
-            <div key={index} className="flex min-h-11 items-center gap-3 border-b border-border/45 px-3.5 py-2.5 last:border-b-0">
-              <div className="h-5 w-5 shrink-0 rounded-compact bg-muted-foreground/20" />
-              <div className={cn("h-3.5 max-w-[70%] rounded bg-muted-foreground/20", index % 2 ? "w-40" : "w-52")} />
-            </div>
-          ))}
         </div>
       </SkeletonStatus>
     );
@@ -421,17 +495,19 @@ function ToolsPanel({
     return (
       <div
         className={cn(
-          "flex flex-col gap-3 rounded-floating border px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between",
-          preset.error ? "border-destructive/25 bg-destructive/5" : "border-border/55 bg-muted/25",
+          "flex flex-col gap-3 rounded-floating border px-4 py-4 shadow-[0_1px_3px_hsl(var(--foreground)/0.04)] sm:flex-row sm:items-center sm:justify-between",
+          preset.error
+            ? "border-destructive/25 bg-destructive/[0.06]"
+            : "border-foreground/[0.08] bg-background/85 dark:border-white/[0.09] dark:bg-card/55",
         )}
       >
         <div className="flex min-w-0 items-center gap-3">
-          <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-background text-muted-foreground">
+          <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-foreground/[0.05] text-muted-foreground dark:bg-white/[0.07]">
             <AppActionsIcon className="h-4 w-4" aria-hidden />
           </div>
           <p
             role={preset.error ? "alert" : undefined}
-            className={cn("min-w-0 text-[14px] font-medium", preset.error ? "text-destructive" : "text-foreground")}
+            className={cn("min-w-0 text-[13.5px] font-medium", preset.error ? "text-destructive" : "text-foreground")}
           >
             {preset.error || tx("settings.mcp.noToolsAvailable", "No tools available")}
           </p>
@@ -449,7 +525,7 @@ function ToolsPanel({
             <Server className="mr-1.5 h-3.5 w-3.5" aria-hidden />
           )}
           {configuredInstalled
-            ? tx("settings.mcp.reloadTools", "Reload tools")
+            ? tx("settings.mcp.reloadTools", "Refresh tools")
             : tx("settings.mcp.setup", "Connect")}
         </Button>
       </div>
@@ -457,65 +533,181 @@ function ToolsPanel({
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <IconSearchField inputRef={input} {...search.inputProps} value={query} onChange={event => onQueryChange(event.target.value)}
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <div className="flex shrink-0 items-center gap-2">
+        <IconSearchField
+          inputRef={input}
+          {...search.inputProps}
+          value={query}
+          onChange={event => onQueryChange(event.target.value)}
           onClear={() => { onQueryChange(""); input.current?.focus(); }}
-          aria-label={tx("settings.mcp.searchTools", "Search tools")} placeholder={tx("settings.mcp.searchToolsPlaceholder", "Search tools")}
-          className="h-10 rounded-full bg-muted/45 text-[12.5px]" />
-        <div className="flex items-center justify-between gap-2 sm:justify-end">
-          <span className="mr-auto text-[13px] tabular-nums text-muted-foreground sm:mr-1">
-            {tx("settings.mcp.selectedCount", "{{count}} selected").replace("{{count}}", String(selectedToolCount))}
-          </span>
-          <Button type="button" size="sm" variant="ghost" disabled={toolsBusy} onClick={onSelectAll} className="h-8 rounded-full px-3 text-[12.5px] font-semibold">
-            {tx("settings.mcp.allTools", "All")}
-          </Button>
-          <Button type="button" size="sm" variant="ghost" disabled={toolsBusy} onClick={onClear} className="h-8 rounded-full px-3 text-[12.5px] font-semibold text-muted-foreground">
-            {tx("settings.mcp.noTools", "None")}
-          </Button>
-        </div>
+          aria-label={tx("settings.mcp.searchTools", "Search tools")}
+          placeholder={tx("settings.mcp.searchToolsPlaceholder", "Search tools")}
+          className="h-9 rounded-control border-foreground/[0.09] bg-background/85 text-[13px] shadow-[0_1px_2px_hsl(var(--foreground)/0.03)] transition-colors hover:border-foreground/15 focus-visible:border-foreground/25 dark:border-white/[0.1] dark:bg-background/45 dark:hover:border-white/[0.18]"
+        />
+        {configuredInstalled ? (
+          <HoverHint content={tx("settings.mcp.reloadTools", "Refresh tools")}>
+            <Button
+              type="button"
+              size="icon"
+              variant="outline"
+              disabled={toolsBusy || testBusy}
+              aria-label={tx("settings.mcp.reloadTools", "Refresh tools")}
+              onClick={onTest}
+              className="h-9 w-9 shrink-0 rounded-control border-foreground/[0.09] bg-background/85 text-muted-foreground shadow-[0_1px_2px_hsl(var(--foreground)/0.03)] hover:bg-background hover:text-foreground dark:border-white/[0.1] dark:bg-background/45 dark:hover:bg-background/70"
+            >
+              {testBusy ? (
+                <LoadingRing className="h-3.5 w-3.5" />
+              ) : (
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden />
+              )}
+            </Button>
+          </HoverHint>
+        ) : null}
       </div>
 
-      <div className="overflow-hidden rounded-floating border border-border/55">
-        <SearchSummary query={search.query} pending={search.pending || testBusy} count={filteredTools.length} />
-        {filteredTools.length ? filteredTools.map((toolName) => {
-          const selected = selectedTools.has(toolName);
-          return (
-            <label
-              key={toolName}
-              className="flex min-h-11 cursor-pointer items-center gap-3 border-b border-border/45 px-3.5 py-2.5 transition-colors last:border-b-0 settings-hover has-focus-visible:ring-2 has-focus-visible:ring-inset has-focus-visible:ring-ring"
-            >
-              <span className="relative h-5 w-5 shrink-0">
-                <input
-                  type="checkbox"
-                  aria-label={displayToolName(toolName, preset.name)}
-                  checked={selected}
-                  disabled={toolsBusy}
-                  onChange={() => onToggleTool(toolName)}
-                  className="peer absolute inset-0 z-10 h-5 w-5 cursor-pointer opacity-0 disabled:cursor-not-allowed"
-                />
-                <span
-                  aria-hidden
-                  className={cn(
-                    "pointer-events-none absolute inset-0 grid place-items-center rounded-compact border transition-colors",
-                    selected
-                      ? "border-foreground bg-foreground text-background"
-                      : "border-border bg-background text-transparent",
-                  )}
-                >
-                  <Check className="h-3 w-3" />
-                </span>
+      <div className={cn(CARD_SURFACE_CLASS, "flex min-h-0 flex-1 flex-col overflow-hidden")}>
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-foreground/[0.06] bg-foreground/[0.02] px-3.5 py-2 dark:border-white/[0.07] dark:bg-white/[0.02]">
+          <div className="flex min-w-0 items-center gap-2">
+            <span
+              aria-hidden
+              className={cn(
+                "h-1.5 w-1.5 shrink-0 rounded-full transition-colors",
+                selectedToolCount > 0 ? "bg-emerald-500 dark:bg-emerald-400" : "bg-foreground/20 dark:bg-white/20",
+              )}
+            />
+            <span className="truncate text-[12.5px] font-medium tabular-nums text-muted-foreground">
+              {tx("settings.mcp.selectedCount", "{{count}} enabled").replace("{{count}}", String(selectedToolCount))}
+            </span>
+            {normalizedQuery ? (
+              <span className="shrink-0 rounded-full bg-foreground/[0.06] px-2 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground dark:bg-white/[0.08]">
+                {filteredTools.length} / {toolNames.length}
               </span>
-              <code className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-foreground">
-                <SearchMark text={displayToolName(toolName, preset.name)} query={search.query} />
-              </code>
-            </label>
-          );
-        }) : (
-          <p className="px-4 py-10 text-center text-[12.5px] text-muted-foreground">
-            {tx("settings.mcp.noMatchingTools", "No tools match this search")}
-          </p>
-        )}
+            ) : null}
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={toolsBusy || allSelected}
+              onClick={onSelectAll}
+              className="h-7 rounded-full px-2.5 text-[12px] font-medium text-foreground/80 hover:bg-foreground/[0.06] hover:text-foreground disabled:opacity-35 dark:hover:bg-white/[0.08]"
+            >
+              {tx("settings.mcp.allTools", "Enable all")}
+            </Button>
+            <span className="h-3 w-px bg-foreground/10 dark:bg-white/10" aria-hidden />
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={toolsBusy || noneSelected}
+              onClick={onClear}
+              className="h-7 rounded-full px-2.5 text-[12px] font-medium text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground disabled:opacity-35 dark:hover:bg-white/[0.08]"
+            >
+              {tx("settings.mcp.noTools", "Disable all")}
+            </Button>
+          </div>
+        </div>
+
+        <SearchSummary query={search.query} pending={search.pending || testBusy} count={filteredTools.length} />
+
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain inset-scrollbar">
+          {filteredTools.length ? filteredTools.map((toolName) => {
+            const selected = selectedTools.has(toolName);
+            const displayName = displayToolName(toolName, preset.name);
+            const toolDescription = toolDescriptions[toolName]?.trim() || "";
+            return (
+              <label
+                key={toolName}
+                className={cn(
+                  "group flex min-h-11 cursor-pointer items-center justify-between gap-3 border-b border-foreground/[0.055] px-3.5 py-2.5 transition-colors last:border-b-0 dark:border-white/[0.06]",
+                  "settings-hover has-focus-visible:ring-2 has-focus-visible:ring-inset has-focus-visible:ring-ring",
+                  toolsBusy && "cursor-not-allowed opacity-70",
+                )}
+              >
+                <span className={cn("flex min-w-0 flex-1 gap-2.5", toolDescription ? "items-start" : "items-center")}>
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "h-1.5 w-1.5 shrink-0 rounded-full transition-colors",
+                      toolDescription && "mt-[7px]",
+                      selected ? "bg-emerald-500 dark:bg-emerald-400" : "bg-foreground/15 dark:bg-white/15",
+                    )}
+                  />
+                  <span className="min-w-0 flex-1">
+                    <code
+                      title={displayName}
+                      className={cn(
+                        "block truncate font-mono text-[13px] leading-5 tracking-[-0.01em] transition-colors",
+                        selected ? "font-medium text-foreground" : "font-normal text-muted-foreground",
+                      )}
+                    >
+                      <SearchMark text={displayName} query={search.query} />
+                    </code>
+                    {toolDescription ? (
+                      <span
+                        title={toolDescription}
+                        className={cn(
+                          "mt-0.5 line-clamp-2 block text-[12px] leading-[1.4] transition-colors",
+                          selected ? "text-muted-foreground" : "text-muted-foreground/70",
+                        )}
+                      >
+                        <SearchMark text={toolDescription} query={search.query} />
+                      </span>
+                    ) : null}
+                  </span>
+                </span>
+                <span className="relative inline-flex h-[18px] w-8 shrink-0 items-center">
+                  <input
+                    type="checkbox"
+                    aria-label={displayName}
+                    checked={selected}
+                    disabled={toolsBusy}
+                    onChange={() => onToggleTool(toolName)}
+                    className="peer sr-only"
+                  />
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "pointer-events-none relative inline-flex h-[18px] w-8 items-center rounded-full p-0.5 transition-colors duration-200 ease-out motion-reduce:transition-none",
+                      selected
+                        ? "bg-foreground/85 dark:bg-foreground/90"
+                        : "bg-foreground/15 group-hover:bg-foreground/25 dark:bg-white/15 dark:group-hover:bg-white/25",
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "h-3.5 w-3.5 rounded-full bg-background shadow-sm transition-transform duration-200 ease-out motion-reduce:transition-none",
+                        selected ? "translate-x-3.5" : "translate-x-0",
+                      )}
+                    />
+                  </span>
+                </span>
+              </label>
+            );
+          }) : (
+            <div className="flex flex-col items-center justify-center gap-2.5 px-4 py-12 text-center">
+              <div className="grid h-9 w-9 place-items-center rounded-full bg-foreground/[0.05] text-muted-foreground dark:bg-white/[0.07]">
+                <Search className="h-4 w-4" aria-hidden />
+              </div>
+              <p className="text-[13px] text-muted-foreground">
+                {tx("settings.mcp.noMatchingTools", "No tools match this search")}
+              </p>
+              {query ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => { onQueryChange(""); input.current?.focus(); }}
+                  className="h-8 rounded-full px-3 text-[12.5px] font-medium"
+                >
+                  {tx("common.clearSearch", "Clear search")}
+                </Button>
+              ) : null}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -733,10 +925,10 @@ function StatusPill({ children, tone }: { children: ReactNode; tone: "success" |
   return (
     <span
       className={cn(
-        "inline-flex shrink-0 items-center gap-1.5 rounded-full ps-2.5 pe-3 py-1 text-xs font-semibold",
-        tone === "success" && "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
-        tone === "warning" && "bg-destructive/10 text-destructive",
-        tone === "neutral" && "bg-muted text-muted-foreground",
+        "inline-flex shrink-0 items-center gap-1.5 rounded-full ps-2.5 pe-3 py-1 text-[12px] font-medium ring-1 ring-inset",
+        tone === "success" && "bg-emerald-500/10 text-emerald-700 ring-emerald-500/20 dark:text-emerald-300 dark:ring-emerald-400/20",
+        tone === "warning" && "bg-destructive/10 text-destructive ring-destructive/20",
+        tone === "neutral" && "bg-foreground/[0.05] text-muted-foreground ring-foreground/[0.08] dark:bg-white/[0.07] dark:ring-white/[0.1]",
       )}
     >
       <span className={cn("h-1.5 w-1.5 rounded-full bg-current", tone === "neutral" && "opacity-55")} aria-hidden />
