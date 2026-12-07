@@ -370,11 +370,11 @@
       "logout": "Sign out"
     },
     "system": {
-      "stopInstance": "Stop instance",
-      "stopConfirmTitle": "Stop this instance?",
-      "stopConfirmDescription": "This stops the current gateway and disconnects all its clients. To reconnect, start the gateway again.",
+      "stopInstance": "Shutdown",
+      "stopConfirmTitle": "Shut down this instance?",
+      "stopConfirmDescription": "This shuts down the current gateway and disconnects all its clients. To reconnect, start the gateway again.",
       "stopAccepted": "The instance is shutting down.",
-      "stopUnconfirmed": "The gateway did not confirm the stop request.",
+      "stopUnconfirmed": "The gateway did not confirm the shutdown request.",
       "restartAction": "Restart",
       "restart": "Restart nanobot",
       "restarting": "Restarting",
