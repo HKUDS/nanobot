@@ -2663,15 +2663,15 @@ describe("App layout", () => {
     expect(window.location.hash).toBe(`#/chat/${encodeURIComponent(key)}`);
   });
 
-  it("advances through same-project replies in panel order, then returns to Overview", async () => {
-    const topics = archiveTopics(["a", "other", "recent", "b", "c"]);
+  it("archives through same-project replies, then other active chats before returning to Overview", async () => {
+    const topics = archiveTopics(["a", "other", "viewed", "b", "c"]);
     topics[1].workspaceScope = { project_path: "/other", project_name: "Other", access_mode: "restricted" };
     await openArchiveTarget(topicKey("a"), {}, topics);
-    const rows = ["other", "recent", "c", "b"].map((id, i) => ({ key: topicKey(id), sequence: i + 1,
-      active_until_ms: Date.now() + 60_000, viewed_until_ms: 0, unread: id !== "recent",
+    const rows = ["other", "viewed", "c", "b"].map((id, i) => ({ key: topicKey(id), sequence: i + 1,
+      active_until_ms: 0, viewed_until_ms: Date.now() + 60_000, unread: id === "c" || id === "b",
       running: false, recovery: false, queued: false }));
     act(() => activeDialogueHandlers.forEach(handler => handler(rows)));
-    for (const expected of [topicKey("c"), topicKey("b"), null]) {
+    for (const expected of [topicKey("c"), topicKey("b"), topicKey("viewed"), topicKey("other"), null]) {
       fireEvent.click(await within(getTopBar()).findByRole("button", { name: "Archive session" }));
       await waitFor(() => expect(window.location.hash).toBe(expected ? `#/chat/${encodeURIComponent(expected)}` : "#/overview"));
     }

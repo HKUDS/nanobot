@@ -2087,9 +2087,10 @@ function Shell({
     if (!localActive || managingConnections || route.view !== "chat" || !route.activeKey || !keys.includes(route.activeKey)) return;
     const sibling = activeTabState?.paneKeys.find(key => !keys.includes(key) && !archivedPaneKeys.has(key) && sessionsByKey.has(key));
     const projectId = sessionIntelligence.byKey.get(route.activeKey)?.project.id;
-    const next = sibling ?? (projectId && activeDialogues.find(({ key, reason }) =>
-      (reason === "recovery" || reason === "updated") && !keys.includes(key)
-      && sessionIntelligence.byKey.get(key)?.project.id === projectId)?.key);
+    const remaining = activeDialogues.filter(({ key }) => !keys.includes(key) && (sessionsByKey.has(key) || temporarySessions[key]));
+    const sameProject = remaining.filter(({ key }) => projectId && sessionIntelligence.byKey.get(key)?.project.id === projectId);
+    const next = sibling ?? sameProject.find(({ reason }) => reason === "recovery" || reason === "updated")?.key
+      ?? sameProject[0]?.key ?? remaining[0]?.key;
     navigate(next ? { view: "chat", activeKey: next, settingsSection: "overview" } : overviewShellRoute(null), { animate: false });
     const fallback = { hash: window.location.hash };
     archiveFallback.current = fallback;
