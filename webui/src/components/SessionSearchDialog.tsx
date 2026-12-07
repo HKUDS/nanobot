@@ -143,7 +143,7 @@ export function SessionSearchDialog({
   const [scrollTop, setScrollTop] = useState(0);
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [query, setQuery] = useState("");
-  const [highlightedIndex, setHighlightedIndex] = useState(0);
+  const [highlightedKey, setHighlightedKey] = useState<string | null>(null);
 
   const messageRevision = useSyncExternalStore(
     open && messageCache ? messageCache.subscribe : noSubscription,
@@ -247,7 +247,7 @@ export function SessionSearchDialog({
     for (const { entry, rank } of candidates) {
       const hit: ({ preview: string } & SearchMessageTarget) | undefined = rank === 3 ? history.matches?.get(entry.session.chatId) ?? (messageCache
         && findLoadedMessage(messageCache.readLoadedMessages(entry.session.chatId), parsed.textQuery)) : undefined;
-      if (rank === 3 && !hit && !parsed.terms.every(term => entry.summaryText.includes(term))) continue;
+      if (rank === 3 && !hit && (history.pending || !parsed.terms.every(term => entry.summaryText.includes(term)))) continue;
       results.push({
         session: entry.session,
         title: entry.title,
@@ -263,12 +263,15 @@ export function SessionSearchDialog({
     return results;
   }, [
     candidates,
+    history.pending,
     history.matches,
     messageCache,
     parsed,
     searchRevision,
   ]);
 
+  // Cold matches may be inserted ahead of the row the user already chose.
+  const highlightedIndex = highlightedKey === null ? 0 : sessionResults.findIndex(row => row.session.key === highlightedKey);
   const itemCount = sessionResults.length;
   const rowHeight = 62;
   const windowStart = Math.max(0, Math.min(itemCount - 1, Math.floor(scrollTop / rowHeight) - 4));
@@ -277,27 +280,21 @@ export function SessionSearchDialog({
   useEffect(() => {
     if (!open) return;
     setQuery("");
-    setHighlightedIndex(0);
+    setHighlightedKey(null);
   }, [open]);
 
   useEffect(() => {
-    setHighlightedIndex(0);
+    setHighlightedKey(null);
     setScrollTop(0);
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
   }, [normalizedQuery]);
-
-  useEffect(() => {
-    setHighlightedIndex((index) =>
-      itemCount === 0 ? 0 : Math.min(index, itemCount - 1),
-    );
-  }, [itemCount]);
 
   useEffect(() => {
     itemRefs.current = itemRefs.current.slice(0, itemCount);
   }, [itemCount]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || highlightedIndex < 0) return;
     const scroller = scrollRef.current;
     if (scroller) {
       const top = highlightedIndex * rowHeight;
@@ -334,7 +331,10 @@ export function SessionSearchDialog({
       const step = event.key === "ArrowDown" ? 1 : -1;
       // Once navigating by arrow, keep Enter and typing with the search field.
       inputRef.current?.focus({ preventScroll: true });
-      setHighlightedIndex(itemCount === 0 ? 0 : (index + step + itemCount) % itemCount);
+      if (itemCount) {
+        const next = index < 0 ? (step > 0 ? 0 : itemCount - 1) : (index + step + itemCount) % itemCount;
+        setHighlightedKey(sessionResults[next].session.key);
+      }
       return;
     }
     if (event.key === "Enter" && event.target === inputRef.current) {
@@ -425,8 +425,8 @@ export function SessionSearchDialog({
                         }}
                         type="button"
                         disabled={searchPending}
-                        onFocus={() => setHighlightedIndex(index)}
-                        onMouseEnter={() => setHighlightedIndex(index)}
+                        onFocus={() => setHighlightedKey(session.key)}
+                        onMouseEnter={() => setHighlightedKey(session.key)}
                         onClick={() => handleSelect(result)}
                         aria-current={active ? "page" : undefined}
                         className={cn(

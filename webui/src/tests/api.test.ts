@@ -53,6 +53,7 @@ import {
   runMcpPresetAction,
   saveCustomMcpServer,
   searchMarketplaceSkills,
+  searchSessionHistory,
   startMcpOAuth,
   cancelChannelConnect,
   pollChannelConnect,
@@ -102,6 +103,20 @@ describe("webui API helpers", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  it("searches a full catalog page in one read, then stops at the global match limit", async () => {
+    const ids = Array.from({ length: 9000 }, (_, i) => String(i).padStart(64, "0"));
+    const batches: string[][] = [];
+    vi.stubGlobal("fetch", async (_url: string, { body }: RequestInit) => {
+      const { chatIds } = JSON.parse(String(body)) as { chatIds: string[] };
+      batches.push(chatIds);
+      expect(new Blob([String(body)]).size).toBeLessThan(320 * 1024);
+      return Response.json({ matches: chatIds.slice(0, 60).map(chatId => ({ chatId })) });
+    });
+    const { matches } = await searchSessionHistory("token", "查询", ids, new AbortController().signal);
+    expect(batches.map(b => b.length)).toEqual([4096, 4096]);
+    expect(matches.map(m => m.chatId)).toEqual([...ids.slice(0, 60), ...ids.slice(4096, 4136)]);
   });
 
   it("fetches subagent threads and splits large task windows into bounded reads", async () => {

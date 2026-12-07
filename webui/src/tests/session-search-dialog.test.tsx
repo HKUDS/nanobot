@@ -263,6 +263,44 @@ describe("SessionSearchDialog", () => {
     expect(select).toHaveBeenCalledWith(session(2).key, { messageId: hit.messageId, cursor: hit.cursor });
   });
 
+  it("keeps the keyboard-selected conversation when cold matches arrive ahead of it", async () => {
+    let finish!: (response: Response) => void;
+    const fetch = vi.fn(() => new Promise<Response>(resolve => { finish = resolve; }));
+    vi.stubGlobal("fetch", fetch);
+    const cache = new ThreadMessageCache(() => false);
+    cache.setLoadedMessages("chat-3", [[{ id: "live", role: "assistant", content: "live needle", createdAt: 1 }]]);
+    const select = vi.fn();
+    render(<SessionSearchDialog open getToken={() => "test"} sessions={[
+      { ...session(1), title: "needle" }, session(2), session(3),
+    ]} activeKey={null} loading={false} messageCache={cache} onSelect={select} onOpenChange={() => {}} />);
+    const input = screen.getByRole("textbox");
+    fireEvent.change(input, { target: { value: "needle" } });
+    await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+    fireEvent.keyDown(input, { key: "ArrowDown" }); // the live hit is row 2
+    await act(async () => finish(Response.json({ matches: [{ chatId: "chat-2", preview: "old needle",
+      messageId: "cold", cursor: "old", generation: "g" }] })));
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(select).toHaveBeenCalledWith(session(3).key, { messageId: "live" });
+  });
+
+  it("waits for a preview-only conversation's message locator before navigating", async () => {
+    let finish!: (response: Response) => void;
+    const fetch = vi.fn(() => new Promise<Response>(resolve => { finish = resolve; }));
+    vi.stubGlobal("fetch", fetch);
+    const select = vi.fn();
+    render(<SessionSearchDialog open getToken={() => "test"} sessions={[{ ...session(1), preview: "found here" }]}
+      activeKey={null} loading={false} onSelect={select} onOpenChange={() => {}} />);
+    const input = screen.getByRole("textbox");
+    fireEvent.change(input, { target: { value: "found" } });
+    await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(select).not.toHaveBeenCalled();
+    const anchor = { messageId: "answer", cursor: "window", generation: "g" };
+    await act(async () => finish(Response.json({ matches: [{ chatId: "chat-1", preview: "found here", ...anchor }] })));
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(select).toHaveBeenCalledWith(session(1).key, anchor);
+  });
+
   it("handles original-language receipts, live cache updates/eviction, and in:project/is:status syntax", async () => {
     const receiptCache = new ThreadMessageCache(() => false);
     receiptCache.setLoadedMessages("chat-1", [[{
