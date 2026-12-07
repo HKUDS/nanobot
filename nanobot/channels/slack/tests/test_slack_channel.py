@@ -632,34 +632,37 @@ async def test_channel_socket_events_session_and_threading() -> None:
     assert kwargs["session_key"] is None
     assert kwargs["metadata"]["slack"]["thread_ts"] is None
 
-    # Channel thread reply keeps thread session
-    reply_channel = SlackChannel(SlackConfig(enabled=True), MessageBus())
-    reply_channel._bot_user_id = "UBOT"
-    reply_channel._web_client = _FakeAsyncWebClient()
-    reply_channel._handle_message = AsyncMock()  # type: ignore[method-assign]
-    reply_channel._with_thread_context = AsyncMock(return_value="hello")  # type: ignore[method-assign]
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("policy", ["open", "mention"])
+async def test_first_reply_after_channel_root(policy) -> None:
+    channel = SlackChannel(SlackConfig(enabled=True, group_policy=policy), MessageBus())
+    channel._bot_user_id = "UBOT"
+    web = _FakeAsyncWebClient()
+    web._conversations_replies_response = {"messages": [
+        {"ts": "111.000", "user": "U1", "text": "hello"},
+        {"ts": "111.500", "user": "U2", "text": "one more detail"},
+    ]}
+    channel._web_client = web
+    channel._handle_message = AsyncMock()  # type: ignore[method-assign]
     client = SimpleNamespace(send_socket_mode_response=AsyncMock())
-    reply_req = SimpleNamespace(
-        type="events_api",
-        envelope_id="env-c4",
-        payload={
-            "event": {
-                "type": "app_mention",
-                "user": "U1",
-                "channel": "C123",
-                "text": "<@UBOT> follow up",
-                "ts": "1700000000.000400",
-                "thread_ts": "1700000000.000100",
-            }
-        },
-    )
+    root = _channel_mention_request("root", "111.000")
+    reply = _channel_mention_request("reply", "112.000")
+    reply.payload["event"].update(thread_ts="111.000", text="<@UBOT> follow up")
+    if policy == "open":
+        root.payload["event"].update(type="message", text="hello")
+        reply.payload["event"].update(type="message", text="follow up")
+    await channel._on_socket_request(client, root)
+    await channel._on_socket_request(client, reply)
 
-    await reply_channel._on_socket_request(client, reply_req)
-
-    reply_channel._handle_message.assert_awaited_once()
-    assert reply_channel._handle_message.await_args.kwargs["session_key"] == (
-        "slack:C123:1700000000.000100"
-    )
+    first, second = channel._handle_message.await_args_list
+    assert first.kwargs["session_key"] == second.kwargs["session_key"] == "slack:C123:111.000"
+    if policy == "open":
+        assert second.kwargs["content"] == "follow up"
+        assert not web.conversations_replies_calls
+    else:
+        # Other participants can have spoken without mentioning the bot.
+        assert "- <@U2>: one more detail" in second.kwargs["content"]
 
 
 @pytest.mark.asyncio
