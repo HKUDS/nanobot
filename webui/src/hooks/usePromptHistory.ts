@@ -261,7 +261,7 @@ export function usePromptHistory(key: string | null, version: number, messages: 
           [direction]: cursor, limit: 24, signal: controller.signal,
         });
         if (controller.signal.aborted) return;
-        if (!body) throw new Error("History is no longer available");
+        if (!body) throw new Error(search ? HISTORY_CHANGED : "History is no longer available");
         const pageGeneration = body.page?.history_generation;
         const expectedGeneration = search ? generation : !id ? staged[0]?.body.page?.history_generation : null;
         if ((search?.generation && search.generation !== pageGeneration)

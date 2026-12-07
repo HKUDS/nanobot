@@ -118,6 +118,8 @@ it("marks the folded bubble for a matching live answer slice without reading his
   const messages: UIMessage[] = [latest[0],
     { id: "a", role: "assistant", content: "first part", createdAt: 2001 },
     { id: "b", role: "assistant", content: "second part", createdAt: 2002 },
+    // The selected slice is outside the viewport's initial tail window.
+    ...Array.from({ length: 125 }, (_, i) => ({ id: `later-${i}`, role: "user" as const, content: `Later ${i}`, createdAt: 2003 + i })),
   ];
   const selection = { messageId: "b" };
   function Conversation() {
@@ -129,6 +131,16 @@ it("marks the folded bubble for a matching live answer slice without reading his
   await waitFor(() => expect(region.querySelector("[data-search-hit-id='b']")).toHaveTextContent("first part"));
   expect(region.querySelector("[data-search-hit-id='b']")).toHaveTextContent("second part");
   expect(api.fetchWebuiThread).not.toHaveBeenCalled();
+});
+
+it("asks for a new selection, not a retry, when the selected history no longer exists", async () => {
+  vi.mocked(api.fetchWebuiThread).mockResolvedValueOnce(null);
+  const hit = { messageId: "a10", generation: "original", cursor: "10" };
+  const { result } = renderHook(() => usePromptHistory("a", 1, latest, "original", hit), { wrapper: wrapper(false) });
+  await waitFor(() => expect(result.current.error).toMatch(/select the message again/i));
+  expect(result.current.searchRetryable).toBe(false);
+  expect(result.current.window).toBeNull();
+  expect(result.current.target).toBeNull();
 });
 
 it("supersedes a cold read with a loaded hit, ignores its late result, and rejects a stale cursor", async () => {

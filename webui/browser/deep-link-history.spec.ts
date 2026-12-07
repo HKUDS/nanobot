@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 test("a saved chat renders authenticated history before its catalog row arrives", async ({ page }) => {
   const key = "websocket:deep-link";
@@ -53,4 +53,78 @@ test("a saved chat renders authenticated history before its catalog row arrives"
   await expect(region.getByText("Saved prompt 39", { exact: true })).toBeAttached();
   expect(await region.evaluate(el => el.scrollTop)).toBe(readingPosition);
   expect(historyAuth).toEqual(["Bearer test-api"]);
+});
+
+async function selectColdResult(page: Page) {
+  const sibling = "websocket:other";
+  let release!: () => void;
+  const latestPage = new Promise<void>(resolve => { release = resolve; });
+  const key = "websocket:archive";
+  const generation = "saved";
+  const selection = { chatId: "archive", messageId: "answer13", generation, cursor: "hit-page", preview: "Old needle answer" };
+  const reads: (string | null)[] = [];
+  const events = Array.from({ length: 24 }, (_, i) => [
+    { event: "user_message", chat_id: "archive", turn_id: `t${i}`, projection_id: `u${i}`, starts_turn: true, text: `Question ${i}` },
+    { event: "message", chat_id: "archive", turn_id: `t${i}`, projection_id: `answer${i}`, text: i === 13 ? selection.preview : `Answer ${i}` },
+  ]).flat();
+  await page.addInitScript(() => localStorage.setItem("nanobot.locale", "en"));
+  await page.route("**/webui/bootstrap*", route => route.fulfill({ json: {
+    token: "test", api_token: "test-api", ws_path: "/search-events", expires_in: 300,
+    terminal: { webui: { capabilities: ["webui.core.v1"] } },
+  } }));
+  await page.routeWebSocket("**/search-events*", () => {});
+  await page.route("**/api/**", async route => {
+    const url = new URL(route.request().url());
+    const path = decodeURIComponent(url.pathname);
+    if (path === "/api/sessions") return route.fulfill({ json: url.searchParams.has("view")
+      ? { keys: [key, sibling] } : { sessions: [{ key, title: "Earlier conversation" }, { key: sibling, title: "Other" }] } });
+    if (path === "/api/webui/sidebar-state") return route.fulfill({ json: { workbench: { version: 1, tabs: {
+      split: { explicit: true, paneKeys: [sibling, key], layout: "columns" },
+    } } } });
+    if (path === `/api/sessions/${sibling}/webui-thread`) return route.fulfill({ json: { schemaVersion: 3, projection: "events",
+      events: [{ ...events[0], chat_id: "other", text: "Other pane prompt" }],
+    } });
+    if (path === "/api/session-search") return route.fulfill({ json: { matches: [selection] } });
+    if (path === `/api/sessions/${key}/webui-thread`) {
+      const cursor = url.searchParams.get("after");
+      reads.push(cursor);
+      if (cursor === null) await latestPage;
+      return route.fulfill({ json: { schemaVersion: 3, projection: "events", page: { history_generation: generation },
+        events: cursor === selection.cursor ? events : [{ ...events[0], projection_id: "latest", text: "Current tail" }],
+      } });
+    }
+    return route.fulfill({ status: 404, json: {} });
+  });
+  await page.goto("/#/chat");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("textbox").fill("needle");
+  await dialog.getByRole("button", { name: /Earlier conversation/ }).click();
+  await expect(page).toHaveURL(/#\/chat\/websocket%3Aarchive$/);
+  await expect.poll(() => reads).toEqual([null]);
+  const pane = page.getByTestId(`workbench-pane-${key}`);
+  return { pane, region: pane.getByTestId("thread-message-region"), release, reads, selection };
+}
+
+test("selecting a cold conversation result lands on its answer, not its latest page", async ({ page }) => {
+  const { pane, region, release, reads, selection } = await selectColdResult(page);
+  release();
+  await expect(pane).toHaveAttribute("data-active", "true");
+  const row = region.locator('[data-search-hit-id="answer13"]');
+  await expect(row).toContainText(selection.preview);
+  await expect(row).toBeInViewport({ ratio: 1 });
+  await expect(region.getByText("Current tail")).toHaveCount(0);
+  await expect(page.getByTestId("active-pane-composer").getByRole("textbox")).not.toBeFocused();
+  expect(reads).toEqual([null, selection.cursor]);
+});
+
+test("switching panes while the selected conversation hydrates supersedes the hit", async ({ page }) => {
+  const { pane, region, release, reads } = await selectColdResult(page);
+  try {
+    await page.getByText("Other pane prompt", { exact: true }).click();
+    await expect(pane).toHaveAttribute("data-active", "false");
+  } finally { release(); }
+  await expect(region.getByText("Current tail", { exact: true })).toBeInViewport();
+  await expect(page).toHaveURL(/#\/chat\/websocket%3Aother$/);
+  expect(reads).toEqual([null]);
 });

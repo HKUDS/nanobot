@@ -1316,7 +1316,7 @@ function ThreadShellContent({
         draftStore={draftStore}
         persistDraft={persistDraft}
         onSend={session ? handleThreadSend : handleWelcomeSend}
-        autoFocus={!session || (composerActive && !openingHistoryKey)}
+        autoFocus={!searchTarget && (!session || (composerActive && !openingHistoryKey))}
         onNavigationFocus={onNavigationFocus}
         imageInputBlocked={imageInputBlocked}
         onInspectImagePreset={inspectImagePreset}
