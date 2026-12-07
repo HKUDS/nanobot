@@ -13,13 +13,20 @@ function setup(minutes = 720) {
     ...settingsPayload(),
     runtime_config: { [path]: minutes },
   };
-  requestMutationMock.mockImplementation(async (_action, { values }) => {
+  requestMutationMock.mockReset().mockImplementation(async (_action, { values }) => {
     persisted = { ...persisted, requires_restart: true,
       runtime_config: { ...persisted.runtime_config, ...values } };
     return persisted;
   });
   renderSettingsView({ initialSection: "runtime", initialSettings: persisted, onRestart: vi.fn() });
   return () => persisted;
+}
+
+function resetSubtest() {
+  cleanup();
+  localStorage.removeItem("nanobot-webui.settings-preferences");
+  vi.useRealTimers();
+  requestMutationMock.mockReset();
 }
 
 const input = () => screen.getByRole("textbox", { name: "Idle timeout" });
@@ -39,17 +46,18 @@ function expectSaved(minutes: number) {
 describe("Idle compaction settings", () => {
   installSettingsViewTestHooks();
 
-  it.each([15, 720, 0])("reads %i minutes in System → Sessions", (minutes) => {
-    setup(minutes);
-    const sessions = within(screen.getByRole("region", { name: "Sessions" }));
-    expect(sessions.getByRole("switch", { name: "Auto-compact idle sessions" })).toHaveAttribute(
-      "aria-checked", String(minutes > 0),
-    );
-    if (minutes) expect(input()).toHaveValue(String(minutes));
-    else expect(screen.queryByRole("textbox", { name: "Idle timeout" })).not.toBeInTheDocument();
-  });
+  it("reads saved durations, commits minutes on blur with precision, and saves when focus leaves Cancel", async () => {
+    for (const minutes of [15, 720, 0]) {
+      setup(minutes);
+      const sessions = within(screen.getByRole("region", { name: "Sessions" }));
+      expect(sessions.getByRole("switch", { name: "Auto-compact idle sessions" }), String(minutes)).toHaveAttribute(
+        "aria-checked", String(minutes > 0),
+      );
+      if (minutes) expect(input(), String(minutes)).toHaveValue(String(minutes));
+      else expect(screen.queryByRole("textbox", { name: "Idle timeout" }), String(minutes)).not.toBeInTheDocument();
+      resetSubtest();
+    }
 
-  it("commits minutes on blur, retains minute precision, and reads saved values after remount", async () => {
     const persisted = setup(15);
     vi.useFakeTimers();
     edit("721");
@@ -63,9 +71,8 @@ describe("Idle compaction settings", () => {
     cleanup();
     renderSettingsView({ initialSection: "runtime", initialSettings: persisted() });
     expect(input()).toHaveValue("721");
-  });
+    resetSubtest();
 
-  it("saves when keyboard focus leaves the section after reaching Cancel", async () => {
     setup();
     const user = userEvent.setup();
     await user.click(input());
@@ -78,7 +85,7 @@ describe("Idle compaction settings", () => {
     await waitFor(() => expectSaved(37));
   });
 
-  it("disables with zero and restores the previous duration when enabled again", async () => {
+  it("toggles idle compaction off and on, enables disabled defaults, and accepts zero on Enter", async () => {
     setup();
     fireEvent.click(toggle());
     await waitFor(() => expectSaved(0));
@@ -88,16 +95,14 @@ describe("Idle compaction settings", () => {
     fireEvent.click(toggle());
     await waitFor(() => expectSaved(720));
     expect(input()).toHaveValue("720");
-  });
+    resetSubtest();
 
-  it("enables a saved disabled setting with the default duration", async () => {
     setup(0);
     fireEvent.click(toggle());
     await waitFor(() => expectSaved(15));
     expect(input()).toHaveValue("15");
-  });
+    resetSubtest();
 
-  it("accepts zero entered in the duration field on Enter", async () => {
     setup();
     edit("0");
     expect(input()).toHaveValue("0");
@@ -107,17 +112,20 @@ describe("Idle compaction settings", () => {
     expect(screen.queryByRole("textbox", { name: "Idle timeout" })).not.toBeInTheDocument();
   });
 
-  it.each(["", "-1", "1.5", "1e3", "9007199254740992"])("retains invalid input %j without saving", async (next) => {
-    setup();
-    edit(next);
-    fireEvent.blur(input());
-    expect(await screen.findByText("Enter a non-negative whole number of minutes.")).toBeVisible();
-    expect(input()).toHaveValue(next);
-    expect(input()).toHaveAttribute("aria-invalid", "true");
-    expect(requestMutationMock).not.toHaveBeenCalled();
+  it("retains invalid duration inputs without saving", async () => {
+    for (const next of ["", "-1", "1.5", "1e3", "9007199254740992"]) {
+      setup();
+      edit(next);
+      fireEvent.blur(input());
+      expect(await screen.findByText("Enter a non-negative whole number of minutes."), next).toBeVisible();
+      expect(input(), next).toHaveValue(next);
+      expect(input(), next).toHaveAttribute("aria-invalid", "true");
+      expect(requestMutationMock, next).not.toHaveBeenCalled();
+      resetSubtest();
+    }
   });
 
-  it("keeps the draft after a failed save and allows retry", async () => {
+  it("preserves drafts on failed saves for retry and cancels focused drafts or failed toggles", async () => {
     setup();
     requestMutationMock.mockRejectedValueOnce(new Error("Could not save settings"));
     edit("37");
@@ -128,20 +136,20 @@ describe("Idle compaction settings", () => {
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledTimes(2));
     expectSaved(37);
     await waitFor(() => expect(screen.queryByText("Could not save settings")).not.toBeInTheDocument());
-  });
+    resetSubtest();
 
-  it.each(["37", "0"])("cancels a focused %s minute draft without committing it on blur", async (next) => {
-    setup();
-    const user = userEvent.setup();
-    await user.click(input());
-    await user.clear(input());
-    await user.type(input(), next);
-    await user.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(input()).toHaveValue("720");
-    expect(requestMutationMock).not.toHaveBeenCalled();
-  });
+    for (const next of ["37", "0"]) {
+      setup();
+      const user = userEvent.setup();
+      await user.click(input());
+      await user.clear(input());
+      await user.type(input(), next);
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(input(), next).toHaveValue("720");
+      expect(requestMutationMock, next).not.toHaveBeenCalled();
+      resetSubtest();
+    }
 
-  it("can cancel a failed toggle without losing the stored enabled state", async () => {
     setup();
     requestMutationMock.mockRejectedValueOnce(new Error("Could not save settings"));
     fireEvent.click(toggle());

@@ -4,11 +4,12 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from agent.session_helpers import make_agent_loop, stop_loop
+from agent.session_helpers import make_agent_loop, run_session, stop_loop
 from nanobot.agent.goal_permission import goal_mutation_allowed, goal_mutation_permission
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.outbound_events import CommandResultEvent, GoalStatusEvent, TurnEndEvent
 from nanobot.bus.queue import MessageBus
+from nanobot.command.router import CommandContext, CommandExpansion
 from nanobot.goal.assembly import install_goal
 from nanobot.providers.base import (
     GenerationSettings,
@@ -21,93 +22,113 @@ from nanobot.runtime_context import public_history_messages
 from nanobot.session.goal_state import GOAL_STATE_KEY
 from nanobot.session.history_visibility import is_hidden_history_message
 from nanobot.session.manager import SessionManager
+from nanobot.session.recovery import pending_followups
+from nanobot.session.sqlite_store import SessionConflictError
 from nanobot.session.webui_turns import WebuiTurnCoordinator
 
 _assembled_loop = partial(make_agent_loop, builtin_assembly=install_goal)
 
 
-@pytest.mark.parametrize("command", [
-    "/goal execute the agreed plan",
-    "/GOAL@nanobot execute the agreed plan",
-    "/goal /tmp/project: execute the agreed plan",
-])
-async def test_goal_input_enters_running_turn_with_scoped_permission(tmp_path, command):
-    task = command.split(" ", 1)[1]
-    first_call = asyncio.Event()
-    release = asyncio.Event()
-    calls = []
-    permissions = []
+def _mock_provider(*, can_resume: bool = False) -> MagicMock:
     provider = MagicMock(aclose=AsyncMock())
     provider.get_default_model.return_value = "test-model"
     provider.generation = GenerationSettings()
     provider.estimate_prompt_tokens.return_value = (100, "test")
-
-    async def respond(**kwargs):
-        calls.append(str(kwargs["messages"]))
-        permissions.append(goal_mutation_allowed())
-        if len(calls) == 1:
-            first_call.set()
-            await release.wait()
-            return LLMResponse(content="The plan is to verify the migration.")
-        if len(calls) == 2:
-            return LLMResponse(content=None, tool_calls=[ToolCallRequest(
-                id="create", name="create_goal",
-                arguments={"objective": "Verify the migration as agreed in this conversation."},
-            )])
-        if len(calls) == 3:
-            return LLMResponse(content=None, tool_calls=[ToolCallRequest(
-                id="complete", name="update_goal",
-                arguments={"action": "complete", "recap": "Migration verified."},
-            )])
-        return LLMResponse(content="done")
-
-    provider.chat_stream_with_retry = AsyncMock(side_effect=respond)
-    loop = _assembled_loop(bus=MessageBus(), provider=provider, workspace=tmp_path, model="test-model")
-    process = AsyncMock(wraps=loop._process_message)
-    loop._process_message = process
-    run = asyncio.create_task(loop.run())
-    try:
-        await loop.bus.publish_inbound(InboundMessage(
-            channel="cli", sender_id="user", chat_id="test", content="Discuss the migration.",
-        ))
-        await asyncio.wait_for(first_call.wait(), 3)
-        await loop.bus.publish_inbound(InboundMessage(
-            channel="cli", sender_id="user", chat_id="test", content=command,
-        ))
-        async with asyncio.timeout(3):
-            while "cli:test" not in loop._pending_queues or loop._pending_queues["cli:test"].empty():
-                await asyncio.sleep(0)
-        assert len(calls) == 1
-        release.set()
-        await asyncio.wait_for(asyncio.gather(*loop._active_tasks["cli:test"]), 5)
-        session = (await loop.sessions.state.get("cli:test"))
-        assert process.await_count == 1
-        assert permissions[:3] == [False, True, True]
-        assert "Discuss the migration" in calls[1]
-        assert task in calls[1]
-        assert "Goal Runtime Guidance" in calls[1]
-        assert session.metadata[GOAL_STATE_KEY]["status"] == "completed"
-        assert "Verify the migration" in session.metadata[GOAL_STATE_KEY]["objective"]
-        assert goal_mutation_allowed() is False
-        persisted = SessionManager(tmp_path).get_or_create("cli:test").messages
-        visible = public_history_messages([
-            row for row in persisted if not is_hidden_history_message(row)
-        ])
-        assert sum(row.get("content") == command for row in visible) == 1
-        hidden = [row for row in persisted if is_hidden_history_message(row)]
-        assert len(hidden) == 1
-        assert public_history_messages(hidden)[0]["content"] == task
-    finally:
-        release.set()
-        await stop_loop(loop, run, timeout=5)
+    if can_resume:
+        provider.can_resume_conversation_state.return_value = True
+    return provider
 
 
-async def test_scheduled_goal_command_cannot_generate_internal_input(tmp_path):
+async def test_mid_turn_goal_input_permission_and_security_guards(tmp_path):
+    # 1. Mid-turn /goal variants enter the running turn with scoped mutation permission.
+    for index, command in enumerate((
+        "/goal execute the agreed plan",
+        "/GOAL@nanobot execute the agreed plan",
+        "/goal /tmp/project: execute the agreed plan",
+    )):
+        case_dir = tmp_path / f"mid_turn_{index}"
+        case_dir.mkdir()
+        task = command.split(" ", 1)[1]
+        first_call = asyncio.Event()
+        release = asyncio.Event()
+        calls: list[str] = []
+        permissions: list[bool] = []
+        provider = _mock_provider()
+
+        async def respond(
+            *,
+            _calls=calls,
+            _permissions=permissions,
+            _first_call=first_call,
+            _release=release,
+            **kwargs,
+        ):
+            _calls.append(str(kwargs["messages"]))
+            _permissions.append(goal_mutation_allowed())
+            if len(_calls) == 1:
+                _first_call.set()
+                await _release.wait()
+                return LLMResponse(content="The plan is to verify the migration.")
+            if len(_calls) == 2:
+                return LLMResponse(content=None, tool_calls=[ToolCallRequest(
+                    id="create", name="create_goal",
+                    arguments={"objective": "Verify the migration as agreed in this conversation."},
+                )])
+            if len(_calls) == 3:
+                return LLMResponse(content=None, tool_calls=[ToolCallRequest(
+                    id="complete", name="update_goal",
+                    arguments={"action": "complete", "recap": "Migration verified."},
+                )])
+            return LLMResponse(content="done")
+
+        provider.chat_stream_with_retry = AsyncMock(side_effect=respond)
+        loop = _assembled_loop(bus=MessageBus(), provider=provider, workspace=case_dir, model="test-model")
+        process = AsyncMock(wraps=loop._process_message)
+        loop._process_message = process
+        run = asyncio.create_task(loop.run())
+        try:
+            await loop.bus.publish_inbound(InboundMessage(
+                channel="cli", sender_id="user", chat_id="test", content="Discuss the migration.",
+            ))
+            await asyncio.wait_for(first_call.wait(), 3)
+            await loop.bus.publish_inbound(InboundMessage(
+                channel="cli", sender_id="user", chat_id="test", content=command,
+            ))
+            async with asyncio.timeout(3):
+                while "cli:test" not in loop._pending_queues or loop._pending_queues["cli:test"].empty():
+                    await asyncio.sleep(0)
+            assert len(calls) == 1, f"command={command!r}"
+            release.set()
+            await asyncio.wait_for(asyncio.gather(*loop._active_tasks["cli:test"]), 5)
+            session = await loop.sessions.state.get("cli:test")
+            assert process.await_count == 1, f"command={command!r}"
+            assert permissions[:3] == [False, True, True], f"command={command!r}"
+            assert "Discuss the migration" in calls[1], f"command={command!r}"
+            assert task in calls[1], f"command={command!r}"
+            assert "Goal Runtime Guidance" in calls[1], f"command={command!r}"
+            assert session.metadata[GOAL_STATE_KEY]["status"] == "completed", f"command={command!r}"
+            assert "Verify the migration" in session.metadata[GOAL_STATE_KEY]["objective"]
+            assert goal_mutation_allowed() is False
+            persisted = SessionManager(case_dir).get_or_create("cli:test").messages
+            visible = public_history_messages([
+                row for row in persisted if not is_hidden_history_message(row)
+            ])
+            assert sum(row.get("content") == command for row in visible) == 1
+            hidden = [row for row in persisted if is_hidden_history_message(row)]
+            assert len(hidden) == 1
+            assert public_history_messages(hidden)[0]["content"] == task
+        finally:
+            release.set()
+            await stop_loop(loop, run, timeout=5)
+
+    # 2. Scheduled /goal commands cannot generate internal input.
+    sched_dir = tmp_path / "scheduled"
+    sched_dir.mkdir()
     msg = InboundMessage(
         channel="cli", sender_id="user", chat_id="test", content="/goal execute",
         metadata={"_cron_trigger": {"job_id": "job"}},
     )
-    loop = _assembled_loop(bus=MessageBus(), provider=MagicMock(aclose=AsyncMock()), workspace=tmp_path, model="test-model")
+    loop = _assembled_loop(bus=MessageBus(), provider=MagicMock(aclose=AsyncMock()), workspace=sched_dir, model="test-model")
     try:
         await loop._dispatch_command_inline(msg, msg.content, loop.commands.dispatch)
         response = loop.bus.outbound.get_nowait()
@@ -120,140 +141,11 @@ async def test_scheduled_goal_command_cannot_generate_internal_input(tmp_path):
     finally:
         await loop.aclose()
 
-
-@pytest.mark.parametrize("boundary", ["text", "tool", "error", "empty"])
-async def test_goal_at_iteration_limit_stays_queued_for_a_tool_capable_turn(tmp_path, boundary):
-    from agent.session_helpers import run_session
-
-    provider = MagicMock(aclose=AsyncMock())
-    provider.get_default_model.return_value = "test-model"
-    provider.generation = GenerationSettings()
-    provider.estimate_prompt_tokens.return_value = (100, "test")
-    loop = _assembled_loop(
-        bus=MessageBus(), provider=provider, workspace=tmp_path,
-        model="test-model", max_tool_iterations=1,
-    )
-    calls = []
-    goal = InboundMessage(
-        channel="cli", sender_id="user", chat_id="test", content="/goal verify the migration",
-    )
-
-    async def respond(**kwargs):
-        calls.append(str(kwargs["messages"]))
-        if len(calls) == 1:
-            await loop._dispatch_command_inline(
-                goal, goal.content, loop.commands.dispatch,
-            )
-            if boundary == "tool":
-                return LLMResponse(content=None, tool_calls=[ToolCallRequest(
-                    id="list", name="list_dir", arguments={"path": "."},
-                )])
-            if boundary == "error":
-                return LLMResponse(content="Temporary model error", finish_reason="error")
-            if boundary == "empty":
-                return LLMResponse(content="")
-            return LLMResponse(content="The migration plan is ready.")
-        if kwargs.get("tools") and GOAL_STATE_KEY not in (await loop.sessions.state.get("cli:test")).metadata:
-            assert goal_mutation_allowed() is True
-            return LLMResponse(content=None, tool_calls=[ToolCallRequest(
-                id="create", name="create_goal",
-                arguments={"objective": "Verify the migration."},
-            )])
-        if kwargs.get("tools"):
-            return LLMResponse(content=None, tool_calls=[ToolCallRequest(
-                id="complete", name="update_goal",
-                arguments={"action": "complete", "recap": "Verified."},
-            )])
-        return LLMResponse(content="done")
-
-    provider.chat_stream_with_retry = AsyncMock(side_effect=respond)
-    try:
-        await run_session(loop, InboundMessage(
-            channel="cli", sender_id="user", chat_id="test", content="Discuss the migration.",
-        ))
-        session = (await loop.sessions.state.get("cli:test"))
-        assert session.metadata[GOAL_STATE_KEY]["status"] == "completed"
-        goal_calls = [call for call in calls if "Goal Runtime Guidance" in call]
-        assert goal_calls
-        assert "Discuss the migration" in goal_calls[0]
-        assert "verify the migration" in goal_calls[0]
-        assert goal_mutation_allowed() is False
-    finally:
-        await loop.aclose()
-
-
-async def test_generated_goal_input_survives_pending_followup_recovery(tmp_path):
-    from nanobot.command.router import CommandContext, CommandExpansion
-    from nanobot.session.recovery import pending_followups
-
-    provider = MagicMock(aclose=AsyncMock())
-    provider.get_default_model.return_value = "test-model"
-    provider.generation = GenerationSettings()
-    provider.estimate_prompt_tokens.return_value = (100, "test")
-    loop = _assembled_loop(bus=MessageBus(), provider=provider, workspace=tmp_path, model="test-model")
-    message = InboundMessage(
-        channel="websocket", sender_id="user", chat_id="test", content="/goal /stop",
-    )
-    try:
-        context = CommandContext(
-            msg=message, session=None, key=message.session_key,
-            raw=message.content, loop=loop, is_user_turn=True,
-        )
-        expansion = await loop.commands.dispatch(context)
-        assert isinstance(expansion, CommandExpansion)
-        generated = await loop._prepare_command_expansion(context, expansion)
-        assert isinstance(generated, InboundMessage)
-        assert await loop.sessions.state.queue_followup(message.session_key, generated)
-    finally:
-        await loop.aclose()
-
-    loop = _assembled_loop(bus=MessageBus(), provider=provider, workspace=tmp_path, model="test-model")
-    session = (await loop.sessions.state.get(message.session_key))
-    recovered, = pending_followups(session)
-    responses = iter([
-        LLMResponse(content=None, tool_calls=[ToolCallRequest(
-            id="create", name="create_goal", arguments={"objective": "Verify the migration."},
-        )]),
-        LLMResponse(content=None, tool_calls=[ToolCallRequest(
-            id="complete", name="update_goal", arguments={"action": "complete", "recap": "Verified."},
-        )]),
-        LLMResponse(content="done"),
-    ])
-
-    async def respond(**kwargs):
-        assert any(
-            row.get("role") == "user" and row.get("content", "").startswith("/stop")
-            for row in kwargs["messages"]
-        )
-        return next(responses)
-
-    provider.chat_stream_with_retry = AsyncMock(side_effect=respond)
-    run = asyncio.create_task(loop.run())
-    try:
-        assert recovered.content == "/stop"
-        assert recovered.metadata["goal_requested"] is True
-        assert goal_mutation_allowed() is False
-        await loop.bus.publish_inbound(recovered)
-        async with asyncio.timeout(5):
-            while (await loop.bus.consume_outbound()).content != "done":
-                pass
-        session = await loop.sessions.state.get(message.session_key)
-        assert session.metadata[GOAL_STATE_KEY]["status"] == "completed"
-        assert pending_followups(session) == []
-        assert sum(row.get("content") == message.content for row in session.messages) == 1
-        assert sum(is_hidden_history_message(row) for row in session.messages) == 1
-        assert goal_mutation_allowed() is False
-    finally:
-        loop.stop()
-        await asyncio.wait_for(run, 5)
-
-
-async def test_internal_continuation_cannot_inherit_goal_permission(tmp_path):
-    provider = MagicMock(aclose=AsyncMock())
-    provider.get_default_model.return_value = "test-model"
-    provider.generation = GenerationSettings()
-    provider.estimate_prompt_tokens.return_value = (100, "test")
-    loop = _assembled_loop(bus=MessageBus(), provider=provider, workspace=tmp_path, model="test-model")
+    # 3. Internal continuations cannot inherit ambient goal mutation permission.
+    cont_dir = tmp_path / "internal_continuation"
+    cont_dir.mkdir()
+    provider = _mock_provider()
+    loop = _assembled_loop(bus=MessageBus(), provider=provider, workspace=cont_dir, model="test-model")
     message = InboundMessage(
         channel="cli", sender_id="automation", chat_id="test", content="Continue working",
         metadata={"goal_requested": True, "_internal_continuation": True},
@@ -275,69 +167,171 @@ async def test_internal_continuation_cannot_inherit_goal_permission(tmp_path):
     finally:
         await loop.aclose()
 
+    # 4. Queued /goal commands refuse to write to an obsolete session generation after reset or delete.
+    for operation in ("reset", "delete"):
+        gen_dir = tmp_path / f"obsolete_{operation}"
+        gen_dir.mkdir()
+        provider = MagicMock(aclose=AsyncMock())
+        provider.get_default_model.return_value = "test-model"
+        provider.generation = GenerationSettings()
+        loop = _assembled_loop(bus=MessageBus(), provider=provider, workspace=gen_dir, model="test-model")
+        key = "websocket:old-goal-command"
+        session = await loop.sessions.state.get(key)
+        stale_msg = InboundMessage(
+            channel="websocket", sender_id="user", chat_id="old-goal-command", content="/goal Old task",
+            session_generation=session.generation, require_existing_session=True,
+        )
+        try:
+            if operation == "reset":
+                await loop.sessions.state.reset(key)
+            else:
+                assert await loop.sessions.state.delete(key)
+            with pytest.raises(SessionConflictError):
+                await loop._dispatch_command_inline(stale_msg, stale_msg.content, loop.commands.dispatch)
+            current = await loop.sessions.state.read(key)
+            if operation == "delete":
+                assert current is None
+            else:
+                assert current is not None and current.generation != session.generation
+                assert current.messages == []
+            assert key not in loop._pending_queues
+        finally:
+            await loop.aclose()
 
-async def test_goal_checkpoint_failure_finishes_visible_run_without_restarting(tmp_path, monkeypatch):
-    from agent.session_helpers import run_session
 
-    bus = MessageBus()
-    provider = MagicMock(aclose=AsyncMock())
-    provider.get_default_model.return_value = "test-model"
-    provider.generation = GenerationSettings()
-    provider.estimate_prompt_tokens.return_value = (100, "test")
-    provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content=None, tool_calls=[ToolCallRequest(
-        id="list", name="list_dir", arguments={"path": "."},
-    )]))
-    loop = _assembled_loop(bus=bus, provider=provider, workspace=tmp_path, model="test-model", max_tool_iterations=1)
-    WebuiTurnCoordinator(
-        bus=bus, sessions=loop.sessions,
-    ).subscribe()
-    session = await loop.sessions.state.get("websocket:goal-save-fail")
-    await loop.sessions.state.update_metadata(session.key, {
-        "webui": True, "title": "Goal",
-        GOAL_STATE_KEY: {"status": "active", "objective": "Verify the task."},
-    })
-    checkpoint_view = loop.sessions.state.checkpoint_view
-    checkpoints = 0
+async def test_goal_iteration_limit_queuing_and_followup_recovery(tmp_path):
+    # 1. /goal arriving at max_tool_iterations stays queued for a tool-capable turn across all boundary types.
+    for boundary in ("text", "tool", "error", "empty"):
+        case_dir = tmp_path / f"boundary_{boundary}"
+        case_dir.mkdir()
+        provider = _mock_provider()
+        loop = _assembled_loop(
+            bus=MessageBus(), provider=provider, workspace=case_dir,
+            model="test-model", max_tool_iterations=1,
+        )
+        calls: list[str] = []
+        goal = InboundMessage(
+            channel="cli", sender_id="user", chat_id="test", content="/goal verify the migration",
+        )
 
-    async def fail_checkpoint(session, payload):
-        nonlocal checkpoints
-        if payload["phase"] == "tools_completed":
-            checkpoints += 1
-            if checkpoints == 3:
-                raise OSError("synthetic checkpoint failure")
-        await checkpoint_view(session, payload)
+        async def respond(
+            *,
+            _calls=calls,
+            _loop=loop,
+            _goal=goal,
+            _boundary=boundary,
+            **kwargs,
+        ):
+            _calls.append(str(kwargs["messages"]))
+            if len(_calls) == 1:
+                await _loop._dispatch_command_inline(
+                    _goal, _goal.content, _loop.commands.dispatch,
+                )
+                if _boundary == "tool":
+                    return LLMResponse(content=None, tool_calls=[ToolCallRequest(
+                        id="list", name="list_dir", arguments={"path": "."},
+                    )])
+                if _boundary == "error":
+                    return LLMResponse(content="Temporary model error", finish_reason="error")
+                if _boundary == "empty":
+                    return LLMResponse(content="")
+                return LLMResponse(content="The migration plan is ready.")
+            if kwargs.get("tools") and GOAL_STATE_KEY not in (await _loop.sessions.state.get("cli:test")).metadata:
+                assert goal_mutation_allowed() is True
+                return LLMResponse(content=None, tool_calls=[ToolCallRequest(
+                    id="create", name="create_goal",
+                    arguments={"objective": "Verify the migration."},
+                )])
+            if kwargs.get("tools"):
+                return LLMResponse(content=None, tool_calls=[ToolCallRequest(
+                    id="complete", name="update_goal",
+                    arguments={"action": "complete", "recap": "Verified."},
+                )])
+            return LLMResponse(content="done")
 
-    monkeypatch.setattr(loop.sessions.state, "checkpoint_view", fail_checkpoint)
-    loop.runner.run = AsyncMock(wraps=loop.runner.run)
+        provider.chat_stream_with_retry = AsyncMock(side_effect=respond)
+        try:
+            await run_session(loop, InboundMessage(
+                channel="cli", sender_id="user", chat_id="test", content="Discuss the migration.",
+            ))
+            session = await loop.sessions.state.get("cli:test")
+            assert session.metadata[GOAL_STATE_KEY]["status"] == "completed", f"boundary={boundary}"
+            goal_calls = [call for call in calls if "Goal Runtime Guidance" in call]
+            assert goal_calls, f"boundary={boundary}"
+            assert "Discuss the migration" in goal_calls[0], f"boundary={boundary}"
+            assert "verify the migration" in goal_calls[0], f"boundary={boundary}"
+            assert goal_mutation_allowed() is False
+        finally:
+            await loop.aclose()
+
+    # 2. Generated /goal expansion survives pending_followups recovery across restart.
+    recovery_dir = tmp_path / "recovery"
+    recovery_dir.mkdir()
+    provider = _mock_provider()
+    loop = _assembled_loop(bus=MessageBus(), provider=provider, workspace=recovery_dir, model="test-model")
+    message = InboundMessage(
+        channel="websocket", sender_id="user", chat_id="test", content="/goal /stop",
+    )
     try:
-        await run_session(loop, InboundMessage(
-            channel="websocket", sender_id="user", chat_id="goal-save-fail", content="Continue",
-            metadata={"webui": True, "webui_turn_id": "save-fail-turn"},
-        ))
-        events = []
-        while not bus.outbound.empty():
-            events.append(bus.outbound.get_nowait())
-        endings = [m.event for m in events if isinstance(m.event, TurnEndEvent)]
-        assert len(endings) == 1 and endings[0].outcome == "failed"
-        assert [m.event.status for m in events if isinstance(m.event, GoalStatusEvent)] == ["running", "idle"]
-        assert provider.chat_stream_with_retry.await_count == 3
-        loop.runner.run.assert_awaited_once()
-        assert session.key not in loop._pending_queues
-        saved = await loop.sessions.state.read(session.key)
-        assert saved.metadata[GOAL_STATE_KEY]["status"] == "active"
+        context = CommandContext(
+            msg=message, session=None, key=message.session_key,
+            raw=message.content, loop=loop, is_user_turn=True,
+        )
+        expansion = await loop.commands.dispatch(context)
+        assert isinstance(expansion, CommandExpansion)
+        generated = await loop._prepare_command_expansion(context, expansion)
+        assert isinstance(generated, InboundMessage)
+        assert await loop.sessions.state.queue_followup(message.session_key, generated)
     finally:
         await loop.aclose()
 
+    loop = _assembled_loop(bus=MessageBus(), provider=provider, workspace=recovery_dir, model="test-model")
+    session = await loop.sessions.state.get(message.session_key)
+    recovered, = pending_followups(session)
+    responses = iter([
+        LLMResponse(content=None, tool_calls=[ToolCallRequest(
+            id="create", name="create_goal", arguments={"objective": "Verify the migration."},
+        )]),
+        LLMResponse(content=None, tool_calls=[ToolCallRequest(
+            id="complete", name="update_goal", arguments={"action": "complete", "recap": "Verified."},
+        )]),
+        LLMResponse(content="done"),
+    ])
 
-async def test_active_goal_keeps_candidate_history_until_successful_closure(tmp_path):
-    from agent.session_helpers import run_session
+    async def respond_recovered(**kwargs):
+        assert any(
+            row.get("role") == "user" and row.get("content", "").startswith("/stop")
+            for row in kwargs["messages"]
+        )
+        return next(responses)
 
+    provider.chat_stream_with_retry = AsyncMock(side_effect=respond_recovered)
+    run = asyncio.create_task(loop.run())
+    try:
+        assert recovered.content == "/stop"
+        assert recovered.metadata["goal_requested"] is True
+        assert goal_mutation_allowed() is False
+        await loop.bus.publish_inbound(recovered)
+        async with asyncio.timeout(5):
+            while (await loop.bus.consume_outbound()).content != "done":
+                pass
+        session = await loop.sessions.state.get(message.session_key)
+        assert session.metadata[GOAL_STATE_KEY]["status"] == "completed"
+        assert pending_followups(session) == []
+        assert sum(row.get("content") == message.content for row in session.messages) == 1
+        assert sum(is_hidden_history_message(row) for row in session.messages) == 1
+        assert goal_mutation_allowed() is False
+    finally:
+        loop.stop()
+        await asyncio.wait_for(run, 5)
+
+
+async def test_active_goal_continuation_history_and_replacement(tmp_path):
+    # 1. Active goal retains candidate history and provider state until closure, emitting one TurnEndEvent.
+    active_dir = tmp_path / "active_history"
+    active_dir.mkdir()
     bus = MessageBus()
-    provider = MagicMock(aclose=AsyncMock())
-    provider.get_default_model.return_value = "test-model"
-    provider.generation = GenerationSettings()
-    provider.estimate_prompt_tokens.return_value = (100, "test")
-    provider.can_resume_conversation_state.return_value = True
+    provider = _mock_provider(can_resume=True)
     state = ProviderConversationState(
         kind="openai_responses", provider="openai:test", model="test-model", version=1,
         payload={"items": [{"type": "reasoning", "encrypted_content": "private-goal-state"}]},
@@ -346,7 +340,7 @@ async def test_active_goal_keeps_candidate_history_until_successful_closure(tmp_
     entered, release = asyncio.Event(), asyncio.Event()
     calls = []
 
-    async def respond(**kwargs):
+    async def respond_active(**kwargs):
         calls.append(kwargs)
         if len(calls) > 1:
             resumed = kwargs["provider_context"].conversation_state
@@ -370,8 +364,8 @@ async def test_active_goal_keeps_candidate_history_until_successful_closure(tmp_
         assert len(calls) == 17 and not kwargs.get("tools")
         return LLMResponse(content="Evidence reviewed.", usage=usage, provider_state=state)
 
-    provider.chat_stream_with_retry = AsyncMock(side_effect=respond)
-    loop = _assembled_loop(bus=bus, provider=provider, workspace=tmp_path,
+    provider.chat_stream_with_retry = AsyncMock(side_effect=respond_active)
+    loop = _assembled_loop(bus=bus, provider=provider, workspace=active_dir,
                            model="test-model", max_tool_iterations=1)
     loop.runner.run = AsyncMock(wraps=loop.runner.run)
     loop._process_message = AsyncMock(wraps=loop._process_message)
@@ -429,42 +423,38 @@ async def test_active_goal_keeps_candidate_history_until_successful_closure(tmp_
         await asyncio.gather(run, return_exceptions=True)
         await loop.aclose()
 
-
-async def test_replaced_goal_uses_current_objective_for_same_run_prompt(tmp_path):
-    from agent.session_helpers import run_session
-
-    provider = MagicMock(aclose=AsyncMock())
-    provider.get_default_model.return_value = "test-model"
-    provider.generation = GenerationSettings()
-    provider.estimate_prompt_tokens.return_value = (100, "test")
-    loop = _assembled_loop(bus=MessageBus(), provider=provider, workspace=tmp_path,
+    # 2. Replacing a goal mid-run updates the continuation prompt to use the new objective.
+    replace_dir = tmp_path / "replacement"
+    replace_dir.mkdir()
+    provider = _mock_provider()
+    loop = _assembled_loop(bus=MessageBus(), provider=provider, workspace=replace_dir,
                            model="test-model", max_tool_iterations=1)
     session = await loop.sessions.state.get("cli:replacement")
     await loop.sessions.state.update_metadata(session.key, {
         GOAL_STATE_KEY: {"status": "active", "objective": "Old objective."},
     })
-    calls = []
+    replace_calls = []
     replacement = InboundMessage(
         channel="cli", sender_id="user", chat_id="replacement", content="/goal New objective.",
     )
 
-    async def respond(**kwargs):
-        calls.append(kwargs)
-        if len(calls) == 1:
+    async def respond_replace(**kwargs):
+        replace_calls.append(kwargs)
+        if len(replace_calls) == 1:
             await loop._dispatch_command_inline(
                 replacement, replacement.content, loop.commands.dispatch,
             )
             return LLMResponse(content=None, tool_calls=[ToolCallRequest(
                 id="list", name="list_dir", arguments={"path": "."},
             )])
-        if len(calls) == 2:
+        if len(replace_calls) == 2:
             assert goal_mutation_allowed()
             return LLMResponse(content=None, tool_calls=[ToolCallRequest(
                 id="replace", name="update_goal", arguments={"action": "replace", "objective": "New objective."},
             )])
-        if len(calls) == 3:
+        if len(replace_calls) == 3:
             return LLMResponse(content="The replacement objective needs one more check.")
-        if len(calls) == 4:
+        if len(replace_calls) == 4:
             prompts = [
                 message["content"] for message in kwargs["messages"]
                 if is_hidden_history_message(message) and message.get("role") == "user"
@@ -475,12 +465,12 @@ async def test_replaced_goal_uses_current_objective_for_same_run_prompt(tmp_path
             )])
         return LLMResponse(content="Done.")
 
-    provider.chat_stream_with_retry = AsyncMock(side_effect=respond)
+    provider.chat_stream_with_retry = AsyncMock(side_effect=respond_replace)
     try:
         await run_session(loop, InboundMessage(
             channel="cli", sender_id="user", chat_id="replacement", content="Continue the old objective.",
         ))
-        assert len(calls) == 5
+        assert len(replace_calls) == 5
         saved = await loop.sessions.state.read(session.key)
         assert saved.metadata[GOAL_STATE_KEY]["objective"] == "New objective."
         assert saved.metadata[GOAL_STATE_KEY]["status"] == "completed"
@@ -490,11 +480,61 @@ async def test_replaced_goal_uses_current_objective_for_same_run_prompt(tmp_path
         await loop.aclose()
 
 
-async def test_failed_goal_completion_keeps_running_until_a_successful_block(tmp_path, monkeypatch):
-    provider = MagicMock(aclose=AsyncMock())
-    provider.get_default_model.return_value = "test-model"
-    provider.generation = GenerationSettings()
-    provider.estimate_prompt_tokens.return_value = (100, "test")
+async def test_goal_persistence_failure_handling(tmp_path, monkeypatch):
+    # 1. Checkpoint failure finishes the visible run as failed without restarting.
+    ckpt_dir = tmp_path / "checkpoint_fail"
+    ckpt_dir.mkdir()
+    bus = MessageBus()
+    provider = _mock_provider()
+    provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content=None, tool_calls=[ToolCallRequest(
+        id="list", name="list_dir", arguments={"path": "."},
+    )]))
+    loop = _assembled_loop(bus=bus, provider=provider, workspace=ckpt_dir, model="test-model", max_tool_iterations=1)
+    WebuiTurnCoordinator(
+        bus=bus, sessions=loop.sessions,
+    ).subscribe()
+    session = await loop.sessions.state.get("websocket:goal-save-fail")
+    await loop.sessions.state.update_metadata(session.key, {
+        "webui": True, "title": "Goal",
+        GOAL_STATE_KEY: {"status": "active", "objective": "Verify the task."},
+    })
+    checkpoint_view = loop.sessions.state.checkpoint_view
+    checkpoints = 0
+
+    async def fail_checkpoint(session_obj, payload):
+        nonlocal checkpoints
+        if payload["phase"] == "tools_completed":
+            checkpoints += 1
+            if checkpoints == 3:
+                raise OSError("synthetic checkpoint failure")
+        await checkpoint_view(session_obj, payload)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(loop.sessions.state, "checkpoint_view", fail_checkpoint)
+        loop.runner.run = AsyncMock(wraps=loop.runner.run)
+        try:
+            await run_session(loop, InboundMessage(
+                channel="websocket", sender_id="user", chat_id="goal-save-fail", content="Continue",
+                metadata={"webui": True, "webui_turn_id": "save-fail-turn"},
+            ))
+            events = []
+            while not bus.outbound.empty():
+                events.append(bus.outbound.get_nowait())
+            endings = [m.event for m in events if isinstance(m.event, TurnEndEvent)]
+            assert len(endings) == 1 and endings[0].outcome == "failed"
+            assert [m.event.status for m in events if isinstance(m.event, GoalStatusEvent)] == ["running", "idle"]
+            assert provider.chat_stream_with_retry.await_count == 3
+            loop.runner.run.assert_awaited_once()
+            assert session.key not in loop._pending_queues
+            saved = await loop.sessions.state.read(session.key)
+            assert saved.metadata[GOAL_STATE_KEY]["status"] == "active"
+        finally:
+            await loop.aclose()
+
+    # 2. Failed goal completion commit keeps running until a subsequent update_goal(block) succeeds.
+    commit_dir = tmp_path / "commit_fail"
+    commit_dir.mkdir()
+    provider = _mock_provider()
     provider.chat_stream_with_retry = AsyncMock(side_effect=[
         LLMResponse(content=None, tool_calls=[ToolCallRequest(
             id="complete", name="update_goal", arguments={"action": "complete", "recap": "Done."},
@@ -505,7 +545,7 @@ async def test_failed_goal_completion_keeps_running_until_a_successful_block(tmp
         )]),
         LLMResponse(content="The goal is blocked."),
     ])
-    loop = _assembled_loop(bus=MessageBus(), provider=provider, workspace=tmp_path,
+    loop = _assembled_loop(bus=MessageBus(), provider=provider, workspace=commit_dir,
                            model="test-model", max_tool_iterations=4)
     session = await loop.sessions.state.get("cli:failed-goal-update")
     await loop.sessions.state.update_metadata(session.key, {
@@ -518,47 +558,16 @@ async def test_failed_goal_completion_keeps_running_until_a_successful_block(tmp
             raise OSError("synthetic goal commit failure")
         return replace_metadata(key, metadata, **kwargs)
 
-    monkeypatch.setattr(loop.sessions._store, "replace_metadata", fail_completion)
-    try:
-        result = await loop.process_direct("Continue", session_key=session.key)
-        assert result.content == "The goal is blocked."
-        assert provider.chat_stream_with_retry.await_count == 4
-        calls = provider.chat_stream_with_retry.await_args_list
-        assert "synthetic goal commit failure" in str(calls[1].kwargs["messages"])
-        assert "Please continue working toward the objective" in str(calls[2].kwargs["messages"])
-        saved = await loop.sessions.state.read(session.key)
-        assert saved.metadata[GOAL_STATE_KEY]["status"] == "blocked"
-    finally:
-        await loop.aclose()
-
-
-@pytest.mark.parametrize("operation", ["reset", "delete"])
-async def test_queued_goal_command_does_not_write_to_an_obsolete_generation(tmp_path, operation):
-    from nanobot.session.sqlite_store import SessionConflictError
-
-    provider = MagicMock(aclose=AsyncMock())
-    provider.get_default_model.return_value = "test-model"
-    provider.generation = GenerationSettings()
-    loop = _assembled_loop(bus=MessageBus(), provider=provider, workspace=tmp_path, model="test-model")
-    key = "websocket:old-goal-command"
-    session = await loop.sessions.state.get(key)
-    message = InboundMessage(
-        channel="websocket", sender_id="user", chat_id="old-goal-command", content="/goal Old task",
-        session_generation=session.generation, require_existing_session=True,
-    )
-    try:
-        if operation == "reset":
-            await loop.sessions.state.reset(key)
-        else:
-            assert await loop.sessions.state.delete(key)
-        with pytest.raises(SessionConflictError):
-            await loop._dispatch_command_inline(message, message.content, loop.commands.dispatch)
-        current = await loop.sessions.state.read(key)
-        if operation == "delete":
-            assert current is None
-        else:
-            assert current is not None and current.generation != session.generation
-            assert current.messages == []
-        assert key not in loop._pending_queues
-    finally:
-        await loop.aclose()
+    with monkeypatch.context() as mp:
+        mp.setattr(loop.sessions._store, "replace_metadata", fail_completion)
+        try:
+            result = await loop.process_direct("Continue", session_key=session.key)
+            assert result.content == "The goal is blocked."
+            assert provider.chat_stream_with_retry.await_count == 4
+            calls = provider.chat_stream_with_retry.await_args_list
+            assert "synthetic goal commit failure" in str(calls[1].kwargs["messages"])
+            assert "Please continue working toward the objective" in str(calls[2].kwargs["messages"])
+            saved = await loop.sessions.state.read(session.key)
+            assert saved.metadata[GOAL_STATE_KEY]["status"] == "blocked"
+        finally:
+            await loop.aclose()

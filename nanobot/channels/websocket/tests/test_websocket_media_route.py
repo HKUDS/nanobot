@@ -85,31 +85,26 @@ def _sign_media_path(channel: WebSocketChannel, path: Path) -> str | None:
     )
 
 
-def test_sign_media_path_rejects_paths_outside_media_root(
+def test_sign_media_path_security_and_hmac_round_trip(
     bus: MagicMock, tmp_path: Path
 ) -> None:
-    """Paths that resolve outside ``get_media_dir()`` must not be signed.
-
-    This is the single most important invariant of the whole scheme:
-    if the minter ever signed an arbitrary path, the HMAC would legitimise
-    it for the fetch handler and we'd hand out a disk-read primitive.
-    """
-    outside = tmp_path / "secrets" / "cred.txt"
-    outside.parent.mkdir()
+    """Paths outside ``get_media_dir()`` must never be signed; valid paths HMAC-round-trip."""
+    # 1. Reject paths that resolve outside media_dir (direct and via .. traversal).
+    outside_case = tmp_path / "outside_case"
+    outside = outside_case / "secrets" / "cred.txt"
+    outside.parent.mkdir(parents=True)
     outside.write_text("nope")
-    media = tmp_path / "media"
+    media = outside_case / "media"
     media.mkdir()
     channel = _ch(bus, port=0)
     with patch("nanobot.webui.media_gateway.get_media_dir", return_value=media):
         assert _sign_media_path(channel, outside) is None
         assert _sign_media_path(channel, media / ".." / "secrets" / "cred.txt") is None
 
-
-def test_sign_media_path_round_trips_via_hmac(
-    bus: MagicMock, tmp_path: Path
-) -> None:
-    media = tmp_path / "media"
-    media.mkdir()
+    # 2. Valid path signs with expected HMAC-SHA256[:16] and appends cached dimensions.
+    round_trip_case = tmp_path / "round_trip_case"
+    media = round_trip_case / "media"
+    media.mkdir(parents=True)
     image = media / "a.png"
     image.write_bytes(_PNG_BYTES)
     channel = _ch(bus, port=0)
@@ -127,16 +122,17 @@ def test_sign_media_path_round_trips_via_hmac(
     assert b64url_decode(payload).decode() == "a.png"
 
 
-def test_local_markdown_image_is_staged_and_rewritten(
+def test_local_markdown_media_staging_rewriting_and_escape_guard(
     bus: MagicMock,
     tmp_path: Path,
 ) -> None:
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
+    # 1. Local image is staged once, rewritten with dimensions, and reused idempotently.
+    case_img = tmp_path / "image"
+    workspace = case_img / "workspace"
+    workspace.mkdir(parents=True)
     (workspace / "demo_arch.png").write_bytes(_PNG_BYTES)
-    media = tmp_path / "media"
+    media = case_img / "media"
     channel = _ch(bus, workspace_path=workspace, port=0)
-
     with (
         patch("nanobot.webui.media_gateway.get_media_dir", side_effect=_fake_media_dir(media)),
         patch("nanobot.webui.media_api.record_image_dimensions", wraps=record_image_dimensions) as record,
@@ -147,7 +143,6 @@ def test_local_markdown_image_is_staged_and_rewritten(
         second = channel.gateway.media.rewrite_local_markdown_images(
             "The result:\n![Cloud Architecture Diagram](demo_arch.png)"
         )
-
     assert "![Cloud Architecture Diagram](/api/media/" in first
     assert first.endswith("#nb-size=1x1)")
     assert second == first
@@ -155,331 +150,200 @@ def test_local_markdown_image_is_staged_and_rewritten(
     record.assert_called_once_with(staged)
     assert staged.read_bytes() == _PNG_BYTES
 
-
-def test_modified_local_markdown_image_gets_a_new_immutable_url(
-    bus: MagicMock,
-    tmp_path: Path,
-) -> None:
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
+    # 2. Modified local image gets a new immutable URL and stages a second file.
+    case_mod = tmp_path / "modified"
+    workspace = case_mod / "workspace"
+    workspace.mkdir(parents=True)
     source = workspace / "demo_arch.png"
     source.write_bytes(_PNG_BYTES)
-    media = tmp_path / "media"
+    media = case_mod / "media"
     channel = _ch(bus, workspace_path=workspace, port=0)
     markdown = "![Cloud Architecture Diagram](demo_arch.png)"
-
     with patch("nanobot.webui.media_gateway.get_media_dir", side_effect=_fake_media_dir(media)):
         first = channel.gateway.media.rewrite_local_markdown_images(markdown)
         source.write_bytes(_PNG_BYTES + b"updated")
         second = channel.gateway.media.rewrite_local_markdown_images(markdown)
-
     assert second != first
     assert len(list((media / "websocket").iterdir())) == 2
 
-
-def test_local_markdown_video_is_staged_and_rewritten(
-    bus: MagicMock,
-    tmp_path: Path,
-) -> None:
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
+    # 3. Local video is staged and rewritten.
+    case_vid = tmp_path / "video"
+    workspace = case_vid / "workspace"
+    workspace.mkdir(parents=True)
     video_bytes = b"fake mp4"
     (workspace / "nanobot-intro.mp4").write_bytes(video_bytes)
-    media = tmp_path / "media"
+    media = case_vid / "media"
     channel = _ch(bus, workspace_path=workspace, port=0)
-
     with patch("nanobot.webui.media_gateway.get_media_dir", side_effect=_fake_media_dir(media)):
         rewritten = channel.gateway.media.rewrite_local_markdown_images(
             "The result:\n![nanobot-intro.mp4](nanobot-intro.mp4)"
         )
-
     assert "![nanobot-intro.mp4](/api/media/" in rewritten
-    staged = list((media / "websocket").iterdir())
-    assert len(staged) == 1
-    assert staged[0].read_bytes() == video_bytes
+    staged_videos = list((media / "websocket").iterdir())
+    assert len(staged_videos) == 1
+    assert staged_videos[0].read_bytes() == video_bytes
 
-
-def test_local_markdown_image_rejects_workspace_escape(
-    bus: MagicMock,
-    tmp_path: Path,
-) -> None:
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
-    outside = tmp_path / "outside.png"
-    outside.write_bytes(_PNG_BYTES)
-    media = tmp_path / "media"
+    # 4. Workspace escape via .. is left unrewritten and nothing is staged.
+    case_esc = tmp_path / "escape"
+    workspace = case_esc / "workspace"
+    workspace.mkdir(parents=True)
+    (case_esc / "outside.png").write_bytes(_PNG_BYTES)
+    media = case_esc / "media"
     channel = _ch(bus, workspace_path=workspace, port=0)
     text = "![nope](../outside.png)"
-
     with patch("nanobot.webui.media_gateway.get_media_dir", side_effect=_fake_media_dir(media)):
         assert channel.gateway.media.rewrite_local_markdown_images(text) == text
-
-    assert list((media / "websocket").iterdir()) == []
+    assert not (media / "websocket").exists()
 
 
 @pytest.mark.asyncio
-async def test_media_route_serves_signed_file(
+async def test_media_route_serves_signed_files_and_byte_ranges(
     bus: MagicMock, tmp_path: Path
 ) -> None:
     media = tmp_path / "media"
     media.mkdir()
-    target = media / "round-trip.png"
-    target.write_bytes(_PNG_BYTES)
+    png_target = media / "round-trip.png"
+    png_target.write_bytes(_PNG_BYTES)
+    mp4_target = media / "clip.mp4"
+    mp4_target.write_bytes(b"0123456789")
 
     channel = _ch(bus, port=29920)
     with patch("nanobot.webui.media_gateway.get_media_dir", return_value=media):
-        url_path = _sign_media_path(channel, target)
-        assert url_path is not None
+        png_url = _sign_media_path(channel, png_target)
+        mp4_url = _sign_media_path(channel, mp4_target)
+        assert png_url is not None
+        assert mp4_url is not None
         server_task = asyncio.create_task(channel.start())
         try:
-            resp = await _http_get(f"http://127.0.0.1:29920{url_path}")
-        finally:
-            await channel.stop()
-            await server_task
-
-    assert resp.status_code == 200
-    assert resp.content == _PNG_BYTES
-    assert resp.headers["content-type"].startswith("image/png")
-    # Immutable cache header lets the browser skip round-trips on replay.
-    assert "immutable" in resp.headers.get("cache-control", "")
-    # Video players rely on byte ranges; images get the header for consistency.
-    assert resp.headers.get("accept-ranges") == "bytes"
-    # nosniff keeps the browser from second-guessing our Content-Type.
-    assert resp.headers.get("x-content-type-options") == "nosniff"
-
-
-@pytest.mark.asyncio
-async def test_media_route_serves_video_byte_ranges(
-    bus: MagicMock, tmp_path: Path
-) -> None:
-    media = tmp_path / "media"
-    media.mkdir()
-    target = media / "clip.mp4"
-    target.write_bytes(b"0123456789")
-
-    channel = _ch(bus, port=29927)
-    with patch("nanobot.webui.media_gateway.get_media_dir", return_value=media):
-        url_path = _sign_media_path(channel, target)
-        assert url_path is not None
-        server_task = asyncio.create_task(channel.start())
-        try:
-            resp = await _http_get(
-                f"http://127.0.0.1:29927{url_path}",
+            png_resp = await _http_get(f"http://127.0.0.1:29920{png_url}")
+            range_resp = await _http_get(
+                f"http://127.0.0.1:29920{mp4_url}",
                 headers={"Range": "bytes=2-5"},
             )
-        finally:
-            await channel.stop()
-            await server_task
-
-    assert resp.status_code == 206
-    assert resp.content == b"2345"
-    assert resp.headers["content-type"].startswith("video/mp4")
-    assert resp.headers.get("accept-ranges") == "bytes"
-    assert resp.headers.get("content-range") == "bytes 2-5/10"
-    assert resp.headers.get("content-length") == "4"
-
-
-@pytest.mark.asyncio
-async def test_media_route_serves_suffix_video_byte_ranges(
-    bus: MagicMock, tmp_path: Path
-) -> None:
-    media = tmp_path / "media"
-    media.mkdir()
-    target = media / "clip.mp4"
-    target.write_bytes(b"0123456789")
-
-    channel = _ch(bus, port=29928)
-    with patch("nanobot.webui.media_gateway.get_media_dir", return_value=media):
-        url_path = _sign_media_path(channel, target)
-        assert url_path is not None
-        server_task = asyncio.create_task(channel.start())
-        try:
-            resp = await _http_get(
-                f"http://127.0.0.1:29928{url_path}",
+            suffix_resp = await _http_get(
+                f"http://127.0.0.1:29920{mp4_url}",
                 headers={"Range": "bytes=-3"},
             )
-        finally:
-            await channel.stop()
-            await server_task
-
-    assert resp.status_code == 206
-    assert resp.content == b"789"
-    assert resp.headers.get("content-range") == "bytes 7-9/10"
-
-
-@pytest.mark.asyncio
-async def test_media_route_rejects_unsatisfiable_byte_range(
-    bus: MagicMock, tmp_path: Path
-) -> None:
-    media = tmp_path / "media"
-    media.mkdir()
-    target = media / "clip.mp4"
-    target.write_bytes(b"0123456789")
-
-    channel = _ch(bus, port=29929)
-    with patch("nanobot.webui.media_gateway.get_media_dir", return_value=media):
-        url_path = _sign_media_path(channel, target)
-        assert url_path is not None
-        server_task = asyncio.create_task(channel.start())
-        try:
-            resp = await _http_get(
-                f"http://127.0.0.1:29929{url_path}",
+            bad_range_resp = await _http_get(
+                f"http://127.0.0.1:29920{mp4_url}",
                 headers={"Range": "bytes=100-200"},
             )
         finally:
             await channel.stop()
             await server_task
 
-    assert resp.status_code == 416
-    assert resp.headers.get("accept-ranges") == "bytes"
-    assert resp.headers.get("content-range") == "bytes */10"
+    # 1. Full signed PNG response with caching, range, and nosniff headers.
+    assert png_resp.status_code == 200
+    assert png_resp.content == _PNG_BYTES
+    assert png_resp.headers["content-type"].startswith("image/png")
+    assert "immutable" in png_resp.headers.get("cache-control", "")
+    assert png_resp.headers.get("accept-ranges") == "bytes"
+    assert png_resp.headers.get("x-content-type-options") == "nosniff"
+
+    # 2. Explicit byte range on video returns 206 Partial Content.
+    assert range_resp.status_code == 206
+    assert range_resp.content == b"2345"
+    assert range_resp.headers["content-type"].startswith("video/mp4")
+    assert range_resp.headers.get("accept-ranges") == "bytes"
+    assert range_resp.headers.get("content-range") == "bytes 2-5/10"
+    assert range_resp.headers.get("content-length") == "4"
+
+    # 3. Suffix byte range returns trailing bytes.
+    assert suffix_resp.status_code == 206
+    assert suffix_resp.content == b"789"
+    assert suffix_resp.headers.get("content-range") == "bytes 7-9/10"
+
+    # 4. Unsatisfiable byte range returns 416 with total length.
+    assert bad_range_resp.status_code == 416
+    assert bad_range_resp.headers.get("accept-ranges") == "bytes"
+    assert bad_range_resp.headers.get("content-range") == "bytes */10"
 
 
 @pytest.mark.asyncio
-async def test_media_route_rejects_bad_signature(
+async def test_media_route_rejects_bad_signature_traversal_and_missing_file(
     bus: MagicMock, tmp_path: Path
 ) -> None:
-    """A payload re-signed with a different secret must 401.
-
-    Protects against a restart: old URLs baked into a stale tab become
-    un-forgeable once ``gateway.media.secret`` regenerates.
-    """
     media = tmp_path / "media"
     media.mkdir()
     (media / "f.png").write_bytes(_PNG_BYTES)
+    (tmp_path / "secret.txt").write_text("classified")
+    gone_target = media / "gone.png"
+    gone_target.write_bytes(_PNG_BYTES)
 
     channel = _ch(bus, port=29921)
     with patch("nanobot.webui.media_gateway.get_media_dir", return_value=media):
+        # 1. Forged signature signed with a different secret -> 401.
         good = _sign_media_path(channel, media / "f.png")
         assert good is not None
         _, payload = good[len("/api/media/"):].split("/", 1)
         forged_mac = hmac.new(
             b"\x00" * 32, payload.encode("ascii"), hashlib.sha256
         ).digest()[:16]
-        forged = f"/api/media/{b64url_encode(forged_mac)}/{payload}"
+        forged_url = f"/api/media/{b64url_encode(forged_mac)}/{payload}"
+
+        # 2. Validly-signed traversal payload -> 404 without leaking file content.
+        trav_payload = b64url_encode(b"../secret.txt")
+        trav_mac = hmac.new(
+            channel.gateway.media.secret, trav_payload.encode("ascii"), hashlib.sha256
+        ).digest()[:16]
+        trav_url = f"/api/media/{b64url_encode(trav_mac)}/{trav_payload}"
+
+        # 3. Signed URL for deleted file -> 404.
+        gone_url = _sign_media_path(channel, gone_target)
+        assert gone_url is not None
+        gone_target.unlink()
 
         server_task = asyncio.create_task(channel.start())
         try:
-            resp = await _http_get(f"http://127.0.0.1:29921{forged}")
+            forged_resp = await _http_get(f"http://127.0.0.1:29921{forged_url}")
+            trav_resp = await _http_get(f"http://127.0.0.1:29921{trav_url}")
+            gone_resp = await _http_get(f"http://127.0.0.1:29921{gone_url}")
         finally:
             await channel.stop()
             await server_task
-    assert resp.status_code == 401
+
+    assert forged_resp.status_code == 401
+    assert trav_resp.status_code == 404
+    assert b"classified" not in trav_resp.content
+    assert gone_resp.status_code == 404
 
 
 @pytest.mark.asyncio
-async def test_media_route_rejects_path_traversal_payload(
+async def test_media_route_content_type_and_csp_hardening(
     bus: MagicMock, tmp_path: Path
 ) -> None:
-    """Even a validly-signed ``..`` payload must not escape the media root.
-
-    The signer never *emits* such payloads, but an attacker who somehow
-    obtained the secret (or the channel was misconfigured) must still be
-    stopped by the resolve()+relative_to() guard in the serving path.
-    """
-    media = tmp_path / "media"
-    media.mkdir()
-    secret_file = tmp_path / "secret.txt"
-    secret_file.write_text("classified")
-
-    channel = _ch(bus, port=29922)
-    payload = b64url_encode(b"../secret.txt")
-    mac = hmac.new(
-        channel.gateway.media.secret, payload.encode("ascii"), hashlib.sha256
-    ).digest()[:16]
-    url = f"/api/media/{b64url_encode(mac)}/{payload}"
-
-    with patch("nanobot.webui.media_gateway.get_media_dir", return_value=media):
-        server_task = asyncio.create_task(channel.start())
-        try:
-            resp = await _http_get(f"http://127.0.0.1:29922{url}")
-        finally:
-            await channel.stop()
-            await server_task
-    assert resp.status_code == 404
-    assert b"classified" not in resp.content
-
-
-@pytest.mark.asyncio
-async def test_media_route_404s_missing_file(
-    bus: MagicMock, tmp_path: Path
-) -> None:
-    """A signed URL for a file that no longer exists degrades to 404 so the
-    client can fall back to the placeholder tile instead of breaking."""
-    media = tmp_path / "media"
-    media.mkdir()
-    target = media / "gone.png"
-    target.write_bytes(_PNG_BYTES)
-
-    channel = _ch(bus, port=29923)
-    with patch("nanobot.webui.media_gateway.get_media_dir", return_value=media):
-        url_path = _sign_media_path(channel, target)
-        assert url_path is not None
-        target.unlink()
-        server_task = asyncio.create_task(channel.start())
-        try:
-            resp = await _http_get(f"http://127.0.0.1:29923{url_path}")
-        finally:
-            await channel.stop()
-            await server_task
-    assert resp.status_code == 404
-
-
-@pytest.mark.asyncio
-async def test_media_route_degrades_non_image_to_octet_stream(
-    bus: MagicMock, tmp_path: Path
-) -> None:
-    """A non-image extension must not be served as its native MIME.
-
-    Defence-in-depth: if media_dir ever contained (say) an HTML file, we
-    do not want the browser to render it as HTML via the signed route.
-    """
     media = tmp_path / "media"
     media.mkdir()
     (media / "scary.html").write_bytes(b"<script>alert(1)</script>")
+    svg_target = media / "chart.svg"
+    svg_target.write_text("<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>")
 
     channel = _ch(bus, port=29924)
     with patch("nanobot.webui.media_gateway.get_media_dir", return_value=media):
-        payload = b64url_encode(b"scary.html")
-        mac = hmac.new(
-            channel.gateway.media.secret, payload.encode("ascii"), hashlib.sha256
+        html_payload = b64url_encode(b"scary.html")
+        html_mac = hmac.new(
+            channel.gateway.media.secret, html_payload.encode("ascii"), hashlib.sha256
         ).digest()[:16]
-        url = f"/api/media/{b64url_encode(mac)}/{payload}"
+        html_url = f"/api/media/{b64url_encode(html_mac)}/{html_payload}"
+        svg_url = _sign_media_path(channel, svg_target)
+        assert svg_url is not None
+
         server_task = asyncio.create_task(channel.start())
         try:
-            resp = await _http_get(f"http://127.0.0.1:29924{url}")
-        finally:
-            await channel.stop()
-            await server_task
-    assert resp.status_code == 200
-    assert resp.headers["content-type"].startswith("application/octet-stream")
-    # nosniff is the actual defence when we downgrade to octet-stream:
-    # without it the browser might still sniff the bytes as HTML.
-    assert resp.headers.get("x-content-type-options") == "nosniff"
-
-
-@pytest.mark.asyncio
-async def test_media_route_serves_svg_with_strict_csp(
-    bus: MagicMock, tmp_path: Path
-) -> None:
-    media = tmp_path / "media"
-    media.mkdir()
-    target = media / "chart.svg"
-    target.write_text("<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>")
-
-    channel = _ch(bus, port=29928)
-    with patch("nanobot.webui.media_gateway.get_media_dir", return_value=media):
-        url_path = _sign_media_path(channel, target)
-        assert url_path is not None
-        server_task = asyncio.create_task(channel.start())
-        try:
-            resp = await _http_get(f"http://127.0.0.1:29928{url_path}")
+            html_resp = await _http_get(f"http://127.0.0.1:29924{html_url}")
+            svg_resp = await _http_get(f"http://127.0.0.1:29924{svg_url}")
         finally:
             await channel.stop()
             await server_task
 
-    assert resp.status_code == 200
-    assert resp.headers["content-type"].startswith("image/svg+xml")
-    assert resp.headers.get("x-content-type-options") == "nosniff"
-    assert "default-src 'none'" in resp.headers.get("content-security-policy", "")
-    assert "sandbox" in resp.headers.get("content-security-policy", "")
+    # 1. Non-image HTML degrades to application/octet-stream with nosniff.
+    assert html_resp.status_code == 200
+    assert html_resp.headers["content-type"].startswith("application/octet-stream")
+    assert html_resp.headers.get("x-content-type-options") == "nosniff"
+
+    # 2. SVG is served with nosniff and strict sandboxed CSP.
+    assert svg_resp.status_code == 200
+    assert svg_resp.headers["content-type"].startswith("image/svg+xml")
+    assert svg_resp.headers.get("x-content-type-options") == "nosniff"
+    assert "default-src 'none'" in svg_resp.headers.get("content-security-policy", "")
+    assert "sandbox" in svg_resp.headers.get("content-security-policy", "")

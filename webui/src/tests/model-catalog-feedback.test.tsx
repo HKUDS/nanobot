@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { ModelIdPicker } from "@/components/settings/shared/ModelControls";
@@ -36,55 +36,41 @@ function catalog(
   };
 }
 
+function resetScenario() {
+  cleanup();
+  localStorage.removeItem("nanobot-webui.settings-preferences");
+  vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
+}
+
 describe("OAuth catalog feedback", () => {
   installSettingsViewTestHooks();
 
-  it.each(["stale", "fallback"] as const)("replaces %s models and search with sign-in after auth fails", async (source) => {
-    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(catalog(source, "auth_required"))));
-    const onChange = vi.fn();
-    const login = vi.fn();
-    render(<ModelIdPicker token="tok" settings={settings()} provider="openai_codex"
-      value="openai-codex/saved-model" showProviderLogos onChange={onChange} onProviderOAuthLogin={login} />);
-    await openModelPicker();
-    const notice = await screen.findByRole("status");
-    expect(notice).toHaveTextContent("Authorization expired. Please sign in again.");
-    expect(notice).not.toHaveTextContent("out of date");
-    expect(screen.queryByText(/private upstream/)).not.toBeInTheDocument();
-    expect(screen.queryByRole("option")).not.toBeInTheDocument();
-    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
-    expect(screen.getByRole("combobox")).toHaveAttribute("readonly");
-    expect(screen.getByRole("combobox")).toHaveValue("openai-codex/saved-model");
-    expect(onChange).not.toHaveBeenCalled();
-    const signIn = screen.getByRole("button", { name: "Sign in again" });
-    expect(signIn).toHaveAttribute("aria-describedby", notice.id);
-    expect(signIn).toHaveFocus();
-    fireEvent.click(signIn);
-    expect(login).toHaveBeenCalledWith("openai_codex");
-    expect(screen.getByRole("combobox")).toHaveAttribute("readonly");
-  });
+  it("replaces stale or fallback models with sign-in after auth fails and removes pending custom choices", async () => {
+    for (const source of ["stale", "fallback"] as const) {
+      vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(catalog(source, "auth_required"))));
+      const onChange = vi.fn();
+      const login = vi.fn();
+      render(<ModelIdPicker token="tok" settings={settings()} provider="openai_codex"
+        value="openai-codex/saved-model" showProviderLogos onChange={onChange} onProviderOAuthLogin={login} />);
+      await openModelPicker();
+      const notice = await screen.findByRole("status");
+      expect(notice, source).toHaveTextContent("Authorization expired. Please sign in again.");
+      expect(notice, source).not.toHaveTextContent("out of date");
+      expect(screen.queryByText(/private upstream/), source).not.toBeInTheDocument();
+      expect(screen.queryByRole("option"), source).not.toBeInTheDocument();
+      expect(screen.queryByRole("listbox"), source).not.toBeInTheDocument();
+      expect(screen.getByRole("combobox"), source).toHaveAttribute("readonly");
+      expect(screen.getByRole("combobox"), source).toHaveValue("openai-codex/saved-model");
+      expect(onChange, source).not.toHaveBeenCalled();
+      const signIn = screen.getByRole("button", { name: "Sign in again" });
+      expect(signIn, source).toHaveAttribute("aria-describedby", notice.id);
+      expect(signIn, source).toHaveFocus();
+      fireEvent.click(signIn);
+      expect(login, source).toHaveBeenCalledWith("openai_codex");
+      expect(screen.getByRole("combobox"), source).toHaveAttribute("readonly");
+      resetScenario();
+    }
 
-  it.each([
-    ["fallback", "unavailable"], ["fallback", undefined], ["stale", "unavailable"],
-  ] as const)("keeps %s models for temporary or legacy failures (%s)", async (source, kind) => {
-    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(catalog(source, kind))));
-    const onChange = vi.fn();
-    render(<ModelIdPicker token="tok" settings={settings()} provider="openai_codex"
-      value="" showProviderLogos onChange={onChange} onProviderOAuthLogin={vi.fn()} />);
-    await openModelPicker();
-    const notice = await screen.findByRole("status");
-    expect(notice).toHaveTextContent("Refresh failed. Click to retry");
-    expect(notice).toHaveTextContent(source === "stale" ? "Cached list" : "Built-in list");
-    expect(notice).toHaveTextContent("out of date");
-    expect(screen.queryByRole("button", { name: "Sign in again" })).not.toBeInTheDocument();
-    expect(screen.getByRole("option", { name: /Offline model/ })).toBeVisible();
-    const search = screen.getByRole("combobox");
-    expect(search).toHaveAttribute("aria-describedby", notice.id);
-    fireEvent.change(search, { target: { value: "openai-codex/custom-model" } });
-    fireEvent.click(screen.getByRole("option", { name: /Use.*custom-model/ }));
-    expect(onChange).toHaveBeenCalledWith("openai-codex/custom-model");
-  });
-
-  it("removes a pending custom choice when an auth failure arrives", async () => {
     let finish!: (response: Response) => void;
     vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => { finish = resolve; })));
     const onChange = vi.fn();
@@ -100,101 +86,125 @@ describe("OAuth catalog feedback", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it.each(["auth_required", null] as const)("preserves the known catalog state (%s) while reopening and refreshing", async (errorKind) => {
-    let finish!: (response: Response) => void;
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce(jsonResponse(catalog(errorKind ? "fallback" : "remote", errorKind)))
-      .mockImplementationOnce(() => new Promise<Response>((resolve) => { finish = resolve; }));
-    vi.stubGlobal("fetch", fetchMock);
-    const onChange = vi.fn();
-    render(<ModelIdPicker token="tok" settings={settings()} provider="openai_codex"
-      value="" showProviderLogos onChange={onChange} onProviderOAuthLogin={vi.fn()} />);
-    const trigger = screen.getByRole("combobox", { name: "Select model" });
-    await openModelPicker(trigger);
-    if (errorKind) await screen.findByRole("button", { name: "Sign in again" });
-    else await screen.findByRole("option", { name: /Offline model/ });
-    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
-    await waitFor(() => expect(trigger).toHaveAttribute("aria-expanded", "false"));
-    await waitFor(() => expect(trigger).toHaveFocus());
-    if (errorKind) fireEvent.keyDown(trigger, { key: "ArrowDown" });
-    else fireEvent.change(trigger, { target: { value: "offline" } });
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-    if (errorKind) {
-      expect(trigger).toHaveAttribute("readonly");
-      expect(screen.queryByRole("option")).not.toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Sign in again" })).toBeVisible();
-    } else {
-      expect(trigger).toHaveValue("offline");
-      expect(trigger).not.toHaveAttribute("readonly");
-      expect(screen.getByRole("option", { name: /Offline model/ })).toBeVisible();
-      expect(screen.queryByRole("status", { name: "Loading models" })).not.toBeInTheDocument();
+  it("keeps stale and fallback models for temporary or legacy failures", async () => {
+    for (const [source, kind] of [
+      ["fallback", "unavailable"], ["fallback", undefined], ["stale", "unavailable"],
+    ] as const) {
+      vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(catalog(source, kind))));
+      const onChange = vi.fn();
+      render(<ModelIdPicker token="tok" settings={settings()} provider="openai_codex"
+        value="" showProviderLogos onChange={onChange} onProviderOAuthLogin={vi.fn()} />);
+      await openModelPicker();
+      const notice = await screen.findByRole("status");
+      expect(notice, `${source}:${kind}`).toHaveTextContent("Refresh failed. Click to retry");
+      expect(notice, `${source}:${kind}`).toHaveTextContent(source === "stale" ? "Cached list" : "Built-in list");
+      expect(notice, `${source}:${kind}`).toHaveTextContent("out of date");
+      expect(screen.queryByRole("button", { name: "Sign in again" }), `${source}:${kind}`).not.toBeInTheDocument();
+      expect(screen.getByRole("option", { name: /Offline model/ }), `${source}:${kind}`).toBeVisible();
+      const search = screen.getByRole("combobox");
+      expect(search, `${source}:${kind}`).toHaveAttribute("aria-describedby", notice.id);
+      fireEvent.change(search, { target: { value: "openai-codex/custom-model" } });
+      fireEvent.click(screen.getByRole("option", { name: /Use.*custom-model/ }));
+      expect(onChange, `${source}:${kind}`).toHaveBeenCalledWith("openai-codex/custom-model");
+      resetScenario();
     }
-    await act(async () => { finish(jsonResponse(catalog("remote", null))); });
-    expect(screen.getByRole("combobox")).toBeVisible();
-    expect(screen.getByRole("option", { name: /Offline model/ })).toBeVisible();
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
-    expect(onChange).not.toHaveBeenCalled();
   });
 
-  it("does not carry a rejected provider's sign-in state into another provider", async () => {
-    const fetchMock = vi.fn()
+  it("preserves known catalog state on reopen/refresh and isolates or clears stale auth failures", async () => {
+    for (const errorKind of ["auth_required", null] as const) {
+      let finish!: (response: Response) => void;
+      const fetchMock = vi.fn()
+        .mockResolvedValueOnce(jsonResponse(catalog(errorKind ? "fallback" : "remote", errorKind)))
+        .mockImplementationOnce(() => new Promise<Response>((resolve) => { finish = resolve; }));
+      vi.stubGlobal("fetch", fetchMock);
+      const onChange = vi.fn();
+      render(<ModelIdPicker token="tok" settings={settings()} provider="openai_codex"
+        value="" showProviderLogos onChange={onChange} onProviderOAuthLogin={vi.fn()} />);
+      const trigger = screen.getByRole("combobox", { name: "Select model" });
+      await openModelPicker(trigger);
+      if (errorKind) await screen.findByRole("button", { name: "Sign in again" });
+      else await screen.findByRole("option", { name: /Offline model/ });
+      fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+      await waitFor(() => expect(trigger).toHaveAttribute("aria-expanded", "false"));
+      await waitFor(() => expect(trigger).toHaveFocus());
+      if (errorKind) fireEvent.keyDown(trigger, { key: "ArrowDown" });
+      else fireEvent.change(trigger, { target: { value: "offline" } });
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      if (errorKind) {
+        expect(trigger).toHaveAttribute("readonly");
+        expect(screen.queryByRole("option")).not.toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Sign in again" })).toBeVisible();
+      } else {
+        expect(trigger).toHaveValue("offline");
+        expect(trigger).not.toHaveAttribute("readonly");
+        expect(screen.getByRole("option", { name: /Offline model/ })).toBeVisible();
+        expect(screen.queryByRole("status", { name: "Loading models" })).not.toBeInTheDocument();
+      }
+      await act(async () => { finish(jsonResponse(catalog("remote", null))); });
+      expect(screen.getByRole("combobox")).toBeVisible();
+      expect(screen.getByRole("option", { name: /Offline model/ })).toBeVisible();
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+      expect(onChange).not.toHaveBeenCalled();
+      resetScenario();
+    }
+
+    const switchFetch = vi.fn()
       .mockResolvedValueOnce(jsonResponse(catalog("fallback", "auth_required")))
       .mockImplementationOnce(() => new Promise<Response>(() => {}));
-    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("fetch", switchFetch);
     const payload = settings();
     payload.providers.push({ ...payload.providers[0], name: "xai_grok", label: "xAI Grok" });
-    const props = { token: "tok", settings: payload, value: "", showProviderLogos: true, onChange: vi.fn() };
-    const view = render(<ModelIdPicker {...props} provider="openai_codex" />);
+    const switchProps = { token: "tok", settings: payload, value: "", showProviderLogos: true, onChange: vi.fn() };
+    const switchView = render(<ModelIdPicker {...switchProps} provider="openai_codex" />);
     await openModelPicker();
     expect(await screen.findByRole("status")).toHaveTextContent("Authorization expired");
-    view.rerender(<ModelIdPicker {...props} provider="xai_grok" />);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    switchView.rerender(<ModelIdPicker {...switchProps} provider="xai_grok" />);
+    await waitFor(() => expect(switchFetch).toHaveBeenCalledTimes(2));
     expect(screen.getByRole("status", { name: "Loading models" })).toHaveAttribute("aria-busy", "true");
     expect(screen.getByRole("combobox")).toBeVisible();
-  });
+    resetScenario();
 
-  it("reloads an open picker on successful same-account login and clears stale feedback", async () => {
-    const fetchMock = vi.fn()
+    const reloadFetch = vi.fn()
       .mockResolvedValueOnce(jsonResponse(catalog("stale", "auth_required")))
       .mockResolvedValueOnce(jsonResponse({
         ...catalog("remote", null), message: null,
         models: [{ id: "openai-codex/new-model", label: "New model" }],
       }));
-    vi.stubGlobal("fetch", fetchMock);
-    const props = { token: "tok", provider: "openai_codex", value: "", showProviderLogos: true, onChange: vi.fn() };
-    const view = render(<ModelIdPicker {...props} settings={settings()} />);
+    vi.stubGlobal("fetch", reloadFetch);
+    const reloadProps = { token: "tok", provider: "openai_codex", value: "", showProviderLogos: true, onChange: vi.fn() };
+    const reloadView = render(<ModelIdPicker {...reloadProps} settings={settings()} />);
     await openModelPicker();
     expect(await screen.findByRole("status")).toHaveTextContent("Authorization expired");
     expect(screen.getByRole("combobox")).toHaveAttribute("readonly");
     expect(screen.queryByRole("option")).not.toBeInTheDocument();
-    // Login produces a new settings snapshot, even when the account is unchanged.
-    view.rerender(<ModelIdPicker {...props} settings={settings()} />);
+    reloadView.rerender(<ModelIdPicker {...reloadProps} settings={settings()} />);
     expect(await screen.findByRole("option", { name: /New model/ })).toBeVisible();
     expect(screen.getByRole("combobox")).toBeVisible();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-  });
+    expect(reloadFetch).toHaveBeenCalledTimes(2);
+    resetScenario();
 
-  it("ignores an old auth failure arriving after refreshed settings", async () => {
     let finishOld!: (response: Response) => void;
-    const fetchMock = vi.fn()
+    const raceFetch = vi.fn()
       .mockImplementationOnce(() => new Promise<Response>((resolve) => { finishOld = resolve; }))
       .mockResolvedValueOnce(jsonResponse(catalog("remote", null)));
-    vi.stubGlobal("fetch", fetchMock);
-    const props = { token: "tok", provider: "openai_codex", value: "", showProviderLogos: true, onChange: vi.fn() };
-    const view = render(<ModelIdPicker {...props} settings={settings()} />);
+    vi.stubGlobal("fetch", raceFetch);
+    const raceProps = { token: "tok", provider: "openai_codex", value: "", showProviderLogos: true, onChange: vi.fn() };
+    const raceView = render(<ModelIdPicker {...raceProps} settings={settings()} />);
     await openModelPicker();
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    view.rerender(<ModelIdPicker {...props} settings={settings()} />);
+    await waitFor(() => expect(raceFetch).toHaveBeenCalledTimes(1));
+    raceView.rerender(<ModelIdPicker {...raceProps} settings={settings()} />);
     await screen.findByRole("option", { name: /Offline model/ });
     await act(async () => { finishOld(jsonResponse(catalog("fallback", "auth_required"))); });
     expect(screen.getByRole("option", { name: /Offline model/ })).toBeVisible();
     expect(screen.getByRole("combobox")).not.toHaveAttribute("readonly");
   });
 
-  it.each([en, zhCN])("includes localized notices", (locale) => {
-    for (const key of ["catalogAuthRequired", "catalogAuthError", "catalogUnavailable", "catalogStale", "catalogFallback", "presetCreated"] as const) {
-      expect(locale.settings.models[key].length).toBeGreaterThan(0);
+  it("includes localized catalog notices", () => {
+    for (const locale of [en, zhCN]) {
+      for (const key of ["catalogAuthRequired", "catalogAuthError", "catalogUnavailable", "catalogStale", "catalogFallback", "presetCreated"] as const) {
+        expect(locale.settings.models[key].length, key).toBeGreaterThan(0);
+      }
     }
   });
 });
@@ -202,118 +212,70 @@ describe("OAuth catalog feedback", () => {
 describe("API-key and local model catalog feedback", () => {
   installSettingsViewTestHooks();
 
-  it("shows the backend auth error instead of provider-not-configured on HTTP 401/403", async () => {
+  it("surfaces backend auth and server errors without showing the not-configured fallback", async () => {
     const authPayload: ProviderModelsPayload = {
-      provider: "deepseek",
-      label: "DeepSeek",
-      status: "auth_error",
-      catalog_kind: "official",
-      models: [],
-      model_count: 0,
-      message: "The provider rejected the configured credential (HTTP 401).",
+      provider: "deepseek", label: "DeepSeek", status: "auth_error", catalog_kind: "official",
+      models: [], model_count: 0, message: "The provider rejected the configured credential (HTTP 401).",
     };
     vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(authPayload)));
-    const payload = {
+    render(<ModelIdPicker token="tok" provider="deepseek" value="" showProviderLogos onChange={vi.fn()} settings={{
       ...settingsPayload(),
-      providers: [{
-        name: "deepseek",
-        label: "DeepSeek",
-        configured: true,
-        auth_type: "api_key" as const,
-        model_catalog: "official" as const,
-      }],
-    };
-    render(<ModelIdPicker token="tok" settings={payload} provider="deepseek"
-      value="" showProviderLogos onChange={vi.fn()} />);
+      providers: [{ name: "deepseek", label: "DeepSeek", configured: true, auth_type: "api_key", model_catalog: "official" }],
+    }} />);
     await openModelPicker();
-    const notice = await screen.findByRole("status");
-    expect(notice).toHaveTextContent("The provider rejected the configured credential (HTTP 401).");
+    const authNotice = await screen.findByRole("status");
+    expect(authNotice).toHaveTextContent("The provider rejected the configured credential (HTTP 401).");
     expect(screen.queryByText("Configure this provider before loading models.")).not.toBeInTheDocument();
-  });
+    resetScenario();
 
-  it("surfaces backend error messages when loading models from a proxy or server fails", async () => {
     const errorPayload: ProviderModelsPayload = {
-      provider: "custom_proxy",
-      label: "My Proxy",
-      status: "error",
-      catalog_kind: "custom",
-      models: [],
-      model_count: 0,
-      message: "Model list request failed with HTTP 502.",
+      provider: "custom_proxy", label: "My Proxy", status: "error", catalog_kind: "custom",
+      models: [], model_count: 0, message: "Model list request failed with HTTP 502.",
     };
     vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(errorPayload)));
-    const payload = {
+    render(<ModelIdPicker token="tok" provider="custom_proxy" value="" showProviderLogos onChange={vi.fn()} settings={{
       ...settingsPayload(),
-      providers: [{
-        name: "custom_proxy",
-        label: "My Proxy",
-        configured: true,
-        auth_type: "api_key" as const,
-        model_catalog: "custom" as const,
-      }],
-    };
-    render(<ModelIdPicker token="tok" settings={payload} provider="custom_proxy"
-      value="" showProviderLogos onChange={vi.fn()} />);
+      providers: [{ name: "custom_proxy", label: "My Proxy", configured: true, auth_type: "api_key", model_catalog: "custom" }],
+    }} />);
     await openModelPicker();
-    const notice = await screen.findByRole("status");
-    expect(notice).toHaveTextContent("Refresh failed. Click to retry");
-    expect(notice).toHaveTextContent("Model list request failed with HTTP 502.");
+    const proxyNotice = await screen.findByRole("status");
+    expect(proxyNotice).toHaveTextContent("Refresh failed. Click to retry");
+    expect(proxyNotice).toHaveTextContent("Model list request failed with HTTP 502.");
   });
 
-  it.each([
-    { name: "ollama", label: "Ollama" },
-    { name: "lm_studio", label: "LM Studio" },
-    { name: "vllm", label: "vLLM" },
-  ])("immediately fetches local /models on open for $name without waiting for search input", async ({ name, label }) => {
-    const fetchMock = vi.fn(async () => jsonResponse({
-      provider: name,
-      label,
-      status: "available",
-      catalog_kind: "local",
-      models: [{ id: "qwen2.5:7b" }],
-      model_count: 1,
-    }));
-    vi.stubGlobal("fetch", fetchMock);
-    const payload = {
-      ...settingsPayload(),
-      providers: [{
-        name,
-        label,
-        configured: true,
-        auth_type: "api_key" as const,
-        api_key_required: false,
-        model_catalog: "local" as const,
-      }],
-    };
-    render(<ModelIdPicker token="tok" settings={payload} provider={name}
-      value="" showProviderLogos onChange={vi.fn()} />);
-    await openModelPicker();
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    expect(await screen.findByRole("option", { name: /qwen2\.5:7b/ })).toBeVisible();
-  });
+  it("immediately fetches local /models on open and commits or discards typed custom model IDs", async () => {
+    for (const { name, label } of [
+      { name: "ollama", label: "Ollama" },
+      { name: "lm_studio", label: "LM Studio" },
+      { name: "vllm", label: "vLLM" },
+    ]) {
+      const fetchMock = vi.fn(async () => jsonResponse({
+        provider: name, label, status: "available", catalog_kind: "local",
+        models: [{ id: "qwen2.5:7b" }], model_count: 1,
+      }));
+      vi.stubGlobal("fetch", fetchMock);
+      render(<ModelIdPicker token="tok" provider={name} value="" showProviderLogos onChange={vi.fn()} settings={{
+        ...settingsPayload(),
+        providers: [{
+          name, label, configured: true, auth_type: "api_key",
+          api_key_required: false, model_catalog: "local",
+        }],
+      }} />);
+      await openModelPicker();
+      await waitFor(() => expect(fetchMock, name).toHaveBeenCalledTimes(1));
+      expect(await screen.findByRole("option", { name: /qwen2\.5:7b/ }), name).toBeVisible();
+      resetScenario();
+    }
 
-  it("commits typed custom model IDs on blur and discards them on Escape", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({
-      provider: "deepseek",
-      label: "DeepSeek",
-      status: "available",
-      catalog_kind: "official",
-      models: [{ id: "deepseek-reasoner" }],
-      model_count: 1,
+      provider: "deepseek", label: "DeepSeek", status: "available", catalog_kind: "official",
+      models: [{ id: "deepseek-reasoner" }], model_count: 1,
     })));
-    const payload = {
-      ...settingsPayload(),
-      providers: [{
-        name: "deepseek",
-        label: "DeepSeek",
-        configured: true,
-        auth_type: "api_key" as const,
-        model_catalog: "official" as const,
-      }],
-    };
     const onChange = vi.fn();
-    render(<ModelIdPicker token="tok" settings={payload} provider="deepseek"
-      value="" showProviderLogos onChange={onChange} />);
+    render(<ModelIdPicker token="tok" provider="deepseek" value="" showProviderLogos onChange={onChange} settings={{
+      ...settingsPayload(),
+      providers: [{ name: "deepseek", label: "DeepSeek", configured: true, auth_type: "api_key", model_catalog: "official" }],
+    }} />);
     const input = screen.getByRole("combobox", { name: "Select model" });
     await openModelPicker(input);
     fireEvent.change(input, { target: { value: "deepseek-chat" } });

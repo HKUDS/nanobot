@@ -14,104 +14,96 @@ from nanobot.config.schema import Config
 
 
 class TestResolveEnvVars:
-    def test_partial_replacement(self, monkeypatch):
-        monkeypatch.setenv("HOST", "example.com")
-        assert _resolve_env_vars("https://${HOST}/api") == "https://example.com/api"
+    def test_env_var_resolution_and_passthrough(self, monkeypatch):
+        with monkeypatch.context() as mp:
+            mp.setenv("HOST", "example.com")
+            assert _resolve_env_vars("https://${HOST}/api") == "https://example.com/api"
 
-    def test_multiple_vars_in_one_string(self, monkeypatch):
-        monkeypatch.setenv("USER", "alice")
-        monkeypatch.setenv("PASS", "secret")
-        assert _resolve_env_vars("${USER}:${PASS}") == "alice:secret"
+        with monkeypatch.context() as mp:
+            mp.setenv("USER", "alice")
+            mp.setenv("PASS", "secret")
+            assert _resolve_env_vars("${USER}:${PASS}") == "alice:secret"
 
-    def test_lists(self, monkeypatch):
-        monkeypatch.setenv("VAL", "x")
-        assert _resolve_env_vars(["${VAL}", "plain"]) == ["x", "plain"]
+        with monkeypatch.context() as mp:
+            mp.setenv("VAL", "x")
+            assert _resolve_env_vars(["${VAL}", "plain"]) == ["x", "plain"]
 
-    def test_ignores_non_strings(self):
         assert _resolve_env_vars(42) == 42
         assert _resolve_env_vars(True) is True
         assert _resolve_env_vars(None) is None
         assert _resolve_env_vars(3.14) == 3.14
 
-class TestResolveSingleEnvRefs:
-    @pytest.mark.parametrize("value", [None, 42, True, {"key": "value"}])
-    def test_non_string_values_pass_through_unchanged(self, value):
-        assert resolve_env_refs(value) is value
+        for value in [None, 42, True, {"key": "value"}]:
+            assert resolve_env_refs(value) is value
 
 
 class TestResolveConfig:
-    def test_resolves_env_vars_in_config(self, tmp_path, monkeypatch):
-        monkeypatch.setenv("TEST_API_KEY", "resolved-key")
-        config_path = tmp_path / "config.json"
-        config_path.write_text(
-            json.dumps(
-                {"providers": {"groq": {"apiKey": "${TEST_API_KEY}"}}}
-            ),
+    def test_resolve_config_env_vars_and_missing_error(self, tmp_path, monkeypatch):
+        # Resolves env vars on demand while load_config keeps raw templates.
+        with monkeypatch.context() as mp:
+            mp.setenv("TEST_API_KEY", "resolved-key")
+            config_path = tmp_path / "resolve" / "config.json"
+            config_path.parent.mkdir()
+            config_path.write_text(
+                json.dumps({"providers": {"groq": {"apiKey": "${TEST_API_KEY}"}}}),
+                encoding="utf-8",
+            )
+            raw = load_config(config_path)
+            assert raw.providers.groq.api_key == "${TEST_API_KEY}"
+            resolved = resolve_config_env_vars(raw)
+            assert resolved.providers.groq.api_key == "resolved-key"
+
+        # Missing env var reports the dotted config field and variable name.
+        with monkeypatch.context() as mp:
+            name = "NANOBOT_TEST_MISSING_PROVIDER_KEY"
+            mp.delenv(name, raising=False)
+            config_path = tmp_path / "missing" / "config.json"
+            config_path.parent.mkdir()
+            config = Config.model_validate(
+                {"providers": {"openrouter": {"apiKey": f"${{{name}}}"}}}
+            )
+            with pytest.raises(ConfigLoadError) as exc_info:
+                resolve_config_env_vars(config, config_path=config_path)
+            error = exc_info.value
+            assert error.kind == "missing_env"
+            assert "providers.openrouter.apiKey" in str(error)
+            assert name in str(error)
+
+    def test_save_config_preserves_templates_and_legacy_cron(self, tmp_path, monkeypatch):
+        with monkeypatch.context() as mp:
+            mp.setenv("MY_TOKEN", "real-token")
+            config_path = tmp_path / "templates" / "config.json"
+            config_path.parent.mkdir()
+            config_path.write_text(
+                json.dumps({"channels": {"telegram": {"token": "${MY_TOKEN}"}}}),
+                encoding="utf-8",
+            )
+            raw = load_config(config_path)
+            save_config(raw, config_path)
+            saved = json.loads(config_path.read_text(encoding="utf-8"))
+            assert saved["channels"]["telegram"]["token"] == "${MY_TOKEN}"
+
+        cron_path = tmp_path / "legacy_cron" / "config.json"
+        cron_path.parent.mkdir()
+        cron_path.write_text(
+            json.dumps({"agents": {"defaults": {"dream": {"cron": "0 */4 * * *"}}}}),
             encoding="utf-8",
         )
-
-        raw = load_config(config_path)
-        assert raw.providers.groq.api_key == "${TEST_API_KEY}"
-
-        resolved = resolve_config_env_vars(raw)
-        assert resolved.providers.groq.api_key == "resolved-key"
-
-    def test_missing_env_var_reports_config_field(self, tmp_path, monkeypatch):
-        name = "NANOBOT_TEST_MISSING_PROVIDER_KEY"
-        monkeypatch.delenv(name, raising=False)
-        config_path = tmp_path / "config.json"
-        config = Config.model_validate(
-            {"providers": {"openrouter": {"apiKey": f"${{{name}}}"}}}
-        )
-
-        with pytest.raises(ConfigLoadError) as exc_info:
-            resolve_config_env_vars(config, config_path=config_path)
-
-        error = exc_info.value
-        assert error.kind == "missing_env"
-        assert "providers.openrouter.apiKey" in str(error)
-        assert name in str(error)
-
-    def test_save_preserves_templates(self, tmp_path, monkeypatch):
-        monkeypatch.setenv("MY_TOKEN", "real-token")
-        config_path = tmp_path / "config.json"
-        config_path.write_text(
-            json.dumps(
-                {"channels": {"telegram": {"token": "${MY_TOKEN}"}}}
-            ),
-            encoding="utf-8",
-        )
-
-        raw = load_config(config_path)
-        save_config(raw, config_path)
-
-        saved = json.loads(config_path.read_text(encoding="utf-8"))
-        assert saved["channels"]["telegram"]["token"] == "${MY_TOKEN}"
-
-    def test_save_preserves_dream_legacy_cron(self, tmp_path):
-        config_path = tmp_path / "config.json"
-        config_path.write_text(
-            json.dumps(
-                {"agents": {"defaults": {"dream": {"cron": "0 */4 * * *"}}}}
-            ),
-            encoding="utf-8",
-        )
-
-        config = load_config(config_path)
+        config = load_config(cron_path)
         config.agents.defaults.max_tokens = 1234
-        save_config(config, config_path)
-
-        saved = json.loads(config_path.read_text(encoding="utf-8"))
+        save_config(config, cron_path)
+        saved = json.loads(cron_path.read_text(encoding="utf-8"))
         assert saved["agents"]["defaults"]["dream"]["cron"] == "0 */4 * * *"
-
-        reloaded = load_config(config_path)
+        reloaded = load_config(cron_path)
         schedule = reloaded.agents.defaults.dream.build_schedule("UTC")
         assert schedule.kind == "cron"
         assert schedule.expr == "0 */4 * * *"
 
-    def test_save_keeps_oauth_provider_configs_excluded(self, tmp_path):
-        config_path = tmp_path / "config.json"
-        config_path.write_text(
+    def test_save_config_excludes_oauth_credentials_while_preserving_settings(self, tmp_path):
+        # Pure-credential OAuth provider blocks are excluded on save.
+        excluded_path = tmp_path / "oauth_excluded" / "config.json"
+        excluded_path.parent.mkdir()
+        excluded_path.write_text(
             json.dumps(
                 {
                     "agents": {"defaults": {"dream": {"cron": "0 */4 * * *"}}},
@@ -125,102 +117,100 @@ class TestResolveConfig:
             ),
             encoding="utf-8",
         )
-
-        config = load_config(config_path)
-        save_config(config, config_path)
-
-        saved = json.loads(config_path.read_text(encoding="utf-8"))
+        save_config(load_config(excluded_path), excluded_path)
+        saved = json.loads(excluded_path.read_text(encoding="utf-8"))
         assert saved["agents"]["defaults"]["dream"]["cron"] == "0 */4 * * *"
         assert "openaiCodex" not in saved["providers"]
         assert "xaiGrok" not in saved["providers"]
         assert "githubCopilot" not in saved["providers"]
         assert saved["providers"]["groq"]["apiKey"] == "groq-secret"
 
-    def test_save_preserves_openai_codex_proxy_config(self, tmp_path):
-        config_path = tmp_path / "config.json"
+        # Non-credential proxy/extraBody settings are preserved for OpenAI Codex.
         proxy = "http://127.0.0.1:23458"
-        config = Config.model_validate(
-            {
-                "network": {"proxy": proxy},
-                "providers": {
-                    "openaiCodex": {
-                        "apiKey": "codex-secret",
-                        "useProxy": True,
-                        "extraBody": {"service_tier": "priority"},
+        codex_path = tmp_path / "codex_proxy" / "config.json"
+        codex_path.parent.mkdir()
+        save_config(
+            Config.model_validate(
+                {
+                    "network": {"proxy": proxy},
+                    "providers": {
+                        "openaiCodex": {
+                            "apiKey": "codex-secret",
+                            "useProxy": True,
+                            "extraBody": {"service_tier": "priority"},
+                        },
+                        "groq": {"apiKey": "groq-secret"},
                     },
-                    "groq": {"apiKey": "groq-secret"},
                 }
-            }
+            ),
+            codex_path,
         )
-
-        save_config(config, config_path)
-
-        saved = json.loads(config_path.read_text(encoding="utf-8"))
+        saved = json.loads(codex_path.read_text(encoding="utf-8"))
         assert saved["providers"]["openaiCodex"] == {
             "extraBody": {"service_tier": "priority"},
             "useProxy": True,
         }
         assert saved["providers"]["groq"]["apiKey"] == "groq-secret"
-
-        reloaded = load_config(config_path)
+        reloaded = load_config(codex_path)
         assert reloaded.network.proxy == proxy
         assert reloaded.providers.openai_codex.use_proxy is True
         assert reloaded.providers.openai_codex.extra_body == {"service_tier": "priority"}
         assert reloaded.providers.openai_codex.api_key is None
 
-    def test_save_preserves_xai_grok_proxy_but_never_credentials(self, tmp_path):
-        config_path = tmp_path / "config.json"
-        proxy = "http://127.0.0.1:23458"
-        config = Config.model_validate(
-            {
-                "network": {"proxy": proxy},
-                "providers": {
-                    "xaiGrok": {
-                        "apiKey": "must-not-be-saved",
-                        "useProxy": True,
-                        "extraBody": {"parallel_tool_calls": False},
-                    }
+        # Non-credential settings are preserved for xAI Grok without leaking apiKey.
+        grok_path = tmp_path / "grok_proxy" / "config.json"
+        grok_path.parent.mkdir()
+        save_config(
+            Config.model_validate(
+                {
+                    "network": {"proxy": proxy},
+                    "providers": {
+                        "xaiGrok": {
+                            "apiKey": "must-not-be-saved",
+                            "useProxy": True,
+                            "extraBody": {"parallel_tool_calls": False},
+                        }
+                    },
                 }
-            }
+            ),
+            grok_path,
         )
-
-        save_config(config, config_path)
-
-        saved = json.loads(config_path.read_text(encoding="utf-8"))
+        saved = json.loads(grok_path.read_text(encoding="utf-8"))
         assert saved["providers"]["xaiGrok"] == {
             "extraBody": {"parallel_tool_calls": False},
             "useProxy": True,
         }
-        assert "must-not-be-saved" not in config_path.read_text(encoding="utf-8")
-
-        reloaded = load_config(config_path)
+        assert "must-not-be-saved" not in grok_path.read_text(encoding="utf-8")
+        reloaded = load_config(grok_path)
         assert reloaded.network.proxy == proxy
         assert reloaded.providers.xai_grok.use_proxy is True
         assert reloaded.providers.xai_grok.extra_body == {"parallel_tool_calls": False}
         assert reloaded.providers.xai_grok.api_key is None
 
-    def test_save_preserves_settings_across_oauth_provider_blocks(self, tmp_path):
-        config_path = tmp_path / "config.json"
-        config = Config.model_validate(
-            {
-                "network": {"proxy": "http://127.0.0.1:7890"},
-                "providers": {
-                    "openaiCodex": {
-                        "apiKey": "codex-secret",
-                        "extraBody": {"service_tier": "${CODEX_SERVICE_TIER}"},
-                    },
-                    "xaiGrok": {
-                        "apiKey": "xai-secret",
-                        "useProxy": True,
-                        "extraBody": {"parallel_tool_calls": False},
+        # Combined OAuth provider blocks preserve env templates and settings without secrets.
+        combined_path = tmp_path / "oauth_combined" / "config.json"
+        combined_path.parent.mkdir()
+        save_config(
+            Config.model_validate(
+                {
+                    "network": {"proxy": "http://127.0.0.1:7890"},
+                    "providers": {
+                        "openaiCodex": {
+                            "apiKey": "codex-secret",
+                            "extraBody": {"service_tier": "${CODEX_SERVICE_TIER}"},
+                        },
+                        "xaiGrok": {
+                            "apiKey": "xai-secret",
+                            "useProxy": True,
+                            "extraBody": {"parallel_tool_calls": False},
+                        },
                     },
                 }
-            }
+            ),
+            combined_path,
         )
-
-        save_config(config, config_path)
-
-        saved = json.loads(config_path.read_text(encoding="utf-8"))
+        saved_text = combined_path.read_text(encoding="utf-8")
+        saved = json.loads(saved_text)
         assert saved["providers"]["openaiCodex"] == {
             "extraBody": {"service_tier": "${CODEX_SERVICE_TIER}"}
         }
@@ -228,48 +218,40 @@ class TestResolveConfig:
             "extraBody": {"parallel_tool_calls": False},
             "useProxy": True,
         }
-        assert "codex-secret" not in config_path.read_text(encoding="utf-8")
-        assert "xai-secret" not in config_path.read_text(encoding="utf-8")
+        assert "codex-secret" not in saved_text
+        assert "xai-secret" not in saved_text
 
-    def test_preserves_excluded_fields_when_no_env_refs(self, tmp_path):
+    def test_resolve_config_preserves_excluded_fields(self, tmp_path, monkeypatch):
         """Regression: fields with ``exclude=True`` (e.g. ProviderConfig.openai_codex)
-        must survive ``resolve_config_env_vars`` when the config has no
-        ``${VAR}`` references. Previously the unconditional dump→revalidate
-        roundtrip silently dropped them."""
-        config_path = tmp_path / "config.json"
-        config_path.write_text(
-            json.dumps(
-                {"providers": {"openaiCodex": {"apiKey": "secret"}}}
-            ),
+        must survive ``resolve_config_env_vars`` both with and without ``${VAR}``
+        references elsewhere in the config."""
+        no_refs_path = tmp_path / "no_refs" / "config.json"
+        no_refs_path.parent.mkdir()
+        no_refs_path.write_text(
+            json.dumps({"providers": {"openaiCodex": {"apiKey": "secret"}}}),
             encoding="utf-8",
         )
-
-        raw = load_config(config_path)
+        raw = load_config(no_refs_path)
         assert raw.providers.openai_codex.api_key == "secret"
-
         resolved = resolve_config_env_vars(raw)
         assert resolved.providers.openai_codex.api_key == "secret"
 
-    def test_preserves_excluded_fields_with_env_refs(self, tmp_path, monkeypatch):
-        """Excluded fields must also survive when the config contains
-        ``${VAR}`` refs elsewhere. An in-place walk preserves the excluded
-        field even as unrelated string fields are substituted."""
-        monkeypatch.setenv("TEST_API_KEY", "resolved-key")
-        config_path = tmp_path / "config.json"
-        config_path.write_text(
-            json.dumps(
-                {
-                    "providers": {
-                        "openaiCodex": {"apiKey": "secret"},
-                        "groq": {"apiKey": "${TEST_API_KEY}"},
+        with monkeypatch.context() as mp:
+            mp.setenv("TEST_API_KEY", "resolved-key")
+            with_refs_path = tmp_path / "with_refs" / "config.json"
+            with_refs_path.parent.mkdir()
+            with_refs_path.write_text(
+                json.dumps(
+                    {
+                        "providers": {
+                            "openaiCodex": {"apiKey": "secret"},
+                            "groq": {"apiKey": "${TEST_API_KEY}"},
+                        }
                     }
-                }
-            ),
-            encoding="utf-8",
-        )
-
-        raw = load_config(config_path)
-        resolved = resolve_config_env_vars(raw)
-
-        assert resolved.providers.groq.api_key == "resolved-key"
-        assert resolved.providers.openai_codex.api_key == "secret"
+                ),
+                encoding="utf-8",
+            )
+            raw = load_config(with_refs_path)
+            resolved = resolve_config_env_vars(raw)
+            assert resolved.providers.groq.api_key == "resolved-key"
+            assert resolved.providers.openai_codex.api_key == "secret"

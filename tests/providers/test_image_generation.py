@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import base64
+import json
+import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -33,6 +36,7 @@ PNG_DATA_URL = (
     "data:image/png;base64,"
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII="
 )
+RAW_B64 = PNG_DATA_URL.removeprefix("data:image/png;base64,")
 JPEG_BYTES = b"\xff\xd8\xff\xe0" + b"0" * 12
 
 
@@ -74,6 +78,50 @@ class FakeClient:
         return self.get_response
 
 
+class ModelScopeFakeClient:
+    """Fake httpx client for ModelScope async task pattern.
+
+    Returns submit_response for POST, and serves poll_responses in sequence
+    for GET /tasks/{id} calls. Image download GETs return PNG content.
+    """
+
+    def __init__(
+        self,
+        submit_response: FakeResponse,
+        poll_responses: list[FakeResponse],
+        download_content: bytes = PNG_BYTES,
+    ) -> None:
+        self.submit_response = submit_response
+        self.poll_responses = poll_responses
+        self.poll_idx = 0
+        self.download_content = download_content
+        self.calls: list[dict[str, Any]] = []
+        self.get_calls: list[dict[str, Any]] = []
+
+    async def post(self, url: str, **kwargs: Any) -> FakeResponse:
+        self.calls.append({"url": url, **kwargs})
+        return self.submit_response
+
+    async def get(self, url: str, **kwargs: Any) -> FakeResponse:
+        self.get_calls.append({"url": url, **kwargs})
+        if "/tasks/" in url:
+            idx = min(self.poll_idx, len(self.poll_responses) - 1)
+            resp = self.poll_responses[idx]
+            self.poll_idx += 1
+            return resp
+        return FakeResponse({}, content=self.download_content)
+
+
+def _gemini_flash_image_response() -> FakeResponse:
+    return FakeResponse(
+        {
+            "candidates": [
+                {"content": {"parts": [{"inlineData": {"mimeType": "image/png", "data": RAW_B64}}]}}
+            ]
+        }
+    )
+
+
 @pytest.fixture(autouse=True)
 def generated_image_downloads(monkeypatch) -> list[tuple[str, str | None]]:
     """Keep provider response parsing tests independent from outbound HTTP."""
@@ -90,8 +138,28 @@ def generated_image_downloads(monkeypatch) -> list[tuple[str, str | None]]:
     return downloads
 
 
+@pytest.fixture(autouse=True)
+def _modelscope_fast_poll(monkeypatch) -> None:
+    """Skip the real asyncio.sleep between ModelScope poll attempts."""
+    monkeypatch.setattr(
+        "nanobot.providers.image_generation._MODELSCOPE_POLL_INTERVAL_S", 0.0
+    )
+
+
+@pytest.fixture
+def codex_oauth(monkeypatch):
+    calls: list[dict[str, Any]] = []
+
+    def get_token(**kwargs):
+        calls.append(kwargs)
+        return SimpleNamespace(account_id="acct-123", access="oauth-token")
+
+    monkeypatch.setitem(sys.modules, "oauth_cli_kit", SimpleNamespace(get_token=get_token))
+    return calls
+
+
 @pytest.mark.asyncio
-async def test_openrouter_image_generation_payload_and_response(tmp_path: Path) -> None:
+async def test_openrouter_image_generation_contract(tmp_path: Path) -> None:
     ref = tmp_path / "ref.png"
     ref.write_bytes(PNG_BYTES)
     fake = FakeClient(
@@ -137,28 +205,22 @@ async def test_openrouter_image_generation_payload_and_response(tmp_path: Path) 
     assert body["messages"][0]["content"][0] == {"type": "text", "text": "make this blue"}
     assert body["messages"][0]["content"][1]["image_url"]["url"].startswith("data:image/png;base64,")
 
-
-@pytest.mark.asyncio
-async def test_openrouter_image_generation_requires_images() -> None:
-    fake = FakeClient(FakeResponse({"choices": [{"message": {"content": "text only"}}]}))
-    client = OpenRouterImageGenerationClient(api_key="sk-or-test", client=fake)  # type: ignore[arg-type]
-
+    # Missing images in response
+    no_img_client = OpenRouterImageGenerationClient(
+        api_key="sk-or-test",
+        client=FakeClient(FakeResponse({"choices": [{"message": {"content": "text only"}}]})),  # type: ignore[arg-type]
+    )
     with pytest.raises(ImageGenerationError, match="returned no images"):
-        await client.generate(prompt="draw", model="model")
+        await no_img_client.generate(prompt="draw", model="model")
 
-
-@pytest.mark.asyncio
-async def test_openrouter_image_generation_requires_api_key() -> None:
-    client = OpenRouterImageGenerationClient(api_key=None)
-
+    # Missing API key
     with pytest.raises(ImageGenerationError, match="API key"):
-        await client.generate(prompt="draw", model="model")
+        await OpenRouterImageGenerationClient(api_key=None).generate(prompt="draw", model="model")
 
 
 @pytest.mark.asyncio
-async def test_ollama_image_generation_payload_and_response() -> None:
-    raw_b64 = PNG_DATA_URL.removeprefix("data:image/png;base64,")
-    fake = FakeClient(FakeResponse({"image": raw_b64}))
+async def test_ollama_image_generation_contract() -> None:
+    fake = FakeClient(FakeResponse({"image": RAW_B64}))
     client = OllamaImageGenerationClient(
         api_key="ollama-test",
         api_base="http://localhost:11434/v1/",
@@ -176,7 +238,6 @@ async def test_ollama_image_generation_payload_and_response() -> None:
 
     assert response.images == [PNG_DATA_URL]
     assert response.content == ""
-
     call = fake.calls[0]
     assert call["url"] == "http://localhost:11434/api/generate"
     assert call["headers"]["Authorization"] == "Bearer ollama-test"
@@ -190,13 +251,9 @@ async def test_ollama_image_generation_payload_and_response() -> None:
     assert body["stream"] is False
     assert body["seed"] == 123
 
-
-@pytest.mark.asyncio
-async def test_ollama_image_generation_rejects_reference_images() -> None:
-    client = OllamaImageGenerationClient(api_key=None)
-
+    # Reference images are rejected
     with pytest.raises(ImageGenerationError, match="reference images"):
-        await client.generate(
+        await OllamaImageGenerationClient(api_key=None).generate(
             prompt="edit this",
             model="x/z-image-turbo",
             reference_images=["ref.png"],
@@ -204,9 +261,9 @@ async def test_ollama_image_generation_rejects_reference_images() -> None:
 
 
 @pytest.mark.asyncio
-async def test_aihubmix_image_generation_payload_and_response() -> None:
-    raw_b64 = PNG_DATA_URL.removeprefix("data:image/png;base64,")
-    fake = FakeClient(FakeResponse({"output": {"b64_json": [{"bytesBase64": raw_b64}]}}))
+async def test_aihubmix_generation_edit_and_proxy_kwargs(tmp_path: Path) -> None:
+    # Generation payload
+    fake = FakeClient(FakeResponse({"output": {"b64_json": [{"bytesBase64": RAW_B64}]}}))
     client = AIHubMixImageGenerationClient(
         api_key="sk-ahm-test",
         api_base="https://aihubmix.com/v1/",
@@ -214,14 +271,12 @@ async def test_aihubmix_image_generation_payload_and_response() -> None:
         extra_body={"quality": "low"},
         client=fake,  # type: ignore[arg-type]
     )
-
     response = await client.generate(
         prompt="draw a logo",
         model="gpt-image-2-free",
         aspect_ratio="16:9",
         image_size="1K",
     )
-
     assert response.images == [PNG_DATA_URL]
     call = fake.calls[0]
     assert call["url"] == "https://aihubmix.com/v1/models/openai/gpt-image-2-free/predictions"
@@ -236,72 +291,62 @@ async def test_aihubmix_image_generation_payload_and_response() -> None:
         }
     }
 
-
-@pytest.mark.asyncio
-async def test_aihubmix_image_edit_payload_uses_reference_images(tmp_path: Path) -> None:
-    raw_b64 = PNG_DATA_URL.removeprefix("data:image/png;base64,")
-    fake = FakeClient(FakeResponse({"output": [{"b64_json": raw_b64}]}))
+    # Edit payload with reference image
+    edit_fake = FakeClient(FakeResponse({"output": [{"b64_json": RAW_B64}]}))
     ref = tmp_path / "ref.png"
     ref.write_bytes(PNG_BYTES)
-    client = AIHubMixImageGenerationClient(
-        api_key="sk-ahm-test",
-        client=fake,  # type: ignore[arg-type]
-    )
-
-    response = await client.generate(
+    edit_client = AIHubMixImageGenerationClient(api_key="sk-ahm-test", client=edit_fake)  # type: ignore[arg-type]
+    edit_response = await edit_client.generate(
         prompt="edit this",
         model="gpt-image-2-free",
         reference_images=[str(ref)],
         aspect_ratio="1:1",
     )
+    assert edit_response.images == [PNG_DATA_URL]
+    edit_call = edit_fake.calls[0]
+    assert edit_call["url"] == "https://aihubmix.com/v1/models/openai/gpt-image-2-free/predictions"
+    assert edit_call["json"]["input"]["prompt"] == "edit this"
+    assert edit_call["json"]["input"]["n"] == 1
+    assert edit_call["json"]["input"]["size"] == "1024x1024"
+    assert edit_call["json"]["input"]["image"].startswith("data:image/png;base64,")
 
-    assert response.images == [PNG_DATA_URL]
-    call = fake.calls[0]
-    assert call["url"] == "https://aihubmix.com/v1/models/openai/gpt-image-2-free/predictions"
-    assert call["json"]["input"]["prompt"] == "edit this"
-    assert call["json"]["input"]["n"] == 1
-    assert call["json"]["input"]["size"] == "1024x1024"
-    assert call["json"]["input"]["image"].startswith("data:image/png;base64,")
+    # Explicit proxy kwargs on base provider HTTP client helper
+    proxy = "http://127.0.0.1:23458"
+    proxy_client = AIHubMixImageGenerationClient(api_key="sk-ahm-test", proxy=proxy)
+    assert proxy_client._http_client_kwargs() == {
+        "timeout": proxy_client.timeout,
+        "proxy": proxy,
+        "trust_env": False,
+    }
 
 
 @pytest.mark.asyncio
-async def test_aihubmix_image_generation_downloads_url_response(
+async def test_aihubmix_response_url_download_and_detected_mime(
     generated_image_downloads: list[tuple[str, str | None]],
 ) -> None:
-    fake = FakeClient(FakeResponse({"data": [{"url": "https://cdn.example/image.png"}]}))
-    fake.get_response = FakeResponse({}, content=PNG_BYTES)
+    # URL download uses configured proxy
+    url_fake = FakeClient(FakeResponse({"data": [{"url": "https://cdn.example/image.png"}]}))
+    url_fake.get_response = FakeResponse({}, content=PNG_BYTES)
     proxy = "http://127.0.0.1:23458"
-    client = AIHubMixImageGenerationClient(
+    url_client = AIHubMixImageGenerationClient(
         api_key="sk-ahm-test",
         proxy=proxy,
-        client=fake,  # type: ignore[arg-type]
+        client=url_fake,  # type: ignore[arg-type]
     )
-
-    response = await client.generate(prompt="draw", model="gpt-image-2-free")
-
-    assert response.images[0].startswith("data:image/png;base64,")
+    url_response = await url_client.generate(prompt="draw", model="gpt-image-2-free")
+    assert url_response.images[0].startswith("data:image/png;base64,")
     assert generated_image_downloads == [("https://cdn.example/image.png", proxy)]
 
-
-@pytest.mark.asyncio
-async def test_aihubmix_base64_response_uses_detected_mime() -> None:
-    raw_b64 = base64.b64encode(JPEG_BYTES).decode("ascii")
-    fake = FakeClient(FakeResponse({"output": {"b64_json": raw_b64}}))
-    client = AIHubMixImageGenerationClient(
-        api_key="sk-ahm-test",
-        client=fake,  # type: ignore[arg-type]
-    )
-
-    response = await client.generate(prompt="draw", model="gpt-image-2-free")
-
-    assert response.images == [f"data:image/jpeg;base64,{raw_b64}"]
-
-
-RAW_B64 = PNG_DATA_URL.removeprefix("data:image/png;base64,")
+    # Base64 JPEG detects image/jpeg mime type
+    jpeg_b64 = base64.b64encode(JPEG_BYTES).decode("ascii")
+    mime_fake = FakeClient(FakeResponse({"output": {"b64_json": jpeg_b64}}))
+    mime_client = AIHubMixImageGenerationClient(api_key="sk-ahm-test", client=mime_fake)  # type: ignore[arg-type]
+    mime_response = await mime_client.generate(prompt="draw", model="gpt-image-2-free")
+    assert mime_response.images == [f"data:image/jpeg;base64,{jpeg_b64}"]
 
 
 @pytest.mark.asyncio
-async def test_gemini_imagen_payload_and_response() -> None:
+async def test_gemini_imagen_payload_and_aspect_ratio_filtering() -> None:
     fake = FakeClient(
         FakeResponse({"predictions": [{"bytesBase64Encoded": RAW_B64, "mimeType": "image/png"}]})
     )
@@ -328,22 +373,13 @@ async def test_gemini_imagen_payload_and_response() -> None:
     assert body["parameters"]["sampleCount"] == 1
     assert body["parameters"]["aspectRatio"] == "16:9"
 
-
-@pytest.mark.asyncio
-async def test_gemini_imagen_ignores_unsupported_aspect_ratio() -> None:
-    fake = FakeClient(
-        FakeResponse({"predictions": [{"bytesBase64Encoded": RAW_B64, "mimeType": "image/png"}]})
-    )
-    client = GeminiImageGenerationClient(api_key="AIza-test", client=fake)  # type: ignore[arg-type]
-
+    # Unsupported aspect ratio is omitted
     await client.generate(prompt="a sunset", model="imagen-4.0-generate-001", aspect_ratio="2:3")
-
-    body = fake.calls[0]["json"]
-    assert "aspectRatio" not in body["parameters"]
+    assert "aspectRatio" not in fake.calls[1]["json"]["parameters"]
 
 
 @pytest.mark.asyncio
-async def test_gemini_flash_payload_and_response() -> None:
+async def test_gemini_flash_payload_and_reference_images(tmp_path: Path) -> None:
     fake = FakeClient(
         FakeResponse(
             {
@@ -370,7 +406,6 @@ async def test_gemini_flash_payload_and_response() -> None:
         prompt="draw a cat",
         model="gemini-2.0-flash-preview-image-generation",
     )
-
     assert response.images == [PNG_DATA_URL]
     assert response.content == "here is your image"
     call = fake.calls[0]
@@ -381,186 +416,109 @@ async def test_gemini_flash_payload_and_response() -> None:
     assert body["generationConfig"]["responseModalities"] == ["TEXT", "IMAGE"]
     assert body["contents"][0]["parts"][-1] == {"text": "draw a cat"}
 
-
-@pytest.mark.asyncio
-async def test_gemini_flash_reference_images(tmp_path: Path) -> None:
+    # Reference images are attached as inlineData before the prompt text
     ref = tmp_path / "ref.png"
     ref.write_bytes(PNG_BYTES)
-    fake = FakeClient(
-        FakeResponse(
-            {
-                "candidates": [
-                    {
-                        "content": {
-                            "parts": [{"inlineData": {"mimeType": "image/png", "data": RAW_B64}}]
-                        }
-                    }
-                ]
-            }
-        )
-    )
-    client = GeminiImageGenerationClient(api_key="AIza-test", client=fake)  # type: ignore[arg-type]
-
-    response = await client.generate(
+    ref_fake = FakeClient(_gemini_flash_image_response())
+    ref_client = GeminiImageGenerationClient(api_key="AIza-test", client=ref_fake)  # type: ignore[arg-type]
+    ref_response = await ref_client.generate(
         prompt="edit this",
         model="gemini-2.0-flash-preview-image-generation",
         reference_images=[str(ref)],
     )
-
-    assert response.images == [PNG_DATA_URL]
-    parts = fake.calls[0]["json"]["contents"][0]["parts"]
+    assert ref_response.images == [PNG_DATA_URL]
+    parts = ref_fake.calls[0]["json"]["contents"][0]["parts"]
     assert parts[0]["inlineData"]["mimeType"] == "image/png"
     assert parts[0]["inlineData"]["data"].startswith("iVBOR")
     assert parts[1] == {"text": "edit this"}
 
 
-def _gemini_flash_image_response() -> FakeResponse:
-    return FakeResponse(
-        {
-            "candidates": [
-                {"content": {"parts": [{"inlineData": {"mimeType": "image/png", "data": RAW_B64}}]}}
-            ]
-        }
-    )
-
-
 @pytest.mark.asyncio
-async def test_gemini_flash_forwards_aspect_ratio_and_image_size() -> None:
+async def test_gemini_flash_image_config_scoping() -> None:
+    # Forwards both aspect_ratio and image_size on supported model
     fake = FakeClient(_gemini_flash_image_response())
     client = GeminiImageGenerationClient(api_key="AIza-test", client=fake)  # type: ignore[arg-type]
-
     await client.generate(
         prompt="draw a cat",
         model="gemini-3-pro-image",
         aspect_ratio="16:9",
         image_size="2K",
     )
+    assert fake.calls[-1]["json"]["generationConfig"]["imageConfig"] == {
+        "aspectRatio": "16:9",
+        "imageSize": "2K",
+    }
 
-    image_config = fake.calls[0]["json"]["generationConfig"]["imageConfig"]
-    assert image_config == {"aspectRatio": "16:9", "imageSize": "2K"}
+    # Omits unsupported image_size while preserving aspect_ratio
+    for aspect_ratio, model in [
+        ("4:3", "gemini-2.5-flash-image"),
+        ("16:9", "gemini-2.0-flash-preview-image-generation"),
+    ]:
+        await client.generate(
+            prompt="draw a cat",
+            model=model,
+            aspect_ratio=aspect_ratio,
+            image_size="1K",
+        )
+        assert fake.calls[-1]["json"]["generationConfig"]["imageConfig"] == {
+            "aspectRatio": aspect_ratio
+        }, f"unexpected imageConfig for {model} ({aspect_ratio})"
 
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "aspect_ratio, model",
-    [
-        pytest.param("4:3", "gemini-2.5-flash-image", id="5_drops_image_size"),
-        pytest.param("16:9", "gemini-2.0-flash-preview-image-generation", id="0_drops_image_size"),
-    ],
-)
-async def test_gemini_flash_omits_unsupported_image_size(aspect_ratio, model) -> None:
-    fake = FakeClient(_gemini_flash_image_response())
-    client = GeminiImageGenerationClient(api_key="AIza-test", client=fake)  # type: ignore[arg-type]
-
-    await client.generate(
-        prompt="draw a cat",
-        model=model,
-        aspect_ratio=aspect_ratio,
-        image_size="1K",
-    )
-
-    image_config = fake.calls[0]["json"]["generationConfig"]["imageConfig"]
-    assert image_config == {"aspectRatio": aspect_ratio}
-
-
-@pytest.mark.parametrize(
-    ("model", "aspect_ratio", "expected"),
-    [
+    # Scopes extreme aspect ratios by model
+    for model, aspect_ratio, expected in [
         ("gemini-3.1-flash-image", "1:8", {"aspectRatio": "1:8"}),
         ("gemini-3.1-flash-lite-image", "4:1", {"aspectRatio": "4:1"}),
         ("gemini-3-pro-image", "1:8", None),
         ("gemini-2.5-flash-image", "4:1", None),
-    ],
-)
-@pytest.mark.asyncio
-async def test_gemini_flash_scopes_extreme_aspect_ratios_by_model(
-    model: str,
-    aspect_ratio: str,
-    expected: dict[str, str] | None,
-) -> None:
-    fake = FakeClient(_gemini_flash_image_response())
-    client = GeminiImageGenerationClient(api_key="AIza-test", client=fake)  # type: ignore[arg-type]
+    ]:
+        await client.generate(prompt="draw a cat", model=model, aspect_ratio=aspect_ratio)
+        actual = fake.calls[-1]["json"]["generationConfig"].get("imageConfig")
+        assert actual == expected, f"model={model}, aspect_ratio={aspect_ratio}"
 
-    await client.generate(
-        prompt="draw a cat",
-        model=model,
-        aspect_ratio=aspect_ratio,
-    )
-
-    image_config = fake.calls[0]["json"]["generationConfig"].get("imageConfig")
-    assert image_config == expected
-
-
-@pytest.mark.parametrize(
-    ("model", "image_size", "expected"),
-    [
+    # Scopes image_size by model
+    for model, image_size, expected in [
         ("gemini-3-pro-image", "512", None),
         ("gemini-3-pro", "2K", None),
         ("gemini-3.1-flash-lite-image", "2K", None),
         ("gemini-3.1-flash-lite-image", "1K", {"imageSize": "1K"}),
         ("gemini-3.1-flash-image", "512", {"imageSize": "512"}),
-    ],
-)
-@pytest.mark.asyncio
-async def test_gemini_flash_scopes_image_size_by_model(
-    model: str,
-    image_size: str,
-    expected: dict[str, str] | None,
-) -> None:
-    fake = FakeClient(_gemini_flash_image_response())
-    client = GeminiImageGenerationClient(api_key="AIza-test", client=fake)  # type: ignore[arg-type]
+    ]:
+        await client.generate(prompt="draw a cat", model=model, image_size=image_size)
+        actual = fake.calls[-1]["json"]["generationConfig"].get("imageConfig")
+        assert actual == expected, f"model={model}, image_size={image_size}"
 
-    await client.generate(
-        prompt="draw a cat",
-        model=model,
-        image_size=image_size,
-    )
-
-    image_config = fake.calls[0]["json"]["generationConfig"].get("imageConfig")
-    assert image_config == expected
-
-
-@pytest.mark.asyncio
-async def test_gemini_flash_ignores_unsupported_hints() -> None:
-    fake = FakeClient(_gemini_flash_image_response())
-    client = GeminiImageGenerationClient(api_key="AIza-test", client=fake)  # type: ignore[arg-type]
-
-    # 7:5 is not a documented ratio; 1:8 is only valid for 3.1 Flash, not Pro;
-    # 1024x1024 is not a valid Gemini image-size token. All are dropped.
+    # Drops unsupported hints completely (1:8 invalid on Pro; 1024x1024 invalid Gemini size token)
     await client.generate(
         prompt="draw a cat",
         model="gemini-3-pro-image",
         aspect_ratio="1:8",
         image_size="1024x1024",
     )
-
-    assert "imageConfig" not in fake.calls[0]["json"]["generationConfig"]
+    assert "imageConfig" not in fake.calls[-1]["json"]["generationConfig"]
 
 
 @pytest.mark.asyncio
-async def test_gemini_requires_api_key() -> None:
-    client = GeminiImageGenerationClient(api_key=None)
+async def test_gemini_defaults_and_errors() -> None:
+    default_client = GeminiImageGenerationClient(api_key="AIza-test")
+    assert default_client.api_base == "https://generativelanguage.googleapis.com/v1beta"
 
     with pytest.raises(ImageGenerationError, match="API key"):
-        await client.generate(prompt="draw", model="imagen-4.0-generate-001")
+        await GeminiImageGenerationClient(api_key=None).generate(
+            prompt="draw",
+            model="imagen-4.0-generate-001",
+        )
 
-
-def test_gemini_image_client_uses_native_api_base_by_default() -> None:
-    client = GeminiImageGenerationClient(api_key="AIza-test")
-    assert client.api_base == "https://generativelanguage.googleapis.com/v1beta"
-
-
-@pytest.mark.asyncio
-async def test_gemini_no_images_raises() -> None:
     fake = FakeClient(FakeResponse({"candidates": [{"content": {"parts": [{"text": "sorry"}]}}]}))
-    client = GeminiImageGenerationClient(api_key="AIza-test", client=fake)  # type: ignore[arg-type]
-
+    no_img_client = GeminiImageGenerationClient(api_key="AIza-test", client=fake)  # type: ignore[arg-type]
     with pytest.raises(ImageGenerationError, match="returned no images"):
-        await client.generate(prompt="draw", model="gemini-2.0-flash-preview-image-generation")
+        await no_img_client.generate(
+            prompt="draw",
+            model="gemini-2.0-flash-preview-image-generation",
+        )
 
 
 @pytest.mark.asyncio
-async def test_minimax_payload_and_response_with_reference_image(tmp_path: Path) -> None:
+async def test_minimax_legacy_generation_reference_and_mime(tmp_path: Path) -> None:
     ref = tmp_path / "ref.png"
     ref.write_bytes(PNG_BYTES)
     fake = FakeClient(FakeResponse({"data": {"image_base64": [RAW_B64]}}))
@@ -591,20 +549,118 @@ async def test_minimax_payload_and_response_with_reference_image(tmp_path: Path)
     assert body["subject_reference"][0]["type"] == "character"
     assert body["subject_reference"][0]["image_file"].startswith("data:image/png;base64,")
 
-
-@pytest.mark.asyncio
-async def test_minimax_base64_response_uses_detected_mime() -> None:
-    raw_b64 = base64.b64encode(JPEG_BYTES).decode("ascii")
-    fake = FakeClient(FakeResponse({"data": {"image_base64": [raw_b64]}}))
-    client = MiniMaxImageGenerationClient(api_key="sk-mm-test", client=fake)  # type: ignore[arg-type]
-
-    response = await client.generate(prompt="draw", model="image-01")
-
-    assert response.images == [f"data:image/jpeg;base64,{raw_b64}"]
+    # Detected JPEG mime type for raw base64 response
+    jpeg_b64 = base64.b64encode(JPEG_BYTES).decode("ascii")
+    mime_fake = FakeClient(FakeResponse({"data": {"image_base64": [jpeg_b64]}}))
+    mime_client = MiniMaxImageGenerationClient(api_key="sk-mm-test", client=mime_fake)  # type: ignore[arg-type]
+    mime_response = await mime_client.generate(prompt="draw", model="image-01")
+    assert mime_response.images == [f"data:image/jpeg;base64,{jpeg_b64}"]
 
 
 @pytest.mark.asyncio
-async def test_stepfun_payload_and_response_with_aspect_ratio() -> None:
+async def test_minimax_h3_generation_edit_and_url_download(
+    tmp_path: Path,
+    generated_image_downloads: list[tuple[str, str | None]],
+) -> None:
+    fake = FakeClient(FakeResponse({"data": [{"b64_json": RAW_B64}]}))
+    client = MiniMaxImageGenerationClient(api_key="test", client=fake)  # type: ignore[arg-type]
+    result = await client.generate(
+        prompt="draw",
+        model="MiniMax-H3-Image",
+        aspect_ratio="16:9",
+        image_size="2K",
+    )
+    assert result.images == [PNG_DATA_URL]
+    assert fake.calls[-1]["url"].endswith("/v1/images/generations")
+    assert fake.calls[-1]["json"] == {
+        "model": "MiniMax-H3-Image",
+        "prompt": "draw",
+        "response_format": "b64_json",
+        "aspect_ratio": "16:9",
+        "area": "2K",
+    }
+
+    ref = tmp_path / "ref.png"
+    ref.write_bytes(PNG_BYTES)
+    await client.generate(
+        prompt="edit",
+        model="MiniMax-H3-Image-Highspeed",
+        reference_images=[str(ref)],
+        aspect_ratio="1:1",
+        image_size="2720x1536",
+    )
+    body = fake.calls[-1]["json"]
+    assert fake.calls[-1]["url"].endswith("/v1/images/edits")
+    assert body["size"] == "2720x1536"
+    assert "area" not in body and "aspect_ratio" not in body
+    assert body["images"] == [
+        {"image_url": "data:image/png;base64," + base64.b64encode(PNG_BYTES).decode("ascii")}
+    ]
+
+    # Partial response with an error item + downloadable URL
+    partial_fake = FakeClient(
+        FakeResponse(
+            {"data": [{"error": {"message": "failed"}}, {"url": "https://example.com/image.png"}]}
+        )
+    )
+    partial_client = MiniMaxImageGenerationClient(
+        api_key="test",
+        client=partial_fake,  # type: ignore[arg-type]
+        proxy="http://proxy",
+    )
+    partial_result = await partial_client.generate(prompt="draw", model="MiniMax-H3-Image")
+    assert partial_result.images == [PNG_DATA_URL]
+    assert generated_image_downloads == [("https://example.com/image.png", "http://proxy")]
+
+
+@pytest.mark.asyncio
+async def test_minimax_h3_validation_and_timeout_guards(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Invalid sizes fail before any HTTP request
+    for size, ratio in [("100x100", "1:1"), ("2K", "4:1"), ("3K", "1:1")]:
+        fake = FakeClient(FakeResponse({}))
+        client = MiniMaxImageGenerationClient(api_key="test", client=fake)  # type: ignore[arg-type]
+        with pytest.raises(ImageGenerationError):
+            await client.generate(
+                prompt="draw",
+                model="MiniMax-H3-Image",
+                image_size=size,
+                aspect_ratio=ratio,
+            )
+        assert not fake.calls, f"request should not be sent for size={size}, ratio={ratio}"
+
+    # Timeout warns about billing
+    class TimeoutClient:
+        async def post(self, url: str, **kwargs: Any) -> None:
+            raise httpx.ReadTimeout("timeout")
+
+    timeout_client = MiniMaxImageGenerationClient(api_key="test", client=TimeoutClient())  # type: ignore[arg-type]
+    with pytest.raises(ImageGenerationError, match="may still complete and be billed"):
+        await timeout_client.generate(prompt="draw", model="MiniMax-H3-Image")
+
+    # Managed AsyncClient uses 660s timeout and does not retry
+    calls: list[httpx.Request] = []
+    timeouts: list[float] = []
+    original_client = httpx.AsyncClient
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        raise httpx.ReadTimeout("timeout", request=request)
+
+    def make_client(**kwargs: Any) -> httpx.AsyncClient:
+        timeouts.append(kwargs["timeout"])
+        return original_client(transport=httpx.MockTransport(handler), **kwargs)
+
+    with monkeypatch.context() as mp:
+        mp.setattr("nanobot.providers.image_generation.httpx.AsyncClient", make_client)
+        managed_client = MiniMaxImageGenerationClient(api_key="test")
+        with pytest.raises(ImageGenerationError, match="billed"):
+            await managed_client.generate(prompt="draw", model="MiniMax-H3-Image")
+    assert timeouts == [660.0]
+    assert len(calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_stepfun_generation_sizes_and_style_reference(tmp_path: Path) -> None:
     fake = FakeClient(FakeResponse({"data": [{"b64_json": RAW_B64}]}))
     client = StepFunImageGenerationClient(
         api_key="sk-sf-test",
@@ -618,7 +674,6 @@ async def test_stepfun_payload_and_response_with_aspect_ratio() -> None:
         model="step-image-edit-2",
         aspect_ratio="16:9",
     )
-
     assert response.images == [PNG_DATA_URL]
     call = fake.calls[0]
     assert call["url"] == "https://api.stepfun.com/v1/images/generations"
@@ -631,101 +686,46 @@ async def test_stepfun_payload_and_response_with_aspect_ratio() -> None:
     assert body["n"] == 1
     assert body["size"] == "1280x800"
 
-
-@pytest.mark.asyncio
-async def test_stepfun_default_size_when_no_aspect_ratio() -> None:
-    fake = FakeClient(FakeResponse({"data": [{"b64_json": RAW_B64}]}))
-    client = StepFunImageGenerationClient(
-        api_key="sk-sf-test",
-        api_base="https://api.stepfun.com/v1",
-        client=fake,  # type: ignore[arg-type]
-    )
-
+    # Default size when no aspect_ratio
     await client.generate(prompt="a dog", model="step-image-edit-2")
+    assert fake.calls[-1]["json"]["size"] == "1024x1024"
 
-    body = fake.calls[0]["json"]
-    assert body["size"] == "1024x1024"
+    # Explicit image_size
+    await client.generate(prompt="a bird", model="step-image-edit-2", image_size="1024x1024")
+    assert fake.calls[-1]["json"]["size"] == "1024x1024"
 
-
-@pytest.mark.asyncio
-async def test_stepfun_uses_explicit_image_size() -> None:
-    fake = FakeClient(FakeResponse({"data": [{"b64_json": RAW_B64}]}))
-    client = StepFunImageGenerationClient(
-        api_key="sk-sf-test",
-        api_base="https://api.stepfun.com/v1",
-        client=fake,  # type: ignore[arg-type]
-    )
-
-    await client.generate(
-        prompt="a bird",
-        model="step-image-edit-2",
-        image_size="1024x1024",
-    )
-
-    body = fake.calls[0]["json"]
-    assert body["size"] == "1024x1024"
-
-
-@pytest.mark.asyncio
-async def test_stepfun_style_reference_on_1x_model(tmp_path: Path) -> None:
+    # Style reference attached on 1x model
     ref = tmp_path / "ref.png"
     ref.write_bytes(PNG_BYTES)
-    fake = FakeClient(FakeResponse({"data": [{"b64_json": RAW_B64}]}))
-    client = StepFunImageGenerationClient(
-        api_key="sk-sf-test",
-        api_base="https://api.stepfun.com/v1",
-        client=fake,  # type: ignore[arg-type]
-    )
+    await client.generate(prompt="in this style", model="step-1x-medium", reference_images=[str(ref)])
+    style_body = fake.calls[-1]["json"]
+    assert "style_reference" in style_body
+    assert style_body["style_reference"]["source_url"].startswith("data:image/png;base64,")
 
-    await client.generate(
-        prompt="in this style",
-        model="step-1x-medium",
-        reference_images=[str(ref)],
-    )
-
-    body = fake.calls[0]["json"]
-    assert "style_reference" in body
-    assert body["style_reference"]["source_url"].startswith("data:image/png;base64,")
+    # Style reference omitted on non-1x model
+    await client.generate(prompt="a flower", model="step-image-edit-2", reference_images=["/tmp/ref.png"])
+    assert "style_reference" not in fake.calls[-1]["json"]
 
 
 @pytest.mark.asyncio
-async def test_stepfun_no_style_reference_on_non_1x_model() -> None:
-    fake = FakeClient(FakeResponse({"data": [{"b64_json": RAW_B64}]}))
-    client = StepFunImageGenerationClient(
-        api_key="sk-sf-test",
-        api_base="https://api.stepfun.com/v1",
-        client=fake,  # type: ignore[arg-type]
-    )
-
-    await client.generate(
-        prompt="a flower",
-        model="step-image-edit-2",
-        reference_images=["/tmp/ref.png"],
-    )
-
-    body = fake.calls[0]["json"]
-    assert "style_reference" not in body
-
-
-@pytest.mark.asyncio
-async def test_stepfun_requires_api_key() -> None:
-    client = StepFunImageGenerationClient(api_key=None)
-
+async def test_stepfun_errors() -> None:
     with pytest.raises(ImageGenerationError, match="API key"):
-        await client.generate(prompt="draw", model="step-image-edit-2")
+        await StepFunImageGenerationClient(api_key=None).generate(
+            prompt="draw",
+            model="step-image-edit-2",
+        )
 
-
-@pytest.mark.asyncio
-async def test_stepfun_no_images_raises() -> None:
     fake = FakeClient(FakeResponse({"data": [{"text": "sorry"}]}))
     client = StepFunImageGenerationClient(api_key="sk-sf-test", client=fake)  # type: ignore[arg-type]
-
     with pytest.raises(ImageGenerationError, match="returned no images"):
         await client.generate(prompt="draw", model="step-image-edit-2")
 
 
 @pytest.mark.asyncio
-async def test_openai_payload_and_response() -> None:
+async def test_openai_generation_payload_extra_body_and_responses(
+    generated_image_downloads: list[tuple[str, str | None]],
+) -> None:
+    # Standard DALL-E 3 payload & response
     fake = FakeClient(FakeResponse({"data": [{"b64_json": RAW_B64}]}))
     client = OpenAIImageGenerationClient(
         api_key="sk-openai-test",
@@ -733,13 +733,11 @@ async def test_openai_payload_and_response() -> None:
         extra_headers={"X-Test": "1"},
         client=fake,  # type: ignore[arg-type]
     )
-
     response = await client.generate(
         prompt="a cat on the moon",
         model="dall-e-3",
         aspect_ratio="16:9",
     )
-
     assert response.images == [PNG_DATA_URL]
     call = fake.calls[0]
     assert call["url"] == "https://api.openai.com/v1/images/generations"
@@ -752,137 +750,110 @@ async def test_openai_payload_and_response() -> None:
     assert body["n"] == 1
     assert body["size"] == "1792x1024"
 
-
-@pytest.mark.asyncio
-async def test_openai_extra_body_null_drops_default_params_only() -> None:
-    fake = FakeClient(FakeResponse({"data": [{"b64_json": RAW_B64}]}))
-    client = OpenAIImageGenerationClient(
+    # extra_body null drops default params only; preserves falsy 0 / False values
+    eb_fake = FakeClient(FakeResponse({"data": [{"b64_json": RAW_B64}]}))
+    eb_client = OpenAIImageGenerationClient(
         api_key="sk-openai-test",
-        extra_body={
-            "response_format": None,
-            "seed": 0,
-            "safety_checker": False,
-        },
-        client=fake,  # type: ignore[arg-type]
+        extra_body={"response_format": None, "seed": 0, "safety_checker": False},
+        client=eb_fake,  # type: ignore[arg-type]
     )
+    await eb_client.generate(prompt="draw", model="dall-e-3")
+    eb_body = eb_fake.calls[0]["json"]
+    assert "response_format" not in eb_body
+    assert eb_body["n"] == 1
+    assert eb_body["seed"] == 0
+    assert eb_body["safety_checker"] is False
 
-    await client.generate(prompt="draw", model="dall-e-3")
-
-    body = fake.calls[0]["json"]
-    assert "response_format" not in body
-    assert body["n"] == 1
-    assert body["seed"] == 0
-    assert body["safety_checker"] is False
-
-
-@pytest.mark.asyncio
-async def test_openai_b64_json_response_uses_detected_mime() -> None:
-    raw_b64 = base64.b64encode(JPEG_BYTES).decode("ascii")
-    fake = FakeClient(FakeResponse({"data": [{"b64_json": raw_b64}]}))
-    client = OpenAIImageGenerationClient(
+    # b64_json JPEG response uses detected mime type
+    jpeg_b64 = base64.b64encode(JPEG_BYTES).decode("ascii")
+    mime_fake = FakeClient(FakeResponse({"data": [{"b64_json": jpeg_b64}]}))
+    mime_resp = await OpenAIImageGenerationClient(
         api_key="sk-openai-test",
-        client=fake,  # type: ignore[arg-type]
-    )
+        client=mime_fake,  # type: ignore[arg-type]
+    ).generate(prompt="draw", model="dall-e-3")
+    assert mime_resp.images == [f"data:image/jpeg;base64,{jpeg_b64}"]
 
-    response = await client.generate(prompt="draw", model="dall-e-3")
-
-    assert response.images == [f"data:image/jpeg;base64,{raw_b64}"]
-
-
-@pytest.mark.asyncio
-async def test_openai_url_download_fallback(
-    generated_image_downloads: list[tuple[str, str | None]],
-) -> None:
-    fake = FakeClient(FakeResponse({"data": [{"url": "https://cdn.example/image.png"}]}))
-    fake.get_response = FakeResponse({}, content=PNG_BYTES)
+    # URL download fallback passes proxy
+    url_fake = FakeClient(FakeResponse({"data": [{"url": "https://cdn.example/image.png"}]}))
+    url_fake.get_response = FakeResponse({}, content=PNG_BYTES)
     proxy = "http://127.0.0.1:23458"
-    client = OpenAIImageGenerationClient(
+    url_resp = await OpenAIImageGenerationClient(
         api_key="sk-openai-test",
         proxy=proxy,
-        client=fake,  # type: ignore[arg-type]
-    )
-
-    response = await client.generate(prompt="draw", model="dall-e-3")
-
-    assert response.images[0].startswith("data:image/png;base64,")
+        client=url_fake,  # type: ignore[arg-type]
+    ).generate(prompt="draw", model="dall-e-3")
+    assert url_resp.images[0].startswith("data:image/png;base64,")
     assert generated_image_downloads == [("https://cdn.example/image.png", proxy)]
 
-
-@pytest.mark.asyncio
-async def test_openai_multiple_images() -> None:
-    fake = FakeClient(FakeResponse({
-        "data": [
-            {"b64_json": RAW_B64},
-            {"b64_json": RAW_B64},
-        ]
-    }))
-    client = OpenAIImageGenerationClient(
+    # Multiple images returned
+    multi_fake = FakeClient(FakeResponse({"data": [{"b64_json": RAW_B64}, {"b64_json": RAW_B64}]}))
+    multi_resp = await OpenAIImageGenerationClient(
         api_key="sk-openai-test",
-        client=fake,  # type: ignore[arg-type]
-    )
+        client=multi_fake,  # type: ignore[arg-type]
+    ).generate(prompt="draw", model="dall-e-3")
+    assert len(multi_resp.images) == 2
+    assert multi_resp.images == [PNG_DATA_URL, PNG_DATA_URL]
 
-    response = await client.generate(prompt="draw", model="dall-e-3")
-
-    assert len(response.images) == 2
-    assert response.images == [PNG_DATA_URL, PNG_DATA_URL]
+    # gpt-image-1 without reference images uses JSON /images/generations
+    gpt_fake = FakeClient(FakeResponse({"data": [{"b64_json": RAW_B64}]}))
+    await OpenAIImageGenerationClient(
+        api_key="sk-openai-test",
+        client=gpt_fake,  # type: ignore[arg-type]
+    ).generate(prompt="draw", model="gpt-image-1", aspect_ratio="16:9")
+    gpt_call = gpt_fake.calls[0]
+    assert gpt_call["url"] == "https://api.openai.com/v1/images/generations"
+    assert gpt_call["headers"]["Content-Type"] == "application/json"
+    assert gpt_call["json"]["model"] == "gpt-image-1"
+    assert gpt_call["json"]["prompt"] == "draw"
+    assert gpt_call["json"]["size"] == "1536x1024"
+    assert "data" not in gpt_call
+    assert "files" not in gpt_call
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "expected_size, model, aspect_ratio",
-    [
-        pytest.param("1024x1024", "dall-e-3", "1:1", id="aspect_ratio_to_size"),
-        pytest.param("1024x1024", "dall-e-2", "16:9", id="dalle2_uses_square_size_for_non_square_ratios"),
-        pytest.param("1536x1024", "gpt-image-1", "16:9", id="gpt_image_uses_supported_landscape_size"),
-    ],
-)
-async def test_openai_aspect_ratio_uses_model_supported_size(
-    expected_size,
-    model,
-    aspect_ratio,
+async def test_openai_size_and_aspect_ratio_mapping() -> None:
+    fake = FakeClient(FakeResponse({"data": [{"b64_json": RAW_B64}]}))
+    client = OpenAIImageGenerationClient(api_key="sk-openai-test", client=fake)  # type: ignore[arg-type]
+
+    # Default size when no aspect_ratio
+    await client.generate(prompt="draw", model="dall-e-3")
+    assert fake.calls[-1]["json"]["size"] == "1024x1024"
+
+    # Model-specific aspect ratio mapping
+    for model, aspect_ratio, expected_size in [
+        ("dall-e-3", "1:1", "1024x1024"),
+        ("dall-e-2", "16:9", "1024x1024"),
+        ("gpt-image-1", "16:9", "1536x1024"),
+        ("dall-e-3", "3:4", "1024x1792"),
+        ("dall-e-3", "4:3", "1792x1024"),
+        ("gpt-image-1", "3:4", "1024x1536"),
+        ("gpt-image-1", "4:3", "1536x1024"),
+    ]:
+        await client.generate(prompt="draw", model=model, aspect_ratio=aspect_ratio)
+        assert fake.calls[-1]["json"]["size"] == expected_size, (
+            f"model={model}, aspect_ratio={aspect_ratio}"
+        )
+
+    # Explicit size validation for model family
+    for image_size, expected_size in [
+        ("1536x1024", "1792x1024"),  # unsupported by dall-e-3 -> falls back to aspect_ratio
+        ("1024x1024", "1024x1024"),  # supported explicit size
+    ]:
+        await client.generate(
+            prompt="draw",
+            model="dall-e-3",
+            aspect_ratio="16:9",
+            image_size=image_size,
+        )
+        assert fake.calls[-1]["json"]["size"] == expected_size, f"image_size={image_size}"
+
+
+@pytest.mark.asyncio
+async def test_openai_reference_images_multipart_and_home_expansion(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    fake = FakeClient(FakeResponse({"data": [{"b64_json": RAW_B64}]}))
-    client = OpenAIImageGenerationClient(
-        api_key="sk-openai-test",
-        client=fake,  # type: ignore[arg-type]
-    )
-
-    await client.generate(prompt="draw", model=model, aspect_ratio=aspect_ratio)
-    assert fake.calls[0]["json"]["size"] == expected_size
-
-
-@pytest.mark.asyncio
-async def test_openai_dalle3_uses_supported_orientation_sizes() -> None:
-    fake = FakeClient(FakeResponse({"data": [{"b64_json": RAW_B64}]}))
-    client = OpenAIImageGenerationClient(
-        api_key="sk-openai-test",
-        client=fake,  # type: ignore[arg-type]
-    )
-
-    await client.generate(prompt="draw", model="dall-e-3", aspect_ratio="3:4")
-    await client.generate(prompt="draw", model="dall-e-3", aspect_ratio="4:3")
-
-    assert fake.calls[0]["json"]["size"] == "1024x1792"
-    assert fake.calls[1]["json"]["size"] == "1792x1024"
-
-
-@pytest.mark.asyncio
-async def test_openai_gpt_image_uses_supported_orientation_sizes() -> None:
-    fake = FakeClient(FakeResponse({"data": [{"b64_json": RAW_B64}]}))
-    client = OpenAIImageGenerationClient(
-        api_key="sk-openai-test",
-        client=fake,  # type: ignore[arg-type]
-    )
-
-    await client.generate(prompt="draw", model="gpt-image-1", aspect_ratio="3:4")
-    await client.generate(prompt="draw", model="gpt-image-1", aspect_ratio="4:3")
-
-    assert fake.calls[0]["json"]["size"] == "1024x1536"
-    assert fake.calls[1]["json"]["size"] == "1536x1024"
-
-
-@pytest.mark.asyncio
-async def test_openai_reference_images_use_edits_endpoint(tmp_path: Path) -> None:
+    # Single reference image uses multipart /images/edits
     ref = tmp_path / "ref.png"
     ref.write_bytes(PNG_BYTES)
     fake = FakeClient(FakeResponse({"data": [{"b64_json": RAW_B64}]}))
@@ -892,14 +863,12 @@ async def test_openai_reference_images_use_edits_endpoint(tmp_path: Path) -> Non
         extra_headers={"X-Test": "1"},
         client=fake,  # type: ignore[arg-type]
     )
-
     response = await client.generate(
         prompt="make a warmer version",
         model="gpt-image-1",
         reference_images=[str(ref)],
         aspect_ratio="16:9",
     )
-
     assert response.images == [PNG_DATA_URL]
     call = fake.calls[0]
     assert call["url"] == "https://api.openai.com/v1/images/edits"
@@ -916,46 +885,33 @@ async def test_openai_reference_images_use_edits_endpoint(tmp_path: Path) -> Non
     assert call["files"][0][1][2] == "image/png"
     assert call["files"][0][1][1].closed is True
 
+    # Home-relative reference image path expansion
+    with monkeypatch.context() as mp:
+        mp.setenv("HOME", str(tmp_path))
+        mp.setenv("USERPROFILE", str(tmp_path))
+        home_fake = FakeClient(FakeResponse({"data": [{"b64_json": RAW_B64}]}))
+        await OpenAIImageGenerationClient(
+            api_key="sk-openai-test",
+            client=home_fake,  # type: ignore[arg-type]
+        ).generate(
+            prompt="use a home-relative reference",
+            model="gpt-image-1",
+            reference_images=["~/ref.png"],
+        )
+    home_call = home_fake.calls[0]
+    assert home_call["url"] == "https://api.openai.com/v1/images/edits"
+    assert home_call["files"][0][0] == "image[]"
+    assert home_call["files"][0][1][0] == "ref.png"
+    assert home_call["files"][0][1][2] == "image/png"
+    assert home_call["files"][0][1][1].closed is True
 
-@pytest.mark.asyncio
-async def test_openai_reference_images_expand_user_paths(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    ref = tmp_path / "ref.png"
-    ref.write_bytes(PNG_BYTES)
-    monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("USERPROFILE", str(tmp_path))
-    fake = FakeClient(FakeResponse({"data": [{"b64_json": RAW_B64}]}))
-    client = OpenAIImageGenerationClient(
-        api_key="sk-openai-test",
-        client=fake,  # type: ignore[arg-type]
-    )
-
-    await client.generate(
-        prompt="use a home-relative reference",
-        model="gpt-image-1",
-        reference_images=["~/ref.png"],
-    )
-
-    call = fake.calls[0]
-    assert call["url"] == "https://api.openai.com/v1/images/edits"
-    assert call["files"][0][0] == "image[]"
-    assert call["files"][0][1][0] == "ref.png"
-    assert call["files"][0][1][2] == "image/png"
-    assert call["files"][0][1][1].closed is True
-
-
-@pytest.mark.asyncio
-async def test_openai_reference_images_send_multiple_multipart_files(
-    tmp_path: Path,
-) -> None:
+    # Multiple multipart files + extra_body serialization & filtering
     first = tmp_path / "first.png"
     second = tmp_path / "second.png"
     first.write_bytes(PNG_BYTES)
     second.write_bytes(PNG_BYTES)
-    fake = FakeClient(FakeResponse({"data": [{"b64_json": RAW_B64}]}))
-    client = OpenAIImageGenerationClient(
+    multi_fake = FakeClient(FakeResponse({"data": [{"b64_json": RAW_B64}]}))
+    await OpenAIImageGenerationClient(
         api_key="sk-openai-test",
         extra_body={
             "quality": "high",
@@ -964,113 +920,52 @@ async def test_openai_reference_images_send_multiple_multipart_files(
             "metadata": {"ignored": True},
             "background": None,
         },
-        client=fake,  # type: ignore[arg-type]
-    )
-
-    await client.generate(
+        client=multi_fake,  # type: ignore[arg-type]
+    ).generate(
         prompt="combine these references",
         model="openai/gpt-image-1",
         reference_images=[str(first), str(second)],
     )
-
-    call = fake.calls[0]
-    assert call["url"] == "https://api.openai.com/v1/images/edits"
-    assert call["data"]["model"] == "gpt-image-1"
-    assert call["data"]["prompt"] == "combine these references"
-    assert call["data"]["quality"] == "high"
-    assert call["data"]["seed"] == "0"
-    assert call["data"]["safety_checker"] == "false"
-    assert "metadata" not in call["data"]
-    assert "background" not in call["data"]
-    assert [item[0] for item in call["files"]] == ["image[]", "image[]"]
-    assert [item[1][0] for item in call["files"]] == ["first.png", "second.png"]
-    assert all(item[1][1].closed for item in call["files"])
-
-
-@pytest.mark.asyncio
-async def test_openai_gpt_image_without_reference_images_uses_generations_json() -> None:
-    fake = FakeClient(FakeResponse({"data": [{"b64_json": RAW_B64}]}))
-    client = OpenAIImageGenerationClient(
-        api_key="sk-openai-test",
-        client=fake,  # type: ignore[arg-type]
-    )
-
-    await client.generate(prompt="draw", model="gpt-image-1", aspect_ratio="16:9")
-
-    call = fake.calls[0]
-    assert call["url"] == "https://api.openai.com/v1/images/generations"
-    assert call["headers"]["Content-Type"] == "application/json"
-    assert call["json"]["model"] == "gpt-image-1"
-    assert call["json"]["prompt"] == "draw"
-    assert call["json"]["size"] == "1536x1024"
-    assert "data" not in call
-    assert "files" not in call
+    multi_call = multi_fake.calls[0]
+    assert multi_call["url"] == "https://api.openai.com/v1/images/edits"
+    assert multi_call["data"]["model"] == "gpt-image-1"
+    assert multi_call["data"]["prompt"] == "combine these references"
+    assert multi_call["data"]["quality"] == "high"
+    assert multi_call["data"]["seed"] == "0"
+    assert multi_call["data"]["safety_checker"] == "false"
+    assert "metadata" not in multi_call["data"]
+    assert "background" not in multi_call["data"]
+    assert [item[0] for item in multi_call["files"]] == ["image[]", "image[]"]
+    assert [item[1][0] for item in multi_call["files"]] == ["first.png", "second.png"]
+    assert all(item[1][1].closed for item in multi_call["files"])
 
 
 @pytest.mark.asyncio
-async def test_openai_dalle_reference_images_raise_clear_error(tmp_path: Path) -> None:
+async def test_openai_errors(tmp_path: Path) -> None:
     ref = tmp_path / "ref.png"
     ref.write_bytes(PNG_BYTES)
-    client = OpenAIImageGenerationClient(api_key="sk-openai-test")
-
     with pytest.raises(ImageGenerationError, match="does not support reference images"):
-        await client.generate(
+        await OpenAIImageGenerationClient(api_key="sk-openai-test").generate(
             prompt="edit this",
             model="dall-e-3",
             reference_images=[str(ref)],
         )
 
-
-@pytest.mark.asyncio
-async def test_openai_default_size_when_no_aspect_ratio() -> None:
-    fake = FakeClient(FakeResponse({"data": [{"b64_json": RAW_B64}]}))
-    client = OpenAIImageGenerationClient(
-        api_key="sk-openai-test",
-        client=fake,  # type: ignore[arg-type]
-    )
-
-    await client.generate(prompt="draw", model="dall-e-3")
-
-    body = fake.calls[0]["json"]
-    assert body["size"] == "1024x1024"
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "expected_size, image_size",
-    [
-        pytest.param("1792x1024", "1536x1024", id="ignores_explicit_size_unsupported_by_model_family"),
-        pytest.param("1024x1024", "1024x1024", id="uses_explicit_image_size"),
-    ],
-)
-async def test_openai_validates_explicit_size_for_model_family(expected_size, image_size) -> None:
-    fake = FakeClient(FakeResponse({"data": [{"b64_json": RAW_B64}]}))
-    client = OpenAIImageGenerationClient(
-        api_key="sk-openai-test",
-        client=fake,  # type: ignore[arg-type]
-    )
-
-    await client.generate(
-        prompt="draw",
-        model="dall-e-3",
-        aspect_ratio="16:9",
-        image_size=image_size,
-    )
-
-    body = fake.calls[0]["json"]
-    assert body["size"] == expected_size
-
-
-@pytest.mark.asyncio
-async def test_openai_requires_api_key() -> None:
-    client = OpenAIImageGenerationClient(api_key=None)
-
     with pytest.raises(ImageGenerationError, match="API key"):
-        await client.generate(prompt="draw", model="dall-e-3")
+        await OpenAIImageGenerationClient(api_key=None).generate(prompt="draw", model="dall-e-3")
+
+    fake = FakeClient(FakeResponse({"data": []}))
+    with pytest.raises(ImageGenerationError, match="returned no images"):
+        await OpenAIImageGenerationClient(api_key="sk-openai-test", client=fake).generate(  # type: ignore[arg-type]
+            prompt="draw",
+            model="dall-e-3",
+        )
 
 
 @pytest.mark.asyncio
-async def test_custom_generate_success() -> None:
+async def test_custom_image_generation_payload_sizes_and_overrides(
+    generated_image_downloads: list[tuple[str, str | None]],
+) -> None:
     fake = FakeClient(FakeResponse({"data": [{"b64_json": RAW_B64}]}))
     client = CustomImageGenerationClient(
         api_key="sk-custom-test",
@@ -1084,7 +979,6 @@ async def test_custom_generate_success() -> None:
         model="custom-image-model",
         aspect_ratio="16:9",
     )
-
     assert isinstance(response, GeneratedImageResponse)
     assert response.images == [PNG_DATA_URL]
     assert response.content == ""
@@ -1099,148 +993,109 @@ async def test_custom_generate_success() -> None:
     assert body["n"] == 1
     assert body["size"] == "1536x1024"
 
+    # Size hint mapping
+    for image_size, expected_size in [("2K", "2K"), ("1K", "1024x1024")]:
+        await client.generate(
+            prompt="a cat on the moon",
+            model="custom-image-model",
+            image_size=image_size,
+        )
+        assert fake.calls[-1]["json"]["size"] == expected_size, f"image_size={image_size}"
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "expected_size, image_size",
-    [
-        pytest.param("2K", "2K", id="preserves_provider_size_hint"),
-        pytest.param("1024x1024", "1K", id="maps_one_k_to_openai_dimension"),
-    ],
-)
-async def test_custom_generate_maps_size_hint(expected_size, image_size) -> None:
-    fake = FakeClient(FakeResponse({"data": [{"b64_json": RAW_B64}]}))
-    client = CustomImageGenerationClient(
-        api_key="sk-custom-test",
-        api_base="https://custom.example/v1",
-        client=fake,  # type: ignore[arg-type]
-    )
-
-    await client.generate(
-        prompt="a cat on the moon",
-        model="custom-image-model",
-        image_size=image_size,
-    )
-
-    assert fake.calls[0]["json"]["size"] == expected_size
-
-
-@pytest.mark.asyncio
-async def test_custom_generate_extra_body_can_override_defaults(
-    generated_image_downloads: list[tuple[str, str | None]],
-) -> None:
-    fake = FakeClient(FakeResponse({"data": [{"url": "https://images.example/cat.png"}]}))
-    fake.get_response = FakeResponse({}, content=PNG_BYTES)
+    # extra_body overrides defaults and downloads URL through proxy
+    url_fake = FakeClient(FakeResponse({"data": [{"url": "https://images.example/cat.png"}]}))
+    url_fake.get_response = FakeResponse({}, content=PNG_BYTES)
     proxy = "http://127.0.0.1:23458"
-    client = CustomImageGenerationClient(
+    url_resp = await CustomImageGenerationClient(
         api_key="sk-custom-test",
         api_base="https://custom.example/v1",
         extra_body={"response_format": "url", "size": "2K"},
         proxy=proxy,
-        client=fake,  # type: ignore[arg-type]
-    )
-
-    response = await client.generate(
+        client=url_fake,  # type: ignore[arg-type]
+    ).generate(
         prompt="a cat on the moon",
         model="custom-image-model",
         image_size="1K",
     )
-
-    assert response.images == [PNG_DATA_URL]
+    assert url_resp.images == [PNG_DATA_URL]
     assert generated_image_downloads == [("https://images.example/cat.png", proxy)]
-    body = fake.calls[0]["json"]
-    assert body["response_format"] == "url"
-    assert body["size"] == "2K"
+    assert url_fake.calls[0]["json"]["response_format"] == "url"
+    assert url_fake.calls[0]["json"]["size"] == "2K"
 
-
-@pytest.mark.asyncio
-async def test_custom_generate_without_api_key_omits_authorization() -> None:
-    fake = FakeClient(FakeResponse({"data": [{"b64_json": RAW_B64}]}))
-    client = CustomImageGenerationClient(
+    # Without api_key omits Authorization header
+    no_key_fake = FakeClient(FakeResponse({"data": [{"b64_json": RAW_B64}]}))
+    no_key_resp = await CustomImageGenerationClient(
         api_key=None,
         api_base="http://localhost:7860/v1",
-        client=fake,  # type: ignore[arg-type]
-    )
-
-    response = await client.generate(prompt="draw", model="custom-image-model")
-
-    assert response.images == [PNG_DATA_URL]
-    assert "Authorization" not in fake.calls[0]["headers"]
+        client=no_key_fake,  # type: ignore[arg-type]
+    ).generate(prompt="draw", model="custom-image-model")
+    assert no_key_resp.images == [PNG_DATA_URL]
+    assert "Authorization" not in no_key_fake.calls[0]["headers"]
 
 
 @pytest.mark.asyncio
-async def test_custom_generate_requires_api_base() -> None:
-    client = CustomImageGenerationClient(api_key="sk-custom-test")
-
+async def test_custom_image_generation_errors() -> None:
     with pytest.raises(ImageGenerationError, match="providers.custom.apiBase"):
-        await client.generate(prompt="draw", model="custom-image-model")
+        await CustomImageGenerationClient(api_key="sk-custom-test").generate(
+            prompt="draw",
+            model="custom-image-model",
+        )
 
-
-@pytest.mark.asyncio
-async def test_custom_generate_http_error() -> None:
     fake = FakeClient(FakeResponse({"error": "bad request"}, status_code=400))
     client = CustomImageGenerationClient(
         api_key="sk-custom-test",
         api_base="https://custom.example/v1",
         client=fake,  # type: ignore[arg-type]
     )
-
     with pytest.raises(ImageGenerationError, match="HTTP 400"):
         await client.generate(prompt="draw", model="custom-image-model")
 
 
-@pytest.fixture
-def codex_oauth(monkeypatch):
-    import sys
-    from types import SimpleNamespace
-
-    calls: list[dict[str, Any]] = []
-
-    def get_token(**kwargs):
-        calls.append(kwargs)
-        return SimpleNamespace(account_id="acct-123", access="oauth-token")
-
-    monkeypatch.setitem(sys.modules, "oauth_cli_kit", SimpleNamespace(get_token=get_token))
-    return calls
-
-
 @pytest.mark.asyncio
-@pytest.mark.parametrize("base", [
-    "https://chatgpt.com/backend-api",
-    "https://chatgpt.com/backend-api/codex/",
-])
-async def test_codex_payload_and_response(codex_oauth, base: str) -> None:
-    import json
+async def test_codex_generation_edits_proxy_and_sizes(
+    codex_oauth: list[dict[str, Any]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Base URL normalization + request payload/headers
+    payload = {"created": 1778832973, "data": [{"b64_json": RAW_B64}]}
+    for base in [
+        "https://chatgpt.com/backend-api",
+        "https://chatgpt.com/backend-api/codex/",
+    ]:
+        requests: list[httpx.Request] = []
 
-    requests: list[httpx.Request] = []
-    payload = {"created": 1778832973, "data": [{"b64_json": PNG_DATA_URL.split(",")[1]}]}
+        def handle(request: httpx.Request) -> httpx.Response:
+            requests.append(request)
+            return httpx.Response(200, json=payload)
 
-    def handle(request: httpx.Request) -> httpx.Response:
-        requests.append(request)
-        return httpx.Response(200, json=payload)
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http:
+            client = CodexImageGenerationClient(
+                api_key=None,
+                api_base=base,
+                extra_headers={"X-Test": "1"},
+                client=http,
+            )
+            response = await client.generate(prompt="draw a cat", model=client.model_options[0])
 
-    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http:
-        client = CodexImageGenerationClient(
-            api_key=None, api_base=base, extra_headers={"X-Test": "1"}, client=http,
-        )
-        response = await client.generate(prompt="draw a cat", model=client.model_options[0])
+        assert response.images == [PNG_DATA_URL]
+        assert response.content == ""
+        assert response.raw == payload
+        request = requests[0]
+        assert str(request.url) == "https://chatgpt.com/backend-api/codex/images/generations"
+        assert request.headers["Authorization"] == "Bearer oauth-token"
+        assert request.headers["chatgpt-account-id"] == "acct-123"
+        assert request.headers["X-Test"] == "1"
+        assert json.loads(request.content) == {
+            "model": "gpt-image-2",
+            "prompt": "draw a cat",
+            "background": "opaque",
+            "quality": "auto",
+            "size": "auto",
+        }
 
-    assert response.images == [PNG_DATA_URL]
-    assert response.content == ""
-    assert response.raw == payload
-    request = requests[0]
-    assert str(request.url) == "https://chatgpt.com/backend-api/codex/images/generations"
-    assert request.headers["Authorization"] == "Bearer oauth-token"
-    assert request.headers["chatgpt-account-id"] == "acct-123"
-    assert request.headers["X-Test"] == "1"
-    assert json.loads(request.content) == {
-        "model": "gpt-image-2", "prompt": "draw a cat",
-        "background": "opaque", "quality": "auto", "size": "auto",
-    }
-
-
-@pytest.mark.asyncio
-async def test_codex_proxy_applies_to_oauth_and_http(monkeypatch, codex_oauth) -> None:
+    # Proxy applies to both OAuth token fetch and httpx.AsyncClient
+    codex_oauth.clear()
     proxy = "http://127.0.0.1:23458"
     captured: dict[str, Any] = {}
 
@@ -1256,89 +1111,91 @@ async def test_codex_proxy_applies_to_oauth_and_http(monkeypatch, codex_oauth) -
 
         async def post(self, url: str, **kwargs: Any) -> FakeResponse:
             captured["request"] = {"url": url, **kwargs}
-            return FakeResponse({"data": [{"b64_json": PNG_DATA_URL.split(",")[1]}]})
+            return FakeResponse({"data": [{"b64_json": RAW_B64}]})
 
-    monkeypatch.setattr("nanobot.providers.image_generation.httpx.AsyncClient", FakeAsyncClient)
-    client = CodexImageGenerationClient(api_key=None, proxy=proxy)
-    response = await client.generate(prompt="draw", model="gpt-image-2")
-    assert response.images == [PNG_DATA_URL]
+    with monkeypatch.context() as mp:
+        mp.setattr("nanobot.providers.image_generation.httpx.AsyncClient", FakeAsyncClient)
+        proxy_resp = await CodexImageGenerationClient(api_key=None, proxy=proxy).generate(
+            prompt="draw",
+            model="gpt-image-2",
+        )
+    assert proxy_resp.images == [PNG_DATA_URL]
     assert codex_oauth == [{"proxy": proxy}]
     assert captured["client_kwargs"]["proxy"] == proxy
     assert captured["client_kwargs"]["trust_env"] is False
 
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("prefix", ["openai-codex", "openai_codex"])
-async def test_codex_edit_reference_images_and_options(codex_oauth, tmp_path, prefix) -> None:
+    # Edit reference images & model prefix stripping
     reference = tmp_path / "reference.png"
     reference.write_bytes(PNG_BYTES)
-    fake = FakeClient(FakeResponse({"data": [{"b64_json": PNG_DATA_URL.split(",")[1]}]}))
-    client = CodexImageGenerationClient(
-        api_key=None, extra_body={"quality": "high", "background": None},
-        client=fake,  # type: ignore[arg-type]
+    for prefix in ["openai-codex", "openai_codex"]:
+        edit_fake = FakeClient(FakeResponse({"data": [{"b64_json": RAW_B64}]}))
+        edit_client = CodexImageGenerationClient(
+            api_key=None,
+            extra_body={"quality": "high", "background": None},
+            client=edit_fake,  # type: ignore[arg-type]
+        )
+        edit_resp = await edit_client.generate(
+            prompt="add a hat",
+            model=f"{prefix}/gpt-image-2",
+            reference_images=[str(reference)],
+            aspect_ratio="16:9",
+        )
+        assert edit_resp.images == [PNG_DATA_URL]
+        assert edit_fake.calls[0]["url"] == "https://chatgpt.com/backend-api/codex/images/edits"
+        assert edit_fake.calls[0]["json"] == {
+            "model": "gpt-image-2",
+            "prompt": "add a hat",
+            "quality": "high",
+            "size": "1536x1024",
+            "images": [
+                {"image_url": "data:image/png;base64," + base64.b64encode(PNG_BYTES).decode()}
+            ],
+        }
+
+    # Explicit size passthrough
+    size_fake = FakeClient(FakeResponse({"data": [{"b64_json": RAW_B64}]}))
+    await CodexImageGenerationClient(api_key=None, client=size_fake).generate(  # type: ignore[arg-type]
+        prompt="draw",
+        model="gpt-image-2",
+        image_size="2048x1152",
     )
-    response = await client.generate(
-        prompt="add a hat", model=f"{prefix}/gpt-image-2",
-        reference_images=[str(reference)], aspect_ratio="16:9",
-    )
-    assert response.images == [PNG_DATA_URL]
-    assert fake.calls[0]["url"] == "https://chatgpt.com/backend-api/codex/images/edits"
-    assert fake.calls[0]["json"] == {
-        "model": "gpt-image-2", "prompt": "add a hat", "quality": "high",
-        "size": "1536x1024",
-        "images": [{"image_url": "data:image/png;base64," + base64.b64encode(PNG_BYTES).decode()}],
-    }
+    assert size_fake.calls[0]["json"]["size"] == "2048x1152"
 
 
 @pytest.mark.asyncio
-async def test_codex_explicit_size(codex_oauth) -> None:
-    fake = FakeClient(FakeResponse({"data": [{"b64_json": PNG_DATA_URL.split(",")[1]}]}))
-    client = CodexImageGenerationClient(api_key=None, client=fake)  # type: ignore[arg-type]
-    await client.generate(prompt="draw", model="gpt-image-2", image_size="2048x1152")
-    assert fake.calls[0]["json"]["size"] == "2048x1152"
-
-
-@pytest.mark.asyncio
-async def test_codex_requires_oauth(monkeypatch) -> None:
+async def test_codex_errors(codex_oauth: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch) -> None:
     async def fake_to_thread(fn, *args, **kwargs):
         raise RuntimeError("no token")
 
-    monkeypatch.setattr("asyncio.to_thread", fake_to_thread)
-    client = CodexImageGenerationClient(api_key=None)
-    with pytest.raises(ImageGenerationError, match="OAuth token"):
-        await client.generate(prompt="draw", model="gpt-image-2")
+    with monkeypatch.context() as mp:
+        mp.setattr("asyncio.to_thread", fake_to_thread)
+        with pytest.raises(ImageGenerationError, match="OAuth token"):
+            await CodexImageGenerationClient(api_key=None).generate(
+                prompt="draw",
+                model="gpt-image-2",
+            )
 
-
-@pytest.mark.asyncio
-async def test_codex_no_images_raises(codex_oauth) -> None:
-    fake = FakeClient(FakeResponse({"data": []}))
-    client = CodexImageGenerationClient(api_key=None, client=fake)  # type: ignore[arg-type]
+    empty_fake = FakeClient(FakeResponse({"data": []}))
     with pytest.raises(ImageGenerationError, match="returned no images"):
-        await client.generate(prompt="draw", model="gpt-image-2")
+        await CodexImageGenerationClient(api_key=None, client=empty_fake).generate(  # type: ignore[arg-type]
+            prompt="draw",
+            model="gpt-image-2",
+        )
 
-
-@pytest.mark.asyncio
-async def test_codex_http_error(codex_oauth) -> None:
-    fake = FakeClient(FakeResponse({"error": {"message": "image quota exceeded"}}, status_code=429))
-    client = CodexImageGenerationClient(api_key=None, client=fake)  # type: ignore[arg-type]
-    with pytest.raises(ImageGenerationError, match="HTTP 429.*image quota exceeded"):
-        await client.generate(prompt="draw", model="gpt-image-2")
-
-
-@pytest.mark.asyncio
-async def test_openai_no_images_raises() -> None:
-    fake = FakeClient(FakeResponse({"data": []}))
-    client = OpenAIImageGenerationClient(
-        api_key="sk-openai-test",
-        client=fake,  # type: ignore[arg-type]
+    err_fake = FakeClient(
+        FakeResponse({"error": {"message": "image quota exceeded"}}, status_code=429)
     )
-
-    with pytest.raises(ImageGenerationError, match="returned no images"):
-        await client.generate(prompt="draw", model="dall-e-3")
+    with pytest.raises(ImageGenerationError, match="HTTP 429.*image quota exceeded"):
+        await CodexImageGenerationClient(api_key=None, client=err_fake).generate(  # type: ignore[arg-type]
+            prompt="draw",
+            model="gpt-image-2",
+        )
 
 
 @pytest.mark.asyncio
-async def test_zhipu_image_generation_payload_and_response() -> None:
+async def test_zhipu_image_generation_payload_sizes_and_download(
+    generated_image_downloads: list[tuple[str, str | None]],
+) -> None:
     fake = FakeClient(FakeResponse({"data": [{"url": "https://cdn.example/image.png"}]}))
     fake.get_response = FakeResponse({}, content=PNG_BYTES)
     client = ZhipuImageGenerationClient(
@@ -1355,7 +1212,6 @@ async def test_zhipu_image_generation_payload_and_response() -> None:
         aspect_ratio="16:9",
         image_size="2K",
     )
-
     assert response.images[0].startswith("data:image/png;base64,")
     call = fake.calls[0]
     assert call["url"] == "https://open.bigmodel.cn/api/paas/v4/images/generations"
@@ -1367,127 +1223,56 @@ async def test_zhipu_image_generation_payload_and_response() -> None:
     assert body["size"] == "1728x960"
     assert body["watermark_enabled"] is False
 
+    # Explicit size
+    await client.generate(prompt="a cat", model="cogview-4", image_size="1024x1024")
+    assert fake.calls[-1]["json"]["size"] == "1024x1024"
 
-@pytest.mark.asyncio
-async def test_zhipu_image_generation_with_explicit_size() -> None:
-    fake = FakeClient(FakeResponse({"data": [{"url": "https://cdn.example/image.png"}]}))
-    fake.get_response = FakeResponse({}, content=PNG_BYTES)
-    client = ZhipuImageGenerationClient(
-        api_key="sk-zhipu-test",
-        client=fake,  # type: ignore[arg-type]
-    )
-
-    await client.generate(
-        prompt="a cat",
-        model="cogview-4",
-        image_size="1024x1024",
-    )
-
-    body = fake.calls[0]["json"]
-    assert body["size"] == "1024x1024"
-
-
-@pytest.mark.asyncio
-async def test_zhipu_image_generation_downloads_url_response(
-    generated_image_downloads: list[tuple[str, str | None]],
-) -> None:
-    fake = FakeClient(FakeResponse({"data": [{"url": "https://cdn.example/image.png"}]}))
-    fake.get_response = FakeResponse({}, content=PNG_BYTES)
+    # URL download uses explicit proxy
+    generated_image_downloads.clear()
     proxy = "http://127.0.0.1:23458"
-    client = ZhipuImageGenerationClient(
+    proxy_fake = FakeClient(FakeResponse({"data": [{"url": "https://cdn.example/image.png"}]}))
+    proxy_fake.get_response = FakeResponse({}, content=PNG_BYTES)
+    proxy_resp = await ZhipuImageGenerationClient(
         api_key="sk-zhipu-test",
         proxy=proxy,
-        client=fake,  # type: ignore[arg-type]
-    )
-
-    response = await client.generate(prompt="draw", model="glm-image")
-
-    assert response.images[0].startswith("data:image/png;base64,")
+        client=proxy_fake,  # type: ignore[arg-type]
+    ).generate(prompt="draw", model="glm-image")
+    assert proxy_resp.images[0].startswith("data:image/png;base64,")
     assert generated_image_downloads == [("https://cdn.example/image.png", proxy)]
 
 
 @pytest.mark.asyncio
-async def test_zhipu_image_generation_requires_api_key() -> None:
-    client = ZhipuImageGenerationClient(api_key=None)
-
+async def test_zhipu_image_generation_errors() -> None:
     with pytest.raises(ImageGenerationError, match="API key"):
-        await client.generate(prompt="draw", model="glm-image")
+        await ZhipuImageGenerationClient(api_key=None).generate(prompt="draw", model="glm-image")
 
-
-@pytest.mark.asyncio
-async def test_zhipu_image_generation_no_images_raises() -> None:
-    fake = FakeClient(FakeResponse({"data": [{"text": "sorry"}]}))
-    client = ZhipuImageGenerationClient(api_key="sk-zhipu-test", client=fake)  # type: ignore[arg-type]
-
+    no_img_fake = FakeClient(FakeResponse({"data": [{"text": "sorry"}]}))
     with pytest.raises(ImageGenerationError, match="returned no images"):
-        await client.generate(prompt="draw", model="glm-image")
-
-
-@pytest.mark.asyncio
-async def test_zhipu_image_generation_rejects_reference_images() -> None:
-    client = ZhipuImageGenerationClient(api_key="sk-zhipu-test")
+        await ZhipuImageGenerationClient(api_key="sk-zhipu-test", client=no_img_fake).generate(  # type: ignore[arg-type]
+            prompt="draw",
+            model="glm-image",
+        )
 
     with pytest.raises(ImageGenerationError, match="reference images"):
-        await client.generate(
+        await ZhipuImageGenerationClient(api_key="sk-zhipu-test").generate(
             prompt="edit this",
             model="glm-image",
             reference_images=["ref.png"],
         )
 
 
-class ModelScopeFakeClient:
-    """Fake httpx client for ModelScope async task pattern.
-
-    Returns submit_response for POST, and serves poll_responses in sequence
-    for GET /tasks/{id} calls. Image download GETs return PNG content.
-    """
-
-    def __init__(
-        self,
-        submit_response: FakeResponse,
-        poll_responses: list[FakeResponse],
-        download_content: bytes = PNG_BYTES,
-    ) -> None:
-        self.submit_response = submit_response
-        self.poll_responses = poll_responses
-        self.poll_idx = 0
-        self.download_content = download_content
-        self.calls: list[dict[str, Any]] = []
-        self.get_calls: list[dict[str, Any]] = []
-
-    async def post(self, url: str, **kwargs: Any) -> FakeResponse:
-        self.calls.append({"url": url, **kwargs})
-        return self.submit_response
-
-    async def get(self, url: str, **kwargs: Any) -> FakeResponse:
-        self.get_calls.append({"url": url, **kwargs})
-        if "/tasks/" in url:
-            idx = min(self.poll_idx, len(self.poll_responses) - 1)
-            resp = self.poll_responses[idx]
-            self.poll_idx += 1
-            return resp
-        return FakeResponse({}, content=self.download_content)
-
-
-@pytest.fixture(autouse=True)
-def _modelscope_fast_poll(monkeypatch) -> None:
-    """Skip the real asyncio.sleep between ModelScope poll attempts."""
-    monkeypatch.setattr(
-        "nanobot.providers.image_generation._MODELSCOPE_POLL_INTERVAL_S", 0.0
-    )
-
-
 @pytest.mark.asyncio
-async def test_modelscope_image_generation_submit_and_poll(
+async def test_modelscope_submit_poll_sizes_reference_and_extra_body(
+    tmp_path: Path,
     generated_image_downloads: list[tuple[str, str | None]],
 ) -> None:
+    # Submit + PENDING -> SUCCEED poll + proxy download
     submit = FakeResponse({"task_id": "abc123"})
     poll_responses = [
         FakeResponse({"task_status": "PENDING"}),
-        FakeResponse({
-            "task_status": "SUCCEED",
-            "output_images": ["https://cdn.example/image.png"],
-        }),
+        FakeResponse(
+            {"task_status": "SUCCEED", "output_images": ["https://cdn.example/image.png"]}
+        ),
     ]
     fake = ModelScopeFakeClient(submit, poll_responses)
     proxy = "http://127.0.0.1:23458"
@@ -1497,260 +1282,98 @@ async def test_modelscope_image_generation_submit_and_poll(
         proxy=proxy,
         client=fake,  # type: ignore[arg-type]
     )
-
-    response = await client.generate(
-        prompt="A golden cat",
-        model="Qwen/Qwen-Image",
-    )
-
+    response = await client.generate(prompt="A golden cat", model="Qwen/Qwen-Image")
     assert response.images[0].startswith("data:image/png;base64,")
     assert generated_image_downloads == [("https://cdn.example/image.png", proxy)]
-
     post_call = fake.calls[0]
     assert post_call["url"] == "https://api-inference.modelscope.cn/v1/images/generations"
     assert post_call["headers"]["Authorization"] == "Bearer ms-token"
     assert post_call["headers"]["X-ModelScope-Async-Mode"] == "true"
-    body = post_call["json"]
-    assert body["model"] == "Qwen/Qwen-Image"
-    assert body["prompt"] == "A golden cat"
-
+    assert post_call["json"]["model"] == "Qwen/Qwen-Image"
+    assert post_call["json"]["prompt"] == "A golden cat"
     assert "/tasks/abc123" in fake.get_calls[0]["url"]
-    poll_headers = fake.get_calls[0]["headers"]
-    assert poll_headers["X-ModelScope-Task-Type"] == "image_generation"
+    assert fake.get_calls[0]["headers"]["X-ModelScope-Task-Type"] == "image_generation"
 
+    # Explicit size
+    succeed_poll = [FakeResponse({"task_status": "SUCCEED", "output_images": ["https://cdn/img.png"]})]
+    size_fake = ModelScopeFakeClient(FakeResponse({"task_id": "t1"}), succeed_poll)
+    size_client = ModelScopeImageGenerationClient(api_key="ms-token", client=size_fake)  # type: ignore[arg-type]
+    await size_client.generate(prompt="test", model="Qwen/Qwen-Image-2512", image_size="768x1024")
+    assert size_fake.calls[0]["json"]["size"] == "768x1024"
 
-@pytest.mark.asyncio
-async def test_modelscope_image_generation_with_size() -> None:
-    submit = FakeResponse({"task_id": "t1"})
-    poll = [FakeResponse({"task_status": "SUCCEED", "output_images": ["https://cdn/img.png"]})]
-    fake = ModelScopeFakeClient(submit, poll)
-    client = ModelScopeImageGenerationClient(
-        api_key="ms-token",
-        client=fake,  # type: ignore[arg-type]
-    )
-
-    await client.generate(
-        prompt="test",
-        model="Qwen/Qwen-Image-2512",
-        image_size="768x1024",
-    )
-
-    body = fake.calls[0]["json"]
-    assert body["size"] == "768x1024"
-
-
-@pytest.mark.parametrize(
-    ("aspect_ratio", "expected_size"),
-    [
+    # Aspect ratio mapping
+    for aspect_ratio, expected_size in [
         ("1:1", "1328x1328"),
         ("16:9", "1664x928"),
         ("9:16", "928x1664"),
         ("3:4", "1140x1472"),
         ("4:3", "1472x1140"),
-    ],
-)
-@pytest.mark.asyncio
-async def test_modelscope_image_generation_aspect_ratio_mapping(
-    aspect_ratio: str,
-    expected_size: str,
-) -> None:
-    submit = FakeResponse({"task_id": "t1"})
-    poll = [FakeResponse({"task_status": "SUCCEED", "output_images": ["https://cdn/img.png"]})]
-    fake = ModelScopeFakeClient(submit, poll)
-    client = ModelScopeImageGenerationClient(
-        api_key="ms-token",
-        client=fake,  # type: ignore[arg-type]
-    )
-
-    await client.generate(prompt="test", model="m", aspect_ratio=aspect_ratio)
-
-    assert fake.calls[0]["json"]["size"] == expected_size
-
-
-@pytest.mark.asyncio
-async def test_modelscope_image_generation_task_failed() -> None:
-    submit = FakeResponse({"task_id": "bad-task"})
-    poll = [FakeResponse({"task_status": "FAILED", "errors": "oom"})]
-    fake = ModelScopeFakeClient(submit, poll)
-    client = ModelScopeImageGenerationClient(
-        api_key="ms-token",
-        client=fake,  # type: ignore[arg-type]
-    )
-
-    with pytest.raises(ImageGenerationError, match="task failed"):
-        await client.generate(prompt="test", model="m")
-
-
-@pytest.mark.asyncio
-async def test_modelscope_image_generation_requires_api_key() -> None:
-    client = ModelScopeImageGenerationClient(api_key=None)
-
-    with pytest.raises(ImageGenerationError, match="API key"):
-        await client.generate(prompt="draw", model="m")
-
-
-@pytest.mark.asyncio
-async def test_modelscope_image_generation_missing_task_id() -> None:
-    submit = FakeResponse({"unexpected": "response"})
-    fake = ModelScopeFakeClient(submit, [])
-    client = ModelScopeImageGenerationClient(
-        api_key="ms-token",
-        client=fake,  # type: ignore[arg-type]
-    )
-
-    with pytest.raises(ImageGenerationError, match="task_id"):
-        await client.generate(prompt="draw", model="m")
-
-
-@pytest.mark.asyncio
-async def test_modelscope_image_generation_with_reference_image() -> None:
-    submit = FakeResponse({"task_id": "t1"})
-    poll = [FakeResponse({"task_status": "SUCCEED", "output_images": ["https://cdn/img.png"]})]
-    fake = ModelScopeFakeClient(submit, poll)
-    client = ModelScopeImageGenerationClient(
-        api_key="ms-token",
-        client=fake,  # type: ignore[arg-type]
-    )
-
-    import tempfile
-    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
-        f.write(PNG_BYTES)
-        ref_path = f.name
-
-    try:
-        await client.generate(
-            prompt="edit this image",
-            model="Qwen/Qwen-Image-Edit",
-            reference_images=[ref_path],
+    ]:
+        ar_fake = ModelScopeFakeClient(FakeResponse({"task_id": "t1"}), succeed_poll)
+        await ModelScopeImageGenerationClient(api_key="ms-token", client=ar_fake).generate(  # type: ignore[arg-type]
+            prompt="test",
+            model="m",
+            aspect_ratio=aspect_ratio,
         )
+        assert ar_fake.calls[0]["json"]["size"] == expected_size, f"aspect_ratio={aspect_ratio}"
 
-        body = fake.calls[0]["json"]
-        assert "image_url" in body
-        assert body["image_url"].startswith("data:image/png;base64,")
-    finally:
-        Path(ref_path).unlink(missing_ok=True)
-
-
-@pytest.mark.asyncio
-async def test_modelscope_image_generation_extra_body_passthrough() -> None:
-    submit = FakeResponse({"task_id": "t1"})
-    poll = [FakeResponse({"task_status": "SUCCEED", "output_images": ["https://cdn/img.png"]})]
-    fake = ModelScopeFakeClient(submit, poll)
-    client = ModelScopeImageGenerationClient(
-        api_key="ms-token",
-        extra_body={"loras": "lora-repo-1", "seed": 42},
-        client=fake,  # type: ignore[arg-type]
-    )
-
-    await client.generate(prompt="test", model="m")
-
-    body = fake.calls[0]["json"]
-    assert body["loras"] == "lora-repo-1"
-    assert body["seed"] == 42
-
-
-@pytest.mark.asyncio
-async def test_modelscope_image_generation_poll_timeout(monkeypatch) -> None:
-    monkeypatch.setattr(
-        "nanobot.providers.image_generation._MODELSCOPE_POLL_MAX_ATTEMPTS", 3
-    )
-    submit = FakeResponse({"task_id": "t1"})
-    poll = [FakeResponse({"task_status": "PENDING"})]
-    fake = ModelScopeFakeClient(submit, poll)
-    client = ModelScopeImageGenerationClient(
-        api_key="ms-token",
-        client=fake,  # type: ignore[arg-type]
-    )
-
-    with pytest.raises(ImageGenerationError, match="timed out"):
-        await client.generate(prompt="test", model="m")
-
-    assert len(fake.get_calls) == 3
-
-
-
-def test_image_provider_http_client_kwargs_include_explicit_proxy() -> None:
-    proxy = "http://127.0.0.1:23458"
-    client = AIHubMixImageGenerationClient(
-        api_key="sk-ahm-test",
-        proxy=proxy,
-    )
-
-    assert client._http_client_kwargs() == {
-        "timeout": client.timeout,
-        "proxy": proxy,
-        "trust_env": False,
-    }
-
-
-@pytest.mark.asyncio
-async def test_minimax_h3_generation_and_edit(tmp_path: Path) -> None:
-    fake = FakeClient(FakeResponse({"data": [{"b64_json": RAW_B64}]}))
-    client = MiniMaxImageGenerationClient(api_key="test", client=fake)  # type: ignore[arg-type]
-    result = await client.generate(prompt="draw", model="MiniMax-H3-Image", aspect_ratio="16:9", image_size="2K")
-    assert result.images == [PNG_DATA_URL]
-    assert fake.calls[-1]["url"].endswith("/v1/images/generations")
-    assert fake.calls[-1]["json"] == {
-        "model": "MiniMax-H3-Image", "prompt": "draw", "response_format": "b64_json",
-        "aspect_ratio": "16:9", "area": "2K",
-    }
+    # Reference image
     ref = tmp_path / "ref.png"
     ref.write_bytes(PNG_BYTES)
-    await client.generate(prompt="edit", model="MiniMax-H3-Image-Highspeed", reference_images=[str(ref)],
-                          aspect_ratio="1:1", image_size="2720x1536")
-    body = fake.calls[-1]["json"]
-    assert fake.calls[-1]["url"].endswith("/v1/images/edits")
-    assert body["size"] == "2720x1536"
-    assert "area" not in body and "aspect_ratio" not in body
-    assert body["images"] == [{"image_url": "data:image/png;base64," + base64.b64encode(PNG_BYTES).decode("ascii")}]
+    ref_fake = ModelScopeFakeClient(FakeResponse({"task_id": "t1"}), succeed_poll)
+    await ModelScopeImageGenerationClient(api_key="ms-token", client=ref_fake).generate(  # type: ignore[arg-type]
+        prompt="edit this image",
+        model="Qwen/Qwen-Image-Edit",
+        reference_images=[str(ref)],
+    )
+    assert ref_fake.calls[0]["json"]["image_url"].startswith("data:image/png;base64,")
+
+    # extra_body passthrough
+    eb_fake = ModelScopeFakeClient(FakeResponse({"task_id": "t1"}), succeed_poll)
+    await ModelScopeImageGenerationClient(
+        api_key="ms-token",
+        extra_body={"loras": "lora-repo-1", "seed": 42},
+        client=eb_fake,  # type: ignore[arg-type]
+    ).generate(prompt="test", model="m")
+    assert eb_fake.calls[0]["json"]["loras"] == "lora-repo-1"
+    assert eb_fake.calls[0]["json"]["seed"] == 42
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("size,ratio", [("100x100", "1:1"), ("2K", "4:1"), ("3K", "1:1")])
-async def test_minimax_h3_invalid_sizes_fail_before_request(size: str, ratio: str) -> None:
-    fake = FakeClient(FakeResponse({}))
-    client = MiniMaxImageGenerationClient(api_key="test", client=fake)  # type: ignore[arg-type]
-    with pytest.raises(ImageGenerationError):
-        await client.generate(prompt="draw", model="MiniMax-H3-Image", image_size=size, aspect_ratio=ratio)
-    assert not fake.calls
+async def test_modelscope_errors_and_poll_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Task failed
+    failed_fake = ModelScopeFakeClient(
+        FakeResponse({"task_id": "bad-task"}),
+        [FakeResponse({"task_status": "FAILED", "errors": "oom"})],
+    )
+    with pytest.raises(ImageGenerationError, match="task failed"):
+        await ModelScopeImageGenerationClient(api_key="ms-token", client=failed_fake).generate(  # type: ignore[arg-type]
+            prompt="test",
+            model="m",
+        )
 
+    # Missing API key
+    with pytest.raises(ImageGenerationError, match="API key"):
+        await ModelScopeImageGenerationClient(api_key=None).generate(prompt="draw", model="m")
 
-@pytest.mark.asyncio
-async def test_minimax_h3_partial_response_and_url_download(generated_image_downloads) -> None:
-    fake = FakeClient(FakeResponse({"data": [{"error": {"message": "failed"}}, {"url": "https://example.com/image.png"}]}))
-    client = MiniMaxImageGenerationClient(api_key="test", client=fake, proxy="http://proxy")  # type: ignore[arg-type]
-    result = await client.generate(prompt="draw", model="MiniMax-H3-Image")
-    assert result.images == [PNG_DATA_URL]
-    assert generated_image_downloads == [("https://example.com/image.png", "http://proxy")]
+    # Missing task_id
+    missing_id_fake = ModelScopeFakeClient(FakeResponse({"unexpected": "response"}), [])
+    with pytest.raises(ImageGenerationError, match="task_id"):
+        await ModelScopeImageGenerationClient(api_key="ms-token", client=missing_id_fake).generate(  # type: ignore[arg-type]
+            prompt="draw",
+            model="m",
+        )
 
-
-@pytest.mark.asyncio
-async def test_minimax_h3_timeout_warns_about_billing() -> None:
-    class TimeoutClient:
-        async def post(self, url: str, **kwargs: Any) -> None:
-            raise httpx.ReadTimeout("timeout")
-    client = MiniMaxImageGenerationClient(api_key="test", client=TimeoutClient())  # type: ignore[arg-type]
-    with pytest.raises(ImageGenerationError, match="may still complete and be billed"):
-        await client.generate(prompt="draw", model="MiniMax-H3-Image")
-
-
-@pytest.mark.asyncio
-async def test_minimax_h3_client_timeout_and_no_retry(monkeypatch) -> None:
-    calls: list[httpx.Request] = []
-    timeouts: list[float] = []
-    original_client = httpx.AsyncClient
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        calls.append(request)
-        raise httpx.ReadTimeout("timeout", request=request)
-
-    def make_client(**kwargs: Any) -> httpx.AsyncClient:
-        timeouts.append(kwargs["timeout"])
-        return original_client(transport=httpx.MockTransport(handler), **kwargs)
-
-    monkeypatch.setattr("nanobot.providers.image_generation.httpx.AsyncClient", make_client)
-    client = MiniMaxImageGenerationClient(api_key="test")
-    with pytest.raises(ImageGenerationError, match="billed"):
-        await client.generate(prompt="draw", model="MiniMax-H3-Image")
-    assert timeouts == [660.0]
-    assert len(calls) == 1
+    # Poll timeout
+    with monkeypatch.context() as mp:
+        mp.setattr("nanobot.providers.image_generation._MODELSCOPE_POLL_MAX_ATTEMPTS", 3)
+        timeout_fake = ModelScopeFakeClient(
+            FakeResponse({"task_id": "t1"}),
+            [FakeResponse({"task_status": "PENDING"})],
+        )
+        with pytest.raises(ImageGenerationError, match="timed out"):
+            await ModelScopeImageGenerationClient(api_key="ms-token", client=timeout_fake).generate(  # type: ignore[arg-type]
+                prompt="test",
+                model="m",
+            )
+        assert len(timeout_fake.get_calls) == 3

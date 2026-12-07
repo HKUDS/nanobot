@@ -7,10 +7,17 @@ captured from the QQ gateway (two C2C and two group messages, plus plain
 messages as the control group).
 """
 
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
 import pytest
 
+from nanobot.bus.queue import MessageBus
+from nanobot.channels.qq import runtime as qq_runtime
 from nanobot.channels.qq.runtime import (
     QQ_QUOTED_CONTEXT_MAX_CHARS,
+    QQChannel,
+    QQConfig,
     _flatten_scene_ext,
     _quoted_content_for,
     extract_quoted_content,
@@ -70,84 +77,10 @@ PLAIN_MESSAGE = {
     "msg_elements": None,
 }
 
-
-def test_extracts_c2c_quoted_message():
-    assert extract_quoted_content(C2C_QUOTING_BOT) == "查完了，两处都没有叫 reference 的东西。"
-
-
-def test_extracts_group_quoted_message():
-    assert extract_quoted_content(GROUP_QUOTING_USER) == "test"
-
-
-def test_plain_message_has_no_quoted_content():
-    assert extract_quoted_content(PLAIN_MESSAGE) is None
-
-
-def test_picks_element_matching_ref_idx_not_the_first():
-    payload = {
-        "message_scene": {"ext": ["ref_msg_idx=wanted"]},
-        "msg_elements": [
-            {"content": "unrelated", "msg_idx": "other"},
-            {"content": "the quoted text", "msg_idx": "wanted"},
-        ],
-    }
-    assert extract_quoted_content(payload) == "the quoted text"
-
-
-def test_ref_idx_without_matching_element_returns_none():
-    payload = {
-        "message_scene": {"ext": ["ref_msg_idx=missing"]},
-        "msg_elements": [{"content": "something", "msg_idx": "other"}],
-    }
-    assert extract_quoted_content(payload) is None
-
-
-def test_ref_idx_with_no_elements_returns_none():
-    payload = {"message_scene": {"ext": ["ref_msg_idx=x"]}, "msg_elements": None}
-    assert extract_quoted_content(payload) is None
-
-
-def test_matched_element_without_text_returns_none():
-    payload = {
-        "message_scene": {"ext": ["ref_msg_idx=x"]},
-        "msg_elements": [{"content": "   ", "msg_idx": "x"}],
-    }
-    assert extract_quoted_content(payload) is None
-
-
-def test_quoted_content_is_truncated():
-    payload = {
-        "message_scene": {"ext": ["ref_msg_idx=x"]},
-        "msg_elements": [{"content": "大" * (QQ_QUOTED_CONTEXT_MAX_CHARS + 50), "msg_idx": "x"}],
-    }
-    result = extract_quoted_content(payload)
-    assert result is not None
-    assert len(result) == QQ_QUOTED_CONTEXT_MAX_CHARS + len("...")
-    assert result.endswith("...")
-
-
-@pytest.mark.parametrize(
-    "payload",
-    [
-        None,
-        {},
-        {"message_scene": None},
-        {"message_scene": {}},
-        {"message_scene": {"ext": "ref_msg_idx=x"}},
-        {"message_scene": {"ext": ["ref_msg_idx=x"]}, "msg_elements": "not-a-list"},
-        {"message_scene": {"ext": ["ref_msg_idx=x"]}, "msg_elements": ["not-a-mapping"]},
-    ],
+requires_botpy = pytest.mark.skipif(
+    not getattr(qq_runtime, "QQ_AVAILABLE", False),
+    reason="QQ dependencies not installed (qq-botpy)",
 )
-def test_malformed_payloads_return_none(payload):
-    assert extract_quoted_content(payload) is None
-
-
-def test_flatten_scene_ext_splits_on_first_equals_only():
-    assert _flatten_scene_ext({"ext": ["a=b=c", "plain", "k=v"]}) == {"a": "b=c", "k": "v"}
-
-
-def test_flatten_scene_ext_ignores_non_string_entries():
-    assert _flatten_scene_ext({"ext": [123, None, "k=v"]}) == {"k": "v"}
 
 
 class _FakeMessage:
@@ -157,48 +90,6 @@ class _FakeMessage:
         self.id = message_id
         for key, value in attrs.items():
             setattr(self, key, value)
-
-
-def test_quoted_content_prefers_fields_on_the_message_object(monkeypatch):
-    message = _FakeMessage(
-        "whatever",
-        message_scene=C2C_QUOTING_BOT["message_scene"],
-        msg_elements=C2C_QUOTING_BOT["msg_elements"],
-    )
-    assert _quoted_content_for(message) == "查完了，两处都没有叫 reference 的东西。"
-
-
-def test_quoted_content_falls_back_to_captured_payload():
-    from nanobot.channels.qq import runtime
-
-    runtime._qq_raw_payloads.clear()
-    runtime._qq_raw_payloads[C2C_QUOTING_BOT["id"]] = C2C_QUOTING_BOT
-    try:
-        assert _quoted_content_for(_FakeMessage(C2C_QUOTING_BOT["id"])) == (
-            "查完了，两处都没有叫 reference 的东西。"
-        )
-    finally:
-        runtime._qq_raw_payloads.clear()
-
-
-def test_quoted_content_is_none_for_unknown_message():
-    from nanobot.channels.qq import runtime
-
-    runtime._qq_raw_payloads.clear()
-    assert _quoted_content_for(_FakeMessage("never-seen")) is None
-
-
-from types import SimpleNamespace  # noqa: E402
-from unittest.mock import AsyncMock  # noqa: E402
-
-from nanobot.bus.queue import MessageBus  # noqa: E402
-from nanobot.channels.qq import runtime as qq_runtime  # noqa: E402
-from nanobot.channels.qq.runtime import QQChannel, QQConfig  # noqa: E402
-
-requires_botpy = pytest.mark.skipif(
-    not getattr(qq_runtime, "QQ_AVAILABLE", False),
-    reason="QQ dependencies not installed (qq-botpy)",
-)
 
 
 def _c2c_message(data: dict) -> SimpleNamespace:
@@ -228,6 +119,74 @@ def captured():
     qq_runtime._qq_raw_payloads.clear()
 
 
+def test_extract_quoted_content_matches_c2c_group_ref_idx_and_truncates():
+    assert extract_quoted_content(C2C_QUOTING_BOT) == "查完了，两处都没有叫 reference 的东西。"
+    assert extract_quoted_content(GROUP_QUOTING_USER) == "test"
+
+    multi_element = {
+        "message_scene": {"ext": ["ref_msg_idx=wanted"]},
+        "msg_elements": [
+            {"content": "unrelated", "msg_idx": "other"},
+            {"content": "the quoted text", "msg_idx": "wanted"},
+        ],
+    }
+    assert extract_quoted_content(multi_element) == "the quoted text"
+
+    long_payload = {
+        "message_scene": {"ext": ["ref_msg_idx=x"]},
+        "msg_elements": [{"content": "大" * (QQ_QUOTED_CONTEXT_MAX_CHARS + 50), "msg_idx": "x"}],
+    }
+    truncated = extract_quoted_content(long_payload)
+    assert truncated is not None
+    assert len(truncated) == QQ_QUOTED_CONTEXT_MAX_CHARS + len("...")
+    assert truncated.endswith("...")
+
+
+def test_extract_quoted_content_returns_none_for_plain_unmatched_and_malformed_payloads():
+    for payload in (
+        PLAIN_MESSAGE,
+        {
+            "message_scene": {"ext": ["ref_msg_idx=missing"]},
+            "msg_elements": [{"content": "something", "msg_idx": "other"}],
+        },
+        {"message_scene": {"ext": ["ref_msg_idx=x"]}, "msg_elements": None},
+        {
+            "message_scene": {"ext": ["ref_msg_idx=x"]},
+            "msg_elements": [{"content": "   ", "msg_idx": "x"}],
+        },
+        None,
+        {},
+        {"message_scene": None},
+        {"message_scene": {}},
+        {"message_scene": {"ext": "ref_msg_idx=x"}},
+        {"message_scene": {"ext": ["ref_msg_idx=x"]}, "msg_elements": "not-a-list"},
+        {"message_scene": {"ext": ["ref_msg_idx=x"]}, "msg_elements": ["not-a-mapping"]},
+    ):
+        assert extract_quoted_content(payload) is None, payload
+
+
+def test_flatten_scene_ext_splits_on_first_equals_and_ignores_non_strings():
+    assert _flatten_scene_ext({"ext": ["a=b=c", "plain", "k=v"]}) == {"a": "b=c", "k": "v"}
+    assert _flatten_scene_ext({"ext": [123, None, "k=v"]}) == {"k": "v"}
+
+
+def test_quoted_content_for_prefers_message_fields_and_falls_back_to_cache(captured):
+    direct_message = _FakeMessage(
+        "whatever",
+        message_scene=C2C_QUOTING_BOT["message_scene"],
+        msg_elements=C2C_QUOTING_BOT["msg_elements"],
+    )
+    assert _quoted_content_for(direct_message) == "查完了，两处都没有叫 reference 的东西。"
+
+    captured[C2C_QUOTING_BOT["id"]] = C2C_QUOTING_BOT
+    assert _quoted_content_for(_FakeMessage(C2C_QUOTING_BOT["id"])) == (
+        "查完了，两处都没有叫 reference 的东西。"
+    )
+
+    captured.clear()
+    assert _quoted_content_for(_FakeMessage("never-seen")) is None
+
+
 @requires_botpy
 def test_capture_hook_keeps_payload_from_real_botpy_class(captured):
     from botpy import message as botpy_message
@@ -242,18 +201,44 @@ def test_capture_hook_keeps_payload_from_real_botpy_class(captured):
 
 @pytest.mark.asyncio
 @requires_botpy
-async def test_c2c_quote_is_prefixed_onto_content(captured):
-    channel = QQChannel(
-        QQConfig(app_id="app", secret="secret", allow_from=["user1"]), MessageBus()
-    )
-    channel._handle_message = AsyncMock()
+async def test_on_message_formats_c2c_group_plain_and_empty_text_quotes(captured):
+    def make_channel() -> QQChannel:
+        channel = QQChannel(
+            QQConfig(app_id="app", secret="secret", allow_from=["user1"]), MessageBus()
+        )
+        channel._handle_message = AsyncMock()
+        return channel
+
+    captured.clear()
+    c2c_channel = make_channel()
     captured[C2C_QUOTING_BOT["id"]] = C2C_QUOTING_BOT
+    await c2c_channel._on_message(_c2c_message(C2C_QUOTING_BOT), is_group=False)
+    c2c_content = c2c_channel._handle_message.await_args.kwargs["content"]
+    assert c2c_content.startswith("[Reply to: 查完了，两处都没有叫 reference 的东西。]")
+    assert c2c_content.endswith("test reference agent")
 
-    await channel._on_message(_c2c_message(C2C_QUOTING_BOT), is_group=False)
+    captured.clear()
+    group_channel = make_channel()
+    captured[GROUP_QUOTING_USER["id"]] = GROUP_QUOTING_USER
+    await group_channel._on_message(_group_message(GROUP_QUOTING_USER), is_group=True)
+    group_content = group_channel._handle_message.await_args.kwargs["content"]
+    assert group_content.startswith("[Reply to: test]")
+    assert group_content.endswith("test reference user")
 
-    content = channel._handle_message.await_args.kwargs["content"]
-    assert content.startswith("[Reply to: 查完了，两处都没有叫 reference 的东西。]")
-    assert content.endswith("test reference agent")
+    captured.clear()
+    plain_channel = make_channel()
+    captured[PLAIN_MESSAGE["id"]] = PLAIN_MESSAGE
+    await plain_channel._on_message(_c2c_message(PLAIN_MESSAGE), is_group=False)
+    assert plain_channel._handle_message.await_args.kwargs["content"] == PLAIN_MESSAGE["content"]
+
+    captured.clear()
+    quote_only_channel = make_channel()
+    quote_only_payload = dict(C2C_QUOTING_BOT, content="")
+    captured[quote_only_payload["id"]] = quote_only_payload
+    await quote_only_channel._on_message(_c2c_message(quote_only_payload), is_group=False)
+    assert quote_only_channel._handle_message.await_args.kwargs["content"] == (
+        "[Reply to: 查完了，两处都没有叫 reference 的东西。]"
+    )
 
 
 @pytest.mark.asyncio
@@ -290,49 +275,3 @@ async def test_quote_survives_payload_eviction_during_attachment_download(captur
     assert content.startswith("[Reply to: 查完了，两处都没有叫 reference 的东西。]\n")
     assert "test reference agent" in content
     assert "Received files:\n- image.png\n  saved: [download failed]" in content
-
-
-@pytest.mark.asyncio
-@requires_botpy
-async def test_group_quote_is_prefixed_onto_content(captured):
-    channel = QQChannel(
-        QQConfig(app_id="app", secret="secret", allow_from=["user1"]), MessageBus()
-    )
-    channel._handle_message = AsyncMock()
-    captured[GROUP_QUOTING_USER["id"]] = GROUP_QUOTING_USER
-
-    await channel._on_message(_group_message(GROUP_QUOTING_USER), is_group=True)
-
-    content = channel._handle_message.await_args.kwargs["content"]
-    assert content.startswith("[Reply to: test]")
-    assert content.endswith("test reference user")
-
-
-@pytest.mark.asyncio
-@requires_botpy
-async def test_plain_message_content_is_unchanged(captured):
-    channel = QQChannel(
-        QQConfig(app_id="app", secret="secret", allow_from=["user1"]), MessageBus()
-    )
-    channel._handle_message = AsyncMock()
-    captured[PLAIN_MESSAGE["id"]] = PLAIN_MESSAGE
-
-    await channel._on_message(_c2c_message(PLAIN_MESSAGE), is_group=False)
-
-    assert channel._handle_message.await_args.kwargs["content"] == PLAIN_MESSAGE["content"]
-
-
-@pytest.mark.asyncio
-@requires_botpy
-async def test_quote_without_text_is_not_dropped(captured):
-    channel = QQChannel(
-        QQConfig(app_id="app", secret="secret", allow_from=["user1"]), MessageBus()
-    )
-    channel._handle_message = AsyncMock()
-    payload = dict(C2C_QUOTING_BOT, content="")
-    captured[payload["id"]] = payload
-
-    await channel._on_message(_c2c_message(payload), is_group=False)
-
-    content = channel._handle_message.await_args.kwargs["content"]
-    assert content == "[Reply to: 查完了，两处都没有叫 reference 的东西。]"

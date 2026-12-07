@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { Window } from "happy-dom";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -404,33 +404,36 @@ function interpolationKeys(value: unknown): string[] {
 }
 
 describe("webui i18n", () => {
-  it.each(supportedLocales)("localizes compaction states in $code", async ({ code }) => {
-    await setAppLanguage(code);
-    const copy = resources[code].common.thread.compaction;
-    const { container, rerender } = render(
-      <ContextCompactionNotice compaction={{ id: "compact-1", phase: "started", announce: true }} />,
-    );
-    for (const phase of ["started", "succeeded", "failed", "cancelled"] as const) {
-      rerender(<ContextCompactionNotice compaction={{
-        id: "compact-1", phase, announce: true,
-      }} />);
-      const notice = container.querySelector("[data-context-compaction]");
-      expect(copy[phase]).toBeTruthy();
-      expect(notice?.textContent).toBe(copy[phase]);
-      expect(notice).toHaveAttribute("aria-busy", String(phase === "started"));
-    }
-    for (const reason of ["idle", "context_pressure", "manual", "provider_native"] as const) {
+  it("localizes compaction states and reasons in every registered locale", async () => {
+    for (const { code } of supportedLocales) {
+      await setAppLanguage(code);
+      const copy = resources[code].common.thread.compaction;
+      const { container, rerender } = render(
+        <ContextCompactionNotice compaction={{ id: "compact-1", phase: "started", announce: true }} />,
+      );
       for (const phase of ["started", "succeeded", "failed", "cancelled"] as const) {
-        rerender(<ContextCompactionNotice compaction={{ id: "compact-1", reason, phase, announce: true }} />);
+        rerender(<ContextCompactionNotice compaction={{
+          id: "compact-1", phase, announce: true,
+        }} />);
         const notice = container.querySelector("[data-context-compaction]");
-        expect(copy.reasons[reason][phase]).toBeTruthy();
-        expect(notice?.textContent).toBe(copy.reasons[reason][phase]);
-        expect(notice).toHaveAttribute("aria-busy", String(phase === "started"));
+        expect(copy[phase], `locale=${code} phase=${phase}`).toBeTruthy();
+        expect(notice?.textContent, `locale=${code} phase=${phase}`).toBe(copy[phase]);
+        expect(notice, `locale=${code} phase=${phase}`).toHaveAttribute("aria-busy", String(phase === "started"));
       }
+      for (const reason of ["idle", "context_pressure", "manual", "provider_native"] as const) {
+        for (const phase of ["started", "succeeded", "failed", "cancelled"] as const) {
+          rerender(<ContextCompactionNotice compaction={{ id: "compact-1", reason, phase, announce: true }} />);
+          const notice = container.querySelector("[data-context-compaction]");
+          expect(copy.reasons[reason][phase], `locale=${code} reason=${reason} phase=${phase}`).toBeTruthy();
+          expect(notice?.textContent, `locale=${code} reason=${reason} phase=${phase}`).toBe(copy.reasons[reason][phase]);
+          expect(notice, `locale=${code} reason=${reason} phase=${phase}`).toHaveAttribute("aria-busy", String(phase === "started"));
+        }
+      }
+      cleanup();
     }
   });
 
-  it("localizes the parsed splash in document order for every registered locale", async () => {
+  it("localizes the preboot splash for every registered locale and normalizes Portuguese variants", async () => {
     for (const { code } of supportedLocales) {
       const result = await runPrebootLocale(code);
       const expected = resources[code].common.app;
@@ -442,21 +445,18 @@ describe("webui i18n", () => {
         description: expected.meta.description,
       });
     }
-  });
 
-  it("normalizes Portuguese locales before the app bundle loads", async () => {
-    const expected = resources["pt-BR"].common.app;
-
+    const ptExpected = resources["pt-BR"].common.app;
     for (const locale of ["pt", "pt-PT"]) {
-      expect(await runPrebootLocale(locale)).toEqual({
+      expect(await runPrebootLocale(locale), `locale=${locale}`).toEqual({
         lang: "pt-BR",
-        boot: expected.loading.boot,
-        description: expected.meta.description,
+        boot: ptExpected.loading.boot,
+        description: ptExpected.meta.description,
       });
     }
   });
 
-  it("follows the browser until the user chooses another language", () => {
+  it("resolves initial locale from browser or storage, falls back to English, and persists explicit selection", async () => {
     localStorage.removeItem(LOCALE_STORAGE_KEY);
     vi.stubGlobal("navigator", { languages: ["zh-CN"], language: "zh-CN" });
     try {
@@ -466,9 +466,7 @@ describe("webui i18n", () => {
     } finally {
       vi.unstubAllGlobals();
     }
-  });
 
-  it("falls back to English for an unsupported browser language", () => {
     localStorage.removeItem(LOCALE_STORAGE_KEY);
     vi.stubGlobal("navigator", { languages: ["de-DE"], language: "de-DE" });
     try {
@@ -476,26 +474,13 @@ describe("webui i18n", () => {
     } finally {
       vi.unstubAllGlobals();
     }
-  });
 
-  it("persists an explicit selection even when it matches the current language", async () => {
     localStorage.removeItem(LOCALE_STORAGE_KEY);
     await setAppLanguage("en");
     expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe("en");
   });
 
-  it("lists each language by its native name", async () => {
-    const user = userEvent.setup();
-
-    render(<LanguageSwitcher />);
-    await user.click(screen.getByRole("combobox", { name: "Change language" }));
-
-    for (const { nativeLabel } of supportedLocales) {
-      expect(screen.getByRole("option", { name: nativeLabel })).toBeInTheDocument();
-    }
-  });
-
-  it("switches UI copy and document locale through the language switcher", async () => {
+  it("lists every language by native name and switches UI copy and document locale through LanguageSwitcher", async () => {
     const user = userEvent.setup();
 
     render(
@@ -511,6 +496,10 @@ describe("webui i18n", () => {
     expect(document.documentElement.lang).toBe("en");
 
     await user.click(screen.getByRole("combobox", { name: "Change language" }));
+    for (const { nativeLabel } of supportedLocales) {
+      expect(screen.getByRole("option", { name: nativeLabel })).toBeInTheDocument();
+    }
+
     await user.click(screen.getByRole("option", { name: /简体中文/i }));
 
     await waitFor(() => {
@@ -520,20 +509,16 @@ describe("webui i18n", () => {
     expect(screen.getByPlaceholderText("输入 / 查看命令，@ 引用会话或应用，$ 选择技能")).toBeInTheDocument();
   });
 
-  it("updates the composer aria label when the language changes", async () => {
+  it("updates composer aria label on language changes and localizes backend-provided slash commands", async () => {
     render(<ThreadComposer onSend={vi.fn()} />);
 
     await act(async () => {
-      const { setAppLanguage } = await import("@/i18n");
       await setAppLanguage("ja");
     });
-
     expect(screen.getByLabelText("メッセージ入力欄")).toBeInTheDocument();
-  });
 
-  it("localizes a backend-provided compact slash command", async () => {
+    cleanup();
     await act(async () => {
-      const { setAppLanguage } = await import("@/i18n");
       await setAppLanguage("zh-CN");
     });
 
@@ -562,9 +547,42 @@ describe("webui i18n", () => {
     expect(option).toHaveTextContent("压缩上下文后继续对话");
   });
 
-  it("keeps every locale aligned with the English resource shape", () => {
+  it("keeps every locale aligned with English shape, localized chrome, slash hints, and settings navigation", () => {
     const english = flattenResource(resources.en.common);
+
     for (const [locale, resource] of Object.entries(resources)) {
+      const common = resource.common;
+      const slash = common.thread.composer.slash;
+      expect(slash.badges.current, `locale=${locale}`).toBeTruthy();
+      expect(slash.badges.recent, `locale=${locale}`).toBeTruthy();
+      expect(slash.details.goalActive, `locale=${locale}`).toBeTruthy();
+      expect(slash.details.goalReady, `locale=${locale}`).toBeTruthy();
+      expect(slash.details.stopRunning, `locale=${locale}`).toBeTruthy();
+
+      expect(common.app.system.restarting, `locale=${locale}`).toBeTruthy();
+      expect(common.sidebar.settings, `locale=${locale}`).toBeTruthy();
+      expect(common.chat.showMore, `locale=${locale}`).toBeTruthy();
+      expect(common.settings.sidebar.title, `locale=${locale}`).toBeTruthy();
+      expect(common.settings.backToChat, `locale=${locale}`).toBeTruthy();
+      for (const key of SETTINGS_NAV_KEYS) {
+        expect(common.settings.nav[key as keyof typeof common.settings.nav], `locale=${locale} nav=${key}`).toBeTruthy();
+      }
+      expect(common.settings.sections.about, `locale=${locale}`).toBeTruthy();
+      expect(common.settings.rows.theme, `locale=${locale}`).toBeTruthy();
+      expect(common.settings.status.loading, `locale=${locale}`).toBeTruthy();
+      expect(common.settings.actions.save, `locale=${locale}`).toBeTruthy();
+      expect(common.settings.actions.edit, `locale=${locale}`).toBeTruthy();
+      expect(common.settings.byok.configured, `locale=${locale}`).toBeTruthy();
+      expect(common.settings.byok.configuredSection, `locale=${locale}`).toBeTruthy();
+      expect(common.settings.byok.showMore, `locale=${locale}`).toBeTruthy();
+      expect(common.settings.byok.apiKeyRequired, `locale=${locale}`).toBeTruthy();
+      expect(common.settings.byok.showApiKey, `locale=${locale}`).toBeTruthy();
+      expect(common.settings.byok.hideApiKey, `locale=${locale}`).toBeTruthy();
+      expect(common.settings.byok.configuredKeyHint, `locale=${locale}`).toBeTruthy();
+      expect(common.settings.about.version, `locale=${locale}`).toBeTruthy();
+      expect(common.settings.about.checkForUpdates, `locale=${locale}`).toBeTruthy();
+      expect(common.settings.about.updateAvailable, `locale=${locale}`).toContain("{{version}}");
+
       if (locale === "en") continue;
       const reference = new Map(english);
       // i18next requests a distinct form at count 2 in Hebrew, even for nouns
@@ -574,7 +592,7 @@ describe("webui i18n", () => {
           if (key.endsWith("_other")) reference.set(key.replace(/_other$/, "_two"), value);
         }
       }
-      const current = flattenResource(resource.common);
+      const current = flattenResource(common);
       const missing = Array.from(reference.keys()).filter((key) => !current.has(key));
       const extra = Array.from(current.keys()).filter((key) => !reference.has(key));
       const interpolationMismatches = Array.from(reference.entries())
@@ -590,55 +608,7 @@ describe("webui i18n", () => {
         extra: [],
         interpolationMismatches: [],
       });
-    }
-  });
 
-  it("keeps slash menu status hints localized for every registered locale", () => {
-    for (const resource of Object.values(resources)) {
-      const slash = resource.common.thread.composer.slash;
-      expect(slash.badges.current).toBeTruthy();
-      expect(slash.badges.recent).toBeTruthy();
-      expect(slash.details.goalActive).toBeTruthy();
-      expect(slash.details.goalReady).toBeTruthy();
-      expect(slash.details.stopRunning).toBeTruthy();
-    }
-  });
-
-  it("keeps settings navigation localized for every registered locale", () => {
-    for (const resource of Object.values(resources)) {
-      const common = resource.common;
-      expect(common.app.system.restarting).toBeTruthy();
-      expect(common.sidebar.settings).toBeTruthy();
-      expect(common.chat.showMore).toBeTruthy();
-      expect(common.settings.sidebar.title).toBeTruthy();
-      expect(common.settings.backToChat).toBeTruthy();
-      for (const key of SETTINGS_NAV_KEYS) {
-        expect(common.settings.nav[key as keyof typeof common.settings.nav]).toBeTruthy();
-      }
-      expect(common.settings.sections.about).toBeTruthy();
-      expect(common.settings.rows.theme).toBeTruthy();
-      expect(common.settings.status.loading).toBeTruthy();
-      expect(common.settings.actions.save).toBeTruthy();
-      expect(common.settings.actions.edit).toBeTruthy();
-      expect(common.settings.byok.configured).toBeTruthy();
-      expect(common.settings.byok.configuredSection).toBeTruthy();
-      expect(common.settings.byok.showMore).toBeTruthy();
-      expect(common.settings.byok.apiKeyRequired).toBeTruthy();
-      expect(common.settings.byok.showApiKey).toBeTruthy();
-      expect(common.settings.byok.hideApiKey).toBeTruthy();
-      expect(common.settings.byok.configuredKeyHint).toBeTruthy();
-      expect(common.settings.about.version).toBeTruthy();
-      expect(common.settings.about.checkForUpdates).toBeTruthy();
-      expect(common.settings.about.updateAvailable).toContain("{{version}}");
-    }
-  });
-
-  it("does not leak English settings chrome into localized locales", () => {
-    const english = flattenResource(resources.en.common);
-
-    for (const [locale, resource] of Object.entries(resources)) {
-      if (locale === "en") continue;
-      const current = flattenResource(resource.common);
       const leaked = [
         ...LOCALIZED_SETTINGS_COPY_KEYS,
         ...LOCALIZED_WORKSPACE_COPY_KEYS,
@@ -654,37 +624,30 @@ describe("webui i18n", () => {
     }
   });
 
-  it("keeps Simplified Chinese settings overview copy localized", () => {
-    const settings = resources["zh-CN"].common.settings;
+  it("preserves locale-specific copy for zh-CN, pt-BR, and prevents Spanish leakage in id/vi", () => {
+    const zhSettings = resources["zh-CN"].common.settings;
+    expect(zhSettings.nav.browser).toBe("网络");
+    expect(zhSettings.sections.webSearch).toBe("网络搜索");
+    expect(zhSettings.byok.tabs.webSearch).toBe("网络搜索");
+    expect(zhSettings.overview.webSearch).toBe("网络搜索");
+    expect(zhSettings.overview.workspace).toBe("工作目录");
+    expect(zhSettings.skills.installedTab).toBe("已安装");
+    expect(zhSettings.skills.discoverTab).toBe("技能市场");
+    expect(zhSettings.skills.marketplaceProviderFilter).toBe("技能来源");
+    expect(zhSettings.skills.marketplaceProviderAll).toBe("全部");
+    expect(zhSettings.skills.marketplaceSearchPlaceholder).toBe("搜索技能");
+    expect(zhSettings.skills.marketplaceTrendingTitle).toBe("热门技能");
 
-    expect(settings.nav.browser).toBe("网络");
-    expect(settings.sections.webSearch).toBe("网络搜索");
-    expect(settings.byok.tabs.webSearch).toBe("网络搜索");
-    expect(settings.overview.webSearch).toBe("网络搜索");
-    expect(settings.overview.workspace).toBe("工作目录");
-    expect(settings.skills.installedTab).toBe("已安装");
-    expect(settings.skills.discoverTab).toBe("技能市场");
-    expect(settings.skills.marketplaceProviderFilter).toBe("技能来源");
-    expect(settings.skills.marketplaceProviderAll).toBe("全部");
-    expect(settings.skills.marketplaceSearchPlaceholder).toBe("搜索技能");
-    expect(settings.skills.marketplaceTrendingTitle).toBe("热门技能");
-  });
+    const zhWorkbench = resources["zh-CN"].common.workbench;
+    expect(zhWorkbench.tabAria).toBe("分组：{{title}}");
+    expect(zhWorkbench.createGroup).toBe("创建分组");
+    expect(zhWorkbench.renameGroupTitle).toBe("分组改名");
+    expect(zhWorkbench.renameGroupDescription).toBe("为这个分组命名。");
+    expect(zhWorkbench.renameGroupPlaceholder).toBe("分组名称");
+    expect(zhWorkbench.moveTo).toBe("移动到");
+    expect(zhWorkbench.detachPane).toBe("移出");
 
-  it("keeps the Simplified Chinese group workflow localized", () => {
-    const workbench = resources["zh-CN"].common.workbench;
-
-    expect(workbench.tabAria).toBe("分组：{{title}}");
-    expect(workbench.createGroup).toBe("创建分组");
-    expect(workbench.renameGroupTitle).toBe("分组改名");
-    expect(workbench.renameGroupDescription).toBe("为这个分组命名。");
-    expect(workbench.renameGroupPlaceholder).toBe("分组名称");
-    expect(workbench.moveTo).toBe("移动到");
-    expect(workbench.detachPane).toBe("移出");
-  });
-
-  it("keeps Indonesian and Vietnamese settings free of copied Spanish help text", () => {
     const spanish = flattenResource(resources.es.common);
-
     for (const locale of ["id", "vi"] as const) {
       const current = flattenResource(resources[locale].common);
       const copied = ACCIDENTALLY_SPANISH_SETTINGS_KEYS.filter(
@@ -692,19 +655,16 @@ describe("webui i18n", () => {
       );
       expect({ locale, copied }).toEqual({ locale, copied: [] });
     }
-  });
 
-  it("keeps Brazilian Portuguese settings overview copy localized", () => {
-    const settings = resources["pt-BR"].common.settings;
-    const sidebar = resources["pt-BR"].common.sidebar;
-    const chat = resources["pt-BR"].common.chat;
-
-    expect(sidebar.settings).toBe("Configurações");
-    expect(chat.newChat).toBe("Novo tópico");
-    expect(settings.nav.browser).toBe("Web");
-    expect(settings.sections.webSearch).toBe("Busca na web");
-    expect(settings.byok.tabs.webSearch).toBe("Busca na web");
-    expect(settings.overview.webSearch).toBe("Busca na web");
-    expect(settings.overview.workspace).toBe("Diretório de trabalho");
+    const ptSettings = resources["pt-BR"].common.settings;
+    const ptSidebar = resources["pt-BR"].common.sidebar;
+    const ptChat = resources["pt-BR"].common.chat;
+    expect(ptSidebar.settings).toBe("Configurações");
+    expect(ptChat.newChat).toBe("Novo tópico");
+    expect(ptSettings.nav.browser).toBe("Web");
+    expect(ptSettings.sections.webSearch).toBe("Busca na web");
+    expect(ptSettings.byok.tabs.webSearch).toBe("Busca na web");
+    expect(ptSettings.overview.webSearch).toBe("Busca na web");
+    expect(ptSettings.overview.workspace).toBe("Diretório de trabalho");
   });
 });

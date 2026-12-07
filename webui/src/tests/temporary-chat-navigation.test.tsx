@@ -139,8 +139,77 @@ async function selectTopic(name: string) {
   }
   const overview = await openOverview();
   const rows = Array.from(overview.querySelectorAll<HTMLButtonElement>("button[data-mission-session-row]"));
-  const row = rows.find(node => within(node).queryByText(name, { exact: true }));
+  const row = rows.find((node) => within(node).queryByText(name, { exact: true }));
   fireEvent.click(row ?? findTopicButton(overview, name));
+}
+
+function setupScenario() {
+  vi.mocked(fetchBootstrap).mockReset().mockResolvedValue({ token: "test", api_token: "test", ws_path: "/" });
+  groupedTopics = false;
+  withFiles = false;
+  withPairing = false;
+  localStorage.clear();
+  sessionStorage.clear();
+  window.history.replaceState(null, "", "/");
+  vi.stubGlobal("WebSocket", TestSocket);
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+    const path = String(input);
+    if (path === "/api/settings/pairing") {
+      return Response.json({ requests: withPairing ? [{ code: "ABCD-EFGH", channel: "telegram", sender_id: "1" }] : [] });
+    }
+    if (path.split("?")[0] === "/api/sessions") {
+      return Response.json({
+        sessions: ["regular", ...(groupedTopics ? ["child"] : [])].map((id) => ({
+          key: `websocket:${id}`,
+          title: id === "regular" ? "Regular topic" : "Second pane",
+          created_at: "2026-09-01T00:00:00Z",
+          updated_at: "2026-09-01T00:00:00Z",
+        })),
+      });
+    }
+    if (path === "/api/webui/sidebar-state") {
+      if (!groupedTopics) return Response.json({});
+      return Response.json({
+        workbench: {
+          version: 1,
+          tabs: {
+            "tab:websocket:regular": {
+              explicit: true, title: "Regular topic",
+              paneKeys: ["websocket:regular", "websocket:child"], layout: "columns",
+            },
+          },
+        },
+      });
+    }
+    if (path.includes("/file-preview?")) {
+      const query = new URL(path, "http://test").searchParams;
+      if (query.has("metadata")) return Response.json({ path: `/workspace/${query.get("path")}`, relative_path: query.get("path") });
+      return Response.json(query.has("probe") ? { available: true } : previewFile(query.get("path")!));
+    }
+    if (withFiles && path.includes("/webui-thread")) {
+      return Response.json(canonicalThreadPayload({
+        schemaVersion: 3,
+        messages: [{
+          id: "file-reply", role: "assistant", createdAt: 1,
+          content: "Files: [notes.txt](notes.txt) and [second.txt](second.txt). [Website](https://example.com/demo)",
+        }],
+      }));
+    }
+    return new Response(null, { status: 404 });
+  }));
+}
+
+function teardownScenario() {
+  cleanup();
+  if (vi.isFakeTimers()) vi.clearAllTimers();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+}
+
+function resetScenario() {
+  teardownScenario();
+  setupScenario();
 }
 
 describe("temporary chat navigation", () => {
@@ -151,72 +220,17 @@ describe("temporary chat navigation", () => {
     ]);
   });
 
-  beforeEach(() => {
-    vi.mocked(fetchBootstrap).mockReset().mockResolvedValue({ token: "test", api_token: "test", ws_path: "/" });
-    groupedTopics = false;
-    withFiles = false;
-    withPairing = false;
-    localStorage.clear();
-    sessionStorage.clear();
-    window.history.replaceState(null, "", "/");
-    vi.stubGlobal("WebSocket", TestSocket);
-    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
-      const path = String(input);
-      if (path === "/api/settings/pairing") {
-        return Response.json({ requests: withPairing ? [{ code: "ABCD-EFGH", channel: "telegram", sender_id: "1" }] : [] });
-      }
-      if (path.split("?")[0] === "/api/sessions") {
-        return Response.json({ sessions: ["regular", ...(groupedTopics ? ["child"] : [])].map((id) => ({
-          key: `websocket:${id}`,
-          title: id === "regular" ? "Regular topic" : "Second pane",
-          created_at: "2026-09-01T00:00:00Z",
-          updated_at: "2026-09-01T00:00:00Z",
-        })) });
-      }
-      if (path === "/api/webui/sidebar-state") {
-        if (!groupedTopics) return Response.json({});
-        return Response.json({ workbench: { version: 1, tabs: {
-          "tab:websocket:regular": {
-            explicit: true, title: "Regular topic",
-            paneKeys: ["websocket:regular", "websocket:child"], layout: "columns",
-          },
-        } } });
-      }
-      if (path.includes("/file-preview?")) {
-        const query = new URL(path, "http://test").searchParams;
-        if (query.has("metadata")) return Response.json({ path: `/workspace/${query.get("path")}`, relative_path: query.get("path") });
-        return Response.json(query.has("probe") ? { available: true } : previewFile(query.get("path")!));
-      }
-      if (withFiles && path.includes("/webui-thread")) {
-        return Response.json(canonicalThreadPayload({
-          schemaVersion: 3,
-          messages: [{
-            id: "file-reply", role: "assistant", createdAt: 1,
-            content: "Files: [notes.txt](notes.txt) and [second.txt](second.txt). [Website](https://example.com/demo)",
-          }],
-        }));
-      }
-      return new Response(null, { status: 404 });
-    }));
-  });
+  beforeEach(setupScenario);
+  afterEach(teardownScenario);
 
-  afterEach(() => {
-    cleanup();
-    if (vi.isFakeTimers()) vi.clearAllTimers();
-    vi.useRealTimers();
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
-  });
-
-  it.each([
-    ["settings", "#/settings"],
-    ["apps", "#/apps"],
-    ["automations", "#/automations"],
-    ["skills", "#/apps?section=skills"],
-    ["channels", "#/apps?section=channels"],
-  ])(
-    "opens %s directly without mounting chat or retaining a chat query",
-    async (view, canonicalHash) => {
+  it("opens standalone views directly without mounting chat and lets users start a chat while loading", async () => {
+    for (const [view, canonicalHash] of [
+      ["settings", "#/settings"],
+      ["apps", "#/apps"],
+      ["automations", "#/automations"],
+      ["skills", "#/apps?section=skills"],
+      ["channels", "#/apps?section=channels"],
+    ] as const) {
       window.history.replaceState(null, "", `/#/${view}?chat=websocket%3Aregular`);
       render(<App />);
       if (view === "settings") {
@@ -225,18 +239,17 @@ describe("temporary chat navigation", () => {
         await screen.findByRole("button", { name: "Back to chat" });
       }
       act(() => TestSocket.current.open());
-      await waitFor(() => expect(window.location.hash).toBe(canonicalHash));
-      expect(window.history.state.nanobotReturnChat.key).toBe("websocket:regular");
-      expect(screen.queryByTestId("thread-message-region")).not.toBeInTheDocument();
+      await waitFor(() => expect(window.location.hash, view).toBe(canonicalHash));
+      expect(window.history.state.nanobotReturnChat.key, view).toBe("websocket:regular");
+      expect(screen.queryByTestId("thread-message-region"), view).not.toBeInTheDocument();
       const requests = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
-      expect(requests.filter((url) => url.includes("/webui-thread") || url === "/api/commands")).toEqual([]);
-    },
-  );
+      expect(requests.filter((url) => url.includes("/webui-thread") || url === "/api/commands"), view).toEqual([]);
+      resetScenario();
+    }
 
-  it("lets the user start a chat while the landing page is still loading", async () => {
     const original = vi.mocked(fetch).getMockImplementation()!;
     let release!: () => void;
-    const gate = new Promise<void>(resolve => { release = resolve; });
+    const gate = new Promise<void>((resolve) => { release = resolve; });
     vi.stubGlobal("fetch", vi.fn(async (...args: Parameters<typeof fetch>) => {
       if (String(args[0]).split("?")[0] === "/api/sessions") await gate;
       return original(...args);
@@ -249,7 +262,7 @@ describe("temporary chat navigation", () => {
     expect(screen.getByLabelText("Message input")).toBeInTheDocument();
   });
 
-  it("restores the return destination after refreshing a clean settings URL", async () => {
+  it("restores return destinations from settings for regular refreshes and temporary chats", async () => {
     const first = render(<App />);
     await screen.findByTestId("workspace-top-bar");
     act(() => TestSocket.current.open());
@@ -267,9 +280,8 @@ describe("temporary chat navigation", () => {
     fireEvent.click(screen.getByTestId("topbar-back-to-chat"));
     await waitFor(() => expect(window.location.hash).toBe("#/chat/websocket%3Aregular"));
     await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("/webui-thread"))).toBe(true));
-  });
+    resetScenario();
 
-  it("returns from settings to the same temporary chat and keeps its live messages", async () => {
     render(<App />);
     await openNewTopic();
     act(() => TestSocket.current.open());
@@ -303,7 +315,6 @@ describe("temporary chat navigation", () => {
     expect(fullPreviewRequests()).toHaveLength(1);
     await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
     expect(fetchBootstrap).toHaveBeenCalledTimes(2);
-    // Lazy syntax highlighting can replace text spans independently of token refresh.
     expect(screen.getByTestId("file-preview-panel")).toBe(panel);
     expect(screen.getByText("Preview of notes.txt")).toBeInTheDocument();
     expect(fullPreviewRequests()).toHaveLength(1);
@@ -312,7 +323,7 @@ describe("temporary chat navigation", () => {
     expect(new Headers(fullPreviewRequests().at(-1)?.[1]?.headers).get("Authorization")).toBe("Bearer renewed");
   });
 
-  it.each([false, true])("restores file previews after pane navigation (temporary=%s)", async (temporary) => {
+  async function verifyFilePreviewRestoration(temporary: boolean) {
     withFiles = true;
     groupedTopics = true;
     vi.stubGlobal("matchMedia", (query: string) => ({
@@ -383,7 +394,6 @@ describe("temporary chat navigation", () => {
     expect(screen.getByRole("tab", { name: "notes.txt" })).toHaveAttribute("aria-selected", "true");
     expect(screen.queryByText("Preview of second.txt")).not.toBeInTheDocument();
 
-    // Explicit close must stick even if switching interrupts the close animation.
     fireEvent.click(screen.getByRole("button", { name: "Close preview pane" }));
     await selectTopic("Second pane");
     await selectTopic(temporary ? "Show example files" : "Regular topic");
@@ -398,9 +408,17 @@ describe("temporary chat navigation", () => {
       expect(JSON.stringify(values)).not.toContain("/workspace/notes.txt");
       expect(JSON.stringify(values)).not.toContain("Preview of notes.txt");
     }
+  }
+
+  it("restores file previews across regular pane navigation", async () => {
+    await verifyFilePreviewRestoration(false);
   });
 
-  it("keeps the sidebar mounted across tabs, deduplicates repeated opens, and handles Escape below dialogs", async () => {
+  it("restores file previews across temporary pane navigation", async () => {
+    await verifyFilePreviewRestoration(true);
+  });
+
+  it("manages preview tabs, Escape priority below dialogs, resize drag, and cleanup on close or disconnect", async () => {
     withFiles = true;
     render(<App />);
     await openNewTopic();
@@ -424,16 +442,14 @@ describe("temporary chat navigation", () => {
     withPairing = true;
     act(() => TestSocket.current.receive({ event: "pairing_changed" }));
     const dialog = await screen.findByRole("dialog", { name: "Pair account" });
-    // This popup does not intercept Escape itself; the preview must still yield.
     fireEvent.keyDown(within(dialog).getByRole("textbox", { name: "Pairing code" }), { key: "Escape" });
     expect(screen.getByTestId("file-preview-panel")).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Handle later" }));
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
     fireEvent.keyDown(screen.getByRole("button", { name: "notes.txt" }), { key: "Escape" });
     await waitFor(() => expect(screen.queryByTestId("file-preview-panel")).not.toBeInTheDocument());
-  });
+    resetScenario();
 
-  it("commits a file preview drag and restores the page when closing mid-drag", async () => {
     withFiles = true;
     render(<App />);
     await openNewTopic();
@@ -441,9 +457,8 @@ describe("temporary chat navigation", () => {
     await selectTopic("Regular topic");
     fireEvent.click(await screen.findByRole("button", { name: "notes.txt" }));
     await screen.findByText("Preview of notes.txt");
-
-    const panel = screen.getByTestId("preview-pane");
-    vi.spyOn(panel.parentElement!, "getBoundingClientRect")
+    const resizePanel = screen.getByTestId("preview-pane");
+    vi.spyOn(resizePanel.parentElement!, "getBoundingClientRect")
       .mockReturnValue(DOMRect.fromRect({ width: 1_200 }));
     fireEvent(window, new Event("resize"));
     const handle = screen.getByRole("button", { name: "Resize file preview" });
@@ -452,27 +467,24 @@ describe("temporary chat navigation", () => {
     expect(document.body.style.cursor).toBe("col-resize");
     fireEvent.pointerMove(window, { clientX: 570 });
     fireEvent.pointerUp(window);
-    expect(panel.style.getPropertyValue("--file-preview-width")).toBe("630px");
+    expect(resizePanel.style.getPropertyValue("--file-preview-width")).toBe("630px");
     expect(document.body.style.cursor).toBe(cursor);
 
     fireEvent.pointerDown(handle, { clientX: 600 });
     fireEvent.click(screen.getByRole("button", { name: "Close notes.txt" }));
     expect(document.body.style.cursor).toBe(cursor);
     expect(document.body.style.userSelect).toBe(userSelect);
-    await waitFor(() => expect(panel).not.toBeInTheDocument());
+    await waitFor(() => expect(resizePanel).not.toBeInTheDocument());
     fireEvent.click(screen.getByRole("button", { name: "notes.txt" }));
     expect(screen.getByTestId("preview-pane").style.getPropertyValue("--file-preview-width")).toBe("630px");
-  });
+    resetScenario();
 
-  it("forgets preview paths on temporary close and disconnect", async () => {
     const update = vi.spyOn(FilePreviewStore.prototype, "open");
     render(<App />);
     await openNewTopic();
     act(() => TestSocket.current.open());
     const chatId = await startTemporaryChat("Show example files");
-    act(() => TestSocket.current.receive({
-      event: "message", chat_id: chatId, text: "[notes.txt](notes.txt)",
-    }));
+    act(() => TestSocket.current.receive({ event: "message", chat_id: chatId, text: "[notes.txt](notes.txt)" }));
     fireEvent.click(await screen.findByRole("button", { name: "notes.txt" }));
     await screen.findByText("Preview of notes.txt");
     const store = update.mock.contexts.find((value): value is FilePreviewStore =>
@@ -487,29 +499,39 @@ describe("temporary chat navigation", () => {
     expect(store.get("websocket:regular").tabs).toEqual([]);
   });
 
-  it("keeps messages when navigating to a regular workbench and back", async () => {
+  it("preserves temporary messages across workbench navigation and compact unmounts", async () => {
     render(<App />);
     await openNewTopic();
     act(() => TestSocket.current.open());
     const chatId = await startTemporaryChat("Count from one to three");
-
     await selectTopic("Regular topic");
     await waitFor(() => expect(window.location.hash).toBe("#/chat/websocket%3Aregular"));
     await selectTopic("Count from one to three");
     await waitFor(() => expect(window.location.hash).toBe(`#/temporary/${chatId}`));
-
-    expect(TestSocket.current.sent.filter(frame => frame.type === "update_active_dialogue")).toEqual([
+    expect(TestSocket.current.sent.filter((frame) => frame.type === "update_active_dialogue")).toEqual([
       { type: "update_active_dialogue", key: "websocket:regular", viewed: true, unread: false },
     ]);
-    expect(within(screen.getByTestId("thread-message-region")).getByText(
-      "Count from one to three",
-    )).toBeInTheDocument();
+    expect(within(screen.getByTestId("thread-message-region")).getByText("Count from one to three")).toBeInTheDocument();
     expect(screen.queryByTestId("thread-welcome-mark")).not.toBeInTheDocument();
+    resetScenario();
+
+    groupedTopics = true;
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("max-width: 767px"), media: query,
+      addEventListener: vi.fn(), removeEventListener: vi.fn(),
+    }));
+    render(<App />);
+    await openNewTopic();
+    act(() => TestSocket.current.open());
+    await startTemporaryChat("Count from one to three");
+    await selectTopic("Second pane");
+    expect(screen.queryByTestId("workbench-pane-websocket:regular")).not.toBeInTheDocument();
+    await selectTopic("Count from one to three");
+    expect(within(screen.getByTestId("thread-message-region")).getByText("Count from one to three")).toBeInTheDocument();
   });
 
-  it.each(["before leaving", "while away", "after returning"])(
-    "preserves streamed output when the turn finishes %s",
-    async (completion) => {
+  it("preserves streamed output across navigation regardless of turn completion timing", async () => {
+    for (const completion of ["before leaving", "while away", "after returning"] as const) {
       render(<App />);
       await openNewTopic();
       act(() => TestSocket.current.open());
@@ -535,49 +557,51 @@ describe("temporary chat navigation", () => {
       }
 
       await waitFor(() => expect(within(screen.getByTestId("thread-message-region"))
-        .getAllByText("one two three")).toHaveLength(1));
+        .getAllByText("one two three"), completion).toHaveLength(1));
       expect(within(screen.getByTestId("thread-message-region"))
-        .getAllByText("Count from one to three")).toHaveLength(1);
-      expect(screen.queryByRole("button", { name: "Stop response" })).not.toBeInTheDocument();
-    },
-  );
+        .getAllByText("Count from one to three"), completion).toHaveLength(1);
+      expect(screen.queryByRole("button", { name: "Stop response" }), completion).not.toBeInTheDocument();
+      resetScenario();
+    }
+  });
 
-  it("keeps temporary messages when a compact workbench unmounts the root pane", async () => {
-    groupedTopics = true;
-    vi.stubGlobal("matchMedia", (query: string) => ({
-      matches: query.includes("max-width: 767px"), media: query,
-      addEventListener: vi.fn(), removeEventListener: vi.fn(),
-    }));
+  it("does not truncate a temporary reply that keeps streaming while away", async () => {
     render(<App />);
     await openNewTopic();
     act(() => TestSocket.current.open());
-    await startTemporaryChat("Count from one to three");
-    await selectTopic("Second pane");
-    expect(screen.queryByTestId("workbench-pane-websocket:regular")).not.toBeInTheDocument();
+    const chatId = await startTemporaryChat("Count from one to three");
+    const turnId = TestSocket.current.sent.find((frame) => frame.type === "message")?.turn_id;
+    await selectTopic("Regular topic");
+    const chunks = Array.from({ length: 2_010 }, (_, i) => `word${i} `);
+    act(() => {
+      for (const text of chunks) {
+        TestSocket.current.receive({ event: "delta", chat_id: chatId, turn_id: turnId, text });
+      }
+      TestSocket.current.receive({ event: "turn_end", chat_id: chatId, turn_id: turnId });
+    });
     await selectTopic("Count from one to three");
-    expect(within(screen.getByTestId("thread-message-region"))
-      .getByText("Count from one to three")).toBeInTheDocument();
+    await waitFor(() => expect(within(screen.getByTestId("thread-message-region"))
+      .getAllByText(chunks.join("").trim())).toHaveLength(1));
   });
 
   it("retains deltas received just before switching away, before the next paint", async () => {
     render(<App />);
     await openNewTopic();
     act(() => TestSocket.current.open());
-    const chatId = await startTemporaryChat("Count from one to three");
-    const turnId = TestSocket.current.sent.find((frame) => frame.type === "message")?.turn_id;
-    const popover = ensureSwitcherOpen();
+    const deltaChatId = await startTemporaryChat("Count from one to three");
+    const deltaTurnId = TestSocket.current.sent.find((frame) => frame.type === "message")?.turn_id;
+    const deltaPopover = ensureSwitcherOpen();
     act(() => {
-      TestSocket.current.receive({ event: "delta", chat_id: chatId, turn_id: turnId, text: "one" });
-      fireEvent.click(findTopicButton(popover, "Regular topic"));
+      TestSocket.current.receive({ event: "delta", chat_id: deltaChatId, turn_id: deltaTurnId, text: "one" });
+      fireEvent.click(findTopicButton(deltaPopover, "Regular topic"));
     });
     await selectTopic("Count from one to three");
     await waitFor(() => expect(within(screen.getByTestId("thread-message-region"))
       .getAllByText("one")).toHaveLength(1));
   });
 
-  it.each(["stream_end", "turn_end", "message"] as const)(
-    "retains a received %s when navigation unmounts the pane before React commits",
-    async (event) => {
+  it("retains terminal events when navigation unmounts the pane before React commits", async () => {
+    for (const event of ["stream_end", "turn_end", "message"] as const) {
       groupedTopics = true;
       vi.stubGlobal("matchMedia", (query: string) => ({
         matches: query.includes("max-width: 767px"), media: query,
@@ -596,19 +620,20 @@ describe("temporary chat navigation", () => {
         TestSocket.current.receive({ event, chat_id: chatId, turn_id: turnId, text: "one two three" });
         fireEvent.click(findTopicButton(popover, "Second pane"));
       });
-      expect(screen.queryByTestId("workbench-pane-websocket:regular")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("workbench-pane-websocket:regular"), event).not.toBeInTheDocument();
       await selectTopic("Count from one to three");
       const region = screen.getByTestId("thread-message-region");
-      expect(region.textContent).toContain("one two three");
-      expect(within(region).getAllByText("one two three")).toHaveLength(1);
-      expect(within(region).getAllByText("Count from one to three")).toHaveLength(1);
+      expect(region.textContent, event).toContain("one two three");
+      expect(within(region).getAllByText("one two three"), event).toHaveLength(1);
+      expect(within(region).getAllByText("Count from one to three"), event).toHaveLength(1);
       if (event === "turn_end") {
         expect(screen.queryByRole("button", { name: "Stop response" })).not.toBeInTheDocument();
       }
-    },
-  );
+      resetScenario();
+    }
+  });
 
-  it("keeps multiple temporary chats isolated and releases the closed chat's cache", async () => {
+  it("isolates multiple temporary chats and clears caches on explicit close or disconnect", async () => {
     const deleteCache = vi.spyOn(ThreadMessageCache.prototype, "delete");
     render(<App />);
     await openNewTopic();
@@ -626,11 +651,9 @@ describe("temporary chat navigation", () => {
     await selectTopic("Count from one to three");
     await waitFor(() => expect(within(screen.getByTestId("thread-message-region"))
       .getAllByText("one two three")).toHaveLength(1));
-    expect(within(screen.getByTestId("thread-message-region"))
-      .queryByText("List three colors")).not.toBeInTheDocument();
+    expect(within(screen.getByTestId("thread-message-region")).queryByText("List three colors")).not.toBeInTheDocument();
     await selectTopic("List three colors");
-    expect(within(screen.getByTestId("thread-message-region"))
-      .getAllByText("List three colors")).toHaveLength(1);
+    expect(within(screen.getByTestId("thread-message-region")).getAllByText("List three colors")).toHaveLength(1);
 
     await selectTopic("Close temporary chat: Count from one to three");
     expect(deleteCache).toHaveBeenCalledWith(firstChatId);
@@ -645,7 +668,6 @@ describe("temporary chat navigation", () => {
       expect(cache.get(secondChatId)).toBeUndefined();
     }
 
-    // No history reads, sidebar persistence or browser storage may contain these chats.
     const requests = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
     for (const chatId of [firstChatId, secondChatId]) {
       expect(requests.some((url) => url.includes(chatId))).toBe(false);
@@ -653,47 +675,24 @@ describe("temporary chat navigation", () => {
         .not.toContain(chatId);
     }
     for (const storage of [localStorage, sessionStorage]) {
-      const values = Array.from({ length: storage.length }, (_, index) => storage.getItem(storage.key(index)!));
+      const values = Array.from({ length: storage.length }, (_, i) => storage.getItem(storage.key(i)!));
       expect(JSON.stringify(values)).not.toMatch(/Count from one to three|List three colors|one two three/);
     }
-    deleteCache.mockRestore();
-  });
+    resetScenario();
 
-  it("still ends temporary chats and clears their cache on disconnect", async () => {
-    const deleteCache = vi.spyOn(ThreadMessageCache.prototype, "delete");
+    const disconnectDelete = vi.spyOn(ThreadMessageCache.prototype, "delete");
     render(<App />);
     await openNewTopic();
     act(() => TestSocket.current.open());
     const chatId = await startTemporaryChat("Count from one to three");
     await selectTopic("Regular topic");
-    // Do not let the synthetic disconnected client reconnect after teardown.
     vi.useFakeTimers();
     await act(async () => TestSocket.current.close());
-    expect(deleteCache).toHaveBeenCalledWith(chatId);
-    for (const cache of deleteCache.mock.contexts) {
+    expect(disconnectDelete).toHaveBeenCalledWith(chatId);
+    for (const cache of disconnectDelete.mock.contexts) {
       if (!(cache instanceof ThreadMessageCache)) throw new Error("Expected thread message cache");
       expect(cache.get(chatId)).toBeUndefined();
     }
     expect(screen.queryByRole("button", { name: "Count from one to three" })).not.toBeInTheDocument();
-    deleteCache.mockRestore();
-  });
-
-  it("does not truncate a temporary reply that keeps streaming while away", async () => {
-    render(<App />);
-    await openNewTopic();
-    act(() => TestSocket.current.open());
-    const chatId = await startTemporaryChat("Count from one to three");
-    const turnId = TestSocket.current.sent.find((frame) => frame.type === "message")?.turn_id;
-    await selectTopic("Regular topic");
-    const chunks = Array.from({ length: 2_010 }, (_, index) => `word${index} `);
-    act(() => {
-      for (const text of chunks) {
-        TestSocket.current.receive({ event: "delta", chat_id: chatId, turn_id: turnId, text });
-      }
-      TestSocket.current.receive({ event: "turn_end", chat_id: chatId, turn_id: turnId });
-    });
-    await selectTopic("Count from one to three");
-    await waitFor(() => expect(within(screen.getByTestId("thread-message-region"))
-      .getAllByText(chunks.join("").trim())).toHaveLength(1));
   });
 });

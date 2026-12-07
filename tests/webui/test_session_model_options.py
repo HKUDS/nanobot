@@ -159,7 +159,27 @@ class RecordingProvider(LLMProvider):
         return LLMResponse(content="done")
 
 
-async def test_draft_then_ordinary_send_persists_and_projects_choices(gateway):
+async def test_admission_validation_draft_persistence_and_settings_projection(gateway):
+    # Invalid model_options reject before admitting session
+    for value in (
+        None, [], False, {"extra_body": {}}, {"codex_fast_mode": 1},
+        {"reasoning_effort": " high"}, {"reasoning_effort": "high\nlow"},
+    ):
+        connection = await gateway.send(chat_id="invalid-chat", model_options=value)
+        assert gateway.events(connection)[-1]["event"] == "error", f"value={value!r}"
+        assert gateway.bus.inbound_size == 0, f"value={value!r}"
+        assert await gateway.sessions.state.read_metadata("websocket:invalid-chat") is None, f"value={value!r}"
+
+    # Only trusted webui connections can select options
+    for audience, fields in ((None, {}), ("client", {}), ("webui", {"webui": False})):
+        connection = await gateway.send(
+            connection=gateway.connection(audience), chat_id="untrusted-chat", model_options={}, **fields,
+        )
+        assert gateway.events(connection)[-1]["event"] == "error", f"audience={audience!r}, fields={fields!r}"
+        assert gateway.bus.inbound_size == 0, f"audience={audience!r}, fields={fields!r}"
+        assert await gateway.sessions.state.read_metadata("websocket:untrusted-chat") is None
+
+    # Draft then ordinary send persists and projects choices without mutating config
     before = gateway.path.read_bytes()
     connection = gateway.connection()
     await gateway.channel._dispatch_envelope(connection, "test-client", {"type": "new_chat"})
@@ -191,25 +211,27 @@ async def test_draft_then_ordinary_send_persists_and_projects_choices(gateway):
     assert gateway.path.read_bytes() == before
     assert provider.generation.reasoning_effort == "high"
 
+    # Settings payload describes codex_fast_mode defaults and reasoning_effort values per preset
+    settings_config = Config.model_validate({
+        "agents": {"defaults": {"model": "gpt-5.6-sol", "provider": "openai_codex"}},
+        "providers": {"openai_codex": {"extra_body": {"service_tier": "priority"}}},
+        "model_presets": {
+            "standard": {"model": "gpt-5.6-sol", "provider": "openai_codex", "extra_body": {"service_tier": "auto"}},
+            "other": {"model": "gpt-5.6", "provider": "openai"},
+        },
+    })
+    payload = model_settings_payload(settings_config, oauth_status=lambda _: {
+        "configured": False, "account": None, "expires_at": None, "login_supported": True,
+    })
+    presets = {row["name"]: row["model_options"] for row in payload["model_presets"]}
+    assert presets["default"]["codex_fast_mode"] == {"default": True}
+    assert presets["standard"]["codex_fast_mode"] == {"default": False}
+    assert "codex_fast_mode" not in presets["other"]
+    assert presets["default"]["reasoning_effort"]["values"]
 
-@pytest.mark.parametrize("value", [None, [], False, {"extra_body": {}}, {"codex_fast_mode": 1},
-                                   {"reasoning_effort": " high"}, {"reasoning_effort": "high\nlow"}])
-async def test_invalid_options_reject_before_admitting_session(gateway, value):
-    connection = await gateway.send(model_options=value)
-    assert gateway.events(connection)[-1]["event"] == "error"
-    assert gateway.bus.inbound_size == 0
-    assert await gateway.sessions.state.read_metadata("websocket:chat") is None
 
-
-@pytest.mark.parametrize("audience,fields", [(None, {}), ("client", {}), ("webui", {"webui": False})])
-async def test_only_trusted_webui_can_select_options(gateway, audience, fields):
-    connection = await gateway.send(connection=gateway.connection(audience), model_options={}, **fields)
-    assert gateway.events(connection)[-1]["event"] == "error"
-    assert gateway.bus.inbound_size == 0
-    assert await gateway.sessions.state.read_metadata("websocket:chat") is None
-
-
-async def test_missing_preserves_selection_null_inherits_and_sessions_are_isolated(gateway):
+async def test_selection_inheritance_isolation_capture_and_commands(gateway):
+    # Missing preserves selection, partial override inherits, empty resets, sessions are isolated
     provider = RecordingProvider()
     loop = gateway.loop(provider)
     choice = ModelOptions("future-effort", True)
@@ -223,97 +245,83 @@ async def test_missing_preserves_selection_null_inherits_and_sessions_are_isolat
         ("high", ModelOptions(codex_fast_mode=False)), ("high", ModelOptions()),
     ]
 
-
-async def test_each_admitted_input_keeps_its_own_choices_before_runtime_capture(gateway):
-    first = await gateway.incoming(model_options=ModelOptions("low", True).to_dict())
-    second = await gateway.incoming(model_options=ModelOptions("high", False).to_dict())
-    loop = gateway.loop(RecordingProvider())
-    session = await gateway.sessions.state.read("websocket:chat")
-    earlier = await loop.runtime_for_session(session, input_metadata=first.metadata)
-    later = await loop.runtime_for_session(session, input_metadata=second.metadata)
+    # Each admitted input keeps its own choices before runtime capture
+    first = await gateway.incoming(chat_id="capture", model_options=ModelOptions("low", True).to_dict())
+    second = await gateway.incoming(chat_id="capture", model_options=ModelOptions("high", False).to_dict())
+    capture_loop = gateway.loop(RecordingProvider())
+    session = await gateway.sessions.state.read("websocket:capture")
+    earlier = await capture_loop.runtime_for_session(session, input_metadata=first.metadata)
+    later = await capture_loop.runtime_for_session(session, input_metadata=second.metadata)
     assert (earlier.generation.reasoning_effort, earlier.model_options.codex_fast_mode) == ("low", True)
     assert (later.generation.reasoning_effort, later.model_options.codex_fast_mode) == ("high", False)
-    assert loop.llm_runtime().generation.reasoning_effort == "high"
-    assert loop.llm_runtime().model_options == ModelOptions()
+    assert capture_loop.llm_runtime().generation.reasoning_effort == "high"
+    assert capture_loop.llm_runtime().model_options == ModelOptions()
+
+    # Shell and slash commands do not consume composer choices
+    saved_options = ModelOptions("max", True)
+    for i, (content, fields) in enumerate([
+        ("!echo synthetic", {"user_shell": True}),
+        ("/status", {}),
+        ("/restart", {}),
+    ]):
+        cmd_chat = f"cmd-{i}"
+        await gateway.run(gateway.loop(RecordingProvider()), chat_id=cmd_chat, model_options=saved_options.to_dict())
+        message = await gateway.incoming(
+            chat_id=cmd_chat, content=content, model_options=ModelOptions("low", False).to_dict(), **fields,
+        )
+        assert INBOUND_META_MODEL_OPTIONS not in message.metadata, f"content={content!r}"
+        saved = await gateway.sessions.state.read(f"websocket:{cmd_chat}")
+        assert SessionModelPreset.from_metadata(saved.metadata).overrides == saved_options, f"content={content!r}"
 
 
-@pytest.mark.parametrize("switch_first", [True, False])
-async def test_pending_preset_switch_and_messages_save_choices_in_execution_order(gateway, switch_first):
-    provider = RecordingProvider()
-    loop = gateway.loop(provider)
-    await gateway.run(loop, model_options=ModelOptions("max", True).to_dict())
-    choice = ModelOptions("high", False)
-    fields = [{"content": "/model deep"}, {"model_options": choice.to_dict()}]
-    if not switch_first:
-        fields.reverse()
-    pending = [await gateway.incoming(**item) for item in fields]
-    for message in pending:
-        await loop._dispatch_one(message, asyncio.Queue())
-    assert provider.calls[-1] == ("high", choice)
-    saved = await gateway.sessions.state.read("websocket:chat")
-    assert SessionModelPreset.from_metadata(saved.metadata) == SessionModelPreset(
-        "deep", choice if switch_first else ModelOptions(),
-    )
+async def test_preset_switch_ordering_reload_and_fallback(gateway, tmp_path):
+    # Pending preset switch and messages save choices in execution order
+    for switch_first in (True, False):
+        order_chat = f"order-{switch_first}"
+        provider = RecordingProvider()
+        loop = gateway.loop(provider)
+        await gateway.run(loop, chat_id=order_chat, model_options=ModelOptions("max", True).to_dict())
+        choice = ModelOptions("high", False)
+        fields = [{"content": "/model deep"}, {"model_options": choice.to_dict()}]
+        if not switch_first:
+            fields.reverse()
+        pending = [await gateway.incoming(chat_id=order_chat, **item) for item in fields]
+        for message in pending:
+            await loop._dispatch_one(message, asyncio.Queue())
+        assert provider.calls[-1] == ("high", choice), f"switch_first={switch_first}"
+        saved = await gateway.sessions.state.read(f"websocket:{order_chat}")
+        assert SessionModelPreset.from_metadata(saved.metadata) == SessionModelPreset(
+            "deep", choice if switch_first else ModelOptions(),
+        ), f"switch_first={switch_first}"
 
-
-async def test_reload_recovers_last_used_choices_and_preset_switch_clears_both(gateway, tmp_path):
+    # Reload recovers last used choices and preset switch clears both overrides
     options = ModelOptions("max", "ultrafast")
-    await gateway.run(gateway.loop(RecordingProvider()), model_options=options.to_dict())
+    await gateway.run(gateway.loop(RecordingProvider()), chat_id="reload", model_options=options.to_dict())
     fresh = SessionManager(gateway.config.workspace_path, sessions_root=tmp_path / "sessions")
     other = SessionManager(tmp_path / "other-workspace", sessions_root=tmp_path / "other-sessions")
     try:
-        assert (await WebUISessionProjection(fresh).attach_fields("websocket:chat"))["model_options"] == options.to_dict()
-        assert (await WebUISessionProjection(other).attach_fields("websocket:chat"))["model_options"] == ModelOptions().to_dict()
+        assert (await WebUISessionProjection(fresh).attach_fields("websocket:reload"))["model_options"] == options.to_dict()
+        assert (await WebUISessionProjection(other).attach_fields("websocket:reload"))["model_options"] == ModelOptions().to_dict()
         provider = RecordingProvider()
         loop = gateway.loop(provider, sessions=fresh)
-        await loop.process_direct("after restart", session_key="websocket:chat")
+        await loop.process_direct("after restart", session_key="websocket:reload")
         assert provider.calls == [("max", options)]
-        await loop.set_session_model_preset("websocket:chat", "deep")
-        await loop.process_direct("after switch", session_key="websocket:chat")
+        await loop.set_session_model_preset("websocket:reload", "deep")
+        await loop.process_direct("after switch", session_key="websocket:reload")
         assert provider.calls[-1] == ("low", ModelOptions())
-        saved = await fresh.state.read("websocket:chat")
+        saved = await fresh.state.read("websocket:reload")
         assert SessionModelPreset.from_metadata(saved.metadata) == SessionModelPreset("deep")
     finally:
         await fresh.state.aclose()
         await other.state.aclose()
 
-
-@pytest.mark.parametrize("content,fields", [("!echo synthetic", {"user_shell": True}), ("/status", {}), ("/restart", {})])
-async def test_shell_and_commands_do_not_consume_composer_choices(gateway, content, fields):
-    options = ModelOptions("max", True)
-    await gateway.run(gateway.loop(RecordingProvider()), model_options=options.to_dict())
-    message = await gateway.incoming(content=content, model_options=ModelOptions("low", False).to_dict(), **fields)
-    assert INBOUND_META_MODEL_OPTIONS not in message.metadata
-    saved = await gateway.sessions.state.read("websocket:chat")
-    assert SessionModelPreset.from_metadata(saved.metadata).overrides == options
-
-
-async def test_fallback_uses_its_own_settings_not_primary_options(gateway):
+    # Fallback provider uses its own preset settings, not primary options
     primary, fallback = RecordingProvider(error=True), RecordingProvider()
     wrapped = FallbackProvider(primary, [gateway.config.model_presets["deep"]], lambda _: fallback)
-    options = ModelOptions("max", True)
-    await gateway.run(gateway.loop(wrapped), model_options=options.to_dict())
-    assert primary.calls == [("max", options)]
+    fb_options = ModelOptions("max", True)
+    await gateway.run(gateway.loop(wrapped), chat_id="fallback", model_options=fb_options.to_dict())
+    assert primary.calls == [("max", fb_options)]
     assert fallback.calls == [("low", ModelOptions())]
-
-
-def test_settings_describe_codex_fast_mode_and_resolved_preset_default():
-    config = Config.model_validate({
-        "agents": {"defaults": {"model": "gpt-5.6-sol", "provider": "openai_codex"}},
-        "providers": {"openai_codex": {"extra_body": {"service_tier": "priority"}}},
-        "model_presets": {
-            "standard": {"model": "gpt-5.6-sol", "provider": "openai_codex", "extra_body": {"service_tier": "auto"}},
-            "other": {"model": "gpt-5.6", "provider": "openai"},
-        },
-    })
-    payload = model_settings_payload(config, oauth_status=lambda _: {
-        "configured": False, "account": None, "expires_at": None, "login_supported": True,
-    })
-    presets = {row["name"]: row["model_options"] for row in payload["model_presets"]}
-    assert presets["default"]["codex_fast_mode"] == {"default": True}
-    assert presets["standard"]["codex_fast_mode"] == {"default": False}
-    assert "codex_fast_mode" not in presets["other"]
-    assert presets["default"]["reasoning_effort"]["values"]
 
 
 async def test_temporary_choices_stay_with_owner_and_do_not_recreate_discarded_chat(gateway):

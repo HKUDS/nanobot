@@ -225,193 +225,236 @@ async function expectNoVisibleHistoryText(header: Locator) {
   })).toBe("");
 }
 
-test("wheel loading hands off to a retained 48px slot; prepend and delayed layout keep absolute reading coordinates", async ({ page }) => {
-  const history = await installHistory(page);
-  const { body, header } = await openSettledHistory(page);
-  const nativeTop = await body.evaluate((node) => node.scrollTop);
-  await body.hover();
-  // Lazy Markdown can change scrollTop before the queued wheel reaches the viewport.
-  const wheelDelivered = await body.evaluateHandle((node) => ({
-    done: new Promise<void>((resolve) => node.addEventListener("wheel", () => resolve(), { once: true })),
-  }));
-  await page.mouse.wheel(0, -100);
-  await wheelDelivered.evaluate(({ done }) => done);
-  await wheelDelivered.dispose();
-  await expect.poll(() => body.evaluate((node) => node.scrollTop)).toBeLessThan(nativeTop);
-  expect(await displacement(body)).toBe(0);
-  expect(history.reads).toHaveLength(0);
-  const originalTop = await positionAtTop(body);
-  await expect(header).not.toBeInViewport();
-  await body.hover();
-  await page.mouse.wheel(80, 0);
-  expect(await displacement(body)).toBe(0);
-  expect(history.reads).toHaveLength(0);
-  for (const delta of [-100, -70, -45, -28, -16, -8, -3]) await page.mouse.wheel(0, delta);
-  await expect(header).toHaveAttribute("data-state", "loading");
-  await expect(header.locator(".thread-history-blocks")).toHaveCSS("color", "rgb(98, 98, 106)");
-  await expect(header.locator(".thread-history-blocks > span").first()).not.toHaveCSS("animation-name", "none");
-  expect(history.reads).toHaveLength(1);
-  const held = await expectHeld(body, "Question 40");
-  expect(held.anchorTop - originalTop).toBeCloseTo(48, 0);
-  expect(held.headerTop).toBeCloseTo(held.frameTop, 0);
-  await page.waitForTimeout(150);
-  await expectCoordinates(body, "Question 40", held);
-  await page.screenshot({ path: test.info().outputPath("history-loading-held.png") });
+test("wheel loading retains a 48px slot across prepend, delayed layout, preparation settling, and top-pixel boundary", async ({ context }) => {
+  test.setTimeout(120_000);
+  {
+    const page = await context.newPage();
+    try {
+      const history = await installHistory(page);
+      const { body, header } = await openSettledHistory(page);
+      const nativeTop = await body.evaluate((node) => node.scrollTop);
+      await body.hover();
+      // Lazy Markdown can change scrollTop before the queued wheel reaches the viewport.
+      const wheelDelivered = await body.evaluateHandle((node) => ({
+        done: new Promise<void>((resolve) => node.addEventListener("wheel", () => resolve(), { once: true })),
+      }));
+      await page.mouse.wheel(0, -100);
+      await wheelDelivered.evaluate(({ done }) => done);
+      await wheelDelivered.dispose();
+      await expect.poll(() => body.evaluate((node) => node.scrollTop)).toBeLessThan(nativeTop);
+      expect(await displacement(body)).toBe(0);
+      expect(history.reads).toHaveLength(0);
+      const originalTop = await positionAtTop(body);
+      await expect(header).not.toBeInViewport();
+      await body.hover();
+      await page.mouse.wheel(80, 0);
+      expect(await displacement(body)).toBe(0);
+      expect(history.reads).toHaveLength(0);
+      for (const delta of [-100, -70, -45, -28, -16, -8, -3]) await page.mouse.wheel(0, delta);
+      await expect(header).toHaveAttribute("data-state", "loading");
+      await expect(header.locator(".thread-history-blocks")).toHaveCSS("color", "rgb(98, 98, 106)");
+      await expect(header.locator(".thread-history-blocks > span").first()).not.toHaveCSS("animation-name", "none");
+      expect(history.reads).toHaveLength(1);
+      const held = await expectHeld(body, "Question 40");
+      expect(held.anchorTop - originalTop).toBeCloseTo(48, 0);
+      expect(held.headerTop).toBeCloseTo(held.frameTop, 0);
+      await page.waitForTimeout(150);
+      await expectCoordinates(body, "Question 40", held);
+      await page.screenshot({ path: test.info().outputPath("history-loading-held.png") });
 
-  // A programmatic scroll may clip the header, but must not retract its slot or spring.
-  await body.evaluate((node) => { node.scrollTop = 12; });
-  await stableLayout(body);
-  const programmed = await historyGeometry(body, "Question 40");
-  expectSameScroll(held, programmed, 12);
-  expect(programmed.visibleHeight).toBeCloseTo(36, 0);
-  expect(await displacement(body)).toBe(0);
-  await expect(body.locator(".thread-history-slot")).toHaveCSS("height", "48px");
-  await body.evaluate((node) => { node.scrollTop = 0; });
-  await stableLayout(body);
-  await expectCoordinates(body, "Question 40", held);
-  const preCompletionAnchorTop = await positionReadingAnchor(body, "Question 40");
+      // A programmatic scroll may clip the header, but must not retract its slot or spring.
+      await body.evaluate((node) => { node.scrollTop = 12; });
+      await stableLayout(body);
+      const programmed = await historyGeometry(body, "Question 40");
+      expectSameScroll(held, programmed, 12);
+      expect(programmed.visibleHeight).toBeCloseTo(36, 0);
+      expect(await displacement(body)).toBe(0);
+      await expect(body.locator(".thread-history-slot")).toHaveCSS("height", "48px");
+      await body.evaluate((node) => { node.scrollTop = 0; });
+      await stableLayout(body);
+      await expectCoordinates(body, "Question 40", held);
+      const preCompletionAnchorTop = await positionReadingAnchor(body, "Question 40");
 
-  await completePrepend(history, body, "Question 28", "Question 40", preCompletionAnchorTop);
-  const completedSpacing = await historyBoundarySpacing(body, "Question 40", "Question 41");
-  const completedAnchorTop = await anchorTop(body, "Question 40");
-  console.log("history-completion-spacing", JSON.stringify({ ...completedSpacing, readingDeltaPx: completedAnchorTop - preCompletionAnchorTop }));
-  expect(Math.abs(completedSpacing.boundaryGap! - completedSpacing.referenceGap!), JSON.stringify(completedSpacing)).toBeLessThan(1);
-  expect(completedSpacing.slotCount).toBe(0);
-  expect(history.reads).toHaveLength(1);
+      await completePrepend(history, body, "Question 28", "Question 40", preCompletionAnchorTop);
+      const completedSpacing = await historyBoundarySpacing(body, "Question 40", "Question 41");
+      const completedAnchorTop = await anchorTop(body, "Question 40");
+      console.log("history-completion-spacing", JSON.stringify({ ...completedSpacing, readingDeltaPx: completedAnchorTop - preCompletionAnchorTop }));
+      expect(Math.abs(completedSpacing.boundaryGap! - completedSpacing.referenceGap!), JSON.stringify(completedSpacing)).toBeLessThan(1);
+      expect(completedSpacing.slotCount).toBe(0);
+      expect(history.reads).toHaveLength(1);
 
-  await body.getByText("Question 28", { exact: true }).evaluate((node) => {
-    const delayed = document.createElement("div");
-    delayed.style.height = "160px";
-    node.closest("[data-thread-display-unit]")!.prepend(delayed);
-  });
-  await stableLayout(body);
-  await expectAnchorCoordinate(body, "Question 40", preCompletionAnchorTop);
-  await expect(body.locator(".thread-history-slot")).toHaveCount(0);
-  await page.screenshot({ path: test.info().outputPath("history-prepend-stable.png") });
+      await body.getByText("Question 28", { exact: true }).evaluate((node) => {
+        const delayed = document.createElement("div");
+        delayed.style.height = "160px";
+        node.closest("[data-thread-display-unit]")!.prepend(delayed);
+      });
+      await stableLayout(body);
+      await expectAnchorCoordinate(body, "Question 40", preCompletionAnchorTop);
+      await expect(body.locator(".thread-history-slot")).toHaveCount(0);
+      await page.screenshot({ path: test.info().outputPath("history-prepend-stable.png") });
 
-  const beforeScroll = await body.evaluate((node) => node.scrollTop);
-  const anchorBeforeScroll = await anchorTop(body, "Question 40");
-  await body.hover();
-  await page.mouse.wheel(0, 16);
-  await expect.poll(() => body.evaluate((node) => node.scrollTop)).toBeGreaterThan(beforeScroll);
-  await stableLayout(body);
-  const delta = await body.evaluate((node) => node.scrollTop) - beforeScroll;
-  expect(Math.abs((await anchorTop(body, "Question 40")) - anchorBeforeScroll + delta)).toBeLessThan(1);
-  expect(await displacement(body)).toBe(0);
-  await page.screenshot({ path: test.info().outputPath("history-native-scroll-reclaimed.png") });
-  await page.mouse.wheel(0, 96);
-  await expect(body.locator(".thread-history-slot")).toHaveCount(0);
-  expect(history.reads).toHaveLength(1);
+      const beforeScroll = await body.evaluate((node) => node.scrollTop);
+      const anchorBeforeScroll = await anchorTop(body, "Question 40");
+      await body.hover();
+      await page.mouse.wheel(0, 16);
+      await expect.poll(() => body.evaluate((node) => node.scrollTop)).toBeGreaterThan(beforeScroll);
+      await stableLayout(body);
+      const delta = await body.evaluate((node) => node.scrollTop) - beforeScroll;
+      expect(Math.abs((await anchorTop(body, "Question 40")) - anchorBeforeScroll + delta)).toBeLessThan(1);
+      expect(await displacement(body)).toBe(0);
+      await page.screenshot({ path: test.info().outputPath("history-native-scroll-reclaimed.png") });
+      await page.mouse.wheel(0, 96);
+      await expect(body.locator(".thread-history-slot")).toHaveCount(0);
+      expect(history.reads).toHaveLength(1);
+    } finally {
+      await page.close();
+    }
+  }
+  {
+    const page = await context.newPage();
+    try {
+      const history = await installHistory(page);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      const { body } = await openSettledHistory(page);
+      const first = body.locator("[data-thread-display-unit]").first();
+      // A plain Markdown fallback can be taller than its final layout above the reading anchor.
+      await first.evaluate((node) => { (node as HTMLElement).style.paddingBottom = "160px"; });
+      await positionAtTop(body);
+      await requestOlderWithWheel(body, history, 1);
+      await expectHeld(body, "Question 40");
+      await first.evaluate((node) => { (node as HTMLElement).style.paddingBottom = ""; });
+      await stableLayout(body);
+      const top = await anchorTop(body, "Question 40");
+      await expect.poll(() => body.evaluate((node) => node.scrollTop)).toBe(0);
+      history.complete();
+      await expect(body.getByText("Question 28", { exact: true })).toBeAttached();
+      await stableLayout(body);
+      await expectAnchorCoordinate(body, "Question 40", top);
+    } finally {
+      await page.close();
+    }
+  }
+  {
+    const page = await context.newPage();
+    try {
+      const history = await installHistory(page);
+      const { body, header } = await openSettledHistory(page);
+      // Home can reach the existing <=1px boundary before its native scroll reaches zero.
+      await body.evaluate((node) => {
+        node.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+        node.scrollTop = 1;
+        node.dispatchEvent(new Event("scroll"));
+      });
+      await expect.poll(() => history.reads.length).toBe(1);
+      await expect(header).toHaveAttribute("data-state", "loading");
+      const held = await expectHeld(body, "Question 40");
+      expect(held.scrollTop).toBe(1);
+      expect(held.visibleHeight).toBeCloseTo(47, 0);
+      expect(held.headerTop).toBeCloseTo(held.frameTop - 1, 0);
+      await completePrepend(history, body, "Question 28", "Question 40", held.anchorTop);
+    } finally {
+      await page.close();
+    }
+  }
 });
 
-for (const navigate of [false, true]) {
-  test(`one pull holds its header across non-display pages until content is ready (${navigate ? "navigation" : "latest"})`, async ({ page }) => {
-    const history = await installHistory(page, 40, 12, (start, count, more) => {
-      const payload = historyPage(start, count, more);
-      // Record-level history can return only bookkeeping, with an advancing cursor.
-      return start === (navigate ? 26 : 28) ? { ...payload, events: [] } : payload;
-    });
-    await page.setViewportSize({ width: 1440, height: 900 });
-    const { body, header } = await openSettledHistory(page, navigate ? "&navigate=1" : "");
-    if (navigate) {
-      const rail = page.getByTestId("prompt-rail-scroll");
-      await rail.getByRole("button").first().focus();
-      await page.keyboard.press("Home");
-      await page.getByRole("button", { name: "Jump to message: Question 38", exact: true }).click();
+test("non-display pages hold the header across latest/navigation and retry the failed cursor via button or wheel", async ({ context }) => {
+  test.setTimeout(120_000);
+  for (const navigate of [false, true]) {
+    const page = await context.newPage();
+    try {
+      const history = await installHistory(page, 40, 12, (start, count, more) => {
+        const payload = historyPage(start, count, more);
+        // Record-level history can return only bookkeeping, with an advancing cursor.
+        return start === (navigate ? 26 : 28) ? { ...payload, events: [] } : payload;
+      });
+      await page.setViewportSize({ width: 1440, height: 900 });
+      const { body, header } = await openSettledHistory(page, navigate ? "&navigate=1" : "");
+      if (navigate) {
+        const rail = page.getByTestId("prompt-rail-scroll");
+        await rail.getByRole("button").first().focus();
+        await page.keyboard.press("Home");
+        await page.getByRole("button", { name: "Jump to message: Question 38", exact: true }).click();
+        await expect.poll(() => history.reads.length).toBe(1);
+        history.complete();
+        await expect(body.getByText("Question 38", { exact: true })).toBeInViewport();
+        await stableLayout(body);
+        await body.hover();
+        await page.mouse.wheel(0, 10000);
+        await expect.poll(() => history.reads.length).toBe(2);
+        history.complete();
+        await expect(body.getByText("Question 51", { exact: true })).toBeAttached();
+        await stableLayout(body);
+      }
+      const anchor = navigate ? "Question 38" : "Question 40";
+      await positionAtTop(body);
+      await requestOlderWithWheel(body, history, navigate ? 3 : 1);
+      const held = await expectHeld(body, anchor);
+      history.complete();
+      await expect.poll(() => history.reads.length).toBe(navigate ? 4 : 2);
+      await expect(header).toHaveAttribute("data-state", "loading");
+      await stableLayout(body);
+      await expectCoordinates(body, anchor, held);
+      history.complete();
+      await expect(body.getByText(navigate ? "Question 14" : "Question 16", { exact: true })).toBeAttached();
+      await expect(body.locator(".thread-history-slot")).toHaveCount(0);
+      await stableLayout(body);
+      await expectAnchorCoordinate(body, anchor, held.anchorTop);
+    } finally {
+      await page.close();
+    }
+  }
+
+  for (const retryWith of ["Blocks button", "boundary wheel"] as const) {
+    const page = await context.newPage();
+    try {
+      const history = await installHistory(page, 40, 12, (start, count, more) => {
+        const payload = historyPage(start, count, more);
+        return start === 26 ? { ...payload, events: [] } : payload;
+      });
+      await page.setViewportSize({ width: 1440, height: 900 });
+      const { body, header, slot } = await openSettledHistory(page, "&navigate=1");
+      // Keep the jump away from latest's bottom so setup cannot prefetch newer.
+      await positionAtTop(body);
+      await jumpViaRail(page, 38);
       await expect.poll(() => history.reads.length).toBe(1);
       history.complete();
       await expect(body.getByText("Question 38", { exact: true })).toBeInViewport();
       await stableLayout(body);
-      await body.hover();
-      await page.mouse.wheel(0, 10000);
-      await expect.poll(() => history.reads.length).toBe(2);
+      await positionAtTop(body);
+      await requestOlderWithWheel(body, history, 2);
+      await expectHeld(body, "Question 38");
+
       history.complete();
-      await expect(body.getByText("Question 51", { exact: true })).toBeAttached();
+      await expect.poll(() => history.reads.length).toBe(3);
+      await expect(header).toHaveAttribute("data-state", "loading");
+      await expect(slot).toHaveCSS("height", "48px");
+      history.complete("error");
+      await expect(header).toHaveAttribute("data-state", "error");
+      const retry = page.getByRole("button", { name: "Loading failed. Retry", exact: true });
+      const blocks = retry.locator(".thread-history-blocks");
+      await expect(blocks).toBeInViewport();
+      await expect(blocks).toHaveCSS("color", "rgb(185, 28, 28)");
+      if (retryWith === "Blocks button") await blocks.click();
+      else await requestOlderWithWheel(body, history, 4);
+      await expect.poll(() => history.reads.length).toBe(4);
+      await expect(header).toHaveAttribute("data-state", "loading");
+      expect(history.reads).toEqual([
+        "?limit=24&after=38&include_model_requests=1&context_graph_encoding=references-v1",
+        "?limit=24&before=38&include_model_requests=1&context_graph_encoding=references-v1",
+        "?limit=24&before=26&include_model_requests=1&context_graph_encoding=references-v1",
+        "?limit=24&before=26&include_model_requests=1&context_graph_encoding=references-v1",
+      ]);
+      history.complete();
+      await expect(body.getByText("Question 14", { exact: true })).toBeAttached();
+      await expect(header).toHaveCount(0);
+      await expect(slot).toHaveCount(0);
       await stableLayout(body);
+      expect(history.reads).toHaveLength(4);
+    } finally {
+      await page.close();
     }
-    const anchor = navigate ? "Question 38" : "Question 40";
-    await positionAtTop(body);
-    await requestOlderWithWheel(body, history, navigate ? 3 : 1);
-    const held = await expectHeld(body, anchor);
-    history.complete();
-    await expect.poll(() => history.reads.length).toBe(navigate ? 4 : 2);
-    await expect(header).toHaveAttribute("data-state", "loading");
-    await stableLayout(body);
-    await expectCoordinates(body, anchor, held);
-    history.complete();
-    await expect(body.getByText(navigate ? "Question 14" : "Question 16", { exact: true })).toBeAttached();
-    await expect(body.locator(".thread-history-slot")).toHaveCount(0);
-    await stableLayout(body);
-    await expectAnchorCoordinate(body, anchor, held.anchorTop);
-  });
-}
-
-for (const retryWith of ["Blocks button", "boundary wheel"] as const) {
-  test(`navigation older retries the failed cursor after a non-display page (${retryWith})`, async ({ page }) => {
-    const history = await installHistory(page, 40, 12, (start, count, more) => {
-      const payload = historyPage(start, count, more);
-      return start === 26 ? { ...payload, events: [] } : payload;
-    });
-    await page.setViewportSize({ width: 1440, height: 900 });
-    const { body, header, slot } = await openSettledHistory(page, "&navigate=1");
-    // Keep the jump away from latest's bottom so setup cannot prefetch newer.
-    await positionAtTop(body);
-    await jumpViaRail(page, 38);
-    await expect.poll(() => history.reads.length).toBe(1);
-    history.complete();
-    await expect(body.getByText("Question 38", { exact: true })).toBeInViewport();
-    await stableLayout(body);
-    await positionAtTop(body);
-    await requestOlderWithWheel(body, history, 2);
-    await expectHeld(body, "Question 38");
-
-    history.complete();
-    await expect.poll(() => history.reads.length).toBe(3);
-    await expect(header).toHaveAttribute("data-state", "loading");
-    await expect(slot).toHaveCSS("height", "48px");
-    history.complete("error");
-    await expect(header).toHaveAttribute("data-state", "error");
-    const retry = page.getByRole("button", { name: "Loading failed. Retry", exact: true });
-    const blocks = retry.locator(".thread-history-blocks");
-    await expect(blocks).toBeInViewport();
-    await expect(blocks).toHaveCSS("color", "rgb(185, 28, 28)");
-    if (retryWith === "Blocks button") await blocks.click();
-    else await requestOlderWithWheel(body, history, 4);
-    await expect.poll(() => history.reads.length).toBe(4);
-    await expect(header).toHaveAttribute("data-state", "loading");
-    expect(history.reads).toEqual([
-      "?limit=24&after=38&include_model_requests=1&context_graph_encoding=references-v1",
-      "?limit=24&before=38&include_model_requests=1&context_graph_encoding=references-v1",
-      "?limit=24&before=26&include_model_requests=1&context_graph_encoding=references-v1",
-      "?limit=24&before=26&include_model_requests=1&context_graph_encoding=references-v1",
-    ]);
-    history.complete();
-    await expect(body.getByText("Question 14", { exact: true })).toBeAttached();
-    await expect(header).toHaveCount(0);
-    await expect(slot).toHaveCount(0);
-    await stableLayout(body);
-    expect(history.reads).toHaveLength(4);
-  });
-}
-
-test("content settling at the top during preparation does not restore an obsolete reading offset", async ({ page }) => {
-  const history = await installHistory(page);
-  await page.setViewportSize({ width: 1440, height: 900 });
-  const { body } = await openSettledHistory(page);
-  const first = body.locator("[data-thread-display-unit]").first();
-  // A plain Markdown fallback can be taller than its final layout above the reading anchor.
-  await first.evaluate((node) => { (node as HTMLElement).style.paddingBottom = "160px"; });
-  await positionAtTop(body);
-  await requestOlderWithWheel(body, history, 1);
-  await expectHeld(body, "Question 40");
-  await first.evaluate((node) => { (node as HTMLElement).style.paddingBottom = ""; });
-  await stableLayout(body);
-  const top = await anchorTop(body, "Question 40");
-  await expect.poll(() => body.evaluate((node) => node.scrollTop)).toBe(0);
-  history.complete();
-  await expect(body.getByText("Question 28", { exact: true })).toBeAttached();
-  await stableLayout(body);
-  await expectAnchorCoordinate(body, "Question 40", top);
+  }
 });
 
 test("task results stay with their prompts and retain the reading boundary when earlier messages load", async ({ page }) => {
@@ -475,87 +518,147 @@ test("task results stay with their prompts and retain the reading boundary when 
   ]);
 });
 
-test("touch reveals a static partial ready header, arms only on release, and retains a stable full loading header", async ({ browser, baseURL }) => {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, baseURL });
-  const page = await context.newPage();
-  const history = await installHistory(page);
-  try {
-    const { body, header } = await openSettledHistory(page);
-    await positionAtTop(body);
-    await expect(header).not.toBeInViewport();
-    const cdp = await context.newCDPSession(page);
-    const touch = async (type: "touchStart" | "touchMove" | "touchEnd", y = 200, x = 180) => cdp.send("Input.dispatchTouchEvent", {
-      type, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }],
-    });
-    await touch("touchStart");
-    // Leftward tests horizontal intent without Chromium's native swipe-back gesture.
-    await touch("touchMove", 210, 60);
-    await touch("touchEnd");
-    expect(await displacement(body)).toBe(0);
-    expect(history.reads).toHaveLength(0);
+test("touch pulls handle partial ready, armed hold, multi-touch cancellation, and conversation switching", async ({ browser, baseURL }) => {
+  test.setTimeout(120_000);
+  {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, baseURL });
+    const page = await context.newPage();
+    const history = await installHistory(page);
+    try {
+      const { body, header } = await openSettledHistory(page);
+      await positionAtTop(body);
+      await expect(header).not.toBeInViewport();
+      const cdp = await context.newCDPSession(page);
+      const touch = async (type: "touchStart" | "touchMove" | "touchEnd", y = 200, x = 180) => cdp.send("Input.dispatchTouchEvent", {
+        type, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }],
+      });
+      await touch("touchStart");
+      // Leftward tests horizontal intent without Chromium's native swipe-back gesture.
+      await touch("touchMove", 210, 60);
+      await touch("touchEnd");
+      expect(await displacement(body)).toBe(0);
+      expect(history.reads).toHaveLength(0);
 
-    await touch("touchStart");
-    await touch("touchMove", 240);
-    const pulled = await displacement(body);
-    const partial = await historyGeometry(body, "Question 40");
-    expect(pulled).toBeGreaterThan(0);
-    expect(pulled).toBeLessThan(80);
-    expect(partial.visibleHeight).toBeGreaterThan(0);
-    expect(partial.visibleHeight).toBeLessThan(partial.headerHeight);
-    await expect(header).toHaveAttribute("data-state", "ready");
-    await expect(header.locator(".thread-history-blocks > span").first()).toHaveCSS("animation-name", "none");
-    expect(history.reads).toHaveLength(0);
-    await page.screenshot({ path: test.info().outputPath("history-touch-partial-ready.png") });
-    await touch("touchEnd");
-    await expect.poll(() => displacement(body)).toBe(0);
-    await expect(header).not.toBeInViewport();
-    expect(history.reads).toHaveLength(0);
+      await touch("touchStart");
+      await touch("touchMove", 240);
+      const pulled = await displacement(body);
+      const partial = await historyGeometry(body, "Question 40");
+      expect(pulled).toBeGreaterThan(0);
+      expect(pulled).toBeLessThan(80);
+      expect(partial.visibleHeight).toBeGreaterThan(0);
+      expect(partial.visibleHeight).toBeLessThan(partial.headerHeight);
+      await expect(header).toHaveAttribute("data-state", "ready");
+      await expect(header.locator(".thread-history-blocks > span").first()).toHaveCSS("animation-name", "none");
+      expect(history.reads).toHaveLength(0);
+      await page.screenshot({ path: test.info().outputPath("history-touch-partial-ready.png") });
+      await touch("touchEnd");
+      await expect.poll(() => displacement(body)).toBe(0);
+      await expect(header).not.toBeInViewport();
+      expect(history.reads).toHaveLength(0);
 
-    await touch("touchStart");
-    await touch("touchMove", 400);
-    const armedDistance = await displacement(body);
-    expect(armedDistance).toBeGreaterThanOrEqual(56);
-    expect(armedDistance).toBeLessThan(80);
-    await expect(header).toHaveAttribute("data-state", "ready");
-    expect(history.reads).toHaveLength(0);
-    await touch("touchEnd");
-    await expect.poll(() => history.reads.length).toBe(1);
-    await expect(header).toHaveAttribute("data-state", "loading");
-    const held = await expectHeld(body, "Question 40");
-    await page.waitForTimeout(150);
-    await expectCoordinates(body, "Question 40", held);
-    await page.screenshot({ path: test.info().outputPath("history-touch-held.png") });
+      await touch("touchStart");
+      await touch("touchMove", 400);
+      const armedDistance = await displacement(body);
+      expect(armedDistance).toBeGreaterThanOrEqual(56);
+      expect(armedDistance).toBeLessThan(80);
+      await expect(header).toHaveAttribute("data-state", "ready");
+      expect(history.reads).toHaveLength(0);
+      await touch("touchEnd");
+      await expect.poll(() => history.reads.length).toBe(1);
+      await expect(header).toHaveAttribute("data-state", "loading");
+      const held = await expectHeld(body, "Question 40");
+      await page.waitForTimeout(150);
+      await expectCoordinates(body, "Question 40", held);
+      await page.screenshot({ path: test.info().outputPath("history-touch-held.png") });
 
-    await touch("touchStart");
-    await touch("touchMove", 240);
-    await touch("touchEnd");
-    await expectHeld(body, "Question 40");
-    await expectCoordinates(body, "Question 40", held);
-    expect(history.reads).toHaveLength(1);
+      await touch("touchStart");
+      await touch("touchMove", 240);
+      await touch("touchEnd");
+      await expectHeld(body, "Question 40");
+      await expectCoordinates(body, "Question 40", held);
+      expect(history.reads).toHaveLength(1);
 
-    // Native finger-up movement must be free to scroll the retained header away.
-    await touch("touchStart", 400);
-    await touch("touchMove", 376);
-    await touch("touchMove", 360);
-    await expect.poll(() => body.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
-    const scrolled = await historyGeometry(body, "Question 40");
-    console.log("history-touch-native-scroll", JSON.stringify({ held, scrolled }));
-    expectSameScroll(held, scrolled, scrolled.scrollTop);
-    expect(scrolled.visibleHeight).toBeGreaterThan(0);
-    expect(scrolled.visibleHeight).toBeLessThan(48);
-    await touch("touchEnd");
-    await page.getByRole("button", { name: "Switch conversation" }).click();
-    await expect(body.getByText("Question 1", { exact: true })).toBeVisible();
-    expect(await displacement(body)).toBe(0);
-    await expect(body.locator(".thread-history-slot")).toHaveCount(0);
-    history.complete();
-    await page.waitForTimeout(100);
-    await expect(page.locator('.thread-history-status[data-state="loading"]')).toHaveCount(0);
-  } finally { await context.close(); }
+      // Native finger-up movement must be free to scroll the retained header away.
+      await touch("touchStart", 400);
+      await touch("touchMove", 376);
+      await touch("touchMove", 360);
+      await expect.poll(() => body.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+      const scrolled = await historyGeometry(body, "Question 40");
+      console.log("history-touch-native-scroll", JSON.stringify({ held, scrolled }));
+      expectSameScroll(held, scrolled, scrolled.scrollTop);
+      expect(scrolled.visibleHeight).toBeGreaterThan(0);
+      expect(scrolled.visibleHeight).toBeLessThan(48);
+      await touch("touchEnd");
+      await page.getByRole("button", { name: "Switch conversation" }).click();
+      await expect(body.getByText("Question 1", { exact: true })).toBeVisible();
+      expect(await displacement(body)).toBe(0);
+      await expect(body.locator(".thread-history-slot")).toHaveCount(0);
+      history.complete();
+      await page.waitForTimeout(100);
+      await expect(page.locator('.thread-history-status[data-state="loading"]')).toHaveCount(0);
+    } finally { await context.close(); }
+  }
+  {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, baseURL });
+    const page = await context.newPage();
+    const history = await installHistory(page);
+    try {
+      const { body, header } = await openSettledHistory(page);
+      await positionAtTop(body);
+      const cdp = await context.newCDPSession(page);
+      const dispatch = (type: "touchStart" | "touchMove" | "touchEnd", touchPoints: { id: number; x: number; y: number }[]) =>
+        cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
+      await dispatch("touchStart", [{ id: 1, x: 180, y: 200 }]);
+      await dispatch("touchMove", [{ id: 1, x: 180, y: 240 }]);
+      expect(await displacement(body)).toBeGreaterThan(0);
+      await dispatch("touchStart", [{ id: 1, x: 180, y: 240 }, { id: 2, x: 220, y: 240 }]);
+      await expect.poll(() => displacement(body)).toBe(0);
+      await expect(header).not.toBeInViewport();
+      expect(history.reads).toHaveLength(0);
+      await dispatch("touchEnd", []);
+      await dispatch("touchStart", [{ id: 1, x: 180, y: 200 }]);
+      await dispatch("touchMove", [{ id: 1, x: 180, y: 400 }]);
+      expect(await displacement(body)).toBeGreaterThanOrEqual(56);
+      await dispatch("touchEnd", []);
+      await expect.poll(() => history.reads.length).toBe(1);
+      history.complete();
+    } finally { await context.close(); }
+  }
+  {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, baseURL });
+    const page = await context.newPage();
+    const history = await installHistory(page);
+    try {
+      const { body } = await openSettledHistory(page);
+      await positionAtTop(body);
+      const cdp = await context.newCDPSession(page);
+      const touch = (type: "touchStart" | "touchMove" | "touchEnd", y = 200) => cdp.send("Input.dispatchTouchEvent", {
+        type, touchPoints: type === "touchEnd" ? [] : [{ id: 1, x: 180, y }],
+      });
+      await touch("touchStart");
+      await touch("touchMove", 240);
+      expect(await displacement(body)).toBeGreaterThan(0);
+      await page.getByRole("button", { name: "Switch conversation" }).click();
+      await expect(body.getByText("Question 1", { exact: true })).toBeVisible();
+      await touch("touchEnd");
+      await expect.poll(() => displacement(body)).toBe(0);
+      expect(history.reads).toHaveLength(0);
+      await page.getByRole("button", { name: "Switch conversation" }).click();
+      await expect(body.getByText("Question 40", { exact: true })).toBeVisible();
+      await positionAtTop(body);
+      await touch("touchStart");
+      await touch("touchMove", 400);
+      expect(await displacement(body)).toBeGreaterThanOrEqual(56);
+      await touch("touchEnd");
+      await expect.poll(() => history.reads.length).toBe(1);
+      history.complete();
+    } finally { await context.close(); }
+  }
 });
 
-for (const replacement of ["before move", "before release", "before cancel"] as const) {
-  test(`history touch continues when the touched message is replaced ${replacement}`, async ({ browser, baseURL }) => {
+test("history touch continues when the touched message is replaced before move, release, or cancel", async ({ browser, baseURL }) => {
+  test.setTimeout(120_000);
+  for (const replacement of ["before move", "before release", "before cancel"] as const) {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, baseURL });
     const page = await context.newPage();
     const history = await installHistory(page);
@@ -623,65 +726,7 @@ for (const replacement of ["before move", "before release", "before cancel"] as 
       allowRenderer();
       await context.close();
     }
-  });
-}
-
-test("a second finger cancels an active history pull without loading", async ({ browser, baseURL }) => {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, baseURL });
-  const page = await context.newPage();
-  const history = await installHistory(page);
-  try {
-    const { body, header } = await openSettledHistory(page);
-    await positionAtTop(body);
-    const cdp = await context.newCDPSession(page);
-    const dispatch = (type: "touchStart" | "touchMove" | "touchEnd", touchPoints: { id: number; x: number; y: number }[]) =>
-      cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
-    await dispatch("touchStart", [{ id: 1, x: 180, y: 200 }]);
-    await dispatch("touchMove", [{ id: 1, x: 180, y: 240 }]);
-    expect(await displacement(body)).toBeGreaterThan(0);
-    await dispatch("touchStart", [{ id: 1, x: 180, y: 240 }, { id: 2, x: 220, y: 240 }]);
-    await expect.poll(() => displacement(body)).toBe(0);
-    await expect(header).not.toBeInViewport();
-    expect(history.reads).toHaveLength(0);
-    await dispatch("touchEnd", []);
-    await dispatch("touchStart", [{ id: 1, x: 180, y: 200 }]);
-    await dispatch("touchMove", [{ id: 1, x: 180, y: 400 }]);
-    expect(await displacement(body)).toBeGreaterThanOrEqual(56);
-    await dispatch("touchEnd", []);
-    await expect.poll(() => history.reads.length).toBe(1);
-    history.complete();
-  } finally { await context.close(); }
-});
-
-test("switching conversations cancels an in-progress history pull", async ({ browser, baseURL }) => {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, baseURL });
-  const page = await context.newPage();
-  const history = await installHistory(page);
-  try {
-    const { body } = await openSettledHistory(page);
-    await positionAtTop(body);
-    const cdp = await context.newCDPSession(page);
-    const touch = (type: "touchStart" | "touchMove" | "touchEnd", y = 200) => cdp.send("Input.dispatchTouchEvent", {
-      type, touchPoints: type === "touchEnd" ? [] : [{ id: 1, x: 180, y }],
-    });
-    await touch("touchStart");
-    await touch("touchMove", 240);
-    expect(await displacement(body)).toBeGreaterThan(0);
-    await page.getByRole("button", { name: "Switch conversation" }).click();
-    await expect(body.getByText("Question 1", { exact: true })).toBeVisible();
-    await touch("touchEnd");
-    await expect.poll(() => displacement(body)).toBe(0);
-    expect(history.reads).toHaveLength(0);
-    await page.getByRole("button", { name: "Switch conversation" }).click();
-    await expect(body.getByText("Question 40", { exact: true })).toBeVisible();
-    await positionAtTop(body);
-    await touch("touchStart");
-    await touch("touchMove", 400);
-    expect(await displacement(body)).toBeGreaterThanOrEqual(56);
-    await touch("touchEnd");
-    await expect.poll(() => history.reads.length).toBe(1);
-    history.complete();
-  } finally { await context.close(); }
+  }
 });
 
 test("reduced-motion failure keeps its functional 48px slot and retry until naturally scrolled away", async ({ page }) => {
@@ -764,198 +809,259 @@ test("reduced-motion failure keeps its functional 48px slot and retry until natu
   await expect(exhausted).toHaveCount(0);
 });
 
-test("keeps the reading anchor when lazy Markdown loads after a fast prepend", async ({ page }) => {
-  let releaseMarkdown = () => {};
-  const ready = new Promise<void>((resolve) => { releaseMarkdown = resolve; });
-  await page.route("**/MarkdownTextRenderer.tsx*", async (route) => {
-    await ready;
-    await route.continue();
-  });
-  const history = await installHistory(page);
-  history.useFastResponse(true);
-  await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
-  const { body, header } = await openSettledHistory(page);
-  await positionAtTop(body);
-  await body.hover();
-  await page.clock.pauseAt(new Date("2026-01-01T01:00:00Z"));
-  await page.mouse.wheel(0, -120);
-  await expect.poll(() => history.reads.length).toBe(1);
-  await expect(header).toHaveAttribute("data-state", "loading");
-  const readingTop = await anchorTop(body, "Question 40");
-  history.releaseFastResponse();
-  await expect(body.getByText("Question 28", { exact: true })).toBeAttached();
-  await expectAnchorCoordinate(body, "Question 40", readingTop);
+test("fast prepend preserves reading anchor with lazy Markdown and reclaims completed slots during spring travel", async ({ context }) => {
+  test.setTimeout(120_000);
+  {
+    const page = await context.newPage();
+    let releaseMarkdown = () => {};
+    try {
+      const ready = new Promise<void>((resolve) => { releaseMarkdown = resolve; });
+      await page.route("**/MarkdownTextRenderer.tsx*", async (route) => {
+        await ready;
+        await route.continue();
+      });
+      const history = await installHistory(page);
+      history.useFastResponse(true);
+      await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
+      const { body, header } = await openSettledHistory(page);
+      await positionAtTop(body);
+      await body.hover();
+      await page.clock.pauseAt(new Date("2026-01-01T01:00:00Z"));
+      await page.mouse.wheel(0, -120);
+      await expect.poll(() => history.reads.length).toBe(1);
+      await expect(header).toHaveAttribute("data-state", "loading");
+      const readingTop = await anchorTop(body, "Question 40");
+      history.releaseFastResponse();
+      await expect(body.getByText("Question 28", { exact: true })).toBeAttached();
+      await expectAnchorCoordinate(body, "Question 40", readingTop);
 
-  releaseMarkdown();
-  await page.clock.resume();
-  await expect(body.locator('[data-thread-display-unit="a40"] p')).toHaveCount(8);
-  await stableLayout(body);
-  await expectAnchorCoordinate(body, "Question 40", readingTop);
+      releaseMarkdown();
+      await page.clock.resume();
+      await expect(body.locator('[data-thread-display-unit="a40"] p')).toHaveCount(8);
+      await stableLayout(body);
+      await expectAnchorCoordinate(body, "Question 40", readingTop);
+    } finally {
+      releaseMarkdown();
+      await page.close();
+    }
+  }
+  for (const elapsedMs of [0, 80]) {
+    const page = await context.newPage();
+    try {
+      const history = await installHistory(page);
+      history.useFastResponse(true);
+      await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
+      const { body, header } = await openSettledHistory(page);
+      // The lazy plain-text fallback has a different height; measure the spring only after Markdown loads.
+      await expect(body.getByText("Historical answer.", { exact: true }).first()).toBeVisible();
+      await stableLayout(body);
+      await positionAtTop(body);
+      await expect(header).toHaveAttribute("data-state", "ready");
+      await expect(header).not.toBeInViewport();
+      await body.hover();
+      await page.clock.pauseAt(new Date("2026-01-01T01:00:00Z"));
+      await page.mouse.wheel(0, -120);
+      await expect.poll(() => history.reads.length).toBe(1);
+      await expect(header).toHaveAttribute("data-state", "loading");
+      if (elapsedMs > 0) await page.clock.runFor(elapsedMs);
+      const beforeFastRead = await historyGeometry(body, "Question 40");
+      expect(beforeFastRead.slotHeight).toBe(48);
+      expect(Math.abs(beforeFastRead.transformY)).toBeGreaterThan(0);
+      if (elapsedMs > 0) expect(beforeFastRead.transformY).toBeGreaterThan(-48);
+      history.releaseFastResponse();
+      await expect(body.getByText("Question 28", { exact: true })).toBeAttached();
+      expect(history.reads).toHaveLength(1);
+      await expect(header).toHaveCount(0);
+      await expect(body.locator(".thread-history-slot")).toHaveCount(0);
+      const afterFastRead = await historyGeometry(body, "Question 40");
+      console.log("history-fast-completion-geometry", JSON.stringify({ before: beforeFastRead, after: afterFastRead }));
+      await expectAnchorCoordinate(body, "Question 40", beforeFastRead.anchorTop);
+      const fastSpacing = await historyBoundarySpacing(body, "Question 40", "Question 41");
+      expect(Math.abs(fastSpacing.boundaryGap! - fastSpacing.referenceGap!)).toBeLessThan(1);
+      await page.clock.resume();
+      await stableLayout(body);
+      await expectAnchorCoordinate(body, "Question 40", beforeFastRead.anchorTop);
+      const settledFastSpacing = await historyBoundarySpacing(body, "Question 40", "Question 41");
+      expect(Math.abs(settledFastSpacing.boundaryGap! - settledFastSpacing.referenceGap!)).toBeLessThan(1);
+      await expect(page.locator(".thread-history-slot")).toHaveCount(0);
+      await page.screenshot({ path: test.info().outputPath(`history-fast-ready-hidden-${elapsedMs}.png`) });
+
+      history.useFastResponse(false);
+      await positionAtTop(body);
+      await stableLayout(body);
+      const atNewHead = await historyGeometry(body, "Question 28");
+      expect(atNewHead.firstKey).toBe("u28");
+      expect(atNewHead.slotBeforeKey).toBeNull();
+      expect(atNewHead.slotHeight).toBe(0);
+      await expect(header).toBeHidden();
+      expect(history.reads).toHaveLength(1);
+      await requestOlderWithWheel(body, history, 2);
+      await expect(header).toHaveAttribute("data-state", "loading");
+      const nextHeld = await expectHeld(body, "Question 28");
+      expect(nextHeld.slotBeforeKey).toBe("u28");
+      expect(nextHeld.anchorTop - atNewHead.anchorTop).toBeCloseTo(48, 0);
+      await completePrepend(history, body, "Question 16", "Question 28", nextHeld.anchorTop);
+      await expect(body.locator(".thread-history-slot")).toHaveCount(0);
+      expect(history.reads).toEqual([
+        "?limit=120&before=40&include_model_requests=1&context_graph_encoding=references-v1",
+        "?limit=120&before=28&include_model_requests=1&context_graph_encoding=references-v1",
+      ]);
+    } finally {
+      await page.close();
+    }
+  }
 });
 
-for (const elapsedMs of [0, 80]) test(`fast responses reclaim completed slots and keep the next boundary loading${elapsedMs ? " during spring travel" : ""}`, async ({ page }) => {
-  const history = await installHistory(page);
-  history.useFastResponse(true);
-  await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
-  const { body, header } = await openSettledHistory(page);
-  // The lazy plain-text fallback has a different height; measure the spring only after Markdown loads.
-  await expect(body.getByText("Historical answer.", { exact: true }).first()).toBeVisible();
-  await stableLayout(body);
-  await positionAtTop(body);
-  await expect(header).toHaveAttribute("data-state", "ready");
-  await expect(header).not.toBeInViewport();
-  await body.hover();
-  await page.clock.pauseAt(new Date("2026-01-01T01:00:00Z"));
-  await page.mouse.wheel(0, -120);
-  await expect.poll(() => history.reads.length).toBe(1);
-  await expect(header).toHaveAttribute("data-state", "loading");
-  if (elapsedMs > 0) await page.clock.runFor(elapsedMs);
-  const beforeFastRead = await historyGeometry(body, "Question 40");
-  expect(beforeFastRead.slotHeight).toBe(48);
-  expect(Math.abs(beforeFastRead.transformY)).toBeGreaterThan(0);
-  if (elapsedMs > 0) expect(beforeFastRead.transformY).toBeGreaterThan(-48);
-  history.releaseFastResponse();
-  await expect(body.getByText("Question 28", { exact: true })).toBeAttached();
-  expect(history.reads).toHaveLength(1);
-  await expect(header).toHaveCount(0);
-  await expect(body.locator(".thread-history-slot")).toHaveCount(0);
-  const afterFastRead = await historyGeometry(body, "Question 40");
-  console.log("history-fast-completion-geometry", JSON.stringify({ before: beforeFastRead, after: afterFastRead }));
-  await expectAnchorCoordinate(body, "Question 40", beforeFastRead.anchorTop);
-  const fastSpacing = await historyBoundarySpacing(body, "Question 40", "Question 41");
-  expect(Math.abs(fastSpacing.boundaryGap! - fastSpacing.referenceGap!)).toBeLessThan(1);
-  await page.clock.resume();
-  await stableLayout(body);
-  await expectAnchorCoordinate(body, "Question 40", beforeFastRead.anchorTop);
-  const settledFastSpacing = await historyBoundarySpacing(body, "Question 40", "Question 41");
-  expect(Math.abs(settledFastSpacing.boundaryGap! - settledFastSpacing.referenceGap!)).toBeLessThan(1);
-  await expect(page.locator(".thread-history-slot")).toHaveCount(0);
-  await page.screenshot({ path: test.info().outputPath("history-fast-ready-hidden.png") });
-
-  history.useFastResponse(false);
-  await positionAtTop(body);
-  await stableLayout(body);
-  const atNewHead = await historyGeometry(body, "Question 28");
-  expect(atNewHead.firstKey).toBe("u28");
-  expect(atNewHead.slotBeforeKey).toBeNull();
-  expect(atNewHead.slotHeight).toBe(0);
-  await expect(header).toBeHidden();
-  expect(history.reads).toHaveLength(1);
-  await requestOlderWithWheel(body, history, 2);
-  await expect(header).toHaveAttribute("data-state", "loading");
-  const nextHeld = await expectHeld(body, "Question 28");
-  expect(nextHeld.slotBeforeKey).toBe("u28");
-  expect(nextHeld.anchorTop - atNewHead.anchorTop).toBeCloseTo(48, 0);
-  await completePrepend(history, body, "Question 16", "Question 28", nextHeld.anchorTop);
-  await expect(body.locator(".thread-history-slot")).toHaveCount(0);
-  expect(history.reads).toEqual([
-    "?limit=120&before=40&include_model_requests=1&context_graph_encoding=references-v1",
-    "?limit=120&before=28&include_model_requests=1&context_graph_encoding=references-v1",
-  ]);
+test("exhausted states stay confined to real boundaries across middle reading, final fetch, and local cached windows", async ({ context }) => {
+  test.setTimeout(120_000);
+  {
+    const page = await context.newPage();
+    try {
+      const history = await installHistory(page, 0, 52);
+      await page.goto("/browser/fixture.html?case=history-boundary");
+      const body = page.getByTestId("thread-message-region");
+      const exhausted = page.getByText("No earlier messages", { exact: true });
+      await expect(body.getByText("Question 51", { exact: true })).toBeAttached();
+      await stableLayout(body);
+      await expect(exhausted).toHaveCount(0);
+      await body.evaluate((node) => {
+        node.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+        node.scrollTop = Math.round((node.scrollHeight - node.clientHeight) / 2);
+      });
+      await stableLayout(body);
+      const middle = await body.evaluate((node) => node.scrollTop);
+      expect(middle).toBeGreaterThan(48);
+      expect(middle).toBeLessThan(await body.evaluate((node) => node.scrollHeight - node.clientHeight - 48));
+      await expect(exhausted).toHaveCount(0);
+      await body.hover();
+      await page.mouse.wheel(0, -32);
+      await expect.poll(() => body.evaluate((node) => node.scrollTop)).toBeLessThan(middle);
+      await expect(exhausted).toHaveCount(0);
+      await page.mouse.wheel(0, 64);
+      await expect.poll(() => body.evaluate((node) => node.scrollTop)).toBeGreaterThan(middle);
+      await expect(exhausted).toHaveCount(0);
+      await expect(body.locator(".thread-history-slot")).toHaveCount(0);
+      expect(await displacement(body)).toBe(0);
+      expect(history.reads).toHaveLength(0);
+      await page.screenshot({ path: test.info().outputPath("history-middle-no-exhausted.png") });
+    } finally {
+      await page.close();
+    }
+  }
+  {
+    const page = await context.newPage();
+    try {
+      const history = await installHistory(page, 4);
+      const { body } = await openSettledHistory(page);
+      const exhausted = page.locator('.thread-history-status[data-state="exhausted"]');
+      await expect(exhausted).toHaveCount(0);
+      await positionAtTop(body);
+      await requestOlderWithWheel(body, history, 1);
+      const held = await expectHeld(body, "Question 4");
+      history.complete();
+      await expect(body.getByText("Question 0", { exact: true })).toBeAttached();
+      await stableLayout(body);
+      await expectAnchorCoordinate(body, "Question 4", held.anchorTop);
+      const completionReadingDeltaPx = (await anchorTop(body, "Question 4")) - held.anchorTop;
+      expect(Math.abs(completionReadingDeltaPx)).toBeLessThan(1);
+      await body.evaluate((node) => { node.scrollTop = 0; node.dispatchEvent(new Event("scroll")); });
+      await stableLayout(body);
+      await expect(exhausted).toBeVisible();
+      await expect(body.locator(".thread-history-slot")).toHaveCount(0);
+      const spacing = await historyBoundarySpacing(body, "Question 4", "Question 5");
+      console.log("history-exhausted-spacing", JSON.stringify({ ...spacing, readingDeltaPx: completionReadingDeltaPx }));
+      expect(Math.abs(spacing.boundaryGap! - spacing.referenceGap!)).toBeLessThan(1);
+      expect(spacing.slotCount).toBe(0);
+      await page.screenshot({ path: test.info().outputPath("history-exhausted-reclaimed-at-boundary.png") });
+      await body.hover();
+      await page.mouse.wheel(0, 600);
+      await stableLayout(body);
+      await expect(exhausted).toHaveCount(0);
+      await expect(body.locator(".thread-history-slot")).toHaveCount(0);
+      expect(await displacement(body)).toBe(0);
+      expect(history.reads).toHaveLength(1);
+      await page.screenshot({ path: test.info().outputPath("history-exhausted-not-floating-in-middle.png") });
+    } finally {
+      await page.close();
+    }
+  }
+  {
+    const page = await context.newPage();
+    try {
+      const history = await installHistory(page);
+      await page.goto("/browser/fixture.html?case=history-boundary&local=1");
+      const body = page.getByTestId("thread-message-region");
+      await expect(body.getByText("Cached message 160", { exact: true })).toBeAttached();
+      await stableLayout(body);
+      const localAnchor = await positionAtTop(body);
+      await expect(body.getByText("Cached message 40", { exact: true })).toBeAttached();
+      await stableLayout(body);
+      await test.info().attach("local-window-anchor", { body: JSON.stringify({
+        before: localAnchor, after: await anchorTop(body, "Cached message 160"),
+      }), contentType: "application/json" });
+      await expect(page.locator('.thread-history-status[data-state="exhausted"]')).toHaveCount(0);
+      await positionAtTop(body);
+      await expect(body.getByText("Cached message 0", { exact: true })).toBeAttached();
+      await positionAtTop(body);
+      const exhausted = page.locator('.thread-history-status[data-state="exhausted"]');
+      await expect(exhausted).toHaveCount(0);
+      await body.hover();
+      await page.mouse.wheel(0, -120);
+      await expect(exhausted).toBeInViewport();
+      await expect(exhausted).toHaveCount(0);
+      expect(history.reads).toHaveLength(0);
+      await expect(page.locator('.thread-history-status[data-state="loading"]')).toHaveCount(0);
+    } finally {
+      await page.close();
+    }
+  }
 });
 
-test("ordinary middle reading never reveals an exhausted overlay, even when the complete beginning is cached", async ({ page }) => {
-  const history = await installHistory(page, 0, 52);
-  await page.goto("/browser/fixture.html?case=history-boundary");
-  const body = page.getByTestId("thread-message-region");
-  const exhausted = page.getByText("No earlier messages", { exact: true });
-  await expect(body.getByText("Question 51", { exact: true })).toBeAttached();
-  await stableLayout(body);
-  await expect(exhausted).toHaveCount(0);
-  await body.evaluate((node) => {
-    node.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
-    node.scrollTop = Math.round((node.scrollHeight - node.clientHeight) / 2);
-  });
-  await stableLayout(body);
-  const middle = await body.evaluate((node) => node.scrollTop);
-  expect(middle).toBeGreaterThan(48);
-  expect(middle).toBeLessThan(await body.evaluate((node) => node.scrollHeight - node.clientHeight - 48));
-  await expect(exhausted).toHaveCount(0);
-  await body.hover();
-  await page.mouse.wheel(0, -32);
-  await expect.poll(() => body.evaluate((node) => node.scrollTop)).toBeLessThan(middle);
-  await expect(exhausted).toHaveCount(0);
-  await page.mouse.wheel(0, 64);
-  await expect.poll(() => body.evaluate((node) => node.scrollTop)).toBeGreaterThan(middle);
-  await expect(exhausted).toHaveCount(0);
-  await expect(body.locator(".thread-history-slot")).toHaveCount(0);
-  expect(await displacement(body)).toBe(0);
-  expect(history.reads).toHaveLength(0);
-  await page.screenshot({ path: test.info().outputPath("history-middle-no-exhausted.png") });
-});
-
-test("a successful exhausted result reclaims its slot and stays at the real history boundary", async ({ page }) => {
-  const history = await installHistory(page, 4);
-  const { body } = await openSettledHistory(page);
-  const exhausted = page.locator('.thread-history-status[data-state="exhausted"]');
-  await expect(exhausted).toHaveCount(0);
-  await positionAtTop(body);
-  await requestOlderWithWheel(body, history, 1);
-  const held = await expectHeld(body, "Question 4");
-  history.complete();
-  await expect(body.getByText("Question 0", { exact: true })).toBeAttached();
-  await stableLayout(body);
-  await expectAnchorCoordinate(body, "Question 4", held.anchorTop);
-  const completionReadingDeltaPx = (await anchorTop(body, "Question 4")) - held.anchorTop;
-  expect(Math.abs(completionReadingDeltaPx)).toBeLessThan(1);
-  await body.evaluate((node) => { node.scrollTop = 0; node.dispatchEvent(new Event("scroll")); });
-  await stableLayout(body);
-  await expect(exhausted).toBeVisible();
-  await expect(body.locator(".thread-history-slot")).toHaveCount(0);
-  const spacing = await historyBoundarySpacing(body, "Question 4", "Question 5");
-  console.log("history-exhausted-spacing", JSON.stringify({ ...spacing, readingDeltaPx: completionReadingDeltaPx }));
-  expect(Math.abs(spacing.boundaryGap! - spacing.referenceGap!)).toBeLessThan(1);
-  expect(spacing.slotCount).toBe(0);
-  await page.screenshot({ path: test.info().outputPath("history-exhausted-reclaimed-at-boundary.png") });
-  await body.hover();
-  await page.mouse.wheel(0, 600);
-  await stableLayout(body);
-  await expect(exhausted).toHaveCount(0);
-  await expect(body.locator(".thread-history-slot")).toHaveCount(0);
-  expect(await displacement(body)).toBe(0);
-  expect(history.reads).toHaveLength(1);
-  await page.screenshot({ path: test.info().outputPath("history-exhausted-not-floating-in-middle.png") });
-});
-
-for (const reducedMotion of ["no-preference", "reduce"] as const) {
-  test(`exhausted hints follow wheel and touch feedback, including settlement (${reducedMotion})`, async ({ page, browser, baseURL }) => {
-    await page.emulateMedia({ reducedMotion });
-    const reads = await installShortHistory(page);
-    await page.goto("/browser/fixture.html?case=history-boundary");
-    const body = page.getByTestId("thread-message-region");
-    const hint = page.getByText("No earlier messages", { exact: true });
-    await expect(body.getByText("Short answer.", { exact: true })).toBeVisible();
-    await stableLayout(body);
-    expect(await body.evaluate((node) => node.scrollHeight <= node.clientHeight)).toBe(true);
-    await expect(hint).toHaveCount(0);
-    await page.screenshot({ path: test.info().outputPath("exhausted-at-rest.png") });
-    await body.hover();
-    await page.mouse.wheel(80, 0);
-    await expect(hint).toHaveCount(0);
-    for (let attempt = 0; attempt < 2; attempt++) {
+test("exhausted hints follow wheel and touch feedback across motion preferences", async ({ context, browser, baseURL }) => {
+  test.setTimeout(120_000);
+  for (const reducedMotion of ["no-preference", "reduce"] as const) {
+    const page = await context.newPage();
+    try {
+      await page.emulateMedia({ reducedMotion });
+      const reads = await installShortHistory(page);
+      await page.goto("/browser/fixture.html?case=history-boundary");
+      const body = page.getByTestId("thread-message-region");
+      const hint = page.getByText("No earlier messages", { exact: true });
+      await expect(body.getByText("Short answer.", { exact: true })).toBeVisible();
+      await stableLayout(body);
+      expect(await body.evaluate((node) => node.scrollHeight <= node.clientHeight)).toBe(true);
+      await expect(hint).toHaveCount(0);
+      await page.screenshot({ path: test.info().outputPath(`exhausted-at-rest-${reducedMotion}.png`) });
+      await body.hover();
+      await page.mouse.wheel(80, 0);
+      await expect(hint).toHaveCount(0);
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await page.mouse.wheel(0, -120);
+        await expect(hint).toBeVisible();
+        if (reducedMotion === "reduce") expect(await displacement(body)).toBe(0);
+        else await expect.poll(() => displacement(body)).toBeGreaterThan(0);
+        if (attempt === 0) await page.screenshot({ path: test.info().outputPath(`exhausted-wheel-${reducedMotion}.png`) });
+        await expect(hint).toHaveCount(0);
+        expect(await displacement(body)).toBe(0);
+        expect(await body.evaluate((node) => node.scrollTop)).toBe(0);
+      }
+      expect(reads()).toBe(1);
+      await page.reload();
+      await expect(body.getByText("Short answer.", { exact: true })).toBeVisible();
+      await expect(hint).toHaveCount(0);
+      await body.hover();
       await page.mouse.wheel(0, -120);
       await expect(hint).toBeVisible();
-      if (reducedMotion === "reduce") expect(await displacement(body)).toBe(0);
-      else await expect.poll(() => displacement(body)).toBeGreaterThan(0);
-      if (attempt === 0) await page.screenshot({ path: test.info().outputPath("exhausted-wheel.png") });
+      await page.getByRole("button", { name: "Switch conversation" }).click();
       await expect(hint).toHaveCount(0);
       expect(await displacement(body)).toBe(0);
-      expect(await body.evaluate((node) => node.scrollTop)).toBe(0);
+    } finally {
+      await page.close();
     }
-    expect(reads()).toBe(1);
-    await page.reload();
-    await expect(body.getByText("Short answer.", { exact: true })).toBeVisible();
-    await expect(hint).toHaveCount(0);
-    await body.hover();
-    await page.mouse.wheel(0, -120);
-    await expect(hint).toBeVisible();
-    await page.getByRole("button", { name: "Switch conversation" }).click();
-    await expect(hint).toHaveCount(0);
-    expect(await displacement(body)).toBe(0);
 
-    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion, baseURL });
+    const touchContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion, baseURL });
     try {
-      const touchPage = await context.newPage();
+      const touchPage = await touchContext.newPage();
       const touchReads = await installShortHistory(touchPage);
       await touchPage.goto("/browser/fixture.html?case=history-boundary");
       const touchBody = touchPage.getByTestId("thread-message-region");
@@ -963,7 +1069,7 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
       await expect(touchBody.getByText("Short answer.", { exact: true })).toBeVisible();
       await stableLayout(touchBody);
       await expect(touchHint).toHaveCount(0);
-      const cdp = await context.newCDPSession(touchPage);
+      const cdp = await touchContext.newCDPSession(touchPage);
       const touch = (type: "touchStart" | "touchMove" | "touchEnd", y = 200) => cdp.send("Input.dispatchTouchEvent", {
         type, touchPoints: type === "touchEnd" ? [] : [{ x: 180, y, id: 1 }],
       });
@@ -972,97 +1078,224 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
       await expect(touchHint).toBeVisible();
       if (reducedMotion === "reduce") expect(await displacement(touchBody)).toBe(0);
       else expect(await displacement(touchBody)).toBeGreaterThan(0);
-      await touchPage.screenshot({ path: test.info().outputPath("exhausted-touch.png") });
+      await touchPage.screenshot({ path: test.info().outputPath(`exhausted-touch-${reducedMotion}.png`) });
       await touch("touchEnd");
       await expect(touchHint).toHaveCount(0);
       expect(await displacement(touchBody)).toBe(0);
       expect(touchReads()).toBe(1);
-    } finally { await context.close(); }
-  });
-}
-
-test("local cached windows expand without network loading and only the complete beginning is exhausted", async ({ page }) => {
-  const history = await installHistory(page);
-  await page.goto("/browser/fixture.html?case=history-boundary&local=1");
-  const body = page.getByTestId("thread-message-region");
-  await expect(body.getByText("Cached message 160", { exact: true })).toBeAttached();
-  await stableLayout(body);
-  const localAnchor = await positionAtTop(body);
-  await expect(body.getByText("Cached message 40", { exact: true })).toBeAttached();
-  await stableLayout(body);
-  await test.info().attach("local-window-anchor", { body: JSON.stringify({
-    before: localAnchor, after: await anchorTop(body, "Cached message 160"),
-  }), contentType: "application/json" });
-  await expect(page.locator('.thread-history-status[data-state="exhausted"]')).toHaveCount(0);
-  await positionAtTop(body);
-  await expect(body.getByText("Cached message 0", { exact: true })).toBeAttached();
-  await positionAtTop(body);
-  const exhausted = page.locator('.thread-history-status[data-state="exhausted"]');
-  await expect(exhausted).toHaveCount(0);
-  await body.hover();
-  await page.mouse.wheel(0, -120);
-  await expect(exhausted).toBeInViewport();
-  await expect(exhausted).toHaveCount(0);
-  expect(history.reads).toHaveLength(0);
-  await expect(page.locator('.thread-history-status[data-state="loading"]')).toHaveCount(0);
+    } finally { await touchContext.close(); }
+  }
 });
 
-test("navigation-window loading and errors remain visible and retry uses the navigation request owner", async ({ page }) => {
-  const history = await installHistory(page);
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/browser/fixture.html?case=history-boundary&navigate=1");
-  const body = page.getByTestId("thread-message-region");
-  await expect(body).toBeVisible();
-  const rail = page.getByTestId("prompt-rail-scroll");
-  await rail.getByRole("button").first().focus();
-  await page.keyboard.press("Home");
-  await page.getByRole("button", { name: "Jump to message: Question 38", exact: true }).click();
-  await expect(page.locator('.thread-history-status[data-state="loading"]')).toBeInViewport();
-  await expect(body.locator(".thread-history-slot")).toHaveCount(0);
-  history.complete();
-  await expect(body.getByText("Question 38", { exact: true })).toBeInViewport();
-  await stableLayout(body);
-  await body.hover();
-  await page.mouse.wheel(0, 10000);
-  await expect.poll(() => history.reads.length).toBe(2);
-  await expect(page.locator('.thread-history-status[data-state="loading"]')).toBeInViewport();
-  await expect(body.locator(".thread-history-slot")).toHaveCount(0);
-  history.complete();
-  await expect(body.getByText("Question 51", { exact: true })).toBeAttached();
-  await stableLayout(body);
-  await positionAtTop(body);
-  await requestOlderWithWheel(body, history, 3);
-  await expect(page.locator('.thread-history-status[data-state="loading"]')).toBeInViewport();
-  const held = await expectHeld(body, "Question 38");
-  await page.mouse.wheel(0, -80);
-  await stableLayout(body);
-  const afterRetryPressure = await historyGeometry(body, "Question 38");
-  console.log("history-navigation-pressure-settled", JSON.stringify({ held, afterRetryPressure }));
-  await expectCoordinates(body, "Question 38", held);
-  expect(history.reads).toHaveLength(3);
-  history.complete("error");
-  await page.getByRole("button", { name: "Loading failed. Retry", exact: true }).click();
-  await expect.poll(() => history.reads.length).toBe(4);
-  const beforeRetryCompletion = await historyGeometry(body, "Question 38");
-  history.complete();
-  await expect(body.getByText("Question 26", { exact: true })).toBeAttached();
-  await expect(page.locator('.thread-history-status[data-state="loading"]')).toHaveCount(0);
-  await expect(page.locator(".thread-history-status")).toHaveCount(0);
-  await expect(body.locator(".thread-history-slot")).toHaveCount(0);
-  await stableLayout(body);
-  const afterRetryCompletion = await historyGeometry(body, "Question 38");
-  console.log("history-navigation-retry-completion", JSON.stringify({ beforeRetryCompletion, afterRetryCompletion }));
-  await expectAnchorCoordinate(body, "Question 38", held.anchorTop);
-  const navigationSpacing = await historyBoundarySpacing(body, "Question 38", "Question 39");
-  expect(Math.abs(navigationSpacing.boundaryGap! - navigationSpacing.referenceGap!)).toBeLessThan(1);
-  await positionAtTop(body);
-  await expect(page.locator('.thread-history-status[data-state="loading"]')).toHaveCount(0);
-  expect(history.reads).toEqual([
-    "?limit=24&after=38&include_model_requests=1&context_graph_encoding=references-v1",
-    "?limit=24&after=50&include_model_requests=1&context_graph_encoding=references-v1",
-    "?limit=24&before=38&include_model_requests=1&context_graph_encoding=references-v1",
-    "?limit=24&before=38&include_model_requests=1&context_graph_encoding=references-v1",
-  ]);
+test("navigation-window and cross-path rail jumps keep feedback visible and retry with the right owner", async ({ context }) => {
+  test.setTimeout(120_000);
+  {
+    const page = await context.newPage();
+    try {
+      const history = await installHistory(page);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto("/browser/fixture.html?case=history-boundary&navigate=1");
+      const body = page.getByTestId("thread-message-region");
+      await expect(body).toBeVisible();
+      const rail = page.getByTestId("prompt-rail-scroll");
+      await rail.getByRole("button").first().focus();
+      await page.keyboard.press("Home");
+      await page.getByRole("button", { name: "Jump to message: Question 38", exact: true }).click();
+      await expect(page.locator('.thread-history-status[data-state="loading"]')).toBeInViewport();
+      await expect(body.locator(".thread-history-slot")).toHaveCount(0);
+      history.complete();
+      await expect(body.getByText("Question 38", { exact: true })).toBeInViewport();
+      await stableLayout(body);
+      await body.hover();
+      await page.mouse.wheel(0, 10000);
+      await expect.poll(() => history.reads.length).toBe(2);
+      await expect(page.locator('.thread-history-status[data-state="loading"]')).toBeInViewport();
+      await expect(body.locator(".thread-history-slot")).toHaveCount(0);
+      history.complete();
+      await expect(body.getByText("Question 51", { exact: true })).toBeAttached();
+      await stableLayout(body);
+      await positionAtTop(body);
+      await requestOlderWithWheel(body, history, 3);
+      await expect(page.locator('.thread-history-status[data-state="loading"]')).toBeInViewport();
+      const held = await expectHeld(body, "Question 38");
+      await page.mouse.wheel(0, -80);
+      await stableLayout(body);
+      const afterRetryPressure = await historyGeometry(body, "Question 38");
+      console.log("history-navigation-pressure-settled", JSON.stringify({ held, afterRetryPressure }));
+      await expectCoordinates(body, "Question 38", held);
+      expect(history.reads).toHaveLength(3);
+      history.complete("error");
+      await page.getByRole("button", { name: "Loading failed. Retry", exact: true }).click();
+      await expect.poll(() => history.reads.length).toBe(4);
+      const beforeRetryCompletion = await historyGeometry(body, "Question 38");
+      history.complete();
+      await expect(body.getByText("Question 26", { exact: true })).toBeAttached();
+      await expect(page.locator('.thread-history-status[data-state="loading"]')).toHaveCount(0);
+      await expect(page.locator(".thread-history-status")).toHaveCount(0);
+      await expect(body.locator(".thread-history-slot")).toHaveCount(0);
+      await stableLayout(body);
+      const afterRetryCompletion = await historyGeometry(body, "Question 38");
+      console.log("history-navigation-retry-completion", JSON.stringify({ beforeRetryCompletion, afterRetryCompletion }));
+      await expectAnchorCoordinate(body, "Question 38", held.anchorTop);
+      const navigationSpacing = await historyBoundarySpacing(body, "Question 38", "Question 39");
+      expect(Math.abs(navigationSpacing.boundaryGap! - navigationSpacing.referenceGap!)).toBeLessThan(1);
+      await positionAtTop(body);
+      await expect(page.locator('.thread-history-status[data-state="loading"]')).toHaveCount(0);
+      expect(history.reads).toEqual([
+        "?limit=24&after=38&include_model_requests=1&context_graph_encoding=references-v1",
+        "?limit=24&after=50&include_model_requests=1&context_graph_encoding=references-v1",
+        "?limit=24&before=38&include_model_requests=1&context_graph_encoding=references-v1",
+        "?limit=24&before=38&include_model_requests=1&context_graph_encoding=references-v1",
+      ]);
+    } finally {
+      await page.close();
+    }
+  }
+  {
+    const page = await context.newPage();
+    try {
+      const history = await installHistory(page);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      const { body, slot } = await openSettledHistory(page, "&navigate=1");
+      await positionAtTop(body);
+      await requestOlderWithWheel(body, history, 1);
+      history.complete();
+      await expect(body.getByText("Question 28", { exact: true })).toBeAttached();
+      await expect(slot).toHaveCount(0);
+      await body.hover();
+      await page.mouse.wheel(0, 128);
+      // Start the replacement away from the old bottom so setup cannot prefetch newer.
+      await positionAtTop(body);
+      await stableLayout(body);
+      await expect(slot).toHaveCount(0);
+
+      await jumpViaRail(page, 10);
+      await expect.poll(() => history.reads.length).toBe(2);
+      await expect(page.locator('.thread-history-status[data-state="loading"]')).toBeInViewport();
+      await expect(slot.locator('.thread-history-status[data-state="loading"]')).toHaveCount(0);
+      history.complete("error");
+      const retry = page.getByRole("button", { name: "Loading failed. Retry", exact: true });
+      await expect(retry).toBeInViewport();
+      await expect(slot.locator('.thread-history-status[data-state="error"]')).toHaveCount(0);
+      await retry.click();
+      await expect.poll(() => history.reads.length).toBe(3);
+      await expect(page.locator('.thread-history-status[data-state="loading"]')).toBeInViewport();
+      expect(history.reads).toEqual([
+        "?limit=120&before=40&include_model_requests=1&context_graph_encoding=references-v1",
+        "?limit=24&after=10&include_model_requests=1&context_graph_encoding=references-v1",
+        "?limit=24&after=10&include_model_requests=1&context_graph_encoding=references-v1",
+      ]);
+      history.complete();
+      await expect(body.getByText("Question 10", { exact: true })).toBeInViewport();
+      await expect(page.locator('.thread-history-status[data-state="loading"]')).toHaveCount(0);
+      await expect(retry).toHaveCount(0);
+    } finally {
+      await page.close();
+    }
+  }
+  {
+    const page = await context.newPage();
+    try {
+      const history = await installHistory(page);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      const { body, slot } = await openSettledHistory(page, "&navigate=1");
+      await positionAtTop(body);
+      await stableLayout(body);
+      await jumpViaRail(page, 10);
+      await expect.poll(() => history.reads.length).toBe(1);
+      history.complete();
+      await expect(body.getByText("Question 10", { exact: true })).toBeInViewport();
+      await stableLayout(body);
+      await positionAtTop(body);
+      await requestOlderWithWheel(body, history, 2);
+      history.complete();
+      await expect(body.getByText("Question 0", { exact: true })).toBeAttached();
+      await expect(slot).toHaveCount(0);
+      await expect.poll(() => displacement(body)).toBe(0);
+      await body.hover();
+      await page.mouse.wheel(0, 128);
+      await expect(slot).toHaveCount(0);
+      await page.mouse.wheel(0, 10000);
+      await expect.poll(() => history.reads.length).toBe(3);
+      await expect(page.locator('.thread-history-status[data-state="loading"]')).toBeInViewport();
+      await expect(slot.locator('.thread-history-status[data-state="loading"]')).toHaveCount(0);
+      history.complete("error");
+      const retry = page.getByRole("button", { name: "Loading failed. Retry", exact: true });
+      await expect(retry).toBeInViewport();
+      await expect(slot.locator('.thread-history-status[data-state="error"]')).toHaveCount(0);
+      await stableLayout(body);
+      expect(history.reads).toHaveLength(3);
+      await body.hover();
+      await page.mouse.wheel(0, 120);
+      await expect.poll(() => history.reads.length).toBe(4);
+      await expect(page.locator('.thread-history-status[data-state="loading"]')).toBeInViewport();
+      expect(history.reads).toEqual([
+        "?limit=24&after=10&include_model_requests=1&context_graph_encoding=references-v1",
+        "?limit=24&before=10&include_model_requests=1&context_graph_encoding=references-v1",
+        "?limit=24&after=22&include_model_requests=1&context_graph_encoding=references-v1",
+        "?limit=24&after=22&include_model_requests=1&context_graph_encoding=references-v1",
+      ]);
+      history.complete();
+      await expect(body.getByText("Question 33", { exact: true })).toBeAttached();
+      await expect(page.locator('.thread-history-status[data-state="loading"]')).toHaveCount(0);
+      await expect(retry).toHaveCount(0);
+    } finally {
+      await page.close();
+    }
+  }
+  {
+    const page = await context.newPage();
+    try {
+      const history = await installHistory(page);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      const body = page.getByTestId("thread-message-region");
+      const retry = page.getByRole("button", { name: "Loading failed. Retry", exact: true });
+      for (const destination of ["latest", "loaded prompt"] as const) {
+        await test.step(destination, async () => {
+          const initialReads = history.reads.length;
+          await openSettledHistory(page, "&navigate=1");
+          await positionAtTop(body);
+          await requestOlderWithWheel(body, history, initialReads + 1);
+          history.complete("error");
+          await expect(retry).toBeInViewport();
+          await expectHeld(body, "Question 40");
+
+          if (destination === "latest") {
+            await page.getByRole("button", { name: "Scroll to bottom", exact: true }).click();
+            await expect(body.getByText("Question 51", { exact: true })).toBeInViewport();
+          } else {
+            await jumpViaRail(page, 46);
+            await expect(body.getByText("Question 46", { exact: true })).toBeInViewport();
+          }
+          await stableLayout(body);
+          await expect.soft(page.locator('.thread-viewport-frame > .thread-history-status[data-state="error"]')).toHaveCount(0, { timeout: 1000 });
+          await expect.soft(retry).not.toBeInViewport({ timeout: 1000 });
+          await body.hover();
+          await page.mouse.wheel(0, -64);
+          await stableLayout(body);
+          await expect.soft(retry).not.toBeInViewport({ timeout: 1000 });
+          expect(history.reads).toHaveLength(initialReads + 1);
+
+          await positionAtTop(body);
+          await retry.focus();
+          await expect(retry).toBeInViewport();
+          expect(history.reads).toHaveLength(initialReads + 1);
+          await retry.click();
+          await expect.poll(() => history.reads.length).toBe(initialReads + 2);
+          expect(history.reads.slice(initialReads)).toEqual([
+            "?limit=120&before=40&include_model_requests=1&context_graph_encoding=references-v1",
+            "?limit=120&before=40&include_model_requests=1&context_graph_encoding=references-v1",
+          ]);
+          history.complete();
+          await expect(body.getByText("Question 28", { exact: true })).toBeAttached();
+          await expect(body.locator(".thread-history-slot")).toHaveCount(0);
+          await expect(page.locator('.thread-history-status[data-state="loading"]')).toHaveCount(0);
+        });
+      }
+    } finally {
+      await page.close();
+    }
+  }
 });
 
 async function jumpViaRail(page: Page, index: number) {
@@ -1073,204 +1306,87 @@ async function jumpViaRail(page: Page, index: number) {
   await rail.getByRole("button", { name: `Jump to message: Question ${index}`, exact: true }).click();
 }
 
-test("failed Blocks animate without visible error text; pulling retries once and pending input cannot duplicate the request", async ({ page }) => {
-  const history = await installHistory(page);
-  const { body, header, slot } = await openSettledHistory(page);
-  await positionAtTop(body);
-  await requestOlderWithWheel(body, history, 1);
-  const held = await expectHeld(body, "Question 40");
-  expect(held.slotBeforeKey).toBe("u40");
-  history.complete("error");
-  await expect(header).toHaveAttribute("data-state", "error");
-  const retry = page.getByRole("button", { name: "Loading failed. Retry", exact: true });
-  const blocks = retry.locator(".thread-history-blocks");
-  await expect(blocks).toBeInViewport();
-  await expect(blocks).toHaveCSS("color", "rgb(185, 28, 28)");
-  await expect(blocks.locator("span").first()).not.toHaveCSS("animation-name", "none");
-  await expectHeaderInsideSlot(body);
-  await expectNoVisibleHistoryText(header);
-  await expect(page.getByRole("tooltip")).toHaveCount(0);
-  await stableLayout(body);
-  await expectCoordinates(body, "Question 40", held);
-  expect(history.reads).toHaveLength(1);
+test("failed Blocks animate without visible text, dedupe retries, and use theme loading/error colors", async ({ page, browser }) => {
+  {
+    const history = await installHistory(page);
+    const { body, header, slot } = await openSettledHistory(page);
+    await positionAtTop(body);
+    await requestOlderWithWheel(body, history, 1);
+    const held = await expectHeld(body, "Question 40");
+    expect(held.slotBeforeKey).toBe("u40");
+    history.complete("error");
+    await expect(header).toHaveAttribute("data-state", "error");
+    const retry = page.getByRole("button", { name: "Loading failed. Retry", exact: true });
+    const blocks = retry.locator(".thread-history-blocks");
+    await expect(blocks).toBeInViewport();
+    await expect(blocks).toHaveCSS("color", "rgb(185, 28, 28)");
+    await expect(blocks.locator("span").first()).not.toHaveCSS("animation-name", "none");
+    await expectHeaderInsideSlot(body);
+    await expectNoVisibleHistoryText(header);
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+    await stableLayout(body);
+    await expectCoordinates(body, "Question 40", held);
+    expect(history.reads).toHaveLength(1);
 
-  await requestOlderWithWheel(body, history, 2);
-  await expect(header).toHaveAttribute("data-state", "loading");
-  await page.mouse.wheel(0, -120);
-  await page.mouse.wheel(0, -80);
-  await body.evaluate((node) => { node.tabIndex = 0; node.focus({ preventScroll: true }); });
-  await page.keyboard.press("ArrowUp");
-  await stableLayout(body);
-  await expect(slot).toHaveCSS("height", "48px");
-  await expect.poll(() => displacement(body)).toBe(0);
-  expect((await historyGeometry(body, "Question 40")).slotBeforeKey).toBe("u40");
-  await expectCoordinates(body, "Question 40", held);
-  expect(history.reads).toEqual([
-    "?limit=120&before=40&include_model_requests=1&context_graph_encoding=references-v1",
-    "?limit=120&before=40&include_model_requests=1&context_graph_encoding=references-v1",
-  ]);
+    await requestOlderWithWheel(body, history, 2);
+    await expect(header).toHaveAttribute("data-state", "loading");
+    await page.mouse.wheel(0, -120);
+    await page.mouse.wheel(0, -80);
+    await body.evaluate((node) => { node.tabIndex = 0; node.focus({ preventScroll: true }); });
+    await page.keyboard.press("ArrowUp");
+    await stableLayout(body);
+    await expect(slot).toHaveCSS("height", "48px");
+    await expect.poll(() => displacement(body)).toBe(0);
+    expect((await historyGeometry(body, "Question 40")).slotBeforeKey).toBe("u40");
+    await expectCoordinates(body, "Question 40", held);
+    expect(history.reads).toEqual([
+      "?limit=120&before=40&include_model_requests=1&context_graph_encoding=references-v1",
+      "?limit=120&before=40&include_model_requests=1&context_graph_encoding=references-v1",
+    ]);
 
-  history.complete();
-  await expect(body.getByText("Question 28", { exact: true })).toBeAttached();
-  await expect(header).toHaveCount(0);
-  await expect(blocks).toHaveCount(0);
-  await stableLayout(body);
-  await expect(slot).toHaveCount(0);
-  expect((await historyGeometry(body, "Question 40")).slotBeforeKey).toBeNull();
-  await expectAnchorCoordinate(body, "Question 40", held.anchorTop);
-  expect(history.reads).toHaveLength(2);
-});
-
-test("cross-path unloaded rail jump has visible navigation feedback outside a scrolled-away older slot", async ({ page }) => {
-  const history = await installHistory(page);
-  await page.setViewportSize({ width: 1440, height: 900 });
-  const { body, slot } = await openSettledHistory(page, "&navigate=1");
-  await positionAtTop(body);
-  await requestOlderWithWheel(body, history, 1);
-  history.complete();
-  await expect(body.getByText("Question 28", { exact: true })).toBeAttached();
-  await expect(slot).toHaveCount(0);
-  await body.hover();
-  await page.mouse.wheel(0, 128);
-  // Start the replacement away from the old bottom so setup cannot prefetch newer.
-  await positionAtTop(body);
-  await stableLayout(body);
-  await expect(slot).toHaveCount(0);
-
-  await jumpViaRail(page, 10);
-  await expect.poll(() => history.reads.length).toBe(2);
-  await expect(page.locator('.thread-history-status[data-state="loading"]')).toBeInViewport();
-  await expect(slot.locator('.thread-history-status[data-state="loading"]')).toHaveCount(0);
-  history.complete("error");
-  const retry = page.getByRole("button", { name: "Loading failed. Retry", exact: true });
-  await expect(retry).toBeInViewport();
-  await expect(slot.locator('.thread-history-status[data-state="error"]')).toHaveCount(0);
-  await retry.click();
-  await expect.poll(() => history.reads.length).toBe(3);
-  await expect(page.locator('.thread-history-status[data-state="loading"]')).toBeInViewport();
-  expect(history.reads).toEqual([
-    "?limit=120&before=40&include_model_requests=1&context_graph_encoding=references-v1",
-    "?limit=24&after=10&include_model_requests=1&context_graph_encoding=references-v1",
-    "?limit=24&after=10&include_model_requests=1&context_graph_encoding=references-v1",
-  ]);
-  history.complete();
-  await expect(body.getByText("Question 10", { exact: true })).toBeInViewport();
-  await expect(page.locator('.thread-history-status[data-state="loading"]')).toHaveCount(0);
-  await expect(retry).toHaveCount(0);
-});
-
-test("cross-path newer has visible navigation feedback and forward input retries newer after its older slot scrolls away", async ({ page }) => {
-  const history = await installHistory(page);
-  await page.setViewportSize({ width: 1440, height: 900 });
-  const { body, slot } = await openSettledHistory(page, "&navigate=1");
-  await positionAtTop(body);
-  await stableLayout(body);
-  await jumpViaRail(page, 10);
-  await expect.poll(() => history.reads.length).toBe(1);
-  history.complete();
-  await expect(body.getByText("Question 10", { exact: true })).toBeInViewport();
-  await stableLayout(body);
-  await positionAtTop(body);
-  await requestOlderWithWheel(body, history, 2);
-  history.complete();
-  await expect(body.getByText("Question 0", { exact: true })).toBeAttached();
-  await expect(slot).toHaveCount(0);
-  await expect.poll(() => displacement(body)).toBe(0);
-  await body.hover();
-  await page.mouse.wheel(0, 128);
-  await expect(slot).toHaveCount(0);
-  await page.mouse.wheel(0, 10000);
-  await expect.poll(() => history.reads.length).toBe(3);
-  await expect(page.locator('.thread-history-status[data-state="loading"]')).toBeInViewport();
-  await expect(slot.locator('.thread-history-status[data-state="loading"]')).toHaveCount(0);
-  history.complete("error");
-  const retry = page.getByRole("button", { name: "Loading failed. Retry", exact: true });
-  await expect(retry).toBeInViewport();
-  await expect(slot.locator('.thread-history-status[data-state="error"]')).toHaveCount(0);
-  await stableLayout(body);
-  expect(history.reads).toHaveLength(3);
-  await body.hover();
-  await page.mouse.wheel(0, 120);
-  await expect.poll(() => history.reads.length).toBe(4);
-  await expect(page.locator('.thread-history-status[data-state="loading"]')).toBeInViewport();
-  expect(history.reads).toEqual([
-    "?limit=24&after=10&include_model_requests=1&context_graph_encoding=references-v1",
-    "?limit=24&before=10&include_model_requests=1&context_graph_encoding=references-v1",
-    "?limit=24&after=22&include_model_requests=1&context_graph_encoding=references-v1",
-    "?limit=24&after=22&include_model_requests=1&context_graph_encoding=references-v1",
-  ]);
-  history.complete();
-  await expect(body.getByText("Question 33", { exact: true })).toBeAttached();
-  await expect(page.locator('.thread-history-status[data-state="loading"]')).toHaveCount(0);
-  await expect(retry).toHaveCount(0);
-});
-
-test("cross-path older errors never float after latest or a loaded rail jump, but boundary retry remains available", async ({ page }) => {
-  const history = await installHistory(page);
-  await page.setViewportSize({ width: 1440, height: 900 });
-  const body = page.getByTestId("thread-message-region");
-  const retry = page.getByRole("button", { name: "Loading failed. Retry", exact: true });
-  for (const destination of ["latest", "loaded prompt"] as const) {
-    await test.step(destination, async () => {
-      const initialReads = history.reads.length;
-      await openSettledHistory(page, "&navigate=1");
-      await positionAtTop(body);
-      await requestOlderWithWheel(body, history, initialReads + 1);
-      history.complete("error");
-      await expect(retry).toBeInViewport();
-      await expectHeld(body, "Question 40");
-
-      if (destination === "latest") {
-        await page.getByRole("button", { name: "Scroll to bottom", exact: true }).click();
-        await expect(body.getByText("Question 51", { exact: true })).toBeInViewport();
-      } else {
-        await jumpViaRail(page, 46);
-        await expect(body.getByText("Question 46", { exact: true })).toBeInViewport();
-      }
-      await stableLayout(body);
-      await expect.soft(page.locator('.thread-viewport-frame > .thread-history-status[data-state="error"]')).toHaveCount(0, { timeout: 1000 });
-      await expect.soft(retry).not.toBeInViewport({ timeout: 1000 });
-      await body.hover();
-      await page.mouse.wheel(0, -64);
-      await stableLayout(body);
-      await expect.soft(retry).not.toBeInViewport({ timeout: 1000 });
-      expect(history.reads).toHaveLength(initialReads + 1);
-
-      await positionAtTop(body);
-      await retry.focus();
-      await expect(retry).toBeInViewport();
-      expect(history.reads).toHaveLength(initialReads + 1);
-      await retry.click();
-      await expect.poll(() => history.reads.length).toBe(initialReads + 2);
-      expect(history.reads.slice(initialReads)).toEqual([
-        "?limit=120&before=40&include_model_requests=1&context_graph_encoding=references-v1",
-        "?limit=120&before=40&include_model_requests=1&context_graph_encoding=references-v1",
-      ]);
-      history.complete();
-      await expect(body.getByText("Question 28", { exact: true })).toBeAttached();
-      await expect(body.locator(".thread-history-slot")).toHaveCount(0);
-      await expect(page.locator('.thread-history-status[data-state="loading"]')).toHaveCount(0);
-    });
+    history.complete();
+    await expect(body.getByText("Question 28", { exact: true })).toBeAttached();
+    await expect(header).toHaveCount(0);
+    await expect(blocks).toHaveCount(0);
+    await stableLayout(body);
+    await expect(slot).toHaveCount(0);
+    expect((await historyGeometry(body, "Question 40")).slotBeforeKey).toBeNull();
+    await expectAnchorCoordinate(body, "Question 40", held.anchorTop);
+    expect(history.reads).toHaveLength(2);
   }
-});
 
-
-test("loading retains its slot and reading anchor at the tolerated top pixel", async ({ page }) => {
-  const history = await installHistory(page);
-  const { body, header } = await openSettledHistory(page);
-  // Home can reach the existing <=1px boundary before its native scroll reaches zero.
-  await body.evaluate((node) => {
-    node.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
-    node.scrollTop = 1;
-    node.dispatchEvent(new Event("scroll"));
-  });
-  await expect.poll(() => history.reads.length).toBe(1);
-  await expect(header).toHaveAttribute("data-state", "loading");
-  const held = await expectHeld(body, "Question 40");
-  expect(held.scrollTop).toBe(1);
-  expect(held.visibleHeight).toBeCloseTo(47, 0);
-  expect(held.headerTop).toBeCloseTo(held.frameTop - 1, 0);
-  await completePrepend(history, body, "Question 28", "Question 40", held.anchorTop);
+  for (const colorScheme of ["light", "dark"] as const) {
+    const colorContext = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme });
+    try {
+      const colorPage = await colorContext.newPage();
+      const history = await installHistory(colorPage);
+      await colorPage.goto(`http://127.0.0.1:${process.env.NANOBOT_BROWSER_TEST_PORT ?? 4178}/browser/fixture.html?case=history-boundary`);
+      if (colorScheme === "dark") await colorPage.locator("html").evaluate((node) => node.classList.add("dark"));
+      const body = colorPage.getByTestId("thread-message-region");
+      await expect(body).toBeVisible();
+      await stableLayout(body);
+      await positionAtTop(body);
+      await requestOlderWithWheel(body, history, 1);
+      const loadingBlocks = colorPage.locator('.thread-history-status[data-state="loading"] .thread-history-blocks');
+      const loadingColor = await loadingBlocks.evaluate((node) => getComputedStyle(node).color);
+      const mutedColor = await themeColor(loadingBlocks, "--muted-foreground");
+      expect(loadingColor).toBe(mutedColor);
+      history.complete("error");
+      const retry = colorPage.getByRole("button", { name: "Loading failed. Retry", exact: true });
+      const errorBlocks = retry.locator(".thread-history-blocks");
+      const errorColor = await errorBlocks.evaluate((node) => getComputedStyle(node).color);
+      const destructiveColor = await themeColor(errorBlocks, "--destructive");
+      expect(errorColor).toBe(destructiveColor);
+      expect(errorColor).not.toBe(loadingColor);
+      console.log(`history-colors ${colorScheme} loading=${loadingColor} error=${errorColor}`);
+      await test.info().attach(`history-colors-${colorScheme}`, {
+        body: JSON.stringify({ colorScheme, loadingColor, mutedColor, errorColor, destructiveColor }),
+        contentType: "application/json",
+      });
+    } finally {
+      await colorContext.close();
+    }
+  }
 });
 
 
@@ -1431,34 +1547,4 @@ async function expectAnchorCoordinate(body: Locator, text: string, expectedTop: 
 }
 
 
-test("history Blocks use muted loading and destructive error colors in light and dark themes", async ({ browser }) => {
-  for (const colorScheme of ["light", "dark"] as const) {
-    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme });
-    const page = await context.newPage();
-    const history = await installHistory(page);
-    await page.goto(`http://127.0.0.1:${process.env.NANOBOT_BROWSER_TEST_PORT ?? 4178}/browser/fixture.html?case=history-boundary`);
-    if (colorScheme === "dark") await page.locator("html").evaluate((node) => node.classList.add("dark"));
-    const body = page.getByTestId("thread-message-region");
-    await expect(body).toBeVisible();
-    await stableLayout(body);
-    await positionAtTop(body);
-    await requestOlderWithWheel(body, history, 1);
-    const loadingBlocks = page.locator('.thread-history-status[data-state="loading"] .thread-history-blocks');
-    const loadingColor = await loadingBlocks.evaluate((node) => getComputedStyle(node).color);
-    const mutedColor = await themeColor(loadingBlocks, "--muted-foreground");
-    expect(loadingColor).toBe(mutedColor);
-    history.complete("error");
-    const retry = page.getByRole("button", { name: "Loading failed. Retry", exact: true });
-    const errorBlocks = retry.locator(".thread-history-blocks");
-    const errorColor = await errorBlocks.evaluate((node) => getComputedStyle(node).color);
-    const destructiveColor = await themeColor(errorBlocks, "--destructive");
-    expect(errorColor).toBe(destructiveColor);
-    expect(errorColor).not.toBe(loadingColor);
-    console.log(`history-colors ${colorScheme} loading=${loadingColor} error=${errorColor}`);
-    await test.info().attach(`history-colors-${colorScheme}`, {
-      body: JSON.stringify({ colorScheme, loadingColor, mutedColor, errorColor, destructiveColor }),
-      contentType: "application/json",
-    });
-    await page.close();
-  }
-});
+

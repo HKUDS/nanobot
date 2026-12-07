@@ -129,61 +129,65 @@ def _make_sample_repo(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def test_transitive_a_to_b_to_c_and_string_monkeypatch(tmp_path: Path) -> None:
+def test_static_impact_graph_selection_and_isolation(tmp_path: Path) -> None:
     repo = _make_sample_repo(tmp_path)
-    result = analyze_impact(["nanobot/core/mod_a.py"], root=repo)
-    assert result["mode"] == "affected"
-    selected = set(result["selected_tests"])  # type: ignore[arg-type]
-    # Editing A must select tests for B, C, string monkeypatch on A, and architecture contract
+
+    # Transitive A -> B -> C, string monkeypatch, and architecture contract
+    transitive = analyze_impact(["nanobot/core/mod_a.py"], root=repo)
+    assert transitive["mode"] == "affected"
+    selected = set(transitive["selected_tests"])  # type: ignore[arg-type]
     assert "tests/core/test_mod_b.py" in selected
     assert "tests/core/test_mod_c.py" in selected
     assert "tests/core/test_string_patch.py" in selected
     assert "tests/architecture/test_boundaries.py" in selected
-    # Unrelated provider/channel/other tests are NOT selected
     assert "tests/providers/test_beta.py" not in selected
     assert "tests/unrelated/test_u0.py" not in selected
 
+    # Lazy barrel symbol isolation and TYPE_CHECKING skip
+    barrel = analyze_impact(["nanobot/providers/alpha.py"], root=repo)
+    assert barrel["mode"] == "affected"
+    barrel_selected = set(barrel["selected_tests"])  # type: ignore[arg-type]
+    assert "tests/providers/test_alpha.py" in barrel_selected
+    assert "tests/providers/test_registry.py" in barrel_selected
+    assert "tests/providers/test_beta.py" not in barrel_selected
+    assert "tests/core/test_typed_only.py" not in barrel_selected
 
-def test_lazy_barrel_symbol_isolation_and_type_checking_skip(tmp_path: Path) -> None:
-    repo = _make_sample_repo(tmp_path)
-    result = analyze_impact(["nanobot/providers/alpha.py"], root=repo)
-    assert result["mode"] == "affected"
-    selected = set(result["selected_tests"])  # type: ignore[arg-type]
-    assert "tests/providers/test_alpha.py" in selected
-    assert "tests/providers/test_registry.py" in selected
-    # Sibling provider behind the same barrel and TYPE_CHECKING-only consumer are not falsely coupled
-    assert "tests/providers/test_beta.py" not in selected
-    assert "tests/core/test_typed_only.py" not in selected
-
-
-def test_channel_plugin_isolation(tmp_path: Path) -> None:
-    repo = _make_sample_repo(tmp_path)
-    result = analyze_impact(["nanobot/channels/discord/runtime.py"], root=repo)
-    assert result["mode"] == "affected"
-    selected = set(result["selected_tests"])  # type: ignore[arg-type]
-    assert "nanobot/channels/discord/tests/test_discord.py" in selected
-    assert "tests/channels/test_channel_contract.py" in selected
-    assert "nanobot/channels/telegram/tests/test_telegram.py" not in selected
-    lanes = result["lanes"]
+    # Channel plugin isolation and Windows lane assignment
+    channel = analyze_impact(["nanobot/channels/discord/runtime.py"], root=repo)
+    assert channel["mode"] == "affected"
+    channel_selected = set(channel["selected_tests"])  # type: ignore[arg-type]
+    assert "nanobot/channels/discord/tests/test_discord.py" in channel_selected
+    assert "tests/channels/test_channel_contract.py" in channel_selected
+    assert "nanobot/channels/telegram/tests/test_telegram.py" not in channel_selected
+    lanes = channel["lanes"]
     assert isinstance(lanes, dict)
     assert lanes["windows_installers"] == []
     assert lanes["windows_update_jobs"] == []
     assert lanes["windows_process"] == []
     assert "nanobot/channels/discord/tests/test_discord.py" in lanes["windows_clients"]
 
+    # Subdirectory conftest affects only its subtree
+    conftest = analyze_impact(["tests/core/conftest.py"], root=repo)
+    assert conftest["mode"] == "affected"
+    conftest_selected = set(conftest["selected_tests"])  # type: ignore[arg-type]
+    assert {
+        "tests/core/test_mod_b.py",
+        "tests/core/test_mod_c.py",
+        "tests/core/test_string_patch.py",
+    } <= conftest_selected
+    assert "tests/unrelated/test_u0.py" not in conftest_selected
 
-def test_subdirectory_conftest_affects_only_subtree(tmp_path: Path) -> None:
+    # Docs/webui-only changes select zero Python tests
+    non_python = analyze_impact(["docs/ci.md", "webui/src/App.tsx"], root=repo)
+    assert non_python["mode"] == "affected"
+    assert non_python["selected_test_count"] == 0
+    assert non_python["selected_tests"] == []
+
+
+def test_coverage_map_hybrid_selection_and_fail_closed_fallbacks(tmp_path: Path) -> None:
     repo = _make_sample_repo(tmp_path)
-    result = analyze_impact(["tests/core/conftest.py"], root=repo)
-    assert result["mode"] == "affected"
-    selected = set(result["selected_tests"])  # type: ignore[arg-type]
-    assert {"tests/core/test_mod_b.py", "tests/core/test_mod_c.py", "tests/core/test_string_patch.py"} <= selected
-    assert "tests/unrelated/test_u0.py" not in selected
 
-
-def test_coverage_map_extraction_and_hybrid_selection(tmp_path: Path) -> None:
-    repo = _make_sample_repo(tmp_path)
-    # Create a real coverage.py SQLite schema with dynamic test contexts
+    # Real coverage.py SQLite schema with dynamic test contexts
     cov_db = tmp_path / ".coverage"
     db = sqlite3.connect(str(cov_db))
     db.executescript(
@@ -219,10 +223,8 @@ def test_coverage_map_extraction_and_hybrid_selection(tmp_path: Path) -> None:
     assert with_map["coverage_map_used"] is True
     assert "tests/unrelated/test_u3.py" in with_map["selected_tests"]  # type: ignore[operator]
 
-
-@pytest.mark.parametrize(
-    ("kwargs", "changed"),
-    [
+    # All fail-closed triggers must fall back to full mode
+    fail_closed_cases: list[tuple[dict, list[str]]] = [
         ({"event": "push"}, ["nanobot/core/mod_a.py"]),
         ({"event": "workflow_dispatch"}, ["nanobot/core/mod_a.py"]),
         ({"force_full": True}, ["nanobot/core/mod_a.py"]),
@@ -235,33 +237,24 @@ def test_coverage_map_extraction_and_hybrid_selection(tmp_path: Path) -> None:
         ({}, ["nanobot/core/unmapped_asset.bin"]),
         ({}, ["nanobot/core/untested.py"]),
         ({}, ["nanobot/core/deleted_module.py"]),
-    ],
-)
-def test_fail_closed_fallbacks_return_full(tmp_path: Path, kwargs: dict, changed: list[str]) -> None:
-    repo = _make_sample_repo(tmp_path)
-    result = analyze_impact(changed, root=repo, **kwargs)
-    assert result["mode"] == "full"
+    ]
+    for kwargs, changed in fail_closed_cases:
+        result = analyze_impact(changed, root=repo, **kwargs)
+        assert result["mode"] == "full", f"Expected full mode for kwargs={kwargs}, changed={changed}"
 
-
-def test_high_fanout_falls_back_to_full(tmp_path: Path) -> None:
-    repo = _make_sample_repo(tmp_path)
+    # High fan-out falls back to full mode
     graph = build_reverse_graph(repo)
-    result = analyze_impact(["nanobot/core/mod_a.py"], root=repo, max_ratio=0.05, graph=graph)
-    assert result["mode"] == "full"
-    assert "high fan-out" in str(result["reason"])
+    fanout = analyze_impact(["nanobot/core/mod_a.py"], root=repo, max_ratio=0.05, graph=graph)
+    assert fanout["mode"] == "full"
+    assert "high fan-out" in str(fanout["reason"])
 
 
-def test_docs_or_webui_only_changes_select_zero_python_tests(tmp_path: Path) -> None:
-    repo = _make_sample_repo(tmp_path)
-    result = analyze_impact(["docs/ci.md", "webui/src/App.tsx"], root=repo)
-    assert result["mode"] == "affected"
-    assert result["selected_test_count"] == 0
-    assert result["selected_tests"] == []
-
-
-def test_ci_run_pytest_filters_coverage_and_xdist_for_small_affected_lanes(tmp_path: Path) -> None:
+def test_ci_run_pytest_args_filtering_empty_lane_and_ctrace(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import scripts.ci_run_pytest as ci_run_pytest
     from scripts.ci_run_pytest import build_affected_pytest_args
-    from scripts.ci_run_pytest import main as run_pytest_main
 
     full_args = [
         "-n", "4", "--dist", "loadfile",
@@ -290,14 +283,14 @@ def test_ci_run_pytest_filters_coverage_and_xdist_for_small_affected_lanes(tmp_p
     assert larger[-3:] == ["tests/core/test_a.py", "tests/core/test_b.py", "tests/core/test_c.py"]
 
     # Empty affected lane exits 0 cleanly and writes timing report without invoking pytest
-    plan_file = tmp_path / "plan.json"
+    empty_plan = tmp_path / "empty_plan.json"
     timing_file = tmp_path / "timing.json"
-    plan_file.write_text(
+    empty_plan.write_text(
         json.dumps({"mode": "affected", "lanes": {"windows_coordination": []}}),
         encoding="utf-8",
     )
-    rc = run_pytest_main([
-        "--plan", str(plan_file),
+    rc = ci_run_pytest.main([
+        "--plan", str(empty_plan),
         "--lane", "windows_coordination",
         "--",
         "tests/test_update_stop.py",
@@ -306,80 +299,74 @@ def test_ci_run_pytest_filters_coverage_and_xdist_for_small_affected_lanes(tmp_p
     assert rc == 0
     assert json.loads(timing_file.read_text(encoding="utf-8"))["skipped"] is True
 
-
-def test_ci_run_pytest_forces_ctrace_when_cov_context_is_enabled(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import scripts.ci_run_pytest as ci_run_pytest
-
-    plan_file = tmp_path / "plan.json"
-    plan_file.write_text(json.dumps({"mode": "full", "lanes": {}}), encoding="utf-8")
-
+    # Coverage-context ctrace forcing rules across env and CLI flag combinations
+    full_plan = tmp_path / "full_plan.json"
+    full_plan.write_text(json.dumps({"mode": "full", "lanes": {}}), encoding="utf-8")
     calls: list[tuple[list[str], dict[str, str] | None]] = []
 
     def fake_run(cmd: list[str], *, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         calls.append((cmd, env))
         return subprocess.CompletedProcess(cmd, 0)
 
-    monkeypatch.setattr(ci_run_pytest.subprocess, "run", fake_run)
+    with monkeypatch.context() as mp:
+        mp.setattr(ci_run_pytest.subprocess, "run", fake_run)
 
-    # Unset COVERAGE_CORE + --cov-context + --cov -> appends --cov-context=test and forces ctrace
-    monkeypatch.delenv("COVERAGE_CORE", raising=False)
-    assert ci_run_pytest.main([
-        "--plan", str(plan_file),
-        "--lane", "linux_main",
-        "--cov-context",
-        "--",
-        "--cov=nanobot",
-        "tests/utils/test_rotating_output.py",
-    ]) == 0
-    cmd, env = calls[-1]
-    assert "--cov-context=test" in cmd
-    assert env is not None
-    assert env["COVERAGE_CORE"] == "ctrace"
+        # Unset COVERAGE_CORE + --cov-context + --cov -> appends --cov-context=test and forces ctrace
+        mp.delenv("COVERAGE_CORE", raising=False)
+        assert ci_run_pytest.main([
+            "--plan", str(full_plan),
+            "--lane", "linux_main",
+            "--cov-context",
+            "--",
+            "--cov=nanobot",
+            "tests/utils/test_rotating_output.py",
+        ]) == 0
+        cmd, env = calls[-1]
+        assert "--cov-context=test" in cmd
+        assert env is not None
+        assert env["COVERAGE_CORE"] == "ctrace"
 
-    # Existing COVERAGE_CORE=sysmon is overridden to ctrace when --cov-context is enabled
-    monkeypatch.setenv("COVERAGE_CORE", "sysmon")
-    assert ci_run_pytest.main([
-        "--plan", str(plan_file),
-        "--lane", "serial_cli",
-        "--cov-context",
-        "--",
-        "--cov=nanobot",
-        "--cov-append",
-        "tests/cli/test_commands.py",
-    ]) == 0
-    cmd, env = calls[-1]
-    assert "--cov-context=test" in cmd
-    assert env is not None
-    assert env["COVERAGE_CORE"] == "ctrace"
+        # Existing COVERAGE_CORE=sysmon is overridden to ctrace when --cov-context is enabled
+        mp.setenv("COVERAGE_CORE", "sysmon")
+        assert ci_run_pytest.main([
+            "--plan", str(full_plan),
+            "--lane", "serial_cli",
+            "--cov-context",
+            "--",
+            "--cov=nanobot",
+            "--cov-append",
+            "tests/cli/test_commands.py",
+        ]) == 0
+        cmd, env = calls[-1]
+        assert "--cov-context=test" in cmd
+        assert env is not None
+        assert env["COVERAGE_CORE"] == "ctrace"
 
-    # Without --cov-context (e.g. PR full mode), do not force COVERAGE_CORE or add --cov-context=test
-    monkeypatch.delenv("COVERAGE_CORE", raising=False)
-    assert ci_run_pytest.main([
-        "--plan", str(plan_file),
-        "--lane", "linux_main",
-        "--",
-        "--cov=nanobot",
-        "tests/utils/test_rotating_output.py",
-    ]) == 0
-    cmd, env = calls[-1]
-    assert "--cov-context=test" not in cmd
-    assert env is None
+        # Without --cov-context (e.g. PR full mode), do not force COVERAGE_CORE or add --cov-context=test
+        mp.delenv("COVERAGE_CORE", raising=False)
+        assert ci_run_pytest.main([
+            "--plan", str(full_plan),
+            "--lane", "linux_main",
+            "--",
+            "--cov=nanobot",
+            "tests/utils/test_rotating_output.py",
+        ]) == 0
+        cmd, env = calls[-1]
+        assert "--cov-context=test" not in cmd
+        assert env is None
 
-    # --cov-context without any --cov flag leaves command and environment untouched
-    assert ci_run_pytest.main([
-        "--plan", str(plan_file),
-        "--lane", "linux_main",
-        "--cov-context",
-        "--",
-        "-q",
-        "tests/utils/test_rotating_output.py",
-    ]) == 0
-    cmd, env = calls[-1]
-    assert "--cov-context=test" not in cmd
-    assert env is None
+        # --cov-context without any --cov flag leaves command and environment untouched
+        assert ci_run_pytest.main([
+            "--plan", str(full_plan),
+            "--lane", "linux_main",
+            "--cov-context",
+            "--",
+            "-q",
+            "tests/utils/test_rotating_output.py",
+        ]) == 0
+        cmd, env = calls[-1]
+        assert "--cov-context=test" not in cmd
+        assert env is None
 
 
 def test_ci_run_pytest_cov_context_keeps_subprocess_stderr_clean_and_records_contexts(

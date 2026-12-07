@@ -64,29 +64,26 @@ def _system_job(job_id: str = "dream") -> CronJob:
     )
 
 
-def test_save_store_is_atomic(tmp_path: Path) -> None:
-    """``_save_store`` must use temp-file + rename so an interrupted write
-    cannot leave the destination truncated or invalid."""
-    service, store_path = _seeded_store(tmp_path)
-
+def test_atomic_save_failure_safety_and_round_trip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Atomic writes leave no stray temp files, preserve prior ``jobs.json`` on
+    failure, tolerate unsupported directory fsync, and survive reload."""
+    # Atomic save leaves no temp files behind
+    atomic_dir = tmp_path / "atomic"
+    atomic_dir.mkdir()
+    service, store_path = _seeded_store(atomic_dir)
     service._save_store()
     data = json.loads(store_path.read_text(encoding="utf-8"))
     assert len(data["jobs"]) == 1
-
     tmp_files = list(store_path.parent.glob("*.tmp"))
     assert tmp_files == [], f"unexpected temp files left behind: {tmp_files}"
 
-
-def test_save_store_failure_does_not_corrupt_existing_file(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """If writing the temp file blows up partway through, the previous
-    ``jobs.json`` must remain readable.  This is the regression we are
-    actually fixing: pre-fix, ``write_text`` would truncate the destination
-    in place and leave it corrupt."""
-    service, store_path = _seeded_store(tmp_path)
+    # Failed temp-file write preserves existing jobs.json intact
+    fail_dir = tmp_path / "fail_write"
+    fail_dir.mkdir()
+    service, store_path = _seeded_store(fail_dir)
     original = store_path.read_bytes()
-
     real_open = open
 
     def boom(path, *args, **kwargs):  # type: ignore[no-untyped-def]
@@ -94,62 +91,105 @@ def test_save_store_failure_does_not_corrupt_existing_file(
             raise OSError("simulated disk full")
         return real_open(path, *args, **kwargs)
 
-    monkeypatch.setattr("builtins.open", boom)
-
-    with pytest.raises(OSError, match="simulated disk full"):
-        service._save_store()
-
+    with monkeypatch.context() as patch:
+        patch.setattr("builtins.open", boom)
+        with pytest.raises(OSError, match="simulated disk full"):
+            service._save_store()
     assert store_path.read_bytes() == original
 
+    # Unsupported directory fsync (EINVAL) is ignored cleanly
+    fsync_dir = tmp_path / "fsync"
+    fsync_dir.mkdir()
+    fsync_store = fsync_dir / "cron" / "jobs.json"
+    dir_fd = 987654
 
-@pytest.mark.parametrize("operation", ["add", "update", "delete"])
-def test_action_log_survives_failed_store_save(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: str
-) -> None:
-    writer, store_path = _seeded_store(tmp_path)
-    job = writer.list_jobs(include_disabled=True)[0]
-    if operation == "add":
-        writer.add_job(
-            name="New reminder",
-            schedule=CronSchedule(kind="every", every_ms=60_000),
-            message="hello",
-            channel="cli",
-            to="test",
-        )
-    elif operation == "update":
-        writer.update_job(job.id, name="Updated reminder")
-    else:
-        assert writer.remove_job(job.id) == "removed"
-    expected = [(j.id, j.name) for j in writer.list_jobs(include_disabled=True)]
-    action_path = store_path.parent / "action.jsonl"
-    pending_actions = action_path.read_bytes()
-    original_store = store_path.read_bytes()
-    assert pending_actions
+    def fake_open(path: str, flags: int) -> int:
+        # Windows I/O uses an extended path to this same directory.
+        assert Path(path).samefile(fsync_store.parent)
+        return dir_fd
 
-    gateway = CronService(store_path)
-    gateway._running = True
+    def fake_fsync(fd: int) -> None:
+        if fd == dir_fd:
+            raise OSError(errno.EINVAL, "Invalid argument")
 
-    def fail_write(path: Path, content: str) -> None:
-        raise OSError(errno.ENOSPC, "simulated disk full")
+    def fake_close(fd: int) -> None:
+        assert fd == dir_fd
 
-    monkeypatch.setattr(gateway, "_atomic_write", fail_write)
-    with pytest.raises(OSError, match="simulated disk full"):
-        gateway._load_store()
+    with monkeypatch.context() as patch:
+        patch.setattr("os.open", fake_open)
+        patch.setattr("os.fsync", fake_fsync)
+        patch.setattr("os.close", fake_close)
+        CronService._atomic_write(fsync_store, '{"version": 1, "jobs": []}')
+    assert fsync_store.read_text(encoding="utf-8") == '{"version": 1, "jobs": []}'
+    assert list(fsync_store.parent.glob("*.tmp")) == []
 
-    assert store_path.read_bytes() == original_store
-    assert action_path.read_bytes() == pending_actions
-
-    restarted = CronService(store_path)
-    restarted._running = True
-    assert [(j.id, j.name) for j in restarted.list_jobs(include_disabled=True)] == expected
-    assert action_path.read_bytes() == b""
-    assert [(j.id, j.name) for j in CronService(store_path).list_jobs(include_disabled=True)] == expected
+    # Round-trip survives add -> reload across fresh CronService instances
+    rt_dir = tmp_path / "round_trip"
+    rt_dir.mkdir()
+    rt_store = rt_dir / "cron" / "jobs.json"
+    s1 = CronService(rt_store)
+    s1.add_job(
+        name="Daily Loving Message",
+        schedule=CronSchedule(kind="cron", expr="0 10 * * *", tz="Asia/Kuwait"),
+        message="hello",
+    )
+    s2 = CronService(rt_store)
+    s2._load_store()
+    assert s2._store is not None
+    assert [j.name for j in s2._store.jobs] == ["Daily Loving Message"]
 
 
-def test_saved_actions_can_be_replayed_if_log_cleanup_fails(
+def test_action_log_recovery_on_save_and_cleanup_failures(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    writer, store_path = _seeded_store(tmp_path)
+    # Action log survives failed store save for add, update, and delete
+    for operation in ("add", "update", "delete"):
+        case_dir = tmp_path / f"op_{operation}"
+        case_dir.mkdir()
+        writer, store_path = _seeded_store(case_dir)
+        job = writer.list_jobs(include_disabled=True)[0]
+        if operation == "add":
+            writer.add_job(
+                name="New reminder",
+                schedule=CronSchedule(kind="every", every_ms=60_000),
+                message="hello",
+                channel="cli",
+                to="test",
+            )
+        elif operation == "update":
+            writer.update_job(job.id, name="Updated reminder")
+        else:
+            assert writer.remove_job(job.id) == "removed"
+        expected = [(j.id, j.name) for j in writer.list_jobs(include_disabled=True)]
+        action_path = store_path.parent / "action.jsonl"
+        pending_actions = action_path.read_bytes()
+        original_store = store_path.read_bytes()
+        assert pending_actions, operation
+
+        gateway = CronService(store_path)
+        gateway._running = True
+
+        def fail_write(path: Path, content: str) -> None:
+            raise OSError(errno.ENOSPC, "simulated disk full")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(gateway, "_atomic_write", fail_write)
+            with pytest.raises(OSError, match="simulated disk full"):
+                gateway._load_store()
+
+        assert store_path.read_bytes() == original_store, operation
+        assert action_path.read_bytes() == pending_actions, operation
+
+        restarted = CronService(store_path)
+        restarted._running = True
+        assert [(j.id, j.name) for j in restarted.list_jobs(include_disabled=True)] == expected, operation
+        assert action_path.read_bytes() == b"", operation
+        assert [(j.id, j.name) for j in CronService(store_path).list_jobs(include_disabled=True)] == expected, operation
+
+    # Saved actions can be replayed idempotently if action log cleanup fails
+    cleanup_dir = tmp_path / "cleanup_fail"
+    cleanup_dir.mkdir()
+    writer, store_path = _seeded_store(cleanup_dir)
     job = writer.add_job(
         name="New reminder",
         schedule=CronSchedule(kind="every", every_ms=60_000),
@@ -186,67 +226,66 @@ def test_saved_actions_can_be_replayed_if_log_cleanup_fails(
     assert {j.id for j in persisted} == set(saved_ids)
 
 
-def test_atomic_write_ignores_unsupported_directory_fsync(
+@pytest.mark.asyncio
+async def test_start_and_run_job_corrupt_store_recovery_and_running_state(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    store_path = tmp_path / "cron" / "jobs.json"
-    dir_fd = 987654
+    # start() reports recovery path with or without backup rename permission
+    for rename_denied in (False, True):
+        case_dir = tmp_path / f"start_denied_{rename_denied}"
+        case_dir.mkdir()
+        store_path = _corrupt_store(case_dir)
+        service = CronService(store_path)
 
-    def fake_open(path: str, flags: int) -> int:
-        # Windows I/O uses an extended path to this same directory.
-        assert Path(path).samefile(store_path.parent)
-        return dir_fd
+        with monkeypatch.context() as patch:
+            if rename_denied:
+                def deny_rename(self: Path, target: Path) -> Path:
+                    raise PermissionError("access denied")
 
-    def fake_fsync(fd: int) -> None:
-        if fd == dir_fd:
-            raise OSError(errno.EINVAL, "Invalid argument")
+                patch.setattr(Path, "rename", deny_rename)
 
-    def fake_close(fd: int) -> None:
-        assert fd == dir_fd
+            with pytest.raises(RuntimeError, match="restore jobs.json") as exc_info:
+                await service.start()
 
-    with monkeypatch.context() as patch:
-        patch.setattr("os.open", fake_open)
-        patch.setattr("os.fsync", fake_fsync)
-        patch.setattr("os.close", fake_close)
+        message = str(exc_info.value)
+        assert str(store_path) in message, rename_denied
+        assert not service._running, rename_denied
+        if rename_denied:
+            assert "Backup rename failed" in message
+            assert store_path.read_text(encoding="utf-8") == "{not valid json"
+            assert not list(store_path.parent.glob("jobs.json.corrupt-*"))
+        else:
+            _assert_single_corrupt_backup(store_path)
+            backup, = store_path.parent.glob("jobs.json.corrupt-*")
+            assert str(backup) in message
 
-        CronService._atomic_write(store_path, '{"version": 1, "jobs": []}')
-
-    assert store_path.read_text(encoding="utf-8") == '{"version": 1, "jobs": []}'
-    assert list(store_path.parent.glob("*.tmp")) == []
-
-
-@pytest.mark.parametrize("rename_denied", [False, True])
-@pytest.mark.asyncio
-async def test_start_reports_where_to_recover_unreadable_store(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, rename_denied: bool,
-) -> None:
-    store_path = _corrupt_store(tmp_path)
+    # run_job() restores _running=False when stopped and backs up corrupt store
+    stopped_dir = tmp_path / "run_stopped"
+    stopped_dir.mkdir()
+    store_path = _corrupt_store(stopped_dir)
     service = CronService(store_path)
-    if rename_denied:
-        def deny_rename(self: Path, target: Path) -> Path:
-            raise PermissionError("access denied")
+    with pytest.raises(RuntimeError, match="corrupt.*restore jobs.json"):
+        await service.run_job("missing")
+    assert service._running is False
+    _assert_single_corrupt_backup(store_path)
 
-        monkeypatch.setattr(Path, "rename", deny_rename)
-
-    with pytest.raises(RuntimeError, match="restore jobs.json") as exc_info:
-        await service.start()
-
-    message = str(exc_info.value)
-    assert str(store_path) in message
-    assert not service._running
-    if rename_denied:
-        assert "Backup rename failed" in message
-        assert store_path.read_text(encoding="utf-8") == "{not valid json"
-        assert not list(store_path.parent.glob("jobs.json.corrupt-*"))
-    else:
-        _assert_single_corrupt_backup(store_path)
-        backup, = store_path.parent.glob("jobs.json.corrupt-*")
-        assert str(backup) in message
+    # run_job() preserves _running=True when already running
+    running_dir = tmp_path / "run_running"
+    running_dir.mkdir()
+    store_path = _corrupt_store(running_dir)
+    service = CronService(store_path)
+    service._running = True
+    service._arm_timer = lambda: None
+    with pytest.raises(RuntimeError, match="corrupt.*restore jobs.json"):
+        await service.run_job("missing")
+    assert service._running is True
+    service.stop()
 
 
-@pytest.mark.parametrize(
-    ("api_name", "call"),
-    [
+def test_public_apis_corrupt_store_error_handling(tmp_path: Path) -> None:
+    """Public APIs and running ``add_job`` report the corrupt store explicitly
+    instead of leaking ``AttributeError`` when the first load fails."""
+    api_cases: list[tuple[str, Callable[[CronService], object]]] = [
         ("list_jobs", lambda service: service.list_jobs()),
         ("get_job", lambda service: service.get_job("missing")),
         ("status", lambda service: service.status()),
@@ -255,63 +294,25 @@ async def test_start_reports_where_to_recover_unreadable_store(
         ("update_job", lambda service: service.update_job("missing", name="new name")),
         ("register_system_job", lambda service: service.register_system_job(_system_job())),
         ("remove_system_job", lambda service: service.remove_system_job("heartbeat")),
-    ],
-)
-def test_public_apis_raise_clear_error_for_unavailable_corrupt_store(
-    tmp_path: Path,
-    api_name: str,
-    call: Callable[[CronService], object],
-) -> None:
-    """Public APIs should report the corrupt store explicitly instead of
-    leaking ``AttributeError`` when the first load cannot produce a store."""
-    store_path = _corrupt_store(tmp_path)
-    service = CronService(store_path)
+    ]
+    for api_name, call in api_cases:
+        case_dir = tmp_path / f"api_{api_name}"
+        case_dir.mkdir()
+        store_path = _corrupt_store(case_dir)
+        service = CronService(store_path)
 
-    with pytest.raises(RuntimeError, match="corrupt.*restore jobs.json") as exc_info:
-        call(service)
+        with pytest.raises(RuntimeError, match="corrupt.*restore jobs.json") as exc_info:
+            call(service)
 
-    assert api_name
-    assert str(store_path) in str(exc_info.value)
-    _assert_single_corrupt_backup(store_path)
+        assert str(store_path) in str(exc_info.value), api_name
+        _assert_single_corrupt_backup(store_path)
 
-
-@pytest.mark.asyncio
-async def test_run_job_raises_clear_error_and_restores_running_state_for_corrupt_store(
-    tmp_path: Path,
-) -> None:
-    store_path = _corrupt_store(tmp_path)
-    service = CronService(store_path)
-
-    with pytest.raises(RuntimeError, match="corrupt.*restore jobs.json"):
-        await service.run_job("missing")
-
-    assert service._running is False
-    _assert_single_corrupt_backup(store_path)
-
-
-@pytest.mark.asyncio
-async def test_run_job_preserves_running_state_when_corrupt_store_unavailable(
-    tmp_path: Path,
-) -> None:
-    store_path = _corrupt_store(tmp_path)
+    # Running service add_job also raises a clear error and backs up corrupt store
+    add_dir = tmp_path / "running_add"
+    add_dir.mkdir()
+    store_path = _corrupt_store(add_dir)
     service = CronService(store_path)
     service._running = True
-    service._arm_timer = lambda: None
-
-    with pytest.raises(RuntimeError, match="corrupt.*restore jobs.json"):
-        await service.run_job("missing")
-
-    assert service._running is True
-    service.stop()
-
-
-def test_running_add_job_raises_clear_error_for_unavailable_corrupt_store(
-    tmp_path: Path,
-) -> None:
-    store_path = _corrupt_store(tmp_path)
-    service = CronService(store_path)
-    service._running = True
-
     with pytest.raises(RuntimeError, match="corrupt.*restore jobs.json"):
         service.add_job(
             name="running add",
@@ -321,16 +322,14 @@ def test_running_add_job_raises_clear_error_for_unavailable_corrupt_store(
             origin_channel="websocket",
             origin_chat_id="chat-1",
         )
-
     _assert_single_corrupt_backup(store_path)
 
 
-def test_stopped_add_job_still_appends_action_without_loading_corrupt_store(
-    tmp_path: Path,
-) -> None:
-    """The stopped-service add path is an action-log write and must not start
-    requiring a readable store."""
-    store_path = _corrupt_store(tmp_path)
+def test_corrupt_store_offline_add_and_in_memory_snapshot(tmp_path: Path) -> None:
+    # Stopped-service add_job appends to action log without loading or backing up corrupt store
+    offline_dir = tmp_path / "offline_add"
+    offline_dir.mkdir()
+    store_path = _corrupt_store(offline_dir)
     service = CronService(store_path)
 
     job = service.add_job(
@@ -341,7 +340,6 @@ def test_stopped_add_job_still_appends_action_without_loading_corrupt_store(
         origin_channel="websocket",
         origin_chat_id="chat-1",
     )
-
     assert job.name == "offline add"
     assert store_path.exists()
     assert store_path.read_text(encoding="utf-8") == "{not valid json"
@@ -350,34 +348,14 @@ def test_stopped_add_job_still_appends_action_without_loading_corrupt_store(
     assert len(actions) == 1
     assert json.loads(actions[0])["action"] == "add"
 
-
-def test_public_api_uses_in_memory_snapshot_when_disk_becomes_corrupt(
-    tmp_path: Path,
-) -> None:
-    service, store_path = _seeded_store(tmp_path)
+    # Loaded service keeps serving its in-memory snapshot if disk becomes corrupt
+    snapshot_dir = tmp_path / "snapshot"
+    snapshot_dir.mkdir()
+    service, store_path = _seeded_store(snapshot_dir)
     service._load_store()
     assert service._store is not None
     store_path.write_text("{not valid json", encoding="utf-8")
 
     jobs = service.list_jobs(include_disabled=True)
-
     assert len(jobs) == 1
     assert jobs[0].name == "Daily Loving Message"
-
-
-def test_full_round_trip_survives_repeated_save_load(tmp_path: Path) -> None:
-    """Sanity check: jobs survive add → save → reload across fresh
-    ``CronService`` instances pointing at the same store."""
-    store_path = tmp_path / "cron" / "jobs.json"
-
-    s1 = CronService(store_path)
-    s1.add_job(
-        name="Daily Loving Message",
-        schedule=CronSchedule(kind="cron", expr="0 10 * * *", tz="Asia/Kuwait"),
-        message="hello",
-    )
-
-    s2 = CronService(store_path)
-    s2._load_store()
-    assert s2._store is not None
-    assert [j.name for j in s2._store.jobs] == ["Daily Loving Message"]

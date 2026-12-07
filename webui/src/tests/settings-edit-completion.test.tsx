@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { installSettingsViewTestHooks, renderSettingsView, requestMutationMock, settingsPayload } from "@/tests/settings-test-utils";
 import { describe, expect, it, vi } from "vitest";
@@ -29,8 +29,17 @@ function Editor({ save, identity = "a", expose }: {
   </div>;
 }
 
+async function resetSettingsSubtest() {
+  cleanup();
+  await act(async () => {});
+  localStorage.removeItem("nanobot-webui.settings-preferences");
+  vi.useRealTimers();
+  requestMutationMock.mockReset().mockResolvedValue(settingsPayload());
+  vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
+}
+
 describe("settings edit completion", () => {
-  it("does not restore a closing picker over a newer focused input", async () => {
+  it("protects newer focus on picker close, holds drafts through pauses, deduplicates blur/close, and serializes discrete edits", async () => {
     vi.useFakeTimers();
     try {
       render(<Dialog open><DialogContent aria-describedby={undefined}><DialogTitle>Model</DialogTitle>
@@ -58,89 +67,120 @@ describe("settings edit completion", () => {
     } finally {
       vi.useRealTimers();
     }
-  });
+    cleanup();
 
-  it("keeps text draft through pauses, then deduplicates blur and close", async () => {
     const pending = deferred<boolean>();
-    const save = vi.fn(() => pending.promise);
-    render(<Editor save={save} />);
-    const input = screen.getByRole("textbox");
-    fireEvent.focus(input);
-    fireEvent.change(input, { target: { value: "first" } });
+    const dedupSave = vi.fn(() => pending.promise);
+    render(<Editor save={dedupSave} />);
+    const dedupInput = screen.getByRole("textbox");
+    fireEvent.focus(dedupInput);
+    fireEvent.change(dedupInput, { target: { value: "first" } });
     await act(async () => { await new Promise((done) => setTimeout(done, 700)); });
-    expect(save).not.toHaveBeenCalled();
-    fireEvent.change(input, { target: { value: "latest" } });
-    fireEvent.blur(input);
+    expect(dedupSave).not.toHaveBeenCalled();
+    fireEvent.change(dedupInput, { target: { value: "latest" } });
+    fireEvent.blur(dedupInput);
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    await waitFor(() => expect(save).toHaveBeenCalledWith("a", "latest"));
-    expect(save).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(dedupSave).toHaveBeenCalledWith("a", "latest"));
+    expect(dedupSave).toHaveBeenCalledTimes(1);
     await act(async () => pending.resolve(true));
-  });
+    cleanup();
 
-  it("saves discrete edits immediately and serializes later completed drafts", async () => {
     const first = deferred<boolean>();
-    const save = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue(true);
-    render(<Editor save={save} />);
+    const serialSave = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue(true);
+    render(<Editor save={serialSave} />);
     fireEvent.click(screen.getByRole("button", { name: "Select" }));
-    await waitFor(() => expect(save).toHaveBeenCalledWith("a", "selected"));
-    expect(save).toHaveBeenCalledTimes(1);
-    const input = screen.getByRole("textbox");
-    fireEvent.focus(input);
-    fireEvent.change(input, { target: { value: "second" } });
-    fireEvent.blur(input);
+    await waitFor(() => expect(serialSave).toHaveBeenCalledWith("a", "selected"));
+    expect(serialSave).toHaveBeenCalledTimes(1);
+    const serialInput = screen.getByRole("textbox");
+    fireEvent.focus(serialInput);
+    fireEvent.change(serialInput, { target: { value: "second" } });
+    fireEvent.blur(serialInput);
     await act(async () => {});
-    expect(save).toHaveBeenCalledTimes(1);
+    expect(serialSave).toHaveBeenCalledTimes(1);
     await act(async () => first.resolve(true));
-    await waitFor(() => expect(save).toHaveBeenLastCalledWith("a", "second"));
+    await waitFor(() => expect(serialSave).toHaveBeenLastCalledWith("a", "second"));
   });
 
-  it("does not confuse a later edit with an earlier successful draft containing the same text", async () => {
-    const pending = deferred<boolean>();
-    const save = vi.fn().mockResolvedValueOnce(true).mockReturnValueOnce(pending.promise).mockResolvedValue(true);
-    render(<Editor save={save} />);
+  it("handles repeated-text edits, unmount flush, pending reverts, focused drafts after discrete saves, and object switches", async () => {
+    // Does not confuse a later edit with an earlier successful draft containing the same text.
+    const sameTextPending = deferred<boolean>();
+    const sameTextSave = vi.fn().mockResolvedValueOnce(true).mockReturnValueOnce(sameTextPending.promise).mockResolvedValue(true);
+    render(<Editor save={sameTextSave} />);
     fireEvent.click(screen.getByRole("button", { name: "Select" }));
-    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(sameTextSave).toHaveBeenCalledTimes(1));
     const input = screen.getByRole("textbox");
     fireEvent.change(input, { target: { value: "different" } });
     fireEvent.blur(input);
-    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(sameTextSave).toHaveBeenCalledTimes(2));
     fireEvent.change(input, { target: { value: "selected" } });
     fireEvent.blur(input);
-    await act(async () => pending.resolve(true));
-    await waitFor(() => expect(save).toHaveBeenCalledTimes(3));
-    expect(save).toHaveBeenLastCalledWith("a", "selected");
-  });
+    await act(async () => sameTextPending.resolve(true));
+    await waitFor(() => expect(sameTextSave).toHaveBeenCalledTimes(3));
+    expect(sameTextSave).toHaveBeenLastCalledWith("a", "selected");
+    cleanup();
 
-  it("flushes the focused version on unmount, including after a request already in flight", async () => {
-    const first = deferred<boolean>();
-    const save = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue(true);
-    const view = render(<Editor save={save} />);
+    // Flushes the focused version on unmount, including after a request already in flight.
+    const unmountFirst = deferred<boolean>();
+    const unmountSave = vi.fn().mockReturnValueOnce(unmountFirst.promise).mockResolvedValue(true);
+    const unmountView = render(<Editor save={unmountSave} />);
     fireEvent.click(screen.getByRole("button", { name: "Select" }));
-    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(unmountSave).toHaveBeenCalledTimes(1));
     fireEvent.focus(screen.getByRole("textbox"));
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "unmounted" } });
-    view.unmount();
-    await act(async () => first.resolve(true));
-    await waitFor(() => expect(save).toHaveBeenLastCalledWith("a", "unmounted"));
-  });
+    unmountView.unmount();
+    await act(async () => unmountFirst.resolve(true));
+    await waitFor(() => expect(unmountSave).toHaveBeenLastCalledWith("a", "unmounted"));
+    cleanup();
 
-  it("persists a revert to the old baseline when an earlier save is still pending", async () => {
-    const first = deferred<boolean>();
-    const save = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue(true);
-    render(<Editor save={save} />);
+    // Persists a revert to the old baseline when an earlier save is still pending.
+    const revertFirst = deferred<boolean>();
+    const revertSave = vi.fn().mockReturnValueOnce(revertFirst.promise).mockResolvedValue(true);
+    render(<Editor save={revertSave} />);
     fireEvent.click(screen.getByRole("button", { name: "Select" }));
-    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(revertSave).toHaveBeenCalledTimes(1));
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    await act(async () => first.resolve(true));
-    await waitFor(() => expect(save).toHaveBeenLastCalledWith("a", ""));
+    await act(async () => revertFirst.resolve(true));
+    await waitFor(() => expect(revertSave).toHaveBeenLastCalledWith("a", ""));
+    cleanup();
+
+    // Does not flush a newer focused text draft when a discrete save finishes.
+    const focusedFirst = deferred<boolean>();
+    const focusedSave = vi.fn().mockReturnValueOnce(focusedFirst.promise).mockResolvedValue(true);
+    render(<Editor save={focusedSave} />);
+    fireEvent.click(screen.getByRole("button", { name: "Select" }));
+    await waitFor(() => expect(focusedSave).toHaveBeenCalledWith("a", "selected"));
+    fireEvent.focus(screen.getByRole("textbox"));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "still typing" } });
+    await act(async () => focusedFirst.resolve(true));
+    expect(focusedSave).toHaveBeenCalledTimes(1);
+    fireEvent.blur(screen.getByRole("textbox"));
+    await waitFor(() => expect(focusedSave).toHaveBeenLastCalledWith("a", "still typing"));
+    cleanup();
+
+    // Retains each source object when blur and an object switch share a turn.
+    const switchFirst = deferred<boolean>();
+    const switchSave = vi.fn().mockReturnValueOnce(switchFirst.promise).mockResolvedValue(true);
+    let edits!: EditCompletion;
+    const switchView = render(<Editor save={switchSave} expose={(current) => { edits = current; }} />);
+    fireEvent.focus(screen.getByRole("textbox"));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "object-a" } });
+    fireEvent.blur(screen.getByRole("textbox"));
+    switchView.rerender(<Editor save={switchSave} identity="b" expose={(current) => { edits = current; }} />);
+    fireEvent.focus(screen.getByRole("textbox"));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "object-b" } });
+    const completion = edits.commit();
+    await waitFor(() => expect(switchSave).toHaveBeenCalledWith("a", "object-a"));
+    await act(async () => switchFirst.resolve(true));
+    expect(await completion).toBe(true);
+    expect(switchSave).toHaveBeenLastCalledWith("b", "object-b");
   });
 
-  it("retains an empty numeric draft instead of committing it as zero", async () => {
-    const save = vi.fn().mockResolvedValue(true);
+  it("retains empty numeric drafts and blocks completion for invalid or rejected drafts until retry", async () => {
+    const numSave = vi.fn().mockResolvedValue(true);
     function NumericEditor() {
       const [value, setValue] = useState(1);
-      const edits = useEditCompletion(value, value !== 1, () => save(value), Number.isFinite(value));
+      const edits = useEditCompletion(value, value !== 1, () => numSave(value), Number.isFinite(value));
       return <div onChangeCapture={edits.onChangeCapture} onFocusCapture={edits.onFocusCapture} onBlurCapture={edits.onBlurCapture}>
         <NumberInput value={value} min={0} max={2} onChange={setValue} />
       </div>;
@@ -152,13 +192,12 @@ describe("settings edit completion", () => {
     fireEvent.blur(input);
     await act(async () => {});
     expect(input).toHaveValue(null);
-    expect(save).not.toHaveBeenCalled();
+    expect(numSave).not.toHaveBeenCalled();
     fireEvent.change(input, { target: { value: "0" } });
     fireEvent.blur(input);
-    await waitFor(() => expect(save).toHaveBeenCalledWith(0));
-  });
+    await waitFor(() => expect(numSave).toHaveBeenCalledWith(0));
+    cleanup();
 
-  it("blocks completion for invalid or rejected drafts and permits retry", async () => {
     const save = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
     let edits!: EditCompletion;
     render(<Editor save={save} expose={(current) => { edits = current; }} />);
@@ -172,44 +211,12 @@ describe("settings edit completion", () => {
     expect(await edits.commit()).toBe(true);
     expect(save).toHaveBeenCalledTimes(2);
   });
-
-  it("does not flush a newer focused text draft when a discrete save finishes", async () => {
-    const first = deferred<boolean>();
-    const save = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue(true);
-    render(<Editor save={save} />);
-    fireEvent.click(screen.getByRole("button", { name: "Select" }));
-    await waitFor(() => expect(save).toHaveBeenCalledWith("a", "selected"));
-    fireEvent.focus(screen.getByRole("textbox"));
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: "still typing" } });
-    await act(async () => first.resolve(true));
-    expect(save).toHaveBeenCalledTimes(1);
-    fireEvent.blur(screen.getByRole("textbox"));
-    await waitFor(() => expect(save).toHaveBeenLastCalledWith("a", "still typing"));
-  });
-
-  it("retains each source object when blur and an object switch share a turn", async () => {
-    const first = deferred<boolean>();
-    const save = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue(true);
-    let edits!: EditCompletion;
-    const view = render(<Editor save={save} expose={(current) => { edits = current; }} />);
-    fireEvent.focus(screen.getByRole("textbox"));
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: "object-a" } });
-    fireEvent.blur(screen.getByRole("textbox"));
-    view.rerender(<Editor save={save} identity="b" expose={(current) => { edits = current; }} />);
-    fireEvent.focus(screen.getByRole("textbox"));
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: "object-b" } });
-    const completion = edits.commit();
-    await waitFor(() => expect(save).toHaveBeenCalledWith("a", "object-a"));
-    await act(async () => first.resolve(true));
-    expect(await completion).toBe(true);
-    expect(save).toHaveBeenLastCalledWith("b", "object-b");
-  });
 });
 
 describe("model editor completion boundaries", () => {
   installSettingsViewTestHooks();
 
-  it("retains a focused draft through a pause and a failed close, then retries without losing it", async () => {
+  it("retains drafts across pauses/failed closes, failed advanced saves, and unchanged reasoning selections", async () => {
     const payload = settingsPayload();
     const saved = {
       ...payload,
@@ -233,12 +240,11 @@ describe("model editor completion boundaries", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(requestMutationMock).toHaveBeenCalledTimes(2);
-  });
+    await resetSettingsSubtest();
 
-  it("keeps a failed context-window save visible in the advanced dialog", async () => {
-    const payload = settingsPayload();
+    // Failed context-window save stays visible in the advanced dialog.
     requestMutationMock.mockRejectedValueOnce(new Error("Save failed"));
-    renderSettingsView({ initialSection: "models", initialSettings: payload });
+    renderSettingsView({ initialSection: "models", initialSettings: settingsPayload() });
     fireEvent.click(within(screen.getByTestId("model-call-order-row-primary")).getAllByRole("button")[0]);
     fireEvent.click(screen.getByRole("button", { name: /Advanced options/ }));
     const context = screen.getByRole("textbox", { name: "Context window" });
@@ -248,9 +254,9 @@ describe("model editor completion boundaries", () => {
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledTimes(1));
     expect(within(screen.getByRole("dialog", { name: "Advanced options" })).getByRole("alert")).toHaveTextContent("Save failed");
     expect(context).toHaveValue("500k");
-  });
+    await resetSettingsSubtest();
 
-  it("does not let an unchanged reasoning selection complete subsequent typing", async () => {
+    // Unchanged reasoning selection does not complete subsequent typing.
     renderSettingsView({ initialSection: "models", initialSettings: settingsPayload() });
     fireEvent.click(within(screen.getByTestId("model-call-order-row-primary")).getAllByRole("button")[0]);
     const effort = screen.getByRole("combobox", { name: "Reasoning effort" });
@@ -267,23 +273,24 @@ describe("model editor completion boundaries", () => {
     ));
   });
 
-  it("queues a rename back to its original name using the latest catalog", async () => {
-    const payload = settingsPayload();
-    const first = deferred<ReturnType<typeof settingsPayload>>();
-    requestMutationMock.mockReturnValueOnce(first.promise).mockResolvedValueOnce(payload);
-    renderSettingsView({ initialSection: "models", initialSettings: payload });
+  it("queues overlapping model renames and flushes/guards runtime config edits on exit", async () => {
+    // Queues a rename back to its original name using the latest catalog.
+    const revertPayload = settingsPayload();
+    const revertFirst = deferred<ReturnType<typeof settingsPayload>>();
+    requestMutationMock.mockReturnValueOnce(revertFirst.promise).mockResolvedValueOnce(revertPayload);
+    renderSettingsView({ initialSection: "models", initialSettings: revertPayload });
     fireEvent.click(within(screen.getByTestId("model-call-order-row-primary")).getAllByRole("button")[0]);
-    const name = screen.getByRole("textbox", { name: "Preset name" });
-    fireEvent.focus(name);
-    fireEvent.change(name, { target: { value: "First" } });
-    fireEvent.blur(name);
+    const revertName = screen.getByRole("textbox", { name: "Preset name" });
+    fireEvent.focus(revertName);
+    fireEvent.change(revertName, { target: { value: "First" } });
+    fireEvent.blur(revertName);
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledTimes(1));
-    fireEvent.focus(name);
-    fireEvent.change(name, { target: { value: "primary" } });
-    fireEvent.blur(name);
+    fireEvent.focus(revertName);
+    fireEvent.change(revertName, { target: { value: "primary" } });
+    fireEvent.blur(revertName);
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    await act(async () => first.resolve({
-      ...payload, model_presets: payload.model_presets.map((preset) => ({ ...preset, name: "First", label: "First" })),
+    await act(async () => revertFirst.resolve({
+      ...revertPayload, model_presets: revertPayload.model_presets.map((preset) => ({ ...preset, name: "First", label: "First" })),
       model_call_order: ["First"],
     }));
     await waitFor(() => expect(requestMutationMock).toHaveBeenLastCalledWith(
@@ -292,29 +299,29 @@ describe("model editor completion boundaries", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.getByTestId("model-call-order-row-primary")).toBeInTheDocument();
     expect(requestMutationMock).toHaveBeenCalledTimes(2);
-  });
+    await resetSettingsSubtest();
 
-  it("preserves and queues a later rename while the previous rename response is pending", async () => {
-    const payload = settingsPayload();
-    const first = deferred<ReturnType<typeof settingsPayload>>();
-    requestMutationMock.mockReturnValueOnce(first.promise).mockImplementationOnce(async (_action, args) => ({
-      ...payload,
-      model_presets: payload.model_presets.map((preset) => ({ ...preset, name: args.new_name, label: args.new_name })),
+    // Preserves and queues a later rename while the previous rename response is pending.
+    const nextPayload = settingsPayload();
+    const nextFirst = deferred<ReturnType<typeof settingsPayload>>();
+    requestMutationMock.mockReturnValueOnce(nextFirst.promise).mockImplementationOnce(async (_action, args) => ({
+      ...nextPayload,
+      model_presets: nextPayload.model_presets.map((preset) => ({ ...preset, name: args.new_name, label: args.new_name })),
       model_call_order: [args.new_name],
     }));
-    renderSettingsView({ initialSection: "models", initialSettings: payload });
+    renderSettingsView({ initialSection: "models", initialSettings: nextPayload });
     fireEvent.click(within(screen.getByTestId("model-call-order-row-primary")).getAllByRole("button")[0]);
-    const name = screen.getByRole("textbox", { name: "Preset name" });
-    fireEvent.focus(name);
-    fireEvent.change(name, { target: { value: "First" } });
-    fireEvent.blur(name);
+    const nextName = screen.getByRole("textbox", { name: "Preset name" });
+    fireEvent.focus(nextName);
+    fireEvent.change(nextName, { target: { value: "First" } });
+    fireEvent.blur(nextName);
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    fireEvent.focus(name);
-    fireEvent.change(name, { target: { value: "Latest" } });
-    await act(async () => first.resolve({
-      ...payload,
-      model_presets: payload.model_presets.map((preset) => ({ ...preset, name: "First", label: "First" })),
+    fireEvent.focus(nextName);
+    fireEvent.change(nextName, { target: { value: "Latest" } });
+    await act(async () => nextFirst.resolve({
+      ...nextPayload,
+      model_presets: nextPayload.model_presets.map((preset) => ({ ...preset, name: "First", label: "First" })),
       model_call_order: ["First"],
     }));
     await waitFor(() => expect(requestMutationMock).toHaveBeenLastCalledWith(
@@ -322,11 +329,11 @@ describe("model editor completion boundaries", () => {
     ));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.getByTestId("model-call-order-row-Latest")).toBeInTheDocument();
-  });
+    await resetSettingsSubtest();
 
-  it("flushes debounced runtime config edits and intercepts unsaved manual edits through the exit guard", async () => {
+    // Flushes debounced runtime config edits and intercepts unsaved manual edits through the exit guard.
     const base = settingsPayload();
-    const payload = {
+    const runtimePayload = {
       ...base,
       runtime_config: {
         "agents.defaults.max_tool_iterations": 200,
@@ -335,13 +342,13 @@ describe("model editor completion boundaries", () => {
       },
     };
     requestMutationMock.mockImplementation(async (_action, update) => ({
-      ...payload,
-      runtime_config: { ...payload.runtime_config, ...update.values },
+      ...runtimePayload,
+      runtime_config: { ...runtimePayload.runtime_config, ...update.values },
     }));
     let exitGuard: SettingsExitGuard | null = null;
     renderSettingsView({
       initialSection: "advanced",
-      initialSettings: payload,
+      initialSettings: runtimePayload,
       registerExitGuard: (guard) => { exitGuard = guard; },
     });
 
@@ -350,7 +357,6 @@ describe("model editor completion boundaries", () => {
     const leave = vi.fn();
     act(() => { exitGuard?.(leave); });
 
-    // Debounced auto-save flushes immediately, while manual field still prompts.
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
       "settings.runtime_config.update", { values: { "agents.defaults.max_tool_iterations": 120 } }, 20_000,
     ));

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { describe, expect, test } from "bun:test"
 import { createTestRenderer, type TestRendererSetup } from "@opentui/core/testing"
 
 import { CommandMenu, resolveSlashCommandLifecycle } from "./command-menu"
@@ -33,136 +33,124 @@ const commands: SlashCommand[] = [
 ]
 
 describe("CommandMenu", () => {
-  let setup: TestRendererSetup | undefined
+  async function withMenu(
+    width: number,
+    height: number,
+    run: (setup: TestRendererSetup, menu: CommandMenu) => Promise<void> | void,
+  ): Promise<void> {
+    const setup = await createTestRenderer({ width, height, screenMode: "alternate-screen" })
+    try {
+      const menu = new CommandMenu(setup.renderer, {
+        text: "#FFFFFF",
+        muted: "#999999",
+        border: "#555555",
+      })
+      setup.renderer.root.add(menu.root)
+      await run(setup, menu)
+    } finally {
+      if (!setup.renderer.isDestroyed) setup.renderer.destroy()
+    }
+  }
 
-  afterEach(() => {
-    if (setup && !setup.renderer.isDestroyed) setup.renderer.destroy()
-    setup = undefined
-  })
+  test("discovers, prioritizes, localizes, navigates, and completes gateway and local commands", async () => {
+    // Backend command discovery, navigation, and completion
+    await withMenu(80, 18, async (setup, menu) => {
+      menu.setCommands(commands)
+      menu.update("/h")
+      await setup.renderOnce()
 
-  test("discovers, navigates, and completes backend commands", async () => {
-    setup = await createTestRenderer({ width: 80, height: 18, screenMode: "alternate-screen" })
-    const menu = new CommandMenu(setup.renderer, {
-      text: "#FFFFFF",
-      muted: "#999999",
-      border: "#555555",
+      const frame = setup.captureCharFrame()
+      expect(frame).toContain("› /help")
+      expect(frame).toContain("/inspect [n]")
+      expect(menu.completion("/h")).toBe("/help")
+
+      expect(menu.move(1)).toBe(true)
+      expect(menu.complete()).toBe("/inspect ")
+      expect(menu.visible).toBe(false)
     })
-    setup.renderer.root.add(menu.root)
-    menu.setCommands(commands)
-    menu.update("/h")
-    await setup.renderOnce()
 
-    const frame = setup.captureCharFrame()
-    expect(frame).toContain("› /help")
-    expect(frame).toContain("/inspect [n]")
-    expect(menu.completion("/h")).toBe("/help")
-
-    expect(menu.move(1)).toBe(true)
-    expect(menu.complete()).toBe("/inspect ")
-    expect(menu.visible).toBe(false)
-  })
-
-  test("searches translated gateway and local titles without changing slash tokens", async () => {
+    // Localized gateway and local title search without changing slash tokens
     const lang = process.env.LC_ALL
     process.env.LC_ALL = "fr_FR.UTF-8"
     try {
-      setup = await createTestRenderer({ width: 90, height: 18, screenMode: "alternate-screen" })
-      const menu = new CommandMenu(setup.renderer, { text: "#FFFFFF", muted: "#999999", border: "#555555" })
-      setup.renderer.root.add(menu.root)
-      menu.setCommands(commands, LOCAL_COMMANDS)
-      menu.update("/aide")
-      await setup.renderOnce()
-      expect(setup.captureCharFrame()).toContain("Affichez les commandes slash disponibles.")
-      expect(menu.complete()).toBe("/help")
-      menu.update("/disponibles")
-      expect(menu.complete()).toBe("/help")
-      menu.update("/fichiers")
-      expect(menu.complete()).toBe("/diff")
-      menu.update("/", 2)
-      await setup.renderOnce()
-      expect(setup.captureCharFrame()).toContain("1–2 sur 12 ↓")
-      menu.update("/introuvable")
-      await setup.renderOnce()
-      expect(setup.captureCharFrame()).toContain("Aucun résultat")
-      menu.update("/quitter")
-      await setup.renderOnce()
-      expect(setup.captureCharFrame()).toContain("Fermer l’interface du terminal")
-      expect(menu.complete()).toBe("/exit")
+      await withMenu(90, 18, async (setup, menu) => {
+        menu.setCommands(commands, LOCAL_COMMANDS)
+        menu.update("/aide")
+        await setup.renderOnce()
+        expect(setup.captureCharFrame()).toContain("Affichez les commandes slash disponibles.")
+        expect(menu.complete()).toBe("/help")
+        menu.update("/disponibles")
+        expect(menu.complete()).toBe("/help")
+        menu.update("/fichiers")
+        expect(menu.complete()).toBe("/diff")
+        menu.update("/", 2)
+        await setup.renderOnce()
+        expect(setup.captureCharFrame()).toContain("1–2 sur 12 ↓")
+        menu.update("/introuvable")
+        await setup.renderOnce()
+        expect(setup.captureCharFrame()).toContain("Aucun résultat")
+        menu.update("/quitter")
+        await setup.renderOnce()
+        expect(setup.captureCharFrame()).toContain("Fermer l’interface du terminal")
+        expect(menu.complete()).toBe("/exit")
+      })
     } finally {
       if (lang === undefined) delete process.env.LC_ALL
       else process.env.LC_ALL = lang
     }
-  })
 
-  test("prioritizes command prefixes while retaining title discovery and navigation", async () => {
-    setup = await createTestRenderer({ width: 80, height: 18, screenMode: "alternate-screen" })
-    const menu = new CommandMenu(setup.renderer, {
-      text: "#FFFFFF",
-      muted: "#999999",
-      border: "#555555",
-    })
-    setup.renderer.root.add(menu.root)
-    menu.setCommands(commands, LOCAL_COMMANDS)
-    menu.update("/se")
-    await setup.renderOnce()
+    // Prefix ranking alongside title discovery and navigation
+    await withMenu(80, 18, async (setup, menu) => {
+      menu.setCommands(commands, LOCAL_COMMANDS)
+      menu.update("/se")
+      await setup.renderOnce()
 
-    const frame = setup.captureCharFrame()
-    expect(frame).toContain("› /sessions")
-    expect(frame.indexOf("/sessions")).toBeLessThan(frame.indexOf("/model"))
-    expect(menu.completion("/se")).toBe("/sessions")
+      const frame = setup.captureCharFrame()
+      expect(frame).toContain("› /sessions")
+      expect(frame.indexOf("/sessions")).toBeLessThan(frame.indexOf("/model"))
+      expect(menu.completion("/se")).toBe("/sessions")
 
-    expect(menu.move(1)).toBe(true)
-    menu.update("/se", 1)
-    expect(menu.complete()).toBe("/model ")
+      expect(menu.move(1)).toBe(true)
+      menu.update("/se", 1)
+      expect(menu.complete()).toBe("/model ")
 
-    menu.update("/preset")
-    expect(menu.complete()).toBe("/model ")
+      menu.update("/preset")
+      expect(menu.complete()).toBe("/model ")
 
-    menu.update("/")
-    expect(menu.completion("/")).toBe("/branch")
-  })
-
-  test("hides outside the leading command token", async () => {
-    setup = await createTestRenderer({ width: 60, height: 12, screenMode: "alternate-screen" })
-    const menu = new CommandMenu(setup.renderer, {
-      text: "#FFFFFF",
-      muted: "#999999",
-      border: "#555555",
-    })
-    menu.setCommands(commands)
-    menu.update("explain /help")
-    expect(menu.visible).toBe(false)
-    menu.update("/inspect 5")
-    expect(menu.visible).toBe(false)
-  })
-
-  test("keeps gateway commands authoritative over local actions", async () => {
-    setup = await createTestRenderer({ width: 60, height: 12, screenMode: "alternate-screen" })
-    const menu = new CommandMenu(setup.renderer, {
-      text: "#FFFFFF",
-      muted: "#999999",
-      border: "#555555",
-    })
-    menu.setCommands(commands, [{
-      command: "/help",
-      title: "Local help",
-      description: "Must not replace nanobot help",
-      action: "sessions",
-    }, {
-      command: "/sessions",
-      title: "Sessions",
-      description: "Switch conversations",
-      action: "sessions",
-    }])
-
-    expect(menu.resolve("/help")?.source).toBe("gateway")
-    expect(menu.resolve("/sessions")).toMatchObject({
-      source: "tui",
-      command: { action: "sessions" },
+      menu.update("/")
+      expect(menu.completion("/")).toBe("/branch")
     })
   })
 
-  test("resolves argument-sensitive command lifecycles", () => {
+  test("hides outside leading command tokens, keeps gateway commands authoritative, and resolves lifecycles", async () => {
+    await withMenu(60, 12, (_setup, menu) => {
+      menu.setCommands(commands)
+      menu.update("explain /help")
+      expect(menu.visible).toBe(false)
+      menu.update("/inspect 5")
+      expect(menu.visible).toBe(false)
+    })
+
+    await withMenu(60, 12, (_setup, menu) => {
+      menu.setCommands(commands, [{
+        command: "/help",
+        title: "Local help",
+        description: "Must not replace nanobot help",
+        action: "sessions",
+      }, {
+        command: "/sessions",
+        title: "Sessions",
+        description: "Switch conversations",
+        action: "sessions",
+      }])
+
+      expect(menu.resolve("/help")?.source).toBe("gateway")
+      expect(menu.resolve("/sessions")).toMatchObject({
+        source: "tui",
+        command: { action: "sessions" },
+      })
+    })
+
     const goal: SlashCommand = {
       command: "/goal",
       title: "Goal",
@@ -171,7 +159,6 @@ describe("CommandMenu", () => {
       lifecycle: "agent_turn_with_args",
       acceptsArgs: true,
     }
-
     expect(resolveSlashCommandLifecycle("/goal", goal)).toBe("side_channel")
     expect(resolveSlashCommandLifecycle("/goal ship it", goal)).toBe("agent_turn")
     expect(resolveSlashCommandLifecycle("/help extra", commands[0]!)).toBeNull()

@@ -77,131 +77,140 @@ def _add_turns(session: Session, turns: int, *, prefix: str = "msg") -> None:
         session.add_message("assistant", f"{prefix} assistant {i}")
 
 
-async def test_zero_ttl_disables_idle_compaction():
-    sessions = _mock_sessions()
-    sessions.state.list_session_activity.return_value = [("cli:idle", datetime.now() - timedelta(days=365))]
-    sessions.get_or_create.return_value = _make_session(
-        key="cli:idle", messages=[{"role": "user", "content": "pending"}],
-    )
-    ac = _make_autocompact(ttl=0, sessions=sessions)
-    schedule = MagicMock(side_effect=lambda pending: pending.close())
-
-    await ac.check_expired(schedule, _resolve_runtime)
-
-    assert schedule.call_count == 0
-
-
 class TestIsExpired:
 
-    def test_ttl_zero_always_false(self):
-        ac = _make_autocompact(ttl=0)
+    def test_disabled_missing_and_unparseable_timestamps_return_false(self):
+        """TTL=0, None, empty, and malformed persisted timestamps must return False without raising."""
         old = datetime.now() - timedelta(days=365)
-        assert ac._is_expired(old) is False
+        assert _make_autocompact(ttl=0)._is_expired(old) is False
 
-    def test_none_timestamp_returns_false(self):
         ac = _make_autocompact(ttl=15)
-        assert ac._is_expired(None) is False
+        for ts in (None, "", "not-a-timestamp"):
+            assert ac._is_expired(ts) is False, f"timestamp={ts!r}"
 
-    def test_empty_string_timestamp_returns_false(self):
-        ac = _make_autocompact(ttl=15)
-        assert ac._is_expired("") is False
-
-    def test_exactly_at_boundary_is_expired(self):
+    def test_boundary_iso_and_timezone_aware_timestamps(self):
         ac = _make_autocompact(ttl=15)
         now = datetime(2026, 1, 1, 12, 0, 0)
-        ts = now - timedelta(minutes=15)
-        assert ac._is_expired(ts, now=now) is True
 
-    def test_just_under_boundary_not_expired(self):
-        ac = _make_autocompact(ttl=15)
-        now = datetime(2026, 1, 1, 12, 0, 0)
-        ts = now - timedelta(minutes=14, seconds=59)
-        assert ac._is_expired(ts, now=now) is False
+        # Exact boundary vs 1 second under boundary.
+        assert ac._is_expired(now - timedelta(minutes=15), now=now) is True
+        assert ac._is_expired(now - timedelta(minutes=14, seconds=59), now=now) is False
 
-    def test_iso_string_parses_correctly(self):
-        ac = _make_autocompact(ttl=15)
-        now = datetime(2026, 1, 1, 12, 0, 0)
-        ts = (now - timedelta(minutes=20)).isoformat()
-        assert ac._is_expired(ts, now=now) is True
+        # Naive ISO string.
+        assert ac._is_expired((now - timedelta(minutes=20)).isoformat(), now=now) is True
 
-    def test_unparseable_string_timestamp_returns_false(self):
-        """A persisted timestamp that no longer parses must not raise.
-
-        The activity snapshot forwards the raw persisted updated_at string, and
-        SessionManager._load already tolerates a malformed value through its
-        recovery path. The idle scan must mirror that tolerance instead of crashing.
-        """
-        ac = _make_autocompact(ttl=15)
-        assert ac._is_expired("not-a-timestamp") is False
-
-    def test_tz_aware_string_timestamp_is_compared_by_instant(self):
-        ac = _make_autocompact(ttl=15)
-        now = datetime(2026, 1, 1, 12, 0, 0)
+        # Timezone-aware ISO strings compared by instant.
         recent = (now - timedelta(minutes=10)).astimezone().isoformat()
         expired = (now - timedelta(minutes=20)).astimezone().isoformat()
-
         assert ac._is_expired(recent, now=now) is False
         assert ac._is_expired(expired, now=now) is True
 
 
 class TestCheckExpired:
 
-    async def test_empty_sessions_list(self):
-        ac = _make_autocompact(ttl=15)
-        mock_sm = _mock_sessions()
-        ac.sessions = mock_sm
-        scheduler = MagicMock()
-        await ac.check_expired(scheduler, _resolve_runtime)
-        scheduler.assert_not_called()
-
-    async def test_expired_session_schedules_background(self):
-        ac = _make_autocompact(ttl=15)
-        mock_sm = _mock_sessions()
+    async def test_skips_disabled_empty_ineligible_and_archived_sessions(self):
         old_dt = datetime.now() - timedelta(minutes=20)
-        session = _make_session("cli:old", updated_at=old_dt)
-        _add_turns(session, 5)
-        mock_sm.state.list_session_activity.return_value = [("cli:old", old_dt.isoformat())]
-        mock_sm.get_or_create.return_value = session
-        ac.sessions = mock_sm
+        old_ts = old_dt.isoformat()
 
-        scheduled = []
-
-        def scheduler(coro):
-            scheduled.append(coro)
-            coro.close()
-
-        await ac.check_expired(scheduler, _resolve_runtime)
-        assert len(scheduled) == 1
-        assert "cli:old" in ac._archiving
-
-    async def test_unparseable_updated_at_does_not_stop_scan(self):
-        """A malformed timestamp is skipped without hiding later sessions.
-
-        The idle scan runs from the agent loop's inbound-timeout branch, so a
-        raised exception here would tear down the loop. The activity snapshot forwards
-        the raw string, so check_expired must tolerate it like SessionManager
-        does when loading.
-        """
-        ac = _make_autocompact(ttl=15)
-        mock_sm = _mock_sessions()
-        old_dt = datetime.now() - timedelta(minutes=20)
-        session = _make_session("cli:old", updated_at=old_dt)
-        _add_turns(session, 5)
-        mock_sm.state.list_session_activity.return_value = [
-            ("cli:corrupt", "not-a-timestamp"), ("cli:old", old_dt.isoformat()),
+        # TTL=0 disables idle compaction completely.
+        sessions_zero = _mock_sessions()
+        sessions_zero.state.list_session_activity.return_value = [
+            ("cli:idle", datetime.now() - timedelta(days=365)),
         ]
-        mock_sm.get_or_create.return_value = session
-        ac.sessions = mock_sm
-        scheduled = []
+        sessions_zero.get_or_create.return_value = _make_session(
+            key="cli:idle", messages=[{"role": "user", "content": "pending"}],
+        )
+        ac_zero = _make_autocompact(ttl=0, sessions=sessions_zero)
+        schedule_zero = MagicMock(side_effect=lambda pending: pending.close())
+        await ac_zero.check_expired(schedule_zero, _resolve_runtime)
+        assert schedule_zero.call_count == 0
 
-        def scheduler(coro):
-            scheduled.append(coro)
-            coro.close()
+        # Empty activity list.
+        ac_empty = _make_autocompact(ttl=15, sessions=_mock_sessions())
+        sched_empty = MagicMock()
+        await ac_empty.check_expired(sched_empty, _resolve_runtime)
+        sched_empty.assert_not_called()
 
-        await ac.check_expired(scheduler, _resolve_runtime)
+        # Active session key is skipped.
+        sm_busy = _mock_sessions()
+        sm_busy.state.list_session_activity.return_value = [("cli:busy", old_ts)]
+        ac_busy = _make_autocompact(ttl=15, sessions=sm_busy)
+        sched_busy = MagicMock()
+        await ac_busy.check_expired(sched_busy, _resolve_runtime, active_session_keys={"cli:busy"})
+        sched_busy.assert_not_called()
 
-        assert len(scheduled) == 1
-        assert ac._archiving == {"cli:old"}
+        # Session already in _archiving is skipped.
+        sm_dup = _mock_sessions()
+        sm_dup.state.list_session_activity.return_value = [("cli:dup", old_ts)]
+        ac_dup = _make_autocompact(ttl=15, sessions=sm_dup)
+        ac_dup._archiving.add("cli:dup")
+        sched_dup = MagicMock()
+        await ac_dup.check_expired(sched_dup, _resolve_runtime)
+        sched_dup.assert_not_called()
+
+        # Dream sessions are skipped.
+        sm_dream = _mock_sessions()
+        sm_dream.state.list_session_activity.return_value = [("dream:20260602-155256", old_ts)]
+        ac_dream = _make_autocompact(ttl=15, sessions=sm_dream)
+        sched_dream = MagicMock()
+        await ac_dream.check_expired(sched_dream, _resolve_runtime)
+        sched_dream.assert_not_called()
+        assert "dream:20260602-155256" not in ac_dream._archiving
+
+        # Fully archived session is skipped without loading full session state.
+        sm_done = _mock_sessions()
+        last_active = datetime(2026, 1, 1, 10, 0, 0)
+        done_session = _make_session("cli:done", updated_at=last_active)
+        _add_turns(done_session, 2)
+        done_session.last_archived = len(done_session.messages)
+        sm_done.state.list_session_activity.return_value = [("cli:done", last_active.isoformat())]
+        sm_done.get_or_create.return_value = done_session
+        sm_done.state.has_unarchived_messages.return_value = False
+        ac_done = _make_autocompact(ttl=15, sessions=sm_done)
+        sched_done = MagicMock()
+        await ac_done.check_expired(sched_done, _resolve_runtime)
+        sched_done.assert_not_called()
+        sm_done.state.get.assert_not_awaited()
+
+    async def test_schedules_expired_unarchived_and_skips_corrupt_timestamps(self):
+        # Standard expired session schedules background compaction.
+        old_dt = datetime.now() - timedelta(minutes=20)
+        sm_old = _mock_sessions()
+        old_session = _make_session("cli:old", updated_at=old_dt)
+        _add_turns(old_session, 5)
+        sm_old.state.list_session_activity.return_value = [("cli:old", old_dt.isoformat())]
+        sm_old.get_or_create.return_value = old_session
+        ac_old = _make_autocompact(ttl=15, sessions=sm_old)
+        scheduled_old = []
+        await ac_old.check_expired(lambda coro: (scheduled_old.append(coro), coro.close()), _resolve_runtime)
+        assert len(scheduled_old) == 1
+        assert "cli:old" in ac_old._archiving
+
+        # Short unarchived session still schedules.
+        sm_short = _mock_sessions()
+        last_active = datetime(2026, 1, 1, 10, 0, 0)
+        short_session = _make_session("cli:short", updated_at=last_active)
+        _add_turns(short_session, 2)
+        sm_short.state.list_session_activity.return_value = [("cli:short", last_active.isoformat())]
+        sm_short.get_or_create.return_value = short_session
+        ac_short = _make_autocompact(ttl=15, sessions=sm_short)
+        scheduled_short = []
+        await ac_short.check_expired(lambda coro: (scheduled_short.append(coro), coro.close()), _resolve_runtime)
+        assert len(scheduled_short) == 1
+        assert ac_short._archiving == {"cli:short"}
+
+        # Malformed updated_at is skipped without hiding later sessions.
+        sm_corrupt = _mock_sessions()
+        sm_corrupt.state.list_session_activity.return_value = [
+            ("cli:corrupt", "not-a-timestamp"),
+            ("cli:old", old_dt.isoformat()),
+        ]
+        sm_corrupt.get_or_create.return_value = old_session
+        ac_corrupt = _make_autocompact(ttl=15, sessions=sm_corrupt)
+        scheduled_corrupt = []
+        await ac_corrupt.check_expired(lambda coro: (scheduled_corrupt.append(coro), coro.close()), _resolve_runtime)
+        assert len(scheduled_corrupt) == 1
+        assert ac_corrupt._archiving == {"cli:old"}
 
     @pytest.mark.asyncio
     async def test_runtime_is_captured_before_background_starts(self):
@@ -229,130 +238,57 @@ class TestCheckExpired:
             reason="idle",
         )
 
-    @pytest.mark.parametrize("resolution_error", [KeyError, ValueError])
-    async def test_invalid_preset_is_isolated_to_one_session(self, resolution_error):
-        ac = _make_autocompact(ttl=15)
+    async def test_runtime_resolution_error_isolation_and_propagation(self):
         old_dt = datetime.now() - timedelta(minutes=20)
-        sessions = {
-            key: _make_session(key, updated_at=old_dt)
-            for key in ("cli:removed", "cli:healthy")
-        }
-        for session in sessions.values():
-            _add_turns(session, 5)
-        ac.sessions.state.list_session_activity.return_value = [(key, old_dt.isoformat()) for key in sessions]
-        ac.sessions.get_or_create.side_effect = sessions.__getitem__
-        healthy_runtime = _runtime()
 
-        async def resolve_runtime(session: Session):
-            if session.key == "cli:removed":
-                raise resolution_error("model preset cannot be resolved")
-            return healthy_runtime
+        # Invalid preset errors (KeyError, ValueError) are isolated to the failing session.
+        for resolution_error in (KeyError, ValueError):
+            ac = _make_autocompact(ttl=15)
+            sessions = {
+                key: _make_session(key, updated_at=old_dt)
+                for key in ("cli:removed", "cli:healthy")
+            }
+            for session in sessions.values():
+                _add_turns(session, 5)
+            ac.sessions.state.list_session_activity.return_value = [
+                (key, old_dt.isoformat()) for key in sessions
+            ]
+            ac.sessions.get_or_create.side_effect = sessions.__getitem__
+            healthy_runtime = _runtime()
 
-        scheduled = []
+            async def resolve_runtime(session: Session, err=resolution_error, rt=healthy_runtime):
+                if session.key == "cli:removed":
+                    raise err("model preset cannot be resolved")
+                return rt
 
-        def scheduler(coro):
-            scheduled.append(coro)
-            coro.close()
+            scheduled = []
+            await ac.check_expired(lambda coro: (scheduled.append(coro), coro.close()), resolve_runtime)
+            assert len(scheduled) == 1, resolution_error
+            assert ac._archiving == {"cli:healthy"}, resolution_error
 
-        await ac.check_expired(scheduler, resolve_runtime)
-
-        assert len(scheduled) == 1
-        assert ac._archiving == {"cli:healthy"}
-
-    async def test_unexpected_runtime_resolution_failure_propagates(self):
-        ac = _make_autocompact(ttl=15)
-        old_dt = datetime.now() - timedelta(minutes=20)
+        # Unexpected resolver errors propagate.
+        ac_fail = _make_autocompact(ttl=15)
         session = _make_session("cli:old", updated_at=old_dt)
         _add_turns(session, 5)
-        ac.sessions.state.list_session_activity.return_value = [(session.key, old_dt.isoformat())]
-        ac.sessions.get_or_create.return_value = session
+        ac_fail.sessions.state.list_session_activity.return_value = [(session.key, old_dt.isoformat())]
+        ac_fail.sessions.get_or_create.return_value = session
 
         async def fail(_session: Session):
             raise RuntimeError("unexpected resolver failure")
 
         with pytest.raises(RuntimeError, match="unexpected resolver failure"):
-            await ac.check_expired(MagicMock(), fail)
-
-    async def test_active_session_key_skips(self):
-        ac = _make_autocompact(ttl=15)
-        mock_sm = _mock_sessions()
-        old_ts = (datetime.now() - timedelta(minutes=20)).isoformat()
-        mock_sm.state.list_session_activity.return_value = [("cli:busy", old_ts)]
-        ac.sessions = mock_sm
-        scheduler = MagicMock()
-        await ac.check_expired(scheduler, _resolve_runtime, active_session_keys={"cli:busy"})
-        scheduler.assert_not_called()
-
-    async def test_session_already_in_archiving_skips(self):
-        ac = _make_autocompact(ttl=15)
-        mock_sm = _mock_sessions()
-        old_ts = (datetime.now() - timedelta(minutes=20)).isoformat()
-        mock_sm.state.list_session_activity.return_value = [("cli:dup", old_ts)]
-        ac.sessions = mock_sm
-        ac._archiving.add("cli:dup")
-        scheduler = MagicMock()
-        await ac.check_expired(scheduler, _resolve_runtime)
-        scheduler.assert_not_called()
-
-    async def test_dream_session_skips(self):
-        ac = _make_autocompact(ttl=15)
-        mock_sm = _mock_sessions()
-        old_ts = (datetime.now() - timedelta(minutes=20)).isoformat()
-        mock_sm.state.list_session_activity.return_value = [("dream:20260602-155256", old_ts)]
-        ac.sessions = mock_sm
-        scheduler = MagicMock()
-
-        await ac.check_expired(scheduler, _resolve_runtime)
-
-        scheduler.assert_not_called()
-        assert "dream:20260602-155256" not in ac._archiving
-
-    async def test_short_unarchived_session_schedules(self):
-        ac = _make_autocompact(ttl=15)
-        mock_sm = _mock_sessions()
-        last_active = datetime(2026, 1, 1, 10, 0, 0)
-        session = _make_session("cli:short", updated_at=last_active)
-        _add_turns(session, 2)
-        mock_sm.state.list_session_activity.return_value = [("cli:short", last_active.isoformat())]
-        mock_sm.get_or_create.return_value = session
-        ac.sessions = mock_sm
-
-        scheduled = []
-
-        def scheduler(coro):
-            scheduled.append(coro)
-            coro.close()
-
-        await ac.check_expired(scheduler, _resolve_runtime)
-
-        assert len(scheduled) == 1
-        assert ac._archiving == {"cli:short"}
-
-    async def test_fully_archived_session_skips(self):
-        ac = _make_autocompact(ttl=15)
-        mock_sm = _mock_sessions()
-        last_active = datetime(2026, 1, 1, 10, 0, 0)
-        session = _make_session("cli:done", updated_at=last_active)
-        _add_turns(session, 2)
-        session.last_archived = len(session.messages)
-        mock_sm.state.list_session_activity.return_value = [("cli:done", last_active.isoformat())]
-        mock_sm.get_or_create.return_value = session
-        mock_sm.state.has_unarchived_messages.return_value = False
-        ac.sessions = mock_sm
-
-        scheduler = MagicMock()
-        await ac.check_expired(scheduler, _resolve_runtime)
-
-        scheduler.assert_not_called()
-        mock_sm.state.get.assert_not_awaited()
+            await ac_fail.check_expired(MagicMock(), fail)
 
 
 class TestArchiveDelegates:
 
     @pytest.mark.asyncio
-    async def test_forwards_timeout_compaction_events_with_session_key(self):
-        sessions = _mock_sessions()
-        sessions.get_or_create.return_value = _make_session(updated_at=datetime.now() - timedelta(minutes=20))
+    async def test_archive_events_and_summary_population(self):
+        # Forwards timeout compaction events bound to session key.
+        sessions_ev = _mock_sessions()
+        sessions_ev.get_or_create.return_value = _make_session(
+            updated_at=datetime.now() - timedelta(minutes=20),
+        )
         consolidator = MagicMock()
         observed: list[tuple[str, ContextCompactionEvent]] = []
 
@@ -367,97 +303,70 @@ class TestArchiveDelegates:
             return "Summary."
 
         consolidator.compact_idle_session = AsyncMock(side_effect=compact)
-        ac = AutoCompact(
-            sessions=sessions,
+        ac_ev = AutoCompact(
+            sessions=sessions_ev,
             consolidator=consolidator,
             settings_store=SettingsStore.from_defaults(AgentDefaults(session_ttl_minutes=15)),
             bind_events=bind,
             session_lock=defaultdict(asyncio.Lock).__getitem__,
         )
-
-        await ac._archive("cli:test", runtime=_runtime())
-
+        await ac_ev._archive("cli:test", runtime=_runtime())
         assert len(observed) == 1
         assert observed[0][0] == "cli:test"
         assert observed[0][1].phase == "started"
 
-    @pytest.mark.asyncio
-    async def test_dream_session_is_ignored(self):
-        ac = _make_autocompact()
-        ac.consolidator.compact_idle_session = AsyncMock(return_value="Summary.")
-        ac._archiving.add("dream:20260602-155256")
-
-        await ac._archive("dream:20260602-155256", runtime=_runtime())
-
-        ac.consolidator.compact_idle_session.assert_not_awaited()
-        assert "dream:20260602-155256" not in ac._archiving
-
-    @pytest.mark.asyncio
-    async def test_populates_summaries_from_metadata(self):
-        ac = _make_autocompact()
-        mock_sm = _mock_sessions()
-        session = _make_session(
+        # Non-empty compaction populates _summaries from metadata.
+        sm_ok = _mock_sessions()
+        sm_ok.get_or_create.return_value = _make_session(
             updated_at=datetime.now() - timedelta(minutes=20),
-            metadata={"_last_summary": {"text": "Hello.", "last_active": "2026-05-13T10:00:00"}}
+            metadata={"_last_summary": {"text": "Hello.", "last_active": "2026-05-13T10:00:00"}},
         )
-        mock_sm.get_or_create.return_value = session
-        ac.sessions = mock_sm
-        ac.consolidator.compact_idle_session = AsyncMock(return_value="Hello.")
-
-        await ac._archive("cli:test", runtime=_runtime())
-
-        entry = ac._summaries.get("cli:test")
+        ac_ok = _make_autocompact(sessions=sm_ok)
+        ac_ok.consolidator.compact_idle_session = AsyncMock(return_value="Hello.")
+        await ac_ok._archive("cli:test", runtime=_runtime())
+        entry = ac_ok._summaries.get("cli:test")
         assert entry is not None
         assert entry["text"] == "Hello."
 
-    @pytest.mark.asyncio
-    async def test_no_summary_when_compact_returns_empty(self):
-        mock_sm = _mock_sessions()
-        mock_sm.get_or_create.return_value = _make_session(updated_at=datetime.now() - timedelta(minutes=20), metadata={
-            "_last_summary": {"text": "Previous checkpoint.", "last_active": "2026-05-13T10:00:00"},
-        })
-        ac = _make_autocompact(sessions=mock_sm)
-        ac.consolidator.compact_idle_session = AsyncMock(return_value="")
-
-        await ac._archive("cli:test", runtime=_runtime())
-
-        ac.consolidator.compact_idle_session.assert_awaited_once()
-        assert "cli:test" not in ac._summaries
+        # Empty compaction return does not populate _summaries even if prior metadata exists.
+        sm_empty = _mock_sessions()
+        sm_empty.get_or_create.return_value = _make_session(
+            updated_at=datetime.now() - timedelta(minutes=20),
+            metadata={"_last_summary": {"text": "Previous checkpoint.", "last_active": "2026-05-13T10:00:00"}},
+        )
+        ac_empty = _make_autocompact(sessions=sm_empty)
+        ac_empty.consolidator.compact_idle_session = AsyncMock(return_value="")
+        await ac_empty._archive("cli:test", runtime=_runtime())
+        ac_empty.consolidator.compact_idle_session.assert_awaited_once()
+        assert "cli:test" not in ac_empty._summaries
 
     @pytest.mark.asyncio
-    async def test_exception_still_removes_from_archiving(self):
-        ac = _make_autocompact()
-        mock_sm = _mock_sessions()
-        mock_sm.get_or_create.return_value = _make_session(
+    async def test_archive_ignores_dream_and_cleans_up_on_exception(self):
+        # Dream sessions are ignored and cleared from _archiving.
+        ac_dream = _make_autocompact()
+        ac_dream.consolidator.compact_idle_session = AsyncMock(return_value="Summary.")
+        ac_dream._archiving.add("dream:20260602-155256")
+        await ac_dream._archive("dream:20260602-155256", runtime=_runtime())
+        ac_dream.consolidator.compact_idle_session.assert_not_awaited()
+        assert "dream:20260602-155256" not in ac_dream._archiving
+
+        # Exception during compaction still removes session key from _archiving.
+        sm_err = _mock_sessions()
+        sm_err.get_or_create.return_value = _make_session(
             updated_at=datetime.now() - timedelta(minutes=20),
         )
-        ac.sessions = mock_sm
-        ac.consolidator.compact_idle_session = AsyncMock(side_effect=RuntimeError("fail"))
-
-        ac._archiving.add("cli:test")
-        await ac._archive("cli:test", runtime=_runtime())
-
-        ac.consolidator.compact_idle_session.assert_awaited_once()
-        assert "cli:test" not in ac._archiving
+        ac_err = _make_autocompact(sessions=sm_err)
+        ac_err.consolidator.compact_idle_session = AsyncMock(side_effect=RuntimeError("fail"))
+        ac_err._archiving.add("cli:test")
+        await ac_err._archive("cli:test", runtime=_runtime())
+        ac_err.consolidator.compact_idle_session.assert_awaited_once()
+        assert "cli:test" not in ac_err._archiving
 
 
 class TestPrepareSession:
 
-    @pytest.mark.parametrize("archiving", [False, True])
-    async def test_preparing_idle_session_preserves_turn_metadata(self, archiving):
-        ac = _make_autocompact(ttl=15)
-        session = _make_session(
-            updated_at=datetime.now() - timedelta(minutes=20),
-            metadata={"title": "Project notes"},
-        )
-        if archiving:
-            ac._archiving.add(session.key)
-
-        prepared, _ = await ac.prepare_session(session, session.key)
-
-        assert prepared.metadata["title"] == "Project notes"
-
-    async def test_hot_path_summary_from_summaries(self):
+    async def test_hot_path_summary_priority_and_one_shot_consumption(self):
+        # Hot path returns exact summary and consumes it one-shot.
         ac = _make_autocompact()
         session = _make_session()
         last_active = datetime(2026, 5, 13, 14, 0, 0)
@@ -465,31 +374,33 @@ class TestPrepareSession:
             "text": "Hot summary.",
             "last_active": last_active.isoformat(),
         }
-
-        result_session, summary = await ac.prepare_session(session, "cli:test")
-
+        result_session, summary1 = await ac.prepare_session(session, "cli:test")
         assert result_session is session
-        assert summary is not None
-        assert summary == {
+        assert summary1 == {
             "text": "Hot summary.",
             "last_active": last_active.isoformat(),
         }
-
-    async def test_hot_path_pops_summary_one_shot(self):
-        ac = _make_autocompact()
-        session = _make_session()
-        last_active = datetime(2026, 1, 1)
-        ac._summaries["cli:test"] = {
-            "text": "One-shot.",
-            "last_active": last_active.isoformat(),
-        }
-
-        _, summary1 = await ac.prepare_session(session, "cli:test")
-        assert summary1 is not None
         _, summary2 = await ac.prepare_session(session, "cli:test")
         assert summary2 is None
 
-    async def test_cold_path_summary_from_metadata(self):
+        # Hot path takes priority over persisted _last_summary metadata.
+        ac_prio = _make_autocompact()
+        session_prio = _make_session(metadata={
+            "_last_summary": {
+                "text": "Cold summary.",
+                "last_active": datetime(2026, 1, 1).isoformat(),
+            },
+        })
+        ac_prio._summaries["cli:test"] = {
+            "text": "Hot summary.",
+            "last_active": last_active.isoformat(),
+        }
+        _, summary = await ac_prio.prepare_session(session_prio, "cli:test")
+        assert summary is not None
+        assert summary["text"] == "Hot summary."
+
+    async def test_cold_path_metadata_parsing_and_fallbacks(self):
+        # Valid cold-path metadata.
         ac = _make_autocompact()
         last_active = datetime(2026, 5, 13, 14, 0, 0)
         session = _make_session(metadata={
@@ -498,87 +409,58 @@ class TestPrepareSession:
                 "last_active": last_active.isoformat(),
             },
         })
-
         result_session, summary = await ac.prepare_session(session, "cli:test")
-
         assert result_session is session
         assert summary is not None
         assert summary["text"] == "Cold summary."
 
-    async def test_cold_path_tolerates_malformed_last_active(self):
-        """A malformed persisted last_active must not raise on the turn path.
-
-        prepare_session runs from _compact_session on every turn. Persisted
-        _last_summary can be hand-edited or written by another version, so a bad
-        last_active should degrade gracefully (mirror estimate_session_prompt_tokens
-        and _archive) instead of crashing the turn.
-        """
-        ac = _make_autocompact(ttl=0)
+        # Malformed or missing last_active degrades gracefully to session.updated_at.
         fallback = datetime(2026, 1, 2, 3, 4, 5)
-        session = _make_session(
-            metadata={
-                "_last_summary": {"text": "Cold summary.", "last_active": "not-a-date"},
-            },
-            updated_at=fallback,
-        )
+        for label, payload in [
+            ("malformed_last_active", {"text": "Cold summary.", "last_active": "not-a-date"}),
+            ("missing_last_active", {"text": "Cold summary."}),
+        ]:
+            ac_fb = _make_autocompact(ttl=0)
+            s_fb = _make_session(metadata={"_last_summary": payload}, updated_at=fallback)
+            res_s, res_sum = await ac_fb.prepare_session(s_fb, "cli:test")
+            assert res_s is s_fb, label
+            assert res_sum == {"text": "Cold summary.", "last_active": fallback.isoformat()}, label
 
-        result_session, summary = await ac.prepare_session(session, "cli:test")
+        # Missing text, non-dict _last_summary, or absent metadata all return None.
+        for label, metadata in [
+            ("missing_text", {"_last_summary": {"last_active": datetime(2026, 1, 1).isoformat()}}),
+            ("non_dict", {"_last_summary": "not a dict"}),
+            ("empty", {}),
+        ]:
+            ac_none = _make_autocompact()
+            s_none = _make_session(metadata=metadata)
+            res_s, res_sum = await ac_none.prepare_session(s_none, "cli:test")
+            assert res_s is s_none, label
+            assert res_sum is None, label
 
-        assert result_session is session
-        assert summary is not None
-        assert summary == {
-            "text": "Cold summary.",
-            "last_active": fallback.isoformat(),
-        }
+    async def test_idle_metadata_preservation_and_dream_session_bypass(self):
+        # Idle session preserves turn metadata whether or not it is currently archiving.
+        for archiving in (False, True):
+            ac = _make_autocompact(ttl=15)
+            session = _make_session(
+                updated_at=datetime.now() - timedelta(minutes=20),
+                metadata={"title": "Project notes"},
+            )
+            if archiving:
+                ac._archiving.add(session.key)
+            prepared, _ = await ac.prepare_session(session, session.key)
+            assert prepared.metadata["title"] == "Project notes", f"archiving={archiving}"
 
-    async def test_cold_path_tolerates_missing_last_active(self):
-        ac = _make_autocompact(ttl=0)
-        fallback = datetime(2026, 1, 2, 3, 4, 5)
-        session = _make_session(
-            metadata={"_last_summary": {"text": "Cold summary."}},
-            updated_at=fallback,
-        )
-
-        result_session, summary = await ac.prepare_session(session, "cli:test")
-
-        assert result_session is session
-        assert summary is not None
-        assert summary == {
-            "text": "Cold summary.",
-            "last_active": fallback.isoformat(),
-        }
-
-    async def test_cold_path_missing_text_returns_none(self):
-        ac = _make_autocompact()
-        session = _make_session(metadata={
-            "_last_summary": {"last_active": datetime(2026, 1, 1).isoformat()},
-        })
-
-        result_session, summary = await ac.prepare_session(session, "cli:test")
-
-        assert result_session is session
-        assert summary is None
-
-    async def test_no_summary_available_returns_none(self):
-        ac = _make_autocompact()
-        session = _make_session()
-
-        result_session, summary = await ac.prepare_session(session, "cli:test")
-
-        assert result_session is session
-        assert summary is None
-
-    async def test_dream_session_skips_reload_and_summaries(self):
-        ac = _make_autocompact(ttl=15)
-        mock_sm = _mock_sessions()
-        ac.sessions = mock_sm
+        # Dream session skips reload and clears archiving/summary state.
+        sm = _mock_sessions()
+        ac_dream = _make_autocompact(ttl=15, sessions=sm)
         key = "dream:20260602-155256"
-        ac._archiving.add(key)
-        ac._summaries[key] = {
+        ac_dream._archiving.add(key)
+        ac_dream._summaries[key] = {
             "text": "Hot summary.",
             "last_active": "2026-06-02T15:52:56",
         }
-        session = _make_session(
+        dream_session = _make_session(
             key=key,
             updated_at=datetime.now() - timedelta(minutes=20),
             metadata={
@@ -588,38 +470,9 @@ class TestPrepareSession:
                 },
             },
         )
-
-        result_session, summary = await ac.prepare_session(session, key)
-
-        mock_sm.get_or_create.assert_not_called()
-        assert result_session is session
+        result_session, summary = await ac_dream.prepare_session(dream_session, key)
+        sm.get_or_create.assert_not_called()
+        assert result_session is dream_session
         assert summary is None
-        assert key not in ac._archiving
-        assert key not in ac._summaries
-
-    async def test_cold_path_metadata_not_dict_returns_none(self):
-        ac = _make_autocompact()
-        session = _make_session(metadata={"_last_summary": "not a dict"})
-
-        result_session, summary = await ac.prepare_session(session, "cli:test")
-
-        assert result_session is session
-        assert summary is None
-
-    async def test_hot_path_takes_priority_over_metadata(self):
-        ac = _make_autocompact()
-        session = _make_session(metadata={
-            "_last_summary": {
-                "text": "Cold summary.",
-                "last_active": datetime(2026, 1, 1).isoformat(),
-            },
-        })
-        last_active = datetime(2026, 5, 13, 14, 0, 0)
-        ac._summaries["cli:test"] = {
-            "text": "Hot summary.",
-            "last_active": last_active.isoformat(),
-        }
-
-        _, summary = await ac.prepare_session(session, "cli:test")
-        assert summary is not None
-        assert summary["text"] == "Hot summary."
+        assert key not in ac_dream._archiving
+        assert key not in ac_dream._summaries

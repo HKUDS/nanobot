@@ -79,28 +79,24 @@ def _saved_model_preset(loop: AgentLoop, session_key: str = "cli:direct") -> str
 
 
 @pytest.mark.asyncio
-async def test_model_command_lists_current_and_available_presets(tmp_path) -> None:
-    loop = _make_loop(tmp_path)
-
-    out = await cmd_model(_ctx(loop, "/model"))
-
-    assert "Current model: `base-model`" in message_text(out)
-    assert "Current preset: `default`" in message_text(out)
-    assert "Available presets: `default`, `fast`" in message_text(out)
-    assert "`fast`" in message_text(out)
-    assert out.metadata == {}
-
-
-@pytest.mark.asyncio
-async def test_model_command_switches_preset(tmp_path) -> None:
-    loop = _make_loop(tmp_path)
+async def test_model_command_listing_switching_and_session_isolation(tmp_path) -> None:
+    # Subcase 1: list presets, switch to fast, survive /new, isolate other sessions, switch back to default
+    case_dir = tmp_path / "lifecycle"
+    case_dir.mkdir()
+    loop = _make_loop(case_dir)
     assert loop.tools_config.my.allow_set is False
 
-    out = await cmd_model(_ctx(loop, "/model fast", args="fast"))
+    listed = await cmd_model(_ctx(loop, "/model"))
+    assert "Current model: `base-model`" in message_text(listed)
+    assert "Current preset: `default`" in message_text(listed)
+    assert "Available presets: `default`, `fast`" in message_text(listed)
+    assert "`fast`" in message_text(listed)
+    assert listed.metadata == {}
 
-    assert "Switched model preset to `fast`." in message_text(out)
-    assert "Scope: current session" in message_text(out)
-    assert "Model: `openai/gpt-4.1`" in message_text(out)
+    switched = await cmd_model(_ctx(loop, "/model fast", args="fast"))
+    assert "Switched model preset to `fast`." in message_text(switched)
+    assert "Scope: current session" in message_text(switched)
+    assert "Model: `openai/gpt-4.1`" in message_text(switched)
     assert _saved_model_preset(loop) == "fast"
     assert loop.model_preset is None
     assert loop.model == "base-model"
@@ -110,243 +106,205 @@ async def test_model_command_switches_preset(tmp_path) -> None:
     status = await loop.process_direct("/status", session_key="cli:direct")
     assert status is not None and "openai/gpt-4.1" in message_text(status)
 
-
-@pytest.mark.asyncio
-async def test_model_command_accepts_canonical_names_with_spaces(tmp_path) -> None:
-    loop = _make_loop(
-        tmp_path,
-        model_presets={
-            "default": ModelPresetConfig(model="base-model"),
-            "Deep Research": ModelPresetConfig(model="deep-model"),
-        },
+    other = InboundMessage(channel="cli", sender_id="user", chat_id="other", content="/model")
+    other_out = await cmd_model(
+        CommandContext(msg=other, session=None, key=other.session_key, raw="/model", loop=loop)
     )
+    assert "Current preset: `default`" in message_text(other_out)
+    assert _saved_model_preset(loop) == "fast"
 
-    out = await cmd_model(
-        _ctx(loop, "/model deep research", args="deep research"),
-    )
-
-    assert "Switched model preset to `Deep Research`." in message_text(out)
-    assert _saved_model_preset(loop) == "Deep Research"
-
-
-@pytest.mark.asyncio
-async def test_model_command_switches_back_to_default(tmp_path) -> None:
-    loop = _make_loop(tmp_path)
-    await cmd_model(_ctx(loop, "/model fast", args="fast"))
-
-    out = await cmd_model(_ctx(loop, "/model default", args="default"))
-
-    assert "Switched model preset to `default`." in message_text(out)
+    back = await cmd_model(_ctx(loop, "/model default", args="default"))
+    assert "Switched model preset to `default`." in message_text(back)
     assert _saved_model_preset(loop) == "default"
     assert loop.model_preset is None
     assert loop.model == "base-model"
     assert loop.context_window_tokens == 1000
 
+    # Subcase 2: canonical preset names with spaces (case-insensitive matching)
+    spaces_dir = tmp_path / "canonical_spaces"
+    spaces_dir.mkdir()
+    spaces_loop = _make_loop(
+        spaces_dir,
+        model_presets={
+            "default": ModelPresetConfig(model="base-model"),
+            "Deep Research": ModelPresetConfig(model="deep-model"),
+        },
+    )
+    spaced_out = await cmd_model(_ctx(spaces_loop, "/model deep research", args="deep research"))
+    assert "Switched model preset to `Deep Research`." in message_text(spaced_out)
+    assert _saved_model_preset(spaces_loop) == "Deep Research"
 
-@pytest.mark.asyncio
-async def test_model_command_unknown_preset_keeps_old_state(tmp_path) -> None:
-    loop = _make_loop(tmp_path)
-
-    out = await cmd_model(_ctx(loop, "/model missing", args="missing"))
-
-    assert "Model preset `missing` not found." in message_text(out)
-    assert "\"model_preset" not in message_text(out)
-    assert "Available presets: `default`, `fast`" in message_text(out)
-    assert loop.model_preset is None
-    assert loop.model == "base-model"
-
-
-@pytest.mark.asyncio
-async def test_model_command_reports_provider_configuration_errors(tmp_path) -> None:
-    def fail_preset(_name: str):
-        raise ValueError("No API key configured for provider 'openai'.")
-
-    loop = _make_loop(tmp_path, preset_snapshot_loader=fail_preset)
-
-    switched = await cmd_model(_ctx(loop, "/model fast", args="fast"))
-    session = loop.sessions.get_or_create("cli:direct")
-    session.metadata[SESSION_MODEL_PRESET_METADATA_KEY] = "fast"
-    loop.sessions.save(session)
-    status = await cmd_model(_ctx(loop, "/model"))
-
-    assert "Could not switch model preset" in message_text(switched)
-    assert "No API key configured for provider 'openai'." in message_text(switched)
-    assert "Current selection error" in message_text(status)
-    assert "No API key configured for provider 'openai'." in message_text(status)
-
-
-@pytest.mark.asyncio
-async def test_model_command_registered_as_exact_and_prefix(tmp_path) -> None:
+    # Subcase 3: exact and prefix router dispatch formatting
+    router_dir = tmp_path / "router_dispatch"
+    router_dir.mkdir()
     router = CommandRouter()
     register_builtin_commands(router)
-    loop = _make_loop(tmp_path)
-
-    out = await router.dispatch(_ctx(loop, "/model fast"))
-
-    assert out is not None
-    assert out.channel == "cli"
-    assert out.chat_id == "direct"
-    assert out.metadata == {}
-    assert message_text(out) == "\n".join([
+    router_loop = _make_loop(router_dir)
+    dispatched = await router.dispatch(_ctx(router_loop, "/model fast"))
+    assert dispatched is not None
+    assert dispatched.channel == "cli"
+    assert dispatched.chat_id == "direct"
+    assert dispatched.metadata == {}
+    assert message_text(dispatched) == "\n".join([
         "Switched model preset to `fast`.",
         "- Scope: current session",
         "- Model: `openai/gpt-4.1`",
         "- Context window: 32768",
         "- Max output tokens: 4096",
     ])
-    assert _saved_model_preset(loop) == "fast"
+    assert _saved_model_preset(router_loop) == "fast"
 
 
 @pytest.mark.asyncio
-async def test_model_command_does_not_change_another_session(tmp_path) -> None:
-    loop = _make_loop(tmp_path)
+async def test_model_command_errors_and_removed_preset_recovery(tmp_path) -> None:
+    # Subcase 1: unknown preset keeps existing state intact
+    unknown_dir = tmp_path / "unknown"
+    unknown_dir.mkdir()
+    unknown_loop = _make_loop(unknown_dir)
+    unknown_out = await cmd_model(_ctx(unknown_loop, "/model missing", args="missing"))
+    assert "Model preset `missing` not found." in message_text(unknown_out)
+    assert '"model_preset' not in message_text(unknown_out)
+    assert "Available presets: `default`, `fast`" in message_text(unknown_out)
+    assert unknown_loop.model_preset is None
+    assert unknown_loop.model == "base-model"
 
-    await cmd_model(_ctx(loop, "/model fast", args="fast"))
-    other = InboundMessage(channel="cli", sender_id="user", chat_id="other", content="/model")
-    out = await cmd_model(
-        CommandContext(msg=other, session=None, key=other.session_key, raw="/model", loop=loop)
-    )
+    # Subcase 2: provider configuration errors on switch and status inspection
+    provider_dir = tmp_path / "provider_error"
+    provider_dir.mkdir()
 
-    assert "Current preset: `default`" in message_text(out)
-    assert _saved_model_preset(loop) == "fast"
+    def fail_preset(_name: str):
+        raise ValueError("No API key configured for provider 'openai'.")
+
+    provider_loop = _make_loop(provider_dir, preset_snapshot_loader=fail_preset)
+    switched = await cmd_model(_ctx(provider_loop, "/model fast", args="fast"))
+    session = provider_loop.sessions.get_or_create("cli:direct")
+    session.metadata[SESSION_MODEL_PRESET_METADATA_KEY] = "fast"
+    provider_loop.sessions.save(session)
+    status = await cmd_model(_ctx(provider_loop, "/model"))
+    assert "Could not switch model preset" in message_text(switched)
+    assert "No API key configured for provider 'openai'." in message_text(switched)
+    assert "Current selection error" in message_text(status)
+    assert "No API key configured for provider 'openai'." in message_text(status)
+
+    # Subcase 3: removed session preset reported and recovered via /model default
+    removed_dir = tmp_path / "removed"
+    removed_dir.mkdir()
+    removed_loop = _make_loop(removed_dir)
+    removed_session = removed_loop.sessions.get_or_create("cli:direct")
+    removed_session.metadata[SESSION_MODEL_PRESET_METADATA_KEY] = "removed"
+    removed_loop.sessions.save(removed_session)
+    removed_status = await removed_loop.process_direct("/model", session_key="cli:direct")
+    recovered = await removed_loop.process_direct("/model default", session_key="cli:direct")
+    assert removed_status is not None
+    assert "Model preset `removed` not found." in message_text(removed_status)
+    assert "Available presets: `default`, `fast`" in message_text(removed_status)
+    assert "Switch with `/model <preset>`" in message_text(removed_status)
+    assert recovered is not None
+    assert "Switched model preset to `default`." in recovered.content
+    assert _saved_model_preset(removed_loop) == "default"
 
 
 @pytest.mark.asyncio
-async def test_model_command_reports_and_recovers_removed_session_preset(tmp_path) -> None:
-    loop = _make_loop(tmp_path)
-    session = loop.sessions.get_or_create("cli:direct")
-    session.metadata[SESSION_MODEL_PRESET_METADATA_KEY] = "removed"
-    loop.sessions.save(session)
-
-    status = await loop.process_direct("/model", session_key="cli:direct")
-    switched = await loop.process_direct("/model default", session_key="cli:direct")
-
-    assert status is not None
-    assert "Model preset `removed` not found." in message_text(status)
-    assert "Available presets: `default`, `fast`" in message_text(status)
-    assert "Switch with `/model <preset>`" in message_text(status)
-    assert switched is not None
-    assert "Switched model preset to `default`." in switched.content
-    assert _saved_model_preset(loop) == "default"
-
-
-def test_model_command_in_help_and_palette() -> None:
-    palette = builtin_command_palette()
-
-    model = next(item for item in palette if item["command"] == "/model")
-    assert model["arg_hint"] == "[preset]"
-    assert model["lifecycle"] == "side_channel"
-    assert model["accepts_args"] is True
-    assert "/model [preset]" in build_help_text()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("with_session", [False, True])
-async def test_goal_command_preserves_task_and_visible_command(tmp_path, with_session) -> None:
-    loop = _make_loop(tmp_path)
+async def test_goal_command_expansion_and_router_registration(tmp_path) -> None:
+    # Subcase 1: expansion preserves task, media, metadata, and visible command with/without session
     task = "检查 /tmp/project\n保留现有文件。"
     command = f"/goal {task}"
-    ctx = _ctx_session(loop, command, args=task)
-    ctx.msg.media = ["attachment.png"]
-    ctx.msg.metadata = {"request_id": "request-1"}
-    ctx.session = await loop.sessions.state.get(ctx.key) if with_session else None
-    expansion = await cmd_goal(CommandInput(ctx.msg, ctx.args, ctx.is_user_turn))
-    assert isinstance(expansion, CommandExpansion)
-    out = await loop._prepare_command_expansion(ctx, expansion)
-    assert isinstance(out, InboundMessage)
-    assert ctx.msg.content == command
-    assert out.content == task
-    assert out.media == ["attachment.png"]
-    assert out.metadata["request_id"] == "request-1"
-    assert out.metadata["original_command"] == "/goal"
-    assert out.metadata["original_content"] == command
-    assert out.metadata["goal_requested"] is True
-    assert out.metadata[HIDDEN_HISTORY_META] == {"kind": "goal_request"}
-    assert goal_mutation_allowed() is False
-    session = loop.sessions.get_or_create(ctx.key)
-    assert [(row["role"], row["content"]) for row in session.messages] == [
-        ("user", command),
-    ]
-    assert session.messages[0]["_command"] is True
-    assert session.messages[0]["media"] == ["attachment.png"]
-
-
-
-@pytest.mark.asyncio
-async def test_goal_command_registered_on_router(tmp_path) -> None:
-    router = CommandRouter()
-    register_builtin_commands(router)
-    loop = _make_loop(tmp_path)
-    usage = await router.dispatch(_ctx(loop, "/goal"))
-    assert isinstance(usage, OutboundMessage)
-    assert (usage.channel, usage.chat_id) == ("cli", "direct")
-    assert message_text(usage) == "Usage: /goal <long-running task description>"
-    assert usage.metadata == {}
-    ctx = _ctx_session(loop, "/goal ship it", args="ship it")
-    ctx.session = await loop.sessions.state.get(ctx.key)
-    out = await router.dispatch(ctx)
-    assert isinstance(out, CommandExpansion)
-    assert out.message.content == "ship it"
-    assert out.message.metadata["goal_requested"] is True
-    assert goal_mutation_allowed() is False
-
-
-
-@pytest.mark.asyncio
-async def test_goal_command_can_be_registered_independently(tmp_path) -> None:
-    router = CommandRouter()
-    register_goal_command(router)
-    loop = _make_loop(tmp_path)
-
-    usage = await router.dispatch(_ctx(loop, "/goal"))
-    ctx = _ctx_session(loop, "/goal ship it")
-    ctx.session = await loop.sessions.state.get(ctx.key)
-    task = await router.dispatch(ctx)
-
-    assert isinstance(usage, OutboundMessage)
-    assert message_text(usage) == "Usage: /goal <long-running task description>"
-    assert isinstance(task, CommandExpansion)
-    assert task.message.content == "ship it"
-    assert task.message.metadata["goal_requested"] is True
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("with_session", [False, True])
-async def test_goal_command_rejects_transient_session_without_changing_history(
-    tmp_path, monkeypatch, with_session,
-) -> None:
-    loop = _make_loop(tmp_path)
-    loop.provider.aclose = AsyncMock()
-    ctx = _ctx(loop, "/goal keep going", args="keep going")
-    ctx.is_user_turn = True
-    ctx.msg.metadata = {"request_id": "request-1"}
-    session = await loop.sessions.state.register_transient(ctx.key)
-    session.add_message("user", "Earlier private message")
-    await loop.sessions.state.prepare_input(session)
-    ctx.session = session if with_session else None
-    prepare_input = AsyncMock(wraps=loop.sessions.state.prepare_input)
-    monkeypatch.setattr(loop.sessions.state, "prepare_input", prepare_input)
-    try:
+    for with_session in (False, True):
+        case_dir = tmp_path / f"expand_session_{with_session}"
+        case_dir.mkdir()
+        loop = _make_loop(case_dir)
+        ctx = _ctx_session(loop, command, args=task)
+        ctx.msg.media = ["attachment.png"]
+        ctx.msg.metadata = {"request_id": "request-1"}
+        ctx.session = await loop.sessions.state.get(ctx.key) if with_session else None
         expansion = await cmd_goal(CommandInput(ctx.msg, ctx.args, ctx.is_user_turn))
-        assert isinstance(expansion, CommandExpansion)
+        assert isinstance(expansion, CommandExpansion), f"with_session={with_session}"
         out = await loop._prepare_command_expansion(ctx, expansion)
+        assert isinstance(out, InboundMessage), f"with_session={with_session}"
+        assert ctx.msg.content == command
+        assert out.content == task
+        assert out.media == ["attachment.png"]
+        assert out.metadata["request_id"] == "request-1"
+        assert out.metadata["original_command"] == "/goal"
+        assert out.metadata["original_content"] == command
+        assert out.metadata["goal_requested"] is True
+        assert out.metadata[HIDDEN_HISTORY_META] == {"kind": "goal_request"}
+        assert goal_mutation_allowed() is False
+        session = loop.sessions.get_or_create(ctx.key)
+        assert [(row["role"], row["content"]) for row in session.messages] == [
+            ("user", command),
+        ]
+        assert session.messages[0]["_command"] is True
+        assert session.messages[0]["media"] == ["attachment.png"]
 
-        assert isinstance(out, OutboundMessage)
-        assert message_text(out) == "Goals can't start in a temporary session. Use a persistent session for `/goal`."
-        assert out.metadata == {"request_id": "request-1"}
-        prepare_input.assert_not_awaited()
-        assert [row["content"] for row in session.messages] == ["Earlier private message"]
-        current = await loop.sessions.state.read(ctx.key)
-        assert current is not None and not current.policy.persist
-        assert [row["content"] for row in current.messages] == ["Earlier private message"]
-        assert loop.sessions.read_session_file(ctx.key) is None
-    finally:
-        await loop.aclose()
+    # Subcase 2: registered on builtin router and independently via register_goal_command
+    for label, register in (
+        ("builtin", register_builtin_commands),
+        ("independent", register_goal_command),
+    ):
+        case_dir = tmp_path / f"router_{label}"
+        case_dir.mkdir()
+        router = CommandRouter()
+        register(router)
+        loop = _make_loop(case_dir)
+
+        usage = await router.dispatch(_ctx(loop, "/goal"))
+        assert isinstance(usage, OutboundMessage), label
+        assert (usage.channel, usage.chat_id) == ("cli", "direct")
+        assert message_text(usage) == "Usage: /goal <long-running task description>"
+        assert usage.metadata == {}
+
+        ctx = _ctx_session(loop, "/goal ship it", args="ship it" if label == "builtin" else "")
+        ctx.session = await loop.sessions.state.get(ctx.key)
+        out = await router.dispatch(ctx)
+        assert isinstance(out, CommandExpansion), label
+        assert out.message.content == "ship it"
+        assert out.message.metadata["goal_requested"] is True
+        assert goal_mutation_allowed() is False
 
 
 @pytest.mark.asyncio
-async def test_goal_command_does_not_allow_internal_turn(tmp_path) -> None:
-    loop = _make_loop(tmp_path)
+async def test_goal_command_rejects_transient_session_and_internal_turn(tmp_path, monkeypatch) -> None:
+    # Subcase 1: rejects transient session without mutating history (with/without preloaded session)
+    for with_session in (False, True):
+        case_dir = tmp_path / f"transient_{with_session}"
+        case_dir.mkdir()
+        with monkeypatch.context() as mp:
+            loop = _make_loop(case_dir)
+            loop.provider.aclose = AsyncMock()
+            ctx = _ctx(loop, "/goal keep going", args="keep going")
+            ctx.is_user_turn = True
+            ctx.msg.metadata = {"request_id": "request-1"}
+            session = await loop.sessions.state.register_transient(ctx.key)
+            session.add_message("user", "Earlier private message")
+            await loop.sessions.state.prepare_input(session)
+            ctx.session = session if with_session else None
+            prepare_input = AsyncMock(wraps=loop.sessions.state.prepare_input)
+            mp.setattr(loop.sessions.state, "prepare_input", prepare_input)
+            try:
+                expansion = await cmd_goal(CommandInput(ctx.msg, ctx.args, ctx.is_user_turn))
+                assert isinstance(expansion, CommandExpansion), f"with_session={with_session}"
+                out = await loop._prepare_command_expansion(ctx, expansion)
+
+                assert isinstance(out, OutboundMessage), f"with_session={with_session}"
+                assert (
+                    message_text(out)
+                    == "Goals can't start in a temporary session. Use a persistent session for `/goal`."
+                )
+                assert out.metadata == {"request_id": "request-1"}
+                prepare_input.assert_not_awaited()
+                assert [row["content"] for row in session.messages] == ["Earlier private message"]
+                current = await loop.sessions.state.read(ctx.key)
+                assert current is not None and not current.policy.persist
+                assert [row["content"] for row in current.messages] == ["Earlier private message"]
+                assert loop.sessions.read_session_file(ctx.key) is None
+            finally:
+                await loop.aclose()
+
+    # Subcase 2: rejects non-user / internal turns
+    internal_dir = tmp_path / "internal_turn"
+    internal_dir.mkdir()
+    loop = _make_loop(internal_dir)
     ctx = CommandContext(
         msg=InboundMessage(
             channel="cli",
@@ -361,15 +319,20 @@ async def test_goal_command_does_not_allow_internal_turn(tmp_path) -> None:
         loop=loop,
         is_user_turn=False,
     )
-
     out = await cmd_goal(CommandInput(ctx.msg, ctx.args, ctx.is_user_turn))
-
     assert isinstance(out, OutboundMessage)
     assert "only be started by a user" in message_text(out)
 
 
-def test_goal_command_in_help_and_palette() -> None:
+def test_model_and_goal_commands_in_help_and_palette() -> None:
     palette = builtin_command_palette()
+
+    model = next(item for item in palette if item["command"] == "/model")
+    assert model["arg_hint"] == "[preset]"
+    assert model["lifecycle"] == "side_channel"
+    assert model["accepts_args"] is True
+    assert "/model [preset]" in build_help_text()
+
     goal = next(item for item in palette if item["command"] == "/goal")
     assert goal == {
         "command": "/goal",

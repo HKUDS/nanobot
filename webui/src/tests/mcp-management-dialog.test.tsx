@@ -1,4 +1,4 @@
-import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -52,7 +52,7 @@ describe("McpManagementDialog", () => {
     await i18n.changeLanguage("en");
   });
 
-  it("keeps tool scope changes as a draft until Save changes", () => {
+  it("drafts tool scope changes, filters inventory, and exposes connection controls in one dialog", async () => {
     const onToolsChange = vi.fn();
     renderDialog({ initialTab: "tools", onToolsChange });
 
@@ -72,122 +72,118 @@ describe("McpManagementDialog", () => {
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Save changes" }));
     expect(onToolsChange).toHaveBeenCalledWith("docs", ["write_note", "list_sources"]);
-  });
+    cleanup();
 
-  it("searches the inventory and exposes connection management in the same modal", async () => {
     const onAction = vi.fn();
     renderDialog({ initialTab: "tools", onAction });
 
-    const dialog = screen.getByRole("dialog", { name: "Docs MCP" });
-    fireEvent.change(within(dialog).getByRole("textbox", { name: "Search tools" }), {
+    const secondDialog = screen.getByRole("dialog", { name: "Docs MCP" });
+    fireEvent.change(within(secondDialog).getByRole("textbox", { name: "Search tools" }), {
       target: { value: "write" },
     });
-    expect(within(dialog).getByRole("checkbox", { name: /write_note/ })).toBeInTheDocument();
-    await waitFor(() => expect(within(dialog).queryByRole("checkbox", { name: /search_docs/ })).not.toBeInTheDocument());
-    expect(within(dialog).getByText("write", { selector: "mark" })).toBeVisible();
+    expect(within(secondDialog).getByRole("checkbox", { name: /write_note/ })).toBeInTheDocument();
+    await waitFor(() => expect(within(secondDialog).queryByRole("checkbox", { name: /search_docs/ })).not.toBeInTheDocument());
+    expect(within(secondDialog).getByText("write", { selector: "mark" })).toBeVisible();
 
-    fireEvent.click(within(dialog).getByRole("tab", { name: "Connection" }));
-    expect(within(dialog).getByText("https://mcp.example.com/mcp")).toBeInTheDocument();
-    expect(within(dialog).getByText("Streamable HTTP")).toBeInTheDocument();
-    expect(within(dialog).getByRole("link", { name: "Open docs" })).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Remove connection" })).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole("switch", { name: "Use proxy" }));
-    fireEvent.click(within(dialog).getByRole("button", { name: "Reconnect" }));
+    fireEvent.click(within(secondDialog).getByRole("tab", { name: "Connection" }));
+    expect(within(secondDialog).getByText("https://mcp.example.com/mcp")).toBeInTheDocument();
+    expect(within(secondDialog).getByText("Streamable HTTP")).toBeInTheDocument();
+    expect(within(secondDialog).getByRole("link", { name: "Open docs" })).toBeInTheDocument();
+    expect(within(secondDialog).getByRole("button", { name: "Remove connection" })).toBeInTheDocument();
+    fireEvent.click(within(secondDialog).getByRole("switch", { name: "Use proxy" }));
+    fireEvent.click(within(secondDialog).getByRole("button", { name: "Reconnect" }));
     expect(onAction).toHaveBeenCalledWith("reconnect", "docs", {});
   });
 
-  it.each(["streamableHttp", "sse"])("applies a %s proxy edit inline and waits for the reported result", (transport) => {
-    const onAction = vi.fn();
-    const onOAuthConnect = vi.fn();
-    const preset = { ...connectedPreset, transport, auth: "oauth" as const, use_proxy: true };
-    const { updateDialog } = renderDialog({ initialTab: "connection", onAction, onOAuthConnect, preset });
-    const panel = within(screen.getByRole("tabpanel", { name: "Connection" }));
-    const useProxy = panel.getByRole("switch", { name: "Use proxy" });
-    expect(useProxy).toBeChecked();
-    fireEvent.click(useProxy);
-    expect(onAction).toHaveBeenCalledTimes(1);
-    expect(onAction).toHaveBeenCalledWith("proxy", "docs", { use_proxy: "false" });
+  it("handles proxy edits, retries, guidance, OAuth reconnect flags, and stdio hiding", async () => {
+    for (const transport of ["streamableHttp", "sse"] as const) {
+      const onAction = vi.fn();
+      const onOAuthConnect = vi.fn();
+      const preset = { ...connectedPreset, transport, auth: "oauth" as const, use_proxy: true };
+      const { updateDialog } = renderDialog({ initialTab: "connection", onAction, onOAuthConnect, preset });
+      const panel = within(screen.getByRole("tabpanel", { name: "Connection" }));
+      const useProxy = panel.getByRole("switch", { name: "Use proxy" });
+      expect(useProxy, transport).toBeChecked();
+      fireEvent.click(useProxy);
+      expect(onAction, transport).toHaveBeenCalledTimes(1);
+      expect(onAction, transport).toHaveBeenCalledWith("proxy", "docs", { use_proxy: "false" });
 
-    updateDialog(preset, "proxy:docs");
-    expect(useProxy).toBeDisabled();
-    expect(useProxy).not.toBeChecked();
-    updateDialog({ ...preset, use_proxy: false, proxy_apply_status: "applying" });
-    expect(useProxy).not.toBeChecked();
-    expect(useProxy).toBeEnabled();
-    updateDialog({ ...preset, use_proxy: false, proxy_apply_status: "applied" });
-    expect(onAction).toHaveBeenCalledTimes(1);
-    expect(useProxy).toBeEnabled();
-    expect(screen.getByRole("dialog", { name: "Docs MCP" })).toBeVisible();
-    expect(onOAuthConnect).not.toHaveBeenCalled();
-  });
+      updateDialog(preset, "proxy:docs");
+      expect(useProxy, transport).toBeDisabled();
+      expect(useProxy, transport).not.toBeChecked();
+      updateDialog({ ...preset, use_proxy: false, proxy_apply_status: "applying" });
+      expect(useProxy, transport).not.toBeChecked();
+      expect(useProxy, transport).toBeEnabled();
+      updateDialog({ ...preset, use_proxy: false, proxy_apply_status: "applied" });
+      expect(onAction, transport).toHaveBeenCalledTimes(1);
+      expect(useProxy, transport).toBeEnabled();
+      expect(screen.getByRole("dialog", { name: "Docs MCP" }), transport).toBeVisible();
+      expect(onOAuthConnect, transport).not.toHaveBeenCalled();
+      cleanup();
+    }
 
-  it("restores the saved switch on rejection and retries a failed connection without reauthorizing", () => {
-    const onAction = vi.fn();
-    const onOAuthConnect = vi.fn();
-    const preset = { ...connectedPreset, auth: "oauth" as const, use_proxy: false, proxy_apply_status: "applied" as const };
-    const { updateDialog } = renderDialog({ initialTab: "connection", onAction, onOAuthConnect, preset });
+    const retryAction = vi.fn();
+    const retryOAuth = vi.fn();
+    const retryPreset = { ...connectedPreset, auth: "oauth" as const, use_proxy: false, proxy_apply_status: "applied" as const };
+    const { updateDialog } = renderDialog({ initialTab: "connection", onAction: retryAction, onOAuthConnect: retryOAuth, preset: retryPreset });
     const panel = within(screen.getByRole("tabpanel", { name: "Connection" }));
     const toggle = panel.getByRole("switch", { name: "Use proxy" });
     fireEvent.click(toggle);
-    updateDialog(preset, "proxy:docs");
+    updateDialog(retryPreset, "proxy:docs");
     expect(toggle).toBeChecked();
-    updateDialog(preset);
+    updateDialog(retryPreset);
     expect(toggle).not.toBeChecked();
     fireEvent.click(toggle);
-    updateDialog({ ...preset, use_proxy: true, proxy_apply_status: "failed" });
+    updateDialog({ ...retryPreset, use_proxy: true, proxy_apply_status: "failed" });
     expect(toggle).toBeChecked();
     fireEvent.click(panel.getByRole("button", { name: "Retry" }));
-    expect(onAction).toHaveBeenCalledTimes(3);
-    expect(onAction).toHaveBeenLastCalledWith("proxy", "docs", { use_proxy: "true" });
-    updateDialog({ ...preset, use_proxy: true, proxy_apply_status: "applied" });
+    expect(retryAction).toHaveBeenCalledTimes(3);
+    expect(retryAction).toHaveBeenLastCalledWith("proxy", "docs", { use_proxy: "true" });
+    updateDialog({ ...retryPreset, use_proxy: true, proxy_apply_status: "applied" });
     expect(toggle).toBeChecked();
     expect(screen.getByRole("dialog", { name: "Docs MCP" })).toBeVisible();
-    expect(onOAuthConnect).not.toHaveBeenCalled();
-  });
+    expect(retryOAuth).not.toHaveBeenCalled();
+    cleanup();
 
-  it("shows proxy guidance on demand without changing the connection draft", async () => {
-    const onAction = vi.fn();
-    renderDialog({ initialTab: "connection", onAction });
+    const guidanceAction = vi.fn();
+    renderDialog({ initialTab: "connection", onAction: guidanceAction });
     expect(screen.queryByText("Uses the shared proxy in Advanced.")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Use proxy" }));
     expect(await screen.findByRole("tooltip")).toHaveTextContent("Uses the shared proxy in Advanced.");
-    expect(onAction).not.toHaveBeenCalled();
+    expect(guidanceAction).not.toHaveBeenCalled();
     expect(screen.getByRole("switch", { name: "Use proxy" })).not.toBeChecked();
-  });
+    cleanup();
 
-  it("preserves the configured proxy flag when reconnecting OAuth", () => {
-    const onOAuthConnect = vi.fn();
+    const reconnectOAuth = vi.fn();
     renderDialog({
-      initialTab: "connection", onOAuthConnect,
+      initialTab: "connection", onOAuthConnect: reconnectOAuth,
       preset: { ...connectedPreset, auth: "oauth", use_proxy: true },
     });
     expect(screen.getByRole("switch", { name: "Use proxy" })).toBeChecked();
     fireEvent.click(screen.getByRole("switch", { name: "Use proxy" }));
     fireEvent.click(screen.getByRole("button", { name: "Reconnect" }));
-    expect(onOAuthConnect).toHaveBeenCalledWith("docs", true, { use_proxy: "true" });
-  });
+    expect(reconnectOAuth).toHaveBeenCalledWith("docs", true, { use_proxy: "true" });
+    cleanup();
 
-  it("does not offer a proxy switch for stdio servers", () => {
     renderDialog({ initialTab: "connection", preset: { ...connectedPreset, transport: "stdio" } });
     expect(screen.queryByRole("switch", { name: "Use proxy" })).not.toBeInTheDocument();
   });
 
-  it("loads tools on entry and supports refreshing the empty inventory", async () => {
-    const onAction = vi.fn();
+  it("loads tools on entry, preserves draft selections during reinspection, and offers recovery on empty or failed inspection", async () => {
+    const onEntryAction = vi.fn();
     renderDialog({
       initialTab: "tools",
-      onAction,
+      onAction: onEntryAction,
       preset: { ...connectedPreset, tool_count: 0, tool_names: [], enabled_tools: ["*"] },
     });
 
     const dialog = screen.getByRole("dialog", { name: "Docs MCP" });
-    await waitFor(() => expect(onAction).toHaveBeenCalledWith("test", "docs"));
+    await waitFor(() => expect(onEntryAction).toHaveBeenCalledWith("test", "docs"));
     expect(within(dialog).getByText("No tools available")).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Refresh tools" }));
-    expect(onAction).toHaveBeenCalledTimes(2);
-  });
+    expect(onEntryAction).toHaveBeenCalledTimes(2);
+    cleanup();
 
-  it("shows a skeleton for the first inspection and keeps tools and draft selections during reinspection", () => {
     const emptyPreset = { ...connectedPreset, tool_count: 0, tool_names: [] };
     const { updateDialog } = renderDialog({
       initialTab: "tools",
@@ -195,46 +191,48 @@ describe("McpManagementDialog", () => {
       actionKey: "test:docs",
     });
 
-    const dialog = screen.getByRole("dialog", { name: "Docs MCP" });
-    expect(within(dialog).getByRole("status", { name: "Loading tools" })).toHaveAttribute("aria-busy", "true");
-    expect(within(dialog).queryByRole("textbox", { name: "Search tools" })).not.toBeInTheDocument();
-    expect(within(dialog).queryByText("No tools available")).not.toBeInTheDocument();
+    const skeletonDialog = screen.getByRole("dialog", { name: "Docs MCP" });
+    expect(within(skeletonDialog).getByRole("status", { name: "Loading tools" })).toHaveAttribute("aria-busy", "true");
+    expect(within(skeletonDialog).queryByRole("textbox", { name: "Search tools" })).not.toBeInTheDocument();
+    expect(within(skeletonDialog).queryByText("No tools available")).not.toBeInTheDocument();
 
     updateDialog(connectedPreset);
-    expect(within(dialog).queryByRole("status", { name: "Loading tools" })).not.toBeInTheDocument();
-    const searchDocs = within(dialog).getByRole("checkbox", { name: /search_docs/ });
+    expect(within(skeletonDialog).queryByRole("status", { name: "Loading tools" })).not.toBeInTheDocument();
+    const searchDocs = within(skeletonDialog).getByRole("checkbox", { name: /search_docs/ });
     fireEvent.click(searchDocs);
     expect(searchDocs).not.toBeChecked();
 
     updateDialog({ ...connectedPreset, tool_names: [] }, "test:docs");
-    expect(within(dialog).queryByRole("status", { name: "Loading tools" })).not.toBeInTheDocument();
-    expect(within(dialog).getByRole("checkbox", { name: /search_docs/ })).not.toBeChecked();
-    expect(within(dialog).getByRole("checkbox", { name: /write_note/ })).toBeChecked();
-    expect(within(dialog).getByText("2 enabled")).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Save changes" })).toBeEnabled();
-  });
+    expect(within(skeletonDialog).queryByRole("status", { name: "Loading tools" })).not.toBeInTheDocument();
+    expect(within(skeletonDialog).getByRole("checkbox", { name: /search_docs/ })).not.toBeChecked();
+    expect(within(skeletonDialog).getByRole("checkbox", { name: /write_note/ })).toBeChecked();
+    expect(within(skeletonDialog).getByText("2 enabled")).toBeInTheDocument();
+    expect(within(skeletonDialog).getByRole("button", { name: "Save changes" })).toBeEnabled();
+    cleanup();
 
-  it.each([
-    { error: undefined, message: "No tools available" },
-    { error: "Inspection failed", message: "Inspection failed" },
-  ])("offers recovery when inspection finishes with $message", ({ error, message }) => {
-    const onAction = vi.fn();
-    const emptyPreset = { ...connectedPreset, tool_count: 0, tool_names: [], error };
-    const { updateDialog } = renderDialog({
-      initialTab: "tools",
-      preset: emptyPreset,
-      actionKey: "test:docs",
-      onAction,
-    });
+    for (const { error, message } of [
+      { error: undefined, message: "No tools available" },
+      { error: "Inspection failed", message: "Inspection failed" },
+    ]) {
+      const onAction = vi.fn();
+      const recoveryPreset = { ...connectedPreset, tool_count: 0, tool_names: [], error };
+      const recoveryView = renderDialog({
+        initialTab: "tools",
+        preset: recoveryPreset,
+        actionKey: "test:docs",
+        onAction,
+      });
 
-    const dialog = screen.getByRole("dialog", { name: "Docs MCP" });
-    expect(within(dialog).getByRole("status", { name: "Loading tools" })).toBeInTheDocument();
-    updateDialog(emptyPreset);
-    expect(within(dialog).queryByRole("status", { name: "Loading tools" })).not.toBeInTheDocument();
-    expect(within(dialog).getByText(message)).toBeInTheDocument();
-    if (error) expect(within(dialog).getByRole("alert")).toHaveTextContent(error);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Refresh tools" }));
-    expect(onAction).toHaveBeenLastCalledWith("test", "docs");
+      const recoveryDialog = screen.getByRole("dialog", { name: "Docs MCP" });
+      expect(within(recoveryDialog).getByRole("status", { name: "Loading tools" }), message).toBeInTheDocument();
+      recoveryView.updateDialog(recoveryPreset);
+      expect(within(recoveryDialog).queryByRole("status", { name: "Loading tools" }), message).not.toBeInTheDocument();
+      expect(within(recoveryDialog).getByText(message), message).toBeInTheDocument();
+      if (error) expect(within(recoveryDialog).getByRole("alert"), message).toHaveTextContent(error);
+      fireEvent.click(within(recoveryDialog).getByRole("button", { name: "Refresh tools" }));
+      expect(onAction, message).toHaveBeenLastCalledWith("test", "docs");
+      cleanup();
+    }
   });
 });
 
@@ -421,18 +419,18 @@ describe("MCP connection draft lifecycle", () => {
     await act(async () => fireEvent.click(cancel));
   });
 
-  it("retires the consumed OAuth proxy draft only after success, preserving a failed attempt", async () => {
-    const { result } = renderMcpActions();
-    const drafts = { docs: { use_proxy: "true" }, metabase: { mcp_url: "https://analytics.example.com/mcp", use_proxy: "true" } };
-    await act(async () => result.current.state.setMcpFieldValues(drafts));
+  it("retires OAuth, import, custom replacement, and proxy/remove drafts only on accepted outcomes", async () => {
+    const oauthHook = renderMcpActions();
+    const oauthDrafts = { docs: { use_proxy: "true" }, metabase: { mcp_url: "https://analytics.example.com/mcp", use_proxy: "true" } };
+    await act(async () => oauthHook.result.current.state.setMcpFieldValues(oauthDrafts));
     vi.stubGlobal("open", vi.fn(() => null));
     requestMutationMock.mockResolvedValueOnce({
       flow_id: "flow-failed", name: "docs", status: "failed", error: "Proxy connection failed", expires_in: 300,
     });
 
-    await act(async () => result.current.actions.handleMcpOAuthConnect("docs", false, drafts.docs));
-    expect(result.current.state.mcpError).toBe("Proxy connection failed");
-    expect(result.current.state.mcpFieldValues).toEqual(drafts);
+    await act(async () => oauthHook.result.current.actions.handleMcpOAuthConnect("docs", false, oauthDrafts.docs));
+    expect(oauthHook.result.current.state.mcpError).toBe("Proxy connection failed");
+    expect(oauthHook.result.current.state.mcpFieldValues).toEqual(oauthDrafts);
 
     requestMutationMock.mockResolvedValueOnce({
       flow_id: "flow-connected", name: "docs", status: "connected", expires_in: 300,
@@ -440,47 +438,49 @@ describe("MCP connection draft lifecycle", () => {
     vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({
       presets: [{ ...connectedPreset, auth: "oauth", use_proxy: true }], installed_count: 1,
     })));
-    await act(async () => result.current.actions.handleMcpOAuthConnect("docs", false, drafts.docs));
-    expect(result.current.state.mcpPresets?.presets[0].use_proxy).toBe(true);
-    expect(result.current.state.mcpFieldValues).toEqual({ docs: {}, metabase: drafts.metabase });
-  });
+    await act(async () => oauthHook.result.current.actions.handleMcpOAuthConnect("docs", false, oauthDrafts.docs));
+    expect(oauthHook.result.current.state.mcpPresets?.presets[0].use_proxy).toBe(true);
+    expect(oauthHook.result.current.state.mcpFieldValues).toEqual({ docs: {}, metabase: oauthDrafts.metabase });
+    cleanup();
+    requestMutationMock.mockReset().mockResolvedValue(settingsPayload());
 
-  it.each([true, false])("reconciles only accepted import names (mcpServers wrapper: %s)", async (wrapped) => {
-    const { result } = renderMcpActions();
-    const drafts = {
-      metabase: { use_proxy: "true", mcp_url: "https://analytics.example.com/mcp" },
-      docs: { use_proxy: "true" },
-    };
-    const servers = { Metabase: { url: metabasePreset.connection_summary, auth: "oauth", useProxy: false } };
-    const config = JSON.stringify(wrapped ? { mcpServers: servers } : servers);
+    for (const wrapped of [true, false]) {
+      const importHook = renderMcpActions();
+      const drafts = {
+        metabase: { use_proxy: "true", mcp_url: "https://analytics.example.com/mcp" },
+        docs: { use_proxy: "true" },
+      };
+      const servers = { Metabase: { url: metabasePreset.connection_summary, auth: "oauth", useProxy: false } };
+      const config = JSON.stringify(wrapped ? { mcpServers: servers } : servers);
+      await act(async () => {
+        importHook.result.current.state.setMcpFieldValues(drafts);
+        importHook.result.current.state.setMcpConfigImport(config);
+      });
+      requestMutationMock.mockRejectedValueOnce(new Error("Import could not be saved"));
+      await act(async () => importHook.result.current.actions.handleImportMcpConfig());
+      expect(importHook.result.current.state.mcpFieldValues, `wrapped=${wrapped}`).toEqual(drafts);
+      expect(importHook.result.current.state.mcpConfigImport, `wrapped=${wrapped}`).toBe(config);
+
+      requestMutationMock.mockResolvedValueOnce({
+        presets: [{ ...metabasePreset, use_proxy: false }, connectedPreset],
+        installed_count: 2,
+        last_action: { ok: true, message: "Imported 1 MCP server(s)." },
+      });
+      await act(async () => importHook.result.current.actions.handleImportMcpConfig());
+      expect(importHook.result.current.state.mcpFieldValues, `wrapped=${wrapped}`).toEqual({
+        metabase: { mcp_url: drafts.metabase.mcp_url }, docs: drafts.docs,
+      });
+      expect(importHook.result.current.state.mcpConfigImport, `wrapped=${wrapped}`).toBe("");
+      cleanup();
+      requestMutationMock.mockReset().mockResolvedValue(settingsPayload());
+    }
+
+    const customHook = renderMcpActions();
     await act(async () => {
-      result.current.state.setMcpFieldValues(drafts);
-      result.current.state.setMcpConfigImport(config);
-    });
-    requestMutationMock.mockRejectedValueOnce(new Error("Import could not be saved"));
-    await act(async () => result.current.actions.handleImportMcpConfig());
-    expect(result.current.state.mcpFieldValues).toEqual(drafts);
-    expect(result.current.state.mcpConfigImport).toBe(config);
-
-    requestMutationMock.mockResolvedValueOnce({
-      presets: [{ ...metabasePreset, use_proxy: false }, connectedPreset],
-      installed_count: 2,
-      last_action: { ok: true, message: "Imported 1 MCP server(s)." },
-    });
-    await act(async () => result.current.actions.handleImportMcpConfig());
-    expect(result.current.state.mcpFieldValues).toEqual({
-      metabase: { mcp_url: drafts.metabase.mcp_url }, docs: drafts.docs,
-    });
-    expect(result.current.state.mcpConfigImport).toBe("");
-  });
-
-  it("reconciles a saved custom replacement even while its OAuth authorization is pending", async () => {
-    const { result } = renderMcpActions();
-    await act(async () => {
-      result.current.state.setMcpFieldValues({
+      customHook.result.current.state.setMcpFieldValues({
         metabase: { use_proxy: "true", mcp_url: "https://analytics.example.com/mcp" }, docs: { use_proxy: "true" },
       });
-      result.current.state.setCustomMcpForm((prev) => ({
+      customHook.result.current.state.setCustomMcpForm((prev) => ({
         ...prev, name: "Metabase", transport: "streamableHttp", auth: "oauth",
         url: metabasePreset.connection_summary, useProxy: false,
       }));
@@ -491,39 +491,39 @@ describe("MCP connection draft lifecycle", () => {
       last_action: { ok: true, message: "Saved MCP server metabase." },
       hot_reload: { ok: false, message: "Authorization required", failed: ["metabase"] },
     });
-    await act(async () => result.current.actions.handleSaveCustomMcp());
-    expect(result.current.state.mcpError).toBeNull();
-    expect(result.current.state.mcpFieldValues).toEqual({
+    await act(async () => customHook.result.current.actions.handleSaveCustomMcp());
+    expect(customHook.result.current.state.mcpError).toBeNull();
+    expect(customHook.result.current.state.mcpFieldValues).toEqual({
       metabase: { mcp_url: "https://analytics.example.com/mcp" }, docs: { use_proxy: "true" },
     });
-  });
+    cleanup();
+    requestMutationMock.mockReset().mockResolvedValue(settingsPayload());
 
-  it("clears an optimistic proxy toggle after rejection without discarding other edits", async () => {
-    const { result } = renderMcpActions();
-    const drafts = {
+    const actionHook = renderMcpActions();
+    const actionDrafts = {
       metabase: { use_proxy: "true", mcp_url: "https://analytics.example.com/mcp" }, docs: { use_proxy: "true" },
     };
-    await act(async () => result.current.state.setMcpFieldValues(drafts));
+    await act(async () => actionHook.result.current.state.setMcpFieldValues(actionDrafts));
     const payload: McpPresetsPayload = { presets: [{ ...metabasePreset, use_proxy: true }], installed_count: 1 };
     requestMutationMock.mockRejectedValueOnce(new Error("Proxy could not be saved"));
-    await act(async () => result.current.actions.handleMcpPresetAction("proxy", "metabase", { use_proxy: "true" }));
-    expect(result.current.state.mcpFieldValues).toEqual({
-      metabase: { mcp_url: drafts.metabase.mcp_url }, docs: drafts.docs,
+    await act(async () => actionHook.result.current.actions.handleMcpPresetAction("proxy", "metabase", { use_proxy: "true" }));
+    expect(actionHook.result.current.state.mcpFieldValues).toEqual({
+      metabase: { mcp_url: actionDrafts.metabase.mcp_url }, docs: actionDrafts.docs,
     });
 
     requestMutationMock.mockResolvedValueOnce(payload);
-    await act(async () => result.current.actions.handleMcpPresetAction("proxy", "metabase", { use_proxy: "true" }));
-    expect(result.current.state.mcpFieldValues).toEqual({
-      metabase: { mcp_url: drafts.metabase.mcp_url }, docs: drafts.docs,
+    await act(async () => actionHook.result.current.actions.handleMcpPresetAction("proxy", "metabase", { use_proxy: "true" }));
+    expect(actionHook.result.current.state.mcpFieldValues).toEqual({
+      metabase: { mcp_url: actionDrafts.metabase.mcp_url }, docs: actionDrafts.docs,
     });
 
-    await act(async () => result.current.state.setMcpFieldValues(drafts));
+    await act(async () => actionHook.result.current.state.setMcpFieldValues(actionDrafts));
     requestMutationMock.mockResolvedValueOnce({
       presets: [], installed_count: 0, last_action: { ok: true, removed: true, message: "Removed MCP server metabase." },
     });
-    await act(async () => result.current.actions.handleMcpPresetAction("remove", "metabase"));
-    expect(result.current.state.mcpFieldValues).toEqual({
-      metabase: { mcp_url: drafts.metabase.mcp_url }, docs: drafts.docs,
+    await act(async () => actionHook.result.current.actions.handleMcpPresetAction("remove", "metabase"));
+    expect(actionHook.result.current.state.mcpFieldValues).toEqual({
+      metabase: { mcp_url: actionDrafts.metabase.mcp_url }, docs: actionDrafts.docs,
     });
   });
 });

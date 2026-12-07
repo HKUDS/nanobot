@@ -38,131 +38,182 @@ def _tool_turn(prefix: str, idx: int) -> list[dict]:
     ]
 
 
-def test_list_sessions_includesmetadata_title(tmp_path):
-    manager = SessionManager(tmp_path)
+def test_list_sessions_titles_and_previews(tmp_path):
+    # Metadata title is surfaced directly.
+    title_dir = tmp_path / "title"
+    title_dir.mkdir()
+    manager = SessionManager(title_dir)
     session = manager.get_or_create("websocket:chat-title")
     session.metadata["title"] = "自动生成标题"
     manager.save(session)
-
     rows = manager.list_sessions()
-
     assert rows[0]["key"] == "websocket:chat-title"
     assert rows[0]["title"] == "自动生成标题"
 
+    # Generated <think> titles are hidden while keeping the user preview.
+    think_dir = tmp_path / "think"
+    think_dir.mkdir()
+    think_manager = SessionManager(think_dir)
+    think_session = think_manager.get_or_create("websocket:chat-think-title")
+    think_session.metadata["title"] = "<think> The user said hello and assistant replied"
+    think_session.add_message("user", "hello")
+    think_manager.save(think_session)
+    think_rows = think_manager.list_sessions()
+    assert think_rows[0]["key"] == "websocket:chat-think-title"
+    assert think_rows[0]["title"] == ""
+    assert think_rows[0]["preview"] == "hello"
 
-def test_list_sessions_hides_generated_think_title(tmp_path):
-    manager = SessionManager(tmp_path)
-    session = manager.get_or_create("websocket:chat-think-title")
-    session.metadata["title"] = "<think> The user said hello and assistant replied"
-    session.add_message("user", "hello")
-    manager.save(session)
+    # User text preview is preferred over assistant replies.
+    preview_dir = tmp_path / "preview"
+    preview_dir.mkdir()
+    preview_manager = SessionManager(preview_dir)
+    preview_session = preview_manager.get_or_create("websocket:chat-preview")
+    preview_session.add_message("user", "帮我总结一下 OpenAI 的最新硬件计划")
+    preview_session.add_message("assistant", "可以，我会先查最新消息。")
+    preview_manager.save(preview_session)
+    preview_rows = preview_manager.list_sessions()
+    assert preview_rows[0]["key"] == "websocket:chat-preview"
+    assert preview_rows[0]["preview"] == "帮我总结一下 OpenAI 的最新硬件计划"
 
-    rows = manager.list_sessions()
-
-    assert rows[0]["key"] == "websocket:chat-think-title"
-    assert rows[0]["title"] == ""
-    assert rows[0]["preview"] == "hello"
-
-
-def test_list_sessions_includes_user_preview(tmp_path):
-    manager = SessionManager(tmp_path)
-    session = manager.get_or_create("websocket:chat-preview")
-    session.add_message("user", "帮我总结一下 OpenAI 的最新硬件计划")
-    session.add_message("assistant", "可以，我会先查最新消息。")
-    manager.save(session)
-
-    rows = manager.list_sessions()
-
-    assert rows[0]["key"] == "websocket:chat-preview"
-    assert rows[0]["preview"] == "帮我总结一下 OpenAI 的最新硬件计划"
-
-
-def test_list_sessions_previews_literal_image_marker_as_text(tmp_path):
-    manager = SessionManager(tmp_path)
-    session = manager.get_or_create("websocket:chat-image-marker")
+    # Literal image markers in user messages are previewed as text.
+    marker_dir = tmp_path / "image_marker"
+    marker_dir.mkdir()
+    marker_manager = SessionManager(marker_dir)
+    marker_session = marker_manager.get_or_create("websocket:chat-image-marker")
     marker = "[image: /tmp/example.png]"
-    session.add_message("user", marker)
-    session.add_message("assistant", "That's an image marker.")
-    manager.save(session)
+    marker_session.add_message("user", marker)
+    marker_session.add_message("assistant", "That's an image marker.")
+    marker_manager.save(marker_session)
+    assert marker_manager.list_sessions()[0]["preview"] == marker
 
-    assert manager.list_sessions()[0]["preview"] == marker
-
-
-def test_list_sessions_bounds_preview_scan(tmp_path):
-    manager = SessionManager(tmp_path)
-    session = manager.get_or_create("websocket:chat-long-preview")
+    # Preview scanning is bounded so long assistant prefixes do not force a full sidebar scan.
+    long_dir = tmp_path / "long_preview"
+    long_dir.mkdir()
+    long_manager = SessionManager(long_dir)
+    long_session = long_manager.get_or_create("websocket:chat-long-preview")
     for index in range(220):
-        session.add_message("assistant", f"assistant trace {index}")
-    session.add_message("user", "this should not force a full sidebar scan")
-    manager.save(session)
-
-    rows = manager.list_sessions()
-
-    assert rows[0]["key"] == "websocket:chat-long-preview"
-    assert rows[0]["preview"] == "assistant trace 0"
+        long_session.add_message("assistant", f"assistant trace {index}")
+    long_session.add_message("user", "this should not force a full sidebar scan")
+    long_manager.save(long_session)
+    long_rows = long_manager.list_sessions()
+    assert long_rows[0]["key"] == "websocket:chat-long-preview"
+    assert long_rows[0]["preview"] == "assistant trace 0"
 
 
-# --- Original regression test (from PR 2075) ---
+def test_get_history_trims_orphan_tool_results_and_preserves_valid_pairs():
+    # Empty session returns empty history.
+    assert Session(key="test:empty").get_history(max_messages=500) == []
 
-def test_get_history_drops_orphan_tool_results_when_window_cuts_tool_calls():
-    session = Session(key="telegram:test")
-    session.messages.append({"role": "user", "content": "old turn"})
-    for i in range(20):
-        session.messages.extend(_tool_turn("old", i))
-    session.messages.append({"role": "user", "content": "problem turn"})
-    for i in range(25):
-        session.messages.extend(_tool_turn("cur", i))
-    session.messages.append({"role": "user", "content": "new telegram question"})
-
-    history = session.get_history(max_messages=100)
-    _assert_no_orphans(history)
-    assert history[-1]["content"] == "new telegram question"
-
-
-def test_legitimate_tool_pairs_preserved_after_trim():
-    session = Session(key="test:positive")
-    session.messages.append({"role": "user", "content": "hello"})
+    # Plain messages without tool calls are trimmed normally.
+    plain = Session(key="test:plain")
     for i in range(5):
-        session.messages.extend(_tool_turn("ok", i))
-    session.messages.append({"role": "assistant", "content": "done"})
+        plain.messages.append({"role": "user", "content": f"q{i}"})
+        plain.messages.append({"role": "assistant", "content": f"a{i}"})
+    plain_history = plain.get_history(max_messages=6)
+    assert len(plain_history) == 6
+    _assert_no_orphans(plain_history)
 
-    history = session.get_history(max_messages=500)
-    _assert_no_orphans(history)
-    tool_ids = [m["tool_call_id"] for m in history if m.get("role") == "tool"]
-    assert len(tool_ids) == 10
-    assert history[0]["role"] == "user"
+    # Legitimate tool call/result pairs are preserved intact.
+    positive = Session(key="test:positive")
+    positive.messages.append({"role": "user", "content": "hello"})
+    for i in range(5):
+        positive.messages.extend(_tool_turn("ok", i))
+    positive.messages.append({"role": "assistant", "content": "done"})
+    pos_history = positive.get_history(max_messages=500)
+    _assert_no_orphans(pos_history)
+    assert len([m["tool_call_id"] for m in pos_history if m.get("role") == "tool"]) == 10
+    assert pos_history[0]["role"] == "user"
+
+    # Regression (PR 2075): window cutting tool calls drops orphan tool results.
+    pr2075 = Session(key="telegram:test")
+    pr2075.messages.append({"role": "user", "content": "old turn"})
+    for i in range(20):
+        pr2075.messages.extend(_tool_turn("old", i))
+    pr2075.messages.append({"role": "user", "content": "problem turn"})
+    for i in range(25):
+        pr2075.messages.extend(_tool_turn("cur", i))
+    pr2075.messages.append({"role": "user", "content": "new telegram question"})
+    pr2075_history = pr2075.get_history(max_messages=100)
+    _assert_no_orphans(pr2075_history)
+    assert pr2075_history[-1]["content"] == "new telegram question"
+
+    # Window cutting mid-tool-group strips the split group cleanly.
+    mid_cut = Session(key="test:mid-cut")
+    mid_cut.messages.append({"role": "user", "content": "setup"})
+    mid_cut.messages.append({
+        "role": "assistant",
+        "content": None,
+        "tool_calls": [
+            {"id": "split_a", "type": "function", "function": {"name": "x", "arguments": "{}"}},
+            {"id": "split_b", "type": "function", "function": {"name": "y", "arguments": "{}"}},
+        ],
+    })
+    mid_cut.messages.append({"role": "tool", "tool_call_id": "split_a", "name": "x", "content": "ok"})
+    mid_cut.messages.append({"role": "tool", "tool_call_id": "split_b", "name": "y", "content": "ok"})
+    mid_cut.messages.append({"role": "user", "content": "next"})
+    mid_cut.messages.extend(_tool_turn("intact", 0))
+    mid_cut.messages.append({"role": "assistant", "content": "final"})
+    mid_history = mid_cut.get_history(max_messages=6)
+    _assert_no_orphans(mid_history)
+    assert mid_history[0]["role"] == "user"
+
+    # Leading all-orphan tool messages are stripped up to the first user message.
+    all_orphan = Session(key="test:all-orphan")
+    all_orphan.messages.append({"role": "tool", "tool_call_id": "gone_1", "name": "x", "content": "ok"})
+    all_orphan.messages.append({"role": "tool", "tool_call_id": "gone_2", "name": "y", "content": "ok"})
+    all_orphan.messages.append({"role": "user", "content": "fresh start"})
+    all_orphan.messages.append({"role": "assistant", "content": "hi"})
+    orphan_history = all_orphan.get_history(max_messages=500)
+    _assert_no_orphans(orphan_history)
+    assert orphan_history[0]["role"] == "user"
+    assert len(orphan_history) == 2
 
 
-def test_orphan_trim_with_last_archived():
-    session = Session(key="test:consolidated")
+def test_get_history_respects_archive_boundaries():
+    # Orphan trim respects last_archived and only retains post-archive tool calls.
+    consolidated = Session(key="test:consolidated")
     for i in range(10):
-        session.messages.append({"role": "user", "content": f"old {i}"})
-        session.messages.extend(_tool_turn("cons", i))
-    session.last_archived = 30
-
-    session.messages.append({"role": "user", "content": "recent"})
+        consolidated.messages.append({"role": "user", "content": f"old {i}"})
+        consolidated.messages.extend(_tool_turn("cons", i))
+    consolidated.last_archived = 30
+    consolidated.messages.append({"role": "user", "content": "recent"})
     for i in range(15):
-        session.messages.extend(_tool_turn("new", i))
-    session.messages.append({"role": "user", "content": "latest"})
+        consolidated.messages.extend(_tool_turn("new", i))
+    consolidated.messages.append({"role": "user", "content": "latest"})
+    cons_history = consolidated.get_history(max_messages=20)
+    _assert_no_orphans(cons_history)
+    assert all(m.get("role") != "tool" or m["tool_call_id"].startswith("new_") for m in cons_history)
 
-    history = session.get_history(max_messages=20)
-    _assert_no_orphans(history)
-    assert all(m.get("role") != "tool" or m["tool_call_id"].startswith("new_") for m in history)
-
-
-def test_get_history_does_not_replay_messages_after_full_archive():
-    session = Session(key="test:fully-archived")
+    # Full archive replays nothing.
+    fully_archived = Session(key="test:fully-archived")
     for i in range(10):
-        session.messages.append({"role": "user", "content": f"u{i}"})
-        session.messages.append({"role": "assistant", "content": f"a{i}"})
-    session.last_archived = len(session.messages)
+        fully_archived.messages.append({"role": "user", "content": f"u{i}"})
+        fully_archived.messages.append({"role": "assistant", "content": f"a{i}"})
+    fully_archived.last_archived = len(fully_archived.messages)
+    assert fully_archived.get_history(max_messages=100) == []
 
-    history = session.get_history(max_messages=100)
+    # Archived user+tool turns (short and long) stay out of replay.
+    for key, tool_count, max_messages in (
+        ("test:archived-tool-turn", 3, 100),
+        ("test:long-archived-tool-turn", 50, 120),
+    ):
+        archived = Session(key=key)
+        archived.messages.extend([
+            {"role": "user", "content": "old"},
+            {"role": "assistant", "content": "old answer"},
+            {"role": "user", "content": "run tools"},
+        ])
+        for i in range(tool_count):
+            archived.messages.extend(_tool_turn("keep", i))
+        archived.messages.append({"role": "assistant", "content": "done"})
+        archived.last_archived = len(archived.messages)
 
-    assert history == []
+        assert archived.get_history(max_messages=max_messages) == [], key
+        assert len(archived.messages) > 8, key
 
 
-def test_get_history_omits_persisted_summary_marker_after_reload(tmp_path):
+def test_get_history_summary_checkpoint_and_hidden_messages(tmp_path):
+    # Persisted summary continuation marker is omitted after reload.
     manager = SessionManager(tmp_path)
     session = manager.get_or_create("cli:compacted")
     session.add_message("user", "finish the task")
@@ -179,104 +230,31 @@ def test_get_history_omits_persisted_summary_marker_after_reload(tmp_path):
     reloaded.add_message("user", "hi")
     assert reloaded.get_history() == [{"role": "user", "content": "hi"}]
 
-
-def test_get_history_keeps_real_user_continuation_and_hidden_subagent_result():
-    session = Session(key="cli:followups")
-    session.add_message("user", SUMMARY_CONTINUATION_TEXT)
-    session.add_message(
-        "user", "Subagent finished the requested check.",
+    # Real user continuation text and hidden subagent_result messages are kept.
+    followups = Session(key="cli:followups")
+    followups.add_message("user", SUMMARY_CONTINUATION_TEXT)
+    followups.add_message(
+        "user",
+        "Subagent finished the requested check.",
         **{HIDDEN_HISTORY_META: {"kind": "subagent_result"}},
     )
-
-    assert [message["content"] for message in session.get_history()] == [
-        SUMMARY_CONTINUATION_TEXT, "Subagent finished the requested check.",
+    assert [message["content"] for message in followups.get_history()] == [
+        SUMMARY_CONTINUATION_TEXT,
+        "Subagent finished the requested check.",
     ]
 
 
-def test_get_history_does_not_restore_archived_user_turn():
-    session = Session(key="test:archived-tool-turn")
-    session.messages.extend(
-        [
-            {"role": "user", "content": "old"},
-            {"role": "assistant", "content": "old answer"},
-            {"role": "user", "content": "run tools"},
-            *_tool_turn("keep", 0),
-            *_tool_turn("keep", 1),
-            *_tool_turn("keep", 2),
-            {"role": "assistant", "content": "done"},
-        ]
-    )
-    session.last_archived = len(session.messages)
-
-    history = session.get_history(max_messages=100)
-
-    assert history == []
-    assert len(session.messages) > 8
-
-
-def test_archived_tool_turn_stays_out_of_replay():
-    session = Session(key="test:long-archived-tool-turn")
-    session.messages.extend(
-        [
-            {"role": "user", "content": "old"},
-            {"role": "assistant", "content": "old answer"},
-            {"role": "user", "content": "run many tools"},
-        ]
-    )
-    for i in range(50):
-        session.messages.extend(_tool_turn("keep", i))
-    session.messages.append({"role": "assistant", "content": "done"})
-    session.last_archived = len(session.messages)
-
-    history = session.get_history(max_messages=120)
-
-    assert history == []
-    assert len(session.messages) > 8
-
-
-def test_no_tool_messages_unchanged():
-    session = Session(key="test:plain")
-    for i in range(5):
-        session.messages.append({"role": "user", "content": f"q{i}"})
-        session.messages.append({"role": "assistant", "content": f"a{i}"})
-
-    history = session.get_history(max_messages=6)
-    assert len(history) == 6
-    _assert_no_orphans(history)
-
-
-def test_all_orphan_prefix_stripped():
-    session = Session(key="test:all-orphan")
-    session.messages.append({"role": "tool", "tool_call_id": "gone_1", "name": "x", "content": "ok"})
-    session.messages.append({"role": "tool", "tool_call_id": "gone_2", "name": "y", "content": "ok"})
-    session.messages.append({"role": "user", "content": "fresh start"})
-    session.messages.append({"role": "assistant", "content": "hi"})
-
-    history = session.get_history(max_messages=500)
-    _assert_no_orphans(history)
-    assert history[0]["role"] == "user"
-    assert len(history) == 2
-
-
-def test_empty_session_history():
-    session = Session(key="test:empty")
-    history = session.get_history(max_messages=500)
-    assert history == []
-
-
-def test_get_history_preserves_reasoning_content():
-    session = Session(key="test:reasoning")
-    session.messages.append({"role": "user", "content": "hi"})
-    session.messages.append({
+def test_get_history_preserves_reasoning_and_strips_timestamps():
+    # Assistant reasoning_content and thinking_blocks survive replay.
+    reasoning = Session(key="test:reasoning")
+    reasoning.messages.append({"role": "user", "content": "hi"})
+    reasoning.messages.append({
         "role": "assistant",
         "content": "done",
         "reasoning_content": "hidden chain of thought",
         "thinking_blocks": [{"type": "thinking", "thinking": "hidden chain of thought", "signature": "sig"}],
     })
-
-    history = session.get_history(max_messages=500)
-
-    assert history == [
+    assert reasoning.get_history(max_messages=500) == [
         {"role": "user", "content": "hi"},
         {
             "role": "assistant",
@@ -290,136 +268,128 @@ def test_get_history_preserves_reasoning_content():
         },
     ]
 
-
-def test_get_history_does_not_inject_persisted_timestamps_into_replay_content():
-    session = Session(key="test:timestamps")
-    session.messages.append({
+    # Persisted user/assistant timestamps remain on stored messages but are not injected into replay.
+    regular = Session(key="test:timestamps")
+    regular.messages.append({
         "role": "user",
         "content": "10 点提醒是昨天发生的",
         "timestamp": "2026-04-26T22:00:00",
     })
-    session.messages.append({
+    regular.messages.append({
         "role": "assistant",
         "content": "记下来了",
         "timestamp": "2026-04-26T22:00:05",
     })
-
-    history = session.get_history(max_messages=500)
-
-    assert session.messages[0]["timestamp"] == "2026-04-26T22:00:00"
-    assert session.messages[1]["timestamp"] == "2026-04-26T22:00:05"
-    assert history == [
-        {
-            "role": "user",
-            "content": "10 点提醒是昨天发生的",
-        },
-        {
-            "role": "assistant",
-            "content": "记下来了",
-        },
+    regular_history = regular.get_history(max_messages=500)
+    assert regular.messages[0]["timestamp"] == "2026-04-26T22:00:00"
+    assert regular.messages[1]["timestamp"] == "2026-04-26T22:00:05"
+    assert regular_history == [
+        {"role": "user", "content": "10 点提醒是昨天发生的"},
+        {"role": "assistant", "content": "记下来了"},
     ]
 
-
-def test_get_history_keeps_proactive_delivery_timestamps_out_of_replay_content():
-    session = Session(key="test:proactive-timestamps")
-    session.messages.append({
+    # Proactive channel delivery timestamps are also kept out of replay content.
+    proactive = Session(key="test:proactive-timestamps")
+    proactive.messages.append({
         "role": "assistant",
         "content": "记得喝水",
         "timestamp": "2026-04-26T15:00:00",
         "_channel_delivery": True,
     })
-    session.messages.append({
+    proactive.messages.append({
         "role": "user",
         "content": "好",
         "timestamp": "2026-04-26T18:00:00",
     })
-
-    history = session.get_history(max_messages=500)
-
-    assert session.messages[0]["timestamp"] == "2026-04-26T15:00:00"
-    assert session.messages[1]["timestamp"] == "2026-04-26T18:00:00"
-    assert history == [
-        {
-            "role": "assistant",
-            "content": "记得喝水",
-        },
-        {
-            "role": "user",
-            "content": "好",
-        },
+    proactive_history = proactive.get_history(max_messages=500)
+    assert proactive.messages[0]["timestamp"] == "2026-04-26T15:00:00"
+    assert proactive.messages[1]["timestamp"] == "2026-04-26T18:00:00"
+    assert proactive_history == [
+        {"role": "assistant", "content": "记得喝水"},
+        {"role": "user", "content": "好"},
     ]
 
-
-def test_get_history_does_not_inject_tool_result_timestamps():
-    session = Session(key="test:tool-timestamps")
-    session.messages.append({"role": "user", "content": "run tool"})
-    session.messages.extend(_tool_turn("ts", 0))
-    session.messages[-1]["timestamp"] = "2026-04-26T22:00:10"
-
-    history = session.get_history(max_messages=500)
-
-    tool_result = history[-1]
+    # Tool result timestamps are not injected into tool result content.
+    tool_ts = Session(key="test:tool-timestamps")
+    tool_ts.messages.append({"role": "user", "content": "run tool"})
+    tool_ts.messages.extend(_tool_turn("ts", 0))
+    tool_ts.messages[-1]["timestamp"] = "2026-04-26T22:00:10"
+    tool_result = tool_ts.get_history(max_messages=500)[-1]
     assert tool_result["role"] == "tool"
     assert tool_result["content"] == "ok"
 
 
-def test_window_cuts_mid_tool_group():
-    session = Session(key="test:mid-cut")
-    session.messages.append({"role": "user", "content": "setup"})
-    session.messages.append({
-        "role": "assistant", "content": None,
-        "tool_calls": [
-            {"id": "split_a", "type": "function", "function": {"name": "x", "arguments": "{}"}},
-            {"id": "split_b", "type": "function", "function": {"name": "y", "arguments": "{}"}},
-        ],
-    })
-    session.messages.append({"role": "tool", "tool_call_id": "split_a", "name": "x", "content": "ok"})
-    session.messages.append({"role": "tool", "tool_call_id": "split_b", "name": "y", "content": "ok"})
-    session.messages.append({"role": "user", "content": "next"})
-    session.messages.extend(_tool_turn("intact", 0))
-    session.messages.append({"role": "assistant", "content": "final"})
+def test_get_history_media_and_assistant_text_handling():
+    # User text with media metadata replays as plain text.
+    user_media = Session(key="test:media")
+    user_media.add_message("user", "look", media=["/m/pic.png"])
+    assert user_media.get_history() == [{"role": "user", "content": "look"}]
 
-    history = session.get_history(max_messages=6)
-    _assert_no_orphans(history)
-    assert history[0]["role"] == "user"
-
-
-def test_get_history_preserves_user_text_with_media_metadata():
-    session = Session(key="test:media")
-    session.add_message("user", "look", media=["/m/pic.png"])
-
-    assert session.get_history() == [{"role": "user", "content": "look"}]
-
-
-def test_get_history_marks_missing_image_snapshot():
-    session = Session(key="test:missing-image")
-    session.add_message("user", [
+    # Missing image attachment snapshot is replaced with unavailable placeholder.
+    missing_img = Session(key="test:missing-image")
+    missing_img.add_message("user", [
         {"type": "image_attachment", "id": "a" * 64},
         {"type": "text", "text": "look"},
     ])
-
-    assert session.get_history()[0]["content"] == [
+    assert missing_img.get_history()[0]["content"] == [
         {"type": "text", "text": "[Previous image unavailable]"},
         {"type": "text", "text": "look"},
     ]
 
+    # Media metadata on structured and string assistant rows is ignored in replay.
+    structured_asst = Session(key="test:defensive")
+    structured_asst.messages.append({
+        "role": "assistant",
+        "content": [{"type": "text", "text": "structured"}],
+        "media": ["/m/x.png"],
+    })
+    assert structured_asst.get_history(max_messages=500)[0]["content"] == [
+        {"type": "text", "text": "structured"},
+    ]
 
-def test_get_history_synthesizes_cli_app_attachment_breadcrumb():
-    session = Session(key="test:cli-app")
-    session.messages.append(
-        {
-            "role": "user",
-            "content": "please use @drawio",
-            "cli_apps": [{
-                "name": "drawio",
-                "entry_point": "cli-anything-drawio",
-            }],
-        }
+    string_asst = Session(key="test:assistant-media")
+    string_asst.messages.append({
+        "role": "assistant",
+        "content": "来了 🎨",
+        "media": ["/home/user/.nanobot/media/generated/img_abc.png"],
+    })
+    assert string_asst.get_history(max_messages=500) == [{"role": "assistant", "content": "来了 🎨"}]
+
+    # Assistant text containing tool-like examples or image markers is preserved verbatim.
+    verbatim = Session(key="test:assistant-example")
+    draft = 'message("欢迎加入")'
+    image_marker = "[image: /tmp/example.png]"
+    example = (
+        "[Message Time: 2026-05-09 00:33:48]\r\n"
+        "Here is the photo delivery example:\r\n"
+        '    generate_image("16:9")\r\n'
+        '    message("来了 🎨")\r\n'
     )
+    verbatim.add_message("user", "Draft a welcome message.")
+    verbatim.add_message("assistant", draft)
+    verbatim.add_message("user", "Show a photo delivery example.")
+    verbatim.add_message("assistant", example)
+    verbatim.add_message("user", "Repeat the image marker exactly.")
+    verbatim.add_message("assistant", image_marker)
+    assert [
+        message["content"]
+        for message in verbatim.get_history()
+        if message["role"] == "assistant"
+    ] == [draft, example, image_marker]
 
-    history = session.get_history(max_messages=500)
 
-    assert history == [{
+def test_get_history_cli_app_breadcrumbs_and_runtime_context():
+    # Legacy cli_apps attachment synthesizes breadcrumb for model history, omitted for public history.
+    legacy = Session(key="test:cli-app")
+    legacy.messages.append({
+        "role": "user",
+        "content": "please use @drawio",
+        "cli_apps": [{
+            "name": "drawio",
+            "entry_point": "cli-anything-drawio",
+        }],
+    })
+    assert legacy.get_history(max_messages=500) == [{
         "role": "user",
         "content": (
             "please use @drawio\n"
@@ -427,9 +397,12 @@ def test_get_history_synthesizes_cli_app_attachment_breadcrumb():
             "entry_point=cli-anything-drawio; skill=skills/cli-app-drawio/SKILL.md]"
         ),
     }]
+    assert legacy.get_history(max_messages=500, include_runtime_context=False) == [{
+        "role": "user",
+        "content": "please use @drawio",
+    }]
 
-
-def test_get_history_does_not_duplicate_persisted_cli_app_runtime_context():
+    # Persisted cli_apps runtime context is not duplicated and is stripped in public history.
     content, marker = append_runtime_context(
         "please use @drawio",
         [RuntimeContextBlock(
@@ -437,8 +410,8 @@ def test_get_history_does_not_duplicate_persisted_cli_app_runtime_context():
             content="[Runtime Context]\nCLI App Attachment: @drawio",
         )],
     )
-    session = Session(key="test:cli-app-persisted")
-    session.messages.append({
+    persisted = Session(key="test:cli-app-persisted")
+    persisted.messages.append({
         "role": "user",
         "content": content,
         "cli_apps": [{
@@ -448,41 +421,93 @@ def test_get_history_does_not_duplicate_persisted_cli_app_runtime_context():
         RUNTIME_CONTEXT_HISTORY_META: marker,
         "input_id": "user:cli-app",
     })
-
-    model_history = session.get_history(max_messages=500)
-    public_history = session.get_history(
-        max_messages=500,
-        include_runtime_context=False,
-    )
-
+    model_history = persisted.get_history(max_messages=500)
+    public_history = persisted.get_history(max_messages=500, include_runtime_context=False)
     assert model_history == [{"role": "user", "content": content, "_meta": {"input_id": "user:cli-app"}}]
     assert model_history[0]["content"].count("CLI App Attachment: @drawio") == 1
     assert public_history == [{"role": "user", "content": "please use @drawio"}]
 
 
-def test_public_history_omits_cli_app_breadcrumb():
-    session = Session(key="test:legacy-capabilities")
-    session.messages.append({
-        "role": "user",
-        "content": "please use the attachments",
-        "cli_apps": [{"name": "drawio", "entry_point": "cli-anything-drawio"}],
-    })
+def test_get_history_respects_max_tokens_and_recovers_user_turn(monkeypatch):
+    # Standard max_tokens slice keeps only the trailing turns within budget.
+    cap_session = Session(key="test:token-cap")
+    cap_session.messages.extend([
+        {"role": "user", "content": "u1"},
+        {"role": "assistant", "content": "a1"},
+        {"role": "user", "content": "u2"},
+        {"role": "assistant", "content": "a2"},
+        {"role": "user", "content": "u3"},
+        {"role": "assistant", "content": "a3"},
+    ])
+    cap_tokens = {"u1": 50, "a1": 50, "u2": 50, "a2": 50, "u3": 50, "a3": 50}
+    with monkeypatch.context() as mp:
+        mp.setattr(
+            "nanobot.session.manager.estimate_message_tokens",
+            lambda message: cap_tokens.get(message.get("content"), 0),
+        )
+        history = cap_session.get_history(max_messages=500, max_tokens=120)
+        assert [m["content"] for m in history] == ["u3", "a3"]
 
-    public_history = session.get_history(
-        max_messages=500,
-        include_runtime_context=False,
-    )
+    # When budget would yield an assistant-only slice, recover the preceding user message.
+    recover_session = Session(key="test:assistant-only-slice")
+    recover_session.messages.extend([
+        {"role": "user", "content": "u1"},
+        {"role": "assistant", "content": "a1"},
+        {"role": "user", "content": "u2"},
+        {"role": "assistant", "content": "a2"},
+    ])
+    recover_tokens = {"u1": 100, "a1": 100, "u2": 100, "a2": 100}
+    with monkeypatch.context() as mp:
+        mp.setattr(
+            "nanobot.session.manager.estimate_message_tokens",
+            lambda message: recover_tokens.get(message.get("content"), 0),
+        )
+        history = recover_session.get_history(max_messages=500, max_tokens=100)
+        assert [m["content"] for m in history] == ["u2", "a2"]
 
-    assert public_history == [{
-        "role": "user",
-        "content": "please use the attachments",
-    }]
+
+def test_get_history_extend_to_user_window_boundaries():
+    # Extending to user pulls in the owning user message across tool turns and commands.
+    long_recent = Session(key="test:history-extend-to-user")
+    long_recent.messages.append({"role": "user", "content": "old"})
+    long_recent.messages.append({"role": "assistant", "content": "old answer"})
+    long_recent.messages.append({"role": "user", "content": "record this"})
+    for i in range(4):
+        long_recent.messages.extend(_tool_turn("recent", i))
+    long_recent.add_message("user", "/status", _command=True)
+    long_recent.messages.append({"role": "assistant", "content": "done"})
+
+    hard_capped = long_recent.get_history(max_messages=8)
+    extended = long_recent.get_history(max_messages=8, extend_to_user=True)
+    assert len(hard_capped) <= 8
+    assert len(extended) > 8
+    assert extended[0]["content"] == "record this"
+    assert extended[-1]["content"] == "done"
+    _assert_no_orphans(extended)
+
+    # When a newer user turn already starts inside the window, do not pull in older turns.
+    newer_user = Session(key="test:history-extend-newer-user")
+    newer_user.messages.append({"role": "user", "content": "old"})
+    newer_user.messages.append({"role": "assistant", "content": "old answer"})
+    newer_user.messages.append({"role": "user", "content": "long older turn"})
+    for i in range(8):
+        newer_user.messages.extend(_tool_turn("older", i))
+    newer_user.messages.append({"role": "assistant", "content": "older final"})
+    newer_user.messages.append({"role": "user", "content": "new question"})
+    newer_user.messages.append({"role": "assistant", "content": "new answer"})
+
+    newer_history = newer_user.get_history(max_messages=6, extend_to_user=True)
+    assert [m["content"] for m in newer_history] == ["new question", "new answer"]
+    _assert_no_orphans(newer_history)
 
 
-def test_fork_session_before_user_index_copies_only_prefix(tmp_path):
+def test_fork_session_prefix_metadata_and_validation(tmp_path):
     from nanobot.goal.runtime import GOAL_GENERATION_VOLATILE_KEYS
 
-    manager = SessionManager(tmp_path)
+    # Prefix copy preserves non-volatile metadata, strips title/volatile goal keys, and saves.
+    prefix_dir = tmp_path / "prefix"
+    prefix_dir.mkdir()
+    manager = SessionManager(prefix_dir)
     manager.exclude_generation_metadata(GOAL_GENERATION_VOLATILE_KEYS)
     source = manager.get_or_create("websocket:source")
     source.metadata["webui"] = True
@@ -496,12 +521,7 @@ def test_fork_session_before_user_index_copies_only_prefix(tmp_path):
     source.add_message("user", "round3 must not appear")
     manager.save(source)
 
-    forked = manager.fork_session_before_user_index(
-        "websocket:source",
-        "websocket:fork",
-        1,
-    )
-
+    forked = manager.fork_session_before_user_index("websocket:source", "websocket:fork", 1)
     assert forked is not None
     assert [m["content"] for m in forked.messages] == ["round1", "answer1"]
     assert forked.metadata["webui"] is True
@@ -511,10 +531,30 @@ def test_fork_session_before_user_index_copies_only_prefix(tmp_path):
     saved = manager.read_session_file("websocket:fork")
     assert [m["content"] for m in saved["messages"]] == ["round1", "answer1"]
 
+    # Boundary validation: negative, missing source, out-of-range return None; index == count succeeds.
+    bounds_dir = tmp_path / "bounds"
+    bounds_dir.mkdir()
+    bounds_manager = SessionManager(bounds_dir)
+    single = bounds_manager.get_or_create("websocket:source")
+    single.add_message("user", "round1")
+    single.add_message("assistant", "answer1")
+    bounds_manager.save(single)
 
-def test_fork_session_drops_source_runtime_context(tmp_path):
-    manager = SessionManager(tmp_path)
-    source = manager.get_or_create("websocket:source")
+    assert bounds_manager.fork_session_before_user_index("websocket:source", "websocket:x", -1) is None
+    assert bounds_manager.fork_session_before_user_index("websocket:missing", "websocket:x", 0) is None
+    assert bounds_manager.fork_session_before_user_index("websocket:source", "websocket:x", 2) is None
+
+    full_fork = bounds_manager.fork_session_before_user_index("websocket:source", "websocket:fork", 1)
+    assert full_fork is not None
+    assert [m["content"] for m in full_fork.messages] == ["round1", "answer1"]
+
+
+def test_fork_session_runtime_context_and_archive_checkpoints(tmp_path):
+    # Forking strips persisted runtime context while retaining cli_apps attachment breadcrumbs.
+    ctx_dir = tmp_path / "runtime_context"
+    ctx_dir.mkdir()
+    ctx_manager = SessionManager(ctx_dir)
+    ctx_source = ctx_manager.get_or_create("websocket:source")
     content, marker = append_runtime_context(
         "round1",
         [
@@ -522,246 +562,71 @@ def test_fork_session_drops_source_runtime_context(tmp_path):
             RuntimeContextBlock(source="cli_apps", content="attached CLI App context"),
         ],
     )
-    source.add_message(
+    ctx_source.add_message(
         "user",
         content,
         cli_apps=[{"name": "drawio", "entry_point": "cli-anything-drawio"}],
         **{RUNTIME_CONTEXT_HISTORY_META: marker},
     )
-    source.add_message("assistant", "answer1")
-    manager.save(source)
+    ctx_source.add_message("assistant", "answer1")
+    ctx_manager.save(ctx_source)
 
-    forked = manager.fork_session_before_user_index(
-        "websocket:source",
-        "websocket:fork",
-        1,
-    )
-
-    assert forked is not None
-    assert forked.messages[0]["content"] == "round1"
-    assert RUNTIME_CONTEXT_HISTORY_META not in forked.messages[0]
-    model_content = forked.get_history()[0]["content"]
+    ctx_forked = ctx_manager.fork_session_before_user_index("websocket:source", "websocket:fork", 1)
+    assert ctx_forked is not None
+    assert ctx_forked.messages[0]["content"] == "round1"
+    assert RUNTIME_CONTEXT_HISTORY_META not in ctx_forked.messages[0]
+    model_content = ctx_forked.get_history()[0]["content"]
     assert model_content.startswith("round1")
     assert "CLI App Attachment: @drawio" in model_content
     assert "host-only goal guidance" not in model_content
 
-
-def test_fork_session_rejects_negative_missing_and_out_of_range(tmp_path):
-    manager = SessionManager(tmp_path)
-    source = manager.get_or_create("websocket:source")
-    source.add_message("user", "round1")
-    manager.save(source)
-
-    assert manager.fork_session_before_user_index("websocket:source", "websocket:x", -1) is None
-    assert manager.fork_session_before_user_index("websocket:missing", "websocket:x", 0) is None
-    assert manager.fork_session_before_user_index("websocket:source", "websocket:x", 2) is None
-
-
-def test_fork_session_allows_index_equal_to_user_count(tmp_path):
-    manager = SessionManager(tmp_path)
-    source = manager.get_or_create("websocket:source")
-    source.add_message("user", "round1")
-    source.add_message("assistant", "answer1")
-    manager.save(source)
-
-    forked = manager.fork_session_before_user_index(
-        "websocket:source",
-        "websocket:fork",
-        1,
-    )
-
-    assert forked is not None
-    assert [m["content"] for m in forked.messages] == ["round1", "answer1"]
-
-
-def test_fork_session_user_index_ignores_hidden_checkpoint_anchor(tmp_path):
-    manager = SessionManager(tmp_path)
-    source = manager.get_or_create("websocket:source")
-    source.add_message("user", "round1")
-    source.add_message("assistant", "answer1")
-    source.add_message("user", "round2")
-    source.add_message(
+    # User index ignores hidden summary checkpoint anchors and preserves summary after archive boundary.
+    anchor_dir = tmp_path / "hidden_anchor"
+    anchor_dir.mkdir()
+    anchor_manager = SessionManager(anchor_dir)
+    anchor_source = anchor_manager.get_or_create("websocket:source")
+    anchor_source.add_message("user", "round1")
+    anchor_source.add_message("assistant", "answer1")
+    anchor_source.add_message("user", "round2")
+    anchor_source.add_message(
         "user",
         SUMMARY_CONTINUATION_TEXT,
         **{HIDDEN_HISTORY_META: True},
     )
-    source.add_message("assistant", "answer2")
-    source.last_archived = 3
-    source.metadata["_last_summary"] = {"text": "round1 and round2"}
-    manager.save(source)
+    anchor_source.add_message("assistant", "answer2")
+    anchor_source.last_archived = 3
+    anchor_source.metadata["_last_summary"] = {"text": "round1 and round2"}
+    anchor_manager.save(anchor_source)
 
-    forked = manager.fork_session_before_user_index(
-        "websocket:source",
-        "websocket:fork",
-        2,
-    )
-
-    assert forked is not None
-    assert [message["content"] for message in forked.messages] == [
+    anchor_forked = anchor_manager.fork_session_before_user_index("websocket:source", "websocket:fork", 2)
+    assert anchor_forked is not None
+    assert [message["content"] for message in anchor_forked.messages] == [
         "round1",
         "answer1",
         "round2",
         SUMMARY_CONTINUATION_TEXT,
         "answer2",
     ]
-    assert forked.last_archived == 3
-    assert forked.metadata["_last_summary"]["text"] == "round1 and round2"
+    assert anchor_forked.last_archived == 3
+    assert anchor_forked.metadata["_last_summary"]["text"] == "round1 and round2"
 
-
-def test_fork_session_drops_summary_when_fork_point_is_inside_archived_prefix(tmp_path):
-    manager = SessionManager(tmp_path)
-    source = manager.get_or_create("websocket:source")
-    source.messages = [
+    # Forking inside an archived prefix resets last_archived and drops stale _last_summary.
+    inside_dir = tmp_path / "inside_archive"
+    inside_dir.mkdir()
+    inside_manager = SessionManager(inside_dir)
+    inside_source = inside_manager.get_or_create("websocket:source")
+    inside_source.messages = [
         {"role": "user", "content": "round1"},
         {"role": "assistant", "content": "answer1"},
         {"role": "user", "content": "round2 fork me"},
         {"role": "assistant", "content": "answer2"},
     ]
-    source.last_archived = 4
-    source.metadata["_last_summary"] = {"text": "round2 fork me and answer2"}
-    manager.save(source)
+    inside_source.last_archived = 4
+    inside_source.metadata["_last_summary"] = {"text": "round2 fork me and answer2"}
+    inside_manager.save(inside_source)
 
-    forked = manager.fork_session_before_user_index(
-        "websocket:source",
-        "websocket:fork",
-        1,
-    )
-
-    assert forked is not None
-    assert [m["content"] for m in forked.messages] == ["round1", "answer1"]
-    assert forked.last_archived == 0
-    assert "_last_summary" not in forked.metadata
-
-
-def test_get_history_ignores_media_kwarg_on_non_user_rows():
-    session = Session(key="test:defensive")
-    session.messages.append(
-        {
-            "role": "assistant",
-            "content": [{"type": "text", "text": "structured"}],
-            "media": ["/m/x.png"],
-        }
-    )
-    history = session.get_history(max_messages=500)
-    assert history[0]["content"] == [{"type": "text", "text": "structured"}]
-
-
-def test_get_history_does_not_paste_assistant_media_paths_into_replay():
-    session = Session(key="test:assistant-media")
-    session.messages.append(
-        {
-            "role": "assistant",
-            "content": "来了 🎨",
-            "media": ["/home/user/.nanobot/media/generated/img_abc.png"],
-        }
-    )
-
-    history = session.get_history(max_messages=500)
-
-    assert history == [{"role": "assistant", "content": "来了 🎨"}]
-
-
-def test_get_history_preserves_assistant_text_verbatim():
-    session = Session(key="test:assistant-example")
-    draft = 'message("欢迎加入")'
-    image_marker = "[image: /tmp/example.png]"
-    example = (
-        "[Message Time: 2026-05-09 00:33:48]\r\n"
-        "Here is the photo delivery example:\r\n"
-        '    generate_image("16:9")\r\n'
-        '    message("来了 🎨")\r\n'
-    )
-    session.add_message("user", "Draft a welcome message.")
-    session.add_message("assistant", draft)
-    session.add_message("user", "Show a photo delivery example.")
-    session.add_message("assistant", example)
-    session.add_message("user", "Repeat the image marker exactly.")
-    session.add_message("assistant", image_marker)
-
-    history = session.get_history()
-
-    assert [message["content"] for message in history if message["role"] == "assistant"] == [
-        draft,
-        example,
-        image_marker,
-    ]
-
-
-def test_get_history_respects_max_tokens(monkeypatch):
-    session = Session(key="test:token-cap")
-    session.messages.extend(
-        [
-            {"role": "user", "content": "u1"},
-            {"role": "assistant", "content": "a1"},
-            {"role": "user", "content": "u2"},
-            {"role": "assistant", "content": "a2"},
-            {"role": "user", "content": "u3"},
-            {"role": "assistant", "content": "a3"},
-        ]
-    )
-
-    token_map = {"u1": 50, "a1": 50, "u2": 50, "a2": 50, "u3": 50, "a3": 50}
-    monkeypatch.setattr(
-        "nanobot.session.manager.estimate_message_tokens",
-        lambda message: token_map.get(message.get("content"), 0),
-    )
-
-    history = session.get_history(max_messages=500, max_tokens=120)
-    assert [m["content"] for m in history] == ["u3", "a3"]
-
-
-def test_get_history_recovers_user_when_token_slice_would_be_assistant_only(monkeypatch):
-    session = Session(key="test:assistant-only-slice")
-    session.messages.extend(
-        [
-            {"role": "user", "content": "u1"},
-            {"role": "assistant", "content": "a1"},
-            {"role": "user", "content": "u2"},
-            {"role": "assistant", "content": "a2"},
-        ]
-    )
-    token_map = {"u1": 100, "a1": 100, "u2": 100, "a2": 100}
-    monkeypatch.setattr(
-        "nanobot.session.manager.estimate_message_tokens",
-        lambda message: token_map.get(message.get("content"), 0),
-    )
-
-    history = session.get_history(max_messages=500, max_tokens=100)
-    assert [m["content"] for m in history] == ["u2", "a2"]
-
-
-def test_get_history_can_extend_to_user_for_long_recent_turn():
-    session = Session(key="test:history-extend-to-user")
-    session.messages.append({"role": "user", "content": "old"})
-    session.messages.append({"role": "assistant", "content": "old answer"})
-    session.messages.append({"role": "user", "content": "record this"})
-    for i in range(4):
-        session.messages.extend(_tool_turn("recent", i))
-    session.add_message("user", "/status", _command=True)
-    session.messages.append({"role": "assistant", "content": "done"})
-
-    hard_capped = session.get_history(max_messages=8)
-    extended = session.get_history(max_messages=8, extend_to_user=True)
-
-    assert len(hard_capped) <= 8
-    assert len(extended) > 8
-    assert extended[0]["content"] == "record this"
-    assert extended[-1]["content"] == "done"
-    _assert_no_orphans(extended)
-
-
-def test_get_history_extend_to_user_keeps_newer_user_inside_window():
-    session = Session(key="test:history-extend-newer-user")
-    session.messages.append({"role": "user", "content": "old"})
-    session.messages.append({"role": "assistant", "content": "old answer"})
-    session.messages.append({"role": "user", "content": "long older turn"})
-    for i in range(8):
-        session.messages.extend(_tool_turn("older", i))
-    session.messages.append({"role": "assistant", "content": "older final"})
-    session.messages.append({"role": "user", "content": "new question"})
-    session.messages.append({"role": "assistant", "content": "new answer"})
-
-    history = session.get_history(max_messages=6, extend_to_user=True)
-
-    assert [m["content"] for m in history] == ["new question", "new answer"]
-    _assert_no_orphans(history)
+    inside_forked = inside_manager.fork_session_before_user_index("websocket:source", "websocket:fork", 1)
+    assert inside_forked is not None
+    assert [m["content"] for m in inside_forked.messages] == ["round1", "answer1"]
+    assert inside_forked.last_archived == 0
+    assert "_last_summary" not in inside_forked.metadata

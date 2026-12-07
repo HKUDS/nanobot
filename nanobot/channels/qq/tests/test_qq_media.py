@@ -56,49 +56,26 @@ class _FakeClient:
         self.api._http = _FakeHttp(http_return)
 
 
-def test_sanitize_filename_strips_path_traversal() -> None:
+def test_sanitize_filename_and_media_type_helpers() -> None:
     assert _sanitize_filename("../../etc/passwd") == "passwd"
-
-
-def test_sanitize_filename_keeps_chinese_chars() -> None:
     assert _sanitize_filename("文件（1）.jpg") == "文件（1）.jpg"
-
-
-def test_sanitize_filename_strips_unsafe_chars() -> None:
-    result = _sanitize_filename('file<>:"|?*.txt')
-    assert result.startswith("file")
-    assert result.endswith(".txt")
-    assert "<" not in result
-    assert ">" not in result
-    assert '"' not in result
-    assert "|" not in result
-    assert "?" not in result
-
-
-def test_sanitize_filename_empty_input() -> None:
     assert _sanitize_filename("") == ""
 
+    sanitized = _sanitize_filename('file<>:"|?*.txt')
+    assert sanitized.startswith("file")
+    assert sanitized.endswith(".txt")
+    for forbidden in ("<", ">", '"', "|", "?"):
+        assert forbidden not in sanitized
 
-def test_is_image_name_with_known_extensions() -> None:
     for ext in (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".ico", ".svg"):
         assert _is_image_name(f"photo{ext}") is True
-
-
-def test_is_image_name_with_unknown_extension() -> None:
     for ext in (".pdf", ".txt", ".mp3", ".mp4"):
         assert _is_image_name(f"doc{ext}") is False
 
-
-def test_guess_send_file_type_image() -> None:
     assert _guess_send_file_type("photo.png") == QQ_FILE_TYPE_IMAGE
     assert _guess_send_file_type("pic.jpg") == QQ_FILE_TYPE_IMAGE
-
-
-def test_guess_send_file_type_file() -> None:
     assert _guess_send_file_type("doc.pdf") == QQ_FILE_TYPE_FILE
 
-
-def test_guess_send_file_type_by_mime() -> None:
     filename = "photo.xyz_image_test"
     assert not _is_image_name(filename)
     with patch.object(qq.mimetypes, "guess_type", return_value=("image/png", None)) as guess_type:
@@ -107,59 +84,44 @@ def test_guess_send_file_type_by_mime() -> None:
 
 
 @pytest.mark.asyncio
-async def test_send_exception_propagates_for_manager_retry() -> None:
-    channel = QQChannel(QQConfig(app_id="app", secret="secret", allow_from=["*"]), MessageBus())
-    channel._client = _FakeClient()
-
+async def test_send_outbound_media_text_fallback_and_retry_propagation(tmp_path) -> None:
+    # Exception propagates for manager retry.
+    retry_channel = QQChannel(QQConfig(app_id="app", secret="secret", allow_from=["*"]), MessageBus())
+    retry_channel._client = _FakeClient()
     with patch.object(
-        channel, "_send_text_only", new_callable=AsyncMock, side_effect=RuntimeError("boom")
+        retry_channel, "_send_text_only", new_callable=AsyncMock, side_effect=RuntimeError("boom")
     ) as send_text:
         with pytest.raises(RuntimeError, match="boom"):
-            await channel.send(
-                OutboundMessage(channel="qq", chat_id="user1", content="hello")
-            )
+            await retry_channel.send(OutboundMessage(channel="qq", chat_id="user1", content="hello"))
     send_text.assert_awaited_once()
 
-
-@pytest.mark.asyncio
-async def test_send_media_then_text() -> None:
-    import tempfile
-
-    channel = QQChannel(QQConfig(app_id="app", secret="secret", allow_from=["*"]), MessageBus())
-    channel._client = _FakeClient()
-
-    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
-        f.write(b"\x89PNG\r\n")
-        tmp = f.name
-
-    try:
-        with patch.object(channel, "_post_base64file", new_callable=AsyncMock, return_value={"file_info": "1"}) as mock_upload:
-            await channel.send(
-                OutboundMessage(
-                    channel="qq",
-                    chat_id="user1",
-                    content="text after image",
-                    media=[tmp],
-                    metadata={"message_id": "m1"},
-                )
+    # Media upload succeeds, followed by text message.
+    media_channel = QQChannel(QQConfig(app_id="app", secret="secret", allow_from=["*"]), MessageBus())
+    media_channel._client = _FakeClient()
+    sample = tmp_path / "sample.png"
+    sample.write_bytes(b"\x89PNG\r\n")
+    with patch.object(
+        media_channel, "_post_base64file", new_callable=AsyncMock, return_value={"file_info": "1"}
+    ) as mock_upload:
+        await media_channel.send(
+            OutboundMessage(
+                channel="qq",
+                chat_id="user1",
+                content="text after image",
+                media=[str(sample)],
+                metadata={"message_id": "m1"},
             )
-            assert mock_upload.called
+        )
+        assert mock_upload.called
+    text_calls = [c for c in media_channel._client.api.c2c_calls if c.get("msg_type") == 0]
+    assert len(text_calls) >= 1
+    assert text_calls[-1]["content"] == "text after image"
 
-        text_calls = [c for c in channel._client.api.c2c_calls if c.get("msg_type") == 0]
-        assert len(text_calls) >= 1
-        assert text_calls[-1]["content"] == "text after image"
-    finally:
-        import os
-        os.unlink(tmp)
-
-
-@pytest.mark.asyncio
-async def test_send_media_failure_falls_back_to_text() -> None:
-    channel = QQChannel(QQConfig(app_id="app", secret="secret", allow_from=["*"]), MessageBus())
-    channel._client = _FakeClient()
-
-    with patch.object(channel, "_send_media", new_callable=AsyncMock, return_value=False):
-        await channel.send(
+    # Media failure falls back to an error text notice.
+    fallback_channel = QQChannel(QQConfig(app_id="app", secret="secret", allow_from=["*"]), MessageBus())
+    fallback_channel._client = _FakeClient()
+    with patch.object(fallback_channel, "_send_media", new_callable=AsyncMock, return_value=False):
+        await fallback_channel.send(
             OutboundMessage(
                 channel="qq",
                 chat_id="user1",
@@ -168,15 +130,17 @@ async def test_send_media_failure_falls_back_to_text() -> None:
                 metadata={"message_id": "m1"},
             )
         )
-
-    failure_calls = [c for c in channel._client.api.c2c_calls if "Attachment send failed" in c.get("content", "")]
+    failure_calls = [
+        c for c in fallback_channel._client.api.c2c_calls if "Attachment send failed" in c.get("content", "")
+    ]
     assert len(failure_calls) == 1
     assert "bad.png" in failure_calls[0]["content"]
 
 
 @pytest.mark.asyncio
-async def test_on_message_unauthorized_c2c_pairs_before_attachments_and_ack() -> None:
-    channel = QQChannel(
+async def test_on_message_authorization_gates_c2c_and_group_before_attachments() -> None:
+    # Unauthorized C2C routes through pairing before downloading attachments or sending ack.
+    c2c_channel = QQChannel(
         QQConfig(
             app_id="app",
             secret="secret",
@@ -185,32 +149,27 @@ async def test_on_message_unauthorized_c2c_pairs_before_attachments_and_ack() ->
         ),
         MessageBus(),
     )
-    channel._client = _FakeClient()
-    channel._handle_attachments = AsyncMock(return_value=(["/tmp/a.png"], ["file"], []))
-    channel._handle_message = AsyncMock()
-
-    data = SimpleNamespace(
+    c2c_channel._client = _FakeClient()
+    c2c_channel._handle_attachments = AsyncMock(return_value=(["/tmp/a.png"], ["file"], []))
+    c2c_channel._handle_message = AsyncMock()
+    c2c_data = SimpleNamespace(
         id="msg-blocked",
         content="hello",
         author=SimpleNamespace(user_openid="blocked-user"),
         attachments=[SimpleNamespace(filename="a.png")],
     )
-
-    await channel._on_message(data, is_group=False)
-
-    channel._handle_attachments.assert_not_awaited()
-    channel._handle_message.assert_awaited_once_with(
+    await c2c_channel._on_message(c2c_data, is_group=False)
+    c2c_channel._handle_attachments.assert_not_awaited()
+    c2c_channel._handle_message.assert_awaited_once_with(
         sender_id="blocked-user",
         chat_id="blocked-user",
         content="",
         is_dm=True,
     )
-    assert channel._client.api.c2c_calls == []
+    assert c2c_channel._client.api.c2c_calls == []
 
-
-@pytest.mark.asyncio
-async def test_on_message_ignores_unauthorized_group_before_attachments_and_ack() -> None:
-    channel = QQChannel(
+    # Unauthorized group message is ignored before downloading attachments or sending ack.
+    group_channel = QQChannel(
         QQConfig(
             app_id="app",
             secret="secret",
@@ -219,132 +178,108 @@ async def test_on_message_ignores_unauthorized_group_before_attachments_and_ack(
         ),
         MessageBus(),
     )
-    channel._client = _FakeClient()
-    channel._handle_attachments = AsyncMock(return_value=(["/tmp/a.png"], ["file"], []))
-    channel._handle_message = AsyncMock()
-
-    data = SimpleNamespace(
+    group_channel._client = _FakeClient()
+    group_channel._handle_attachments = AsyncMock(return_value=(["/tmp/a.png"], ["file"], []))
+    group_channel._handle_message = AsyncMock()
+    group_data = SimpleNamespace(
         id="msg-blocked-group",
         content="hello",
         group_openid="group123",
         author=SimpleNamespace(member_openid="blocked-user"),
         attachments=[SimpleNamespace(filename="a.png")],
     )
-
-    await channel._on_message(data, is_group=True)
-
-    channel._handle_attachments.assert_not_awaited()
-    channel._handle_message.assert_not_awaited()
-    assert channel._client.api.c2c_calls == []
-    assert channel._client.api.group_calls == []
+    await group_channel._on_message(group_data, is_group=True)
+    group_channel._handle_attachments.assert_not_awaited()
+    group_channel._handle_message.assert_not_awaited()
+    assert group_channel._client.api.c2c_calls == []
+    assert group_channel._client.api.group_calls == []
 
 
 @pytest.mark.asyncio
-async def test_on_message_exception_caught_not_raised() -> None:
-    channel = QQChannel(QQConfig(app_id="app", secret="secret", allow_from=["*"]), MessageBus())
-    channel._client = _FakeClient()
+async def test_on_message_handles_errors_and_downloads_attachments(tmp_path) -> None:
+    # Malformed inbound payload is caught and not raised.
+    error_channel = QQChannel(QQConfig(app_id="app", secret="secret", allow_from=["*"]), MessageBus())
+    error_channel._client = _FakeClient()
+    await error_channel._on_message(SimpleNamespace(id="x1", content="hi"), is_group=False)
+    assert error_channel._client.api.c2c_calls == []
+    assert error_channel._client.api.group_calls == []
 
-    bad_data = SimpleNamespace(id="x1", content="hi")
-    await channel._on_message(bad_data, is_group=False)
-    assert channel._client.api.c2c_calls == []
-    assert channel._client.api.group_calls == []
-
-
-@pytest.mark.asyncio
-async def test_on_message_with_attachments() -> None:
-    import tempfile
-
-    channel = QQChannel(QQConfig(app_id="app", secret="secret", allow_from=["*"]), MessageBus())
-    channel._client = _FakeClient()
-
-    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
-        f.write(b"\x89PNG\r\n")
-        saved_path = f.name
-
+    # Inbound message with attachments downloads and publishes them to the bus.
+    att_channel = QQChannel(QQConfig(app_id="app", secret="secret", allow_from=["*"]), MessageBus())
+    att_channel._client = _FakeClient()
+    saved_file = tmp_path / "screenshot.png"
+    saved_file.write_bytes(b"\x89PNG\r\n")
+    saved_path = str(saved_file)
     att = SimpleNamespace(url="", filename="screenshot.png", content_type="image/png")
 
     async def fake_download(url, filename_hint=""):
         return saved_path
 
-    try:
-        with patch.object(channel, "_download_to_media_dir_chunked", side_effect=fake_download):
-            data = SimpleNamespace(
-                id="att1",
-                content="look at this",
-                author=SimpleNamespace(user_openid="u1"),
-                attachments=[att],
-            )
-            await channel._on_message(data, is_group=False)
+    with patch.object(att_channel, "_download_to_media_dir_chunked", side_effect=fake_download):
+        data = SimpleNamespace(
+            id="att1",
+            content="look at this",
+            author=SimpleNamespace(user_openid="u1"),
+            attachments=[att],
+        )
+        await att_channel._on_message(data, is_group=False)
 
-        msg = await channel.bus.consume_inbound()
-        assert "look at this" in msg.content
-        assert "screenshot.png" in msg.content
-        assert "Received files:" in msg.content
-        assert len(msg.media) == 1
-        assert msg.media[0] == saved_path
-    finally:
-        import os
-        os.unlink(saved_path)
+    msg = await att_channel.bus.consume_inbound()
+    assert "look at this" in msg.content
+    assert "screenshot.png" in msg.content
+    assert "Received files:" in msg.content
+    assert len(msg.media) == 1
+    assert msg.media[0] == saved_path
 
 
 @pytest.mark.asyncio
-async def test_post_base64file_omits_file_name_for_images() -> None:
-    """file_type=1 (image) → payload must not contain file_name."""
-    channel = QQChannel(QQConfig(app_id="app", secret="secret"), MessageBus())
-    channel._client = _FakeClient(http_return={"file_info": "img_abc"})
-
-    await channel._post_base64file(
+async def test_post_base64file_payload_and_response_filtering() -> None:
+    # file_type=1 (image) omits file_name.
+    img_channel = QQChannel(QQConfig(app_id="app", secret="secret"), MessageBus())
+    img_channel._client = _FakeClient(http_return={"file_info": "img_abc"})
+    await img_channel._post_base64file(
         chat_id="user1",
         is_group=False,
         file_type=QQ_FILE_TYPE_IMAGE,
         file_data="ZmFrZQ==",
         file_name="photo.png",
     )
+    img_http = img_channel._client.api._http
+    assert len(img_http.calls) == 1
+    img_payload = img_http.calls[0][1]["json"]
+    assert "file_name" not in img_payload
+    assert img_payload["file_type"] == QQ_FILE_TYPE_IMAGE
 
-    http = channel._client.api._http
-    assert len(http.calls) == 1
-    payload = http.calls[0][1]["json"]
-    assert "file_name" not in payload
-    assert payload["file_type"] == QQ_FILE_TYPE_IMAGE
-
-
-@pytest.mark.asyncio
-async def test_post_base64file_includes_file_name_for_files() -> None:
-    channel = QQChannel(QQConfig(app_id="app", secret="secret"), MessageBus())
-    channel._client = _FakeClient(http_return={"file_info": "file_abc"})
-
-    await channel._post_base64file(
+    # file_type=4 (file) includes file_name.
+    file_channel = QQChannel(QQConfig(app_id="app", secret="secret"), MessageBus())
+    file_channel._client = _FakeClient(http_return={"file_info": "file_abc"})
+    await file_channel._post_base64file(
         chat_id="user1",
         is_group=False,
         file_type=QQ_FILE_TYPE_FILE,
         file_data="ZmFrZQ==",
         file_name="report.pdf",
     )
+    file_http = file_channel._client.api._http
+    assert len(file_http.calls) == 1
+    file_payload = file_http.calls[0][1]["json"]
+    assert file_payload["file_name"] == "report.pdf"
+    assert file_payload["file_type"] == QQ_FILE_TYPE_FILE
 
-    http = channel._client.api._http
-    assert len(http.calls) == 1
-    payload = http.calls[0][1]["json"]
-    assert payload["file_name"] == "report.pdf"
-    assert payload["file_type"] == QQ_FILE_TYPE_FILE
-
-
-@pytest.mark.asyncio
-async def test_post_base64file_filters_response_to_file_info() -> None:
-    channel = QQChannel(QQConfig(app_id="app", secret="secret"), MessageBus())
-    channel._client = _FakeClient(http_return={
+    # Response is filtered to only file_info.
+    filter_channel = QQChannel(QQConfig(app_id="app", secret="secret"), MessageBus())
+    filter_channel._client = _FakeClient(http_return={
         "file_info": "fi_123",
         "file_uuid": "uuid_xxx",
         "ttl": 3600,
     })
-
-    result = await channel._post_base64file(
+    result = await filter_channel._post_base64file(
         chat_id="user1",
         is_group=False,
         file_type=QQ_FILE_TYPE_FILE,
         file_data="ZmFrZQ==",
         file_name="doc.pdf",
     )
-
     assert result == {"file_info": "fi_123"}
     assert "file_uuid" not in result
     assert "ttl" not in result

@@ -42,15 +42,15 @@ for (const width of [390, 1440]) for (const locale of ["en", "zh-CN"]) {
       await page.clock.setFixedTime(new Date("2026-10-19T12:00:00Z"));
     });
 
-    test("appearance route boundary places the themes in the live settings grid", async ({ page }) => {
+    test("settings sections, appearance route boundary, and remote directory preserve loaded layouts", async ({ page, context }, testInfo) => {
+      test.setTimeout(120_000);
+
       await page.goto(fixture("settings", "loaded", "&section=appearance"));
       await settle(page);
       const bounds = await boxes(page.locator("[data-settings-section] .appearance-theme-grid"));
       await page.goto(fixture("settings", "startup", "&section=appearance"));
       sameBoxes(await boxes(page.locator(".startup-themes")), bounds, "appearance");
-    });
 
-    test("remote directory reserves the local host row before directory data arrives", async ({ page }) => {
       await page.goto(fixture("remote", "loaded"));
       await settle(page);
       const local = await boxes(page.locator("[data-settings-section='remote'] .settings-list-row"));
@@ -60,19 +60,17 @@ for (const width of [390, 1440]) for (const locale of ["en", "zh-CN"]) {
         sameBoxes(await boxes(page.locator(".startup-directory-local")), local, state);
         if (state === "loading") await accessibleSkeleton(page);
       }
-    });
 
-    // Where both route and data loading have placeholders, compare them to the same live layout.
-    for (const [surface, firstCard, startupCard] of [
-      ["notifications"], ["sandbox"],
-      ["capabilities", ".settings-row", ".startup-capabilities .startup-setting"],
-      ["runtime", ".settings-row", ".startup-runtime .startup-setting"],
-      ["advanced", ".settings-row", ".startup-advanced .startup-setting"],
-      ["overview", "section.rounded-panel", ".startup-usage"],
-      ["models", '[data-testid^="model-call-order-row"]', '.startup-setting[data-control="preset"]'],
-      ["about", "img[src$='nanobot_mark.svg']", ".startup-about-brand > :first-child"],
-    ]) {
-      test(`settings ${surface} preserves its loaded row layout`, async ({ page }, testInfo) => {
+      // Where both route and data loading have placeholders, compare them to the same live layout.
+      for (const [surface, firstCard, startupCard] of [
+        ["notifications"], ["sandbox"],
+        ["capabilities", ".settings-row", ".startup-capabilities .startup-setting"],
+        ["runtime", ".settings-row", ".startup-runtime .startup-setting"],
+        ["advanced", ".settings-row", ".startup-advanced .startup-setting"],
+        ["overview", "section.rounded-panel", ".startup-usage"],
+        ["models", '[data-testid^="model-call-order-row"]', '.startup-setting[data-control="preset"]'],
+        ["about", "img[src$='nanobot_mark.svg']", ".startup-about-brand > :first-child"],
+      ]) {
         const section = surface === "sandbox" ? "advanced" : surface;
         const extra = `&section=${section}${section === "notifications" ? "&notificationPermission=granted" : ""}${surface === "sandbox" ? "&sandboxSettings" : ""}`;
         await page.goto(fixture("settings", "loaded", extra));
@@ -115,50 +113,62 @@ for (const width of [390, 1440]) for (const locale of ["en", "zh-CN"]) {
           await page.goto(fixture("settings", "startup", extra));
           sameBoxes(await boxes(page.locator(startupCard).first()), firstBounds, section);
         }
-      });
-    }
+      }
 
-    test("appearance stays usable and keeps its layout while gateway settings load or fail", async ({ page }) => {
-      await page.addInitScript(() => localStorage.setItem("nanobot-webui.settings-preferences", JSON.stringify({
-        schemaVersion: 1, readingTextSize: "custom", customReadingTextSize: 24,
-      })));
-      await page.goto(fixture("settings", "loaded", "&section=appearance"));
-      const target = page.locator('[data-settings-section="appearance"]');
-      const ready = async () => {
-        await expect(target.locator("[data-reading-preview-content] .markdown-content p").first()).toBeVisible();
-        await expect(target.locator("[data-reading-preview-content] .markdown-content p").first()).toHaveCSS("font-size", "24px");
-        await settle(page);
-      };
-      await ready();
-      const layout = ".appearance-theme-grid, .appearance-reading-card, .appearance-size-options, .settings-row";
-      const loaded = await boxes(target.locator(layout));
-      for (const state of ["loading", "error", "refresh"]) {
-        await page.goto(fixture("settings", state, "&section=appearance"));
+      const appearancePage = await context.newPage();
+      try {
+        await appearancePage.addInitScript((language) => {
+          localStorage.setItem("nanobot.locale", language);
+          localStorage.setItem("nanobot-webui.settings-preferences", JSON.stringify({
+            schemaVersion: 1, readingTextSize: "custom", customReadingTextSize: 24,
+          }));
+        }, locale);
+        await appearancePage.clock.setFixedTime(new Date("2026-10-19T12:00:00Z"));
+        await appearancePage.goto(fixture("settings", "loaded", "&section=appearance"));
+        const target = appearancePage.locator('[data-settings-section="appearance"]');
+        const ready = async () => {
+          await expect(target.locator("[data-reading-preview-content] .markdown-content p").first()).toBeVisible();
+          await expect(target.locator("[data-reading-preview-content] .markdown-content p").first()).toHaveCSS("font-size", "24px");
+          await settle(appearancePage);
+        };
         await ready();
-        sameBoxes(await boxes(target.locator(layout)), loaded, `appearance ${state}`);
-        await expect(status(page)).toHaveCount(0);
-        const input = target.getByRole("spinbutton");
-        await expect(input).toBeEnabled();
-        await expect(input).toHaveValue("24");
-        await input.fill("22");
-        await input.press("Enter");
-        await expect(target.locator("[data-reading-preview-content] .markdown-content p").first()).toHaveCSS("font-size", "22px");
-        expect(await page.evaluate(() => JSON.parse(localStorage.getItem("nanobot-webui.settings-preferences")!).customReadingTextSize)).toBe(22);
+        const layout = ".appearance-theme-grid, .appearance-reading-card, .appearance-size-options, .settings-row";
+        const loaded = await boxes(target.locator(layout));
+        for (const state of ["loading", "error", "refresh"]) {
+          await appearancePage.goto(fixture("settings", state, "&section=appearance"));
+          await ready();
+          sameBoxes(await boxes(target.locator(layout)), loaded, `appearance ${state}`);
+          await expect(status(appearancePage)).toHaveCount(0);
+          const input = target.getByRole("spinbutton");
+          await expect(input).toBeEnabled();
+          await expect(input).toHaveValue("24");
+          await input.fill("22");
+          await input.press("Enter");
+          await expect(target.locator("[data-reading-preview-content] .markdown-content p").first()).toHaveCSS("font-size", "22px");
+          expect(await appearancePage.evaluate(() => JSON.parse(localStorage.getItem("nanobot-webui.settings-preferences")!).customReadingTextSize)).toBe(22);
+        }
+      } finally {
+        await appearancePage.close();
       }
     });
 
-    test("automation route boundary preserves the composer and calendar positions", async ({ page }) => {
-      const fixture = "/browser/fixture.html?case=tools-catalog&layout&section=automations";
-      await page.route("**/api/webui/automations", () => {});
-      await page.goto(fixture);
-      await settle(page);
-      const live = await Promise.all([".thread-composer-surface", ".automation-panel-toolbar", width === 390 ? "[data-agenda-skeleton-row]" : ".automation-calendar-day"].map(selector => boxes(page.locator(selector).first())));
-      await page.goto(`${fixture}&startup`);
-      const startup = [".startup-automation-composer", ".startup-calendar-toolbar", width === 390 ? ".startup-agenda > div" : ".startup-calendar-days > div"];
-      for (const [index, selector] of startup.entries()) sameBoxes(await boxes(page.locator(selector).first()), live[index], selector);
-    });
+    test("automations, skills, session jobs, linear members, and cached refresh preserve skeleton layouts", async ({ page }) => {
+      test.setTimeout(120_000);
 
-    test("calendar and task skeletons retain their toolbar and real date grid", async ({ page }) => {
+      const automationFixture = "/browser/fixture.html?case=tools-catalog&layout&section=automations";
+      const holdAutomations = () => {};
+      await page.route("**/api/webui/automations", holdAutomations);
+      try {
+        await page.goto(automationFixture);
+        await settle(page);
+        const live = await Promise.all([".thread-composer-surface", ".automation-panel-toolbar", width === 390 ? "[data-agenda-skeleton-row]" : ".automation-calendar-day"].map(selector => boxes(page.locator(selector).first())));
+        await page.goto(`${automationFixture}&startup`);
+        const startup = [".startup-automation-composer", ".startup-calendar-toolbar", width === 390 ? ".startup-agenda > div" : ".startup-calendar-days > div"];
+        for (const [index, selector] of startup.entries()) sameBoxes(await boxes(page.locator(selector).first()), live[index], selector);
+      } finally {
+        await page.unroute("**/api/webui/automations", holdAutomations);
+      }
+
       const taskRows = async (selector: string) => {
         await page.locator(".automation-view-switch button").first().click();
         await settle(page);
@@ -185,28 +195,24 @@ for (const width of [390, 1440]) for (const locale of ["en", "zh-CN"]) {
         await accessibleSkeleton(page);
         if (tasks) sameBoxes(await taskRows("[data-automation-task-skeleton]"), tasks);
       }
-    });
 
-    test("skill detail keeps the known summary and matches the toggle and instructions disclosure", async ({ page }) => {
-      const open = async (state: string) => {
+      const openSkill = async (state: string) => {
         await page.goto(fixture("skill-detail", state));
         await page.getByRole("button", { name: locale === "en" ? "Open details for project-review" : "查看 project-review 详情" }).click();
         await settle(page);
       };
-      await open("loaded");
+      await openSkill("loaded");
       await expect(page.getByRole("dialog").getByRole("switch")).toBeEnabled();
       const toggle = await boxes(page.getByRole("dialog").getByRole("switch").locator(".."));
       const instructions = await boxes(page.getByRole("dialog").getByRole("button", { name: /SKILL.md/ }).locator(".."));
       const title = await boxes(page.getByRole("dialog").getByRole("heading", { name: "project-review" }));
-      await open("loading");
+      await openSkill("loading");
       await expect(page.getByRole("dialog").getByText("Review the repository and summarize actionable changes.")).toBeVisible();
       sameBoxes(await boxes(page.locator("[data-skill-toggle-skeleton]")), toggle);
       sameBoxes(await boxes(page.locator("[data-skill-instructions-skeleton]")), instructions);
       sameBoxes(await boxes(page.getByRole("dialog").getByRole("heading", { name: "project-review" })), title);
       await accessibleSkeleton(page);
-    });
 
-    test("session automation and Linear members keep row and action alignment", async ({ page }) => {
       for (const surface of ["session-jobs", "linear-members"]) {
         const open = async (state: string) => {
           await page.goto(fixture(surface, state));
@@ -220,9 +226,7 @@ for (const width of [390, 1440]) for (const locale of ["en", "zh-CN"]) {
         sameBoxes(await boxes(page.locator(surface === "session-jobs" ? "[data-session-job-skeleton]" : "[data-member-skeleton-row]")), rows);
         await accessibleSkeleton(page);
       }
-    });
 
-    test("cached settings and lists stay visible during background refresh", async ({ page }) => {
       for (const surface of ["settings", "automations", "session-jobs", "linear-members"]) {
         await page.goto(fixture(surface, "refresh"));
         if (surface === "session-jobs") await page.getByRole("button", { name: locale === "en" ? "Automations for this chat" : "本会话的自动任务" }).click();

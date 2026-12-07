@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -71,18 +71,23 @@ describe("optimistic channel switches", () => {
   installSettingsViewTestHooks();
   afterEach(() => vi.restoreAllMocks());
 
-  for (const surface of ["catalog", "setup", "instance"] as const) {
-    it.each([
+  async function verifySurfaceMatrix(surface: "catalog" | "setup" | "instance") {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const cases: Array<readonly [boolean, boolean]> = [
       [false, true],
       [true, true],
       [false, false],
       [true, false],
-    ])(`${surface}: updates immediately from %s and settles with success=%s`, async (initial, succeeds) => {
+    ];
+    for (const [initial, succeeds] of cases) {
+      cleanup();
+      localStorage.removeItem("nanobot-webui.settings-preferences");
+      requestMutationMock.mockReset().mockResolvedValue(settingsPayload());
+
       const mutation = deferred<unknown>();
       const validation = deferred<unknown>();
       requestMutationMock.mockImplementation((action: string) =>
         action === "settings.channel.validate" ? validation.promise : mutation.promise);
-      vi.spyOn(console, "error").mockImplementation(() => {});
       renderChannel(feature(initial, surface === "instance"));
 
       const catalogSwitch = await screen.findByRole("switch", { name: "Test Chat channel" });
@@ -101,30 +106,31 @@ describe("optimistic channel switches", () => {
       } else {
         fireEvent.click(toggle);
       }
-      expect(toggle).toHaveAttribute("aria-checked", String(!initial));
-      expect(toggle).toBeDisabled();
+      const label = `${surface}(initial=${initial}, succeeds=${succeeds})`;
+      expect(toggle, label).toHaveAttribute("aria-checked", String(!initial));
+      expect(toggle, label).toBeDisabled();
       fireEvent.click(toggle);
-      expect(requestMutationMock).toHaveBeenCalledTimes(1);
+      expect(requestMutationMock, label).toHaveBeenCalledTimes(1);
       if (surface === "instance") {
         const other = screen.getByRole("switch", { name: "Second instance" });
-        expect(other).toHaveAttribute("aria-checked", "false");
-        expect(other).toBeDisabled();
+        expect(other, label).toHaveAttribute("aria-checked", "false");
+        expect(other, label).toBeDisabled();
         fireEvent.click(other);
-        expect(requestMutationMock).toHaveBeenCalledTimes(1);
+        expect(requestMutationMock, label).toHaveBeenCalledTimes(1);
       }
 
       await act(async () => { fireEvent(window, new Event("focus")); });
-      expect(toggle).toHaveAttribute("aria-checked", String(!initial));
-      expect(toggle).toBeDisabled();
+      expect(toggle, label).toHaveAttribute("aria-checked", String(!initial));
+      expect(toggle, label).toBeDisabled();
 
       if (surface === "setup" && !initial) {
         await act(async () => validation.resolve({
           name: "test-chat", status: "connected", can_enable: true,
           checks: [], missing_fields: [], requires_restart: false,
         }));
-        expect(requestMutationMock).toHaveBeenCalledTimes(2);
-        expect(toggle).toHaveAttribute("aria-checked", "true");
-        expect(toggle).toBeDisabled();
+        expect(requestMutationMock, label).toHaveBeenCalledTimes(2);
+        expect(toggle, label).toHaveAttribute("aria-checked", "true");
+        expect(toggle, label).toBeDisabled();
       }
       const result = payload(feature(!initial, surface === "instance"));
       await act(async () => {
@@ -135,19 +141,31 @@ describe("optimistic channel switches", () => {
         }
       });
       if (surface === "catalog" && initial && succeeds) {
-        await waitFor(() => expect(toggle).not.toBeInTheDocument());
+        await waitFor(() => expect(toggle, label).not.toBeInTheDocument());
       } else {
-        await waitFor(() => expect(toggle).toBeEnabled());
-        expect(toggle).toHaveAttribute("aria-checked", String(succeeds ? !initial : initial));
+        await waitFor(() => expect(toggle, label).toBeEnabled());
+        expect(toggle, label).toHaveAttribute("aria-checked", String(succeeds ? !initial : initial));
       }
-      if (!succeeds) expect(screen.getByText("Channel update failed")).toBeVisible();
+      if (!succeeds) expect(screen.getByText("Channel update failed"), label).toBeVisible();
       if (surface === "instance") {
-        expect(screen.getByRole("switch", { name: "Second instance" })).toBeEnabled();
+        expect(screen.getByRole("switch", { name: "Second instance" }), label).toBeEnabled();
       }
-    });
+    }
   }
 
-  it("rolls back when server validation rejects activation without saving", async () => {
+  it("updates catalog switches immediately and settles across enable/disable success and failure", async () => {
+    await verifySurfaceMatrix("catalog");
+  });
+
+  it("updates setup switches immediately and settles across enable/disable success and failure", async () => {
+    await verifySurfaceMatrix("setup");
+  });
+
+  it("updates instance switches immediately and settles across enable/disable success and failure", async () => {
+    await verifySurfaceMatrix("instance");
+  });
+
+  it("rolls back rejected server validation and avoids optimistic activation for install-only requests", async () => {
     const validation = deferred<unknown>();
     requestMutationMock.mockReturnValue(validation.promise);
     renderChannel(feature(false));
@@ -165,9 +183,11 @@ describe("optimistic channel switches", () => {
     expect(screen.getByText("Credentials rejected")).toBeVisible();
     expect(requestMutationMock).toHaveBeenCalledTimes(1);
     expect(requestMutationMock.mock.calls[0][0]).toBe("settings.channel.validate");
-  });
 
-  it("does not show installation-only requests as optimistic activation", async () => {
+    cleanup();
+    localStorage.removeItem("nanobot-webui.settings-preferences");
+    requestMutationMock.mockReset().mockResolvedValue(settingsPayload());
+
     const installation = deferred<unknown>();
     requestMutationMock.mockReturnValue(installation.promise);
     const channel = { ...feature(false), installed: false, requires_dependencies: true };
@@ -182,11 +202,11 @@ describe("optimistic channel switches", () => {
 
     channel.installed = true;
     await act(async () => { fireEvent(window, new Event("focus")); });
-    const toggle = await screen.findByRole("switch", { name: "Test Chat channel" });
-    expect(toggle).toHaveAttribute("aria-checked", "false");
-    expect(toggle).toBeDisabled();
+    const installToggle = await screen.findByRole("switch", { name: "Test Chat channel" });
+    expect(installToggle).toHaveAttribute("aria-checked", "false");
+    expect(installToggle).toBeDisabled();
     await act(async () => installation.resolve(payload(channel)));
-    expect(toggle).toHaveAttribute("aria-checked", "false");
-    expect(toggle).toBeEnabled();
+    expect(installToggle).toHaveAttribute("aria-checked", "false");
+    expect(installToggle).toBeEnabled();
   });
 });

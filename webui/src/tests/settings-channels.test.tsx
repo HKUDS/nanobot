@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import type {
@@ -245,239 +245,344 @@ function configuredEmailFeature(overrides: Partial<NanobotFeatureInfo> = {}): Na
 describe("Settings channels", () => {
   installSettingsViewTestHooks();
 
-  it("shows agent chat privacy before entering credentials or enabling the channel", async () => {
-    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === "/api/settings") return jsonResponse(settingsPayload());
-      if (url === "/api/settings/nanobot-features") return jsonResponse({
-        features: [{
-          ...catalogFeature("whatsapp_agent", false),
-          display_name: "WhatsApp Agent Platform",
-          webui: "webui/index.ts",
-          setup: {
-            verifies_connection: true,
-            fields: [channelSetupField("whatsapp_agent", "token", "secret", { required: true })],
-            requirements: [{ alternatives: [["channels.whatsapp_agent.token"]] }],
-          },
-        }],
-        enabled_count: 0,
-      });
-      return jsonResponse({});
-    }));
+  function resetSubScenario() {
+    cleanup();
+    localStorage.removeItem("nanobot-webui.settings-preferences");
+    requestMutationMock.mockReset().mockResolvedValue(settingsPayload());
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({
+        matches: query === "(min-width: 1280px)",
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    );
+  }
 
-    renderSettingsView({ initialSection: "channels" });
-    fireEvent.click(await screen.findByRole("button", { name: "View WhatsApp Agent Platform settings" }));
-
-    const privacy = screen.getByText(/Agent chats are not end-to-end encrypted/);
-    expect(privacy).toBeVisible();
-    expect(privacy).toHaveTextContent("nanobot and your configured model provider");
-    const token = screen.getByLabelText("API token");
-    expect(token).toHaveValue("");
-    expect(privacy.compareDocumentPosition(token) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByRole("switch", { name: "Enable channel" })).not.toBeChecked();
-    expect(requestMutationMock).not.toHaveBeenCalled();
-  });
-
-  it.each([
+  it("applies default enabled filters, dependency grouping, always-enabled WebUI, and agent privacy notice", async () => {
+    // 1. Agent chat privacy before entering credentials or enabling the channel
     {
-      name: "telegram",
-      displayName: "Telegram",
-      identity: "nano_test0001bot",
-      checks: [
-        { id: "token_format", label: "Token format", status: "pass" },
-        { id: "get_me", label: "Bot identity", status: "pass" },
-      ],
-    },
-    {
-      name: "discord",
-      displayName: "Discord",
-      identity: "nanobot-test",
-      checks: [
-        { id: "bot_token", label: "Bot token", status: "pass" },
-        {
-          id: "invite",
-          label: "Server invite",
-          status: "pass",
-          action_url: "https://discord.com/oauth2/authorize?client_id=123",
-        },
-      ],
-    },
-  ])("reveals $displayName connection checks before confirming the identity", async ({
-    name,
-    displayName,
-    identity,
-    checks,
-  }) => {
-    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === "/api/settings") return jsonResponse(settingsPayload());
-      if (url === "/api/settings/nanobot-features") {
-        return jsonResponse({
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === "/api/settings") return jsonResponse(settingsPayload());
+        if (url === "/api/settings/nanobot-features") return jsonResponse({
           features: [{
-            name,
-            display_name: displayName,
+            ...catalogFeature("whatsapp_agent", false),
+            display_name: "WhatsApp Agent Platform",
             webui: "webui/index.ts",
-            type: "channel",
-            enabled: true,
-            running: true,
-            runtime_status: "running",
-            configured: true,
-            installed: true,
-            ready: true,
-            status: "enabled",
-            install_supported: true,
-            requires_restart: false,
             setup: {
               verifies_connection: true,
-              fields: [channelSetupField(name, "token", "secret", { required: true })],
-              requirements: [{ alternatives: [[`channels.${name}.token`]] }],
+              fields: [channelSetupField("whatsapp_agent", "token", "secret", { required: true })],
+              requirements: [{ alternatives: [["channels.whatsapp_agent.token"]] }],
             },
-            configured_fields: [`channels.${name}.token`],
           }],
-          enabled_count: 1,
+          enabled_count: 0,
         });
-      }
-      return jsonResponse({});
-    }));
-    requestMutationMock.mockResolvedValueOnce({
-      name,
-      status: "connected",
-      checks,
-      identity: { name: identity },
-      missing_fields: [],
-      can_enable: true,
-      requires_restart: false,
-    });
+        return jsonResponse({});
+      }));
 
-    renderSettingsView({ initialSection: "channels" });
-    fireEvent.click(await screen.findByRole("button", { name: `View ${displayName} settings` }));
+      renderSettingsView({ initialSection: "channels" });
+      fireEvent.click(await screen.findByRole("button", { name: "View WhatsApp Agent Platform settings" }));
 
-    const checkButton = screen.getByRole("button", { name: "Check connection" });
-    expect(checkButton.parentElement).toContainElement(
-      screen.getByRole("switch", { name: "Enable channel" }),
-    );
-    expect(within(checkButton.parentElement!).getByText("Enabled")).toBeVisible();
-    vi.useFakeTimers();
-    try {
-      fireEvent.click(checkButton);
-      await act(async () => {});
+      const privacy = screen.getByText(/Agent chats are not end-to-end encrypted/);
+      expect(privacy).toBeVisible();
+      expect(privacy).toHaveTextContent("nanobot and your configured model provider");
+      const token = screen.getByLabelText("API token");
+      expect(token).toHaveValue("");
+      expect(privacy.compareDocumentPosition(token) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(screen.getByRole("switch", { name: "Enable channel" })).not.toBeChecked();
+      expect(requestMutationMock).not.toHaveBeenCalled();
+      resetSubScenario();
+    }
 
-      const progress = screen.getAllByRole("status").find(
-        (element) => element.textContent?.includes(checks[0].label),
-      );
-      expect(progress).toBeDefined();
-      expect(within(progress!).getByText(checks[0].label)).toBeVisible();
-      expect(within(progress!).queryByText(checks[1].label)).not.toBeInTheDocument();
-      expect(within(progress!).queryByText(identity)).not.toBeInTheDocument();
+    // 2. Shows enabled channels by default when any are enabled
+    {
+      const enabled = catalogFeature("Enabled channel", true);
+      const enabledWithDependencies = catalogFeature("Enabled dependency channel", true, true);
+      const disabled = catalogFeature("Disabled channel", false);
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === "/api/settings") return jsonResponse(settingsPayload());
+        if (url === "/api/settings/nanobot-features") {
+          return jsonResponse({ features: [enabled, enabledWithDependencies, disabled], enabled_count: 2 });
+        }
+        return jsonResponse({});
+      }));
 
-      act(() => vi.advanceTimersByTime(260));
-      expect(within(progress!).getByText(checks[1].label)).toBeVisible();
-      expect(within(progress!).queryByText(identity)).not.toBeInTheDocument();
+      renderSettingsView({ initialSection: "channels" });
 
-      act(() => vi.advanceTimersByTime(260));
-      expect(within(progress!).getByText(identity)).toBeVisible();
-      expect(within(progress!).getByText("Connected")).toBeVisible();
-      if (name === "discord") {
-        const checkLabel = within(progress!).getByText("Server invite");
-        expect(checkLabel.parentElement).toContainElement(
-          within(progress!).getByRole("link", { name: "Open" }),
-        );
-      }
-      expect(screen.queryByText("Connection verified.")).not.toBeInTheDocument();
-    } finally {
-      vi.useRealTimers();
+      expect(await screen.findByRole("button", { name: "View Enabled channel settings" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "View Enabled dependency channel settings" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "View Disabled channel settings" })).not.toBeInTheDocument();
+      expect(screen.getByRole("switch", { name: "Enabled only" })).toBeChecked();
+      expect(screen.queryByText("No installation needed")).not.toBeInTheDocument();
+      expect(screen.queryByText("Requires dependencies")).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole("switch", { name: "Enabled only" }));
+      expect(screen.getByRole("switch", { name: "Enabled only" })).not.toBeChecked();
+      expect(screen.getByRole("button", { name: "View Disabled channel settings" })).toBeInTheDocument();
+      resetSubScenario();
+    }
+
+    // 3. Shows all channels by default when none are enabled
+    {
+      const first = catalogFeature("First channel", false);
+      const second = catalogFeature("Second channel", false);
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === "/api/settings") return jsonResponse(settingsPayload());
+        if (url === "/api/settings/nanobot-features") {
+          return jsonResponse({ features: [first, second], enabled_count: 0 });
+        }
+        return jsonResponse({});
+      }));
+
+      renderSettingsView({ initialSection: "channels" });
+
+      expect(await screen.findByRole("button", { name: "View First channel settings" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "View Second channel settings" })).toBeInTheDocument();
+      expect(screen.getByRole("switch", { name: "Enabled only" })).not.toBeChecked();
+      resetSubScenario();
+    }
+
+    // 4. Shows all channels by default when only the always-enabled WebUI is enabled
+    {
+      const websocket = {
+        ...catalogFeature("websocket", true),
+        display_name: "nanobot WebUI",
+        capabilities: ["always_enabled"],
+      };
+      const disabled = catalogFeature("Disabled channel", false);
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === "/api/settings") return jsonResponse(settingsPayload());
+        if (url === "/api/settings/nanobot-features") {
+          return jsonResponse({ features: [websocket, disabled], enabled_count: 1 });
+        }
+        return jsonResponse({});
+      }));
+
+      renderSettingsView({ initialSection: "channels" });
+
+      expect(await screen.findByText("nanobot WebUI")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "View Disabled channel settings" })).toBeInTheDocument();
+      expect(screen.getByRole("switch", { name: "Enabled only" })).not.toBeChecked();
+      resetSubScenario();
+    }
+
+    // 5. Groups already-installed channels under No installation needed even when declaring dependencies
+    {
+      const installedWeixin: NanobotFeatureInfo = {
+        ...uninstalledConnectFeature("weixin"),
+        installed: true,
+        requires_dependencies: true,
+      };
+      const uninstalledTelegram: NanobotFeatureInfo = {
+        name: "telegram",
+        display_name: "Telegram",
+        type: "channel",
+        enabled: false,
+        configured: false,
+        installed: false,
+        requires_dependencies: true,
+        dependencies: ["python-telegram-bot>=21.0"],
+        ready: false,
+        status: "missing_dependency",
+        install_supported: true,
+        requires_restart: true,
+      };
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input) === "/api/settings") return jsonResponse(settingsPayload());
+        if (String(input) === "/api/settings/nanobot-features") {
+          return jsonResponse({ features: [installedWeixin, uninstalledTelegram], enabled_count: 0 });
+        }
+        return jsonResponse({});
+      }));
+
+      renderSettingsView({ initialSection: "channels" });
+
+      const readyGroup = await screen.findByRole("region", { name: "No installation needed" });
+      const depsGroup = await screen.findByRole("region", { name: "Requires dependencies" });
+      expect(within(readyGroup).getByRole("button", { name: "View WeChat settings" })).toBeVisible();
+      expect(within(depsGroup).queryByRole("button", { name: "View WeChat settings" })).not.toBeInTheDocument();
+      expect(within(depsGroup).getByRole("button", { name: "View Telegram settings" })).toBeVisible();
+      resetSubScenario();
+    }
+
+    // 6. Keeps WebUI websocket channel enabled without opening a setup dialog
+    {
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === "/api/settings") return jsonResponse(settingsPayload());
+        if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
+        if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [], installed_count: 0 });
+        if (url === "/api/settings/nanobot-features") {
+          return jsonResponse({
+            features: [{
+              name: "websocket",
+              display_name: "Websocket",
+              capabilities: ["always_enabled"],
+              webui: "webui/index.ts",
+              type: "channel",
+              enabled: true,
+              installed: true,
+              ready: true,
+              status: "enabled",
+              install_supported: true,
+              requires_restart: true,
+            }],
+            enabled_count: 1,
+          });
+        }
+        return { ok: false, status: 404, json: async () => ({}) } as Response;
+      }));
+
+      renderSettingsView({ initialSection: "channels" });
+
+      const websocketName = await screen.findByText("nanobot WebUI");
+      fireEvent.click(websocketName);
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      const websocketSwitch = screen.getByRole("switch", { name: "nanobot WebUI channel" });
+      expect(websocketSwitch).toBeDisabled();
+      expect(websocketSwitch).toHaveAttribute("aria-checked", "true");
+      expect(requestMutationMock).not.toHaveBeenCalled();
     }
   });
 
-  it("shows enabled channels by default when any are enabled", async () => {
-    const enabled = catalogFeature("Enabled channel", true);
-    const enabledWithDependencies = catalogFeature("Enabled dependency channel", true, true);
-    const disabled = catalogFeature("Disabled channel", false);
-    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === "/api/settings") return jsonResponse(settingsPayload());
-      if (url === "/api/settings/nanobot-features") {
-        return jsonResponse({ features: [enabled, enabledWithDependencies, disabled], enabled_count: 2 });
+  it("reveals Telegram and Discord connection checks progressively before confirming identity", async () => {
+    const cases = [
+      {
+        name: "telegram",
+        displayName: "Telegram",
+        identity: "nano_test0001bot",
+        checks: [
+          { id: "token_format", label: "Token format", status: "pass" },
+          { id: "get_me", label: "Bot identity", status: "pass" },
+        ],
+      },
+      {
+        name: "discord",
+        displayName: "Discord",
+        identity: "nanobot-test",
+        checks: [
+          { id: "bot_token", label: "Bot token", status: "pass" },
+          {
+            id: "invite",
+            label: "Server invite",
+            status: "pass",
+            action_url: "https://discord.com/oauth2/authorize?client_id=123",
+          },
+        ],
+      },
+    ];
+
+    for (const { name, displayName, identity, checks } of cases) {
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === "/api/settings") return jsonResponse(settingsPayload());
+        if (url === "/api/settings/nanobot-features") {
+          return jsonResponse({
+            features: [{
+              name,
+              display_name: displayName,
+              webui: "webui/index.ts",
+              type: "channel",
+              enabled: true,
+              running: true,
+              runtime_status: "running",
+              configured: true,
+              installed: true,
+              ready: true,
+              status: "enabled",
+              install_supported: true,
+              requires_restart: false,
+              setup: {
+                verifies_connection: true,
+                fields: [channelSetupField(name, "token", "secret", { required: true })],
+                requirements: [{ alternatives: [[`channels.${name}.token`]] }],
+              },
+              configured_fields: [`channels.${name}.token`],
+            }],
+            enabled_count: 1,
+          });
+        }
+        return jsonResponse({});
+      }));
+      requestMutationMock.mockResolvedValueOnce({
+        name,
+        status: "connected",
+        checks,
+        identity: { name: identity },
+        missing_fields: [],
+        can_enable: true,
+        requires_restart: false,
+      });
+
+      renderSettingsView({ initialSection: "channels" });
+      fireEvent.click(await screen.findByRole("button", { name: `View ${displayName} settings` }));
+
+      const checkButton = screen.getByRole("button", { name: "Check connection" });
+      expect(checkButton.parentElement).toContainElement(screen.getByRole("switch", { name: "Enable channel" }));
+      expect(within(checkButton.parentElement!).getByText("Enabled")).toBeVisible();
+      vi.useFakeTimers();
+      try {
+        fireEvent.click(checkButton);
+        await act(async () => {});
+
+        const progress = screen.getAllByRole("status").find(
+          (element) => element.textContent?.includes(checks[0].label),
+        );
+        expect(progress, name).toBeDefined();
+        expect(within(progress!).getByText(checks[0].label)).toBeVisible();
+        expect(within(progress!).queryByText(checks[1].label)).not.toBeInTheDocument();
+        expect(within(progress!).queryByText(identity)).not.toBeInTheDocument();
+
+        act(() => vi.advanceTimersByTime(260));
+        expect(within(progress!).getByText(checks[1].label)).toBeVisible();
+        expect(within(progress!).queryByText(identity)).not.toBeInTheDocument();
+
+        act(() => vi.advanceTimersByTime(260));
+        expect(within(progress!).getByText(identity)).toBeVisible();
+        expect(within(progress!).getByText("Connected")).toBeVisible();
+        if (name === "discord") {
+          const checkLabel = within(progress!).getByText("Server invite");
+          expect(checkLabel.parentElement).toContainElement(
+            within(progress!).getByRole("link", { name: "Open" }),
+          );
+        }
+        expect(screen.queryByText("Connection verified.")).not.toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
       }
-      return jsonResponse({});
-    }));
-
-    renderSettingsView({ initialSection: "channels" });
-
-    expect(await screen.findByRole("button", { name: "View Enabled channel settings" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "View Enabled dependency channel settings" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "View Disabled channel settings" })).not.toBeInTheDocument();
-    expect(screen.getByRole("switch", { name: "Enabled only" })).toBeChecked();
-    expect(screen.queryByText("No installation needed")).not.toBeInTheDocument();
-    expect(screen.queryByText("Requires dependencies")).not.toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole("switch", { name: "Enabled only" }));
-    expect(screen.getByRole("switch", { name: "Enabled only" })).not.toBeChecked();
-    expect(screen.getByRole("button", { name: "View Disabled channel settings" })).toBeInTheDocument();
+      resetSubScenario();
+    }
   });
 
-  it("shows all channels by default when none are enabled", async () => {
-    const first = catalogFeature("First channel", false);
-    const second = catalogFeature("Second channel", false);
-    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === "/api/settings") return jsonResponse(settingsPayload());
-      if (url === "/api/settings/nanobot-features") {
-        return jsonResponse({ features: [first, second], enabled_count: 0 });
-      }
-      return jsonResponse({});
-    }));
-
-    renderSettingsView({ initialSection: "channels" });
-
-    expect(await screen.findByRole("button", { name: "View First channel settings" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "View Second channel settings" })).toBeInTheDocument();
-    expect(screen.getByRole("switch", { name: "Enabled only" })).not.toBeChecked();
-  });
-
-  it("shows all channels by default when only the always-enabled WebUI is enabled", async () => {
-    const websocket = {
-      ...catalogFeature("websocket", true),
-      display_name: "nanobot WebUI",
-      capabilities: ["always_enabled"],
-    };
-    const disabled = catalogFeature("Disabled channel", false);
-    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === "/api/settings") return jsonResponse(settingsPayload());
-      if (url === "/api/settings/nanobot-features") {
-        return jsonResponse({ features: [websocket, disabled], enabled_count: 1 });
-      }
-      return jsonResponse({});
-    }));
-
-    renderSettingsView({ initialSection: "channels" });
-
-    expect(await screen.findByText("nanobot WebUI")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "View Disabled channel settings" })).toBeInTheDocument();
-    expect(screen.getByRole("switch", { name: "Enabled only" })).not.toBeChecked();
-  });
-
-  it("replaces the installed channel switch with an in-row restart action", async () => {
-    const restart = vi.fn();
-    const whatsappFeature = {
-      name: "whatsapp",
-      display_name: "WhatsApp",
-      webui: "webui/index.tsx",
-      type: "channel",
-      enabled: false,
-      configured: false,
-      installed: false,
-      requires_dependencies: true,
-      ready: false,
-      status: "not_enabled",
-      install_supported: true,
-      requires_restart: false,
-    } as const;
-    const weixinFeature = uninstalledConnectFeature("weixin");
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
+  it("handles dependency install restarts, install failures, and missing-support or runtime failures", async () => {
+    // 1. Replaces installed channel switch with in-row restart action
+    {
+      const restart = vi.fn();
+      const whatsappFeature = {
+        name: "whatsapp",
+        display_name: "WhatsApp",
+        webui: "webui/index.tsx",
+        type: "channel",
+        enabled: false,
+        configured: false,
+        installed: false,
+        requires_dependencies: true,
+        ready: false,
+        status: "not_enabled",
+        install_supported: true,
+        requires_restart: false,
+      } as const;
+      const weixinFeature = uninstalledConnectFeature("weixin");
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url === "/api/settings") return jsonResponse(settingsPayload());
         if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
@@ -486,108 +591,251 @@ describe("Settings channels", () => {
           return jsonResponse({ features: [whatsappFeature, weixinFeature], enabled_count: 0 });
         }
         return { ok: false, status: 404, json: async () => ({}) } as Response;
-      }),
-    );
-    let finishInstall: (payload: NanobotFeaturesPayload) => void = () => {};
-    requestMutationMock.mockImplementationOnce(() => new Promise((resolve) => {
-      finishInstall = resolve;
-    }));
-    const installedPayload = {
-      restart_required_reasons: ["feature:whatsapp"], restart_required_sections: ["runtime"],
-      features: [{ ...whatsappFeature, installed: true }, weixinFeature],
-      enabled_count: 0,
-      requires_restart: true,
-      last_action: {
-        ok: true,
-        message: "Installed support for channel 'whatsapp'",
-        enabled: false,
-      },
-    };
+      }));
+      let finishInstall: (payload: NanobotFeaturesPayload) => void = () => {};
+      requestMutationMock.mockImplementationOnce(() => new Promise((resolve) => {
+        finishInstall = resolve;
+      }));
+      const installedPayload = {
+        restart_required_reasons: ["feature:whatsapp"], restart_required_sections: ["runtime"],
+        features: [{ ...whatsappFeature, installed: true }, weixinFeature],
+        enabled_count: 0,
+        requires_restart: true,
+        last_action: {
+          ok: true,
+          message: "Installed support for channel 'whatsapp'",
+          enabled: false,
+        },
+      };
 
-    renderSettingsView({ initialSection: "channels", onRestart: restart });
+      renderSettingsView({ initialSection: "channels", onRestart: restart });
 
-    requestMutationMock.mockResolvedValueOnce({ status: "pending", session_id: "test-link" });
-    expect(screen.queryByRole("switch", { name: "WhatsApp channel" })).not.toBeInTheDocument();
-    const installationGroup = await screen.findByRole("region", { name: "Requires dependencies" });
-    fireEvent.click(within(installationGroup).getByRole("button", { name: "Install WhatsApp" }));
-    const confirmDialog = await screen.findByRole("dialog", { name: "Install support for WhatsApp?" });
-    expect(requestMutationMock).not.toHaveBeenCalled();
-    fireEvent.click(within(confirmDialog).getByRole("button", { name: "Install support" }));
-    const secondInstall = within(installationGroup).getByRole("button", { name: "Install WeChat" });
-    expect(secondInstall).toBeDisabled();
-    fireEvent.click(secondInstall);
-    expect(requestMutationMock).toHaveBeenCalledTimes(1);
+      requestMutationMock.mockResolvedValueOnce({ status: "pending", session_id: "test-link" });
+      expect(screen.queryByRole("switch", { name: "WhatsApp channel" })).not.toBeInTheDocument();
+      const installationGroup = await screen.findByRole("region", { name: "Requires dependencies" });
+      fireEvent.click(within(installationGroup).getByRole("button", { name: "Install WhatsApp" }));
+      const confirmDialog = await screen.findByRole("dialog", { name: "Install support for WhatsApp?" });
+      expect(requestMutationMock).not.toHaveBeenCalled();
+      fireEvent.click(within(confirmDialog).getByRole("button", { name: "Install support" }));
+      const secondInstall = within(installationGroup).getByRole("button", { name: "Install WeChat" });
+      expect(secondInstall).toBeDisabled();
+      fireEvent.click(secondInstall);
+      expect(requestMutationMock).toHaveBeenCalledTimes(1);
 
-    await waitFor(() =>
-      expect(requestMutationMock).toHaveBeenCalledWith(
-        "settings.feature.enable",
-        { name: "whatsapp", install_only: true },
-        150_000,
-      ),
-    );
-    finishInstall(installedPayload);
-    expect(requestMutationMock).not.toHaveBeenCalledWith("settings.channel.connect.start", expect.anything(), expect.anything());
-    const restartButton = await within(installationGroup).findByRole("button", { name: "Restart nanobot" });
-    expect(restartButton).toHaveTextContent("Restart");
-    const restartToast = await screen.findByText("Channel dependencies installed. Restart nanobot to continue setup.");
-    expect(restartToast).toBeVisible();
-    expect(restartToast.closest("[data-toast-viewport='catalog']")).not.toBeNull();
-    expect(secondInstall).toBeEnabled();
-    expect(restartButton).toBeEnabled();
-    await act(async () => { restartButton.focus(); });
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("Restart nanobot to apply updated channel support.");
-    expect(screen.queryByRole("switch", { name: "WhatsApp channel" })).not.toBeInTheDocument();
-    expect(restart).not.toHaveBeenCalled();
-    fireEvent.click(restartButton);
-    expect(restart).toHaveBeenCalledTimes(1);
-    expect(requestMutationMock.mock.calls.map(([action]) => action)).toEqual([
-      "settings.feature.enable",
-    ]);
+      await waitFor(() =>
+        expect(requestMutationMock).toHaveBeenCalledWith(
+          "settings.feature.enable",
+          { name: "whatsapp", install_only: true },
+          150_000,
+        ),
+      );
+      finishInstall(installedPayload);
+      expect(requestMutationMock).not.toHaveBeenCalledWith("settings.channel.connect.start", expect.anything(), expect.anything());
+      const restartButton = await within(installationGroup).findByRole("button", { name: "Restart nanobot" });
+      expect(restartButton).toHaveTextContent("Restart");
+      const restartToast = await screen.findByText("Channel dependencies installed. Restart nanobot to continue setup.");
+      expect(restartToast).toBeVisible();
+      expect(restartToast.closest("[data-toast-viewport='catalog']")).not.toBeNull();
+      expect(secondInstall).toBeEnabled();
+      expect(restartButton).toBeEnabled();
+      await act(async () => { restartButton.focus(); });
+      expect(await screen.findByRole("tooltip")).toHaveTextContent("Restart nanobot to apply updated channel support.");
+      expect(screen.queryByRole("switch", { name: "WhatsApp channel" })).not.toBeInTheDocument();
+      expect(restart).not.toHaveBeenCalled();
+      fireEvent.click(restartButton);
+      expect(restart).toHaveBeenCalledTimes(1);
+      expect(requestMutationMock.mock.calls.map(([action]) => action)).toEqual(["settings.feature.enable"]);
+      resetSubScenario();
+    }
+
+    // 2. Keeps a refreshed pending restart on its channel and restores switches after restart
+    {
+      let restartPending = true;
+      const installed = { ...uninstalledConnectFeature("whatsapp"), installed: true };
+      const other = { ...catalogFeature("Existing", false), requires_restart: true };
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === "/api/settings") {
+          return jsonResponse({ ...settingsPayload(), requires_restart: restartPending,
+            restart_required_reasons: restartPending ? ["feature:whatsapp"] : [],
+            restart_required_sections: restartPending ? ["runtime"] : [],
+          });
+        }
+        if (url === "/api/settings/nanobot-features") {
+          return jsonResponse({
+            features: [installed, other, uninstalledConnectFeature("weixin")],
+            enabled_count: 0,
+            requires_restart: restartPending,
+            restart_required_sections: restartPending ? ["runtime"] : [],
+            restart_required_reasons: restartPending ? ["feature:whatsapp"] : [],
+          });
+        }
+        return jsonResponse({});
+      }));
+      renderSettingsView({ initialSection: "channels" });
+
+      const installationGroup = await screen.findByRole("region", { name: "Requires dependencies" });
+      expect(await within(installationGroup).findByRole("button", { name: "Restart nanobot" })).toBeEnabled();
+      expect(screen.getByRole("switch", { name: "Existing channel" })).toBeEnabled();
+
+      restartPending = false;
+      await act(async () => { fireEvent(window, new Event("focus")); });
+      expect(await screen.findByRole("switch", { name: "WhatsApp channel" })).toBeEnabled();
+      expect(screen.getByRole("switch", { name: "WhatsApp channel" })).toHaveAttribute("aria-checked", "false");
+      expect(screen.getByRole("switch", { name: "Existing channel" })).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Install WeChat" })).toBeEnabled();
+      resetSubScenario();
+    }
+
+    // 3. Announces an install-only failure and logs action context
+    {
+      const feature = uninstalledConnectFeature("whatsapp");
+      const installError = new Error("Package install failed");
+      const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+          const url = String(input);
+          if (url === "/api/settings") return jsonResponse(settingsPayload());
+          if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
+          if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [], installed_count: 0 });
+          if (url === "/api/settings/nanobot-features") return jsonResponse({ features: [feature], enabled_count: 0 });
+          return { ok: false, status: 404, json: async () => ({}) } as Response;
+        }));
+        requestMutationMock.mockRejectedValueOnce(installError);
+
+        renderSettingsView({ initialSection: "channels" });
+
+        fireEvent.click(await screen.findByRole("button", { name: "Install WhatsApp" }));
+        const confirmDialog = await screen.findByRole("dialog", { name: "Install support for WhatsApp?" });
+        fireEvent.click(within(confirmDialog).getByRole("button", { name: "Install support" }));
+
+        expect(await screen.findByRole("alert")).toHaveTextContent("Package install failed");
+        expect(screen.getByRole("button", { name: "Install WhatsApp" })).toBeEnabled();
+        expect(consoleError).toHaveBeenCalledWith(
+          "nanobot feature action failed",
+          expect.objectContaining({
+            action: "enable",
+            name: "whatsapp",
+            installOnly: true,
+            error: installError,
+          }),
+        );
+      } finally {
+        consoleError.mockRestore();
+      }
+      resetSubScenario();
+    }
+
+    // 4. Shows an enabled channel with missing support as failed
+    {
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === "/api/settings") return jsonResponse(settingsPayload());
+        if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
+        if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [], installed_count: 0 });
+        if (url === "/api/settings/nanobot-features") {
+          return jsonResponse({
+            features: [{
+              name: "matrix",
+              display_name: "Matrix",
+              type: "channel",
+              enabled: true,
+              running: false,
+              runtime_status: "failed",
+              runtime_error: "Channel dependencies could not be installed. Check gateway logs.",
+              installed: false,
+              requires_dependencies: true,
+              ready: false,
+              status: "missing_dependency",
+              install_supported: true,
+              requires_restart: true,
+            }],
+            enabled_count: 1,
+          });
+        }
+        return { ok: false, status: 404, json: async () => ({}) } as Response;
+      }));
+      requestMutationMock.mockResolvedValueOnce({
+        features: [{
+          name: "matrix",
+          display_name: "Matrix",
+          type: "channel",
+          enabled: true,
+          installed: true,
+          requires_dependencies: true,
+          ready: true,
+          status: "enabled",
+          install_supported: true,
+          requires_restart: true,
+        }],
+        enabled_count: 1,
+        last_action: { ok: true, message: "Enabled channel 'matrix'", enabled: true },
+      });
+
+      renderSettingsView({ initialSection: "channels" });
+
+      expect((await screen.findAllByText("Failed")).length).toBeGreaterThan(0);
+      expect(screen.getByRole("switch", { name: "Matrix channel" })).toBeChecked();
+      fireEvent.click(screen.getByRole("button", { name: "Install Matrix" }));
+      const confirmDialog = await screen.findByRole("dialog", { name: "Install support for Matrix?" });
+      fireEvent.click(within(confirmDialog).getByRole("button", { name: "Install support" }));
+
+      await waitFor(() =>
+        expect(requestMutationMock).toHaveBeenCalledWith(
+          "settings.feature.enable",
+          { name: "matrix", install_only: true },
+          150_000,
+        ),
+      );
+      resetSubScenario();
+    }
+
+    // 5. Shows a configured channel as failed when its runtime did not start
+    {
+      const runtimeError = "Channel failed to start. Check gateway logs.";
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === "/api/settings") return jsonResponse(settingsPayload());
+        if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
+        if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [], installed_count: 0 });
+        if (url === "/api/settings/nanobot-features") {
+          return jsonResponse({
+            features: [{
+              name: "matrix",
+              display_name: "Matrix",
+              type: "channel",
+              enabled: true,
+              configured: true,
+              installed: true,
+              ready: false,
+              running: false,
+              runtime_status: "failed",
+              runtime_error: runtimeError,
+              status: "failed",
+              install_supported: true,
+              requires_restart: false,
+            }],
+            enabled_count: 0,
+          });
+        }
+        return { ok: false, status: 404, json: async () => ({}) } as Response;
+      }));
+
+      renderSettingsView({ initialSection: "channels" });
+
+      fireEvent.click(await screen.findByRole("button", { name: "View Matrix settings" }));
+      expect(screen.getAllByText("Failed").length).toBeGreaterThan(0);
+      expect(screen.getByText(runtimeError)).toBeInTheDocument();
+      expect(screen.getByRole("switch", { name: "Enable channel" })).toBeChecked();
+    }
   });
 
-  it("keeps a refreshed pending restart on its channel and restores switches after restart", async () => {
-    let restartPending = true;
-    const installed = { ...uninstalledConnectFeature("whatsapp"), installed: true };
-    const other = { ...catalogFeature("Existing", false), requires_restart: true };
-    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === "/api/settings") {
-        return jsonResponse({ ...settingsPayload(), requires_restart: restartPending,
-          restart_required_reasons: restartPending ? ["feature:whatsapp"] : [],
-          restart_required_sections: restartPending ? ["runtime"] : [],
-        });
-      }
-      if (url === "/api/settings/nanobot-features") {
-        return jsonResponse({
-          features: [installed, other, uninstalledConnectFeature("weixin")],
-          enabled_count: 0,
-          requires_restart: restartPending,
-          restart_required_sections: restartPending ? ["runtime"] : [],
-          restart_required_reasons: restartPending ? ["feature:whatsapp"] : [],
-        });
-      }
-      return jsonResponse({});
-    }));
-    renderSettingsView({ initialSection: "channels" });
-
-    const installationGroup = await screen.findByRole("region", { name: "Requires dependencies" });
-    expect(await within(installationGroup).findByRole("button", { name: "Restart nanobot" })).toBeEnabled();
-    expect(screen.getByRole("switch", { name: "Existing channel" })).toBeEnabled();
-
-    restartPending = false;
-    await act(async () => { fireEvent(window, new Event("focus")); });
-    expect(await screen.findByRole("switch", { name: "WhatsApp channel" })).toBeEnabled();
-    expect(screen.getByRole("switch", { name: "WhatsApp channel" })).toHaveAttribute("aria-checked", "false");
-    expect(screen.getByRole("switch", { name: "Existing channel" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Install WeChat" })).toBeEnabled();
-  });
-
-  it.each([
-    ["feishu", "Feishu", ["lark-oapi>=1.4.0"]],
-    ["weixin", "WeChat", ["qrcode[pil]>=8.0", "pycryptodome>=3.20.0"]],
-  ] as const)(
-    "previews %s dependencies and installs support before mounting its custom connect panel",
-    async (name, displayName, dependencies) => {
+  it("previews dependencies before connect panels and manages WeChat disable, recovery, and autosave", async () => {
+    // 1. Previews Feishu and WeChat dependencies and installs support before mounting connect panel
+    for (const [name, displayName, dependencies] of [
+      ["feishu", "Feishu", ["lark-oapi>=1.4.0"]],
+      ["weixin", "WeChat", ["qrcode[pil]>=8.0", "pycryptodome>=3.20.0"]],
+    ] as const) {
       const feature: NanobotFeatureInfo = {
         ...uninstalledConnectFeature(name),
         dependencies: [...dependencies],
@@ -605,23 +853,14 @@ describe("Settings channels", () => {
           },
         } : {}),
       };
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async (input: RequestInfo | URL) => {
-          const url = String(input);
-          if (url === "/api/settings") return jsonResponse(settingsPayload());
-          if (url === "/api/settings/cli-apps") {
-            return jsonResponse({ apps: [], installed_count: 0 });
-          }
-          if (url === "/api/settings/mcp-presets") {
-            return jsonResponse({ presets: [], installed_count: 0 });
-          }
-          if (url === "/api/settings/nanobot-features") {
-            return jsonResponse({ features: [feature], enabled_count: 0 });
-          }
-          return { ok: false, status: 404, json: async () => ({}) } as Response;
-        }),
-      );
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === "/api/settings") return jsonResponse(settingsPayload());
+        if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
+        if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [], installed_count: 0 });
+        if (url === "/api/settings/nanobot-features") return jsonResponse({ features: [feature], enabled_count: 0 });
+        return { ok: false, status: 404, json: async () => ({}) } as Response;
+      }));
       requestMutationMock.mockResolvedValueOnce({
         features: [{ ...feature, installed: true }],
         enabled_count: 0,
@@ -632,7 +871,6 @@ describe("Settings channels", () => {
           enabled: false,
         },
       });
-
       if (name === "weixin") {
         requestMutationMock.mockResolvedValueOnce({ status: "pending", session_id: "weixin-auto", qr_url: "https://example.com/weixin-login" });
       }
@@ -676,219 +914,166 @@ describe("Settings channels", () => {
         expect(screen.queryByRole("button", { name: "Create assistant" })).not.toBeInTheDocument();
         expect(requestMutationMock.mock.calls.some(([action]) => action.startsWith("settings.channel.connect"))).toBe(false);
       }
-    },
-  );
+      resetSubScenario();
+    }
 
-  it.each([true, false])("turns off failed WeChat from the channel list (support installed: %s)", async (installed) => {
-    const feature: NanobotFeatureInfo = {
-      ...uninstalledConnectFeature("weixin"), installed, configured: true, enabled: true,
-      runtime_status: "failed", status: "failed",
-    };
-    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input) === "/api/settings") return jsonResponse(settingsPayload());
-      if (String(input) === "/api/settings/nanobot-features") return jsonResponse({ features: [feature], enabled_count: 0 });
-      return jsonResponse({});
-    }));
-    requestMutationMock.mockResolvedValueOnce({
-      features: [{ ...feature, enabled: false, runtime_status: "stopped", status: "stopped" }], enabled_count: 0,
-    });
+    // 2. Turns off failed WeChat from the channel list (installed true and false)
+    for (const installed of [true, false]) {
+      const feature: NanobotFeatureInfo = {
+        ...uninstalledConnectFeature("weixin"), installed, configured: true, enabled: true,
+        runtime_status: "failed", status: "failed",
+      };
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input) === "/api/settings") return jsonResponse(settingsPayload());
+        if (String(input) === "/api/settings/nanobot-features") return jsonResponse({ features: [feature], enabled_count: 0 });
+        return jsonResponse({});
+      }));
+      requestMutationMock.mockResolvedValueOnce({
+        features: [{ ...feature, enabled: false, runtime_status: "stopped", status: "stopped" }], enabled_count: 0,
+      });
 
-    renderSettingsView({ initialSection: "channels" });
-    expect(await screen.findByText("Failed")).toBeVisible();
-    const toggle = screen.getByRole("switch", { name: "WeChat channel" });
-    expect(toggle).toBeChecked();
-    await userEvent.click(toggle);
-    expect(requestMutationMock).toHaveBeenCalledTimes(1);
-    expect(requestMutationMock).toHaveBeenCalledWith(
-      "settings.feature.disable", { name: "weixin" }, expect.any(Number),
-    );
-    await waitFor(() => expect(screen.queryByRole("button", { name: "View WeChat settings" })).not.toBeInTheDocument());
-  });
+      renderSettingsView({ initialSection: "channels" });
+      expect(await screen.findByText("Failed"), `installed=${installed}`).toBeVisible();
+      const toggle = screen.getByRole("switch", { name: "WeChat channel" });
+      expect(toggle).toBeChecked();
+      await userEvent.click(toggle);
+      expect(requestMutationMock).toHaveBeenCalledTimes(1);
+      expect(requestMutationMock).toHaveBeenCalledWith(
+        "settings.feature.disable", { name: "weixin" }, expect.any(Number),
+      );
+      await waitFor(() => expect(screen.queryByRole("button", { name: "View WeChat settings" })).not.toBeInTheDocument());
+      resetSubScenario();
+    }
 
-  it("keeps WeChat login recovery visible across transient channel refreshes", async () => {
-    const expiredFeature: NanobotFeatureInfo = {
-      name: "weixin",
-      display_name: "WeChat",
-      webui: "webui/index.tsx",
-      type: "channel",
-      enabled: true,
-      configured: true,
-      installed: true,
-      requires_dependencies: true,
-      ready: false,
-      running: false,
-      runtime_status: "failed",
-      runtime_error: "WeChat login expired. Scan again to reconnect.",
-      status: "failed",
-      install_supported: true,
-      requires_restart: false,
-    };
-    let currentFeature = expiredFeature;
-    let featureFetches = 0;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
+    // 3. Keeps WeChat login recovery visible across transient channel refreshes
+    {
+      const expiredFeature: NanobotFeatureInfo = {
+        name: "weixin",
+        display_name: "WeChat",
+        webui: "webui/index.tsx",
+        type: "channel",
+        enabled: true,
+        configured: true,
+        installed: true,
+        requires_dependencies: true,
+        ready: false,
+        running: false,
+        runtime_status: "failed",
+        runtime_error: "WeChat login expired. Scan again to reconnect.",
+        status: "failed",
+        install_supported: true,
+        requires_restart: false,
+      };
+      let currentFeature = expiredFeature;
+      let featureFetches = 0;
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url === "/api/settings") return jsonResponse(settingsPayload());
-        if (url === "/api/settings/cli-apps") {
-          return jsonResponse({ apps: [], installed_count: 0 });
-        }
-        if (url === "/api/settings/mcp-presets") {
-          return jsonResponse({ presets: [], installed_count: 0 });
-        }
+        if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
+        if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [], installed_count: 0 });
         if (url === "/api/settings/nanobot-features") {
           featureFetches += 1;
           return jsonResponse({ features: [currentFeature], enabled_count: 0 });
         }
         return { ok: false, status: 404, json: async () => ({}) } as Response;
-      }),
-    );
-    requestMutationMock.mockImplementation(async (action: string) => {
-      if (action === "settings.channel.connect.start") {
-        return {
-          status: "pending",
-          session_id: "weixin-recovery",
-          qr_url: "https://example.com/weixin-recovery",
-        };
-      }
-      return settingsPayload();
-    });
-
-    renderSettingsView({ initialSection: "channels" });
-
-    fireEvent.click(await screen.findByRole("button", { name: "View WeChat settings" }));
-    expect(await screen.findByRole("img", { name: "WeChat login QR code" })).toBeInTheDocument();
-    const fetchesBeforeRefresh = featureFetches;
-    currentFeature = {
-      ...expiredFeature,
-      runtime_status: "stopped",
-      runtime_error: undefined,
-      status: "enabled",
-    };
-    window.dispatchEvent(new Event("focus"));
-
-    await waitFor(() => expect(featureFetches).toBeGreaterThan(fetchesBeforeRefresh));
-    expect(screen.getByRole("img", { name: "WeChat login QR code" })).toBeInTheDocument();
-    expect(screen.getByText("WeChat login expired. Scan again to reconnect.")).toBeInTheDocument();
-    expect(requestMutationMock.mock.calls.filter(([action]) => (
-      action === "settings.channel.connect.start"
-    ))).toHaveLength(1);
-  });
-
-  it("announces an install-only failure and logs action context", async () => {
-    const feature = uninstalledConnectFeature("whatsapp");
-    const installError = new Error("Package install failed");
-    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
-    try {
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async (input: RequestInfo | URL) => {
-          const url = String(input);
-          if (url === "/api/settings") return jsonResponse(settingsPayload());
-          if (url === "/api/settings/cli-apps") {
-            return jsonResponse({ apps: [], installed_count: 0 });
-          }
-          if (url === "/api/settings/mcp-presets") {
-            return jsonResponse({ presets: [], installed_count: 0 });
-          }
-          if (url === "/api/settings/nanobot-features") {
-            return jsonResponse({ features: [feature], enabled_count: 0 });
-          }
-          return { ok: false, status: 404, json: async () => ({}) } as Response;
-        }),
-      );
-      requestMutationMock.mockRejectedValueOnce(installError);
+      }));
+      requestMutationMock.mockImplementation(async (action: string) => {
+        if (action === "settings.channel.connect.start") {
+          return {
+            status: "pending",
+            session_id: "weixin-recovery",
+            qr_url: "https://example.com/weixin-recovery",
+          };
+        }
+        return settingsPayload();
+      });
 
       renderSettingsView({ initialSection: "channels" });
 
-      fireEvent.click(await screen.findByRole("button", { name: "Install WhatsApp" }));
-      const confirmDialog = await screen.findByRole("dialog", { name: "Install support for WhatsApp?" });
-      fireEvent.click(within(confirmDialog).getByRole("button", { name: "Install support" }));
+      fireEvent.click(await screen.findByRole("button", { name: "View WeChat settings" }));
+      expect(await screen.findByRole("img", { name: "WeChat login QR code" })).toBeInTheDocument();
+      const fetchesBeforeRefresh = featureFetches;
+      currentFeature = {
+        ...expiredFeature,
+        runtime_status: "stopped",
+        runtime_error: undefined,
+        status: "enabled",
+      };
+      window.dispatchEvent(new Event("focus"));
 
-      expect(await screen.findByRole("alert")).toHaveTextContent("Package install failed");
-      expect(screen.getByRole("button", { name: "Install WhatsApp" })).toBeEnabled();
-      expect(consoleError).toHaveBeenCalledWith(
-        "nanobot feature action failed",
+      await waitFor(() => expect(featureFetches).toBeGreaterThan(fetchesBeforeRefresh));
+      expect(screen.getByRole("img", { name: "WeChat login QR code" })).toBeInTheDocument();
+      expect(screen.getByText("WeChat login expired. Scan again to reconnect.")).toBeInTheDocument();
+      expect(requestMutationMock.mock.calls.filter(([action]) => (
+        action === "settings.channel.connect.start"
+      ))).toHaveLength(1);
+      resetSubScenario();
+    }
+
+    // 4. Opens WeChat advanced settings from the header and preserves autosave
+    {
+      const feature: NanobotFeatureInfo = {
+        name: "weixin",
+        display_name: "WeChat",
+        webui: "webui/index.tsx",
+        type: "channel",
+        installed: true,
+        enabled: false,
+        configured: true,
+        ready: true,
+        status: "not_enabled",
+        install_supported: true,
+        requires_restart: false,
+        setup: { fields: [
+          channelSetupField("weixin", "sendProgress", "bool"),
+          channelSetupField("weixin", "baseUrl"),
+          channelSetupField("weixin", "token", "secret"),
+        ] },
+        config_values: {
+          "channels.weixin.sendProgress": "true",
+          "channels.weixin.baseUrl": "https://api.example.com",
+        },
+      };
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input) === "/api/settings") return jsonResponse(settingsPayload());
+        if (String(input) === "/api/settings/nanobot-features") {
+          return jsonResponse({ features: [feature], enabled_count: 0 });
+        }
+        return { ok: false, status: 404, json: async () => ({}) } as Response;
+      }));
+      renderSettingsView({ initialSection: "channels" });
+      fireEvent.click(await screen.findByRole("button", { name: "View WeChat settings" }));
+
+      const advanced = await screen.findByRole("button", { name: "Advanced" });
+      expect(screen.getByRole("heading", { name: "WeChat" })).toBeVisible();
+      expect(screen.queryByRole("group", { name: "Send progress" })).not.toBeInTheDocument();
+      advanced.focus();
+      await userEvent.setup().keyboard("[Enter]");
+      expect(screen.getByRole("group", { name: "Send progress" })).toBeVisible();
+      const apiUrl = screen.getByRole("textbox", { name: "API URL" });
+      expect(apiUrl).toBeVisible();
+      expect(screen.queryByLabelText("Token")).not.toBeInTheDocument();
+      fireEvent.change(apiUrl, { target: { value: "https://updated.example.com" } });
+      await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+        "settings.channel.configure",
         expect.objectContaining({
-          action: "enable",
-          name: "whatsapp",
-          installOnly: true,
-          error: installError,
+          name: "weixin",
+          enable: false,
+          values: expect.objectContaining({ "channels.weixin.baseUrl": "https://updated.example.com" }),
         }),
-      );
-    } finally {
-      consoleError.mockRestore();
+        150_000,
+      ));
+
+      fireEvent.click(advanced);
+      fireEvent.click(advanced);
+      expect(screen.getByRole("textbox", { name: "API URL" })).toHaveValue("https://updated.example.com");
     }
   });
 
-  it("shows an enabled channel with missing support as failed", async () => {
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === "/api/settings") return jsonResponse(settingsPayload());
-      if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
-      if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [], installed_count: 0 });
-      if (url === "/api/settings/nanobot-features") {
-        return jsonResponse({
-          features: [{
-            name: "matrix",
-            display_name: "Matrix",
-            type: "channel",
-            enabled: true,
-            running: false,
-            runtime_status: "failed",
-            runtime_error: "Channel dependencies could not be installed. Check gateway logs.",
-            installed: false,
-            requires_dependencies: true,
-            ready: false,
-            status: "missing_dependency",
-            install_supported: true,
-            requires_restart: true,
-          }],
-          enabled_count: 1,
-        });
-      }
-      return { ok: false, status: 404, json: async () => ({}) } as Response;
-    });
-    vi.stubGlobal("fetch", fetchMock);
-    requestMutationMock.mockResolvedValueOnce({
-      features: [{
-        name: "matrix",
-        display_name: "Matrix",
-        type: "channel",
-        enabled: true,
-        installed: true,
-        requires_dependencies: true,
-        ready: true,
-        status: "enabled",
-        install_supported: true,
-        requires_restart: true,
-      }],
-      enabled_count: 1,
-      last_action: { ok: true, message: "Enabled channel 'matrix'", enabled: true },
-    });
-
-    renderSettingsView({ initialSection: "channels" });
-
-    expect((await screen.findAllByText("Failed")).length).toBeGreaterThan(0);
-    expect(screen.getByRole("switch", { name: "Matrix channel" })).toBeChecked();
-    fireEvent.click(screen.getByRole("button", { name: "Install Matrix" }));
-    const confirmDialog = await screen.findByRole("dialog", { name: "Install support for Matrix?" });
-    fireEvent.click(within(confirmDialog).getByRole("button", { name: "Install support" }));
-
-    await waitFor(() =>
-      expect(requestMutationMock).toHaveBeenCalledWith(
-        "settings.feature.enable",
-        { name: "matrix", install_only: true },
-        150_000,
-      ),
-    );
-  });
-
-  it("shows a configured channel as failed when its runtime did not start", async () => {
-    const runtimeError = "Channel failed to start. Check gateway logs.";
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
+  it("manages Feishu connect flows, configured assistants, multi-assistant Advanced settings, and failures", async () => {
+    // 1. Starts Feishu connect in WebUI instead of showing a CLI command
+    {
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url === "/api/settings") return jsonResponse(settingsPayload());
         if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
@@ -896,182 +1081,139 @@ describe("Settings channels", () => {
         if (url === "/api/settings/nanobot-features") {
           return jsonResponse({
             features: [{
-              name: "matrix",
-              display_name: "Matrix",
+              name: "feishu",
+              display_name: "Feishu",
+              webui: "webui/index.tsx",
               type: "channel",
-              enabled: true,
-              configured: true,
+              enabled: false,
+              configured: false,
               installed: true,
               ready: false,
-              running: false,
-              runtime_status: "failed",
-              runtime_error: runtimeError,
-              status: "failed",
+              status: "not_enabled",
               install_supported: true,
-              requires_restart: false,
+              requires_restart: true,
             }],
             enabled_count: 0,
           });
         }
         return { ok: false, status: 404, json: async () => ({}) } as Response;
-      }),
-    );
+      }));
+      requestMutationMock.mockResolvedValueOnce({
+        session_id: "feishu-session",
+        status: "pending",
+        qr_url: "https://accounts.feishu.cn/login?device_code=device",
+        domain: "feishu",
+        interval_ms: 5000,
+        expires_at_ms: Date.now() + 600_000,
+        message: "Scan with Feishu or Lark to connect.",
+      });
 
-    renderSettingsView({ initialSection: "channels" });
+      renderSettingsView({ initialSection: "channels" });
 
-    fireEvent.click(await screen.findByRole("button", { name: "View Matrix settings" }));
-    expect(screen.getAllByText("Failed").length).toBeGreaterThan(0);
-    expect(screen.getByText(runtimeError)).toBeInTheDocument();
-    expect(screen.getByRole("switch", { name: "Enable channel" })).toBeChecked();
-  });
+      fireEvent.click(await screen.findByRole("button", { name: "View Feishu settings" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Connect" }));
 
-  it("starts Feishu connect in WebUI instead of showing a CLI command", async () => {
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === "/api/settings") return jsonResponse(settingsPayload());
-      if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
-      if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [], installed_count: 0 });
-      if (url === "/api/settings/nanobot-features") {
-        return jsonResponse({
-          features: [{
-            name: "feishu",
-            display_name: "Feishu",
-            webui: "webui/index.tsx",
-            type: "channel",
-            enabled: false,
-            configured: false,
-            installed: true,
-            ready: false,
-            status: "not_enabled",
-            install_supported: true,
-            requires_restart: true,
-          }],
-          enabled_count: 0,
-        });
-      }
-      return { ok: false, status: 404, json: async () => ({}) } as Response;
-    });
-    vi.stubGlobal("fetch", fetchMock);
-    requestMutationMock.mockResolvedValueOnce({
-      session_id: "feishu-session",
-      status: "pending",
-      qr_url: "https://accounts.feishu.cn/login?device_code=device",
-      domain: "feishu",
-      interval_ms: 5000,
-      expires_at_ms: Date.now() + 600_000,
-      message: "Scan with Feishu or Lark to connect.",
-    });
+      await waitFor(() =>
+        expect(requestMutationMock).toHaveBeenCalledWith(
+          "settings.channel.connect.start",
+          { channel: "feishu", domain: "feishu", instance_id: "default", mode: "replace" },
+          150_000,
+        ),
+      );
+      expect(await screen.findByText("Scan with Feishu")).toBeInTheDocument();
+      expect(await screen.findByText("Waiting for authorization...")).toBeInTheDocument();
+      resetSubScenario();
+    }
 
-    renderSettingsView({ initialSection: "channels" });
-
-    fireEvent.click(await screen.findByRole("button", { name: "View Feishu settings" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Connect" }));
-
-    await waitFor(() =>
-      expect(requestMutationMock).toHaveBeenCalledWith(
-        "settings.channel.connect.start",
-        { channel: "feishu", domain: "feishu", instance_id: "default", mode: "replace" },
-        150_000,
-      ),
-    );
-    expect(await screen.findByText("Scan with Feishu")).toBeInTheDocument();
-    expect(await screen.findByText("Waiting for authorization...")).toBeInTheDocument();
-  });
-
-  it("enables configured Feishu assistant without starting a new connect flow", async () => {
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === "/api/settings") return jsonResponse(settingsPayload());
-      if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
-      if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [], installed_count: 0 });
-      if (url === "/api/settings/nanobot-features") {
-        return jsonResponse({
-          features: [{
-            name: "feishu",
-            display_name: "Feishu",
-            webui: "webui/index.tsx",
-            type: "channel",
-            enabled: false,
-            configured: true,
-            installed: true,
-            ready: false,
-            status: "not_enabled",
-            install_supported: true,
-            requires_restart: true,
-          }],
-          enabled_count: 0,
-        });
-      }
-      return { ok: false, status: 404, json: async () => ({}) } as Response;
-    });
-    vi.stubGlobal("fetch", fetchMock);
-    requestMutationMock.mockImplementation(async (action: string) => {
-      if (action === "settings.feature.enable") {
-        return {
-          features: [{
-            name: "feishu",
-            display_name: "Feishu",
-            webui: "webui/index.tsx",
-            type: "channel",
-            enabled: true,
-            running: true,
-            runtime_status: "running",
-            configured: true,
-            instances: [{
-              id: "default",
-              name: "nanobot",
+    // 2. Enables configured Feishu assistant without starting a new connect flow
+    {
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === "/api/settings") return jsonResponse(settingsPayload());
+        if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
+        if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [], installed_count: 0 });
+        if (url === "/api/settings/nanobot-features") {
+          return jsonResponse({
+            features: [{
+              name: "feishu",
+              display_name: "Feishu",
+              webui: "webui/index.tsx",
+              type: "channel",
+              enabled: false,
+              configured: true,
+              installed: true,
+              ready: false,
+              status: "not_enabled",
+              install_supported: true,
+              requires_restart: true,
+            }],
+            enabled_count: 0,
+          });
+        }
+        return { ok: false, status: 404, json: async () => ({}) } as Response;
+      }));
+      requestMutationMock.mockImplementation(async (action: string) => {
+        if (action === "settings.feature.enable") {
+          return {
+            features: [{
+              name: "feishu",
+              display_name: "Feishu",
+              webui: "webui/index.tsx",
+              type: "channel",
               enabled: true,
               running: true,
               runtime_status: "running",
               configured: true,
-              config_values: { "channels.feishu.appId": "cli_test" },
-              configured_fields: [
-                "channels.feishu.appId",
-                "channels.feishu.appSecret",
-              ],
+              instances: [{
+                id: "default",
+                name: "nanobot",
+                enabled: true,
+                running: true,
+                runtime_status: "running",
+                configured: true,
+                config_values: { "channels.feishu.appId": "cli_test" },
+                configured_fields: [
+                  "channels.feishu.appId",
+                  "channels.feishu.appSecret",
+                ],
+              }],
+              installed: true,
+              ready: true,
+              status: "enabled",
+              install_supported: true,
+              requires_restart: true,
             }],
-            installed: true,
-            ready: true,
-            status: "enabled",
-            install_supported: true,
-            requires_restart: true,
-          }],
-          enabled_count: 1,
-          requires_restart: false,
-          last_action: { ok: true, message: "Enabled channel 'feishu'", enabled: true },
-        };
-      }
-      if (action === "settings.channel.connect.start") {
-        throw new Error("Feishu connect should not start when credentials are already configured");
-      }
-      return settingsPayload();
-    });
+            enabled_count: 1,
+            requires_restart: false,
+            last_action: { ok: true, message: "Enabled channel 'feishu'", enabled: true },
+          };
+        }
+        if (action === "settings.channel.connect.start") {
+          throw new Error("Feishu connect should not start when credentials are already configured");
+        }
+        return settingsPayload();
+      });
 
-    renderSettingsView({ initialSection: "channels" });
+      renderSettingsView({ initialSection: "channels" });
 
-    fireEvent.click((await screen.findAllByRole("button", { name: /^View .+ settings$/ }))[0]);
-    fireEvent.click(await screen.findByRole("switch", { name: "nanobot assistant" }));
+      fireEvent.click((await screen.findAllByRole("button", { name: /^View .+ settings$/ }))[0]);
+      fireEvent.click(await screen.findByRole("switch", { name: "nanobot assistant" }));
 
-    await waitFor(() =>
-      expect(requestMutationMock).toHaveBeenCalledWith(
-        "settings.feature.enable",
-        { name: "feishu", instance_id: "default" },
-        150_000,
-      ),
-    );
-    expect(requestMutationMock.mock.calls.some(([action]) => (
-      action === "settings.channel.connect.start"
-    ))).toBe(false);
-    expect(screen.getByRole("switch", { name: "nanobot assistant" })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
-  });
+      await waitFor(() =>
+        expect(requestMutationMock).toHaveBeenCalledWith(
+          "settings.feature.enable",
+          { name: "feishu", instance_id: "default" },
+          150_000,
+        ),
+      );
+      expect(requestMutationMock.mock.calls.some(([action]) => action === "settings.channel.connect.start")).toBe(false);
+      expect(screen.getByRole("switch", { name: "nanobot assistant" })).toHaveAttribute("aria-checked", "true");
+      resetSubScenario();
+    }
 
-  it("opens and saves each Feishu assistant's settings directly from Advanced", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
+    // 3. Opens and saves each Feishu assistant's settings directly from Advanced
+    {
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url === "/api/settings") return jsonResponse(settingsPayload());
         if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
@@ -1133,266 +1275,126 @@ describe("Settings channels", () => {
           });
         }
         return { ok: false, status: 404, json: async () => ({}) } as Response;
-      }),
-    );
+      }));
 
-    renderSettingsView({ initialSection: "channels" });
+      renderSettingsView({ initialSection: "channels" });
 
-    fireEvent.click((await screen.findAllByRole("button", { name: /^View .+ settings$/ }))[0]);
-    expect(await screen.findByText("Product Helper")).toBeInTheDocument();
-    expect(screen.getAllByText("Support Bot")).toHaveLength(1);
-    expect(document.querySelector('img[src="https://example.com/support.png"]')).toBeTruthy();
+      fireEvent.click((await screen.findAllByRole("button", { name: /^View .+ settings$/ }))[0]);
+      expect(await screen.findByText("Product Helper")).toBeInTheDocument();
+      expect(screen.getAllByText("Support Bot")).toHaveLength(1);
+      expect(document.querySelector('img[src="https://example.com/support.png"]')).toBeTruthy();
 
-    const support = within(screen.getByText("Support Bot").closest("article")!);
-    const product = within(screen.getByText("Product Helper").closest("article")!);
-    const supportAdvanced = support.getByRole("button", { name: "Advanced" });
-    const productAdvanced = product.getByRole("button", { name: "Advanced" });
-    expect(supportAdvanced).toBeVisible();
-    expect(productAdvanced).toBeVisible();
+      const support = within(screen.getByText("Support Bot").closest("article")!);
+      const product = within(screen.getByText("Product Helper").closest("article")!);
+      const supportAdvanced = support.getByRole("button", { name: "Advanced" });
+      const productAdvanced = product.getByRole("button", { name: "Advanced" });
+      expect(supportAdvanced).toBeVisible();
+      expect(productAdvanced).toBeVisible();
 
-    supportAdvanced.focus();
-    await userEvent.setup().keyboard("[Enter]");
-    expect(supportAdvanced).toHaveAttribute("aria-expanded", "true");
-    expect(support.getByLabelText("App ID")).toBeVisible();
-    expect(support.getByLabelText("App ID")).toHaveValue("cli_default");
-    expect(support.getByRole("group", { name: "Topic sessions" })).toBeVisible();
+      supportAdvanced.focus();
+      await userEvent.setup().keyboard("[Enter]");
+      expect(supportAdvanced).toHaveAttribute("aria-expanded", "true");
+      expect(support.getByLabelText("App ID")).toBeVisible();
+      expect(support.getByLabelText("App ID")).toHaveValue("cli_default");
+      expect(support.getByRole("group", { name: "Topic sessions" })).toBeVisible();
 
-    fireEvent.click(productAdvanced);
-    expect(supportAdvanced).toHaveAttribute("aria-expanded", "false");
-    expect(productAdvanced).toHaveAttribute("aria-expanded", "true");
-    expect(product.getByLabelText("App ID")).toHaveValue("cli_product");
-    fireEvent.change(product.getByLabelText("App ID"), { target: { value: "cli_updated" } });
-    const featureRequests = () => vi.mocked(fetch).mock.calls
-      .filter(([input]) => String(input) === "/api/settings/nanobot-features").length;
-    const beforeRefresh = featureRequests();
-    await act(async () => { fireEvent(window, new Event("focus")); });
-    await waitFor(() => expect(featureRequests()).toBeGreaterThan(beforeRefresh));
-    expect(product.getByLabelText("App ID")).toHaveValue("cli_updated");
-    fireEvent.click(productAdvanced);
-    expect(productAdvanced).toHaveAttribute("aria-expanded", "false");
-    fireEvent.click(productAdvanced);
-    expect(product.getByLabelText("App ID")).toHaveValue("cli_updated");
-    fireEvent.click(product.getByRole("button", { name: "Save settings" }));
-    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
-      "settings.channel.configure",
-      expect.objectContaining({
-        name: "feishu",
-        instance_id: "product",
-        enable: false,
-        values: expect.objectContaining({ "channels.feishu.appId": "cli_updated" }),
-      }),
-      150_000,
-    ));
-    expect(await screen.findByText("Settings saved.")).toBeVisible();
+      fireEvent.click(productAdvanced);
+      expect(supportAdvanced).toHaveAttribute("aria-expanded", "false");
+      expect(productAdvanced).toHaveAttribute("aria-expanded", "true");
+      expect(product.getByLabelText("App ID")).toHaveValue("cli_product");
+      fireEvent.change(product.getByLabelText("App ID"), { target: { value: "cli_updated" } });
+      const featureRequests = () => vi.mocked(fetch).mock.calls
+        .filter(([input]) => String(input) === "/api/settings/nanobot-features").length;
+      const beforeRefresh = featureRequests();
+      await act(async () => { fireEvent(window, new Event("focus")); });
+      await waitFor(() => expect(featureRequests()).toBeGreaterThan(beforeRefresh));
+      expect(product.getByLabelText("App ID")).toHaveValue("cli_updated");
+      fireEvent.click(productAdvanced);
+      expect(productAdvanced).toHaveAttribute("aria-expanded", "false");
+      fireEvent.click(productAdvanced);
+      expect(product.getByLabelText("App ID")).toHaveValue("cli_updated");
+      fireEvent.click(product.getByRole("button", { name: "Save settings" }));
+      await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+        "settings.channel.configure",
+        expect.objectContaining({
+          name: "feishu",
+          instance_id: "product",
+          enable: false,
+          values: expect.objectContaining({ "channels.feishu.appId": "cli_updated" }),
+        }),
+        150_000,
+      ));
+      expect(await screen.findByText("Settings saved.")).toBeVisible();
 
-    productAdvanced.focus();
-    await userEvent.setup().keyboard("[Space]");
-    expect(productAdvanced).toHaveAttribute("aria-expanded", "false");
-    fireEvent.click(supportAdvanced);
-    expect(support.getByLabelText("App ID")).toHaveValue("cli_default");
-  });
+      productAdvanced.focus();
+      await userEvent.setup().keyboard("[Space]");
+      expect(productAdvanced).toHaveAttribute("aria-expanded", "false");
+      fireEvent.click(supportAdvanced);
+      expect(support.getByLabelText("App ID")).toHaveValue("cli_default");
+      resetSubScenario();
+    }
 
-  it("opens WeChat advanced settings from the header and preserves autosave", async () => {
-    const feature: NanobotFeatureInfo = {
-      name: "weixin",
-      display_name: "WeChat",
-      webui: "webui/index.tsx",
-      type: "channel",
-      installed: true,
-      enabled: false,
-      configured: true,
-      ready: true,
-      status: "not_enabled",
-      install_supported: true,
-      requires_restart: false,
-      setup: { fields: [
-        channelSetupField("weixin", "sendProgress", "bool"),
-        channelSetupField("weixin", "baseUrl"),
-        channelSetupField("weixin", "token", "secret"),
-      ] },
-      config_values: {
-        "channels.weixin.sendProgress": "true",
-        "channels.weixin.baseUrl": "https://api.example.com",
-      },
-    };
-    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input) === "/api/settings") return jsonResponse(settingsPayload());
-      if (String(input) === "/api/settings/nanobot-features") {
-        return jsonResponse({ features: [feature], enabled_count: 0 });
-      }
-      return { ok: false, status: 404, json: async () => ({}) } as Response;
-    }));
-    renderSettingsView({ initialSection: "channels" });
-    fireEvent.click(await screen.findByRole("button", { name: "View WeChat settings" }));
-
-    const advanced = await screen.findByRole("button", { name: "Advanced" });
-    expect(screen.getByRole("heading", { name: "WeChat" })).toBeVisible();
-    expect(screen.queryByRole("group", { name: "Send progress" })).not.toBeInTheDocument();
-    advanced.focus();
-    await userEvent.setup().keyboard("[Enter]");
-    expect(screen.getByRole("group", { name: "Send progress" })).toBeVisible();
-    const apiUrl = screen.getByRole("textbox", { name: "API URL" });
-    expect(apiUrl).toBeVisible();
-    expect(screen.queryByLabelText("Token")).not.toBeInTheDocument();
-    fireEvent.change(apiUrl, { target: { value: "https://updated.example.com" } });
-    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
-      "settings.channel.configure",
-      expect.objectContaining({
-        name: "weixin",
-        enable: false,
-        values: expect.objectContaining({ "channels.weixin.baseUrl": "https://updated.example.com" }),
-      }),
-      150_000,
-    ));
-
-    fireEvent.click(advanced);
-    fireEvent.click(advanced);
-    expect(screen.getByRole("textbox", { name: "API URL" })).toHaveValue("https://updated.example.com");
-  });
-
-  it("renders external multi-instance channels from the shared contract", async () => {
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === "/api/settings") return jsonResponse(settingsPayload());
-      if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
-      if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [], installed_count: 0 });
-      if (url === "/api/settings/nanobot-features") {
-        return jsonResponse({
-          features: [{
-            name: "multiplugin",
-            display_name: "Multi Plugin",
-            type: "channel",
+    // 4. Shows a single Feishu assistant without a duplicate assistant list
+    {
+      const feishuPayload = {
+        features: [{
+          name: "feishu",
+          display_name: "Feishu",
+          webui: "webui/index.tsx",
+          type: "channel",
+          enabled: true,
+          configured: true,
+          installed: true,
+          ready: true,
+          status: "enabled",
+          running: true,
+          runtime_status: "running",
+          install_supported: true,
+          requires_restart: true,
+          instances: [{
+            id: "default",
+            name: "nanobot",
+            display_name: "Support Bot",
+            avatar_url: "https://example.com/support.png",
             enabled: true,
             running: true,
             runtime_status: "running",
             configured: true,
-            installed: true,
-            ready: true,
-            status: "enabled",
-            install_supported: true,
-            requires_restart: false,
-            setup: {
-              fields: [
-                channelSetupField("multiplugin", "token", "secret", { required: true }),
-                channelSetupField("multiplugin", "region", "enum", {
-                  choices: ["eu", "us"],
-                  defaultValue: "us",
-                }),
-              ],
-            },
-            instances: [
-              {
-                id: "default",
-                name: "Default worker",
-                enabled: true,
-                running: true,
-                runtime_status: "running",
-                configured: true,
-                config_values: { "channels.multiplugin.region": "us" },
-                configured_fields: ["channels.multiplugin.token"],
-              },
-              {
-                id: "product",
-                name: "Product worker",
-                enabled: true,
-                running: true,
-                runtime_status: "running",
-                configured: true,
-                config_values: { "channels.multiplugin.region": "eu" },
-                configured_fields: ["channels.multiplugin.token"],
-              },
+            config_values: { "channels.feishu.appId": "cli_support" },
+            configured_fields: [
+              "channels.feishu.appId",
+              "channels.feishu.appSecret",
             ],
           }],
-          enabled_count: 1,
-        });
-      }
-      return { ok: false, status: 404, json: async () => ({}) } as Response;
-    });
-    vi.stubGlobal("fetch", fetchMock);
-
-    renderSettingsView({ initialSection: "channels" });
-
-    fireEvent.click((await screen.findAllByRole("button", { name: /^View .+ settings$/ }))[0]);
-    expect(await screen.findByText("Default worker")).toBeInTheDocument();
-    expect(screen.getByRole("switch", { name: "Default worker instance" })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
-    expect(screen.getByRole("switch", { name: "Product worker instance" })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
-    fireEvent.click(within(screen.getByText("Product worker").closest("article")!)
-      .getByRole("button", { name: "Advanced" }));
-    expect(screen.getByRole("radio", { name: "Eu" })).toBeChecked();
-  });
-
-  it("shows a single Feishu assistant without a duplicate assistant list", async () => {
-    const feishuPayload = {
-      features: [{
-        name: "feishu",
-        display_name: "Feishu",
-        webui: "webui/index.tsx",
-        type: "channel",
-        enabled: true,
-        configured: true,
-        installed: true,
-        ready: true,
-        status: "enabled",
-        running: true,
-        runtime_status: "running",
-        install_supported: true,
-        requires_restart: true,
-        instances: [{
-          id: "default",
-          name: "nanobot",
-          display_name: "Support Bot",
-          avatar_url: "https://example.com/support.png",
-          enabled: true,
-          running: true,
-          runtime_status: "running",
-          configured: true,
-          config_values: { "channels.feishu.appId": "cli_support" },
-          configured_fields: [
-            "channels.feishu.appId",
-            "channels.feishu.appSecret",
-          ],
         }],
-      }],
-      enabled_count: 1,
-    };
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
+        enabled_count: 1,
+      };
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url === "/api/settings") return jsonResponse(settingsPayload());
         if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
         if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [], installed_count: 0 });
         if (url === "/api/settings/nanobot-features") return jsonResponse(feishuPayload);
         return { ok: false, status: 404, json: async () => ({}) } as Response;
-      }),
-    );
-    requestMutationMock.mockResolvedValueOnce(feishuPayload);
+      }));
+      requestMutationMock.mockResolvedValueOnce(feishuPayload);
 
-    renderSettingsView({ initialSection: "channels" });
+      renderSettingsView({ initialSection: "channels" });
 
-    fireEvent.click((await screen.findAllByRole("button", { name: /^View .+ settings$/ }))[0]);
-    await screen.findByText("Support Bot");
-    expect(screen.getAllByText("Support Bot")).toHaveLength(1);
-    expect(screen.getByRole("switch", { name: "Support Bot assistant" })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
-    expect(screen.getByLabelText("App ID")).toBeInTheDocument();
-    expect(document.querySelector('img[src="https://example.com/support.png"]')).toBeTruthy();
-  });
+      fireEvent.click((await screen.findAllByRole("button", { name: /^View .+ settings$/ }))[0]);
+      await screen.findByText("Support Bot");
+      expect(screen.getAllByText("Support Bot")).toHaveLength(1);
+      expect(screen.getByRole("switch", { name: "Support Bot assistant" })).toHaveAttribute("aria-checked", "true");
+      fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
+      expect(screen.getByLabelText("App ID")).toBeInTheDocument();
+      expect(document.querySelector('img[src="https://example.com/support.png"]')).toBeTruthy();
+      resetSubScenario();
+    }
 
-  it("does not call a configured Feishu assistant connected after runtime failure", async () => {
-    const runtimeError = "Channel failed to start. Check gateway logs.";
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
+    // 5. Does not call a configured Feishu assistant connected after runtime failure
+    {
+      const runtimeError = "Channel failed to start. Check gateway logs.";
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url === "/api/settings") return jsonResponse(settingsPayload());
         if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
@@ -1433,21 +1435,93 @@ describe("Settings channels", () => {
           });
         }
         return { ok: false, status: 404, json: async () => ({}) } as Response;
-      }),
-    );
+      }));
 
-    renderSettingsView({ initialSection: "channels" });
+      renderSettingsView({ initialSection: "channels" });
 
-    fireEvent.click((await screen.findAllByRole("button", { name: /^View .+ settings$/ }))[0]);
-    expect(screen.getAllByText("Failed").length).toBeGreaterThan(0);
-    expect(screen.getByText(runtimeError)).toBeInTheDocument();
-    expect(screen.getByRole("switch", { name: "test assistant" })).toBeChecked();
+      fireEvent.click((await screen.findAllByRole("button", { name: /^View .+ settings$/ }))[0]);
+      expect(screen.getAllByText("Failed").length).toBeGreaterThan(0);
+      expect(screen.getByText(runtimeError)).toBeInTheDocument();
+      expect(screen.getByRole("switch", { name: "test assistant" })).toBeChecked();
+    }
   });
 
-  it("preserves advanced field edits when collapsed and reopened with the keyboard", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
+  it("renders multi-instance channels, compact dialogs, and Discord configuration/prefill/collapse flows", async () => {
+    // 1. Renders external multi-instance channels from the shared contract
+    {
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === "/api/settings") return jsonResponse(settingsPayload());
+        if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
+        if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [], installed_count: 0 });
+        if (url === "/api/settings/nanobot-features") {
+          return jsonResponse({
+            features: [{
+              name: "multiplugin",
+              display_name: "Multi Plugin",
+              type: "channel",
+              enabled: true,
+              running: true,
+              runtime_status: "running",
+              configured: true,
+              installed: true,
+              ready: true,
+              status: "enabled",
+              install_supported: true,
+              requires_restart: false,
+              setup: {
+                fields: [
+                  channelSetupField("multiplugin", "token", "secret", { required: true }),
+                  channelSetupField("multiplugin", "region", "enum", {
+                    choices: ["eu", "us"],
+                    defaultValue: "us",
+                  }),
+                ],
+              },
+              instances: [
+                {
+                  id: "default",
+                  name: "Default worker",
+                  enabled: true,
+                  running: true,
+                  runtime_status: "running",
+                  configured: true,
+                  config_values: { "channels.multiplugin.region": "us" },
+                  configured_fields: ["channels.multiplugin.token"],
+                },
+                {
+                  id: "product",
+                  name: "Product worker",
+                  enabled: true,
+                  running: true,
+                  runtime_status: "running",
+                  configured: true,
+                  config_values: { "channels.multiplugin.region": "eu" },
+                  configured_fields: ["channels.multiplugin.token"],
+                },
+              ],
+            }],
+            enabled_count: 1,
+          });
+        }
+        return { ok: false, status: 404, json: async () => ({}) } as Response;
+      }));
+
+      renderSettingsView({ initialSection: "channels" });
+
+      fireEvent.click((await screen.findAllByRole("button", { name: /^View .+ settings$/ }))[0]);
+      expect(await screen.findByText("Default worker")).toBeInTheDocument();
+      expect(screen.getByRole("switch", { name: "Default worker instance" })).toHaveAttribute("aria-checked", "true");
+      expect(screen.getByRole("switch", { name: "Product worker instance" })).toHaveAttribute("aria-checked", "true");
+      fireEvent.click(within(screen.getByText("Product worker").closest("article")!)
+        .getByRole("button", { name: "Advanced" }));
+      expect(screen.getByRole("radio", { name: "Eu" })).toBeChecked();
+      resetSubScenario();
+    }
+
+    // 2. Preserves advanced field edits when collapsed and reopened with the keyboard
+    {
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url === "/api/settings") return jsonResponse(settingsPayload());
         if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
@@ -1471,40 +1545,38 @@ describe("Settings channels", () => {
           });
         }
         return { ok: false, status: 404, json: async () => ({}) } as Response;
-      }),
-    );
+      }));
 
-    renderSettingsView({ initialSection: "channels" });
+      renderSettingsView({ initialSection: "channels" });
 
-    fireEvent.click(await screen.findByRole("button", { name: "View Discord settings" }));
+      fireEvent.click(await screen.findByRole("button", { name: "View Discord settings" }));
 
-    const advanced = screen.getByRole("button", { name: "Advanced" });
-    advanced.focus();
-    await userEvent.setup().keyboard("[Enter]");
-    expect(advanced).toHaveAttribute("aria-expanded", "true");
-    const behavior = screen.getByRole("group", { name: "Group rules" });
-    expect(behavior).toBeVisible();
-    expect(within(behavior).getByRole("radio", { name: "Mentions only" })).toBeChecked();
-    expect(within(behavior).getByRole("radio", { name: "All messages" })).toBeInTheDocument();
+      const advanced = screen.getByRole("button", { name: "Advanced" });
+      advanced.focus();
+      await userEvent.setup().keyboard("[Enter]");
+      expect(advanced).toHaveAttribute("aria-expanded", "true");
+      const behavior = screen.getByRole("group", { name: "Group rules" });
+      expect(behavior).toBeVisible();
+      expect(within(behavior).getByRole("radio", { name: "Mentions only" })).toBeChecked();
+      expect(within(behavior).getByRole("radio", { name: "All messages" })).toBeInTheDocument();
 
-    fireEvent.click(within(behavior).getByRole("radio", { name: "All messages" }));
+      fireEvent.click(within(behavior).getByRole("radio", { name: "All messages" }));
+      expect(within(behavior).getByRole("radio", { name: "All messages" })).toBeChecked();
 
-    expect(within(behavior).getByRole("radio", { name: "All messages" })).toBeChecked();
+      fireEvent.click(advanced);
+      await waitFor(() => expect(advanced).toHaveAttribute("aria-expanded", "false"));
+      expect(behavior).not.toBeVisible();
+      advanced.focus();
+      await userEvent.setup().keyboard("[Space]");
+      expect(advanced).toHaveAttribute("aria-expanded", "true");
+      expect(behavior).toBeVisible();
+      expect(within(behavior).getByRole("radio", { name: "All messages" })).toBeChecked();
+      resetSubScenario();
+    }
 
-    fireEvent.click(advanced);
-    await waitFor(() => expect(advanced).toHaveAttribute("aria-expanded", "false"));
-    expect(behavior).not.toBeVisible();
-    advanced.focus();
-    await userEvent.setup().keyboard("[Space]");
-    expect(advanced).toHaveAttribute("aria-expanded", "true");
-    expect(behavior).toBeVisible();
-    expect(within(behavior).getByRole("radio", { name: "All messages" })).toBeChecked();
-  });
-
-  it("uses a list-to-detail navigation stack on compact screens", async () => {
-    vi.stubGlobal(
-      "matchMedia",
-      vi.fn((query: string) => ({
+    // 3. Uses a list-to-detail navigation stack on compact screens
+    {
+      vi.stubGlobal("matchMedia", vi.fn((query: string) => ({
         matches: false,
         media: query,
         onchange: null,
@@ -1513,11 +1585,8 @@ describe("Settings channels", () => {
         addListener: vi.fn(),
         removeListener: vi.fn(),
         dispatchEvent: vi.fn(),
-      })),
-    );
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
+      })));
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url === "/api/settings") return jsonResponse(settingsPayload());
         if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
@@ -1539,54 +1608,52 @@ describe("Settings channels", () => {
           });
         }
         return { ok: false, status: 404, json: async () => ({}) } as Response;
-      }),
-    );
+      }));
 
-    renderSettingsView({ initialSection: "channels" });
+      renderSettingsView({ initialSection: "channels" });
 
-    const emailRow = await screen.findByRole("button", { name: "View Email settings" });
-    expect(emailRow).toBeVisible();
-    expect(screen.getByRole("switch", { name: "Email channel" })).toBeInTheDocument();
+      const emailRow = await screen.findByRole("button", { name: "View Email settings" });
+      expect(emailRow).toBeVisible();
+      expect(screen.getByRole("switch", { name: "Email channel" })).toBeInTheDocument();
 
-    fireEvent.click(emailRow);
+      fireEvent.click(emailRow);
+      expect(screen.getByRole("dialog")).toHaveFocus();
+      expect(within(screen.getByRole("dialog")).getByRole("heading", { name: "Email" })).toBeVisible();
 
-    expect(screen.getByRole("dialog")).toHaveFocus();
-    expect(within(screen.getByRole("dialog")).getByRole("heading", { name: "Email" })).toBeVisible();
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      expect(screen.getByRole("button", { name: "View Email settings" })).toBeInTheDocument();
+      resetSubScenario();
+    }
 
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
-
-    expect(screen.getByRole("button", { name: "View Email settings" })).toBeInTheDocument();
-  });
-
-  it.each([true, false])("saves Discord credentials and reports whether they were applied (applied=%s)", async (applied) => {
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === "/api/settings") return jsonResponse(settingsPayload());
-      if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
-      if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [], installed_count: 0 });
-      if (url === "/api/settings/nanobot-features") {
-        return jsonResponse({
-          features: [{
-            name: "discord",
-            display_name: "Discord",
-            webui: "webui/index.ts",
-            type: "channel",
-            enabled: false,
-            configured: false,
-            installed: true,
-            ready: false,
-            status: "not_enabled",
-            install_supported: true,
-            requires_restart: true,
-            setup: channelSetupContract("discord"),
-          }],
-          enabled_count: 0,
-        });
-      }
-      return { ok: false, status: 404, json: async () => ({}) } as Response;
-    });
-    vi.stubGlobal("fetch", fetchMock);
-    const validation = {
+    // 4. Saves Discord credentials and reports whether they were applied (true and false)
+    for (const applied of [true, false]) {
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === "/api/settings") return jsonResponse(settingsPayload());
+        if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
+        if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [], installed_count: 0 });
+        if (url === "/api/settings/nanobot-features") {
+          return jsonResponse({
+            features: [{
+              name: "discord",
+              display_name: "Discord",
+              webui: "webui/index.ts",
+              type: "channel",
+              enabled: false,
+              configured: false,
+              installed: true,
+              ready: false,
+              status: "not_enabled",
+              install_supported: true,
+              requires_restart: true,
+              setup: channelSetupContract("discord"),
+            }],
+            enabled_count: 0,
+          });
+        }
+        return { ok: false, status: 404, json: async () => ({}) } as Response;
+      }));
+      const validation = {
         name: "discord",
         status: "ready",
         checks: [],
@@ -1594,101 +1661,186 @@ describe("Settings channels", () => {
         can_enable: true,
         requires_restart: false,
       };
-    const saved = {
+      const saved = {
+        name: "discord",
+        saved: true,
+        saved_keys: [
+          "channels.discord.token",
+          "channels.discord.allowChannels",
+          "channels.discord.groupPolicy",
+        ],
+        nanobot_features: {
+          features: [{
+            name: "discord",
+            display_name: "Discord",
+            webui: "webui/index.ts",
+            type: "channel",
+            enabled: true,
+            running: applied,
+            runtime_status: applied ? "running" : "failed",
+            configured: true,
+            installed: true,
+            ready: true,
+            status: "enabled",
+            install_supported: true,
+            requires_restart: true,
+            setup: channelSetupContract("discord"),
+          }],
+          enabled_count: 1,
+          requires_restart: !applied,
+          restart_required_reasons: applied ? [] : ["channel:discord"],
+          restart_required_sections: applied ? [] : ["runtime"],
+          last_action: { ok: applied, hot_reload: applied, message: applied ? "Started" : "Could not connect to Discord." },
+        },
+      };
+      requestMutationMock.mockImplementation(async (method, args) => {
+        if (method === "settings.channel.validate") return validation;
+        if (method === "settings.channel.configure" && args.enable) return saved;
+        return { name: "discord", saved: true };
+      });
+
+      renderSettingsView({ initialSection: "channels" });
+
+      fireEvent.click(await screen.findByRole("button", { name: "View Discord settings" }));
+      fireEvent.pointerDown(screen.getByRole("button", { name: "Help" }), { button: 0, ctrlKey: false });
+      expect(await screen.findByRole("menuitem", { name: "Open Discord setup" })).toHaveAttribute(
+        "href",
+        "https://nanobot.wiki/docs/0.2.2/getting-started/chat-apps#discord",
+      );
+      fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+      expect(screen.getByLabelText("Discord channel")).toBeEnabled();
+      fireEvent.change(screen.getByPlaceholderText("Discord bot token"), {
+        target: { value: "discord-token" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
+      fireEvent.change(screen.getByLabelText("Allowed channels"), {
+        target: { value: "123, 456" },
+      });
+      fireEvent.click(within(screen.getByRole("group", { name: "Group rules" })).getByRole(
+        "radio",
+        { name: "All messages" },
+      ));
+      fireEvent.click(screen.getByRole("switch", { name: "Enable channel" }));
+
+      await waitFor(() =>
+        expect(
+          requestMutationMock.mock.calls.some(([action]) => action === "settings.channel.configure"),
+        ).toBe(true),
+      );
+      expect(requestMutationMock).toHaveBeenCalledWith(
+        "settings.channel.configure",
+        {
           name: "discord",
-          saved: true,
-          saved_keys: [
-            "channels.discord.token",
-            "channels.discord.allowChannels",
-            "channels.discord.groupPolicy",
-          ],
-          nanobot_features: {
+          enable: true,
+          values: {
+            "channels.discord.token": "discord-token",
+            "channels.discord.allowChannels": "123, 456",
+            "channels.discord.groupPolicy": "open",
+          },
+        },
+        150_000,
+      );
+      if (applied) {
+        expect(await screen.findByText("Checked and enabled.")).toBeVisible();
+      } else {
+        expect(await screen.findByText("Could not connect to Discord.")).toBeVisible();
+        expect(screen.getByText("Settings saved.")).toBeVisible();
+        expect(screen.queryByText("Checked and enabled.")).not.toBeInTheDocument();
+      }
+      expect(screen.getByRole("switch", { name: "Enable channel" })).toBeChecked();
+      resetSubScenario();
+    }
+
+    // 5. Prefills saved channel config without exposing secrets
+    {
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === "/api/settings") return jsonResponse(settingsPayload());
+        if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
+        if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [], installed_count: 0 });
+        if (url === "/api/settings/nanobot-features") {
+          return jsonResponse({
             features: [{
               name: "discord",
               display_name: "Discord",
               webui: "webui/index.ts",
               type: "channel",
-              enabled: true,
-              running: applied,
-              runtime_status: applied ? "running" : "failed",
+              enabled: false,
               configured: true,
               installed: true,
-              ready: true,
-              status: "enabled",
+              ready: false,
+              status: "not_enabled",
               install_supported: true,
               requires_restart: true,
+              config_values: {
+                "channels.discord.allowChannels": "123, 456",
+                "channels.discord.groupPolicy": "open",
+              },
+              configured_fields: [
+                "channels.discord.token",
+                "channels.discord.allowChannels",
+                "channels.discord.groupPolicy",
+              ],
               setup: channelSetupContract("discord"),
             }],
-            enabled_count: 1,
-            requires_restart: !applied,
-            restart_required_reasons: applied ? [] : ["channel:discord"],
-            restart_required_sections: applied ? [] : ["runtime"],
-            last_action: { ok: applied, hot_reload: applied, message: applied ? "Started" : "Could not connect to Discord." },
-          },
-      };
-    requestMutationMock.mockImplementation(async (method, args) => {
-      if (method === "settings.channel.validate") return validation;
-      if (method === "settings.channel.configure" && args.enable) return saved;
-      return { name: "discord", saved: true };
-    });
+            enabled_count: 0,
+          });
+        }
+        return { ok: false, status: 404, json: async () => ({}) } as Response;
+      }));
+      requestMutationMock.mockResolvedValueOnce({
+        features: [{
+          name: "discord",
+          display_name: "Discord",
+          webui: "webui/index.ts",
+          type: "channel",
+          enabled: true,
+          configured: true,
+          installed: true,
+          ready: true,
+          status: "enabled",
+          install_supported: true,
+          requires_restart: true,
+          setup: channelSetupContract("discord"),
+        }],
+        enabled_count: 1,
+        requires_restart: false,
+      });
 
-    renderSettingsView({ initialSection: "channels" });
+      renderSettingsView({ initialSection: "channels" });
 
-    fireEvent.click(await screen.findByRole("button", { name: "View Discord settings" }));
-    fireEvent.pointerDown(screen.getByRole("button", { name: "Help" }), { button: 0, ctrlKey: false });
-    expect(await screen.findByRole("menuitem", { name: "Open Discord setup" })).toHaveAttribute(
-      "href",
-      "https://nanobot.wiki/docs/0.2.2/getting-started/chat-apps#discord",
-    );
-    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
-    expect(screen.getByLabelText("Discord channel")).toBeEnabled();
-    fireEvent.change(screen.getByPlaceholderText("Discord bot token"), {
-      target: { value: "discord-token" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
-    fireEvent.change(screen.getByLabelText("Allowed channels"), {
-      target: { value: "123, 456" },
-    });
-    fireEvent.click(within(screen.getByRole("group", { name: "Group rules" })).getByRole(
-      "radio",
-      { name: "All messages" },
-    ));
-    fireEvent.click(screen.getByRole("switch", { name: "Enable channel" }));
+      fireEvent.click(await screen.findByRole("button", { name: "View Discord settings" }));
+      expect(screen.getByLabelText("Discord channel")).toHaveAttribute("aria-checked", "false");
+      expect(screen.getByLabelText("Discord channel")).toBeEnabled();
+      const savedSecret = screen.getByPlaceholderText("Saved secret");
+      expect(savedSecret).toHaveValue("");
+      expect(savedSecret).toHaveAttribute("autocomplete", "new-password");
+      expect(savedSecret.closest("form")).not.toBeNull();
+      expect(screen.queryByDisplayValue("discord-secret-token")).not.toBeInTheDocument();
 
-    await waitFor(() =>
-      expect(
-        requestMutationMock.mock.calls.some(([action]) => (
-          action === "settings.channel.configure"
-        )),
-      ).toBe(true),
-    );
-    expect(requestMutationMock).toHaveBeenCalledWith(
-      "settings.channel.configure",
-      {
-        name: "discord",
-        enable: true,
-        values: {
-          "channels.discord.token": "discord-token",
-          "channels.discord.allowChannels": "123, 456",
-          "channels.discord.groupPolicy": "open",
-        },
-      },
-      150_000,
-    );
-    if (applied) {
-      expect(await screen.findByText("Checked and enabled.")).toBeVisible();
-    } else {
-      expect(await screen.findByText("Could not connect to Discord.")).toBeVisible();
-      expect(screen.getByText("Settings saved.")).toBeVisible();
-      expect(screen.queryByText("Checked and enabled.")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
+      expect(screen.getByLabelText("Allowed channels")).toHaveValue("123, 456");
+      expect(within(screen.getByRole("group", { name: "Group rules" })).getByRole(
+        "radio",
+        { name: "All messages" },
+      )).toBeChecked();
+
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      fireEvent.click(screen.getByLabelText("Discord channel"));
+      await waitFor(() =>
+        expect(requestMutationMock).toHaveBeenCalledWith(
+          "settings.feature.enable",
+          { name: "discord" },
+          150_000,
+        ),
+      );
     }
-    expect(screen.getByRole("switch", { name: "Enable channel" })).toBeChecked();
   });
 
-  it("requires Email consent to be granted before validating or enabling", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
+  it("validates Email consent, commits edits on blur before closing, and preserves focused advanced edits", async () => {
+    // 1. Requires Email consent to be granted before validating or enabling
+    {
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url === "/api/settings") return jsonResponse(settingsPayload());
         if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
@@ -1713,118 +1865,117 @@ describe("Settings channels", () => {
           });
         }
         return { ok: false, status: 404, json: async () => ({}) } as Response;
-      }),
-    );
-    requestMutationMock.mockImplementation(async (action: string) => {
-      if (action === "settings.channel.validate") {
-        return {
-          name: "email",
-          status: "ready",
-          checks: [],
-          missing_fields: [],
-          can_enable: true,
-          requires_restart: false,
-        };
-      }
-      if (action === "settings.channel.configure") {
-        return {
-          name: "email",
-          saved: true,
-          saved_keys: [
-            "channels.email.consentGranted",
-            "channels.email.imapHost",
-            "channels.email.imapUsername",
-            "channels.email.imapPassword",
-            "channels.email.smtpHost",
-            "channels.email.smtpUsername",
-            "channels.email.smtpPassword",
-          ],
-        };
-      }
-      return settingsPayload();
-    });
+      }));
+      requestMutationMock.mockImplementation(async (action: string) => {
+        if (action === "settings.channel.validate") {
+          return {
+            name: "email",
+            status: "ready",
+            checks: [],
+            missing_fields: [],
+            can_enable: true,
+            requires_restart: false,
+          };
+        }
+        if (action === "settings.channel.configure") {
+          return {
+            name: "email",
+            saved: true,
+            saved_keys: [
+              "channels.email.consentGranted",
+              "channels.email.imapHost",
+              "channels.email.imapUsername",
+              "channels.email.imapPassword",
+              "channels.email.smtpHost",
+              "channels.email.smtpUsername",
+              "channels.email.smtpPassword",
+            ],
+          };
+        }
+        return settingsPayload();
+      });
 
-    renderSettingsView({ initialSection: "channels" });
+      renderSettingsView({ initialSection: "channels" });
 
-    fireEvent.click(await screen.findByRole("button", { name: "View Email settings" }));
-    expect(screen.getByText("Receiving mail")).toBeInTheDocument();
-    expect(screen.getByText("Sending mail")).toBeInTheDocument();
-    expect(screen.getByText("Quick fill")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Gmail" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Outlook" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "iCloud" })).toBeVisible();
-    expect(screen.getByText("Enable channel", { selector: "label > span" })).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
-    const trustedServices = screen.getByLabelText("Trusted authentication services");
-    expect(trustedServices).toBeVisible();
-    fireEvent.change(trustedServices, { target: { value: "mx.receiver.example" } });
-    fireEvent.change(screen.getByLabelText("IMAP host"), { target: { value: "imap.custom.test" } });
-    fireEvent.click(screen.getByRole("button", { name: "Gmail" }));
-    expect(screen.getByLabelText("IMAP host")).toHaveValue("imap.custom.test");
-    expect(screen.getByLabelText("SMTP host")).toHaveValue("smtp.gmail.com");
-    fireEvent.click(screen.getByRole("button", { name: "Outlook" }));
-    expect(screen.getByLabelText("SMTP host")).toHaveValue("smtp.gmail.com");
-    fireEvent.change(screen.getByLabelText("IMAP host"), { target: { value: "imap.example.com" } });
-    fireEvent.change(screen.getByLabelText("IMAP username"), { target: { value: "bot@example.com" } });
-    fireEvent.change(screen.getByLabelText("IMAP password"), { target: { value: "imap-secret" } });
-    fireEvent.change(screen.getByLabelText("SMTP host"), { target: { value: "smtp.example.com" } });
-    fireEvent.change(screen.getByLabelText("SMTP username"), { target: { value: "bot@example.com" } });
-    fireEvent.change(screen.getByLabelText("SMTP password"), { target: { value: "smtp-secret" } });
+      fireEvent.click(await screen.findByRole("button", { name: "View Email settings" }));
+      expect(screen.getByText("Receiving mail")).toBeInTheDocument();
+      expect(screen.getByText("Sending mail")).toBeInTheDocument();
+      expect(screen.getByText("Quick fill")).toBeVisible();
+      expect(screen.getByRole("button", { name: "Gmail" })).toBeVisible();
+      expect(screen.getByRole("button", { name: "Outlook" })).toBeVisible();
+      expect(screen.getByRole("button", { name: "iCloud" })).toBeVisible();
+      expect(screen.getByText("Enable channel", { selector: "label > span" })).toBeVisible();
+      fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
+      const trustedServices = screen.getByLabelText("Trusted authentication services");
+      expect(trustedServices).toBeVisible();
+      fireEvent.change(trustedServices, { target: { value: "mx.receiver.example" } });
+      fireEvent.change(screen.getByLabelText("IMAP host"), { target: { value: "imap.custom.test" } });
+      fireEvent.click(screen.getByRole("button", { name: "Gmail" }));
+      expect(screen.getByLabelText("IMAP host")).toHaveValue("imap.custom.test");
+      expect(screen.getByLabelText("SMTP host")).toHaveValue("smtp.gmail.com");
+      fireEvent.click(screen.getByRole("button", { name: "Outlook" }));
+      expect(screen.getByLabelText("SMTP host")).toHaveValue("smtp.gmail.com");
+      fireEvent.change(screen.getByLabelText("IMAP host"), { target: { value: "imap.example.com" } });
+      fireEvent.change(screen.getByLabelText("IMAP username"), { target: { value: "bot@example.com" } });
+      fireEvent.change(screen.getByLabelText("IMAP password"), { target: { value: "imap-secret" } });
+      fireEvent.change(screen.getByLabelText("SMTP host"), { target: { value: "smtp.example.com" } });
+      fireEvent.change(screen.getByLabelText("SMTP username"), { target: { value: "bot@example.com" } });
+      fireEvent.change(screen.getByLabelText("SMTP password"), { target: { value: "smtp-secret" } });
 
-    const consentGroup = screen.getByRole("group", { name: "Email access" });
-    const notGranted = within(consentGroup).getByRole("radio", { name: "Not granted" });
-    const granted = within(consentGroup).getByRole("radio", { name: "Granted" });
-    expect(notGranted).toBeChecked();
+      const consentGroup = screen.getByRole("group", { name: "Email access" });
+      const notGranted = within(consentGroup).getByRole("radio", { name: "Not granted" });
+      const granted = within(consentGroup).getByRole("radio", { name: "Granted" });
+      expect(notGranted).toBeChecked();
 
-    fireEvent.click(screen.getByRole("switch", { name: "Enable channel" }));
+      fireEvent.click(screen.getByRole("switch", { name: "Enable channel" }));
 
-    await waitFor(() => expect(granted).toHaveFocus());
-    expect(consentGroup).toHaveAttribute("aria-invalid", "true");
-    expect(notGranted).toHaveAttribute("aria-invalid", "true");
-    expect(granted).toHaveAttribute("aria-invalid", "true");
-    expect(screen.getByText("Required to complete setup.")).toBeInTheDocument();
-    expect(requestMutationMock.mock.calls.some(([action, args]) => (
-      action === "settings.channel.validate" || (action === "settings.channel.configure" && args.enable === true)
-    ))).toBe(false);
+      await waitFor(() => expect(granted).toHaveFocus());
+      expect(consentGroup).toHaveAttribute("aria-invalid", "true");
+      expect(notGranted).toHaveAttribute("aria-invalid", "true");
+      expect(granted).toHaveAttribute("aria-invalid", "true");
+      expect(screen.getByText("Required to complete setup.")).toBeInTheDocument();
+      expect(requestMutationMock.mock.calls.some(([action, args]) => (
+        action === "settings.channel.validate" || (action === "settings.channel.configure" && args.enable === true)
+      ))).toBe(false);
 
-    fireEvent.click(granted);
+      fireEvent.click(granted);
 
-    expect(consentGroup).toHaveAttribute("aria-invalid", "false");
-    expect(notGranted).toHaveAttribute("aria-invalid", "false");
-    expect(granted).toHaveAttribute("aria-invalid", "false");
-    expect(screen.queryByText("Required to complete setup.")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("switch", { name: "Enable channel" }));
+      expect(consentGroup).toHaveAttribute("aria-invalid", "false");
+      expect(notGranted).toHaveAttribute("aria-invalid", "false");
+      expect(granted).toHaveAttribute("aria-invalid", "false");
+      expect(screen.queryByText("Required to complete setup.")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("switch", { name: "Enable channel" }));
 
-    await waitFor(() =>
-      expect(requestMutationMock).toHaveBeenCalledWith(
-        "settings.channel.validate",
-        expect.objectContaining({
-          name: "email",
-          values: expect.objectContaining({
-            "channels.email.consentGranted": "true",
-            "channels.email.trustedAuthservIds": "mx.receiver.example",
+      await waitFor(() =>
+        expect(requestMutationMock).toHaveBeenCalledWith(
+          "settings.channel.validate",
+          expect.objectContaining({
+            name: "email",
+            values: expect.objectContaining({
+              "channels.email.consentGranted": "true",
+              "channels.email.trustedAuthservIds": "mx.receiver.example",
+            }),
           }),
-        }),
-        20_000,
-      ),
-    );
-    await waitFor(() =>
-      expect(requestMutationMock).toHaveBeenCalledWith(
-        "settings.channel.configure",
-        expect.objectContaining({ name: "email", enable: true }),
-        150_000,
-      ),
-    );
-  });
+          20_000,
+        ),
+      );
+      await waitFor(() =>
+        expect(requestMutationMock).toHaveBeenCalledWith(
+          "settings.channel.configure",
+          expect.objectContaining({ name: "email", enable: true }),
+          150_000,
+        ),
+      );
+      resetSubScenario();
+    }
 
-  it("commits Email edits on blur and waits for the save before closing", async () => {
-    let resolveConfigure: ((value: Record<string, unknown>) => void) | undefined;
-    const configureResult = new Promise<Record<string, unknown>>((resolve) => {
-      resolveConfigure = resolve;
-    });
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
+    // 2. Commits Email edits on blur and waits for the save before closing
+    {
+      let resolveConfigure: ((value: Record<string, unknown>) => void) | undefined;
+      const configureResult = new Promise<Record<string, unknown>>((resolve) => {
+        resolveConfigure = resolve;
+      });
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url === "/api/settings") return jsonResponse(settingsPayload());
         if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
@@ -1836,271 +1987,145 @@ describe("Settings channels", () => {
           });
         }
         return { ok: false, status: 404, json: async () => ({}) } as Response;
-      }),
-    );
-    requestMutationMock.mockImplementation((action: string) => {
-      if (action === "settings.channel.configure") return configureResult;
-      return Promise.resolve(settingsPayload());
-    });
+      }));
+      requestMutationMock.mockImplementation((action: string) => {
+        if (action === "settings.channel.configure") return configureResult;
+        return Promise.resolve(settingsPayload());
+      });
 
-    renderSettingsView({ initialSection: "channels" });
+      renderSettingsView({ initialSection: "channels" });
 
-    fireEvent.click(await screen.findByRole("button", { name: "View Email settings" }));
-    const dialog = screen.getByRole("dialog");
-    expect(within(dialog).queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Advanced" }));
-    expect(within(dialog).queryByRole("button", { name: "Gmail" })).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("IMAP host"), {
-      target: { value: "imap.changed.example.com" },
-    });
-    fireEvent.blur(screen.getByLabelText("IMAP host"));
+      fireEvent.click(await screen.findByRole("button", { name: "View Email settings" }));
+      const dialog = screen.getByRole("dialog");
+      expect(within(dialog).queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+      fireEvent.click(within(dialog).getByRole("button", { name: "Advanced" }));
+      expect(within(dialog).queryByRole("button", { name: "Gmail" })).not.toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText("IMAP host"), {
+        target: { value: "imap.changed.example.com" },
+      });
+      fireEvent.blur(screen.getByLabelText("IMAP host"));
 
-    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
-      "settings.channel.configure",
-      expect.objectContaining({
-        name: "email",
-        values: expect.objectContaining({
-          "channels.email.imapHost": "imap.changed.example.com",
+      await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+        "settings.channel.configure",
+        expect.objectContaining({
+          name: "email",
+          values: expect.objectContaining({
+            "channels.email.imapHost": "imap.changed.example.com",
+          }),
         }),
-      }),
-      150_000,
-    ));
-    const savedValues = requestMutationMock.mock.calls.find(
-      ([action]) => action === "settings.channel.configure",
-    )?.[1].values;
-    expect(savedValues).not.toHaveProperty(["channels.email.imapPassword"]);
-    expect(savedValues).not.toHaveProperty(["channels.email.smtpPassword"]);
-    expect(within(dialog).getByText("Saving")).toBeVisible();
-
-    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
-
-    await act(async () => {
-      resolveConfigure?.({ name: "email", saved: true, saved_keys: ["channels.email.imapHost"] });
-      await configureResult;
-    });
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-  });
-
-  it("keeps focused Email advanced edits unsaved when an earlier blur save completes", async () => {
-    const user = userEvent.setup();
-    let resolveConfigure: ((value: Record<string, unknown>) => void) | undefined;
-    const configureResult = new Promise<Record<string, unknown>>((resolve) => {
-      resolveConfigure = resolve;
-    });
-    const emailFeature = configuredEmailFeature();
-    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === "/api/settings") return jsonResponse(settingsPayload());
-      if (url === "/api/settings/nanobot-features") {
-        return jsonResponse({ features: [emailFeature], enabled_count: 1 });
-      }
-      return jsonResponse({});
-    }));
-    requestMutationMock
-      .mockResolvedValue({ name: "email", saved: true, saved_keys: ["channels.email.trustedAuthservIds"] })
-      .mockReturnValueOnce(configureResult);
-
-    renderSettingsView({ initialSection: "channels" });
-    await user.click(await screen.findByRole("button", { name: "View Email settings" }));
-    await user.click(screen.getByRole("button", { name: "Advanced" }));
-    const fromAddress = screen.getByRole("textbox", { name: "From address" });
-    const trustedServices = screen.getByRole("textbox", { name: "Trusted authentication services" });
-
-    await user.type(fromAddress, "changed@example.com");
-    expect(requestMutationMock).not.toHaveBeenCalled();
-    await user.click(trustedServices);
-    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledTimes(1));
-    expect(requestMutationMock).toHaveBeenNthCalledWith(
-      1,
-      "settings.channel.configure",
-      {
-        name: "email",
-        values: expect.objectContaining({ "channels.email.fromAddress": "changed@example.com" }),
-      },
-      150_000,
-    );
-    expect(requestMutationMock.mock.calls[0][1].values).not.toHaveProperty("channels.email.trustedAuthservIds");
-    expect(screen.getByText("Saving")).toBeVisible();
-
-    await user.type(trustedServices, "mx.receiver.example");
-    expect(trustedServices).toHaveFocus();
-    expect(requestMutationMock).toHaveBeenCalledTimes(1);
-    await act(async () => {
-      resolveConfigure?.({ name: "email", saved: true, saved_keys: ["channels.email.fromAddress"] });
-      await configureResult;
-    });
-
-    expect(trustedServices).toHaveFocus();
-    expect(trustedServices).toHaveValue("mx.receiver.example");
-    expect(requestMutationMock).toHaveBeenCalledTimes(1);
-
-    await user.tab();
-    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledTimes(2));
-    expect(requestMutationMock).toHaveBeenNthCalledWith(
-      2,
-      "settings.channel.configure",
-      {
-        name: "email",
-        values: expect.objectContaining({
-          "channels.email.fromAddress": "changed@example.com",
-          "channels.email.trustedAuthservIds": "mx.receiver.example",
-        }),
-      },
-      150_000,
-    );
-  });
-
-  it("prefills saved channel config without exposing secrets", async () => {
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === "/api/settings") return jsonResponse(settingsPayload());
-      if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
-      if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [], installed_count: 0 });
-      if (url === "/api/settings/nanobot-features") {
-        return jsonResponse({
-          features: [{
-            name: "discord",
-            display_name: "Discord",
-            webui: "webui/index.ts",
-            type: "channel",
-            enabled: false,
-            configured: true,
-            installed: true,
-            ready: false,
-            status: "not_enabled",
-            install_supported: true,
-            requires_restart: true,
-            config_values: {
-              "channels.discord.allowChannels": "123, 456",
-              "channels.discord.groupPolicy": "open",
-            },
-            configured_fields: [
-              "channels.discord.token",
-              "channels.discord.allowChannels",
-              "channels.discord.groupPolicy",
-            ],
-            setup: channelSetupContract("discord"),
-          }],
-          enabled_count: 0,
-        });
-      }
-      return { ok: false, status: 404, json: async () => ({}) } as Response;
-    });
-    vi.stubGlobal("fetch", fetchMock);
-    requestMutationMock.mockResolvedValueOnce({
-      features: [{
-        name: "discord",
-        display_name: "Discord",
-        webui: "webui/index.ts",
-        type: "channel",
-        enabled: true,
-        configured: true,
-        installed: true,
-        ready: true,
-        status: "enabled",
-        install_supported: true,
-        requires_restart: true,
-        setup: channelSetupContract("discord"),
-      }],
-      enabled_count: 1,
-      requires_restart: false,
-    });
-
-    renderSettingsView({ initialSection: "channels" });
-
-    fireEvent.click(await screen.findByRole("button", { name: "View Discord settings" }));
-    expect(screen.getByLabelText("Discord channel")).toHaveAttribute(
-      "aria-checked",
-      "false",
-    );
-    expect(screen.getByLabelText("Discord channel")).toBeEnabled();
-    const savedSecret = screen.getByPlaceholderText("Saved secret");
-    expect(savedSecret).toHaveValue("");
-    expect(savedSecret).toHaveAttribute("autocomplete", "new-password");
-    expect(savedSecret.closest("form")).not.toBeNull();
-    expect(screen.queryByDisplayValue("discord-secret-token")).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
-    expect(screen.getByLabelText("Allowed channels")).toHaveValue("123, 456");
-    expect(within(screen.getByRole("group", { name: "Group rules" })).getByRole(
-      "radio",
-      { name: "All messages" },
-    )).toBeChecked();
-
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    fireEvent.click(screen.getByLabelText("Discord channel"));
-    await waitFor(() =>
-      expect(requestMutationMock).toHaveBeenCalledWith(
-        "settings.feature.enable",
-        { name: "discord" },
         150_000,
-      ),
-    );
-  });
+      ));
+      const savedValues = requestMutationMock.mock.calls.find(
+        ([action]) => action === "settings.channel.configure",
+      )?.[1].values;
+      expect(savedValues).not.toHaveProperty(["channels.email.imapPassword"]);
+      expect(savedValues).not.toHaveProperty(["channels.email.smtpPassword"]);
+      expect(within(dialog).getByText("Saving")).toBeVisible();
 
-  it("shows an actionable credential guide for Telegram", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+      await act(async () => {
+        resolveConfigure?.({ name: "email", saved: true, saved_keys: ["channels.email.imapHost"] });
+        await configureResult;
+      });
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      resetSubScenario();
+    }
+
+    // 3. Keeps focused Email advanced edits unsaved when an earlier blur save completes
+    {
+      const user = userEvent.setup();
+      let resolveConfigure: ((value: Record<string, unknown>) => void) | undefined;
+      const configureResult = new Promise<Record<string, unknown>>((resolve) => {
+        resolveConfigure = resolve;
+      });
+      const emailFeature = configuredEmailFeature();
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url === "/api/settings") return jsonResponse(settingsPayload());
-        if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
-        if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [], installed_count: 0 });
         if (url === "/api/settings/nanobot-features") {
-          return jsonResponse({
-            features: [{
-              name: "telegram",
-              display_name: "Telegram",
-              webui: "webui/index.ts",
-              type: "channel",
-              enabled: false,
-              installed: true,
-              ready: false,
-              status: "not_enabled",
-              install_supported: true,
-              requires_restart: true,
-            }],
-            enabled_count: 0,
-          });
+          return jsonResponse({ features: [emailFeature], enabled_count: 1 });
         }
-        return { ok: false, status: 404, json: async () => ({}) } as Response;
-      }),
-    );
+        return jsonResponse({});
+      }));
+      requestMutationMock
+        .mockResolvedValue({ name: "email", saved: true, saved_keys: ["channels.email.trustedAuthservIds"] })
+        .mockReturnValueOnce(configureResult);
 
-    renderSettingsView({ initialSection: "channels" });
+      renderSettingsView({ initialSection: "channels" });
+      await user.click(await screen.findByRole("button", { name: "View Email settings" }));
+      await user.click(screen.getByRole("button", { name: "Advanced" }));
+      const fromAddress = screen.getByRole("textbox", { name: "From address" });
+      const trustedServices = screen.getByRole("textbox", { name: "Trusted authentication services" });
 
-    fireEvent.click(await screen.findByRole("button", { name: "View Telegram settings" }));
-    fireEvent.pointerDown(screen.getByRole("button", { name: "Help" }), { button: 0, ctrlKey: false });
-    expect(await screen.findByRole("menuitem", { name: "Open Telegram setup" })).toHaveAttribute(
-      "href",
-      "https://nanobot.wiki/docs/0.2.2/getting-started/chat-apps#telegram",
-    );
-    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+      await user.type(fromAddress, "changed@example.com");
+      expect(requestMutationMock).not.toHaveBeenCalled();
+      await user.click(trustedServices);
+      await waitFor(() => expect(requestMutationMock).toHaveBeenCalledTimes(1));
+      expect(requestMutationMock).toHaveBeenNthCalledWith(
+        1,
+        "settings.channel.configure",
+        {
+          name: "email",
+          values: expect.objectContaining({ "channels.email.fromAddress": "changed@example.com" }),
+        },
+        150_000,
+      );
+      expect(requestMutationMock.mock.calls[0][1].values).not.toHaveProperty("channels.email.trustedAuthservIds");
+      expect(screen.getByText("Saving")).toBeVisible();
+
+      await user.type(trustedServices, "mx.receiver.example");
+      expect(trustedServices).toHaveFocus();
+      expect(requestMutationMock).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        resolveConfigure?.({ name: "email", saved: true, saved_keys: ["channels.email.fromAddress"] });
+        await configureResult;
+      });
+
+      expect(trustedServices).toHaveFocus();
+      expect(trustedServices).toHaveValue("mx.receiver.example");
+      expect(requestMutationMock).toHaveBeenCalledTimes(1);
+
+      await user.tab();
+      await waitFor(() => expect(requestMutationMock).toHaveBeenCalledTimes(2));
+      expect(requestMutationMock).toHaveBeenNthCalledWith(
+        2,
+        "settings.channel.configure",
+        {
+          name: "email",
+          values: expect.objectContaining({
+            "channels.email.fromAddress": "changed@example.com",
+            "channels.email.trustedAuthservIds": "mx.receiver.example",
+          }),
+        },
+        150_000,
+      );
+    }
   });
 
-  it("opens channel setup guides from the help menu", async () => {
-    const channels = [
-      ["telegram", "Telegram", "Open Telegram setup"],
-      ["feishu", "Feishu", "Open Feishu setup"],
-      ["slack", "Slack", "Open Slack setup"],
-      ["discord", "Discord", "Open Discord setup"],
-      ["email", "Email", "Open Email setup"],
-      ["matrix", "Matrix", "Open Matrix setup"],
-      ["whatsapp", "WhatsApp", "Open WhatsApp setup"],
-      ["dingtalk", "DingTalk", "Open DingTalk setup"],
-      ["wecom", "WeCom", "Open WeCom setup"],
-      ["weixin", "WeChat", "Open WeChat setup"],
-      ["qq", "QQ", "Open QQ setup"],
-      ["signal", "Signal", "Open Signal setup"],
-      ["msteams", "Microsoft Teams", "Open Teams setup"],
-      ["napcat", "NapCat", "Open NapCat setup"],
-      ["mochat", "MoChat", "Open MoChat setup guide"],
-    ] as const;
+  it("opens channel setup guides from Help menus and uses radio choices for enum and boolean fields", async () => {
+    // 1. Channel setup guides across all 15 channels (including Telegram's exact URL)
+    {
+      const channels = [
+        ["telegram", "Telegram", "Open Telegram setup"],
+        ["feishu", "Feishu", "Open Feishu setup"],
+        ["slack", "Slack", "Open Slack setup"],
+        ["discord", "Discord", "Open Discord setup"],
+        ["email", "Email", "Open Email setup"],
+        ["matrix", "Matrix", "Open Matrix setup"],
+        ["whatsapp", "WhatsApp", "Open WhatsApp setup"],
+        ["dingtalk", "DingTalk", "Open DingTalk setup"],
+        ["wecom", "WeCom", "Open WeCom setup"],
+        ["weixin", "WeChat", "Open WeChat setup"],
+        ["qq", "QQ", "Open QQ setup"],
+        ["signal", "Signal", "Open Signal setup"],
+        ["msteams", "Microsoft Teams", "Open Teams setup"],
+        ["napcat", "NapCat", "Open NapCat setup"],
+        ["mochat", "MoChat", "Open MoChat setup guide"],
+      ] as const;
 
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url === "/api/settings") return jsonResponse(settingsPayload());
         if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
@@ -2123,25 +2148,28 @@ describe("Settings channels", () => {
           });
         }
         return { ok: false, status: 404, json: async () => ({}) } as Response;
-      }),
-    );
+      }));
 
-    renderSettingsView({ initialSection: "channels" });
+      renderSettingsView({ initialSection: "channels" });
 
-    for (const [, displayName, guideLabel] of channels) {
-      fireEvent.click(await screen.findByRole("button", { name: `View ${displayName} settings` }));
-      fireEvent.pointerDown(screen.getByRole("button", { name: "Help" }), { button: 0, ctrlKey: false });
-      const guide = await screen.findByRole("menuitem", { name: guideLabel });
-      expect(guide).toHaveAttribute("href", expect.stringMatching(/^https:\/\//));
-      fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
-      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      for (const [name, displayName, guideLabel] of channels) {
+        fireEvent.click(await screen.findByRole("button", { name: `View ${displayName} settings` }));
+        fireEvent.pointerDown(screen.getByRole("button", { name: "Help" }), { button: 0, ctrlKey: false });
+        const guide = await screen.findByRole("menuitem", { name: guideLabel });
+        if (name === "telegram") {
+          expect(guide).toHaveAttribute("href", "https://nanobot.wiki/docs/0.2.2/getting-started/chat-apps#telegram");
+        } else {
+          expect(guide, name).toHaveAttribute("href", expect.stringMatching(/^https:\/\//));
+        }
+        fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+        fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      }
+      resetSubScenario();
     }
-  });
 
-  it("uses choices for channel enum and boolean fields", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
+    // 2. Uses choices for channel enum and boolean fields
+    {
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url === "/api/settings") return jsonResponse(settingsPayload());
         if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
@@ -2165,58 +2193,58 @@ describe("Settings channels", () => {
           });
         }
         return { ok: false, status: 404, json: async () => ({}) } as Response;
-      }),
-    );
+      }));
 
-    renderSettingsView({ initialSection: "channels" });
+      renderSettingsView({ initialSection: "channels" });
 
-    fireEvent.click(await screen.findByRole("button", { name: "View Email settings" }));
-    const consent = screen.getByRole("group", { name: "Email access" });
-    expect(within(consent).getByRole("radio", { name: "Not granted" })).toBeChecked();
-    expect(within(consent).getByRole("radio", { name: "Granted" })).toBeInTheDocument();
+      fireEvent.click(await screen.findByRole("button", { name: "View Email settings" }));
+      const consent = screen.getByRole("group", { name: "Email access" });
+      expect(within(consent).getByRole("radio", { name: "Not granted" })).toBeChecked();
+      expect(within(consent).getByRole("radio", { name: "Granted" })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    fireEvent.click(screen.getByRole("button", { name: "View Feishu settings" }));
-    fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
-    const region = screen.getByRole("group", { name: "Region" });
-    expect(within(region).getByRole("radio", { name: "Feishu" })).toBeChecked();
-    expect(within(region).getByRole("radio", { name: "Lark" })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      fireEvent.click(screen.getByRole("button", { name: "View Feishu settings" }));
+      fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
+      const region = screen.getByRole("group", { name: "Region" });
+      expect(within(region).getByRole("radio", { name: "Feishu" })).toBeChecked();
+      expect(within(region).getByRole("radio", { name: "Lark" })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    fireEvent.click(screen.getByRole("button", { name: "View Matrix settings" }));
-    expect(screen.getByText("Credential method")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
-    const matrixBehavior = screen.getByRole("group", { name: "Group rules" });
-    expect(within(matrixBehavior).getByRole("radio", { name: "All messages" })).toBeChecked();
-    expect(within(matrixBehavior).getByRole("radio", { name: "Allowlist" })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      fireEvent.click(screen.getByRole("button", { name: "View Matrix settings" }));
+      expect(screen.getByText("Credential method")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
+      const matrixBehavior = screen.getByRole("group", { name: "Group rules" });
+      expect(within(matrixBehavior).getByRole("radio", { name: "All messages" })).toBeChecked();
+      expect(within(matrixBehavior).getByRole("radio", { name: "Allowlist" })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    fireEvent.click(screen.getByRole("button", { name: "View QQ settings" }));
-    fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
-    const format = screen.getByRole("group", { name: "Message format" });
-    expect(within(format).getByRole("radio", { name: "Plain text" })).toBeChecked();
-    expect(within(format).getByRole("radio", { name: "Markdown" })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      fireEvent.click(screen.getByRole("button", { name: "View QQ settings" }));
+      fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
+      const format = screen.getByRole("group", { name: "Message format" });
+      expect(within(format).getByRole("radio", { name: "Plain text" })).toBeChecked();
+      expect(within(format).getByRole("radio", { name: "Markdown" })).toBeInTheDocument();
+    }
   });
 
-  it("connects QQ by QR scan and fills AppID from saved credentials", async () => {
-    const qqFeature: NanobotFeatureInfo = {
-      name: "qq",
-      display_name: "QQ",
-      webui: "webui/index.tsx",
-      type: "channel",
-      enabled: false,
-      configured: false,
-      installed: true,
-      ready: false,
-      status: "not_enabled",
-      install_supported: true,
-      requires_restart: false,
-      setup: channelSetupContract("qq"),
-    };
-    let currentFeature = qqFeature;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
+  it("connects QQ by QR scan and handles saved setup, manual credentials, and rebind confirmation", async () => {
+    // 1. Connects QQ by QR scan and fills AppID from saved credentials
+    {
+      const qqFeature: NanobotFeatureInfo = {
+        name: "qq",
+        display_name: "QQ",
+        webui: "webui/index.tsx",
+        type: "channel",
+        enabled: false,
+        configured: false,
+        installed: true,
+        ready: false,
+        status: "not_enabled",
+        install_supported: true,
+        requires_restart: false,
+        setup: channelSetupContract("qq"),
+      };
+      let currentFeature = qqFeature;
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url === "/api/settings") return jsonResponse(settingsPayload());
         if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
@@ -2225,183 +2253,109 @@ describe("Settings channels", () => {
           return jsonResponse({ features: [currentFeature], enabled_count: 0 });
         }
         return { ok: false, status: 404, json: async () => ({}) } as Response;
-      }),
-    );
-    requestMutationMock.mockImplementation(async (action: string) => {
-      if (action === "settings.channel.connect.start") {
-        return { status: "pending", session_id: "qq-1", qr_url: "https://example.com/qq-login" };
-      }
-      if (action === "settings.channel.connect.poll") {
-        currentFeature = {
-          ...qqFeature,
-          enabled: true,
-          configured: true,
-          config_values: { "channels.qq.appId": "1024" },
-          configured_fields: ["channels.qq.appId", "channels.qq.secret"],
-        };
-        return {
-          status: "succeeded",
-          session_id: "qq-1",
-          message: "QQ is connected.",
-          nanobot_features: { features: [currentFeature], enabled_count: 1 },
-        };
-      }
-      return settingsPayload();
-    });
-
-    renderSettingsView({ initialSection: "channels" });
-    fireEvent.click(await screen.findByRole("button", { name: "View QQ settings" }));
-
-    expect(await screen.findByRole("img", { name: "QQ binding QR code" })).toBeInTheDocument();
-    expect(requestMutationMock).toHaveBeenCalledWith(
-      "settings.channel.connect.start", { channel: "qq" }, 150_000,
-    );
-    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
-      "settings.channel.connect.poll", { channel: "qq", session_id: "qq-1" }, 150_000,
-    ));
-    expect(await screen.findByText("Configured")).toBeInTheDocument();
-    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-    expect(screen.queryByText(/Rebinding may interrupt other apps/)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
-    expect(screen.getByLabelText("App ID")).toHaveValue("1024");
-    expect(screen.getByLabelText("Acknowledgement message")).toHaveValue("⏳ Processing...");
-  });
-
-  it("keeps saved QQ setup distinct from a running connection when reopening settings", async () => {
-    const qqFeature: NanobotFeatureInfo = {
-      ...catalogFeature("qq", false),
-      display_name: "QQ",
-      webui: "webui/index.tsx",
-      configured: true,
-      runtime_status: "stopped",
-      config_values: { "channels.qq.appId": "1024" },
-      configured_fields: ["channels.qq.appId", "channels.qq.secret"],
-      setup: channelSetupContract("qq"),
-    };
-    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === "/api/settings") return jsonResponse(settingsPayload());
-      if (url === "/api/settings/nanobot-features") {
-        return jsonResponse({ features: [qqFeature], enabled_count: 0 });
-      }
-      return { ok: false, status: 404, json: async () => ({}) } as Response;
-    }));
-
-    renderSettingsView({ initialSection: "channels" });
-    fireEvent.click(await screen.findByRole("button", { name: "View QQ settings" }));
-    expect(await screen.findByText("Configured")).toBeInTheDocument();
-    expect(within(screen.getByRole("dialog")).getByText("Not running")).toBeInTheDocument();
-    expect(within(screen.getByRole("dialog")).queryByText("Running")).not.toBeInTheDocument();
-    expect(screen.getByText("1024")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Rebind bot" })).toBeInTheDocument();
-    expect(screen.queryByRole("img", { name: "QQ binding QR code" })).not.toBeInTheDocument();
-    expect(requestMutationMock).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole("button", { name: "Enter credentials manually" }));
-    expect(screen.getByRole("group", { name: "Manual credentials" })).toBeInTheDocument();
-    expect(screen.getByRole("group", { name: "Access" })).toBeInTheDocument();
-    expect(screen.getByRole("group", { name: "Behavior" })).toBeInTheDocument();
-    expect(screen.getByRole("group", { name: "Advanced" })).toBeInTheDocument();
-    expect(screen.getByLabelText("App ID")).toHaveValue("1024");
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    fireEvent.click(screen.getByRole("button", { name: "View QQ settings" }));
-    const rebind = await screen.findByRole("button", { name: "Rebind bot" });
-    expect(screen.queryByText(/Rebinding may interrupt other apps/)).not.toBeInTheDocument();
-    expect(requestMutationMock).not.toHaveBeenCalled();
-    rebind.focus();
-    fireEvent.click(rebind);
-    const confirmation = await screen.findByRole("alertdialog", { name: "Rebind bot" });
-    expect(confirmation).toHaveTextContent("Rebinding may interrupt other apps using this QQ bot. If the App Secret is reset, the old secret becomes invalid and those apps need the new secret.");
-    expect(requestMutationMock).not.toHaveBeenCalled();
-    fireEvent.click(within(confirmation).getByRole("button", { name: "Cancel" }));
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
-    expect(screen.queryByText(/Rebinding may interrupt other apps/)).not.toBeInTheDocument();
-    expect(rebind).toHaveFocus();
-    expect(requestMutationMock).not.toHaveBeenCalled();
-
-    requestMutationMock.mockResolvedValue({ status: "pending", session_id: "qq-rebind", qr_url: "https://example.com/qq-rebind" });
-    fireEvent.click(rebind);
-    fireEvent.click(within(await screen.findByRole("alertdialog", { name: "Rebind bot" }))
-      .getByRole("button", { name: "Rebind bot" }));
-    expect(await screen.findByRole("img", { name: "QQ binding QR code" })).toBeInTheDocument();
-    expect(requestMutationMock).toHaveBeenCalledTimes(1);
-    expect(requestMutationMock).toHaveBeenCalledWith("settings.channel.connect.start", { channel: "qq" }, 150_000);
-    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-  });
-
-  it("groups already-installed channels under No installation needed even when they declare dependencies", async () => {
-    const installedWeixin: NanobotFeatureInfo = {
-      ...uninstalledConnectFeature("weixin"),
-      installed: true,
-      requires_dependencies: true,
-    };
-    const uninstalledTelegram: NanobotFeatureInfo = {
-      name: "telegram",
-      display_name: "Telegram",
-      type: "channel",
-      enabled: false,
-      configured: false,
-      installed: false,
-      requires_dependencies: true,
-      dependencies: ["python-telegram-bot>=21.0"],
-      ready: false,
-      status: "missing_dependency",
-      install_supported: true,
-      requires_restart: true,
-    };
-    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input) === "/api/settings") return jsonResponse(settingsPayload());
-      if (String(input) === "/api/settings/nanobot-features") {
-        return jsonResponse({ features: [installedWeixin, uninstalledTelegram], enabled_count: 0 });
-      }
-      return jsonResponse({});
-    }));
-
-    renderSettingsView({ initialSection: "channels" });
-
-    const readyGroup = await screen.findByRole("region", { name: "No installation needed" });
-    const depsGroup = await screen.findByRole("region", { name: "Requires dependencies" });
-    expect(within(readyGroup).getByRole("button", { name: "View WeChat settings" })).toBeVisible();
-    expect(within(depsGroup).queryByRole("button", { name: "View WeChat settings" })).not.toBeInTheDocument();
-    expect(within(depsGroup).getByRole("button", { name: "View Telegram settings" })).toBeVisible();
-  });
-
-  it("keeps the WebUI websocket channel enabled without opening a setup dialog", async () => {
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === "/api/settings") return jsonResponse(settingsPayload());
-      if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
-      if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [], installed_count: 0 });
-      if (url === "/api/settings/nanobot-features") {
-        return jsonResponse({
-          features: [{
-            name: "websocket",
-            display_name: "Websocket",
-            capabilities: ["always_enabled"],
-            webui: "webui/index.ts",
-            type: "channel",
+      }));
+      requestMutationMock.mockImplementation(async (action: string) => {
+        if (action === "settings.channel.connect.start") {
+          return { status: "pending", session_id: "qq-1", qr_url: "https://example.com/qq-login" };
+        }
+        if (action === "settings.channel.connect.poll") {
+          currentFeature = {
+            ...qqFeature,
             enabled: true,
-            installed: true,
-            ready: true,
-            status: "enabled",
-            install_supported: true,
-            requires_restart: true,
-          }],
-          enabled_count: 1,
-        });
-      }
-      return { ok: false, status: 404, json: async () => ({}) } as Response;
-    });
-    vi.stubGlobal("fetch", fetchMock);
+            configured: true,
+            config_values: { "channels.qq.appId": "1024" },
+            configured_fields: ["channels.qq.appId", "channels.qq.secret"],
+          };
+          return {
+            status: "succeeded",
+            session_id: "qq-1",
+            message: "QQ is connected.",
+            nanobot_features: { features: [currentFeature], enabled_count: 1 },
+          };
+        }
+        return settingsPayload();
+      });
 
-    renderSettingsView({ initialSection: "channels" });
+      renderSettingsView({ initialSection: "channels" });
+      fireEvent.click(await screen.findByRole("button", { name: "View QQ settings" }));
 
-    const websocketName = await screen.findByText("nanobot WebUI");
-    fireEvent.click(websocketName);
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    const websocketSwitch = screen.getByRole("switch", { name: "nanobot WebUI channel" });
-    expect(websocketSwitch).toBeDisabled();
-    expect(websocketSwitch).toHaveAttribute("aria-checked", "true");
-    expect(requestMutationMock).not.toHaveBeenCalled();
+      expect(await screen.findByRole("img", { name: "QQ binding QR code" })).toBeInTheDocument();
+      expect(requestMutationMock).toHaveBeenCalledWith(
+        "settings.channel.connect.start", { channel: "qq" }, 150_000,
+      );
+      await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+        "settings.channel.connect.poll", { channel: "qq", session_id: "qq-1" }, 150_000,
+      ));
+      expect(await screen.findByText("Configured")).toBeInTheDocument();
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect(screen.queryByText(/Rebinding may interrupt other apps/)).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
+      expect(screen.getByLabelText("App ID")).toHaveValue("1024");
+      expect(screen.getByLabelText("Acknowledgement message")).toHaveValue("⏳ Processing...");
+      resetSubScenario();
+    }
+
+    // 2. Keeps saved QQ setup distinct from running connection, manual credentials, and rebind dialog
+    {
+      const qqFeature: NanobotFeatureInfo = {
+        ...catalogFeature("qq", false),
+        display_name: "QQ",
+        webui: "webui/index.tsx",
+        configured: true,
+        runtime_status: "stopped",
+        config_values: { "channels.qq.appId": "1024" },
+        configured_fields: ["channels.qq.appId", "channels.qq.secret"],
+        setup: channelSetupContract("qq"),
+      };
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === "/api/settings") return jsonResponse(settingsPayload());
+        if (url === "/api/settings/nanobot-features") {
+          return jsonResponse({ features: [qqFeature], enabled_count: 0 });
+        }
+        return { ok: false, status: 404, json: async () => ({}) } as Response;
+      }));
+
+      renderSettingsView({ initialSection: "channels" });
+      fireEvent.click(await screen.findByRole("button", { name: "View QQ settings" }));
+      expect(await screen.findByText("Configured")).toBeInTheDocument();
+      expect(within(screen.getByRole("dialog")).getByText("Not running")).toBeInTheDocument();
+      expect(within(screen.getByRole("dialog")).queryByText("Running")).not.toBeInTheDocument();
+      expect(screen.getByText("1024")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Rebind bot" })).toBeInTheDocument();
+      expect(screen.queryByRole("img", { name: "QQ binding QR code" })).not.toBeInTheDocument();
+      expect(requestMutationMock).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole("button", { name: "Enter credentials manually" }));
+      expect(screen.getByRole("group", { name: "Manual credentials" })).toBeInTheDocument();
+      expect(screen.getByRole("group", { name: "Access" })).toBeInTheDocument();
+      expect(screen.getByRole("group", { name: "Behavior" })).toBeInTheDocument();
+      expect(screen.getByRole("group", { name: "Advanced" })).toBeInTheDocument();
+      expect(screen.getByLabelText("App ID")).toHaveValue("1024");
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      fireEvent.click(screen.getByRole("button", { name: "View QQ settings" }));
+      const rebind = await screen.findByRole("button", { name: "Rebind bot" });
+      expect(screen.queryByText(/Rebinding may interrupt other apps/)).not.toBeInTheDocument();
+      expect(requestMutationMock).not.toHaveBeenCalled();
+      rebind.focus();
+      fireEvent.click(rebind);
+      const confirmation = await screen.findByRole("alertdialog", { name: "Rebind bot" });
+      expect(confirmation).toHaveTextContent("Rebinding may interrupt other apps using this QQ bot. If the App Secret is reset, the old secret becomes invalid and those apps need the new secret.");
+      expect(requestMutationMock).not.toHaveBeenCalled();
+      fireEvent.click(within(confirmation).getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+      expect(screen.queryByText(/Rebinding may interrupt other apps/)).not.toBeInTheDocument();
+      expect(rebind).toHaveFocus();
+      expect(requestMutationMock).not.toHaveBeenCalled();
+
+      requestMutationMock.mockResolvedValue({ status: "pending", session_id: "qq-rebind", qr_url: "https://example.com/qq-rebind" });
+      fireEvent.click(rebind);
+      fireEvent.click(within(await screen.findByRole("alertdialog", { name: "Rebind bot" }))
+        .getByRole("button", { name: "Rebind bot" }));
+      expect(await screen.findByRole("img", { name: "QQ binding QR code" })).toBeInTheDocument();
+      expect(requestMutationMock).toHaveBeenCalledTimes(1);
+      expect(requestMutationMock).toHaveBeenCalledWith("settings.channel.connect.start", { channel: "qq" }, 150_000);
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    }
   });
 });

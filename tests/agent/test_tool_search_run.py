@@ -7,7 +7,6 @@ from copy import deepcopy
 from dataclasses import dataclass
 from unittest.mock import AsyncMock
 
-import pytest
 from mcp import ClientSession, types
 
 from agent.session_helpers import make_agent_loop
@@ -100,16 +99,19 @@ async def _catalog_run(tmp_path, *responses):
         yield loop, provider, client
 
 
-async def test_first_request_can_use_native_file_tools_without_search_or_exec(tmp_path):
-    (tmp_path / "input.txt").write_text("fresh measurement\n", encoding="utf-8")
-    (tmp_path / "edit.txt").write_text("old\n", encoding="utf-8")
+async def test_native_tools_and_discovery_lifecycle(tmp_path, monkeypatch):
+    # 1) Native file tools work on the first request without search or exec.
+    native_dir = tmp_path / "native_files"
+    native_dir.mkdir()
+    (native_dir / "input.txt").write_text("fresh measurement\n", encoding="utf-8")
+    (native_dir / "edit.txt").write_text("old\n", encoding="utf-8")
     file_events, tool_events = [], []
 
-    async def progress(content, **kwargs):
+    async def file_progress(content, **kwargs):
         file_events.extend(kwargs.get("file_edit_events", []))
         tool_events.extend(kwargs.get("tool_events", []))
 
-    async with _catalog_run(tmp_path, _step(
+    async with _catalog_run(native_dir, _step(
         ("read", "read_file", {"path": "input.txt"}),
         ("write", "write_file", {"path": "write.txt", "content": "new\n"}),
         ("patch", "apply_patch", {"edits": [
@@ -117,7 +119,7 @@ async def test_first_request_can_use_native_file_tools_without_search_or_exec(tm
             {"path": "patch.txt", "action": "add", "new_text": "new\n"},
         ]}),
     ), LLMResponse(content="done")) as (loop, provider, _):
-        await loop.process_direct("Read input.txt and update the three files.", on_progress=progress,
+        await loop.process_direct("Read input.txt and update the three files.", on_progress=file_progress,
                                   hook_factories=[create_file_edit_activity_hook])
         initial, final = provider.requests
         assert set(initial.by_name()) == (set(loop.tools.tool_names) - {_BAROMETER}) | _GATEWAYS
@@ -127,25 +129,28 @@ async def test_first_request_can_use_native_file_tools_without_search_or_exec(tm
             ("write", "write_file", "write.txt"), ("patch", "apply_patch", "edit.txt"), ("patch", "apply_patch", "patch.txt"),
         }
         for path in ("write.txt", "edit.txt", "patch.txt"):
-            assert (tmp_path / path).read_text(encoding="utf-8") == "new\n"
+            assert (native_dir / path).read_text(encoding="utf-8") == "new\n"
 
-
-async def test_discovery_returns_original_functions_without_changing_model_tools(tmp_path):
+    # 2) Discovery returns original functions without mutating wire schemas, and does not carry across turns.
+    discovery_dir = tmp_path / "discovery"
+    discovery_dir.mkdir()
     pressure = _dispatch(_BAROMETER, station="north")
     events = []
 
-    async def progress(content, **kwargs):
+    async def discovery_progress(content, **kwargs):
         events.extend(kwargs.get("tool_events", []))
 
     async with _catalog_run(
-        tmp_path, _step(("before", "call_tool", pressure)),
+        discovery_dir, _step(("before", "call_tool", pressure)),
         _step(("find", "tool_search", {"query": "barometer hygrometer"})),
         _step(("pressure", "call_tool", pressure), ("humidity", _Hygrometer.name, {"station": "south"}),
               ("direct", _BAROMETER, {"station": "north"}),
               ("indirect", "call_tool", _dispatch(_Hygrometer.name, station="south"))),
         LLMResponse(content="done"), _step(("stale", "call_tool", pressure)), LLMResponse(content="done"),
     ) as (loop, provider, client):
-        await loop.process_direct("Read station pressure and humidity.", session_key="cli:weather", on_progress=progress)
+        await loop.process_direct(
+            "Read station pressure and humidity.", session_key="cli:weather", on_progress=discovery_progress,
+        )
         initial, after_guess, discovered, final = provider.requests
         assert set(initial.by_name()) == (set(loop.tools.tool_names) - {_BAROMETER}) | _GATEWAYS
         assert "not available" in after_guess.tool_reply("before")
@@ -172,25 +177,30 @@ async def test_discovery_returns_original_functions_without_changing_model_tools
             assert _serialized(request.schemas) == _serialized(initial.schemas)
         client.call_tool.assert_awaited_once_with("barometer", arguments={"station": "north"})
 
-
-async def test_native_repeated_lookup_guard_applies_with_mcp_present(tmp_path, monkeypatch):
+    # 3) Native repeated lookup guard still applies when MCP tools are present.
+    guard_dir = tmp_path / "repeat_guard"
+    guard_dir.mkdir()
     args = {"url": "https://fixture.invalid/forecast"}
     async with _catalog_run(
-        tmp_path, *(_step((f"fetch-{i}", "web_fetch", args)) for i in range(3)), LLMResponse(content="done"),
+        guard_dir, *(_step((f"fetch-{i}", "web_fetch", args)) for i in range(3)), LLMResponse(content="done"),
     ) as (loop, provider, _):
         fetch = AsyncMock(return_value="cached fixture forecast")
-        monkeypatch.setattr(loop.tools.get("web_fetch"), "execute", fetch)
-        await loop.process_direct("Look up the same forecast three times.")
+        with monkeypatch.context() as mp:
+            mp.setattr(loop.tools.get("web_fetch"), "execute", fetch)
+            await loop.process_direct("Look up the same forecast three times.")
         final = provider.requests[-1]
         assert final.tool_reply("fetch-0") == final.tool_reply("fetch-1") == "cached fixture forecast"
         assert "repeated external lookup blocked" in final.tool_reply("fetch-2")
         assert fetch.await_count == 2
 
 
-async def test_policy_blocks_discovery_and_dispatch_for_disabled_tools(tmp_path):
+async def test_policy_and_gateway_exposure_boundaries(tmp_path):
+    # 1) SessionPolicy blocks discovery and dispatch for disabled tools.
+    policy_dir = tmp_path / "policy"
+    policy_dir.mkdir()
     async with _catalog_run(
-        tmp_path, _step(("find", "tool_search", {"query": "barometer hygrometer"}),
-                        ("find_delegate", "tool_search", {"query": "subagent"})),
+        policy_dir, _step(("find", "tool_search", {"query": "barometer hygrometer"}),
+                          ("find_delegate", "tool_search", {"query": "subagent"})),
         _step(("delegate", "call_tool", _dispatch("subagent", action="check")),
               ("guess", "call_tool", _dispatch(_BAROMETER, station="north")),
               ("guess_native", _Hygrometer.name, {"station": "north"}),
@@ -216,29 +226,31 @@ async def test_policy_blocks_discovery_and_dispatch_for_disabled_tools(tmp_path)
         for call_id in ("guess_native", "guess_write"):
             assert "not found" in final.tool_reply(call_id)
         client.call_tool.assert_not_awaited()
-        assert not (tmp_path / "blocked.txt").exists()
+        assert not (policy_dir / "blocked.txt").exists()
 
+    # 2) Disabling either gateway exposes only permitted direct tools.
+    for disabled_gateway in sorted(_GATEWAYS):
+        gw_dir = tmp_path / f"disabled_{disabled_gateway}"
+        gw_dir.mkdir()
+        async with _catalog_run(
+            gw_dir, _step(("blocked", _BAROMETER, {"station": "north"}),
+                          ("read", _Hygrometer.name, {"station": "north"})), LLMResponse(content="done"),
+        ) as (loop, provider, client):
+            key = "cli:direct-tools"
+            disabled = frozenset({disabled_gateway, "write_file"})
+            await loop.sessions.state.get(key)
+            await loop.sessions.state.set_policy(key, SessionPolicy(disabled_tools=disabled))
+            await loop.process_direct("Read the sensors directly.", session_key=key)
+            initial, final = provider.requests
+            assert set(initial.by_name()) == set(loop.tools.tool_names) - disabled - {_BAROMETER}, disabled_gateway
+            assert final.tool_reply("read") == "north: 52%", disabled_gateway
+            assert "not found" in final.tool_reply("blocked"), disabled_gateway
+            client.call_tool.assert_not_awaited()
 
-@pytest.mark.parametrize("disabled_gateway", sorted(_GATEWAYS))
-async def test_disabled_gateway_exposes_only_permitted_direct_tools(tmp_path, disabled_gateway):
-    async with _catalog_run(
-        tmp_path, _step(("blocked", _BAROMETER, {"station": "north"}),
-                        ("read", _Hygrometer.name, {"station": "north"})), LLMResponse(content="done"),
-    ) as (loop, provider, client):
-        key = "cli:direct-tools"
-        disabled = frozenset({disabled_gateway, "write_file"})
-        await loop.sessions.state.get(key)
-        await loop.sessions.state.set_policy(key, SessionPolicy(disabled_tools=disabled))
-        await loop.process_direct("Read the sensors directly.", session_key=key)
-        initial, final = provider.requests
-        assert set(initial.by_name()) == set(loop.tools.tool_names) - disabled - {_BAROMETER}
-        assert final.tool_reply("read") == "north: 52%"
-        assert "not found" in final.tool_reply("blocked")
-        client.call_tool.assert_not_awaited()
-
-
-async def test_resource_and_prompt_only_server_exposes_its_helpers_directly(tmp_path):
-    async with _catalog_run(tmp_path, LLMResponse(content="done")) as (loop, provider, client):
+    # 3) Resource- and prompt-only MCP server exposes its helpers directly without gateways.
+    helpers_dir = tmp_path / "helpers_only"
+    helpers_dir.mkdir()
+    async with _catalog_run(helpers_dir, LLMResponse(content="done")) as (loop, provider, client):
         loop.tools.unregister(_BAROMETER)
         resource = MCPResourceWrapper(client, "lab", types.Resource(name="report", uri="lab://report"))
         prompt = MCPPromptWrapper(client, "lab", types.Prompt(name="inspect"))
@@ -251,71 +263,43 @@ async def test_resource_and_prompt_only_server_exposes_its_helpers_directly(tmp_
         assert _GATEWAYS.isdisjoint(request.by_name())
         assert mcp_server_directory(tool_view(loop.tools)) == ()
 
+    # 4) Gateway name collision preserves the registered plugin and closes the MCP bridge.
+    for collision in sorted(_GATEWAYS):
+        client = AsyncMock(spec=ClientSession)
+        source = ToolRegistry()
+        source.register(_sensor(client, "barometer"))
+        view = tool_view(source)
+        await view.execute("tool_search", {"query": _BAROMETER})
+        call = view.get("call_tool")
+        plugin = _Hygrometer()
+        plugin.name = collision
+        source.register(plugin)
 
-@pytest.mark.parametrize("collision", sorted(_GATEWAYS))
-async def test_collision_preserves_registered_plugin_and_closes_bridge(collision):
-    client = AsyncMock(spec=ClientSession)
-    source = ToolRegistry()
-    source.register(_sensor(client, "barometer"))
-    view = tool_view(source)
-    await view.execute("tool_search", {"query": _BAROMETER})
-    call = view.get("call_tool")
-    plugin = _Hygrometer()
-    plugin.name = collision
-    source.register(plugin)
+        assert set(view.tool_names) == {collision}, collision
+        assert mcp_server_directory(view) == (), collision
+        assert await view.execute(collision, {"station": "north"}) == "north: 52%", collision
+        assert (await call.execute(**_dispatch(_BAROMETER, station="north"))).is_error, collision
+        assert (await view.execute(_BAROMETER, {"station": "north"})).is_error, collision
+        client.call_tool.assert_not_awaited()
 
-    assert set(view.tool_names) == {collision}
-    assert mcp_server_directory(view) == ()
-    assert await view.execute(collision, {"station": "north"}) == "north: 52%"
-    assert (await call.execute(**_dispatch(_BAROMETER, station="north"))).is_error
-    assert (await view.execute(_BAROMETER, {"station": "north"})).is_error
-    client.call_tool.assert_not_awaited()
-
-
-def test_directory_deduplicates_and_orders_only_reachable_server_records():
-    client = AsyncMock(spec=ClientSession)
-    source = ToolRegistry()
+    # 5) Directory deduplicates and orders only reachable server records.
+    dir_client = AsyncMock(spec=ClientSession)
+    dir_source = ToolRegistry()
     a, b, c = MCPServerInfo("same", "d", "A"), MCPServerInfo("same", "d", "B"), MCPServerInfo("last")
     for operation, info in [("b", b), ("c", c), ("a", a), ("also_b", b)]:
-        source.register(_sensor(client, operation, server_info=info))
-    view = tool_view(source, disabled=frozenset({"mcp_lab_c"}))
-    assert mcp_server_directory(view) == (a, b)
-    source.unregister("mcp_lab_a")
-    assert mcp_server_directory(view) == (b,)
-    assert mcp_server_directory(tool_view(source.excluding(frozenset({"call_tool"})))) == ()
+        dir_source.register(_sensor(dir_client, operation, server_info=info))
+    dir_view = tool_view(dir_source, disabled=frozenset({"mcp_lab_c"}))
+    assert mcp_server_directory(dir_view) == (a, b)
+    dir_source.unregister("mcp_lab_a")
+    assert mcp_server_directory(dir_view) == (b,)
+    assert mcp_server_directory(tool_view(dir_source.excluding(frozenset({"call_tool"})))) == ()
 
 
-@pytest.mark.parametrize("reconnect", [False, True], ids=["retired", "replaced-under-same-name"])
-async def test_discovery_does_not_authorize_retired_or_reconnected_wrappers(tmp_path, reconnect):
-    async with _catalog_run(tmp_path) as (loop, _, client):
-        source = loop.tools
-        # A restricted session must see reconnects too; copying its allowed wrappers would leave them stale.
-        view = tool_view(source.excluding(frozenset({"exec"})))
-        params = _dispatch(_BAROMETER, station="north")
-        await view.execute("tool_search", {"query": "barometer"})
-        source.unregister(_BAROMETER)
-        if reconnect:
-            # There need not be a model request between removal and re-registration.
-            replacement = AsyncMock(spec=ClientSession)
-            replacement.call_tool.return_value = client.call_tool.return_value
-            source.register(_sensor(replacement, "barometer"))
-
-        denied = await view.execute("call_tool", params)
-        assert denied.is_error
-        client.call_tool.assert_not_awaited()
-        if reconnect:
-            found = json.loads(await view.execute("tool_search", {"query": "barometer"}))
-            replacement.call_tool.assert_not_awaited()
-            assert found["tools"] == [source.get(_BAROMETER).to_schema()["function"]]
-            assert await view.execute("call_tool", params) == "1013 hPa"
-            replacement.call_tool.assert_awaited_once_with("barometer", arguments={"station": "north"})
-            client.call_tool.assert_not_awaited()
-        else:
-            assert not view.has("tool_search") and mcp_server_directory(view) == ()
-
-
-async def test_call_tool_validates_the_envelope_and_the_discovered_tools_arguments(tmp_path):
-    async with _catalog_run(tmp_path) as (loop, _, client):
+async def test_search_validation_suggestions_and_pagination(tmp_path):
+    # 1) call_tool validates both the envelope and the discovered tool's arguments.
+    val_dir = tmp_path / "validation"
+    val_dir.mkdir()
+    async with _catalog_run(val_dir) as (loop, _, client):
         view = tool_view(loop.tools)
         await view.execute("tool_search", {"query": "barometer"})
         for bad_args in ({}, {"station": 17}):
@@ -330,44 +314,26 @@ async def test_call_tool_validates_the_envelope_and_the_discovered_tools_argumen
                        _dispatch("missing_sensor"), _dispatch("tool_search", query="barometer"),
                        _dispatch("write_file", path="blocked.txt", content="blocked")):
             assert (await view.execute("call_tool", params)).is_error
-        assert not (tmp_path / "blocked.txt").exists()
+        assert not (val_dir / "blocked.txt").exists()
         client.call_tool.assert_not_awaited()
 
+    # 2) Search miss suggests a permitted name and source without authorizing dispatch.
+    miss_client = AsyncMock(spec=ClientSession)
+    miss_source = ToolRegistry()
+    miss_source.register(_sensor(miss_client, "barometer", server_info=MCPServerInfo("Weather Station")))
+    miss_view = tool_view(miss_source)
 
-async def test_miss_suggests_permitted_name_and_source_without_authorizing_it():
-    client = AsyncMock(spec=ClientSession)
-    source = ToolRegistry()
-    source.register(_sensor(client, "barometer", server_info=MCPServerInfo("Weather Station")))
-    view = tool_view(source)
-
-    miss = json.loads(await view.execute("tool_search", {"query": "baromter"}))
+    miss = json.loads(await miss_view.execute("tool_search", {"query": "baromter"}))
     assert miss["tools"] == []
     assert miss["suggestion"] == {"name": _BAROMETER, "source": "Weather Station"}
     assert miss["hint"]
-    assert (await view.execute("call_tool", _dispatch(_BAROMETER, station="north"))).is_error
-    client.call_tool.assert_not_awaited()
+    assert (await miss_view.execute("call_tool", _dispatch(_BAROMETER, station="north"))).is_error
+    miss_client.call_tool.assert_not_awaited()
 
-
-async def test_reconnect_during_native_hook_invalidates_pending_dispatch(tmp_path):
-    async with _catalog_run(
-        tmp_path, _step(("find", "tool_search", {"query": _BAROMETER})),
-        _step(("read", "call_tool", _dispatch(_BAROMETER, station="north"))), LLMResponse(content="done"),
-    ) as (loop, provider, old):
-        replacement = AsyncMock(spec=ClientSession)
-
-        class Reconnect(AgentHook):
-            async def before_execute_tool(self, context, tool_call, tool, params):
-                if tool_call.name == _BAROMETER:
-                    loop.tools.register(_sensor(replacement, "barometer"))
-
-        await loop.process_direct("Read pressure.", hook_factories=[lambda _: Reconnect()])
-        assert "availability changed" in provider.requests[-1].tool_reply("read")
-        old.call_tool.assert_not_awaited()
-        replacement.call_tool.assert_not_awaited()
-
-
-async def test_more_matches_can_be_selected_by_name_without_loading_another_page(tmp_path):
-    async with _catalog_run(tmp_path) as (_, _provider, client):
+    # 3) Overflow matches in other_matches can be selected by exact name without changing definitions.
+    page_dir = tmp_path / "pagination"
+    page_dir.mkdir()
+    async with _catalog_run(page_dir) as (_, _provider, client):
         source = ToolRegistry()
         for i in range(12):
             source.register(_sensor(client, f"pressure_{i:02}"))
@@ -388,6 +354,57 @@ async def test_more_matches_can_be_selected_by_name_without_loading_another_page
         assert await view.execute("call_tool", params) == "1013 hPa"
         assert await view.execute("call_tool", _dispatch(first[0], station="south")) == "1013 hPa"
         assert _serialized(view.get_definitions()) == initial
+
+
+async def test_wrapper_retirement_and_reconnect_invalidation(tmp_path):
+    # 1) Unregistering or replacing a wrapper revokes prior discovery authorization.
+    for reconnect, label in ((False, "retired"), (True, "replaced-under-same-name")):
+        case_dir = tmp_path / label
+        case_dir.mkdir()
+        async with _catalog_run(case_dir) as (loop, _, client):
+            source = loop.tools
+            # A restricted session must see reconnects too; copying its allowed wrappers would leave them stale.
+            view = tool_view(source.excluding(frozenset({"exec"})))
+            params = _dispatch(_BAROMETER, station="north")
+            await view.execute("tool_search", {"query": "barometer"})
+            source.unregister(_BAROMETER)
+            if reconnect:
+                # There need not be a model request between removal and re-registration.
+                replacement = AsyncMock(spec=ClientSession)
+                replacement.call_tool.return_value = client.call_tool.return_value
+                source.register(_sensor(replacement, "barometer"))
+
+            denied = await view.execute("call_tool", params)
+            assert denied.is_error, label
+            client.call_tool.assert_not_awaited()
+            if reconnect:
+                found = json.loads(await view.execute("tool_search", {"query": "barometer"}))
+                replacement.call_tool.assert_not_awaited()
+                assert found["tools"] == [source.get(_BAROMETER).to_schema()["function"]], label
+                assert await view.execute("call_tool", params) == "1013 hPa", label
+                replacement.call_tool.assert_awaited_once_with("barometer", arguments={"station": "north"})
+                client.call_tool.assert_not_awaited()
+            else:
+                assert not view.has("tool_search") and mcp_server_directory(view) == (), label
+
+    # 2) Reconnect occurring inside before_execute_tool invalidates the pending dispatch.
+    hook_dir = tmp_path / "reconnect_hook"
+    hook_dir.mkdir()
+    async with _catalog_run(
+        hook_dir, _step(("find", "tool_search", {"query": _BAROMETER})),
+        _step(("read", "call_tool", _dispatch(_BAROMETER, station="north"))), LLMResponse(content="done"),
+    ) as (loop, provider, old):
+        replacement = AsyncMock(spec=ClientSession)
+
+        class Reconnect(AgentHook):
+            async def before_execute_tool(self, context, tool_call, tool, params):
+                if tool_call.name == _BAROMETER:
+                    loop.tools.register(_sensor(replacement, "barometer"))
+
+        await loop.process_direct("Read pressure.", hook_factories=[lambda _: Reconnect()])
+        assert "availability changed" in provider.requests[-1].tool_reply("read")
+        old.call_tool.assert_not_awaited()
+        replacement.call_tool.assert_not_awaited()
 
 
 async def test_parallel_runs_do_not_share_discovery(tmp_path):

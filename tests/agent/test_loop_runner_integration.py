@@ -37,8 +37,6 @@ _GOAL_RUNTIME_GUIDANCE_TAG = "[Goal Runtime Guidance — host instructions]"
 
 
 def _make_loop(tmp_path):
-    from nanobot.bus.queue import MessageBus
-
     bus = MessageBus()
     provider = MagicMock()
     provider.get_default_model.return_value = "test-model"
@@ -54,123 +52,11 @@ def _make_loop(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_loop_uses_structured_retry_status_without_legacy_text(tmp_path):
-
-    bus = MessageBus()
-    provider = MagicMock()
-    provider.get_default_model.return_value = "test-model"
-    provider.generation = GenerationSettings()
-    captured: dict[str, object] = {}
-
-    async def chat_stream_with_retry(**kwargs):
-        captured.update(kwargs)
-        retry_status = kwargs["provider_context"].events.emit
-        assert retry_status is not None
-        await retry_status(RetryStatusEvent(
-            state="waiting",
-            attempt=1,
-            max_attempts=4,
-            error_kind="connection",
-            next_retry_at=123.5,
-        ))
-        return LLMResponse(content="done", tool_calls=[], usage=None)
-
-    provider.chat_stream_with_retry = chat_stream_with_retry
-    loop = make_agent_loop(bus=bus, provider=provider, workspace=tmp_path, model="test-model")
-    loop.tools.get_definitions = MagicMock(return_value=[])
-
-    result = await loop._process_message(
-        InboundMessage(
-            channel="websocket",
-            sender_id="user",
-            chat_id="chat-a",
-            content="hello",
-        ),
-        ephemeral=True,
-    )
-
-    assert result is not None
-    assert captured["provider_context"].events.accepts(RetryStatusEvent)
-    outbound = [bus.outbound.get_nowait() for _ in range(bus.outbound_size)]
-    assert [type(message.event) for message in outbound] == [
-        ModelRequestEvent, RetryStatusEvent, ModelRequestEvent,
-    ]
-    retry = outbound[1].event
-    assert isinstance(retry, RetryStatusEvent)
-    assert retry.state == "waiting"
-    assert all(message.chat_id == "chat-a" for message in outbound)
-
-
-@pytest.mark.asyncio
-async def test_goal_command_can_implement_plan_from_prior_discussion(tmp_path):
-    from nanobot.bus.events import InboundMessage
-    from nanobot.bus.queue import MessageBus
-
-    provider = MagicMock()
-    provider.get_default_model.return_value = "test-model"
-    provider.chat_stream_with_retry = AsyncMock(side_effect=[
-        LLMResponse(
-            content="recording the agreed plan",
-            tool_calls=[
-                ToolCallRequest(
-                    id="call_create",
-                    name="create_goal",
-                    arguments={
-                        "objective": "Implement the agreed migration plan and run its tests.",
-                    },
-                )
-            ],
-            usage=None,
-        ),
-        LLMResponse(
-            content="closing goal",
-            tool_calls=[
-                ToolCallRequest(
-                    id="call_update",
-                    name="update_goal",
-                    arguments={"action": "complete", "recap": "Implemented and tested."},
-                )
-            ],
-            usage=None,
-        ),
-        LLMResponse(content="done", tool_calls=[], usage=None),
-    ])
-    loop = make_agent_loop(bus=MessageBus(), provider=provider, workspace=tmp_path, model="test-model",
-                     builtin_assembly=install_goal)
-    session = loop.sessions.get_or_create("cli:direct")
-    session.add_message("user", "Let's agree on the migration implementation.")
-    session.add_message("assistant", "Use the staged migration plan and run integration tests.")
-    loop.sessions.save(session)
-
-    result = await loop._process_message(
-        InboundMessage(
-            channel="cli",
-            sender_id="user",
-            chat_id="direct",
-            content="/goal implement the plan above",
-        )
-    )
-
-    assert result is not None
-    assert result.content == "done"
-    assert goal_mutation_allowed() is False
-    session = await loop.sessions.state.get(session.key)
-    assert session.metadata[GOAL_STATE_KEY]["status"] == "completed"
-    first_request = provider.chat_stream_with_retry.await_args_list[0].kwargs["messages"]
-    assert "staged migration plan" in str(first_request)
-    assert "implement the plan above" in str(first_request)
-    assert _GOAL_RUNTIME_GUIDANCE_TAG in str(first_request)
-    assert session.messages[2]["content"] == "/goal implement the plan above"
-    assert session.messages[3]["_hidden_history"] == {"kind": "goal_request"}
-    assert _GOAL_RUNTIME_GUIDANCE_TAG in str(session.messages[3]["content"])
-
-
-@pytest.mark.asyncio
-async def test_runtime_context_is_persisted_as_next_turn_prompt_prefix(tmp_path):
-    from nanobot.bus.events import InboundMessage
-    from nanobot.bus.queue import MessageBus
-
-    skill_dir = tmp_path / "skills" / "review"
+async def test_runtime_context_persistence_quote_and_single_evaluation(tmp_path):
+    # 1. Runtime context and lazy skill are persisted as stable prompt prefix for next turn
+    ws1 = tmp_path / "prefix"
+    ws1.mkdir()
+    skill_dir = ws1 / "skills" / "review"
     skill_dir.mkdir(parents=True)
     (skill_dir / "SKILL.md").write_text(
         "---\n"
@@ -187,7 +73,7 @@ async def test_runtime_context_is_persisted_as_next_turn_prompt_prefix(tmp_path)
         LLMResponse(content="first answer", usage=None),
         LLMResponse(content="second answer", usage=None),
     ])
-    loop = make_agent_loop(bus=MessageBus(), provider=provider, workspace=tmp_path, model="test-model")
+    loop = make_agent_loop(bus=MessageBus(), provider=provider, workspace=ws1, model="test-model")
     session = loop.sessions.get_or_create("cli:direct")
     provider_calls: list[str | None] = []
 
@@ -199,16 +85,10 @@ async def test_runtime_context_is_persisted_as_next_turn_prompt_prefix(tmp_path)
     loop.register_runtime_context_provider(provide_context)
 
     await loop._process_message(InboundMessage(
-        channel="cli",
-        sender_id="user",
-        chat_id="direct",
-        content="first turn $review",
+        channel="cli", sender_id="user", chat_id="direct", content="first turn $review",
     ))
     await loop._process_message(InboundMessage(
-        channel="cli",
-        sender_id="user",
-        chat_id="direct",
-        content="second turn",
+        channel="cli", sender_id="user", chat_id="direct", content="second turn",
     ))
 
     first_request = provider.chat_stream_with_retry.await_args_list[0].kwargs["messages"]
@@ -230,186 +110,206 @@ async def test_runtime_context_is_persisted_as_next_turn_prompt_prefix(tmp_path)
     assert persisted_first_user["content"] == first_wire[1]["content"]
     assert public_history_message(persisted_first_user)["content"] == "first turn $review"
 
-
-@pytest.mark.asyncio
-async def test_webui_quote_reaches_model_without_leaking_into_public_history(tmp_path):
-    from nanobot.bus.events import InboundMessage
-    from nanobot.bus.queue import MessageBus
-
-    provider = MagicMock()
-    provider.get_default_model.return_value = "test-model"
-    provider.generation = GenerationSettings()
-    provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="answer", usage=None))
-    loop = make_agent_loop(bus=MessageBus(), provider=provider, workspace=tmp_path, model="test-model")
-    session = loop.sessions.get_or_create("websocket:chat")
-    quote = webui_quote_runtime_context({
-        WEBUI_QUOTE_METADATA: "the selected answer excerpt",
-    })
+    # 2. WebUI quote reaches model without leaking into public history
+    ws2 = tmp_path / "quote"
+    ws2.mkdir()
+    q_provider = MagicMock()
+    q_provider.get_default_model.return_value = "test-model"
+    q_provider.generation = GenerationSettings()
+    q_provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="answer", usage=None))
+    q_loop = make_agent_loop(bus=MessageBus(), provider=q_provider, workspace=ws2, model="test-model")
+    q_session = q_loop.sessions.get_or_create("websocket:chat")
+    quote = webui_quote_runtime_context({WEBUI_QUOTE_METADATA: "the selected answer excerpt"})
     assert quote is not None
 
-    await loop._process_message(InboundMessage(
+    await q_loop._process_message(InboundMessage(
         channel="websocket",
         sender_id="user",
         chat_id="chat",
         content="What does this mean?",
         metadata={RUNTIME_CONTEXT_INPUT_META: [quote]},
     ))
+    q_request = q_provider.chat_stream_with_retry.await_args.kwargs["messages"]
+    assert "What does this mean?" in str(q_request)
+    assert "the selected answer excerpt" in str(q_request)
+    q_session = await q_loop.sessions.state.get(q_session.key)
+    assert "the selected answer excerpt" in str(q_session.messages[0]["content"])
+    assert public_history_message(q_session.messages[0])["content"] == "What does this mean?"
 
-    request = provider.chat_stream_with_retry.await_args.kwargs["messages"]
-    assert "What does this mean?" in str(request)
-    assert "the selected answer excerpt" in str(request)
-    session = await loop.sessions.state.get(session.key)
-    assert "the selected answer excerpt" in str(session.messages[0]["content"])
-    assert public_history_message(session.messages[0])["content"] == "What does this mean?"
-
-
-@pytest.mark.asyncio
-async def test_runtime_context_provider_runs_once_across_tool_iterations(tmp_path):
-    from nanobot.bus.events import InboundMessage
-    from nanobot.bus.queue import MessageBus
-
-    (tmp_path / "note.txt").write_text("hello", encoding="utf-8")
-    provider = MagicMock()
-    provider.get_default_model.return_value = "test-model"
-    provider.generation = GenerationSettings()
-    provider.chat_stream_with_retry = AsyncMock(side_effect=[
+    # 3. Runtime context provider runs only once across multi-iteration tool turns
+    ws3 = tmp_path / "single_eval"
+    ws3.mkdir()
+    (ws3 / "note.txt").write_text("hello", encoding="utf-8")
+    t_provider = MagicMock()
+    t_provider.get_default_model.return_value = "test-model"
+    t_provider.generation = GenerationSettings()
+    t_provider.chat_stream_with_retry = AsyncMock(side_effect=[
         LLMResponse(
             content="reading",
             tool_calls=[ToolCallRequest(
-                id="call_read",
-                name="read_file",
-                arguments={"path": "note.txt"},
+                id="call_read", name="read_file", arguments={"path": "note.txt"},
             )],
             usage=None,
         ),
         LLMResponse(content="done", usage=None),
     ])
-    loop = make_agent_loop(bus=MessageBus(), provider=provider, workspace=tmp_path, model="test-model")
-    provider_calls = 0
+    t_loop = make_agent_loop(bus=MessageBus(), provider=t_provider, workspace=ws3, model="test-model")
+    t_calls = 0
 
-    async def provide_context(_request):
-        nonlocal provider_calls
-        provider_calls += 1
+    async def provide_frozen(_request):
+        nonlocal t_calls
+        t_calls += 1
         return RuntimeContextBlock(source="test", content="frozen context")
 
-    loop.register_runtime_context_provider(provide_context)
-
-    await loop._process_message(InboundMessage(
-        channel="cli",
-        sender_id="user",
-        chat_id="direct",
-        content="read the note",
+    t_loop.register_runtime_context_provider(provide_frozen)
+    await t_loop._process_message(InboundMessage(
+        channel="cli", sender_id="user", chat_id="direct", content="read the note",
     ))
-
-    assert provider.chat_stream_with_retry.await_count == 2
-    assert provider_calls == 1
-    for call in provider.chat_stream_with_retry.await_args_list:
+    assert t_provider.chat_stream_with_retry.await_count == 2
+    assert t_calls == 1
+    for call in t_provider.chat_stream_with_retry.await_args_list:
         assert "frozen context" in str(call.kwargs["messages"])
 
 
 @pytest.mark.asyncio
-async def test_non_goal_direct_turn_cannot_reuse_prior_goal_command(tmp_path):
-    from nanobot.bus.queue import MessageBus
-
+async def test_goal_command_execution_permission_and_iteration_budget(tmp_path):
+    # 1. /goal command implements plan from prior discussion and records hidden guidance
+    ws1 = tmp_path / "goal_ok"
+    ws1.mkdir()
     provider = MagicMock()
     provider.get_default_model.return_value = "test-model"
     provider.chat_stream_with_retry = AsyncMock(side_effect=[
         LLMResponse(
+            content="recording the agreed plan",
+            tool_calls=[ToolCallRequest(
+                id="call_create",
+                name="create_goal",
+                arguments={"objective": "Implement the agreed migration plan and run its tests."},
+            )],
+            usage=None,
+        ),
+        LLMResponse(
+            content="closing goal",
+            tool_calls=[ToolCallRequest(
+                id="call_update",
+                name="update_goal",
+                arguments={"action": "complete", "recap": "Implemented and tested."},
+            )],
+            usage=None,
+        ),
+        LLMResponse(content="done", tool_calls=[], usage=None),
+    ])
+    loop = make_agent_loop(
+        bus=MessageBus(), provider=provider, workspace=ws1, model="test-model",
+        builtin_assembly=install_goal,
+    )
+    session = loop.sessions.get_or_create("cli:direct")
+    session.add_message("user", "Let's agree on the migration implementation.")
+    session.add_message("assistant", "Use the staged migration plan and run integration tests.")
+    loop.sessions.save(session)
+
+    result = await loop._process_message(InboundMessage(
+        channel="cli", sender_id="user", chat_id="direct", content="/goal implement the plan above",
+    ))
+    assert result is not None
+    assert result.content == "done"
+    assert goal_mutation_allowed() is False
+    session = await loop.sessions.state.get(session.key)
+    assert session.metadata[GOAL_STATE_KEY]["status"] == "completed"
+    first_request = provider.chat_stream_with_retry.await_args_list[0].kwargs["messages"]
+    assert "staged migration plan" in str(first_request)
+    assert "implement the plan above" in str(first_request)
+    assert _GOAL_RUNTIME_GUIDANCE_TAG in str(first_request)
+    assert session.messages[2]["content"] == "/goal implement the plan above"
+    assert session.messages[3]["_hidden_history"] == {"kind": "goal_request"}
+    assert _GOAL_RUNTIME_GUIDANCE_TAG in str(session.messages[3]["content"])
+
+    # 2. Non-goal direct turn cannot reuse prior /goal command permission
+    ws2 = tmp_path / "goal_denied"
+    ws2.mkdir()
+    d_provider = MagicMock()
+    d_provider.get_default_model.return_value = "test-model"
+    d_provider.chat_stream_with_retry = AsyncMock(side_effect=[
+        LLMResponse(
             content="trying to create a goal",
-            tool_calls=[
-                ToolCallRequest(
-                    id="call_create",
-                    name="create_goal",
-                    arguments={"objective": "Unauthorized persistent objective."},
-                )
-            ],
+            tool_calls=[ToolCallRequest(
+                id="call_create",
+                name="create_goal",
+                arguments={"objective": "Unauthorized persistent objective."},
+            )],
             usage=None,
         ),
         LLMResponse(content="handled as a one-time task", tool_calls=[], usage=None),
     ])
-    loop = make_agent_loop(bus=MessageBus(), provider=provider, workspace=tmp_path, model="test-model",
-                     builtin_assembly=install_goal)
-    session = loop.sessions.get_or_create("cli:direct")
-    session.add_message("user", "/goal old completed request")
-    session.add_message("assistant", "The old request is complete.")
-
-    result = await loop.process_direct(
-        "Handle this as an ordinary one-time task.",
-        session_key=session.key,
+    d_loop = make_agent_loop(
+        bus=MessageBus(), provider=d_provider, workspace=ws2, model="test-model",
+        builtin_assembly=install_goal,
     )
+    d_session = d_loop.sessions.get_or_create("cli:direct")
+    d_session.add_message("user", "/goal old completed request")
+    d_session.add_message("assistant", "The old request is complete.")
 
-    assert result is not None
-    assert result.content == "handled as a one-time task"
-    assert GOAL_STATE_KEY not in session.metadata
-    second_request = provider.chat_stream_with_retry.await_args_list[1].kwargs["messages"]
+    d_result = await d_loop.process_direct(
+        "Handle this as an ordinary one-time task.", session_key=d_session.key,
+    )
+    assert d_result is not None
+    assert d_result.content == "handled as a one-time task"
+    assert GOAL_STATE_KEY not in d_session.metadata
+    second_request = d_provider.chat_stream_with_retry.await_args_list[1].kwargs["messages"]
     assert "create_goal is unavailable for this turn" in str(second_request)
 
-@pytest.mark.asyncio
-async def test_loop_max_iterations_message_stays_stable(tmp_path):
-    loop = _make_loop(tmp_path)
-    loop.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
-        content="working",
-        tool_calls=[ToolCallRequest(id="call_1", name="list_dir", arguments={})],
-    ))
-    loop.tools.get_definitions = MagicMock(return_value=[])
-    loop.tools.execute = AsyncMock(return_value="ok")
-    loop.settings_store.update(max_tool_iterations=2)
-
-    result = await loop._run_agent_loop(
-        TranscriptInput(history=[], current_message=None),
-        runtime=loop.llm_runtime(),
-    )
-
-    assert result.final_content == (
+    # 3. Standard and /goal turns share the same max_tool_iterations budget and fallback message
+    expected_msg = (
         "I reached the maximum number of tool call iterations (2) "
         "without completing the task. You can try breaking the task into smaller steps."
     )
-
-
-@pytest.mark.asyncio
-async def test_loop_goal_turn_uses_standard_iteration_budget(tmp_path):
-    loop = _make_loop(tmp_path)
-    loop.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
-        content="working",
-        tool_calls=[ToolCallRequest(id="call_1", name="list_dir", arguments={})],
-    ))
-    loop.tools.get_definitions = MagicMock(return_value=[])
-    loop.tools.execute = AsyncMock(return_value="ok")
-    loop.settings_store.update(max_tool_iterations=2)
-
-    runtime = loop.llm_runtime()
-    result = await loop._run_agent_loop(
-        TranscriptInput(history=[], current_message=None),
-        runtime=runtime,
-        request_context=RequestContext(
-            channel="cli",
-            chat_id="direct",
+    for is_goal in (False, True):
+        ws = tmp_path / f"budget_{is_goal}"
+        ws.mkdir()
+        b_loop = _make_loop(ws)
+        b_loop.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
+            content="working",
+            tool_calls=[ToolCallRequest(id="call_1", name="list_dir", arguments={})],
+        ))
+        b_loop.tools.get_definitions = MagicMock(return_value=[])
+        b_loop.tools.execute = AsyncMock(return_value="ok")
+        b_loop.settings_store.update(max_tool_iterations=2)
+        runtime = b_loop.llm_runtime()
+        req_ctx = (
+            RequestContext(
+                channel="cli", chat_id="direct", runtime=runtime,
+                metadata={"original_command": "/goal"},
+            )
+            if is_goal
+            else None
+        )
+        b_result = await b_loop._run_agent_loop(
+            TranscriptInput(history=[], current_message=None),
             runtime=runtime,
-            metadata={"original_command": "/goal"},
-        ),
-    )
-
-    assert result.stop_reason == "max_iterations"
-    assert loop.provider.chat_stream_with_retry.await_count == 3
-    assert loop.provider.chat_stream_with_retry.await_args_list[-1].kwargs["tools"] is None
-    assert result.final_content == (
-        "I reached the maximum number of tool call iterations (2) "
-        "without completing the task. You can try breaking the task into smaller steps."
-    )
+            request_context=req_ctx,
+        )
+        assert b_result.final_content == expected_msg
+        if is_goal:
+            assert b_result.stop_reason == "max_iterations"
+            assert b_loop.provider.chat_stream_with_retry.await_count == 3
+            assert b_loop.provider.chat_stream_with_retry.await_args_list[-1].kwargs["tools"] is None
 
 
 @pytest.mark.asyncio
-async def test_loop_stream_filter_handles_think_only_prefix_without_crashing(tmp_path):
-    loop = _make_loop(tmp_path)
+async def test_stream_think_filter_and_retry_recovery(tmp_path):
+    # 1. Think-only prefix streams cleanly without crashing
+    ws1 = tmp_path / "think_prefix"
+    ws1.mkdir()
+    loop = _make_loop(ws1)
     deltas: list[str] = []
     endings: list[bool] = []
 
-    async def chat_stream_with_retry(*, on_content_delta, **kwargs):
+    async def chat_prefix(*, on_content_delta, **kwargs):
         await on_content_delta("<think>hidden")
         await on_content_delta("</think>Hello")
         return LLMResponse(content="<think>hidden</think>Hello", tool_calls=[], usage=None)
 
-    loop.provider.chat_stream_with_retry = chat_stream_with_retry
+    loop.provider.chat_stream_with_retry = chat_prefix
 
     async def on_stream(delta: str) -> None:
         deltas.append(delta)
@@ -423,104 +323,126 @@ async def test_loop_stream_filter_handles_think_only_prefix_without_crashing(tmp
         events=output_events(on_stream=on_stream, on_stream_end=on_stream_end),
         streaming=True,
     )
-
     assert result.final_content == "Hello"
     assert deltas == ["Hello"]
     assert endings == [False]
 
+    # 2. Split <think> tags (partial trailing prefix & complete trailing tag) are hidden
+    for idx, (first_delta, second_delta) in enumerate([
+        ("Hello <thin", "k>hidden</think>World"),
+        ("Hello <think>", "hidden</think>World"),
+    ]):
+        ws = tmp_path / f"split_{idx}"
+        ws.mkdir()
+        s_loop = _make_loop(ws)
+        s_deltas: list[str] = []
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "first_delta, second_delta",
-    [
-        pytest.param("Hello <thin", "k>hidden</think>World", id="partial_trailing_think_prefix"),
-        pytest.param("Hello <think>", "hidden</think>World", id="complete_trailing_think_tag"),
-    ],
-)
-async def test_loop_stream_filter_hides_split_think_tags(tmp_path, first_delta, second_delta):
-    loop = _make_loop(tmp_path)
-    deltas: list[str] = []
+        async def chat_split(*, on_content_delta, _d1=first_delta, _d2=second_delta, **kwargs):
+            await on_content_delta(_d1)
+            await on_content_delta(_d2)
+            return LLMResponse(content="Hello <think>hidden</think>World", tool_calls=[], usage=None)
 
-    async def chat_stream_with_retry(*, on_content_delta, **kwargs):
-        await on_content_delta(first_delta)
-        await on_content_delta(second_delta)
-        return LLMResponse(content="Hello <think>hidden</think>World", tool_calls=[], usage=None)
+        s_loop.provider.chat_stream_with_retry = chat_split
 
-    loop.provider.chat_stream_with_retry = chat_stream_with_retry
+        async def on_s_stream(delta: str, _buf=s_deltas) -> None:
+            _buf.append(delta)
 
-    async def on_stream(delta: str) -> None:
-        deltas.append(delta)
+        s_result = await s_loop._run_agent_loop(
+            TranscriptInput(history=[], current_message=None),
+            runtime=s_loop.llm_runtime(),
+            events=output_events(on_stream=on_s_stream),
+            streaming=True,
+        )
+        assert s_result.final_content == "Hello World"
+        assert s_deltas == ["Hello", " World"]
 
-    result = await loop._run_agent_loop(
-        TranscriptInput(history=[], current_message=None),
-        runtime=loop.llm_runtime(),
-        events=output_events(on_stream=on_stream),
-        streaming=True,
-    )
-
-    assert result.final_content == "Hello World"
-    assert deltas == ["Hello", " World"]
-
-
-@pytest.mark.asyncio
-async def test_loop_retries_think_only_final_response(tmp_path):
-    loop = _make_loop(tmp_path)
+    # 3. Retries think-only final response
+    ws3 = tmp_path / "think_retry"
+    ws3.mkdir()
+    r_loop = _make_loop(ws3)
     call_count = {"n": 0}
 
-    async def chat_stream_with_retry(**kwargs):
+    async def chat_retry(**kwargs):
         call_count["n"] += 1
         if call_count["n"] == 1:
             return LLMResponse(content="<think>hidden</think>", tool_calls=[], usage=None)
         return LLMResponse(content="Recovered answer", tool_calls=[], usage=None)
 
-    loop.provider.chat_stream_with_retry = chat_stream_with_retry
-
-    result = await loop._run_agent_loop(
+    r_loop.provider.chat_stream_with_retry = chat_retry
+    r_result = await r_loop._run_agent_loop(
         TranscriptInput(history=[], current_message=None),
-        runtime=loop.llm_runtime(),
+        runtime=r_loop.llm_runtime(),
     )
-
-    assert result.final_content == "Recovered answer"
+    assert r_result.final_content == "Recovered answer"
     assert call_count["n"] == 2
 
 
 @pytest.mark.asyncio
-async def test_streaming_turn_returns_model_failure_notice(tmp_path):
-    from nanobot.bus.events import InboundMessage
-    from nanobot.bus.queue import MessageBus
+async def test_retry_status_model_failure_and_turn_boundary_recovery(tmp_path):
+    from nanobot.agent.runner import _PERSISTED_MODEL_ERROR_PLACEHOLDER
 
+    # 1. Structured RetryStatusEvent emitted without legacy text
+    ws1 = tmp_path / "retry_status"
+    ws1.mkdir()
     bus = MessageBus()
     provider = MagicMock()
     provider.get_default_model.return_value = "test-model"
-    loop = make_agent_loop(bus=bus, provider=provider, workspace=tmp_path, model="test-model")
-    error_resp = LLMResponse(
-        content="503 service unavailable", finish_reason="error", error_status_code=503,
-    )
-    loop.provider.chat_stream_with_retry = AsyncMock(return_value=error_resp)
+    provider.generation = GenerationSettings()
+    captured: dict[str, object] = {}
+
+    async def chat_retry_status(**kwargs):
+        captured.update(kwargs)
+        retry_status = kwargs["provider_context"].events.emit
+        assert retry_status is not None
+        await retry_status(RetryStatusEvent(
+            state="waiting", attempt=1, max_attempts=4,
+            error_kind="connection", next_retry_at=123.5,
+        ))
+        return LLMResponse(content="done", tool_calls=[], usage=None)
+
+    provider.chat_stream_with_retry = chat_retry_status
+    loop = make_agent_loop(bus=bus, provider=provider, workspace=ws1, model="test-model")
     loop.tools.get_definitions = MagicMock(return_value=[])
 
-    msg = InboundMessage(
-        channel="feishu", sender_id="u1", chat_id="c1", content="hi",
-    )
     result = await loop._process_message(
-        msg,
+        InboundMessage(channel="websocket", sender_id="user", chat_id="chat-a", content="hello"),
+        ephemeral=True,
+    )
+    assert result is not None
+    assert captured["provider_context"].events.accepts(RetryStatusEvent)
+    outbound = [bus.outbound.get_nowait() for _ in range(bus.outbound_size)]
+    assert [type(message.event) for message in outbound] == [
+        ModelRequestEvent, RetryStatusEvent, ModelRequestEvent,
+    ]
+    retry = outbound[1].event
+    assert isinstance(retry, RetryStatusEvent)
+    assert retry.state == "waiting"
+    assert all(message.chat_id == "chat-a" for message in outbound)
+
+    # 2. Streaming turn returns structured model failure notice on 503
+    ws2 = tmp_path / "fail_notice"
+    ws2.mkdir()
+    f_provider = MagicMock()
+    f_provider.get_default_model.return_value = "test-model"
+    f_loop = make_agent_loop(bus=MessageBus(), provider=f_provider, workspace=ws2, model="test-model")
+    f_loop.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
+        content="503 service unavailable", finish_reason="error", error_status_code=503,
+    ))
+    f_loop.tools.get_definitions = MagicMock(return_value=[])
+    f_result = await f_loop._process_message(
+        InboundMessage(channel="feishu", sender_id="u1", chat_id="c1", content="hi"),
         on_stream=AsyncMock(),
         on_stream_end=AsyncMock(),
     )
+    assert f_result is not None
+    assert f_result.event == TurnFailureNotice("model", "server")
+    assert f_result.content == ""
 
-    assert result is not None
-    assert result.event == TurnFailureNotice("model", "server")
-    assert result.content == ""
-
-
-@pytest.mark.asyncio
-async def test_ssrf_soft_block_can_finalize_after_streamed_tool_call(tmp_path):
-    from nanobot.bus.events import InboundMessage
-    from nanobot.bus.queue import MessageBus
-
-    bus = MessageBus()
-    provider = MagicMock()
-    provider.get_default_model.return_value = "test-model"
+    # 3. SSRF soft block finalizes after streamed tool call
+    ws3 = tmp_path / "ssrf_block"
+    ws3.mkdir()
+    s_provider = MagicMock()
+    s_provider.get_default_model.return_value = "test-model"
     tool_call_resp = LLMResponse(
         content="checking metadata",
         tool_calls=[ToolCallRequest(
@@ -539,55 +461,47 @@ async def test_ssrf_soft_block_can_finalize_after_streamed_tool_call(tmp_path):
         ),
     ])
 
-    async def chat_stream_with_retry(*, on_content_delta, **kwargs):
+    async def chat_ssrf(*, on_content_delta, **kwargs):
         response = next(responses)
         await on_content_delta(response.content)
         return response
 
-    provider.chat_stream_with_retry = AsyncMock(side_effect=chat_stream_with_retry)
-
-    loop = make_agent_loop(bus=bus, provider=provider, workspace=tmp_path, model="test-model")
-    loop.tools.get_definitions = MagicMock(return_value=[])
-    loop.tools.prepare_call = MagicMock(return_value=(None, {}, None))
-    loop.tools.execute = AsyncMock(return_value=(
+    s_provider.chat_stream_with_retry = AsyncMock(side_effect=chat_ssrf)
+    s_loop = make_agent_loop(bus=MessageBus(), provider=s_provider, workspace=ws3, model="test-model")
+    s_loop.tools.get_definitions = MagicMock(return_value=[])
+    s_loop.tools.prepare_call = MagicMock(return_value=(None, {}, None))
+    s_loop.tools.execute = AsyncMock(return_value=(
         "Error: Command blocked by safety guard (internal/private URL detected)"
     ))
-
-    result = await loop._process_message(
+    s_result = await s_loop._process_message(
         InboundMessage(channel="telegram", sender_id="u1", chat_id="c1", content="hi"),
         on_stream=AsyncMock(),
         on_stream_end=AsyncMock(),
     )
+    assert s_result is not None
+    assert s_result.content == "I cannot access private URLs. Please share the local file."
+    assert isinstance(s_result.event, StreamedResponseEvent)
 
-    assert result is not None
-    assert result.content == "I cannot access private URLs. Please share the local file."
-    assert isinstance(result.event, StreamedResponseEvent)
-
-
-@pytest.mark.asyncio
-async def test_next_turn_after_llm_error_keeps_turn_boundary(tmp_path):
-    from nanobot.agent.runner import _PERSISTED_MODEL_ERROR_PLACEHOLDER
-    from nanobot.bus.events import InboundMessage
-    from nanobot.bus.queue import MessageBus
-
-    provider = MagicMock()
-    provider.get_default_model.return_value = "test-model"
-    provider.chat_stream_with_retry = AsyncMock(side_effect=[
+    # 4. Next turn after LLM 429 error preserves turn boundary via error placeholder
+    ws4 = tmp_path / "turn_boundary"
+    ws4.mkdir()
+    b_provider = MagicMock()
+    b_provider.get_default_model.return_value = "test-model"
+    b_provider.chat_stream_with_retry = AsyncMock(side_effect=[
         LLMResponse(content="429 rate limit exceeded", finish_reason="error", error_status_code=429),
         LLMResponse(content="Recovered answer", tool_calls=[], usage=None),
     ])
+    b_loop = make_agent_loop(bus=MessageBus(), provider=b_provider, workspace=ws4, model="test-model")
+    b_loop.tools.get_definitions = MagicMock(return_value=[])
 
-    loop = make_agent_loop(bus=MessageBus(), provider=provider, workspace=tmp_path, model="test-model")
-    loop.tools.get_definitions = MagicMock(return_value=[])
-
-    first = await loop._process_message(
+    first = await b_loop._process_message(
         InboundMessage(channel="cli", sender_id="user", chat_id="test", content="first question")
     )
     assert first is not None
     assert first.event == TurnFailureNotice("model", "rate_limit")
     assert first.content == ""
 
-    session = loop.sessions.get_or_create("cli:test")
+    session = b_loop.sessions.get_or_create("cli:test")
     assert [
         {key: value for key, value in message.items() if key in {"role", "content"}}
         for message in map(public_history_message, session.messages)
@@ -596,13 +510,13 @@ async def test_next_turn_after_llm_error_keeps_turn_boundary(tmp_path):
         {"role": "assistant", "content": _PERSISTED_MODEL_ERROR_PLACEHOLDER},
     ]
 
-    second = await loop._process_message(
+    second = await b_loop._process_message(
         InboundMessage(channel="cli", sender_id="user", chat_id="test", content="second question")
     )
     assert second is not None
     assert second.content == "Recovered answer"
 
-    request_messages = provider.chat_stream_with_retry.await_args_list[1].kwargs["messages"]
+    request_messages = b_provider.chat_stream_with_retry.await_args_list[1].kwargs["messages"]
     non_system = [message for message in request_messages if message.get("role") != "system"]
     assert non_system[0]["role"] == "user"
     assert "first question" in non_system[0]["content"]
@@ -615,7 +529,6 @@ async def test_next_turn_after_llm_error_keeps_turn_boundary(tmp_path):
 @pytest.mark.asyncio
 async def test_subagent_max_iterations_announces_partial_incomplete_result(tmp_path, monkeypatch):
     from nanobot.agent.subagent import SubagentManager
-    from nanobot.bus.queue import MessageBus
 
     bus = MessageBus()
     provider = MagicMock()

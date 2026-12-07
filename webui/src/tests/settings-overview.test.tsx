@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { HostNavigationContext } from "@/components/remote/HostSwitcher";
 import { AboutSettings } from "@/components/settings/overview/OverviewSettings";
@@ -9,15 +9,23 @@ import type { SettingsPayload } from "@/lib/types";
 import { DEFAULT_LOCAL_PREFS, LOCAL_PREFS_STORAGE_KEY, readLocalPreferences, writeLocalPreferences } from "@/lib/local-preferences";
 import { jsonResponse, settingsPayload, renderSettingsView, installSettingsViewTestHooks, selectToolType } from "@/tests/settings-test-utils";
 
-  const thirdPartyBrandNotice =
-    "Product names, logos, and brands are property of their respective owners. Use is for identification only and does not imply endorsement.";
+const thirdPartyBrandNotice =
+  "Product names, logos, and brands are property of their respective owners. Use is for identification only and does not imply endorsement.";
+
+function resetOverviewView() {
+  cleanup();
+  localStorage.removeItem(LOCAL_PREFS_STORAGE_KEY);
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
+}
 
 describe("Settings overview and appearance", () => {
   installSettingsViewTestHooks();
 
-  it.each([{ capabilities: [] }, { capabilities: ["webui.core.v1", "webui.self-update.v1"] }])(
-    "checks on About entry without calling the legacy updater (%j)",
-    async ({ capabilities }) => {
+  it("checks versions on About entry and delegates VersionCheckRowView update and preview actions", async () => {
+    for (const capabilities of [[], ["webui.core.v1", "webui.self-update.v1"]]) {
+      resetOverviewView();
       const fetcher = vi.fn(async () => jsonResponse({
         updateAvailable: { currentVersion: "0.2.2", latestVersion: "0.3.6" },
       }));
@@ -32,26 +40,23 @@ describe("Settings overview and appearance", () => {
       expect(fetcher).toHaveBeenCalledTimes(1);
       expect(fetcher).toHaveBeenCalledWith("/api/settings/version-check", expect.any(Object));
       expect(screen.queryByRole("button", { name: /^Update$/ })).not.toBeInTheDocument();
-    },
-  );
+    }
 
-  it("displays a caller-owned version result and delegates checking without a client provider", () => {
+    resetOverviewView();
     const check = vi.fn();
-    const { rerender } = render(<VersionCheckRowView currentVersion="0.3.5" checking={false}
+    const first = render(<VersionCheckRowView currentVersion="0.3.5" checking={false}
       result={{ type: "update", latestVersion: "0.3.6", pypiUrl: "https://pypi.org/project/nanobot-ai/" }} onCheck={check} />);
     expect(screen.getByText("v0.3.6")).toBeVisible();
     expect(screen.getByRole("link", { name: "PyPI" })).toHaveAttribute("href", "https://pypi.org/project/nanobot-ai/");
-    rerender(<VersionCheckRowView currentVersion="0.3.5" checking={false} result={{ type: "up-to-date" }} onCheck={check} />);
+    first.rerender(<VersionCheckRowView currentVersion="0.3.5" checking={false} result={{ type: "up-to-date" }} onCheck={check} />);
     expect(screen.getByText("You're up to date")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Check again" }));
     expect(check).toHaveBeenCalledTimes(1);
-  });
 
-  it("delegates update actions and keeps saved-job details available in the shared view", () => {
+    resetOverviewView();
     const requestUpdate = vi.fn();
-    const props = { currentVersion: "0.3.5", checking: false, onCheck: vi.fn(),
-      onRequestUpdate: requestUpdate };
-    const { rerender } = render(<VersionCheckRowView {...props}
+    const props = { currentVersion: "0.3.5", checking: false, onCheck: vi.fn(), onRequestUpdate: requestUpdate };
+    const second = render(<VersionCheckRowView {...props}
       result={{ type: "update", latestVersion: "0.3.7.dev2026101501",
         releaseUrl: "https://github.com/HKUDS/nanobot/releases/tag/v0.3.7.dev2026101501" }} />);
     expect(screen.getByText("v0.3.7.dev2026101501")).toBeVisible();
@@ -61,56 +66,26 @@ describe("Settings overview and appearance", () => {
     expect(screen.queryByRole("link", { name: "Installation guide" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /^Update$/ }));
     expect(requestUpdate).toHaveBeenCalledTimes(1);
-
-    rerender(<VersionCheckRowView {...props} currentVersion="0.3.6"
-      result={{ type: "up-to-date" }} hasPendingUpdate />);
+    second.rerender(<VersionCheckRowView {...props} currentVersion="0.3.6" result={{ type: "up-to-date" }} hasPendingUpdate />);
     expect(screen.queryByRole("button", { name: /^Update$/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "View details" }));
     expect(requestUpdate).toHaveBeenCalledTimes(2);
-  });
 
-  it("lets the visible Preview label toggle the setting without consenting to an update", () => {
+    resetOverviewView();
     const changeChannel = vi.fn().mockResolvedValue(undefined);
-    const requestUpdate = vi.fn();
+    const previewUpdate = vi.fn();
     render(<VersionCheckRowView currentVersion="0.3.6" checking={false} result={null} onCheck={vi.fn()}
       releaseStatus={{ channel: "stable", revision: 1, currentVersion: "0.3.6", state: "current" }}
-      canChangeChannel onChangeChannel={changeChannel} onRequestUpdate={requestUpdate} />);
+      canChangeChannel onChangeChannel={changeChannel} onRequestUpdate={previewUpdate} />);
     const toggle = screen.getByRole("switch", { name: "Receive preview updates" });
     expect(toggle).toHaveAccessibleDescription("Try new features early.");
     fireEvent.click(document.querySelector(`label[for="${toggle.id}"]`)!);
     expect(changeChannel).toHaveBeenCalledTimes(1);
     expect(changeChannel).toHaveBeenCalledWith("preview");
-    expect(requestUpdate).not.toHaveBeenCalled();
+    expect(previewUpdate).not.toHaveBeenCalled();
   });
 
-  it("opens the notifications section and preserves independent browser-local channel preferences", () => {
-    writeLocalPreferences({ ...DEFAULT_LOCAL_PREFS, notificationSound: true });
-    renderSettingsView({ initialSection: "appearance", initialSettings: settingsPayload(), showSidebar: true });
-    fireEvent.click(screen.getByRole("button", { name: "Notifications" }));
-    expect(screen.getByRole("switch", { name: "Browser notifications" })).toHaveAttribute("aria-checked", "false");
-    const sound = screen.getByRole("switch", { name: "Completion sound" });
-    expect(sound).toHaveAttribute("aria-checked", "true");
-    fireEvent.click(sound);
-    expect(readLocalPreferences()).toMatchObject({ browserNotifications: false, notificationSound: false });
-  });
-
-
-  it.each(["local", "other tab"])("preserves a %s notification opt-out when another preference changes", (source) => {
-    writeLocalPreferences({ ...DEFAULT_LOCAL_PREFS, browserNotifications: true, notificationSound: true });
-    renderSettingsView({ initialSection: "appearance", initialSettings: settingsPayload(), showSidebar: true });
-    act(() => {
-      const next = { ...readLocalPreferences(), browserNotifications: false };
-      if (source === "local") writeLocalPreferences(next);
-      else {
-        localStorage.setItem(LOCAL_PREFS_STORAGE_KEY, JSON.stringify(next));
-        window.dispatchEvent(new StorageEvent("storage", { key: LOCAL_PREFS_STORAGE_KEY }));
-      }
-    });
-    fireEvent.click(screen.getByRole("switch", { name: "Code wrapping" }));
-    expect(readLocalPreferences()).toMatchObject({ browserNotifications: false, notificationSound: true, codeWrap: false });
-  });
-
-  it("links the host's short commit beside its version", () => {
+  it("formats About commit links, missing-commit fallbacks, and remote gateway bug reports", () => {
     const commit = "abcdef12".repeat(5);
     renderSettingsView({
       initialSection: "about",
@@ -124,27 +99,27 @@ describe("Settings overview and appearance", () => {
     expect(reportUrl.origin + reportUrl.pathname).toBe("https://github.com/HKUDS/nanobot/issues/new");
     expect(reportUrl.searchParams.get("template")).toBe("bug_report.yml");
     expect(reportUrl.searchParams.get("version")).toBe(`0.3.5 (commit ${commit})`);
-  });
 
-  it.each([undefined, null])("keeps About usable when the host reports no commit (%s)", (commit) => {
-    renderSettingsView({
-      initialSection: "about",
-      initialSettings: { ...settingsPayload(), version: { current: "0.3.5", commit } },
-    });
-    expect(screen.getByText("v0.3.5")).toBeInTheDocument();
-    expect(screen.getByText("Checking")).toBeVisible();
-    expect(document.querySelector('a[href*="/commit/"]')).toBeNull();
-    const reportUrl = new URL(screen.getByRole("link", { name: "Report an issue" }).getAttribute("href")!);
-    expect(reportUrl.searchParams.get("version")).toBe("0.3.5");
-    expect(reportUrl.searchParams.get("python_version")).toBeNull();
-    expect(reportUrl.searchParams.get("os")).toBeNull();
-    expect(reportUrl.searchParams.get("channel")).toBe("WebSocket");
-    expect(reportUrl.searchParams.get("llm_provider")).toBe("openai");
-    expect(reportUrl.searchParams.get("model")).toBe("openai/gpt-4o");
-    expect(reportUrl.searchParams.get("additional")).toBeNull();
-  });
+    for (const missingCommit of [undefined, null]) {
+      resetOverviewView();
+      renderSettingsView({
+        initialSection: "about",
+        initialSettings: { ...settingsPayload(), version: { current: "0.3.5", commit: missingCommit } },
+      });
+      expect(screen.getByText("v0.3.5")).toBeInTheDocument();
+      expect(screen.getByText("Checking")).toBeVisible();
+      expect(document.querySelector('a[href*="/commit/"]')).toBeNull();
+      const missingUrl = new URL(screen.getByRole("link", { name: "Report an issue" }).getAttribute("href")!);
+      expect(missingUrl.searchParams.get("version")).toBe("0.3.5");
+      expect(missingUrl.searchParams.get("python_version")).toBeNull();
+      expect(missingUrl.searchParams.get("os")).toBeNull();
+      expect(missingUrl.searchParams.get("channel")).toBe("WebSocket");
+      expect(missingUrl.searchParams.get("llm_provider")).toBe("openai");
+      expect(missingUrl.searchParams.get("model")).toBe("openai/gpt-4o");
+      expect(missingUrl.searchParams.get("additional")).toBeNull();
+    }
 
-  it("prefills the remote gateway environment separately from the browser", () => {
+    resetOverviewView();
     vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Browser on Windows");
     const payload: SettingsPayload = {
       ...settingsPayload(),
@@ -157,20 +132,47 @@ describe("Settings overview and appearance", () => {
         </HostNavigationContext.Provider>
       </ClientProvider>,
     );
-    const url = new URL(screen.getByRole("link", { name: "Report an issue" }).getAttribute("href")!);
-    expect(url.searchParams.get("python_version")).toBe("3.14.2");
-    expect(url.searchParams.get("os")).toBe("macOS 24.4.0 (arm64)");
-    expect(url.searchParams.get("channel")).toBe("WebSocket");
-    expect(url.searchParams.get("browser")).toBe("Browser on Windows");
-    expect(url.searchParams.get("connection")).toBe("Remote host");
-    expect(url.searchParams.get("model")).toBe("openai/gpt-4o");
-    expect(url.searchParams.get("llm_provider")).toBe("openai");
-    expect(url.searchParams.get("additional")).toBeNull();
-    expect(url.href).not.toContain(encodeURIComponent(payload.runtime.config_path));
-    expect(url.href).not.toContain("private-host");
+    const remoteUrl = new URL(screen.getByRole("link", { name: "Report an issue" }).getAttribute("href")!);
+    expect(remoteUrl.searchParams.get("python_version")).toBe("3.14.2");
+    expect(remoteUrl.searchParams.get("os")).toBe("macOS 24.4.0 (arm64)");
+    expect(remoteUrl.searchParams.get("channel")).toBe("WebSocket");
+    expect(remoteUrl.searchParams.get("browser")).toBe("Browser on Windows");
+    expect(remoteUrl.searchParams.get("connection")).toBe("Remote host");
+    expect(remoteUrl.searchParams.get("model")).toBe("openai/gpt-4o");
+    expect(remoteUrl.searchParams.get("llm_provider")).toBe("openai");
+    expect(remoteUrl.searchParams.get("additional")).toBeNull();
+    expect(remoteUrl.href).not.toContain(encodeURIComponent(payload.runtime.config_path));
+    expect(remoteUrl.href).not.toContain("private-host");
   });
 
-  it("edits browser appearance while gateway settings are pending or unavailable", async () => {
+  it("preserves independent notification preferences and local or cross-tab opt-outs", () => {
+    writeLocalPreferences({ ...DEFAULT_LOCAL_PREFS, notificationSound: true });
+    renderSettingsView({ initialSection: "appearance", initialSettings: settingsPayload(), showSidebar: true });
+    fireEvent.click(screen.getByRole("button", { name: "Notifications" }));
+    expect(screen.getByRole("switch", { name: "Browser notifications" })).toHaveAttribute("aria-checked", "false");
+    const sound = screen.getByRole("switch", { name: "Completion sound" });
+    expect(sound).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(sound);
+    expect(readLocalPreferences()).toMatchObject({ browserNotifications: false, notificationSound: false });
+
+    for (const source of ["local", "other tab"] as const) {
+      resetOverviewView();
+      writeLocalPreferences({ ...DEFAULT_LOCAL_PREFS, browserNotifications: true, notificationSound: true });
+      renderSettingsView({ initialSection: "appearance", initialSettings: settingsPayload(), showSidebar: true });
+      act(() => {
+        const next = { ...readLocalPreferences(), browserNotifications: false };
+        if (source === "local") writeLocalPreferences(next);
+        else {
+          localStorage.setItem(LOCAL_PREFS_STORAGE_KEY, JSON.stringify(next));
+          window.dispatchEvent(new StorageEvent("storage", { key: LOCAL_PREFS_STORAGE_KEY }));
+        }
+      });
+      fireEvent.click(screen.getByRole("switch", { name: "Code wrapping" }));
+      expect(readLocalPreferences(), source).toMatchObject({ browserNotifications: false, notificationSound: true, codeWrap: false });
+    }
+  });
+
+  it("keeps Appearance editable while gateway settings fail and surfaces explicit native restart errors", async () => {
     let rejectSettings!: (reason: Error) => void;
     const pendingSettings = new Promise<Response>((_, reject) => { rejectSettings = reject; });
     vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => String(input) === "/api/settings"
@@ -187,10 +189,8 @@ describe("Settings overview and appearance", () => {
     expect(screen.queryByText("Gateway unavailable")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Models" }));
     expect(await screen.findByText("Gateway unavailable")).toBeVisible();
-  });
 
-  it("keeps an explicit native restart failure visible on Appearance", async () => {
-    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
+    resetOverviewView();
     const restart = vi.fn().mockRejectedValue(new Error("Engine restart failed"));
     renderSettingsView({ initialSection: "appearance", showSidebar: true,
       initialSettings: { ...settingsPayload(), surface: "native", runtime_capabilities: { can_restart_engine: true, can_open_logs: false, can_export_diagnostics: false } },
@@ -201,19 +201,16 @@ describe("Settings overview and appearance", () => {
     expect(screen.getByRole("spinbutton", { name: "Custom text size" })).toBeEnabled();
   });
 
-  it("saves the reading size immediately while preserving the other local preferences", async () => {
+  it("persists reading size presets, custom size validation, keyboard editing, and cross-tab draft recovery", async () => {
     const previous = { ...DEFAULT_LOCAL_PREFS, codeWrap: false, brandLogos: false, notificationSound: true };
     writeLocalPreferences(previous);
     renderSettingsView({ initialSection: "appearance", initialSettings: settingsPayload() });
-
     expect(screen.getByRole("radio", { name: "Standard reading text" })).toBeChecked();
     fireEvent.click(screen.getByRole("radio", { name: "Large reading text" }));
-
     await waitFor(() => expect(readLocalPreferences()).toEqual({ ...previous, readingTextSize: "large" }));
     expect(screen.getByRole("radio", { name: "Large reading text" })).toBeChecked();
-  });
 
-  it("edits and remembers a custom reading size without committing an empty input", async () => {
+    resetOverviewView();
     writeLocalPreferences({ ...DEFAULT_LOCAL_PREFS, notificationSound: true, codeWrap: false });
     renderSettingsView({ initialSection: "appearance", initialSettings: settingsPayload() });
     fireEvent.focus(screen.getByRole("spinbutton", { name: "Custom text size" }));
@@ -239,70 +236,53 @@ describe("Settings overview and appearance", () => {
     fireEvent.change(currentInput, { target: { value: "22" } });
     expect(currentInput).not.toHaveAttribute("aria-invalid", "true");
     expect(readLocalPreferences().customReadingTextSize).toBe(22);
-  });
 
-  it("keeps an invalid Enter edit focused until corrected or cancelled", async () => {
+    resetOverviewView();
     writeLocalPreferences({ ...DEFAULT_LOCAL_PREFS, readingTextSize: "custom" });
     renderSettingsView({ initialSection: "appearance", initialSettings: settingsPayload() });
-    const input = screen.getByRole("spinbutton", { name: "Custom text size" });
-    act(() => input.focus());
-    fireEvent.change(input, { target: { value: "40" } });
-    fireEvent.keyDown(input, { key: "Enter" });
-    expect(input).toHaveFocus();
-    expect(input).toHaveAttribute("aria-invalid", "true");
+    const kbInput = screen.getByRole("spinbutton", { name: "Custom text size" });
+    act(() => kbInput.focus());
+    fireEvent.change(kbInput, { target: { value: "40" } });
+    fireEvent.keyDown(kbInput, { key: "Enter" });
+    expect(kbInput).toHaveFocus();
+    expect(kbInput).toHaveAttribute("aria-invalid", "true");
     expect(await screen.findByRole("tooltip")).toHaveTextContent("Your text remains at 18 px.");
     expect(readLocalPreferences().customReadingTextSize).toBe(18);
-    fireEvent.keyDown(input, { key: "Escape" });
-    expect(input).toHaveValue(18);
-    expect(input).not.toHaveAttribute("aria-invalid", "true");
-    fireEvent.change(input, { target: { value: "22" } });
-    fireEvent.keyDown(input, { key: "Enter" });
-    expect(input).not.toHaveFocus();
+    fireEvent.keyDown(kbInput, { key: "Escape" });
+    expect(kbInput).toHaveValue(18);
+    expect(kbInput).not.toHaveAttribute("aria-invalid", "true");
+    fireEvent.change(kbInput, { target: { value: "22" } });
+    fireEvent.keyDown(kbInput, { key: "Enter" });
+    expect(kbInput).not.toHaveFocus();
     expect(readLocalPreferences().customReadingTextSize).toBe(22);
+
+    for (const draft of ["", "40"]) {
+      resetOverviewView();
+      writeLocalPreferences({ ...DEFAULT_LOCAL_PREFS, readingTextSize: "custom", customReadingTextSize: 24 });
+      renderSettingsView({ initialSection: "appearance", initialSettings: settingsPayload() });
+      fireEvent.change(screen.getByRole("spinbutton", { name: "Custom text size" }), { target: { value: draft } });
+      act(() => {
+        localStorage.setItem(LOCAL_PREFS_STORAGE_KEY, JSON.stringify({ ...readLocalPreferences(), schemaVersion: 1, readingTextSize: "small" }));
+        window.dispatchEvent(new StorageEvent("storage", { key: LOCAL_PREFS_STORAGE_KEY }));
+      });
+      await waitFor(() => expect(screen.getByRole("radio", { name: "Small reading text" })).toBeChecked());
+      fireEvent.focus(screen.getByRole("spinbutton", { name: "Custom text size" }));
+      expect(screen.getByRole("spinbutton", { name: "Custom text size" }), JSON.stringify(draft)).toHaveValue(24);
+    }
   });
 
-  it.each(["", "40"])("restores the saved custom size after another tab interrupts draft %j", async (draft) => {
-    writeLocalPreferences({ ...DEFAULT_LOCAL_PREFS, readingTextSize: "custom", customReadingTextSize: 24 });
-    renderSettingsView({ initialSection: "appearance", initialSettings: settingsPayload() });
-    fireEvent.change(screen.getByRole("spinbutton", { name: "Custom text size" }), { target: { value: draft } });
-    act(() => {
-      localStorage.setItem(LOCAL_PREFS_STORAGE_KEY, JSON.stringify({ ...readLocalPreferences(), schemaVersion: 1, readingTextSize: "small" }));
-      window.dispatchEvent(new StorageEvent("storage", { key: LOCAL_PREFS_STORAGE_KEY }));
-    });
-    await waitFor(() => expect(screen.getByRole("radio", { name: "Small reading text" })).toBeChecked());
-    fireEvent.focus(screen.getByRole("spinbutton", { name: "Custom text size" }));
-    expect(screen.getByRole("spinbutton", { name: "Custom text size" })).toHaveValue(24);
-  });
-
-  it("persists the file edit display local preference", async () => {
-    renderSettingsView({
-      initialSection: "appearance",
-      initialSettings: settingsPayload(),
-      showSidebar: true,
-    });
-
+  it("persists edit preview mode, shows brand logo tooltip, publishes settings, and handles pending empty Apps catalog", async () => {
+    renderSettingsView({ initialSection: "appearance", initialSettings: settingsPayload(), showSidebar: true });
     expect(screen.getByText("Edit preview")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Diff" }));
-
     await waitFor(() => {
       const saved = JSON.parse(localStorage.getItem("nanobot-webui.settings-preferences") || "{}");
       expect(saved.fileEditDisplayMode).toBe("diff");
     });
-  });
-
-  it("shows the brand logo explanation in a tooltip when requested", async () => {
-    renderSettingsView({
-      initialSection: "appearance",
-      initialSettings: settingsPayload(),
-      showSidebar: true,
-    });
-
     fireEvent.click(screen.getByRole("button", { name: "Brand logos" }));
     expect(await screen.findByRole("tooltip")).toHaveTextContent(thirdPartyBrandNotice);
-  });
 
-
-  it("publishes the latest settings payload to the shell", async () => {
+    resetOverviewView();
     const payload = settingsPayload();
     const onSettingsChange = vi.fn();
     vi.stubGlobal(
@@ -311,7 +291,7 @@ describe("Settings overview and appearance", () => {
         const url = String(input);
         if (url === "/api/settings") return jsonResponse(payload);
         if (url === "/api/settings/cli-apps") {
-          return jsonResponse({ apps: [], installed_count: 0 });
+          return jsonResponse({ apps: [], installed_count: 0, catalog_updated_at: null, catalog_refresh_pending: true });
         }
         if (url === "/api/settings/mcp-presets") {
           return jsonResponse({ presets: [], installed_count: 0 });
@@ -321,55 +301,27 @@ describe("Settings overview and appearance", () => {
     );
 
     renderSettingsView({ onSettingsChange });
-
     await waitFor(() => expect(onSettingsChange).toHaveBeenCalledWith(payload));
-  });
-
-  it("does not keep Apps loading while an empty CLI catalog refresh is pending", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
-        const url = String(input);
-        if (url === "/api/settings") return jsonResponse(settingsPayload());
-        if (url === "/api/settings/cli-apps") {
-          return jsonResponse({
-            apps: [],
-            installed_count: 0,
-            catalog_updated_at: null,
-            catalog_refresh_pending: true,
-          });
-        }
-        if (url === "/api/settings/mcp-presets") {
-          return jsonResponse({ presets: [], installed_count: 0 });
-        }
-        return { ok: false, status: 404, json: async () => ({}) } as Response;
-      }),
-    );
-
-    renderSettingsView();
-
     expect(await screen.findByText("No tools available")).toBeInTheDocument();
     await selectToolType("MCP");
     expect(await screen.findByText("Add MCP")).toBeInTheDocument();
   });
 
-  it("shows token activity on the overview", async () => {
-    const payload: SettingsPayload = {
+  it("displays token activity, coalesces focus refreshes, and aligns activity days with configured timezone", async () => {
+    const usagePayload: SettingsPayload = {
       ...settingsPayload(),
       usage: {
-        days: [
-          {
-            date: new Date().toISOString().slice(0, 10),
-            input_tokens: 1200,
-            output_tokens: 300,
-            cache_read_tokens: 500,
-            cache_write_tokens: 0,
-            cache_read_observed_input_tokens: 1200,
-            cache_write_observed_input_tokens: 1200,
-            total_tokens: 1500,
-            requests: 2,
-          },
-        ],
+        days: [{
+          date: new Date().toISOString().slice(0, 10),
+          input_tokens: 1200,
+          output_tokens: 300,
+          cache_read_tokens: 500,
+          cache_write_tokens: 0,
+          cache_read_observed_input_tokens: 1200,
+          cache_write_observed_input_tokens: 1200,
+          total_tokens: 1500,
+          requests: 2,
+        }],
         total_tokens: 1500,
         total_tokens_30d: 1500,
         total_tokens_365d: 1500,
@@ -385,26 +337,19 @@ describe("Settings overview and appearance", () => {
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
-        if (url === "/api/settings") return jsonResponse(payload);
-        if (url === "/api/settings/usage") return jsonResponse(payload.usage);
-        if (url === "/api/settings/cli-apps") {
-          return jsonResponse({ apps: [], installed_count: 0 });
-        }
-        if (url === "/api/settings/mcp-presets") {
-          return jsonResponse({ presets: [], installed_count: 0 });
-        }
+        if (url === "/api/settings") return jsonResponse(usagePayload);
+        if (url === "/api/settings/usage") return jsonResponse(usagePayload.usage);
+        if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
+        if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [], installed_count: 0 });
         return { ok: false, status: 404, json: async () => ({}) } as Response;
       }),
     );
-
     renderSettingsView({ initialSection: "overview" });
-
     expect(await screen.findByLabelText("1,500 tokens in the last 30 days")).toBeInTheDocument();
     expect(screen.getByText("Token usage")).toBeInTheDocument();
-  });
 
-  it("coalesces focus refreshes while usage is already loading", async () => {
-    const payload: SettingsPayload = {
+    resetOverviewView();
+    const emptyUsagePayload: SettingsPayload = {
       ...settingsPayload(),
       usage: {
         days: [],
@@ -420,60 +365,45 @@ describe("Settings overview and appearance", () => {
       },
     };
     let resolveUsage!: (response: Response) => void;
-    const pendingUsage = new Promise<Response>((resolve) => {
-      resolveUsage = resolve;
-    });
+    const pendingUsage = new Promise<Response>((resolve) => { resolveUsage = resolve; });
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url === "/api/settings") return jsonResponse(payload);
+      if (url === "/api/settings") return jsonResponse(emptyUsagePayload);
       if (url === "/api/settings/usage") return pendingUsage;
       return jsonResponse({});
     });
     vi.stubGlobal("fetch", fetchMock);
-
-    renderSettingsView({ initialSection: "overview", initialSettings: payload });
-
+    renderSettingsView({ initialSection: "overview", initialSettings: emptyUsagePayload });
     await waitFor(() => {
-      expect(fetchMock.mock.calls.filter(([input]) => (
-        String(input) === "/api/settings/usage"
-      ))).toHaveLength(1);
+      expect(fetchMock.mock.calls.filter(([input]) => String(input) === "/api/settings/usage")).toHaveLength(1);
     });
     window.dispatchEvent(new Event("focus"));
     window.dispatchEvent(new Event("focus"));
-
-    expect(fetchMock.mock.calls.filter(([input]) => (
-      String(input) === "/api/settings/usage"
-    ))).toHaveLength(1);
+    expect(fetchMock.mock.calls.filter(([input]) => String(input) === "/api/settings/usage")).toHaveLength(1);
     await act(async () => {
-      resolveUsage(jsonResponse(payload.usage));
+      resolveUsage(jsonResponse(emptyUsagePayload.usage));
       await pendingUsage;
     });
-  });
 
-  it("aligns token activity days with the configured timezone", async () => {
+    resetOverviewView();
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-06-02T18:00:00Z"));
     const basePayload = settingsPayload();
-    const payload: SettingsPayload = {
+    const tzPayload: SettingsPayload = {
       ...basePayload,
-      agent: {
-        ...basePayload.agent,
-        timezone: "Asia/Shanghai",
-      },
+      agent: { ...basePayload.agent, timezone: "Asia/Shanghai" },
       usage: {
-        days: [
-          {
-            date: "2026-06-03",
-            input_tokens: 1200,
-            output_tokens: 300,
-            cache_read_tokens: 500,
-            cache_write_tokens: 0,
-            cache_read_observed_input_tokens: 1200,
-            cache_write_observed_input_tokens: 1200,
-            total_tokens: 1500,
-            requests: 2,
-          },
-        ],
+        days: [{
+          date: "2026-06-03",
+          input_tokens: 1200,
+          output_tokens: 300,
+          cache_read_tokens: 500,
+          cache_write_tokens: 0,
+          cache_read_observed_input_tokens: 1200,
+          cache_write_observed_input_tokens: 1200,
+          total_tokens: 1500,
+          requests: 2,
+        }],
         total_tokens: 1500,
         total_tokens_30d: 1500,
         total_tokens_365d: 1500,
@@ -485,10 +415,7 @@ describe("Settings overview and appearance", () => {
         updated_at: "2026-06-03T00:00:00Z",
       },
     };
-    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
-
-    renderSettingsView({ initialSection: "overview", initialSettings: payload });
-
+    renderSettingsView({ initialSection: "overview", initialSettings: tzPayload });
     expect(screen.getByLabelText(/2026-06-03: 1,500 tokens, 2 requests/)).toBeInTheDocument();
   });
 });

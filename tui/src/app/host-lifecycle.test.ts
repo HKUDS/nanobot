@@ -7,141 +7,149 @@ import { NanobotTui, terminalModelFailureLine } from "./app"
 import type { TuiHost } from "../platform/host"
 import { client, occurrences, options, waitUntil } from "./test-support"
 
-test("formats actionable terminal model failures without inventing retries", () => {
-  expect(terminalModelFailureLine("billing")).toBe(
-    "Model provider quota is unavailable. "
-      + "Add credit or check billing for the provider account, then try again.",
-  )
-  expect(terminalModelFailureLine("unknown")).toBe(
-    "Model provider request failed. "
-      + "Check the provider configuration or service status, then try again.",
-  )
-})
-
-describe("NanobotTui with a Herdr pane title reporter", () => {
-  test("keeps the full terminal experience while reporting task titles", async () => {
-    const setup = await createTestRenderer({ width: 80, height: 22, screenMode: "alternate-screen" })
-    const titles: string[] = []
-    const states: string[] = []
-    const sessions: Array<string | null> = []
-    let released = false
-    const host: TuiHost = {
-      reportSession(chatId) { sessions.push(chatId) },
-      reportStatus(state) { states.push(state) },
-      reportTitle(title) { titles.push(title) },
-      release() { released = true },
-    }
-    const app = NanobotTui.mount(
-      setup.renderer,
-      options,
-      client(),
-      new MockTreeSitterClient({ autoResolveTimeout: 0 }),
-      host,
+describe("NanobotTui host lifecycle and reporting", () => {
+  test("formats model failures, reports task titles/statuses/recovery, and withdraws resume on exit or /detach", async () => {
+    // Actionable terminal model failure lines
+    expect(terminalModelFailureLine("billing")).toBe(
+      "Model provider quota is unavailable. "
+        + "Add credit or check billing for the provider account, then try again.",
     )
-    const ui = app as unknown as {
-      composer: TextareaRenderable
-      composerFrame: BoxRenderable
+    expect(terminalModelFailureLine("unknown")).toBe(
+      "Model provider request failed. "
+        + "Check the provider configuration or service status, then try again.",
+    )
+
+    // Full terminal experience with Herdr pane title/status/session reporting
+    {
+      const setup = await createTestRenderer({ width: 80, height: 22, screenMode: "alternate-screen" })
+      const titles: string[] = []
+      const states: string[] = []
+      const sessions: Array<string | null> = []
+      let released = false
+      const host: TuiHost = {
+        reportSession(chatId) { sessions.push(chatId) },
+        reportStatus(state) { states.push(state) },
+        reportTitle(title) { titles.push(title) },
+        release() { released = true },
+      }
+      const app = NanobotTui.mount(
+        setup.renderer,
+        options,
+        client(),
+        new MockTreeSitterClient({ autoResolveTimeout: 0 }),
+        host,
+      )
+      const ui = app as unknown as {
+        composer: TextareaRenderable
+        composerFrame: BoxRenderable
+      }
+
+      await setup.mockInput.typeText("/")
+      await setup.flush()
+      const commandFrame = setup.captureCharFrame()
+      expect(commandFrame).toContain("/new-chat")
+      expect(commandFrame).toContain("/branch")
+      await setup.mockInput.typeText("sessions")
+      await setup.flush()
+      expect(setup.captureCharFrame()).toContain("/sessions")
+      setup.mockInput.pressEscape()
+      ui.composer.setText("")
+
+      app.accept({ event: "attached", chat_id: "chat" })
+      app.accept({
+        event: "user_message",
+        chat_id: "chat",
+        text: "Ship the Herdr integration",
+        turn_id: "turn-1",
+        starts_turn: true,
+      })
+      app.accept({
+        event: "message",
+        chat_id: "chat",
+        text: "",
+        kind: "tool_hint",
+        tool_events: [{ phase: "end", call_id: "read", name: "read_file", arguments: { path: "app.ts" } }],
+      })
+      await setup.flush()
+      const activeFrame = setup.captureCharFrame()
+      expect(activeFrame).toContain(">_  nanobot")
+      expect(activeFrame).toContain("default ▾")
+      expect(occurrences(activeFrame, "› Ship the Herdr integration")).toBe(1)
+      expect(occurrences(activeFrame, "app.ts")).toBe(1)
+      expect(ui.composer.placeholder).toBe("Enter send now  Tab send next")
+      expect(ui.composerFrame.height).toBe(3)
+      expect(titles).toEqual(["Ship the Herdr integration"])
+
+      app.accept({
+        event: "turn_end",
+        chat_id: "chat",
+        turn_id: "turn-1",
+        goal_state: {
+          active: false,
+          status: "blocked",
+          ui_summary: "Approval required",
+        },
+      })
+      app.accept({
+        event: "user_message",
+        chat_id: "chat",
+        text: "Approved",
+        turn_id: "turn-2",
+        starts_turn: true,
+      })
+
+      expect(titles).toEqual(["Ship the Herdr integration", "Approved"])
+      app.accept({ event: "turn_end", chat_id: "chat", turn_id: "turn-1", outcome: "failed" })
+      app.accept({ event: "turn_end", chat_id: "chat", turn_id: "turn-2", outcome: "completed" })
+      app.accept({ event: "goal_status", chat_id: "chat", status: "idle" })
+      expect(states).toEqual(["idle", "working", "blocked", "working", "done"])
+
+      app.accept({ event: "attached", chat_id: "other" })
+      await setup.flush()
+      app.stop()
+      expect(sessions).toEqual(["chat", "other"]) // Host shutdown preserves the latest chat.
+      expect(released).toBe(true)
     }
 
-    await setup.mockInput.typeText("/")
-    await setup.flush()
-    const commandFrame = setup.captureCharFrame()
-    expect(commandFrame).toContain("/new-chat")
-    expect(commandFrame).toContain("/branch")
-    await setup.mockInput.typeText("sessions")
-    await setup.flush()
-    expect(setup.captureCharFrame()).toContain("/sessions")
-    setup.mockInput.pressEscape()
-    ui.composer.setText("")
+    // Recovery and cancellation without erasing preceding turn outcome on cleanup
+    {
+      const setup = await createTestRenderer({ width: 72, height: 20 })
+      const states: string[] = []
+      const app = NanobotTui.mount(setup.renderer, options, client(), new MockTreeSitterClient(), {
+        reportStatus: (state) => states.push(state), reportTitle() {}, reportSession() {}, release() {},
+      })
+      try {
+        app.accept({ event: "turn_end", chat_id: "chat", outcome: "failed" })
+        app.accept({ event: "recovery_state", chat_id: "chat", recovery_id: "r", status: "awaiting_user" })
+        app.accept({ event: "recovery_state", chat_id: "chat", recovery_id: "r", status: "resuming" })
+        app.accept({ event: "turn_end", chat_id: "chat", outcome: "completed" })
+        app.accept({ event: "recovery_state", chat_id: "chat", recovery_id: "r", status: "recovered" })
+        app.accept({ event: "goal_status", chat_id: "chat", status: "running" })
+        app.accept({ event: "turn_end", chat_id: "chat", outcome: "cancelled" })
+        expect(states).toEqual(["idle", "error", "blocked", "working", "done", "working", "idle"])
+      } finally {
+        app.stop()
+      }
+    }
 
-    app.accept({ event: "attached", chat_id: "chat" })
-    app.accept({
-      event: "user_message",
-      chat_id: "chat",
-      text: "Ship the Herdr integration",
-      turn_id: "turn-1",
-      starts_turn: true,
-    })
-    app.accept({
-      event: "message",
-      chat_id: "chat",
-      text: "",
-      kind: "tool_hint",
-      tool_events: [{ phase: "end", call_id: "read", name: "read_file", arguments: { path: "app.ts" } }],
-    })
-    await setup.flush()
-    const activeFrame = setup.captureCharFrame()
-    expect(activeFrame).toContain(">_  nanobot")
-    expect(activeFrame).toContain("default ▾")
-    expect(occurrences(activeFrame, "› Ship the Herdr integration")).toBe(1)
-    expect(occurrences(activeFrame, "app.ts")).toBe(1)
-    expect(ui.composer.placeholder).toBe("Enter send now  Tab send next")
-    expect(ui.composerFrame.height).toBe(3)
-    expect(titles).toEqual(["Ship the Herdr integration"])
-
-    app.accept({
-      event: "turn_end",
-      chat_id: "chat",
-      turn_id: "turn-1",
-      goal_state: {
-        active: false,
-        status: "blocked",
-        ui_summary: "Approval required",
-      },
-    })
-    app.accept({
-      event: "user_message",
-      chat_id: "chat",
-      text: "Approved",
-      turn_id: "turn-2",
-      starts_turn: true,
-    })
-
-    expect(titles).toEqual(["Ship the Herdr integration", "Approved"])
-    app.accept({ event: "turn_end", chat_id: "chat", turn_id: "turn-1", outcome: "failed" })
-    app.accept({ event: "turn_end", chat_id: "chat", turn_id: "turn-2", outcome: "completed" })
-    app.accept({ event: "goal_status", chat_id: "chat", status: "idle" })
-    expect(states).toEqual(["idle", "working", "blocked", "working", "done"])
-
-    app.accept({ event: "attached", chat_id: "other" })
-    await setup.flush()
-    app.stop()
-    expect(sessions).toEqual(["chat", "other"]) // Host shutdown preserves the latest chat.
-    expect(released).toBe(true)
+    // exit and /detach withdraw the pane's resume request
+    for (const command of ["exit", "/detach"] as const) {
+      const setup = await createTestRenderer({ width: 72, height: 20 })
+      const sessions: Array<string | null> = []
+      const app = NanobotTui.mount(setup.renderer, options, client(), new MockTreeSitterClient(), {
+        reportSession: id => sessions.push(id), reportStatus() {}, reportTitle() {}, release() {},
+      })
+      try {
+        app.accept({ event: "attached", chat_id: "chat" })
+        await setup.mockInput.typeText(command)
+        setup.mockInput.pressEnter()
+        await waitUntil(() => sessions.length === 2)
+        expect(sessions).toEqual(["chat", null])
+      } finally {
+        if (!setup.renderer.isDestroyed) app.stop()
+      }
+    }
   })
-})
-
-test("reports recovery and cancellation without erasing the preceding turn outcome on cleanup", async () => {
-  const setup = await createTestRenderer({ width: 72, height: 20 })
-  const states: string[] = []
-  const app = NanobotTui.mount(setup.renderer, options, client(), new MockTreeSitterClient(), {
-    reportStatus: (state) => states.push(state), reportTitle() {}, reportSession() {}, release() {},
-  })
-  try {
-    app.accept({ event: "turn_end", chat_id: "chat", outcome: "failed" })
-    app.accept({ event: "recovery_state", chat_id: "chat", recovery_id: "r", status: "awaiting_user" })
-    app.accept({ event: "recovery_state", chat_id: "chat", recovery_id: "r", status: "resuming" })
-    app.accept({ event: "turn_end", chat_id: "chat", outcome: "completed" })
-    app.accept({ event: "recovery_state", chat_id: "chat", recovery_id: "r", status: "recovered" })
-    app.accept({ event: "goal_status", chat_id: "chat", status: "running" })
-    app.accept({ event: "turn_end", chat_id: "chat", outcome: "cancelled" })
-    expect(states).toEqual(["idle", "error", "blocked", "working", "done", "working", "idle"])
-  } finally {
-    app.stop()
-  }
-})
-
-test.each(["exit", "/detach"])("%s withdraws the pane's resume request", async command => {
-  const setup = await createTestRenderer({ width: 72, height: 20 })
-  const sessions: Array<string | null> = []
-  const app = NanobotTui.mount(setup.renderer, options, client(), new MockTreeSitterClient(), {
-    reportSession: id => sessions.push(id), reportStatus() {}, reportTitle() {}, release() {},
-  })
-  app.accept({ event: "attached", chat_id: "chat" })
-  await setup.mockInput.typeText(command)
-  setup.mockInput.pressEnter()
-  await waitUntil(() => sessions.length === 2)
-  expect(sessions).toEqual(["chat", null])
 })
 
 if (process.platform !== "win32") {

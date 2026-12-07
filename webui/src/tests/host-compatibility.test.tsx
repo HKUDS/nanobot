@@ -4,6 +4,8 @@ import { HostCompatibilityDialog } from "@/components/remote/HostCompatibilityDi
 import i18n from "@/i18n";
 import type { RemoteProfile } from "@/lib/remote-instances";
 
+const LANGUAGES = ["en", "zh-CN", "zh-TW", "es", "fr", "pt-BR", "id", "ja", "ko", "vi"] as const;
+
 afterEach(async () => {
   cleanup();
   vi.restoreAllMocks();
@@ -11,8 +13,8 @@ afterEach(async () => {
 });
 
 describe("host compatibility facts", () => {
-  it.each(["en", "zh-CN", "zh-TW", "es", "fr", "pt-BR", "id", "ja", "ko", "vi"])(
-    "distinguishes update precautions from the external guide (%s)", async (language) => {
+  it("distinguishes update precautions from the external guide across locales", async () => {
+    for (const language of LANGUAGES) {
       await i18n.changeLanguage(language);
       const profile: RemoteProfile = {
         id: "host", name: "Team server", host: "ubuntu@example.test", port: 22,
@@ -23,25 +25,28 @@ describe("host compatibility facts", () => {
       const dialog = screen.getByRole("dialog");
       const guide = i18n.t("remote.compatibility.guide");
       const preparation = i18n.t("remote.compatibility.preparation");
-      expect(preparation).not.toBe("remote.compatibility.preparation");
-      expect(preparation).not.toBe(guide);
-      expect(within(dialog).getAllByText(guide)).toHaveLength(1);
-      expect(within(dialog).getByRole("link", { name: guide })).toBeVisible();
-      expect(dialog.querySelector("summary")).toHaveTextContent(preparation);
-      expect(dialog.querySelector("details")).toHaveTextContent(i18n.t("remote.compatibility.serverUpdateHint"));
-    },
-  );
+      expect(preparation, language).not.toBe("remote.compatibility.preparation");
+      expect(preparation, language).not.toBe(guide);
+      expect(within(dialog).getAllByText(guide), language).toHaveLength(1);
+      expect(within(dialog).getByRole("link", { name: guide }), language).toBeVisible();
+      expect(dialog.querySelector("summary"), language).toHaveTextContent(preparation);
+      expect(dialog.querySelector("details"), language).toHaveTextContent(i18n.t("remote.compatibility.serverUpdateHint"));
+      cleanup();
+    }
+  });
 
   it("keeps the last host report during exit, but never reuses it for a new host", async () => {
     const getStyle = window.getComputedStyle.bind(window);
     vi.spyOn(window, "getComputedStyle").mockImplementation((node) => {
       const style = getStyle(node);
       if (node.getAttribute("role") !== "dialog") return style;
-      return new Proxy(style, { get(target, property) {
-        if (property === "animationName") return node.getAttribute("data-state") === "closed" ? "exit" : "enter";
-        const value = Reflect.get(target, property, target);
-        return typeof value === "function" ? value.bind(target) : value;
-      } });
+      return new Proxy(style, {
+        get(target, property) {
+          if (property === "animationName") return node.getAttribute("data-state") === "closed" ? "exit" : "enter";
+          const value = Reflect.get(target, property, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
     });
     const profile: RemoteProfile = {
       id: "host", name: "Team server", host: "ubuntu@example.test", port: 22,
@@ -64,11 +69,11 @@ describe("host compatibility facts", () => {
     expect(screen.getByRole("dialog")).toHaveTextContent("Another server");
     expect(screen.getByRole("status")).toHaveTextContent("Not checked yet");
   });
-  it.each(["en", "zh-CN", "zh-TW", "es", "fr", "pt-BR", "id", "ja", "ko", "vi"])(
-    "keeps full version values and their labels in a compact read-only group (%s)",
-    async (language) => {
+
+  it("keeps full version values and their labels in a compact read-only group across locales", async () => {
+    const version = "0.3.5-dev+long-build-identifier-0123456789abcdef";
+    for (const language of LANGUAGES) {
       await i18n.changeLanguage(language);
-      const version = "0.3.5-dev+long-build-identifier-0123456789abcdef";
       const profile: RemoteProfile = {
         id: "host", name: "Team server", host: "ubuntu@example.test",
         port: 22, config_path: "", ssh_config: "", identity_file: "", runtime_user: "",
@@ -78,15 +83,16 @@ describe("host compatibility facts", () => {
       render(<HostCompatibilityDialog profile={profile} onClose={vi.fn()} />);
       const dialog = screen.getByRole("dialog");
       const terms = within(dialog).getAllByRole("term");
-      expect(terms.map((term) => term.textContent)).toEqual([
+      expect(terms.map((term) => term.textContent), language).toEqual([
         i18n.t("remote.compatibility.client"), i18n.t("remote.compatibility.host"),
       ]);
       const values = within(dialog).getAllByRole("definition");
-      expect(values.map((value) => value.textContent)).toEqual([version, version]);
-      expect(dialog.querySelector(".settings-list-row")).toBeNull();
-      expect(dialog.querySelector(".break-all, .truncate")).toBeNull();
-      expect(within(dialog).getByRole("status")).toHaveTextContent(i18n.t("remote.compatibility.compatibleHint"));
-      expect(within(dialog).queryByRole("link")).not.toBeInTheDocument();
-    },
-  );
+      expect(values.map((value) => value.textContent), language).toEqual([version, version]);
+      expect(dialog.querySelector(".settings-list-row"), language).toBeNull();
+      expect(dialog.querySelector(".break-all, .truncate"), language).toBeNull();
+      expect(within(dialog).getByRole("status"), language).toHaveTextContent(i18n.t("remote.compatibility.compatibleHint"));
+      expect(within(dialog).queryByRole("link"), language).not.toBeInTheDocument();
+      cleanup();
+    }
+  });
 });

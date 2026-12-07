@@ -18,13 +18,23 @@ vi.mock("@/providers/ClientProvider", () => ({ useClient: () => ({ client }) }))
 const action = vi.mocked(starPromptAction);
 const starPromptStyles = readFileSync(resolve(process.cwd(), "src/components/StarPrompt.css"), "utf8");
 
+async function resetSubtest() {
+  cleanup();
+  action.mockReset().mockResolvedValue({ show: true });
+  await i18n.changeLanguage("en");
+}
+
 beforeEach(async () => {
   vi.clearAllMocks();
   await i18n.changeLanguage("en");
-  vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+  Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
   action.mockResolvedValue({ show: true });
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  Reflect.deleteProperty(document, "visibilityState");
+});
 
 async function enter() {
   await act(async () => { await Promise.resolve(); });
@@ -35,7 +45,7 @@ async function clickStarLink(link: HTMLElement) {
   await act(async () => fireEvent.click(link));
 }
 
-it("renders an invitation from caller-owned state and delegates actions without claiming it", async () => {
+it("renders caller-owned view, claims once after open status, allows temporary skip, and stays hidden on decline/error", async () => {
   const star = vi.fn();
   const dismiss = vi.fn();
   render(<StarPromptView open saving={false} error={false} onOpenChange={vi.fn()}
@@ -45,9 +55,8 @@ it("renders an invitation from caller-owned state and delegates actions without 
   await userEvent.click(screen.getByRole("button", { name: "Don't ask again" }));
   expect(dismiss).toHaveBeenCalledTimes(1);
   expect(action).not.toHaveBeenCalled();
-});
+  await resetSubtest();
 
-it("claims once on entry and lets users skip without permanently dismissing", async () => {
   const view = render(<StarPrompt ready />);
   await enter();
   expect(screen.getByRole("dialog")).toHaveAccessibleName("Glad we could help.");
@@ -57,68 +66,19 @@ it("claims once on entry and lets users skip without permanently dismissing", as
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(action).toHaveBeenCalledTimes(1);
   expect(action).toHaveBeenCalledWith(client, "claim");
-});
+  await resetSubtest();
 
-it.each(["pointerdown", "keydown", "input", "wheel"])(
-  "skips this visit when %s occurs before the first screen is ready", async (event) => {
-    const view = render(<StarPrompt ready={false} />);
-    fireEvent(document, new Event(event, { bubbles: true }));
-    view.rerender(<StarPrompt ready />);
-    await enter();
-    expect(action).not.toHaveBeenCalled();
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  },
-);
-
-it.each(["pointerdown", "keydown", "input", "wheel"])(
-  "discards a delayed claim when %s occurs while waiting", async (event) => {
-    let resolve!: (value: { show: boolean }) => void;
-    action.mockReturnValueOnce(new Promise((done) => { resolve = done; }));
-    const view = render(<StarPrompt ready />);
-    fireEvent(document, new Event(event, { bubbles: true }));
-    await act(async () => resolve({ show: true }));
-    view.rerender(<StarPrompt ready />);
-    await enter();
-    expect(action).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  },
-);
-
-it("stays hidden when another page claimed the invitation or storage fails", async () => {
   action.mockResolvedValueOnce({ show: false });
-  const view = render(<StarPrompt ready />);
+  const hiddenView = render(<StarPrompt ready />);
   await enter();
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  view.unmount();
+  hiddenView.unmount();
   action.mockRejectedValueOnce(new Error("disk full"));
   render(<StarPrompt ready />);
   await enter();
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-});
+  await resetSubtest();
 
-it("keeps a failed permanent dismissal retryable", async () => {
-  render(<StarPrompt ready />);
-  await enter();
-  action.mockRejectedValueOnce(new Error("offline"));
-  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Don't ask again" })));
-  expect(screen.getByRole("alert")).toHaveTextContent("There may be a network issue. This reminder may appear again.");
-  expect(screen.getByRole("dialog")).toBeVisible();
-  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Don't ask again" })));
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  expect(action).toHaveBeenLastCalledWith(client, "dismiss");
-});
-
-it("the About link opens GitHub and persists permanent dismissal", async () => {
-  render(<StarLink />);
-  const link = screen.getByRole("link", { name: "Star nanobot on GitHub" });
-  expect(link).toHaveAttribute("href", "https://github.com/HKUDS/nanobot");
-  expect(link).toHaveAttribute("target", "_blank");
-  await clickStarLink(link);
-  expect(action).toHaveBeenCalledWith(client, "dismiss");
-});
-
-
-it("waits for the initial connection and still attempts only once", async () => {
   let statusChanged!: (status: string) => void;
   vi.spyOn(client, "onStatus").mockImplementationOnce((handler) => {
     statusChanged = handler;
@@ -134,35 +94,112 @@ it("waits for the initial connection and still attempts only once", async () => 
   expect(action).toHaveBeenCalledTimes(1);
 });
 
-it.each(supportedLocales.map(({ code }) => code))("localizes the complete invitation in %s", async (locale) => {
-  await i18n.changeLanguage(locale);
+it("skips or discards invitation when user interacts before readiness or during a pending claim", async () => {
+  for (const event of ["pointerdown", "keydown", "input", "wheel"] as const) {
+    const view = render(<StarPrompt ready={false} />);
+    fireEvent(document, new Event(event, { bubbles: true }));
+    view.rerender(<StarPrompt ready />);
+    await enter();
+    expect(action, `before ready: ${event}`).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog"), `before ready: ${event}`).not.toBeInTheDocument();
+    await resetSubtest();
+
+    let resolve!: (value: { show: boolean }) => void;
+    action.mockReturnValueOnce(new Promise((done) => { resolve = done; }));
+    const pendingView = render(<StarPrompt ready />);
+    fireEvent(document, new Event(event, { bubbles: true }));
+    await act(async () => resolve({ show: true }));
+    pendingView.rerender(<StarPrompt ready />);
+    await enter();
+    expect(action, `while waiting: ${event}`).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("dialog"), `while waiting: ${event}`).not.toBeInTheDocument();
+    await resetSubtest();
+  }
+});
+
+it("retries failed permanent dismissal, keeps GitHub link real and retryable, and persists About and middle-click dismissals", async () => {
   render(<StarPrompt ready />);
   await enter();
-  expect(screen.getByRole("dialog")).toHaveAccessibleName(i18n.t("starPrompt.title"));
-  expect(screen.getByRole("dialog")).toHaveAccessibleDescription([
-    i18n.t("starPrompt.intro"), i18n.t("starPrompt.invitation"), i18n.t("starPrompt.thanks"),
-  ].join(" "));
-  expect(screen.getByRole("button", { name: i18n.t("starPrompt.later") })).toBeVisible();
-  expect(screen.getByRole("button", { name: i18n.t("starPrompt.never") })).toBeVisible();
-  expect(screen.getByRole("button", { name: i18n.t("common.close") })).toBeVisible();
-  expect(screen.getByRole("link", { name: i18n.t("starPrompt.action") })).toHaveAttribute("rel", "noopener noreferrer");
-});
-
-it.each(["close button", "Escape"])("restores focus after %s without permanently dismissing", async (method) => {
-  const user = userEvent.setup();
-  const view = render(<><button>Previous control</button><StarPrompt ready={false} /></>);
-  screen.getByRole("button", { name: "Previous control" }).focus();
-  view.rerender(<><button>Previous control</button><StarPrompt ready /></>);
-  await enter();
-  expect(screen.getByRole("heading", { name: "Glad we could help." })).toHaveFocus();
-  if (method === "Escape") await user.keyboard("{Escape}");
-  else await user.click(screen.getByRole("button", { name: "Close" }));
+  action.mockRejectedValueOnce(new Error("offline"));
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Don't ask again" })));
+  expect(screen.getByRole("alert")).toHaveTextContent("There may be a network issue. This reminder may appear again.");
+  expect(screen.getByRole("dialog")).toBeVisible();
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Don't ask again" })));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Previous control" })).toHaveFocus();
-  expect(action).toHaveBeenCalledTimes(1);
+  expect(action).toHaveBeenLastCalledWith(client, "dismiss");
+  await resetSubtest();
+
+  render(<StarPrompt ready />);
+  await enter();
+  const promptLink = screen.getByRole("link", { name: "Star on GitHub" });
+  expect(promptLink).toHaveAttribute("href", "https://github.com/HKUDS/nanobot");
+  expect(promptLink).toHaveAttribute("target", "_blank");
+  expect(promptLink.querySelector(".star-prompt-decoration")).toHaveAttribute("aria-hidden", "true");
+  action.mockRejectedValueOnce(new Error("offline"));
+  await clickStarLink(promptLink);
+  expect(screen.getByRole("alert")).toBeVisible();
+  expect(screen.getByRole("dialog")).toBeVisible();
+  await clickStarLink(screen.getByRole("link", { name: "Star on GitHub" }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(action.mock.calls.map(([, command]) => command)).toEqual(["claim", "dismiss", "dismiss"]);
+  await resetSubtest();
+
+  render(<StarLink />);
+  const aboutLink = screen.getByRole("link", { name: "Star nanobot on GitHub" });
+  expect(aboutLink).toHaveAttribute("href", "https://github.com/HKUDS/nanobot");
+  expect(aboutLink).toHaveAttribute("target", "_blank");
+  await clickStarLink(aboutLink);
+  expect(action).toHaveBeenCalledWith(client, "dismiss");
+  await resetSubtest();
+
+  for (const fullWidth of [false, true]) {
+    const saved = vi.fn();
+    render(<StarLink fullWidth={fullWidth} onSaved={saved} />);
+    const link = screen.getByRole("link");
+    await act(async () => fireEvent(link, new MouseEvent("auxclick", { bubbles: true, button: 2 })));
+    expect(action, `fullWidth=${fullWidth}`).not.toHaveBeenCalled();
+    await act(async () => fireEvent(link, new MouseEvent("auxclick", { bubbles: true, button: 1 })));
+    expect(action, `fullWidth=${fullWidth}`).toHaveBeenCalledWith(client, "dismiss");
+    expect(saved, `fullWidth=${fullWidth}`).toHaveBeenCalledTimes(1);
+    if (!fullWidth) expect(link.querySelector(".star-prompt-decoration")).toBeNull();
+    await resetSubtest();
+  }
 });
 
-it("keeps the illustration decorative and actions usable if it fails to load", async () => {
+it("localizes the complete invitation across all supported locales", async () => {
+  for (const { code: locale } of supportedLocales) {
+    await i18n.changeLanguage(locale);
+    render(<StarPrompt ready />);
+    await enter();
+    expect(screen.getByRole("dialog"), locale).toHaveAccessibleName(i18n.t("starPrompt.title"));
+    expect(screen.getByRole("dialog"), locale).toHaveAccessibleDescription([
+      i18n.t("starPrompt.intro"), i18n.t("starPrompt.invitation"), i18n.t("starPrompt.thanks"),
+    ].join(" "));
+    expect(screen.getByRole("button", { name: i18n.t("starPrompt.later") }), locale).toBeVisible();
+    expect(screen.getByRole("button", { name: i18n.t("starPrompt.never") }), locale).toBeVisible();
+    expect(screen.getByRole("button", { name: i18n.t("common.close") }), locale).toBeVisible();
+    expect(screen.getByRole("link", { name: i18n.t("starPrompt.action") }), locale).toHaveAttribute("rel", "noopener noreferrer");
+    cleanup();
+    action.mockClear();
+  }
+});
+
+it("restores focus after close button or Escape and keeps decorative artwork safe on load error", async () => {
+  const user = userEvent.setup();
+  for (const method of ["close button", "Escape"] as const) {
+    const view = render(<><button>Previous control</button><StarPrompt ready={false} /></>);
+    screen.getByRole("button", { name: "Previous control" }).focus();
+    view.rerender(<><button>Previous control</button><StarPrompt ready /></>);
+    await enter();
+    expect(screen.getByRole("heading", { name: "Glad we could help." }), method).toHaveFocus();
+    if (method === "Escape") await user.keyboard("{Escape}");
+    else await user.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog"), method).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Previous control" }), method).toHaveFocus();
+    expect(action, method).toHaveBeenCalledTimes(1);
+    await resetSubtest();
+  }
+
   const view = render(<StarPrompt ready={false} />);
   expect(document.querySelector("img")).toBeNull();
   view.rerender(<StarPrompt ready />);
@@ -177,70 +214,45 @@ it("keeps the illustration decorative and actions usable if it fails to load", a
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
-it("keeps the GitHub action a real link and retries failed preference saves", async () => {
-  render(<StarPrompt ready />);
-  await enter();
-  const link = screen.getByRole("link", { name: "Star on GitHub" });
-  expect(link).toHaveAttribute("href", "https://github.com/HKUDS/nanobot");
-  expect(link).toHaveAttribute("target", "_blank");
-  expect(link.querySelector(".star-prompt-decoration")).toHaveAttribute("aria-hidden", "true");
-  action.mockRejectedValueOnce(new Error("offline"));
-  await clickStarLink(link);
-  expect(screen.getByRole("alert")).toBeVisible();
-  expect(screen.getByRole("dialog")).toBeVisible();
-  await clickStarLink(screen.getByRole("link", { name: "Star on GitHub" }));
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  expect(action.mock.calls.map(([, command]) => command)).toEqual(["claim", "dismiss", "dismiss"]);
-});
-
-it.each([false, true])("preserves middle-click dismissal for the GitHub link (fullWidth: %s)", async (fullWidth) => {
-  const saved = vi.fn();
-  render(<StarLink fullWidth={fullWidth} onSaved={saved} />);
-  const link = screen.getByRole("link");
-  await act(async () => fireEvent(link, new MouseEvent("auxclick", { bubbles: true, button: 2 })));
-  expect(action).not.toHaveBeenCalled();
-  await act(async () => fireEvent(link, new MouseEvent("auxclick", { bubbles: true, button: 1 })));
-  expect(action).toHaveBeenCalledWith(client, "dismiss");
-  expect(saved).toHaveBeenCalledTimes(1);
-  if (!fullWidth) expect(link.querySelector(".star-prompt-decoration")).toBeNull();
-});
-
-it.each([
-  { input: "hover", reduced: false },
-  { input: "focus-visible", reduced: false },
-  { input: "hover", reduced: true },
-  { input: "focus-visible", reduced: true },
-])("respects reduced motion ($reduced) for $input decoration", ({ input, reduced }) => {
-  // happy-dom cannot emulate these device/input states. Enable their media
-  // branches and replace pseudo-classes with equally specific attributes so
-  // the real stylesheet's cascade, including !important, is still exercised.
-  const style = document.createElement("style");
-  style.textContent = starPromptStyles
-    .replaceAll(":hover", "[data-hover]")
-    .replaceAll(":focus-visible", "[data-focus-visible]")
-    .replace("(hover: hover) and (pointer: fine)", "all")
-    .replace("(prefers-reduced-motion: reduce)", reduced ? "all" : "not all");
-  document.head.append(style);
-  try {
-    render(<StarLink fullWidth />);
-    const link = screen.getByRole("link");
-    const star = link.querySelector(".star-prompt-decoration")!;
-    expect(getComputedStyle(star).opacity).toBe("0");
-    link.setAttribute(`data-${input}`, "");
-    const decoration = getComputedStyle(star);
-    expect(decoration.opacity).toBe("1");
-    const sparkle = getComputedStyle(link.querySelector(".star-prompt-sparkle")!);
-    if (reduced) {
-      expect(decoration.animation).toBe("none");
-      expect(decoration.transition).toBe("none");
-      expect(decoration.transform).toBe("none");
-      expect(sparkle.animation).toBe("none");
-      expect(sparkle.display).toBe("none");
-    } else {
-      expect(decoration.transition).toContain("opacity");
-      expect(sparkle.animation).toContain("star-prompt-twinkle");
+it("respects reduced motion for hover and focus-visible decorations", () => {
+  for (const { input, reduced } of [
+    { input: "hover", reduced: false },
+    { input: "focus-visible", reduced: false },
+    { input: "hover", reduced: true },
+    { input: "focus-visible", reduced: true },
+  ]) {
+    // happy-dom cannot emulate these device/input states. Enable their media
+    // branches and replace pseudo-classes with equally specific attributes so
+    // the real stylesheet's cascade, including !important, is still exercised.
+    const style = document.createElement("style");
+    style.textContent = starPromptStyles
+      .replaceAll(":hover", "[data-hover]")
+      .replaceAll(":focus-visible", "[data-focus-visible]")
+      .replace("(hover: hover) and (pointer: fine)", "all")
+      .replace("(prefers-reduced-motion: reduce)", reduced ? "all" : "not all");
+    document.head.append(style);
+    try {
+      render(<StarLink fullWidth />);
+      const link = screen.getByRole("link");
+      const star = link.querySelector(".star-prompt-decoration")!;
+      expect(getComputedStyle(star).opacity, `${input}:${reduced}`).toBe("0");
+      link.setAttribute(`data-${input}`, "");
+      const decoration = getComputedStyle(star);
+      expect(decoration.opacity, `${input}:${reduced}`).toBe("1");
+      const sparkle = getComputedStyle(link.querySelector(".star-prompt-sparkle")!);
+      if (reduced) {
+        expect(decoration.animation, `${input}:${reduced}`).toBe("none");
+        expect(decoration.transition, `${input}:${reduced}`).toBe("none");
+        expect(decoration.transform, `${input}:${reduced}`).toBe("none");
+        expect(sparkle.animation, `${input}:${reduced}`).toBe("none");
+        expect(sparkle.display, `${input}:${reduced}`).toBe("none");
+      } else {
+        expect(decoration.transition, `${input}:${reduced}`).toContain("opacity");
+        expect(sparkle.animation, `${input}:${reduced}`).toContain("star-prompt-twinkle");
+      }
+    } finally {
+      cleanup();
+      style.remove();
     }
-  } finally {
-    style.remove();
   }
 });

@@ -33,72 +33,69 @@ function parentView(onReveal?: (id: string) => void) {
   const init = post.mock.calls[0][0] as Record<string, unknown>;
   return { ...hook, node, source, post, init, restore, onManagementChange };
 }
-afterEach(() => { cleanup(); document.querySelectorAll("iframe").forEach((node) => node.remove()); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+function resetBridge() {
+  cleanup();
+  document.querySelectorAll("iframe").forEach((node) => node.remove());
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+}
+afterEach(resetBridge);
 
 describe("sidebar host bridge", () => {
-  it("reveals only the notification sender's existing host with a verified peer", () => {
+  it("verifies peer identity, avoids leaking secrets, and enforces active-frame, anchor, and focus rules", () => {
     const reveal = vi.fn();
-    const { source, init, rerender } = parentView(reveal);
-    rerender({ selectedId: undefined });
-    send(source, { type: "reveal-notification", nonce: "wrong" });
-    send(window, { type: "reveal-notification", nonce: init.nonce });
-    send(source, { type: "reveal-notification", nonce: init.nonce }, "https://attacker.example");
-    expect(reveal).not.toHaveBeenCalled();
-    send(source, { type: "reveal-notification", nonce: init.nonce, id: "another-host", url: "https://attacker.example" });
-    expect(reveal).toHaveBeenCalledOnce();
-    expect(reveal).toHaveBeenCalledWith("host-a");
-  });
-  it("sends only current display identity, never secrets, profiles or filesystem paths", () => {
-    const { post, init } = parentView();
+    const { source, init, post, result, onManagementChange } = parentView(reveal);
+
     expect(post).toHaveBeenCalledWith(expect.objectContaining({ type: "init", name: "Team server", hostname: "team-host" }), origin);
     const json = JSON.stringify(init);
     expect(json).not.toContain("never-share-this");
     expect(json).not.toContain("config.json");
     expect(json).not.toContain("private-ssh-alias");
     expect(init).not.toHaveProperty("profiles");
-  });
 
-  it("requires matching source, origin and nonce before enabling the sidebar or opening its menu", () => {
-    const { source, init, result } = parentView();
     send(source, { type: "ready", nonce: "wrong" });
     send(source, { type: "ready", nonce: init.nonce }, "https://attacker.example");
     send(window, { type: "ready", nonce: init.nonce });
     expect(result.current.readyIds).toEqual([]);
     send(source, { type: "ready", nonce: init.nonce });
     expect(result.current.readyIds).toEqual(["host-a"]);
-    send(source, { type: "open", nonce: init.nonce, anchor: rect });
-    expect(result.current.anchor).toEqual({ ...rect, left: 70, top: 620 });
-  });
 
-  it("ignores inactive frames and does not accept commands to connect, disconnect or navigate", () => {
-    const { source, init, result, rerender, onManagementChange } = parentView();
-    send(source, { type: "open-management", nonce: init.nonce });
-    expect(onManagementChange.mock.calls).toEqual([[true]]);
-    for (const type of ["connect", "disconnect", "select", "navigate"]) send(source, { type, nonce: init.nonce, id: "another-host", url: "https://attacker.example" });
-    expect(result.current.anchor).toBeNull();
-    rerender({ selectedId: undefined });
-    send(source, { type: "open-management", nonce: init.nonce });
-    expect(onManagementChange).toHaveBeenCalledTimes(1);
-    send(source, { type: "open", nonce: init.nonce, anchor: rect });
-    expect(result.current.anchor).toBeNull();
-  });
-
-  it("rejects invalid anchor values without opening a menu", () => {
-    const { source, init, result } = parentView();
     send(source, { type: "open", nonce: init.nonce, anchor: { ...rect, top: NaN } });
     expect(result.current.anchor).toBeNull();
     expect(readHostAnchor({ ...rect, width: -1 })).toBeNull();
     expect(readHostAnchor({ ...rect, left: "0" })).toBeNull();
-  });
 
-  it("restores remote focus only through a verified sidebar bridge", () => {
-    const { source, init, result, post } = parentView();
-    send(source, { type: "ready", nonce: init.nonce });
+    send(source, { type: "open", nonce: init.nonce, anchor: rect });
+    expect(result.current.anchor).toEqual({ ...rect, left: 70, top: 620 });
+
     act(() => result.current.focus("host-a"));
     expect(post).toHaveBeenLastCalledWith({ channel: HOST_BRIDGE, type: "focus", nonce: init.nonce }, origin);
+
+    resetBridge();
+    const inactive = parentView(reveal);
+    send(inactive.source, { type: "open-management", nonce: inactive.init.nonce });
+    expect(inactive.onManagementChange.mock.calls).toEqual([[true]]);
+    for (const type of ["connect", "disconnect", "select", "navigate"]) {
+      send(inactive.source, { type, nonce: inactive.init.nonce, id: "another-host", url: "https://attacker.example" });
+    }
+    expect(inactive.result.current.anchor).toBeNull();
+    inactive.rerender({ selectedId: undefined });
+    send(inactive.source, { type: "open-management", nonce: inactive.init.nonce });
+    expect(inactive.onManagementChange).toHaveBeenCalledTimes(1);
+    send(inactive.source, { type: "open", nonce: inactive.init.nonce, anchor: rect });
+    expect(inactive.result.current.anchor).toBeNull();
+
+    send(inactive.source, { type: "reveal-notification", nonce: "wrong" });
+    send(window, { type: "reveal-notification", nonce: inactive.init.nonce });
+    send(inactive.source, { type: "reveal-notification", nonce: inactive.init.nonce }, "https://attacker.example");
+    expect(reveal).not.toHaveBeenCalled();
+    send(inactive.source, { type: "reveal-notification", nonce: inactive.init.nonce, id: "another-host", url: "https://attacker.example" });
+    expect(reveal).toHaveBeenCalledOnce();
+    expect(reveal).toHaveBeenCalledWith("host-a");
+    expect(onManagementChange).not.toHaveBeenCalled();
   });
 
-  it("embedded mode trusts only its loopback parent and pins the handshake", () => {
+  it("pins embedded mode to its loopback parent and rejects non-shell origins", () => {
     const parent = addFrame().contentWindow!;
     const post = vi.spyOn(parent, "postMessage").mockImplementation(() => {});
     vi.stubGlobal("parent", parent);
@@ -121,9 +118,9 @@ describe("sidebar host bridge", () => {
     expect(result.current.embedded?.name).toBe("Team server");
     send(parent, { type: "focus", nonce }, "http://127.0.0.1:8870");
     expect(restore).toHaveBeenCalledOnce();
-  });
 
-  it.each(["null", "https://example.com", "http://127.0.0.1.evil.test", "file:///tmp/page", "http://127.0.0.1:8870/path"])("rejects non-shell origin %s", (value) => {
-    expect(isLocalShellOrigin(value)).toBe(false);
+    for (const value of ["null", "https://example.com", "http://127.0.0.1.evil.test", "file:///tmp/page", "http://127.0.0.1:8870/path"]) {
+      expect(isLocalShellOrigin(value), value).toBe(false);
+    }
   });
 });

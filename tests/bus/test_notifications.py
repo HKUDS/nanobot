@@ -18,7 +18,8 @@ from nanobot.utils.progress_events import output_events
 from nanobot.webui.outbound_wire import project_notification
 
 
-async def test_sink_isolates_observer_failure_but_propagates_cancellation():
+async def test_event_sink_and_scoped_delivery_lifecycle():
+    # Sink isolates regular observer failures but propagates asyncio.CancelledError.
     async def broken(event):
         raise ValueError("observer failed")
 
@@ -30,13 +31,19 @@ async def test_sink_isolates_observer_failure_but_propagates_cancellation():
     with pytest.raises(asyncio.CancelledError):
         await EventSink(cancelled).emit(AgentEvent())
 
-
-async def test_scoped_output_preserves_routing_and_stream_segment_ownership():
+    # Scoped output preserves routing, origin metadata, and stream segment ownership.
     bus = MessageBus()
-    delivery = TurnDeliveryFactory(bus).create(InboundMessage(
-        channel="websocket", sender_id="u", chat_id="chat", content="",
-        metadata={"_wants_stream": True, "origin_message_id": "original"},
-    ), "websocket:chat", enable_stream=True)
+    delivery = TurnDeliveryFactory(bus).create(
+        InboundMessage(
+            channel="websocket",
+            sender_id="u",
+            chat_id="chat",
+            content="",
+            metadata={"_wants_stream": True, "origin_message_id": "original"},
+        ),
+        "websocket:chat",
+        enable_stream=True,
+    )
     events = [
         ProgressEvent(content="thinking"),
         FileEditEvent(file_edit_events=[{"phase": "start", "path": "a.py"}]),
@@ -59,10 +66,9 @@ async def test_scoped_output_preserves_routing_and_stream_segment_ownership():
     await delivery.abort_stream()
     assert bus.outbound.empty()
 
-
-async def test_output_consumer_capability_survives_callback_adaptation():
-    bus = MessageBus()
-    quiet = TurnDeliveryFactory(bus, lambda *_: TurnRoute("websocket", "chat")).create(
+    # Consumer capability survives callback adaptation.
+    bus2 = MessageBus()
+    quiet = TurnDeliveryFactory(bus2, lambda *_: TurnRoute("websocket", "chat")).create(
         InboundMessage(channel="system", sender_id="job", chat_id="websocket:chat", content=""),
         "websocket:chat",
     )
@@ -74,121 +80,113 @@ async def test_output_consumer_capability_survives_callback_adaptation():
     async def text_only(content, *, tool_hint=False):
         received.append(content)
 
-    events = output_events(default=quiet.events, on_progress=text_only)
-    assert events.accepts(ProgressEvent)
-    assert not events.accepts(FileEditEvent)
-    await events.emit(ProgressEvent(content="working"))
-    await events.emit(ContextCompactionEvent("compact", "succeeded"))
+    adapted = output_events(default=quiet.events, on_progress=text_only)
+    assert adapted.accepts(ProgressEvent)
+    assert not adapted.accepts(FileEditEvent)
+    await adapted.emit(ProgressEvent(content="working"))
+    await adapted.emit(ContextCompactionEvent("compact", "succeeded"))
     assert received == ["working"]
-    assert bus.outbound.get_nowait().event == ContextCompactionEvent(
-        "compact", "succeeded",
-    )
+    assert bus2.outbound.get_nowait().event == ContextCompactionEvent("compact", "succeeded")
 
-
-async def test_scope_snapshots_route_and_queues_events_in_order():
-    bus = MessageBus()
+    # Scope snapshots route metadata and queues events in order even if caller mutates input dict.
+    bus3 = MessageBus()
     metadata = {"slack": {"thread_ts": "original"}}
-    factory = TurnDeliveryFactory(bus)
-    delivery = factory.create(InboundMessage(
-        channel="slack", sender_id="u", chat_id="chat", content="", metadata=metadata,
-    ), "slack:chat")
+    delivery3 = TurnDeliveryFactory(bus3).create(
+        InboundMessage(channel="slack", sender_id="u", chat_id="chat", content="", metadata=metadata),
+        "slack:chat",
+    )
     metadata["slack"]["thread_ts"] = "moved"
     for phase in ("started", "succeeded"):
-        await delivery.events.emit(ContextCompactionEvent("c1", phase))
+        await delivery3.events.emit(ContextCompactionEvent("c1", phase))
     for phase in ("started", "succeeded"):
-        message = bus.outbound.get_nowait()
+        message = bus3.outbound.get_nowait()
         assert message.metadata == {"slack": {"thread_ts": "original"}}
         assert message.event == ContextCompactionEvent("c1", phase)
-    assert bus.outbound.empty()
+    assert bus3.outbound.empty()
 
 
-async def test_new_internal_event_needs_explicit_audience(monkeypatch):
+async def test_event_audience_and_compaction_delivery(monkeypatch):
+    # New internal event is suppressed until explicitly registered in NOTIFICATION_AUDIENCES.
     @dataclass(frozen=True)
     class RetryStatus(AgentEvent):
         state: str = "waiting"
         attempt: int = 1
 
     bus = MessageBus()
-    factory = TurnDeliveryFactory(bus)
-    delivery = factory.create(InboundMessage(
-        channel="websocket", sender_id="u", chat_id="chat", content="",
-    ), "websocket:chat")
+    delivery = TurnDeliveryFactory(bus).create(
+        InboundMessage(channel="websocket", sender_id="u", chat_id="chat", content=""),
+        "websocket:chat",
+    )
     event = RetryStatus()
     await delivery.events.emit(event)
     assert bus.outbound.empty()
     assert project_notification("chat", event) is None
 
-    monkeypatch.setitem(NOTIFICATION_AUDIENCES, RetryStatus, "interactive")
-    await delivery.events.emit(event)
-    assert bus.outbound.get_nowait().event is event
-    assert project_notification("chat", event) is None
+    with monkeypatch.context() as mp:
+        mp.setitem(NOTIFICATION_AUDIENCES, RetryStatus, "interactive")
+        await delivery.events.emit(event)
+        assert bus.outbound.get_nowait().event is event
+        assert project_notification("chat", event) is None
+
+    # Background scope keeps retry quiet while still delivering compaction events.
+    bg_bus = MessageBus()
+    bg_delivery = TurnDeliveryFactory(bg_bus, lambda *_: TurnRoute("websocket", "chat")).create(
+        InboundMessage(channel="system", sender_id="job", chat_id="websocket:chat", content=""),
+        "websocket:chat",
+    )
+    await bg_delivery.events.emit(RetryWaitEvent("waiting"))
+    assert bg_bus.outbound.empty()
+    compaction = ContextCompactionEvent("c1", "cancelled")
+    await bg_delivery.events.emit(compaction)
+    assert bg_bus.outbound.get_nowait().event is compaction
+
+    # Automatic and manual compaction events are delivered across all channel types.
+    for channel in ("websocket", "cli", "slack", "custom"):
+        ch_bus = MessageBus()
+        ch_delivery = TurnDeliveryFactory(ch_bus).create(
+            InboundMessage(channel=channel, sender_id="u", chat_id="chat", content=""),
+            f"{channel}:chat",
+        )
+        await ch_delivery.events.emit(ContextCompactionEvent("auto", "succeeded"))
+        assert ch_bus.outbound.get_nowait().event == ContextCompactionEvent("auto", "succeeded")
+
+        notified = ContextCompactionEvent("notified", "succeeded", notify=True)
+        await ch_delivery.events.emit(notified)
+        assert ch_bus.outbound.get_nowait().event is notified
+
+    # Compaction durability projection is independent of subscribers across all phases.
+    for phase in ("started", "succeeded", "failed", "cancelled"):
+        projection = project_notification("chat", ContextCompactionEvent("c1", phase))
+        assert projection is not None, f"missing projection for phase={phase}"
+        assert projection.deliver_offline
+        assert projection.attach_turn_metadata
+        assert projection.persistence == ("transient" if phase == "started" else "turn_activity")
 
 
-async def test_background_scope_keeps_retry_quiet_and_delivers_compaction():
-    bus = MessageBus()
-    factory = TurnDeliveryFactory(bus,
-                                  lambda *_: TurnRoute("websocket", "chat"))
-    delivery = factory.create(InboundMessage(
-        channel="system", sender_id="job", chat_id="websocket:chat", content="",
-    ), "websocket:chat")
-    await delivery.events.emit(RetryWaitEvent("waiting"))
-    assert bus.outbound.empty()
-    event = ContextCompactionEvent("c1", "cancelled")
-    await delivery.events.emit(event)
-    assert bus.outbound.get_nowait().event is event
-
-
-@pytest.mark.parametrize("channel", ["websocket", "cli", "slack", "custom"])
-async def test_automatic_and_manual_compaction_are_delivered_to_channels(channel):
-    bus = MessageBus()
-    delivery = TurnDeliveryFactory(bus).create(InboundMessage(
-        channel=channel, sender_id="u", chat_id="chat", content="",
-    ), f"{channel}:chat")
-
-    await delivery.events.emit(ContextCompactionEvent("auto", "succeeded"))
-    assert bus.outbound.get_nowait().event == ContextCompactionEvent("auto", "succeeded")
-
-    event = ContextCompactionEvent("notified", "succeeded", notify=True)
-    await delivery.events.emit(event)
-    assert bus.outbound.get_nowait().event is event
-
-
-@pytest.mark.parametrize("channel", ["websocket", "cli", "slack", "custom"])
-async def test_bus_routes_arbitrary_events_and_text_through_one_queue(channel):
+async def test_bus_event_routing_and_text_fallback():
     @dataclass(frozen=True)
     class JobFinished(AgentEvent):
         job_id: str
 
-    bus = MessageBus()
-    text = OutboundMessage(channel=channel, chat_id="chat", content="hello")
-    event = JobFinished("job-1")
-    await bus.publish_outbound(text)
-    await bus.publish_event(event, channel=channel, chat_id="chat", metadata={"thread": "1"})
-    assert await bus.consume_outbound() is text
-    assert text.event is None
-    delivered = await bus.consume_outbound()
-    assert (delivered.channel, delivered.chat_id) == (channel, "chat")
-    assert delivered.event is event
-    assert delivered.content == ""
-    assert delivered.metadata == {"thread": "1"}
-    assert bus.outbound.empty()
+    for channel in ("websocket", "cli", "slack", "custom"):
+        bus = MessageBus()
+        text = OutboundMessage(channel=channel, chat_id="chat", content="hello")
+        event = JobFinished("job-1")
+        await bus.publish_outbound(text)
+        await bus.publish_event(event, channel=channel, chat_id="chat", metadata={"thread": "1"})
+        assert await bus.consume_outbound() is text
+        assert text.event is None
+        delivered = await bus.consume_outbound()
+        assert (delivered.channel, delivered.chat_id) == (channel, "chat")
+        assert delivered.event is event
+        assert delivered.content == ""
+        assert delivered.metadata == {"thread": "1"}
+        assert bus.outbound.empty()
 
-
-async def test_bus_event_preserves_existing_text_fallback():
-    bus = MessageBus()
-    event = RetryWaitEvent("waiting")
-    await bus.publish_event(event, channel="slack", chat_id="chat")
-    delivered = await bus.consume_outbound()
-    assert delivered.event is event
-    assert delivered.content == "waiting"
-
-
-@pytest.mark.parametrize("phase", ["started", "succeeded", "failed", "cancelled"])
-def test_compaction_durability_is_independent_of_subscribers(phase):
-    projection = project_notification(
-        "chat", ContextCompactionEvent("c1", phase),
-    )
-    assert projection is not None
-    assert projection.deliver_offline
-    assert projection.attach_turn_metadata
-    assert projection.persistence == ("transient" if phase == "started" else "turn_activity")
+    # Events with text fallback preserve content when published through the bus.
+    fallback_bus = MessageBus()
+    retry_event = RetryWaitEvent("waiting")
+    await fallback_bus.publish_event(retry_event, channel="slack", chat_id="chat")
+    delivered_retry = await fallback_bus.consume_outbound()
+    assert delivered_retry.event is retry_event
+    assert delivered_retry.content == "waiting"

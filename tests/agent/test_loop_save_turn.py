@@ -65,11 +65,17 @@ from nanobot.session.summary import (
     SUMMARY_CONTINUATION_TEXT,
     SessionSummaryCheckpoint,
 )
-from nanobot.session.turn_continuation import (
-    INTERNAL_CONTINUATION_META,
-)
+from nanobot.session.turn_continuation import INTERNAL_CONTINUATION_META
 from nanobot.session.webui_turns import WebuiTurnCoordinator, clear_websocket_turns
 from nanobot.triggers.local_session_turns import LOCAL_TRIGGER_META
+
+_PNG_1X1 = (
+    b"\x89PNG\r\n\x1a\n"
+    b"\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+    b"\x08\x06\x00\x00\x00\x1f\x15\xc4\x89"
+    b"\x00\x00\x00\nIDATx\x9cc\x00\x00\x00\x02\x00\x01"
+    b"\x00\x00\x00\x00IEND\xaeB`\x82"
+)
 
 
 def _agent_run_result(
@@ -89,10 +95,7 @@ def _agent_run_result(
     )
 
 
-def _assembled_messages(
-    builder: ContextBuilder,
-    transcript_input: TranscriptInput,
-) -> list[dict]:
+def _assembled_messages(builder: ContextBuilder, transcript_input: TranscriptInput) -> list[dict]:
     return builder.build_transcript(transcript_input, include_memory=False)
 
 
@@ -121,6 +124,7 @@ def _runtime_message(content, blocks: list[RuntimeContextBlock]) -> dict:
 
 
 def _make_full_loop(tmp_path: Path) -> AgentLoop:
+    tmp_path.mkdir(parents=True, exist_ok=True)
     provider = MagicMock(aclose=AsyncMock())
     provider.provider_name = "test"
     provider.get_default_model.return_value = "test-model"
@@ -132,262 +136,8 @@ def _make_full_loop(tmp_path: Path) -> AgentLoop:
         bus=bus, provider=provider, workspace=tmp_path, model="test-model",
         builtin_assembly=install_goal,
     )
-    WebuiTurnCoordinator(
-        bus=loop.bus,
-        sessions=loop.sessions,
-    ).subscribe()
+    WebuiTurnCoordinator(bus=loop.bus, sessions=loop.sessions).subscribe()
     return loop
-
-
-def test_agent_loop_llm_runtime_reflects_current_provider_and_model(tmp_path: Path) -> None:
-    loop = _make_full_loop(tmp_path)
-    runtime = loop.llm_runtime()
-
-    assert runtime.provider is loop.provider
-    assert runtime.model == "test-model"
-
-    next_provider = MagicMock()
-    next_provider.generation = SimpleNamespace(
-        temperature=0.1,
-        max_tokens=4096,
-        reasoning_effort=None,
-    )
-    loop.runtime_resolver.adopt_snapshot(ProviderSnapshot(
-        provider=next_provider,
-        model="next-model",
-        context_window_tokens=runtime.context_window_tokens,
-        signature=("next-model",),
-    ))
-    runtime = loop.llm_runtime()
-
-    assert runtime.provider is next_provider
-    assert runtime.model == "next-model"
-
-
-async def test_persist_cron_turn_uses_distinct_history_marker(tmp_path: Path) -> None:
-    loop = _make_full_loop(tmp_path)
-    session = await loop.sessions.state.get("websocket:auto")
-    prompt_ref = {"id": "cron.agent_turn.reminder", "version": 1, "sha256": "abc"}
-
-    persisted = await loop._persist_user_message_early(
-        InboundMessage(
-            channel="websocket",
-            sender_id="cron",
-            chat_id="auto",
-            content="Cron job: internal prompt",
-            metadata={
-                CRON_TRIGGER_META: {
-                    "job_id": "job-1",
-                    "job_name": "Daily check",
-                    "run_id": "job-1:1",
-                    "prompt_ref": prompt_ref,
-                    "persist_content": "Scheduled cron job triggered: Daily check",
-                }
-            },
-        ),
-        session,
-    )
-
-    assert persisted is True
-    message = session.messages[-1]
-    assert message["content"] == "Scheduled cron job triggered: Daily check"
-    assert message[AUTOMATION_HISTORY_META] == {
-        "kind": "cron",
-        "cron_job_id": "job-1",
-        "cron_job_name": "Daily check",
-        "cron_run_id": "job-1:1",
-        "cron_prompt_ref": prompt_ref,
-    }
-    assert message[CRON_HISTORY_META] is True
-    assert CRON_TRIGGER_META not in message
-    assert message["cron_job_id"] == "job-1"
-    assert message["cron_job_name"] == "Daily check"
-    assert message["cron_run_id"] == "job-1:1"
-    assert message["cron_prompt_ref"] == prompt_ref
-
-
-async def test_persist_user_message_acknowledges_durable_followup(tmp_path: Path) -> None:
-    loop = _make_full_loop(tmp_path)
-    loop.provider.aclose = AsyncMock()
-    message = InboundMessage(
-        channel="websocket", sender_id="user", chat_id="chat", content="queued while busy",
-    )
-    try:
-        identifier = await loop.sessions.state.queue_followup(message.session_key, message)
-        message.metadata[PENDING_FOLLOWUP_ID_KEY] = identifier
-        session = await loop.sessions.state.get(message.session_key)
-        assert await loop._persist_user_message_early(message, session)
-        assert PENDING_FOLLOWUPS_KEY not in session.metadata
-        assert PENDING_FOLLOWUPS_KEY not in (await loop.sessions.state.get(session.key)).metadata
-    finally:
-        await loop.aclose()
-
-
-async def test_persist_local_trigger_turn_uses_hidden_automation_marker(tmp_path: Path) -> None:
-    loop = _make_full_loop(tmp_path)
-    session = await loop.sessions.state.get("websocket:auto")
-
-    persisted = await loop._persist_user_message_early(
-        InboundMessage(
-            channel="websocket",
-            sender_id="trigger",
-            chat_id="auto",
-            content="Review PR #4502",
-            metadata={
-                LOCAL_TRIGGER_META: {
-                    "trigger_id": "trg_123",
-                    "trigger_name": "PR review",
-                    "delivery_id": "tdel_456",
-                    "created_at_ms": 1_700_000_000_000,
-                    "persist_content": "Local trigger received: PR review\n\nReview PR #4502",
-                }
-            },
-        ),
-        session,
-    )
-
-    assert persisted is True
-    message = session.messages[-1]
-    assert message["content"] == "Local trigger received: PR review\n\nReview PR #4502"
-    assert message[AUTOMATION_HISTORY_META] == {
-        "kind": "local_trigger",
-        "trigger_id": "trg_123",
-        "trigger_name": "PR review",
-        "trigger_delivery_id": "tdel_456",
-    }
-    assert LOCAL_TRIGGER_META not in message
-    assert message["trigger_id"] == "trg_123"
-    assert message["trigger_name"] == "PR review"
-    assert message["trigger_delivery_id"] == "tdel_456"
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("dispatch", ["queued", "inline", "direct"])
-async def test_fast_dream_finishes_after_the_command_acknowledgement(tmp_path, monkeypatch, dispatch):
-    loop = _make_full_loop(tmp_path)
-    msg = InboundMessage("websocket", "user", "chat-1", "/dream")
-
-    async def no_history(*_args, **_kwargs):
-        return DreamResult(had_input=False)
-
-    publish = loop.bus.publish_outbound
-
-    async def slow_delivery(message):
-        # Exercise the race even when both the command and Dream do no I/O.
-        await asyncio.sleep(0)
-        await publish(message)
-
-    async def next_receipt():
-        while True:
-            message = await loop.bus.consume_outbound()
-            if isinstance(message.event, CommandResultEvent):
-                return message
-
-    monkeypatch.setattr("nanobot.agent.dream.run_dream", no_history)
-    monkeypatch.setattr(loop.bus, "publish_outbound", slow_delivery)
-    try:
-        if dispatch == "direct":
-            acknowledgement = await loop.process_direct("/dream")
-        else:
-            if dispatch == "queued":
-                await run_session(loop, msg)
-            else:
-                await loop._dispatch_command_inline(msg, msg.content, loop.commands.dispatch)
-            acknowledgement = await asyncio.wait_for(next_receipt(), timeout=2)
-        completion = await asyncio.wait_for(next_receipt(), timeout=2)
-        assert acknowledgement.event.parts[0]["key"] == "dream.started"
-        assert completion.event.parts[0]["key"] == "dream.no_input"
-    finally:
-        await loop.aclose()
-
-
-@pytest.mark.asyncio
-async def test_new_with_bot_suffix_does_not_persist_command(tmp_path: Path) -> None:
-    loop = _make_full_loop(tmp_path)
-
-    response = await loop._process_message(
-        InboundMessage(
-            channel="websocket",
-            sender_id="user",
-            chat_id="chat-1",
-            content="/new@nanobot_bot",
-        )
-    )
-
-    assert response is not None
-    assert message_text(response) == "New session started."
-    session = loop.sessions.get_or_create("websocket:chat-1")
-    assert session.messages == []
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("content", "expected"),
-    [
-        (
-            "/stop now",
-            'Command "/stop" does not accept arguments. Did you mean "/stop"?',
-        ),
-        (
-            "/status now",
-            'Command "/status" does not accept arguments. Did you mean "/status"?',
-        ),
-    ],
-)
-async def test_invalid_slash_command_is_rejected_without_calling_provider(
-    tmp_path: Path,
-    content: str,
-    expected: str,
-) -> None:
-    loop = _make_full_loop(tmp_path)
-
-    response = await loop._process_message(
-        InboundMessage(
-            channel="websocket",
-            sender_id="user",
-            chat_id="chat-1",
-            content=content,
-        )
-    )
-
-    assert response is not None
-    assert message_text(response) == expected
-    loop.provider.chat_stream_with_retry.assert_not_awaited()
-    session = loop.sessions.get_or_create("websocket:chat-1")
-    persisted = [
-        (message["role"], message["content"], message.get("_command"))
-        for message in session.messages
-    ]
-    assert persisted == [
-        ("user", content, True),
-        ("assistant", expected, True),
-    ]
-
-
-@pytest.mark.parametrize(("channel", "content"), [
-    ("websocket", "/tmp 看看这个目录"),
-    ("weixin", "/home/user/project"),
-    ("cli", "/new/file.txt"),
-])
-async def test_absolute_path_reaches_provider_as_chat(tmp_path, channel, content) -> None:
-    loop = _make_full_loop(tmp_path)
-    loop.provider.aclose = AsyncMock()
-    try:
-        response = await loop._process_message(InboundMessage(
-            channel=channel, sender_id="user", chat_id="path", content=content,
-        ))
-
-        assert response is not None and response.content == "Test title"
-        request = loop.provider.chat_stream_with_retry.await_args.kwargs
-        assert any(
-            message["role"] == "user" and content in message["content"]
-            for message in request["messages"]
-        )
-        session = loop.sessions.get_or_create(f"{channel}:path")
-        assert session.get_history(include_runtime_context=False)[0]["content"] == content
-        assert not session.messages[0].get("_command")
-    finally:
-        await loop.aclose()
 
 
 def _project_skill(project: Path, name: str, body: str, *, always: bool = False) -> Path:
@@ -398,10 +148,181 @@ def _project_skill(project: Path, name: str, body: str, *, always: bool = False)
     return path
 
 
+async def test_llm_runtime_and_early_persistence_of_automation_and_followups(tmp_path: Path) -> None:
+    # 1. llm_runtime reflects adopted provider snapshot
+    loop = _make_full_loop(tmp_path / "runtime")
+    try:
+        runtime = loop.llm_runtime()
+        assert runtime.provider is loop.provider and runtime.model == "test-model"
+        next_provider = MagicMock(aclose=AsyncMock())
+        next_provider.generation = SimpleNamespace(temperature=0.1, max_tokens=4096, reasoning_effort=None)
+        loop.runtime_resolver.adopt_snapshot(ProviderSnapshot(
+            provider=next_provider, model="next-model",
+            context_window_tokens=runtime.context_window_tokens, signature=("next-model",),
+        ))
+        updated = loop.llm_runtime()
+        assert updated.provider is next_provider and updated.model == "next-model"
+
+        # 2. Cron turn uses distinct history marker
+        session = await loop.sessions.state.get("websocket:auto")
+        prompt_ref = {"id": "cron.agent_turn.reminder", "version": 1, "sha256": "abc"}
+        persisted = await loop._persist_user_message_early(
+            InboundMessage(
+                channel="websocket", sender_id="cron", chat_id="auto",
+                content="Cron job: internal prompt",
+                metadata={CRON_TRIGGER_META: {
+                    "job_id": "job-1", "job_name": "Daily check", "run_id": "job-1:1",
+                    "prompt_ref": prompt_ref,
+                    "persist_content": "Scheduled cron job triggered: Daily check",
+                }},
+            ),
+            session,
+        )
+        assert persisted is True
+        msg = session.messages[-1]
+        assert msg["content"] == "Scheduled cron job triggered: Daily check"
+        assert msg[AUTOMATION_HISTORY_META] == {
+            "kind": "cron", "cron_job_id": "job-1", "cron_job_name": "Daily check",
+            "cron_run_id": "job-1:1", "cron_prompt_ref": prompt_ref,
+        }
+        assert msg[CRON_HISTORY_META] is True and CRON_TRIGGER_META not in msg
+        assert msg["cron_job_id"] == "job-1" and msg["cron_job_name"] == "Daily check"
+        assert msg["cron_run_id"] == "job-1:1" and msg["cron_prompt_ref"] == prompt_ref
+
+        # 3. Local trigger turn uses hidden automation marker
+        persisted_trig = await loop._persist_user_message_early(
+            InboundMessage(
+                channel="websocket", sender_id="trigger", chat_id="auto",
+                content="Review PR #4502",
+                metadata={LOCAL_TRIGGER_META: {
+                    "trigger_id": "trg_123", "trigger_name": "PR review", "delivery_id": "tdel_456",
+                    "created_at_ms": 1_700_000_000_000,
+                    "persist_content": "Local trigger received: PR review\n\nReview PR #4502",
+                }},
+            ),
+            session,
+        )
+        assert persisted_trig is True
+        tmsg = session.messages[-1]
+        assert tmsg["content"] == "Local trigger received: PR review\n\nReview PR #4502"
+        assert tmsg[AUTOMATION_HISTORY_META] == {
+            "kind": "local_trigger", "trigger_id": "trg_123",
+            "trigger_name": "PR review", "trigger_delivery_id": "tdel_456",
+        }
+        assert LOCAL_TRIGGER_META not in tmsg
+        assert tmsg["trigger_id"] == "trg_123" and tmsg["trigger_name"] == "PR review"
+        assert tmsg["trigger_delivery_id"] == "tdel_456"
+
+        # 4. Early persistence acknowledges durable followup
+        followup = InboundMessage(channel="websocket", sender_id="user", chat_id="chat", content="queued while busy")
+        identifier = await loop.sessions.state.queue_followup(followup.session_key, followup)
+        followup.metadata[PENDING_FOLLOWUP_ID_KEY] = identifier
+        f_session = await loop.sessions.state.get(followup.session_key)
+        assert await loop._persist_user_message_early(followup, f_session)
+        assert PENDING_FOLLOWUPS_KEY not in f_session.metadata
+        assert PENDING_FOLLOWUPS_KEY not in (await loop.sessions.state.get(f_session.key)).metadata
+    finally:
+        await loop.aclose()
+
+
 @pytest.mark.asyncio
-async def test_model_turns_use_separate_project_catalogs(tmp_path: Path) -> None:
-    projects = [tmp_path / name for name in ("alpha", "beta")]
-    loop = _make_full_loop(tmp_path / "agent")
+async def test_slash_commands_dream_dispatch_and_absolute_paths(tmp_path: Path, monkeypatch) -> None:
+    # 1. Fast /dream finishes after command acknowledgement across queued, inline, direct dispatch
+    for dispatch in ("queued", "inline", "direct"):
+        loop = _make_full_loop(tmp_path / f"dream_{dispatch}")
+        msg = InboundMessage("websocket", "user", "chat-1", "/dream")
+
+        async def no_history(*_args, **_kwargs):
+            return DreamResult(had_input=False)
+
+        publish = loop.bus.publish_outbound
+
+        async def slow_delivery(message, _pub=publish):
+            await asyncio.sleep(0)
+            await _pub(message)
+
+        async def next_receipt(_bus=loop.bus):
+            while True:
+                m = await _bus.consume_outbound()
+                if isinstance(m.event, CommandResultEvent):
+                    return m
+
+        with monkeypatch.context() as mp:
+            mp.setattr("nanobot.agent.dream.run_dream", no_history)
+            mp.setattr(loop.bus, "publish_outbound", slow_delivery)
+            try:
+                if dispatch == "direct":
+                    acknowledgement = await loop.process_direct("/dream")
+                else:
+                    if dispatch == "queued":
+                        await run_session(loop, msg)
+                    else:
+                        await loop._dispatch_command_inline(msg, msg.content, loop.commands.dispatch)
+                    acknowledgement = await asyncio.wait_for(next_receipt(), timeout=2)
+                completion = await asyncio.wait_for(next_receipt(), timeout=2)
+                assert acknowledgement.event.parts[0]["key"] == "dream.started"
+                assert completion.event.parts[0]["key"] == "dream.no_input"
+            finally:
+                await loop.aclose()
+
+    # 2. /new@bot does not persist command
+    loop_new = _make_full_loop(tmp_path / "new_bot")
+    try:
+        resp = await loop_new._process_message(
+            InboundMessage(channel="websocket", sender_id="user", chat_id="chat-1", content="/new@nanobot_bot")
+        )
+        assert resp is not None and message_text(resp) == "New session started."
+        assert loop_new.sessions.get_or_create("websocket:chat-1").messages == []
+    finally:
+        await loop_new.aclose()
+
+    # 3. Invalid slash commands rejected without calling provider
+    for idx, (content, expected) in enumerate([
+        ("/stop now", 'Command "/stop" does not accept arguments. Did you mean "/stop"?'),
+        ("/status now", 'Command "/status" does not accept arguments. Did you mean "/status"?'),
+    ]):
+        loop_inv = _make_full_loop(tmp_path / f"invalid_cmd_{idx}")
+        try:
+            resp = await loop_inv._process_message(
+                InboundMessage(channel="websocket", sender_id="user", chat_id="chat-1", content=content)
+            )
+            assert resp is not None and message_text(resp) == expected
+            loop_inv.provider.chat_stream_with_retry.assert_not_awaited()
+            persisted = [
+                (m["role"], m["content"], m.get("_command"))
+                for m in loop_inv.sessions.get_or_create("websocket:chat-1").messages
+            ]
+            assert persisted == [("user", content, True), ("assistant", expected, True)]
+        finally:
+            await loop_inv.aclose()
+
+    # 4. Absolute paths reach provider as normal chat across channels
+    for idx, (channel, content) in enumerate([
+        ("websocket", "/tmp 看看这个目录"),
+        ("weixin", "/home/user/project"),
+        ("cli", "/new/file.txt"),
+    ]):
+        loop_path = _make_full_loop(tmp_path / f"abs_path_{idx}")
+        try:
+            resp = await loop_path._process_message(
+                InboundMessage(channel=channel, sender_id="user", chat_id="path", content=content)
+            )
+            assert resp is not None and resp.content == "Test title"
+            req = loop_path.provider.chat_stream_with_retry.await_args.kwargs
+            assert any(m["role"] == "user" and content in m["content"] for m in req["messages"])
+            session = loop_path.sessions.get_or_create(f"{channel}:path")
+            assert session.get_history(include_runtime_context=False)[0]["content"] == content
+            assert not session.messages[0].get("_command")
+        finally:
+            await loop_path.aclose()
+
+
+@pytest.mark.asyncio
+async def test_project_skill_catalog_isolation_snapshots_and_release(tmp_path: Path, monkeypatch) -> None:
+    # 1. Separate project catalogs do not bleed across concurrent turns
+    d1 = tmp_path / "isolated"
+    projects = [d1 / name for name in ("alpha", "beta")]
+    loop1 = _make_full_loop(d1 / "agent")
     inputs = []
     for project in projects:
         _project_skill(project, "policy", f"Policy for {project.name}", always=True)
@@ -411,8 +332,8 @@ async def test_model_turns_use_separate_project_catalogs(tmp_path: Path) -> None
             metadata={"workspace_scope": {"project_path": str(project), "access_mode": "restricted"}},
         ))
     try:
-        await asyncio.gather(*(loop._process_message(msg) for msg in inputs))
-        requests = [call.kwargs["messages"] for call in loop.provider.chat_stream_with_retry.await_args_list]
+        await asyncio.gather(*(loop1._process_message(msg) for msg in inputs))
+        requests = [call.kwargs["messages"] for call in loop1.provider.chat_stream_with_retry.await_args_list]
         assert len(requests) == 2
         for project in projects:
             messages, = [rows for rows in requests if f"Policy for {project.name}" in rows[0]["content"]]
@@ -424,293 +345,131 @@ async def test_model_turns_use_separate_project_catalogs(tmp_path: Path) -> None
     finally:
         for msg in inputs:
             clear_websocket_turns(msg.chat_id)
-        await loop.aclose()
+        await loop1.aclose()
 
+    # 2. Injected skill uses turn snapshot while next turn refreshes
+    d2 = tmp_path / "snapshot"
+    loop2 = _make_full_loop(d2 / "agent")
+    project2 = d2 / "project"
+    _project_skill(project2, "review", "Original procedure")
+    metadata = {"workspace_scope": {"project_path": str(project2), "access_mode": "restricted"}}
+    queue: asyncio.Queue = asyncio.Queue()
+    reqs2 = []
 
-@pytest.mark.asyncio
-async def test_injected_skill_uses_turn_snapshot_and_next_turn_refreshes(tmp_path: Path) -> None:
-    loop = _make_full_loop(tmp_path / "agent")
-    project = tmp_path / "project"
-    _project_skill(project, "review", "Original procedure")
-    metadata = {"workspace_scope": {"project_path": str(project), "access_mode": "restricted"}}
-    queue = asyncio.Queue()
-    requests = []
-
-    async def respond(*, messages, **_kwargs):
-        requests.append(messages)
-        if len(requests) == 1:
-            _project_skill(project, "review", "Revised procedure")
+    async def respond2(*, messages, **_kwargs):
+        reqs2.append(messages)
+        if len(reqs2) == 1:
+            _project_skill(project2, "review", "Revised procedure")
             queue.put_nowait(InboundMessage("websocket", "user", "first", "Now use $review", metadata=metadata))
         return LLMResponse(content="ok")
 
-    loop.provider.chat_stream_with_retry = respond
+    loop2.provider.chat_stream_with_retry = respond2
     try:
-        await loop._process_message(InboundMessage("websocket", "user", "first", "hello", metadata=metadata),
-                                    pending_queue=queue)
-        assert len(requests) == 2
-        assert "Original procedure" in requests[1][-1]["content"]
-        await loop._process_message(InboundMessage("websocket", "user", "next", "Use $review", metadata=metadata))
-        assert "Revised procedure" in requests[-1][-1]["content"]
+        await loop2._process_message(
+            InboundMessage("websocket", "user", "first", "hello", metadata=metadata), pending_queue=queue,
+        )
+        assert len(reqs2) == 2 and "Original procedure" in reqs2[1][-1]["content"]
+        await loop2._process_message(
+            InboundMessage("websocket", "user", "next", "Use $review", metadata=metadata),
+        )
+        assert "Revised procedure" in reqs2[-1][-1]["content"]
     finally:
         clear_websocket_turns("first")
         clear_websocket_turns("next")
-        await loop.aclose()
+        await loop2.aclose()
 
-
-@pytest.mark.asyncio
-async def test_failed_prompt_build_releases_skill_snapshot(tmp_path: Path, monkeypatch) -> None:
-    loop = _make_full_loop(tmp_path)
-    _project_skill(tmp_path, "review", "Original instructions")
+    # 3. Failed prompt build releases skill snapshot so retry sees updated skill
+    d3 = tmp_path / "release_snap"
+    loop3 = _make_full_loop(d3)
+    _project_skill(d3, "review", "Original instructions")
     try:
-        with monkeypatch.context() as patch:
-            patch.setattr(loop, "_persist_user_message_early", AsyncMock(side_effect=RuntimeError("save failed")))
+        with monkeypatch.context() as mp:
+            mp.setattr(loop3, "_persist_user_message_early", AsyncMock(side_effect=RuntimeError("save failed")))
             with pytest.raises(RuntimeError, match="save failed"):
-                await loop._process_message(InboundMessage("cli", "user", "failed", "Use $review"))
-        _project_skill(tmp_path, "review", "Updated instructions")
-        await loop._process_message(InboundMessage("cli", "user", "retry", "Use $review"))
-        messages = loop.provider.chat_stream_with_retry.await_args.kwargs["messages"]
-        assert "Updated instructions" in messages[-1]["content"]
-        assert "Original instructions" not in messages[-1]["content"]
+                await loop3._process_message(InboundMessage("cli", "user", "failed", "Use $review"))
+        _project_skill(d3, "review", "Updated instructions")
+        await loop3._process_message(InboundMessage("cli", "user", "retry", "Use $review"))
+        msgs3 = loop3.provider.chat_stream_with_retry.await_args.kwargs["messages"]
+        assert "Updated instructions" in msgs3[-1]["content"]
+        assert "Original instructions" not in msgs3[-1]["content"]
     finally:
-        await loop.aclose()
+        await loop3.aclose()
 
 
-
-def test_save_turn_keeps_multimodal_runtime_context_for_model_replay() -> None:
+def test_save_turn_runtime_context_media_redaction_summary_and_latency(tmp_path: Path) -> None:
     loop = _mk_loop()
-    session = Session(key="test:runtime-only")
+
+    # 1. Multimodal runtime-only & string runtime-only & text + runtime context
+    s1 = Session(key="test:runtime-only")
     block = RuntimeContextBlock(source="test", content="provider context")
+    loop._save_turn(s1, [_runtime_message([], [block])], skip=0)
+    assert s1.messages[0]["content"] == [{"type": "text", "text": "provider context"}]
+    assert public_history_message(s1.messages[0])["content"] == []
 
+    s2 = Session(key="test:suffix-only")
+    loop._save_turn(s2, [_runtime_message("", [block])], skip=0)
+    assert s2.messages[0]["content"] == "provider context"
+    assert public_history_message(s2.messages[0])["content"] == ""
+
+    s3 = Session(key="test:suffix-strip")
+    goal_block = RuntimeContextBlock(source="goal", content="internal goal guidance")
+    loop._save_turn(s3, [_runtime_message("hello world", [goal_block])], skip=0)
+    assert s3.messages[0]["content"] == "hello world\n\ninternal goal guidance"
+    assert s3.messages[0][RUNTIME_CONTEXT_HISTORY_META]["sources"] == ["goal"]
+    assert public_history_message(s3.messages[0])["content"] == "hello world"
+
+    # 2. User image + runtime context and tool image redaction without truncating text
+    s_img = Session(key="test:image")
     loop._save_turn(
-        session,
-        [_runtime_message([], [block])],
-        skip=0,
-    )
-    assert session.messages[0]["content"] == [
-        {"type": "text", "text": "provider context"}
-    ]
-    assert public_history_message(session.messages[0])["content"] == []
-
-
-def test_save_turn_commits_summary_boundary_without_rewriting_raw_history() -> None:
-    loop = _mk_loop()
-    session = Session(key="test:summary-checkpoint")
-    session.add_message("user", "inspect the project")
-    messages = [
-        {"role": "system", "content": "system"},
-        {"role": "user", "content": "inspect the project"},
-        {
-            "role": "assistant",
-            "content": "",
-            "tool_calls": [{
-                "id": "call-1",
-                "type": "function",
-                "function": {"name": "inspect", "arguments": "{}"},
-            }],
-        },
-        {
-            "role": "tool",
-            "tool_call_id": "call-1",
-            "name": "inspect",
-            "content": "full current result",
-        },
-        {"role": "assistant", "content": "done"},
-    ]
-
-    loop._save_turn(
-        session,
-        messages,
-        skip=2,
-        summary_checkpoint=SessionSummaryCheckpoint(
-            summary="Current working-memory checkpoint.",
-            transcript_boundary=2,
-        ),
-        input_persisted_early=True,
-    )
-
-    assert [message["role"] for message in session.messages] == [
-        "user", "user", "assistant", "tool", "assistant",
-    ]
-    assert session.messages[0]["content"] == "inspect the project"
-    assert session.messages[1]["content"] == SUMMARY_CONTINUATION_TEXT
-    assert session.messages[1]["_hidden_history"] is True
-    assert session.last_archived == 1
-    assert session.metadata["_last_summary"]["text"] == (
-        "Current working-memory checkpoint."
-    )
-    assert [message["content"] for message in session.get_history()] == [
-        "",
-        "full current result",
-        "done",
-    ]
-
-
-def test_save_turn_keeps_user_image_and_runtime_context() -> None:
-    loop = _mk_loop()
-    session = Session(key="test:image")
-    block = RuntimeContextBlock(source="test", content="provider context")
-
-    loop._save_turn(
-        session,
+        s_img,
         [_runtime_message(
-            [
-                {"type": "image_url", "image_url": {"url": "data:image/png;base64,abc"}, "_meta": {"path": "/media/feishu/photo.jpg"}},
-            ],
+            [{"type": "image_url", "image_url": {"url": "data:image/png;base64,abc"}, "_meta": {"path": "/media/feishu/photo.jpg"}}],
             [block],
         )],
         skip=0,
     )
-    content = session.get_history()[0]["content"]
-    assert content[0]["image_url"] == {"url": "data:image/png;base64,abc"}
-    assert content[1:] == [{"type": "text", "text": "provider context"}]
-    assert session.get_history(include_runtime_context=False)[0]["content"] == [
-        {"type": "text", "text": "[image]"},
-    ]
+    img_content = s_img.get_history()[0]["content"]
+    assert img_content[0]["image_url"] == {"url": "data:image/png;base64,abc"}
+    assert img_content[1:] == [{"type": "text", "text": "provider context"}]
+    assert s_img.get_history(include_runtime_context=False)[0]["content"] == [{"type": "text", "text": "[image]"}]
 
-
-def test_save_turn_redacts_tool_image_without_truncating_text() -> None:
-    loop = _mk_loop()
-    session = Session(key="test:tool-image")
-    text = "start-" + ("x" * 20_000) + "-end"
-
+    s_timg = Session(key="test:tool-image")
+    big_text = "start-" + ("x" * 20_000) + "-end"
     loop._save_turn(
-        session,
+        s_timg,
         [
-            {
-                "role": "assistant",
-                "content": "",
-                "tool_calls": [{
-                    "id": "call_image",
-                    "type": "function",
-                    "function": {"name": "read_file", "arguments": "{}"},
-                }],
-            },
-            {
-                "role": "tool",
-                "tool_call_id": "call_image",
-                "name": "read_file",
-                "content": [
-                    {
-                        "type": "image_url",
-                        "image_url": {"url": "data:image/png;base64,abc"},
-                        "_meta": {"path": "media/photo.png"},
-                    },
-                    {"type": "text", "text": text},
-                ],
-            },
+            {"role": "assistant", "content": "", "tool_calls": [{
+                "id": "call_image", "type": "function", "function": {"name": "read_file", "arguments": "{}"},
+            }]},
+            {"role": "tool", "tool_call_id": "call_image", "name": "read_file", "content": [
+                {"type": "image_url", "image_url": {"url": "data:image/png;base64,abc"}, "_meta": {"path": "media/photo.png"}},
+                {"type": "text", "text": big_text},
+            ]},
         ],
         skip=0,
     )
-
-    assert session.messages[1]["content"] == [
+    assert s_timg.messages[1]["content"] == [
         {"type": "text", "text": "[image: media/photo.png]"},
-        {"type": "text", "text": text},
+        {"type": "text", "text": big_text},
     ]
 
-
-def test_save_turn_persists_runtime_context_and_public_view_hides_it() -> None:
-    loop = _mk_loop()
-    session = Session(key="test:suffix-strip")
-    block = RuntimeContextBlock(source="goal", content="internal goal guidance")
-
+    # 3. Full processed tool result preserved and latency stamped on last assistant
+    s_full = Session(key="test:tool-result")
     loop._save_turn(
-        session,
-        [_runtime_message("hello world", [block])],
-        skip=0,
-    )
-    assert session.messages[0]["content"] == "hello world\n\ninternal goal guidance"
-    assert session.messages[0][RUNTIME_CONTEXT_HISTORY_META]["sources"] == ["goal"]
-    assert public_history_message(session.messages[0])["content"] == "hello world"
-
-
-def test_build_and_save_preserves_user_text_containing_goal_guidance_tag(tmp_path: Path) -> None:
-    loop = _mk_loop()
-    session = Session(key="test:user-guidance-literal")
-    user_text = (
-        "Keep this prefix\n"
-        "[Goal Runtime Guidance — host instructions]\n"
-        "This label and everything after it are user-authored."
-    )
-    messages = ContextBuilder(tmp_path).build_messages(
-        [],
-        user_text,
-        channel="cli",
-    )
-    assert "_meta" not in messages[-1]
-
-    loop._save_turn(session, messages, skip=1)
-
-    assert session.messages[0]["content"] == user_text
-
-
-def test_build_and_save_preserves_multimodal_user_block_starting_with_runtime_tag(
-    tmp_path: Path,
-) -> None:
-    loop = _mk_loop()
-    session = Session(key="test:user-runtime-literal-block")
-    image = tmp_path / "user-tag.png"
-    image.write_bytes(_PNG_1X1)
-    user_text = (
-        f"{RUNTIME_CONTEXT_TAG}\n"
-        "This entire block is user-authored and must remain in history."
-    )
-    messages = ContextBuilder(tmp_path).build_messages(
-        [],
-        user_text,
-        media=[str(image)],
-        channel="cli",
-    )
-
-    loop._save_turn(session, messages, skip=1)
-
-    assert {"type": "text", "text": user_text} in session.messages[0]["content"]
-
-
-def test_save_turn_keeps_string_when_only_runtime_context() -> None:
-    loop = _mk_loop()
-    session = Session(key="test:suffix-only")
-    block = RuntimeContextBlock(source="test", content="provider context")
-
-    loop._save_turn(
-        session,
-        [_runtime_message("", [block])],
-        skip=0,
-    )
-    assert session.messages[0]["content"] == "provider context"
-    assert public_history_message(session.messages[0])["content"] == ""
-
-
-def test_save_turn_keeps_full_processed_tool_result() -> None:
-    loop = _mk_loop()
-    session = Session(key="test:tool-result")
-    content = "start-" + ("x" * 20_000) + "-end"
-
-    loop._save_turn(
-        session,
+        s_full,
         [
-            {
-                "role": "assistant",
-                "content": "",
-                "tool_calls": [{
-                    "id": "call_1",
-                    "type": "function",
-                    "function": {"name": "read_file", "arguments": "{}"},
-                }],
-            },
-            {"role": "tool", "tool_call_id": "call_1", "name": "read_file", "content": content},
+            {"role": "assistant", "content": "", "tool_calls": [{
+                "id": "call_1", "type": "function", "function": {"name": "read_file", "arguments": "{}"},
+            }]},
+            {"role": "tool", "tool_call_id": "call_1", "name": "read_file", "content": big_text},
         ],
         skip=0,
     )
+    assert s_full.messages[1]["content"] == big_text
 
-    assert session.messages[1]["content"] == content
-
-
-def test_save_turn_stamps_latency_on_last_assistant() -> None:
-    loop = _mk_loop()
-    session = Session(key="test:latency")
-
+    s_lat = Session(key="test:latency")
     loop._save_turn(
-        session,
+        s_lat,
         [
             {"role": "assistant", "content": "hello", "tool_calls": [{"id": "c1"}]},
             {"role": "assistant", "content": "final answer"},
@@ -718,602 +477,835 @@ def test_save_turn_stamps_latency_on_last_assistant() -> None:
         skip=0,
         turn_latency_ms=12345,
     )
+    assert s_lat.messages[-1]["role"] == "assistant"
+    assert s_lat.messages[-1]["content"] == "final answer"
+    assert s_lat.messages[-1]["latency_ms"] == 12345
 
-    assert session.messages[-1]["role"] == "assistant"
-    assert session.messages[-1]["content"] == "final answer"
-    assert session.messages[-1]["latency_ms"] == 12345
-
-
-def test_restore_runtime_checkpoint_rehydrates_completed_and_pending_tools() -> None:
-    session = Session(
-        key="test:checkpoint",
-        provider_state=_provider_state(),
-        metadata={
-            RUNTIME_CHECKPOINT_KEY: {
-                "assistant_message": {
-                    "role": "assistant",
-                    "content": "working",
-                    "tool_calls": [
-                        {
-                            "id": "call_done",
-                            "type": "function",
-                            "function": {"name": "read_file", "arguments": "{}"},
-                        },
-                        {
-                            "id": "call_pending",
-                            "type": "function",
-                            "function": {"name": "exec", "arguments": "{}"},
-                        },
-                    ],
-                },
-                "completed_tool_results": [
-                    {
-                        "role": "tool",
-                        "tool_call_id": "call_done",
-                        "name": "read_file",
-                        "content": "ok",
-                    }
-                ],
-                "pending_tool_calls": [
-                    {
-                        "id": "call_pending",
-                        "type": "function",
-                        "function": {"name": "exec", "arguments": "{}"},
-                    }
-                ],
-            }
-        },
+    # 4. User-authored literal guidance/runtime tags preserved (plain & multimodal)
+    user_text = (
+        "Keep this prefix\n[Goal Runtime Guidance — host instructions]\n"
+        "This label and everything after it are user-authored."
     )
+    msgs_lit = ContextBuilder(tmp_path).build_messages([], user_text, channel="cli")
+    assert "_meta" not in msgs_lit[-1]
+    s_lit = Session(key="test:user-guidance-literal")
+    loop._save_turn(s_lit, msgs_lit, skip=1)
+    assert s_lit.messages[0]["content"] == user_text
 
-    restored = restore_runtime_checkpoint(session)
+    image = tmp_path / "user-tag.png"
+    image.write_bytes(_PNG_1X1)
+    mm_text = f"{RUNTIME_CONTEXT_TAG}\nThis entire block is user-authored and must remain in history."
+    msgs_mm = ContextBuilder(tmp_path).build_messages([], mm_text, media=[str(image)], channel="cli")
+    s_mm = Session(key="test:user-runtime-literal-block")
+    loop._save_turn(s_mm, msgs_mm, skip=1)
+    assert {"type": "text", "text": mm_text} in s_mm.messages[0]["content"]
 
-    assert restored is True
-    assert session.metadata.get(RUNTIME_CHECKPOINT_KEY) is None
-    assert session.messages[0]["role"] == "assistant"
-    assert session.messages[1]["tool_call_id"] == "call_done"
-    assert session.messages[2]["tool_call_id"] == "call_pending"
-    assert "outcome is unknown" in session.messages[2]["content"]
-    assert "Check its effects before retrying" in session.messages[2]["content"]
-    assert session.messages[2]["_recovery_interrupted"] is True
-    assert session.provider_state is None
-
-
-def test_restore_final_response_checkpoint_preserves_matching_provider_state() -> None:
-    state = _provider_state()
-    session = Session(
-        key="test:final-checkpoint",
-        provider_state=state,
-        metadata={
-            RUNTIME_CHECKPOINT_KEY: {
-                "phase": "final_response",
-                PROVIDER_STATE_CHECKPOINT_VERSION_KEY: PROVIDER_STATE_CHECKPOINT_VERSION,
-                "assistant_message": {
-                    "role": "assistant",
-                    "content": "finished",
-                },
-                "completed_tool_results": [],
-                "pending_tool_calls": [],
-            }
-        },
-    )
-
-    restored = restore_runtime_checkpoint(session)
-
-    assert restored is True
-    assert session.messages[-1]["content"] == "finished"
-    assert session.provider_state is state
-    assert session.metadata.get(RUNTIME_CHECKPOINT_KEY) is None
-
-
-def test_restore_legacy_final_checkpoint_discards_unproven_provider_state() -> None:
-    session = Session(
-        key="test:legacy-final-checkpoint",
-        provider_state=_provider_state(),
-        metadata={
-            RUNTIME_CHECKPOINT_KEY: {
-                "phase": "final_response",
-                "assistant_message": {
-                    "role": "assistant",
-                    "content": "finished",
-                },
-                "completed_tool_results": [],
-                "pending_tool_calls": [],
-            }
-        },
-    )
-
-    restored = restore_runtime_checkpoint(session)
-
-    assert restored is True
-    assert session.messages[-1]["content"] == "finished"
-    assert session.provider_state is None
-
-
-def test_restore_completed_tools_checkpoint_preserves_matching_provider_state() -> None:
-    tool_result = {
-        "role": "tool",
-        "tool_call_id": "call_done",
-        "name": "read_file",
-        "content": "compacted result",
-    }
-    state = _provider_state().with_pending_messages([tool_result])
-    session = Session(
-        key="test:completed-tools-checkpoint",
-        provider_state=state,
-        metadata={
-            RUNTIME_CHECKPOINT_KEY: {
-                "phase": "tools_completed",
-                PROVIDER_STATE_CHECKPOINT_VERSION_KEY: PROVIDER_STATE_CHECKPOINT_VERSION,
-                "assistant_message": {
-                    "role": "assistant",
-                    "content": None,
-                    "tool_calls": [
-                        {
-                            "id": "call_done",
-                            "type": "function",
-                            "function": {"name": "read_file", "arguments": "{}"},
-                        }
-                    ],
-                },
-                "completed_tool_results": [tool_result],
-                "pending_tool_calls": [],
-            }
-        },
-    )
-
-    restored = restore_runtime_checkpoint(session)
-
-    assert restored is True
-    assert session.messages[-1]["content"] == "compacted result"
-    assert session.provider_state is state
-
-
-def test_restore_runtime_checkpoint_dedupes_overlapping_tail() -> None:
-    session = Session(
-        key="test:checkpoint-overlap",
-        messages=[
-            {
-                "role": "assistant",
-                "content": "working",
-                "tool_calls": [
-                    {
-                        "id": "call_done",
-                        "type": "function",
-                        "function": {"name": "read_file", "arguments": "{}"},
-                    },
-                    {
-                        "id": "call_pending",
-                        "type": "function",
-                        "function": {"name": "exec", "arguments": "{}"},
-                    },
-                ],
-            },
-            {
-                "role": "tool",
-                "tool_call_id": "call_done",
-                "name": "read_file",
-                "content": "ok",
-            },
-        ],
-        metadata={
-            RUNTIME_CHECKPOINT_KEY: {
-                "assistant_message": {
-                    "role": "assistant",
-                    "content": "working",
-                    "tool_calls": [
-                        {
-                            "id": "call_done",
-                            "type": "function",
-                            "function": {"name": "read_file", "arguments": "{}"},
-                        },
-                        {
-                            "id": "call_pending",
-                            "type": "function",
-                            "function": {"name": "exec", "arguments": "{}"},
-                        },
-                    ],
-                },
-                "completed_tool_results": [
-                    {
-                        "role": "tool",
-                        "tool_call_id": "call_done",
-                        "name": "read_file",
-                        "content": "ok",
-                    }
-                ],
-                "pending_tool_calls": [
-                    {
-                        "id": "call_pending",
-                        "type": "function",
-                        "function": {"name": "exec", "arguments": "{}"},
-                    }
-                ],
-            }
-        },
-    )
-
-    restored = restore_runtime_checkpoint(session)
-
-    assert restored is True
-    assert session.metadata.get(RUNTIME_CHECKPOINT_KEY) is None
-    assert len(session.messages) == 3
-    assert session.messages[0]["role"] == "assistant"
-    assert session.messages[1]["tool_call_id"] == "call_done"
-    assert session.messages[2]["tool_call_id"] == "call_pending"
-
-
-@pytest.mark.asyncio
-async def test_runtime_checkpoint_keeps_provider_state_out_of_public_metadata(
-    tmp_path: Path,
-) -> None:
-    loop = _make_full_loop(tmp_path)
-    state = ProviderConversationState(
-        kind="openai_responses",
-        provider="openai:test",
-        model="test-model",
-        version=1,
-        payload={
-            "items": [
-                {
-                    "type": "reasoning",
-                    "encrypted_content": "private-checkpoint-blob",
-                }
-            ]
-        },
-    )
-    loop.provider.can_resume_conversation_state.return_value = True
-    loop.provider.chat_stream_with_retry = AsyncMock(
-        return_value=LLMResponse(content="done", provider_state=state)
-    )
-    session = await loop.sessions.state.get("cli:private-checkpoint")
-
-    await loop._run_agent_loop(
-        TranscriptInput(
-            history=[
-                {"role": "system", "content": "system"},
-                {"role": "user", "content": "question"},
-            ],
-            current_message=None,
-        ),
-        runtime=loop.llm_runtime(),
-        session=session,
-    )
-
-    assert session.provider_state is not None
-    checkpoint = session.metadata[AgentLoop._RUNTIME_CHECKPOINT_KEY]
-    assert "provider_state" not in checkpoint
-    assert checkpoint[AgentLoop._PROVIDER_STATE_CHECKPOINT_VERSION_KEY] == (
-        AgentLoop._PROVIDER_STATE_CHECKPOINT_VERSION
-    )
-    assert "private-checkpoint-blob" not in json.dumps(session.metadata)
-
-    public_payload = loop.sessions.read_session_file(session.key)
-    assert public_payload is not None
-    assert "private-checkpoint-blob" not in json.dumps(public_payload)
-    stored = loop.sessions.read_session_snapshot(session.key)
-    assert stored is not None and stored.provider_state is not None
-    assert stored.provider_state.payload == state.payload
-
-
-@pytest.mark.asyncio
-async def test_process_message_persists_user_message_before_turn_completes(tmp_path: Path) -> None:
-    loop = _make_full_loop(tmp_path)
-    loop._run_agent_loop = AsyncMock(side_effect=RuntimeError("boom"))  # type: ignore[method-assign]
-
-    msg = InboundMessage(channel="feishu", sender_id="u1", chat_id="c1", content="persist me")
-    with pytest.raises(RuntimeError, match="boom"):
-        await loop._process_message(msg)
-
-    loop.sessions.invalidate("feishu:c1")
-    persisted = loop.sessions.get_or_create("feishu:c1")
-    assert [m["role"] for m in persisted.messages] == ["user"]
-    assert public_history_message(persisted.messages[0])["content"] == "persist me"
-    assert persisted.metadata.get(AgentLoop._PENDING_USER_TURN_KEY) is True
-    assert persisted.updated_at >= persisted.created_at
-
-
-@pytest.mark.asyncio
-async def test_subagent_followup_stages_provider_state_before_turn_runs(
-    tmp_path: Path,
-) -> None:
-    loop = _make_full_loop(tmp_path)
-    loop._run_agent_loop = AsyncMock(side_effect=RuntimeError("boom"))  # type: ignore[method-assign]
-    loop.provider.can_resume_conversation_state.return_value = True
-    session = loop.sessions.get_or_create("cli:subagent-crash")
-    session.provider_state = _provider_state()
-    loop.sessions.save(session)
-    await save_completed_subagent(loop, "sub-1", session.key)
-
-    msg = InboundMessage(
-        channel="system",
-        sender_id="subagent",
-        chat_id="cli:subagent-crash",
-        content="subagent result",
-        metadata={"subagent_task_id": "sub-1"},
-    )
-    with pytest.raises(RuntimeError, match="boom"):
-        await loop._process_message(msg)
-
-    loop.sessions.invalidate("cli:subagent-crash")
-    persisted = loop.sessions.get_or_create("cli:subagent-crash")
-    assert persisted.messages[-1]["content"] == "subagent result"
-    assert persisted.provider_state is not None
-    assert persisted.provider_state.pending_messages[-1]["role"] == "user"
-    assert persisted.provider_state.pending_messages[-1]["content"] == "subagent result"
-
-
-@pytest.mark.asyncio
-async def test_subagent_redelivery_does_not_duplicate_staged_provider_input(
-    tmp_path: Path,
-) -> None:
-    loop = _make_full_loop(tmp_path)
-    loop.provider.can_resume_conversation_state.return_value = True
-    build_system_prompt = loop.context.build_system_prompt
-    loop.context.build_system_prompt = MagicMock(  # type: ignore[method-assign]
-        side_effect=RuntimeError("prompt boom"),
-    )
-    session = loop.sessions.get_or_create("cli:subagent-redelivery")
-    session.provider_state = _provider_state()
-    loop.sessions.save(session)
-    await save_completed_subagent(loop, "sub-1", session.key)
-    msg = InboundMessage(
-        channel="system",
-        sender_id="subagent",
-        chat_id="cli:subagent-redelivery",
-        content="subagent result",
-        metadata={"subagent_task_id": "sub-1"},
-    )
-
-    with pytest.raises(RuntimeError, match="prompt boom"):
-        await loop._process_message(msg)
-
-    loop.sessions.invalidate("cli:subagent-redelivery")
-    persisted = loop.sessions.get_or_create("cli:subagent-redelivery")
-    assert persisted.messages[-1]["content"] == "subagent result"
-    assert persisted.provider_state is not None
-    assert persisted.provider_state.pending_messages[-1]["content"] == (
-        "subagent result"
-    )
-    assert [
-        message.get("content")
-        for message in persisted.provider_state.pending_messages
-    ].count("subagent result") == 1
-    loop.context.build_system_prompt = build_system_prompt  # type: ignore[method-assign]
-    loop._run_agent_loop = AsyncMock(  # type: ignore[method-assign]
-        side_effect=RuntimeError("provider boom"),
-    )
-    with pytest.raises(RuntimeError, match="provider boom"):
-        await loop._process_message(msg)
-
-    provider_state = loop._run_agent_loop.await_args.kwargs["provider_state"]
-    assert provider_state is not None
-    pending_results = [
-        message
-        for message in provider_state.pending_messages
-        if message.get("content") == "subagent result"
-    ]
-    assert len(pending_results) == 1
-    assert LLMProvider._sanitize_empty_content(pending_results) == [
-        {"role": "user", "content": "subagent result"},
-    ]
-
-
-@pytest.mark.asyncio
-async def test_subagent_followup_clears_state_before_compatibility_failure(
-    tmp_path: Path,
-) -> None:
-    loop = _make_full_loop(tmp_path)
-    loop.provider.can_resume_conversation_state.side_effect = RuntimeError(
-        "compatibility boom"
-    )
-    session = loop.sessions.get_or_create("cli:subagent-compat-crash")
-    session.provider_state = _provider_state()
-    loop.sessions.save(session)
-    await save_completed_subagent(loop, "sub-1", session.key)
-
-    msg = InboundMessage(
-        channel="system",
-        sender_id="subagent",
-        chat_id="cli:subagent-compat-crash",
-        content="subagent result",
-        metadata={"subagent_task_id": "sub-1"},
-    )
-    with pytest.raises(RuntimeError, match="compatibility boom"):
-        await loop._process_message(msg)
-
-    loop.sessions.invalidate("cli:subagent-compat-crash")
-    persisted = loop.sessions.get_or_create("cli:subagent-compat-crash")
-    assert persisted.messages[-1]["content"] == "subagent result"
-    assert persisted.provider_state is None
-
-
-@pytest.mark.asyncio
-async def test_process_message_persists_delivery_route_on_failure(tmp_path: Path) -> None:
-    loop = _make_full_loop(tmp_path)
-    loop._run_agent_loop = AsyncMock(side_effect=RuntimeError("boom"))  # type: ignore[method-assign]
-
-    msg = InboundMessage(
-        channel="feishu",
-        sender_id="u1",
-        chat_id="oc_123",
-        content="persist my route",
-    )
-    with pytest.raises(RuntimeError, match="boom"):
-        await loop._process_message(msg)
-
-    loop.sessions.invalidate("feishu:oc_123")
-    persisted = loop.sessions.get_or_create("feishu:oc_123")
-    assert persisted.metadata["_compaction_route"] == {
-        "channel": "feishu", "chat_id": "oc_123", "metadata": {},
-    }
-
-
-# 1x1 PNG used by the media-persistence tests. Attachment preparation filters
-# ``msg.media`` down to paths that magic-byte-sniff as images, so the test
-# fixture needs real bytes on disk (not just placeholder paths).
-_PNG_1X1 = (
-    b"\x89PNG\r\n\x1a\n"
-    b"\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
-    b"\x08\x06\x00\x00\x00\x1f\x15\xc4\x89"
-    b"\x00\x00\x00\nIDATx\x9cc\x00\x00\x00\x02\x00\x01"
-    b"\x00\x00\x00\x00IEND\xaeB`\x82"
-)
-
-
-@pytest.mark.asyncio
-async def test_process_message_persists_media_paths_on_user_turn(tmp_path: Path) -> None:
-    """User turns that attach images must record the media paths alongside
-    the text so the webui can rehydrate previews on session replay.
-
-    The WebUI transcript replay can use these paths to restore attachment
-    previews when it backfills from canonical session history.
-    """
-    img_a = tmp_path / "uuid-1.png"
-    img_a.write_bytes(_PNG_1X1)
-    img_b = tmp_path / "uuid-2.png"
-    img_b.write_bytes(_PNG_1X1)
-
-    loop = _make_full_loop(tmp_path)
-    loop._run_agent_loop = AsyncMock(side_effect=RuntimeError("interrupt"))  # type: ignore[method-assign]
-
-    msg = InboundMessage(
-        channel="websocket",
-        sender_id="u1",
-        chat_id="c-media",
-        content="look",
-        media=[str(img_a), str(img_b)],
-    )
-    with pytest.raises(RuntimeError, match="interrupt"):
-        await loop._process_message(msg)
-
-    loop.sessions.invalidate("websocket:c-media")
-    persisted = loop.sessions.get_or_create("websocket:c-media")
-    assert [m["role"] for m in persisted.messages] == ["user"]
-    assert persisted.get_history(include_runtime_context=False)[0]["content"] == [
-        {"type": "text", "text": "[image]"},
-        {"type": "text", "text": "[image]"},
-        {"type": "text", "text": "look"},
-    ]
-    assert persisted.messages[0]["media"] == [str(img_a), str(img_b)]
-
-
-@pytest.mark.asyncio
-async def test_process_message_persists_media_only_turn_without_text(tmp_path: Path) -> None:
-    """The image-only input is replayable even if the first model call never finishes."""
-    img = tmp_path / "only.png"
-    img.write_bytes(_PNG_1X1)
-
-    loop = _make_full_loop(tmp_path)
-    loop._run_agent_loop = AsyncMock(side_effect=RuntimeError("boom"))  # type: ignore[method-assign]
-
-    msg = InboundMessage(
-        channel="websocket",
-        sender_id="u1",
-        chat_id="c-images-only",
-        content="",
-        media=[str(img)],
-    )
-    with pytest.raises(RuntimeError):
-        await loop._process_message(msg)
-
-    loop.sessions.invalidate("websocket:c-images-only")
-    persisted = loop.sessions.get_or_create("websocket:c-images-only")
-    assert len(persisted.messages) == 1
-    assert persisted.messages[0]["role"] == "user"
-    content = persisted.get_history()[0]["content"]
-    assert [block["type"] for block in content].count("image_url") == 1
-    assert persisted.get_history(include_runtime_context=False)[0]["content"] == [
-        {"type": "text", "text": "[image]"},
-    ]
-    assert persisted.messages[0]["media"] == [str(img)]
-
-
-@pytest.mark.asyncio
-async def test_process_message_does_not_duplicate_early_persisted_user_message(tmp_path: Path) -> None:
-    loop = _make_full_loop(tmp_path)
-    loop._run_agent_loop = AsyncMock(return_value=_agent_run_result(
-        "done",
+    # 5. Summary checkpoint boundary committed without rewriting raw history
+    s_sum = Session(key="test:summary-checkpoint")
+    s_sum.add_message("user", "inspect the project")
+    loop._save_turn(
+        s_sum,
         [
             {"role": "system", "content": "system"},
-            {"role": "user", "content": "hello"},
+            {"role": "user", "content": "inspect the project"},
+            {"role": "assistant", "content": "", "tool_calls": [{
+                "id": "call-1", "type": "function", "function": {"name": "inspect", "arguments": "{}"},
+            }]},
+            {"role": "tool", "tool_call_id": "call-1", "name": "inspect", "content": "full current result"},
             {"role": "assistant", "content": "done"},
         ],
-        stop_reason="stop",
-    ))  # type: ignore[method-assign]
-
-    result = await loop._process_message(
-        InboundMessage(channel="feishu", sender_id="u1", chat_id="c2", content="hello")
+        skip=2,
+        summary_checkpoint=SessionSummaryCheckpoint(summary="Current working-memory checkpoint.", transcript_boundary=2),
+        input_persisted_early=True,
     )
+    assert [m["role"] for m in s_sum.messages] == ["user", "user", "assistant", "tool", "assistant"]
+    assert s_sum.messages[0]["content"] == "inspect the project"
+    assert s_sum.messages[1]["content"] == SUMMARY_CONTINUATION_TEXT and s_sum.messages[1]["_hidden_history"] is True
+    assert s_sum.last_archived == 1
+    assert s_sum.metadata["_last_summary"]["text"] == "Current working-memory checkpoint."
+    assert [m["content"] for m in s_sum.get_history()] == ["", "full current result", "done"]
 
-    assert result is not None
-    assert result.content == "done"
-    session = loop.sessions.get_or_create("feishu:c2")
-    assert [
-        {k: v for k, v in m.items() if k in {"role", "content"}}
-        for m in map(public_history_message, session.messages)
-    ] == [
-        {"role": "user", "content": "hello"},
-        {"role": "assistant", "content": "done"},
-    ]
-    assert AgentLoop._PENDING_USER_TURN_KEY not in session.metadata
+
+def test_save_turn_tool_result_integrity_and_orphan_guards() -> None:
+    loop = _mk_loop()
+
+    # 1. Empty tool result block list gets placeholder
+    s1 = Session(key="test:empty-tool-blocks")
+    loop._save_turn(s1, [
+        {"role": "assistant", "content": "", "tool_calls": [{
+            "id": "call_empty", "type": "function", "function": {"name": "exec", "arguments": "{}"},
+        }]},
+        {"role": "tool", "tool_call_id": "call_empty", "name": "exec", "content": []},
+    ], skip=0)
+    assert [m["role"] for m in s1.messages] == ["assistant", "tool"]
+    assert s1.messages[1]["content"] == [{"type": "text", "text": "[tool result omitted during persistence]"}]
+
+    # 2. Orphaned tool results & tool results missing tool_call_id are dropped
+    for key, bad_tool in (
+        ("test:orphan-guard", {"role": "tool", "tool_call_id": "call_ghost", "name": "exec", "content": "boo"}),
+        ("test:missing-id", {"role": "tool", "name": "exec", "content": "missing id"}),
+    ):
+        s = Session(key=key)
+        s.add_message("user", "hi")
+        loop._save_turn(s, [bad_tool, {"role": "assistant", "content": "done"}], skip=0)
+        assert [m["role"] for m in s.messages] == ["user", "assistant"]
+
+    # 3. Tool result declared in prior history kept; already fulfilled dropped
+    s_prior = Session(key="test:prior-declared")
+    s_prior.add_message("assistant", "working", tool_calls=[{
+        "id": "call_prior", "type": "function", "function": {"name": "exec", "arguments": "{}"},
+    }])
+    loop._save_turn(s_prior, [{"role": "tool", "tool_call_id": "call_prior", "name": "exec", "content": "ok"}], skip=0)
+    assert [m["role"] for m in s_prior.messages] == ["assistant", "tool"]
+
+    loop._save_turn(s_prior, [{"role": "tool", "tool_call_id": "call_prior", "name": "exec", "content": "duplicate"}], skip=0)
+    assert [m["role"] for m in s_prior.messages] == ["assistant", "tool"]
+    assert s_prior.messages[1]["content"] == "ok"
+
+    # 4. Duplicate tool_result IDs within same turn dropped
+    s_dupe = Session(key="test:duplicate-tool-result")
+    loop._save_turn(s_dupe, [
+        {"role": "assistant", "content": "", "tool_calls": [{
+            "id": "call_dupe", "type": "function", "function": {"name": "exec", "arguments": "{}"},
+        }]},
+        {"role": "tool", "tool_call_id": "call_dupe", "name": "exec", "content": "first"},
+        {"role": "tool", "tool_call_id": "call_dupe", "name": "exec", "content": "second"},
+    ], skip=0)
+    assert [m["role"] for m in s_dupe.messages] == ["assistant", "tool"]
+    assert s_dupe.messages[1]["content"] == "first"
 
 
 @pytest.mark.asyncio
-async def test_explicit_recovery_continues_without_fake_user_history(tmp_path: Path) -> None:
-    loop = _make_full_loop(tmp_path)
-    session = loop.sessions.get_or_create("feishu:recovery")
-    session.add_message("user", "Inspect the migration")
-    session.add_message("assistant", "Evidence collected before interruption.")
-    loop.sessions.save(session)
-    loop.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="done"))
+async def test_restore_runtime_checkpoint_variants_and_private_provider_state(tmp_path: Path) -> None:
+    tool_calls = [
+        {"id": "call_done", "type": "function", "function": {"name": "read_file", "arguments": "{}"}},
+        {"id": "call_pending", "type": "function", "function": {"name": "exec", "arguments": "{}"}},
+    ]
+    done_result = {"role": "tool", "tool_call_id": "call_done", "name": "read_file", "content": "ok"}
+
+    # 1. Rehydrates completed & pending tools and clears unproven provider_state
+    s1 = Session(key="test:checkpoint", provider_state=_provider_state(), metadata={
+        RUNTIME_CHECKPOINT_KEY: {
+            "assistant_message": {"role": "assistant", "content": "working", "tool_calls": tool_calls},
+            "completed_tool_results": [done_result],
+            "pending_tool_calls": [tool_calls[1]],
+        }
+    })
+    assert restore_runtime_checkpoint(s1) is True
+    assert s1.metadata.get(RUNTIME_CHECKPOINT_KEY) is None
+    assert s1.messages[0]["role"] == "assistant"
+    assert s1.messages[1]["tool_call_id"] == "call_done"
+    assert s1.messages[2]["tool_call_id"] == "call_pending"
+    assert "outcome is unknown" in s1.messages[2]["content"]
+    assert "Check its effects before retrying" in s1.messages[2]["content"]
+    assert s1.messages[2]["_recovery_interrupted"] is True
+    assert s1.provider_state is None
+
+    # 2. Final response checkpoint preserves matching versioned provider_state, legacy discards it
+    state2 = _provider_state()
+    s2 = Session(key="test:final-cp", provider_state=state2, metadata={
+        RUNTIME_CHECKPOINT_KEY: {
+            "phase": "final_response",
+            PROVIDER_STATE_CHECKPOINT_VERSION_KEY: PROVIDER_STATE_CHECKPOINT_VERSION,
+            "assistant_message": {"role": "assistant", "content": "finished"},
+            "completed_tool_results": [], "pending_tool_calls": [],
+        }
+    })
+    assert restore_runtime_checkpoint(s2) is True
+    assert s2.messages[-1]["content"] == "finished" and s2.provider_state is state2
+    assert s2.metadata.get(RUNTIME_CHECKPOINT_KEY) is None
+
+    s3 = Session(key="test:legacy-final-cp", provider_state=_provider_state(), metadata={
+        RUNTIME_CHECKPOINT_KEY: {
+            "phase": "final_response",
+            "assistant_message": {"role": "assistant", "content": "finished"},
+            "completed_tool_results": [], "pending_tool_calls": [],
+        }
+    })
+    assert restore_runtime_checkpoint(s3) is True
+    assert s3.messages[-1]["content"] == "finished" and s3.provider_state is None
+
+    # 3. Completed tools checkpoint preserves matching provider_state
+    tr4 = {"role": "tool", "tool_call_id": "call_done", "name": "read_file", "content": "compacted result"}
+    state4 = _provider_state().with_pending_messages([tr4])
+    s4 = Session(key="test:tools-cp", provider_state=state4, metadata={
+        RUNTIME_CHECKPOINT_KEY: {
+            "phase": "tools_completed",
+            PROVIDER_STATE_CHECKPOINT_VERSION_KEY: PROVIDER_STATE_CHECKPOINT_VERSION,
+            "assistant_message": {"role": "assistant", "content": None, "tool_calls": [tool_calls[0]]},
+            "completed_tool_results": [tr4], "pending_tool_calls": [],
+        }
+    })
+    assert restore_runtime_checkpoint(s4) is True
+    assert s4.messages[-1]["content"] == "compacted result" and s4.provider_state is state4
+
+    # 4. Overlapping tail is deduplicated
+    s5 = Session(
+        key="test:overlap",
+        messages=[{"role": "assistant", "content": "working", "tool_calls": tool_calls}, done_result],
+        metadata={RUNTIME_CHECKPOINT_KEY: {
+            "assistant_message": {"role": "assistant", "content": "working", "tool_calls": tool_calls},
+            "completed_tool_results": [done_result],
+            "pending_tool_calls": [tool_calls[1]],
+        }},
+    )
+    assert restore_runtime_checkpoint(s5) is True
+    assert s5.metadata.get(RUNTIME_CHECKPOINT_KEY) is None
+    assert len(s5.messages) == 3
+    assert [m.get("tool_call_id") for m in s5.messages[1:]] == ["call_done", "call_pending"]
+
+    # 5. Runtime checkpoint keeps encrypted provider_state out of public metadata and session JSON
+    loop = _make_full_loop(tmp_path / "private_cp")
     try:
-        result = await loop._process_message(InboundMessage(
-            channel="feishu", sender_id="system:recovery", chat_id="recovery",
-            content="Continue the interrupted request from saved context.",
-            metadata={INTERNAL_CONTINUATION_META: True},
-        ))
-        assert result is not None and result.content == "done"
-        saved = await loop.sessions.state.read(session.key)
-        assert [
-            {k: v for k, v in row.items() if k in {"role", "content"}}
-            for row in map(public_history_message, saved.messages)
-        ] == [
-            {"role": "user", "content": "Inspect the migration"},
-            {"role": "assistant", "content": "Evidence collected before interruption."},
-            {"role": "assistant", "content": "done"},
-        ]
-        prompt = loop.provider.chat_stream_with_retry.await_args.kwargs["messages"]
-        assert "Continue the interrupted request from saved context." in str(prompt)
+        priv_state = ProviderConversationState(
+            kind="openai_responses", provider="openai:test", model="test-model", version=1,
+            payload={"items": [{"type": "reasoning", "encrypted_content": "private-checkpoint-blob"}]},
+        )
+        loop.provider.can_resume_conversation_state.return_value = True
+        loop.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="done", provider_state=priv_state))
+        session = await loop.sessions.state.get("cli:private-checkpoint")
+        await loop._run_agent_loop(
+            TranscriptInput(history=[{"role": "system", "content": "system"}, {"role": "user", "content": "question"}], current_message=None),
+            runtime=loop.llm_runtime(),
+            session=session,
+        )
+        assert session.provider_state is not None
+        cp = session.metadata[AgentLoop._RUNTIME_CHECKPOINT_KEY]
+        assert "provider_state" not in cp
+        assert cp[AgentLoop._PROVIDER_STATE_CHECKPOINT_VERSION_KEY] == AgentLoop._PROVIDER_STATE_CHECKPOINT_VERSION
+        assert "private-checkpoint-blob" not in json.dumps(session.metadata)
+        public_payload = loop.sessions.read_session_file(session.key)
+        assert public_payload is not None and "private-checkpoint-blob" not in json.dumps(public_payload)
+        stored = loop.sessions.read_session_snapshot(session.key)
+        assert stored is not None and stored.provider_state is not None and stored.provider_state.payload == priv_state.payload
     finally:
         await loop.aclose()
 
 
 @pytest.mark.asyncio
-async def test_same_run_goal_preserves_streaming_route_metadata(tmp_path: Path) -> None:
-    loop = _make_full_loop(tmp_path)
-    loop.settings_store.update(max_tool_iterations=1)
-    session = await loop.sessions.state.get("feishu:c-stream")
-    await loop.sessions.state.update_metadata(session.key, {GOAL_STATE_KEY: {
+async def test_early_user_turn_persistence_media_routes_dedup_and_usage(tmp_path: Path) -> None:
+    # 1. Persists user message, pending flag, and compaction route on failure
+    loop1 = _make_full_loop(tmp_path / "early_fail")
+    try:
+        loop1._run_agent_loop = AsyncMock(side_effect=RuntimeError("boom"))  # type: ignore[method-assign]
+        with pytest.raises(RuntimeError, match="boom"):
+            await loop1._process_message(InboundMessage(channel="feishu", sender_id="u1", chat_id="oc_123", content="persist me"))
+        loop1.sessions.invalidate("feishu:oc_123")
+        persisted = loop1.sessions.get_or_create("feishu:oc_123")
+        assert [m["role"] for m in persisted.messages] == ["user"]
+        assert public_history_message(persisted.messages[0])["content"] == "persist me"
+        assert persisted.metadata.get(AgentLoop._PENDING_USER_TURN_KEY) is True
+        assert persisted.updated_at >= persisted.created_at
+        assert persisted.metadata["_compaction_route"] == {"channel": "feishu", "chat_id": "oc_123", "metadata": {}}
+
+        # 2. Persists media paths for text+media and media-only turns
+        img_a = tmp_path / "uuid-1.png"
+        img_b = tmp_path / "uuid-2.png"
+        img_a.write_bytes(_PNG_1X1)
+        img_b.write_bytes(_PNG_1X1)
+        with pytest.raises(RuntimeError, match="boom"):
+            await loop1._process_message(InboundMessage(
+                channel="websocket", sender_id="u1", chat_id="c-media", content="look", media=[str(img_a), str(img_b)],
+            ))
+        loop1.sessions.invalidate("websocket:c-media")
+        p_media = loop1.sessions.get_or_create("websocket:c-media")
+        assert [m["role"] for m in p_media.messages] == ["user"]
+        assert p_media.get_history(include_runtime_context=False)[0]["content"] == [
+            {"type": "text", "text": "[image]"}, {"type": "text", "text": "[image]"}, {"type": "text", "text": "look"},
+        ]
+        assert p_media.messages[0]["media"] == [str(img_a), str(img_b)]
+
+        with pytest.raises(RuntimeError, match="boom"):
+            await loop1._process_message(InboundMessage(
+                channel="websocket", sender_id="u1", chat_id="c-images-only", content="", media=[str(img_a)],
+            ))
+        loop1.sessions.invalidate("websocket:c-images-only")
+        p_only = loop1.sessions.get_or_create("websocket:c-images-only")
+        assert len(p_only.messages) == 1 and p_only.messages[0]["role"] == "user"
+        assert [b["type"] for b in p_only.get_history()[0]["content"]].count("image_url") == 1
+        assert p_only.get_history(include_runtime_context=False)[0]["content"] == [{"type": "text", "text": "[image]"}]
+        assert p_only.messages[0]["media"] == [str(img_a)]
+    finally:
+        await loop1.aclose()
+
+    # 3. Does not duplicate early persisted user message & persists turn usage
+    loop2 = _make_full_loop(tmp_path / "dedup_usage")
+    try:
+        turn_usage = LLMUsage.reported(input_tokens=64, output_tokens=9)
+
+        async def fake_run(transcript_input, **_kwargs):
+            initial = _assembled_messages(loop2.context, transcript_input)
+            return _agent_run_result("done", [*initial, {"role": "assistant", "content": "done"}], stop_reason="stop", usage=turn_usage)
+
+        loop2._run_agent_loop = fake_run  # type: ignore[method-assign]
+        res = await loop2._process_message(InboundMessage(channel="feishu", sender_id="u1", chat_id="c2", content="hello"))
+        assert res is not None and res.content == "done"
+        loop2.sessions.invalidate("feishu:c2")
+        s = loop2.sessions.get_or_create("feishu:c2")
+        assert [{k: v for k, v in m.items() if k in {"role", "content"}} for m in map(public_history_message, s.messages)] == [
+            {"role": "user", "content": "hello"}, {"role": "assistant", "content": "done"},
+        ]
+        assert AgentLoop._PENDING_USER_TURN_KEY not in s.metadata
+        assert s.metadata["_last_usage"] == turn_usage.to_dict()
+    finally:
+        await loop2.aclose()
+
+
+@pytest.mark.asyncio
+async def test_crash_recovery_stop_checkpoint_and_unanswered_user_pairing(tmp_path: Path) -> None:
+    from nanobot.command.builtin import cmd_stop
+    from nanobot.command.router import CommandContext
+
+    # 1. Explicit internal recovery continues without fake user history
+    loop1 = _make_full_loop(tmp_path / "explicit_recovery")
+    try:
+        s1 = loop1.sessions.get_or_create("feishu:recovery")
+        s1.add_message("user", "Inspect the migration")
+        s1.add_message("assistant", "Evidence collected before interruption.")
+        loop1.sessions.save(s1)
+        loop1.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="done"))
+        res1 = await loop1._process_message(InboundMessage(
+            channel="feishu", sender_id="system:recovery", chat_id="recovery",
+            content="Continue the interrupted request from saved context.",
+            metadata={INTERNAL_CONTINUATION_META: True},
+        ))
+        assert res1 is not None and res1.content == "done"
+        saved1 = await loop1.sessions.state.read(s1.key)
+        assert [{k: v for k, v in r.items() if k in {"role", "content"}} for r in map(public_history_message, saved1.messages)] == [
+            {"role": "user", "content": "Inspect the migration"},
+            {"role": "assistant", "content": "Evidence collected before interruption."},
+            {"role": "assistant", "content": "done"},
+        ]
+        assert "Continue the interrupted request from saved context." in str(
+            loop1.provider.chat_stream_with_retry.await_args.kwargs["messages"]
+        )
+    finally:
+        await loop1.aclose()
+
+    # 2. Next turn after crash closes pending user turn and clears provider_state
+    loop2 = _make_full_loop(tmp_path / "crash_close")
+    try:
+        s2 = loop2.sessions.get_or_create("feishu:c3")
+        s2.add_message("user", "old question")
+        s2.metadata[AgentLoop._PENDING_USER_TURN_KEY] = True
+        s2.provider_state = _provider_state().with_pending_messages([{"role": "user", "content": "old question"}])
+        loop2.sessions.save(s2)
+        loop2._run_agent_loop = AsyncMock(return_value=_agent_run_result(  # type: ignore[method-assign]
+            "new answer",
+            [
+                {"role": "system", "content": "system"},
+                {"role": "user", "content": "old question"},
+                {"role": "assistant", "content": "Error: Task interrupted before a response was generated."},
+                {"role": "user", "content": "new question"},
+                {"role": "assistant", "content": "new answer"},
+            ],
+            stop_reason="stop",
+        ))
+        res2 = await loop2._process_message(InboundMessage(channel="feishu", sender_id="u1", chat_id="c3", content="new question"))
+        assert res2 is not None and res2.content == "new answer"
+        s2_after = loop2.sessions.get_or_create("feishu:c3")
+        assert [{k: v for k, v in m.items() if k in {"role", "content"}} for m in map(public_history_message, s2_after.messages)] == [
+            {"role": "user", "content": "old question"},
+            {"role": "assistant", "content": "Error: Task interrupted before a response was generated."},
+            {"role": "user", "content": "new question"},
+            {"role": "assistant", "content": "new answer"},
+        ]
+        assert AgentLoop._PENDING_USER_TURN_KEY not in s2_after.metadata and s2_after.provider_state is None
+    finally:
+        await loop2.aclose()
+
+    # 3. /stop preserves runtime checkpoint for the next turn
+    loop3 = _make_full_loop(tmp_path / "stop_checkpoint")
+    try:
+        checkpoint_saved = asyncio.Event()
+
+        async def interrupted_run(_transcript_input, *, session=None, **_kwargs):
+            assert session is not None
+            await loop3._set_runtime_checkpoint(session, {
+                "assistant_message": {
+                    "role": "assistant", "content": "working",
+                    "tool_calls": [
+                        {"id": "call_done", "type": "function", "function": {"name": "read_file", "arguments": "{}"}},
+                        {"id": "call_pending", "type": "function", "function": {"name": "exec", "arguments": "{}"}},
+                    ],
+                },
+                "completed_tool_results": [{"role": "tool", "tool_call_id": "call_done", "name": "read_file", "content": "ok"}],
+                "pending_tool_calls": [{"id": "call_pending", "type": "function", "function": {"name": "exec", "arguments": "{}"}}],
+            })
+            checkpoint_saved.set()
+            await asyncio.Event().wait()
+
+        loop3._run_agent_loop = interrupted_run  # type: ignore[method-assign]
+        first_msg = InboundMessage(channel="feishu", sender_id="u1", chat_id="c4", content="keep progress")
+        task = asyncio.create_task(loop3._process_message(first_msg))
+        loop3._active_tasks[first_msg.session_key] = {task}
+        cp_wait = asyncio.create_task(checkpoint_saved.wait())
+        try:
+            done, _ = await asyncio.wait((cp_wait, task), timeout=5, return_when=asyncio.FIRST_COMPLETED)
+            if task in done:
+                await task
+            assert cp_wait in done
+        finally:
+            cp_wait.cancel()
+            await asyncio.gather(cp_wait, return_exceptions=True)
+
+        stop_msg = InboundMessage(channel="feishu", sender_id="u1", chat_id="c4", content="/stop")
+        stop_result = await cmd_stop(CommandContext(msg=stop_msg, session=None, key=stop_msg.session_key, raw="/stop", loop=loop3))
+        assert message_text(stop_result) == "Stopped." and task.done()
+        loop3.sessions.invalidate("feishu:c4")
+        interrupted = loop3.sessions.get_or_create("feishu:c4")
+        assert interrupted.metadata.get(AgentLoop._PENDING_USER_TURN_KEY) is True
+        assert interrupted.metadata.get(AgentLoop._RUNTIME_CHECKPOINT_KEY) is not None
+
+        async def resumed_run(transcript_input, **_kwargs):
+            initial = _assembled_messages(loop3.context, transcript_input)
+            return _agent_run_result("next answer", [*initial, {"role": "assistant", "content": "next answer"}], stop_reason="stop")
+
+        loop3._run_agent_loop = resumed_run  # type: ignore[method-assign]
+        res3 = await loop3._process_message(InboundMessage(channel="feishu", sender_id="u1", chat_id="c4", content="continue here"))
+        assert res3 is not None and res3.content == "next answer"
+        s3_after = loop3.sessions.get_or_create("feishu:c4")
+        assert [
+            {k: v for k, v in m.items() if k in {"role", "content", "tool_call_id", "name"}}
+            for m in map(public_history_message, s3_after.messages)
+        ] == [
+            {"role": "user", "content": "keep progress"},
+            {"role": "assistant", "content": "working"},
+            {"role": "tool", "tool_call_id": "call_done", "name": "read_file", "content": "ok"},
+            {"role": "tool", "tool_call_id": "call_pending", "name": "exec",
+             "content": "Error: Task interrupted; this tool's outcome is unknown. Check its effects before retrying."},
+            {"role": "user", "content": "continue here"},
+            {"role": "assistant", "content": "next answer"},
+        ]
+        assert AgentLoop._PENDING_USER_TURN_KEY not in s3_after.metadata
+        assert AgentLoop._RUNTIME_CHECKPOINT_KEY not in s3_after.metadata
+    finally:
+        await loop3.aclose()
+
+    # 4. Turn after unanswered user preserves tool call pairing
+    loop4 = _make_full_loop(tmp_path / "unanswered_pair")
+    try:
+        s4 = loop4.sessions.get_or_create("feishu:c-merge")
+        s4.add_message("user", "earlier question that never got an answer")
+        loop4.sessions.save(s4)
+
+        async def fake_pair_run(transcript_input, **_kwargs):
+            initial = _assembled_messages(loop4.context, transcript_input)
+            assert [m["role"] for m in initial] == ["system", "user", "user"]
+            assert initial[-2]["content"] == "earlier question that never got an answer"
+            assert visible_message(initial[-1])["content"] == "and another thing"
+            return _agent_run_result("done", [
+                *initial,
+                {"role": "assistant", "content": "", "tool_calls": [{
+                    "id": "call_ls", "type": "function", "function": {"name": "exec", "arguments": '{"command": "ls"}'},
+                }]},
+                {"role": "tool", "tool_call_id": "call_ls", "name": "exec", "content": "file.txt"},
+                {"role": "assistant", "content": "done"},
+            ], stop_reason="stop")
+
+        loop4._run_agent_loop = fake_pair_run  # type: ignore[method-assign]
+        res4 = await loop4._process_message(InboundMessage(channel="feishu", sender_id="u1", chat_id="c-merge", content="and another thing"))
+        assert res4 is not None
+        loop4.sessions.invalidate("feishu:c-merge")
+        p4 = loop4.sessions.get_or_create("feishu:c-merge")
+        declared: set[str] = set()
+        for message in p4.messages:
+            if message.get("role") == "assistant":
+                declared.update(str(tc["id"]) for tc in message.get("tool_calls") or [] if tc.get("id"))
+            if message.get("role") == "tool":
+                assert str(message.get("tool_call_id")) in declared
+        assert [m["role"] for m in p4.messages] == ["user", "user", "assistant", "tool", "assistant"]
+    finally:
+        await loop4.aclose()
+
+
+@pytest.mark.asyncio
+async def test_subagent_followup_provider_state_staging_and_compatibility(tmp_path: Path) -> None:
+    # 1. Stages provider_state before turn runs
+    loop1 = _make_full_loop(tmp_path / "stage")
+    try:
+        loop1._run_agent_loop = AsyncMock(side_effect=RuntimeError("boom"))  # type: ignore[method-assign]
+        loop1.provider.can_resume_conversation_state.return_value = True
+        s1 = loop1.sessions.get_or_create("cli:subagent-crash")
+        s1.provider_state = _provider_state()
+        loop1.sessions.save(s1)
+        await save_completed_subagent(loop1, "sub-1", s1.key)
+        with pytest.raises(RuntimeError, match="boom"):
+            await loop1._process_message(InboundMessage(
+                channel="system", sender_id="subagent", chat_id="cli:subagent-crash",
+                content="subagent result", metadata={"subagent_task_id": "sub-1"},
+            ))
+        loop1.sessions.invalidate("cli:subagent-crash")
+        p1 = loop1.sessions.get_or_create("cli:subagent-crash")
+        assert p1.messages[-1]["content"] == "subagent result" and p1.provider_state is not None
+        assert p1.provider_state.pending_messages[-1] == {"role": "user", "content": "subagent result"} or (
+            p1.provider_state.pending_messages[-1]["role"] == "user"
+            and p1.provider_state.pending_messages[-1]["content"] == "subagent result"
+        )
+    finally:
+        await loop1.aclose()
+
+    # 2. Redelivery does not duplicate staged provider input
+    loop2 = _make_full_loop(tmp_path / "redelivery")
+    try:
+        loop2.provider.can_resume_conversation_state.return_value = True
+        build_prompt = loop2.context.build_system_prompt
+        loop2.context.build_system_prompt = MagicMock(side_effect=RuntimeError("prompt boom"))  # type: ignore[method-assign]
+        s2 = loop2.sessions.get_or_create("cli:subagent-redelivery")
+        s2.provider_state = _provider_state()
+        loop2.sessions.save(s2)
+        await save_completed_subagent(loop2, "sub-1", s2.key)
+        msg2 = InboundMessage(
+            channel="system", sender_id="subagent", chat_id="cli:subagent-redelivery",
+            content="subagent result", metadata={"subagent_task_id": "sub-1"},
+        )
+        with pytest.raises(RuntimeError, match="prompt boom"):
+            await loop2._process_message(msg2)
+        loop2.sessions.invalidate("cli:subagent-redelivery")
+        p2 = loop2.sessions.get_or_create("cli:subagent-redelivery")
+        assert p2.messages[-1]["content"] == "subagent result" and p2.provider_state is not None
+        assert [m.get("content") for m in p2.provider_state.pending_messages].count("subagent result") == 1
+
+        loop2.context.build_system_prompt = build_prompt  # type: ignore[method-assign]
+        loop2._run_agent_loop = AsyncMock(side_effect=RuntimeError("provider boom"))  # type: ignore[method-assign]
+        with pytest.raises(RuntimeError, match="provider boom"):
+            await loop2._process_message(msg2)
+        ps = loop2._run_agent_loop.await_args.kwargs["provider_state"]
+        assert ps is not None
+        pending = [m for m in ps.pending_messages if m.get("content") == "subagent result"]
+        assert len(pending) == 1
+        assert LLMProvider._sanitize_empty_content(pending) == [{"role": "user", "content": "subagent result"}]
+    finally:
+        await loop2.aclose()
+
+    # 3. Clears provider_state before compatibility check failure
+    loop3 = _make_full_loop(tmp_path / "compat_fail")
+    try:
+        loop3.provider.can_resume_conversation_state.side_effect = RuntimeError("compatibility boom")
+        s3 = loop3.sessions.get_or_create("cli:subagent-compat-crash")
+        s3.provider_state = _provider_state()
+        loop3.sessions.save(s3)
+        await save_completed_subagent(loop3, "sub-1", s3.key)
+        with pytest.raises(RuntimeError, match="compatibility boom"):
+            await loop3._process_message(InboundMessage(
+                channel="system", sender_id="subagent", chat_id="cli:subagent-compat-crash",
+                content="subagent result", metadata={"subagent_task_id": "sub-1"},
+            ))
+        loop3.sessions.invalidate("cli:subagent-compat-crash")
+        p3 = loop3.sessions.get_or_create("cli:subagent-compat-crash")
+        assert p3.messages[-1]["content"] == "subagent result" and p3.provider_state is None
+    finally:
+        await loop3.aclose()
+
+
+@pytest.mark.asyncio
+async def test_subagent_followup_persistence_logging_lifecycle_and_threads(tmp_path: Path) -> None:
+    # 1. Pure unit invariants: assistant history + user model input, task_id dedupe, empty skip
+    bare = _mk_loop()
+    s_u = Session(key="cli:merge")
+    s_u.add_message("assistant", "previous assistant")
+    history = s_u.get_history(max_messages=0)
+    sub_msg = InboundMessage(
+        channel="system", sender_id="subagent", chat_id="cli:merge",
+        content="subagent result", metadata={"subagent_task_id": "sub-1"},
+    )
+    assert bare._persist_subagent_followup(s_u, sub_msg) is True
+    assert bare._persist_subagent_followup(s_u, sub_msg) is False
+    projected = ContextBuilder(tmp_path).build_messages(history=history, current_message="subagent result", channel="cli")
+    non_sys = [m for m in projected if m.get("role") != "system"]
+    assert len(non_sys) == 2 and non_sys[-1]["role"] == "user" and "subagent result" in non_sys[-1]["content"]
+    assert s_u.messages[-1]["role"] == "assistant" and s_u.messages[-1]["injected_event"] == "subagent_result"
+
+    s_empty = Session(key="cli:empty")
+    assert bare._persist_subagent_followup(s_empty, InboundMessage(
+        channel="system", sender_id="subagent", chat_id="cli:empty", content="", metadata={"subagent_task_id": "sub-empty"},
+    )) is False
+    assert s_empty.messages == []
+
+    # 2. Full persistence before prompt assembly, no secret logging, and common turn lifecycle telemetry
+    loop1 = _make_full_loop(tmp_path / "lifecycle")
+    try:
+        s1 = loop1.sessions.get_or_create("cli:test")
+        s1.add_message("user", "question")
+        s1.add_message("assistant", "working")
+        loop1.sessions.save(s1)
+        await save_completed_subagent(loop1, "sub-1", s1.key)
+        runtime = loop1.llm_runtime()
+        seen: dict[str, object] = {}
+        record_runtime = MagicMock(wraps=loop1.runtime_event_publisher.record_turn_runtime)
+        loop1.runtime_event_publisher.record_turn_runtime = record_runtime
+        visited: list[str] = []
+        for name in ("_restore_turn", "_compact_session", "_dispatch_command", "_build_turn", "_run_turn", "_persist_turn", "_prepare_outbound"):
+            original = getattr(loop1, name)
+
+            async def record(ctx, *, _original=original, _name=name, **kwargs):
+                visited.append(_name)
+                return await _original(ctx, **kwargs)
+
+            setattr(loop1, name, record)
+
+        async def fake_run1(transcript_input, **kwargs):
+            initial = _assembled_messages(loop1.context, transcript_input)
+            seen["initial_messages"] = initial
+            seen["runtime"] = kwargs["runtime"]
+            seen["request_context"] = kwargs["request_context"]
+            return _agent_run_result("done", [*initial, {"role": "assistant", "content": "done"}], stop_reason="stop")
+
+        loop1._run_agent_loop = fake_run1  # type: ignore[method-assign]
+        secret = "LEAKME42"
+        records = []
+        info_logs: list[str] = []
+        sink_dbg = logger.add(lambda message: records.append(message.record), level="DEBUG")
+        sink_info = logger.add(info_logs.append, level="INFO", format="{message}")
+        try:
+            await loop1._process_message(
+                InboundMessage(
+                    channel="system", sender_id="subagent", chat_id="cli:test",
+                    content=f"subagent result {secret}", metadata={"subagent_task_id": "sub-1"},
+                ),
+                runtime=runtime,
+            )
+        finally:
+            logger.remove(sink_dbg)
+            logger.remove(sink_info)
+
+        assert seen["runtime"] is runtime
+        req = seen["request_context"]
+        assert isinstance(req, RequestContext) and (req.channel, req.chat_id, req.session_key) == ("cli", "test", "cli:test")
+        assert req.original_user_text is None and req.sender_id == "subagent" and req.metadata == {"subagent_task_id": "sub-1"} and req.turn_id
+        assert record_runtime.call_count == 1 and record_runtime.call_args.args == ("cli:test", runtime)
+        assert isinstance(record_runtime.call_args.kwargs["run_id"], str)
+        non_system = [m for m in seen["initial_messages"] if m.get("role") != "system"]  # type: ignore[union-attr]
+        assert "question" in non_system[0]["content"] and "[Message Time:" not in non_system[0]["content"]
+        assert "working" in non_system[1]["content"] and "[Message Time:" not in non_system[1]["content"]
+        assert non_system[2]["role"] == "user" and non_system[2]["content"] == f"subagent result {secret}"
+        assert "Processing system message from subagent" in "".join(info_logs) and secret not in "".join(info_logs)
+
+        assert visited == ["_restore_turn", "_compact_session", "_dispatch_command", "_build_turn", "_run_turn", "_persist_turn", "_prepare_outbound"]
+        logged_dbg = "\n".join(r["message"] for r in records)
+        for stage in ("restore", "compact", "command", "build", "run", "save", "respond"):
+            assert f"Stage {stage} completed in" in logged_dbg
+        stage_records = [r for r in records if r["extra"].get("event") == "turn_stage"]
+        assert {r["extra"]["stage"] for r in stage_records} == {"restore", "compact", "command", "build", "run", "save", "respond"}
+        assert {r["extra"]["session_key"] for r in stage_records} == {"cli:test"}
+        assert len({r["extra"]["turn_id"] for r in stage_records}) == 1
+        completion = next(r for r in records if r["extra"].get("event") == "turn_completed")
+        assert completion["extra"]["outcome"] == "stop" and completion["extra"]["duration_ms"] >= 0
+        assert completion["extra"]["provider"] == "test" and completion["extra"]["model"] == "test-model"
+        assert "response=[content hidden]" in completion["message"]
+
+        loop1.sessions.invalidate("cli:test")
+        persisted = loop1.sessions.get_or_create("cli:test")
+        assert [
+            {k: v for k, v in m.items() if k in {"role", "content", "injected_event", "subagent_task_id"}}
+            for m in persisted.messages
+        ] == [
+            {"role": "user", "content": "question"},
+            {"role": "assistant", "content": "working"},
+            {"role": "assistant", "content": f"subagent result {secret}", "injected_event": "subagent_result", "subagent_task_id": "sub-1"},
+            {"role": "assistant", "content": "done"},
+        ]
+
+        # Multiple followups persist as standalone history
+        for idx in range(3):
+            await save_completed_subagent(loop1, f"sub-m-{idx}", "cli:multi")
+            await loop1._process_message(InboundMessage(
+                channel="system", sender_id="subagent", chat_id="cli:multi",
+                content=f"subagent result {idx}", metadata={"subagent_task_id": f"sub-m-{idx}"},
+            ))
+        loop1.sessions.invalidate("cli:multi")
+        followups = [m for m in loop1.sessions.get_or_create("cli:multi").messages if m.get("injected_event") == "subagent_result"]
+        assert [m["content"] for m in followups] == ["subagent result 0", "subagent result 1", "subagent result 2"]
+    finally:
+        await loop1.aclose()
+
+    # 3. Failed turn stage logs exception and correlation IDs
+    loop_err = _make_full_loop(tmp_path / "stage_error")
+    try:
+        async def fail_restore(_ctx) -> None:
+            raise RuntimeError("restore failed")
+
+        loop_err._restore_turn = fail_restore  # type: ignore[method-assign]
+        err_records = []
+        sink_err = logger.add(lambda message: err_records.append(message.record), level="ERROR")
+        try:
+            with pytest.raises(RuntimeError, match="restore failed"):
+                await loop_err._process_message(InboundMessage(channel="cli", sender_id="user", chat_id="failure", content="hello"))
+        finally:
+            logger.remove(sink_err)
+        failure = next(r for r in err_records if r["extra"].get("event") == "turn_stage" and r["extra"].get("outcome") == "error")
+        assert failure["exception"] is not None and failure["extra"]["stage"] == "restore"
+        assert failure["extra"]["session_key"] == "cli:failure" and failure["extra"]["turn_id"].startswith("cli:failure:")
+    finally:
+        await loop_err.aclose()
+
+    # 4. Slack thread session_key passed to subagent create & preserved on system followup
+    loop_slack = _make_full_loop(tmp_path / "slack_thread")
+    try:
+        subagent_tool = loop_slack.tools.get("subagent")
+        assert subagent_tool is not None
+        subagent_tool._manager.spawn = AsyncMock(return_value="started")  # type: ignore[attr-defined]
+        rt = loop_slack.llm_runtime()
+        with request_context(RequestContext(
+            channel="slack", chat_id="C123", message_id="msg-123",
+            metadata={"slack": {"thread_ts": "1700.42", "channel_type": "channel"}},
+            session_key="slack:C123:1700.42", runtime=rt,
+        )):
+            await subagent_tool.execute(action="create", task="inspect thread")
+        call = subagent_tool._manager.spawn.await_args.kwargs  # type: ignore[attr-defined]
+        assert call["session_key"] == "slack:C123:1700.42" and call["origin_message_id"] == "msg-123" and call["runtime"] is rt
+
+        thread_session = loop_slack.sessions.get_or_create("slack:C123:1700.42")
+        thread_session.add_message("user", "thread question")
+        loop_slack.sessions.save(thread_session)
+        await save_completed_subagent(loop_slack, "sub-1", thread_session.key)
+        seen_slack: dict[str, object] = {}
+
+        async def fake_slack_run(transcript_input, **kwargs):
+            initial = _assembled_messages(loop_slack.context, transcript_input)
+            seen_slack["initial_messages"] = initial
+            seen_slack["request_context"] = kwargs["request_context"]
+            return _agent_run_result("done", [*initial, {"role": "assistant", "content": "done"}], stop_reason="stop")
+
+        loop_slack._run_agent_loop = fake_slack_run  # type: ignore[method-assign]
+        outbound = await loop_slack._process_message(InboundMessage(
+            channel="system", sender_id="subagent", chat_id="slack:C123", content="subagent result",
+            session_key_override="slack:C123:1700.42",
+            metadata={"subagent_task_id": "sub-1", "origin_message_id": "msg-123"},
+        ))
+        assert outbound is not None and outbound.channel == "slack" and outbound.chat_id == "C123"
+        assert outbound.metadata == {"slack": {"thread_ts": "1700.42"}, "origin_message_id": "msg-123"}
+        s_req = seen_slack["request_context"]
+        assert isinstance(s_req, RequestContext) and s_req.channel == "slack" and s_req.chat_id == "C123"
+        assert s_req.metadata == {"subagent_task_id": "sub-1", "origin_message_id": "msg-123"} and "slack" not in s_req.metadata
+        assert "thread question" in seen_slack["initial_messages"][1]["content"]  # type: ignore[index]
+        loop_slack.sessions.invalidate("slack:C123:1700.42")
+        assert any(m.get("subagent_task_id") == "sub-1" for m in loop_slack.sessions.get_or_create("slack:C123:1700.42").messages)
+    finally:
+        await loop_slack.aclose()
+
+
+@pytest.mark.asyncio
+async def test_routing_explicit_sessions_goal_continuation_and_reserved_channels(tmp_path: Path) -> None:
+    # 1. Discord thread delivery chat_id & subagent tool effective session key
+    loop1 = _make_full_loop(tmp_path / "discord_thread")
+    try:
+        subagent_tool = loop1.tools.get("subagent")
+        assert subagent_tool is not None
+        subagent_tool._manager.spawn = AsyncMock(return_value="started")  # type: ignore[attr-defined]
+        rt = loop1.llm_runtime()
+        with request_context(RequestContext(
+            channel="discord", chat_id="thread-777",
+            session_key="discord:parent-456:thread:thread-777", runtime=rt,
+        )):
+            await subagent_tool.execute(action="create", task="inspect context")
+        call = subagent_tool._manager.spawn.await_args.kwargs  # type: ignore[attr-defined]
+        assert (call["origin_channel"], call["origin_chat_id"], call["session_key"]) == (
+            "discord", "thread-777", "discord:parent-456:thread:thread-777",
+        )
+        assert call["runtime"] is rt
+
+        loop1.context.build_messages = MagicMock(return_value=[  # type: ignore[method-assign]
+            {"role": "system", "content": "system"}, {"role": "user", "content": "runtime + hello"},
+        ])
+        loop1._run_agent_loop = AsyncMock(return_value=_agent_run_result(  # type: ignore[method-assign]
+            "done",
+            [{"role": "system", "content": "system"}, {"role": "user", "content": "runtime + hello"}, {"role": "assistant", "content": "done"}],
+            stop_reason="stop",
+        ))
+        res = await loop1._process_message(InboundMessage(
+            channel="discord", sender_id="u1", chat_id="thread-777", content="hello",
+            metadata={"context_chat_id": "parent-456"},
+            session_key_override="discord:parent-456:thread:thread-777",
+        ))
+        assert res is not None and res.chat_id == "thread-777"
+        assert loop1._run_agent_loop.call_args.kwargs["request_context"].chat_id == "thread-777"
+    finally:
+        await loop1.aclose()
+
+    # 2. Explicit session_key isolates goal metadata; process_direct rejects reserved system channel
+    loop2 = _make_full_loop(tmp_path / "explicit_session")
+    try:
+        chat_session = loop2.sessions.get_or_create("websocket:chat-with-goal")
+        chat_session.metadata[GOAL_STATE_KEY] = {"status": "active", "objective": "This chat goal must not leak into system."}
+        loop2.sessions.save(chat_session)
+        system_session = loop2.sessions.get_or_create("system")
+        system_session.metadata = {}
+        loop2.sessions.save(system_session)
+        loop2.context.build_messages = MagicMock(return_value=[  # type: ignore[method-assign]
+            {"role": "system", "content": "system"}, {"role": "user", "content": "runtime + system"},
+        ])
+        loop2._run_agent_loop = AsyncMock(return_value=_agent_run_result(  # type: ignore[method-assign]
+            "ok",
+            [{"role": "system", "content": "system"}, {"role": "user", "content": "runtime + system"}, {"role": "assistant", "content": "ok"}],
+            stop_reason="stop",
+        ))
+        res2 = await loop2._process_message(
+            InboundMessage(channel="websocket", sender_id="system", chat_id="chat-with-goal", content="system work"),
+            session_key="system",
+        )
+        assert res2 is not None and res2.content == "ok"
+        kwargs = loop2._run_agent_loop.call_args.kwargs
+        assert kwargs["session"].key == system_session.key and kwargs["session"] is not system_session
+        assert kwargs["request_context"].session_key == "system" and GOAL_STATE_KEY not in kwargs["session"].metadata
+
+        loop2._process_message = AsyncMock(return_value=None)  # type: ignore[method-assign]
+        with pytest.raises(ValueError, match="reserved for internal messages"):
+            await loop2.process_direct("external input", channel="system")
+        loop2._process_message.assert_not_awaited()
+    finally:
+        await loop2.aclose()
+
+    # 3. Continuation callback reads latest goal metadata created mid-run
+    loop3 = _make_full_loop(tmp_path / "late_goal")
+    try:
+        session = await loop3.sessions.state.get("websocket:late-goal")
+        seen: dict[str, str | None] = {}
+
+        async def fake_run(spec):
+            assert callable(spec.continuation_callback)
+            await loop3.sessions.state.update_metadata(session.key, {GOAL_STATE_KEY: {
+                "status": "active", "objective": "Goal created during this runner call.",
+            }})
+            seen["goal_continue"] = await spec.continuation_callback()
+            return AgentRunResult(final_content="ok", messages=[{"role": "assistant", "content": "ok"}])
+
+        loop3.runner.run = fake_run  # type: ignore[method-assign]
+        rt3 = loop3.llm_runtime()
+        await loop3._run_agent_loop(
+            TranscriptInput(history=[], current_message=None),
+            runtime=rt3,
+            session=session,
+            request_context=RequestContext(channel="websocket", chat_id="late-goal", session_key=session.key, runtime=rt3),
+        )
+        assert "Goal created during this runner call." in (seen["goal_continue"] or "")
+    finally:
+        await loop3.aclose()
+
+
+@pytest.mark.asyncio
+async def test_goal_streaming_generation_guard_and_stop_completion_races(tmp_path: Path) -> None:
+    # 1. Same-run goal preserves streaming route metadata
+    loop1 = _make_full_loop(tmp_path / "goal_stream")
+    loop1.settings_store.update(max_tool_iterations=1)
+    session = await loop1.sessions.state.get("feishu:c-stream")
+    await loop1.sessions.state.update_metadata(session.key, {GOAL_STATE_KEY: {
         "status": "active", "objective": "Finish the streamed long goal.",
     }})
-    loop.provider.chat_stream_with_retry = AsyncMock(side_effect=[
-        LLMResponse(content=None, tool_calls=[ToolCallRequest(
-            id="list", name="list_dir", arguments={"path": "."},
-        )]),
-        LLMResponse(content=None, tool_calls=[ToolCallRequest(
-            id="complete", name="update_goal", arguments={"action": "complete", "recap": "done"},
-        )]),
+    loop1.provider.chat_stream_with_retry = AsyncMock(side_effect=[
+        LLMResponse(content=None, tool_calls=[ToolCallRequest(id="list", name="list_dir", arguments={"path": "."})]),
+        LLMResponse(content=None, tool_calls=[ToolCallRequest(id="complete", name="update_goal", arguments={"action": "complete", "recap": "done"})]),
         LLMResponse(content="done"),
     ])
-    loop.runner.run = AsyncMock(wraps=loop.runner.run)
+    loop1.runner.run = AsyncMock(wraps=loop1.runner.run)
     try:
-        await run_session(loop, InboundMessage(
+        await run_session(loop1, InboundMessage(
             channel="feishu", sender_id="u1", chat_id="c-stream", content="start the goal",
             metadata={"_wants_stream": True, "message_id": "om_001", "origin_message_id": "root_001"},
         ))
         outbound = []
-        while loop.bus.outbound_size:
-            outbound.append(await loop.bus.consume_outbound())
+        while loop1.bus.outbound_size:
+            outbound.append(await loop1.bus.consume_outbound())
         deltas = [m for m in outbound if isinstance(m.event, StreamDeltaEvent)]
         ends = [m for m in outbound if isinstance(m.event, StreamEndEvent)]
         streamed_markers = [m for m in outbound if isinstance(m.event, StreamedResponseEvent)]
@@ -1323,11 +1315,100 @@ async def test_same_run_goal_preserves_streaming_route_metadata(tmp_path: Path) 
         assert all(item.metadata["origin_message_id"] == "root_001" for item in ends)
         assert all(isinstance(item.event.stream_id, str) for item in ends)
         assert streamed_markers and streamed_markers[-1].content == "done"
-        assert loop.bus.inbound_size == 0
-        assert loop.provider.chat_stream_with_retry.await_count == 3
-        loop.runner.run.assert_awaited_once()
+        assert loop1.bus.inbound_size == 0 and loop1.provider.chat_stream_with_retry.await_count == 3
+        loop1.runner.run.assert_awaited_once()
     finally:
-        await loop.aclose()
+        await loop1.aclose()
+
+    # 2. Active goal checkpoint cannot revive an old session generation after reset or delete
+    for operation in ("reset", "delete"):
+        loop2 = _make_full_loop(tmp_path / f"gen_{operation}")
+        loop2.settings_store.update(max_tool_iterations=1)
+        s2 = await loop2.sessions.state.get("websocket:old-generation")
+        await loop2.sessions.state.update_metadata(s2.key, {GOAL_STATE_KEY: {"status": "active", "objective": "Old goal."}})
+        calls = 0
+
+        async def respond(_op=operation, _l=loop2, _s=s2, **kwargs):
+            nonlocal calls
+            calls += 1
+            assert calls <= 2
+            if calls == 1:
+                return LLMResponse(content=None, tool_calls=[ToolCallRequest(id="list", name="list_dir", arguments={"path": "."})])
+            if _op == "reset":
+                await _l.sessions.state.reset(_s.key)
+            else:
+                assert await _l.sessions.state.delete(_s.key, expected_generation=_s.generation)
+            return LLMResponse(content="Old generation's late answer.")
+
+        loop2.provider.chat_stream_with_retry = AsyncMock(side_effect=respond)
+        try:
+            await run_session(loop2, InboundMessage(
+                channel="websocket", sender_id="user", chat_id="old-generation", content="Continue",
+                metadata={"webui": True},
+            ))
+            current = await loop2.sessions.state.read(s2.key)
+            if operation == "reset":
+                assert current is not None and current.generation != s2.generation
+                assert current.messages == [] and GOAL_STATE_KEY not in current.metadata
+            else:
+                assert current is None
+            assert calls == 2
+        finally:
+            await loop2.aclose()
+
+    # 3. Stop during goal completion publishes exactly one terminal event
+    loop3 = _make_full_loop(tmp_path / "stop_complete")
+    loop3.settings_store.update(max_tool_iterations=1)
+    key = "websocket:goal-completion"
+    await loop3.sessions.state.get(key)
+    await loop3.sessions.state.update_metadata(key, {
+        GOAL_STATE_KEY: {"status": "active", "objective": "Verify the result."},
+        "title": "Goal completion",
+    })
+    loop3.provider.chat_stream_with_retry = AsyncMock(side_effect=[
+        LLMResponse(content=None, tool_calls=[ToolCallRequest(
+            id="complete", name="update_goal", arguments={"action": "complete", "recap": "Verified."},
+        )]),
+        LLMResponse(content="Verified."),
+    ])
+    publishing, release = asyncio.Event(), asyncio.Event()
+    completed = []
+
+    async def hold_completion(event):
+        completed.append(event)
+        publishing.set()
+        await release.wait()
+
+    loop3.bus.subscribe(hold_completion, TurnCompleted)
+    stop = None
+    try:
+        await loop3._enqueue_session_message(InboundMessage(
+            channel="websocket", sender_id="user", chat_id="goal-completion", content="Continue",
+            metadata={"webui": True},
+        ))
+        await asyncio.wait_for(publishing.wait(), 5)
+        worker, = loop3._active_tasks[key]
+        stop = asyncio.create_task(loop3._cancel_active_tasks(key))
+        async with asyncio.timeout(5):
+            while not worker.cancelling():
+                await asyncio.sleep(0)
+        release.set()
+        assert await asyncio.wait_for(stop, 5) == 1
+        assert [event.outcome for event in completed] == ["completed"]
+        outbound3 = []
+        while not loop3.bus.outbound.empty():
+            outbound3.append(loop3.bus.outbound.get_nowait())
+        endings = [item.event for item in outbound3 if isinstance(item.event, TurnEndEvent)]
+        assert len(endings) == 1 and endings[0].outcome == "completed"
+        assert [item.event.status for item in outbound3 if isinstance(item.event, GoalStatusEvent)] == ["running", "idle"]
+        saved3 = await loop3.sessions.state.read(key)
+        assert saved3.metadata[GOAL_STATE_KEY]["status"] == "completed"
+        assert saved3.messages[-1]["content"] == "Verified."
+    finally:
+        release.set()
+        if stop is not None:
+            await asyncio.gather(stop, return_exceptions=True)
+        await loop3.aclose()
 
 
 @pytest.mark.asyncio
@@ -1404,8 +1485,6 @@ async def test_stop_during_committed_goal_checkpoint_settles_queued_command(
     bus_task = asyncio.create_task(loop.run())
     try:
         await loop.bus.publish_inbound(msg)
-        # Establish each preparation step before measuring Stop responsiveness.
-        # An async observer also cancels without leaving an executor thread waiting.
         for expected_call in (1, 2, 3):
             assert await asyncio.wait_for(model_progress.get(), 5) == expected_call
         await asyncio.wait_for(checkpoint_ready.wait(), 5)
@@ -1482,1073 +1561,4 @@ async def test_stop_during_committed_goal_checkpoint_settles_queued_command(
         release.set()
         loop.stop()
         await asyncio.wait_for(asyncio.gather(bus_task, return_exceptions=True), 5)
-        await loop.aclose()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("operation", ["reset", "delete"])
-async def test_active_goal_checkpoint_cannot_revive_an_old_generation(tmp_path: Path, operation):
-    loop = _make_full_loop(tmp_path)
-    loop.settings_store.update(max_tool_iterations=1)
-    session = await loop.sessions.state.get("websocket:old-generation")
-    await loop.sessions.state.update_metadata(session.key, {
-        GOAL_STATE_KEY: {"status": "active", "objective": "Old goal."},
-    })
-    calls = 0
-
-    async def respond(**kwargs):
-        nonlocal calls
-        calls += 1
-        assert calls <= 2
-        if calls == 1:
-            return LLMResponse(content=None, tool_calls=[ToolCallRequest(
-                id="list", name="list_dir", arguments={"path": "."},
-            )])
-        # Invalidate the original session while its second model call is in flight.
-        if operation == "reset":
-            await loop.sessions.state.reset(session.key)
-        else:
-            assert await loop.sessions.state.delete(session.key, expected_generation=session.generation)
-        return LLMResponse(content="Old generation's late answer.")
-
-    loop.provider.chat_stream_with_retry = AsyncMock(side_effect=respond)
-    try:
-        await run_session(loop, InboundMessage(
-            channel="websocket", sender_id="user", chat_id="old-generation", content="Continue",
-            metadata={"webui": True},
-        ))
-        current = await loop.sessions.state.read(session.key)
-        if operation == "reset":
-            assert current is not None and current.generation != session.generation
-            assert current.messages == []
-            assert GOAL_STATE_KEY not in current.metadata
-        else:
-            assert current is None
-        assert calls == 2
-    finally:
-        await loop.aclose()
-
-
-@pytest.mark.asyncio
-async def test_process_message_keeps_delivery_chat_for_thread_session(tmp_path: Path) -> None:
-    loop = _make_full_loop(tmp_path)
-    loop.context.build_messages = MagicMock(  # type: ignore[method-assign]
-        return_value=[
-            {"role": "system", "content": "system"},
-            {"role": "user", "content": "runtime + hello"},
-        ]
-    )
-    loop._run_agent_loop = AsyncMock(return_value=_agent_run_result(  # type: ignore[method-assign]
-        "done",
-        [
-            {"role": "system", "content": "system"},
-            {"role": "user", "content": "runtime + hello"},
-            {"role": "assistant", "content": "done"},
-        ],
-        stop_reason="stop",
-    ))
-
-    result = await loop._process_message(
-        InboundMessage(
-            channel="discord",
-            sender_id="u1",
-            chat_id="thread-777",
-            content="hello",
-            metadata={"context_chat_id": "parent-456"},
-            session_key_override="discord:parent-456:thread:thread-777",
-        )
-    )
-
-    assert result is not None
-    assert result.chat_id == "thread-777"
-    request = loop._run_agent_loop.call_args.kwargs["request_context"]
-    assert request.chat_id == "thread-777"
-
-
-@pytest.mark.asyncio
-async def test_process_message_uses_explicit_session_for_goal_context(
-    tmp_path: Path,
-) -> None:
-    loop = _make_full_loop(tmp_path)
-    chat_session = loop.sessions.get_or_create("websocket:chat-with-goal")
-    chat_session.metadata[GOAL_STATE_KEY] = {
-        "status": "active",
-        "objective": "This chat goal must not leak into system.",
-    }
-    loop.sessions.save(chat_session)
-    system_session = loop.sessions.get_or_create("system")
-    system_session.metadata = {}
-    loop.sessions.save(system_session)
-
-    loop.context.build_messages = MagicMock(  # type: ignore[method-assign]
-        return_value=[
-            {"role": "system", "content": "system"},
-            {"role": "user", "content": "runtime + system"},
-        ]
-    )
-    loop._run_agent_loop = AsyncMock(return_value=_agent_run_result(  # type: ignore[method-assign]
-        "ok",
-        [
-            {"role": "system", "content": "system"},
-            {"role": "user", "content": "runtime + system"},
-            {"role": "assistant", "content": "ok"},
-        ],
-        stop_reason="stop",
-    ))
-
-    result = await loop._process_message(
-        InboundMessage(
-            channel="websocket",
-            sender_id="system",
-            chat_id="chat-with-goal",
-            content="system work",
-        ),
-        session_key="system",
-    )
-
-    assert result is not None
-    assert result.content == "ok"
-    kwargs = loop._run_agent_loop.call_args.kwargs
-    assert kwargs["session"].key == system_session.key
-    assert kwargs["session"] is not system_session
-    assert kwargs["request_context"].session_key == "system"
-    assert GOAL_STATE_KEY not in kwargs["session"].metadata
-
-
-@pytest.mark.asyncio
-async def test_run_agent_loop_continuation_reads_latest_goal_metadata(
-    tmp_path: Path,
-) -> None:
-    from nanobot.agent.runner import AgentRunResult
-
-    loop = _make_full_loop(tmp_path)
-    session = await loop.sessions.state.get("websocket:late-goal")
-    seen: dict[str, str | None] = {}
-
-    async def fake_run(spec):
-        assert callable(spec.continuation_callback)
-        await loop.sessions.state.update_metadata(session.key, {GOAL_STATE_KEY: {
-            "status": "active",
-            "objective": "Goal created during this runner call.",
-        }})
-        seen["goal_continue"] = await spec.continuation_callback()
-        return AgentRunResult(
-            final_content="ok",
-            messages=[{"role": "assistant", "content": "ok"}],
-        )
-
-    loop.runner.run = fake_run  # type: ignore[method-assign]
-
-    runtime = loop.llm_runtime()
-    await loop._run_agent_loop(
-        TranscriptInput(history=[], current_message=None),
-        runtime=runtime,
-        session=session,
-        request_context=RequestContext(
-            channel="websocket",
-            chat_id="late-goal",
-            session_key=session.key,
-            runtime=runtime,
-        ),
-    )
-
-    assert "Goal created during this runner call." in (seen["goal_continue"] or "")
-
-
-@pytest.mark.asyncio
-async def test_process_direct_rejects_reserved_system_channel(tmp_path: Path) -> None:
-    loop = _make_full_loop(tmp_path)
-    loop._process_message = AsyncMock(return_value=None)  # type: ignore[method-assign]
-
-    with pytest.raises(ValueError, match="reserved for internal messages"):
-        await loop.process_direct("external input", channel="system")
-
-    loop._process_message.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_request_context_uses_effective_key_for_subagent_tool(tmp_path: Path) -> None:
-    loop = _make_full_loop(tmp_path)
-    subagent_tool = loop.tools.get("subagent")
-    assert subagent_tool is not None
-    subagent_tool._manager.spawn = AsyncMock(return_value="started")  # type: ignore[attr-defined]
-    runtime = loop.llm_runtime()
-
-    with request_context(RequestContext(
-        channel="discord",
-        chat_id="thread-777",
-        session_key="discord:parent-456:thread:thread-777",
-        runtime=runtime,
-    )):
-        await subagent_tool.execute(action="create", task="inspect context")
-
-    call = subagent_tool._manager.spawn.await_args.kwargs  # type: ignore[attr-defined]
-    assert call["origin_channel"] == "discord"
-    assert call["origin_chat_id"] == "thread-777"
-    assert call["session_key"] == "discord:parent-456:thread:thread-777"
-    assert call["runtime"] is runtime
-
-
-@pytest.mark.asyncio
-async def test_next_turn_after_crash_closes_pending_user_turn_before_new_input(tmp_path: Path) -> None:
-    loop = _make_full_loop(tmp_path)
-    loop.provider.chat_stream_with_retry = AsyncMock(return_value=MagicMock())
-
-    session = loop.sessions.get_or_create("feishu:c3")
-    session.add_message("user", "old question")
-    session.metadata[AgentLoop._PENDING_USER_TURN_KEY] = True
-    session.provider_state = _provider_state().with_pending_messages([
-        {"role": "user", "content": "old question"},
-    ])
-    loop.sessions.save(session)
-
-    loop._run_agent_loop = AsyncMock(return_value=_agent_run_result(
-        "new answer",
-        [
-            {"role": "system", "content": "system"},
-            {"role": "user", "content": "old question"},
-            {"role": "assistant", "content": "Error: Task interrupted before a response was generated."},
-            {"role": "user", "content": "new question"},
-            {"role": "assistant", "content": "new answer"},
-        ],
-        stop_reason="stop",
-    ))  # type: ignore[method-assign]
-
-    result = await loop._process_message(
-        InboundMessage(channel="feishu", sender_id="u1", chat_id="c3", content="new question")
-    )
-
-    assert result is not None
-    assert result.content == "new answer"
-    session = loop.sessions.get_or_create("feishu:c3")
-    assert [
-        {k: v for k, v in m.items() if k in {"role", "content"}}
-        for m in map(public_history_message, session.messages)
-    ] == [
-        {"role": "user", "content": "old question"},
-        {"role": "assistant", "content": "Error: Task interrupted before a response was generated."},
-        {"role": "user", "content": "new question"},
-        {"role": "assistant", "content": "new answer"},
-    ]
-    assert AgentLoop._PENDING_USER_TURN_KEY not in session.metadata
-    assert session.provider_state is None
-
-
-@pytest.mark.asyncio
-async def test_stop_preserves_runtime_checkpoint_for_next_turn(tmp_path: Path) -> None:
-    from nanobot.command.builtin import cmd_stop
-    from nanobot.command.router import CommandContext
-
-    loop = _make_full_loop(tmp_path)
-
-    checkpoint_saved = asyncio.Event()
-
-    async def interrupted_run_agent_loop(_transcript_input, *, session=None, **_kwargs):
-        assert session is not None
-        await loop._set_runtime_checkpoint(
-            session,
-            {
-                "assistant_message": {
-                    "role": "assistant",
-                    "content": "working",
-                    "tool_calls": [
-                        {
-                            "id": "call_done",
-                            "type": "function",
-                            "function": {"name": "read_file", "arguments": "{}"},
-                        },
-                        {
-                            "id": "call_pending",
-                            "type": "function",
-                            "function": {"name": "exec", "arguments": "{}"},
-                        },
-                    ],
-                },
-                "completed_tool_results": [
-                    {
-                        "role": "tool",
-                        "tool_call_id": "call_done",
-                        "name": "read_file",
-                        "content": "ok",
-                    }
-                ],
-                "pending_tool_calls": [
-                    {
-                        "id": "call_pending",
-                        "type": "function",
-                        "function": {"name": "exec", "arguments": "{}"},
-                    }
-                ],
-            },
-        )
-        checkpoint_saved.set()
-        await asyncio.Event().wait()
-
-    loop._run_agent_loop = interrupted_run_agent_loop  # type: ignore[method-assign]
-
-    first_msg = InboundMessage(channel="feishu", sender_id="u1", chat_id="c4", content="keep progress")
-    task = asyncio.create_task(loop._process_message(first_msg))
-    loop._active_tasks[first_msg.session_key] = {task}
-    checkpoint_wait = asyncio.create_task(checkpoint_saved.wait())
-    try:
-        done, _ = await asyncio.wait(
-            (checkpoint_wait, task), timeout=5, return_when=asyncio.FIRST_COMPLETED,
-        )
-        if task in done:
-            await task
-        assert checkpoint_wait in done, "the turn did not reach its durable checkpoint"
-    except BaseException:
-        task.cancel()
-        await asyncio.gather(task, return_exceptions=True)
-        raise
-    finally:
-        checkpoint_wait.cancel()
-        await asyncio.gather(checkpoint_wait, return_exceptions=True)
-
-    stop_msg = InboundMessage(channel="feishu", sender_id="u1", chat_id="c4", content="/stop")
-    stop_ctx = CommandContext(msg=stop_msg, session=None, key=stop_msg.session_key, raw="/stop", loop=loop)
-    stop_result = await cmd_stop(stop_ctx)
-
-    assert message_text(stop_result) == "Stopped."
-    assert task.done()
-
-    loop.sessions.invalidate("feishu:c4")
-    interrupted = loop.sessions.get_or_create("feishu:c4")
-    assert interrupted.metadata.get(AgentLoop._PENDING_USER_TURN_KEY) is True
-    assert interrupted.metadata.get(AgentLoop._RUNTIME_CHECKPOINT_KEY) is not None
-
-    async def resumed_run_agent_loop(transcript_input, **_kwargs):
-        initial_messages = _assembled_messages(loop.context, transcript_input)
-        return _agent_run_result(
-            "next answer",
-            [*initial_messages, {"role": "assistant", "content": "next answer"}],
-            stop_reason="stop",
-        )
-
-    loop._run_agent_loop = resumed_run_agent_loop  # type: ignore[method-assign]
-    result = await loop._process_message(
-        InboundMessage(channel="feishu", sender_id="u1", chat_id="c4", content="continue here")
-    )
-
-    assert result is not None
-    assert result.content == "next answer"
-
-    session = loop.sessions.get_or_create("feishu:c4")
-    assert [
-        {k: v for k, v in m.items() if k in {"role", "content", "tool_call_id", "name"}}
-        for m in map(public_history_message, session.messages)
-    ] == [
-        {"role": "user", "content": "keep progress"},
-        {"role": "assistant", "content": "working"},
-        {"role": "tool", "tool_call_id": "call_done", "name": "read_file", "content": "ok"},
-        {
-            "role": "tool",
-            "tool_call_id": "call_pending",
-            "name": "exec",
-            "content": "Error: Task interrupted; this tool's outcome is unknown. Check its effects before retrying.",
-        },
-        {"role": "user", "content": "continue here"},
-        {"role": "assistant", "content": "next answer"},
-    ]
-    assert AgentLoop._PENDING_USER_TURN_KEY not in session.metadata
-    assert AgentLoop._RUNTIME_CHECKPOINT_KEY not in session.metadata
-
-
-@pytest.mark.asyncio
-async def test_system_subagent_followup_is_persisted_before_prompt_assembly(tmp_path: Path) -> None:
-    loop = _make_full_loop(tmp_path)
-
-    session = loop.sessions.get_or_create("cli:test")
-    session.add_message("user", "question")
-    session.add_message("assistant", "working")
-    loop.sessions.save(session)
-    await save_completed_subagent(loop, "sub-1", session.key)
-
-    runtime = loop.llm_runtime()
-    seen: dict[str, object] = {}
-    record_runtime = MagicMock(wraps=loop.runtime_event_publisher.record_turn_runtime)
-    loop.runtime_event_publisher.record_turn_runtime = record_runtime
-
-    async def fake_run_agent_loop(transcript_input, **kwargs):
-        initial_messages = _assembled_messages(loop.context, transcript_input)
-        seen["initial_messages"] = initial_messages
-        seen["runtime"] = kwargs["runtime"]
-        seen["request_context"] = kwargs["request_context"]
-        return _agent_run_result(
-            "done",
-            [*initial_messages, {"role": "assistant", "content": "done"}],
-            stop_reason="stop",
-        )
-
-    loop._run_agent_loop = fake_run_agent_loop  # type: ignore[method-assign]
-
-    await loop._process_message(
-        InboundMessage(
-            channel="system",
-            sender_id="subagent",
-            chat_id="cli:test",
-            content="subagent result",
-            metadata={"subagent_task_id": "sub-1"},
-        ),
-        runtime=runtime,
-    )
-
-    assert seen["runtime"] is runtime
-    request = seen["request_context"]
-    assert isinstance(request, RequestContext)
-    assert request.channel == "cli"
-    assert request.chat_id == "test"
-    assert request.session_key == "cli:test"
-    assert request.original_user_text is None
-    assert request.sender_id == "subagent"
-    assert request.metadata == {"subagent_task_id": "sub-1"}
-    assert request.turn_id
-    assert record_runtime.call_count == 1
-    assert record_runtime.call_args.args == ("cli:test", runtime)
-    assert isinstance(record_runtime.call_args.kwargs["run_id"], str)
-    initial_messages = seen["initial_messages"]
-    assert isinstance(initial_messages, list)
-    non_system = [m for m in initial_messages if m.get("role") != "system"]
-    assert "question" in non_system[0]["content"]
-    assert "working" in non_system[1]["content"]
-    assert "[Message Time:" not in non_system[0]["content"]
-    assert "[Message Time:" not in non_system[1]["content"]
-    assert non_system[2]["role"] == "user"
-    assert non_system[2]["content"].count("subagent result") == 1
-    assert non_system[2]["content"] == "subagent result"
-
-    loop.sessions.invalidate("cli:test")
-    persisted = loop.sessions.get_or_create("cli:test")
-    assert [
-        {k: v for k, v in m.items() if k in {"role", "content", "injected_event", "subagent_task_id"}}
-        for m in persisted.messages
-    ] == [
-        {"role": "user", "content": "question"},
-        {"role": "assistant", "content": "working"},
-        {
-            "role": "assistant",
-            "content": "subagent result",
-            "injected_event": "subagent_result",
-            "subagent_task_id": "sub-1",
-        },
-        {"role": "assistant", "content": "done"},
-    ]
-
-
-@pytest.mark.asyncio
-async def test_turn_usage_is_persisted_with_the_saved_session(tmp_path: Path) -> None:
-    loop = _make_full_loop(tmp_path)
-    turn_usage = LLMUsage.reported(input_tokens=64, output_tokens=9)
-
-    async def fake_run_agent_loop(transcript_input, **_kwargs):
-        initial_messages = _assembled_messages(loop.context, transcript_input)
-        return _agent_run_result(
-            "done",
-            [*initial_messages, {"role": "assistant", "content": "done"}],
-            stop_reason="stop",
-            usage=turn_usage,
-        )
-
-    loop._run_agent_loop = fake_run_agent_loop  # type: ignore[method-assign]
-    await loop._process_message(
-        InboundMessage(channel="cli", sender_id="user", chat_id="usage", content="hello")
-    )
-
-    loop.sessions.invalidate("cli:usage")
-    assert loop.sessions.get_or_create("cli:usage").metadata["_last_usage"] == (
-        turn_usage.to_dict()
-    )
-
-
-@pytest.mark.asyncio
-async def test_system_subagent_followup_does_not_log_content(tmp_path: Path) -> None:
-    loop = _make_full_loop(tmp_path)
-    await save_completed_subagent(loop, "sub-logs", "cli:logs")
-
-    async def fake_run_agent_loop(transcript_input, **_kwargs):
-        initial_messages = _assembled_messages(loop.context, transcript_input)
-        return _agent_run_result(
-            "done",
-            [*initial_messages, {"role": "assistant", "content": "done"}],
-            stop_reason="stop",
-        )
-
-    loop._run_agent_loop = fake_run_agent_loop  # type: ignore[method-assign]
-    secret = "LEAKME42"
-    content = f"[Subagent 'research' completed]\n\nTask: inspect logs\n\nResult:\n{secret}"
-    logs: list[str] = []
-    sink_id = logger.add(logs.append, level="INFO", format="{message}")
-
-    try:
-        await loop._process_message(
-            InboundMessage(
-                channel="system",
-                sender_id="subagent",
-                chat_id="cli:logs",
-                content=content,
-                metadata={"subagent_task_id": "sub-logs"},
-            )
-        )
-    finally:
-        logger.remove(sink_id)
-
-    logged = "".join(logs)
-    assert "Processing system message from subagent" in logged
-    assert secret not in logged
-
-
-@pytest.mark.asyncio
-async def test_system_subagent_followup_uses_common_turn_lifecycle(tmp_path: Path) -> None:
-    loop = _make_full_loop(tmp_path)
-    await save_completed_subagent(loop, "sub-1", "cli:test")
-    visited: list[str] = []
-
-    for name in (
-        "_restore_turn",
-        "_compact_session",
-        "_dispatch_command",
-        "_build_turn",
-        "_run_turn",
-        "_persist_turn",
-        "_prepare_outbound",
-    ):
-        original = getattr(loop, name)
-
-        async def record(ctx, *, _original=original, _name=name, **kwargs):
-            visited.append(_name)
-            return await _original(ctx, **kwargs)
-
-        setattr(loop, name, record)
-
-    async def fake_run_agent_loop(transcript_input, **_kwargs):
-        initial_messages = _assembled_messages(loop.context, transcript_input)
-        return _agent_run_result(
-            "done",
-            [*initial_messages, {"role": "assistant", "content": "done"}],
-            stop_reason="stop",
-        )
-
-    loop._run_agent_loop = fake_run_agent_loop  # type: ignore[method-assign]
-
-    records = []
-    sink_id = logger.add(lambda message: records.append(message.record), level="DEBUG")
-    try:
-        await loop._process_message(
-            InboundMessage(
-                channel="system",
-                sender_id="subagent",
-                chat_id="cli:test",
-                content="subagent result",
-                metadata={"subagent_task_id": "sub-1"},
-            )
-        )
-    finally:
-        logger.remove(sink_id)
-
-    assert visited == [
-        "_restore_turn",
-        "_compact_session",
-        "_dispatch_command",
-        "_build_turn",
-        "_run_turn",
-        "_persist_turn",
-        "_prepare_outbound",
-    ]
-    logged = "\n".join(record["message"] for record in records)
-    for stage in ("restore", "compact", "command", "build", "run", "save", "respond"):
-        assert f"Stage {stage} completed in" in logged
-    stage_records = [record for record in records if record["extra"].get("event") == "turn_stage"]
-    assert {record["extra"]["stage"] for record in stage_records} == {
-        "restore",
-        "compact",
-        "command",
-        "build",
-        "run",
-        "save",
-        "respond",
-    }
-    assert {record["extra"]["session_key"] for record in stage_records} == {"cli:test"}
-    assert len({record["extra"]["turn_id"] for record in stage_records}) == 1
-    completion = next(
-        record for record in records if record["extra"].get("event") == "turn_completed"
-    )
-    assert completion["extra"]["outcome"] == "stop"
-    assert completion["extra"]["duration_ms"] >= 0
-    assert completion["extra"]["provider"] == "test"
-    assert completion["extra"]["model"] == "test-model"
-    assert "response=[content hidden]" in completion["message"]
-
-
-@pytest.mark.asyncio
-async def test_failed_turn_stage_logs_exception_and_correlation(tmp_path: Path) -> None:
-    loop = _make_full_loop(tmp_path)
-
-    async def fail_restore(_ctx) -> None:
-        raise RuntimeError("restore failed")
-
-    loop._restore_turn = fail_restore  # type: ignore[method-assign]
-    records = []
-    sink_id = logger.add(lambda message: records.append(message.record), level="ERROR")
-    try:
-        with pytest.raises(RuntimeError, match="restore failed"):
-            await loop._process_message(
-                InboundMessage(
-                    channel="cli",
-                    sender_id="user",
-                    chat_id="failure",
-                    content="hello",
-                )
-            )
-    finally:
-        logger.remove(sink_id)
-
-    failure = next(
-        record
-        for record in records
-        if record["extra"].get("event") == "turn_stage"
-        and record["extra"].get("outcome") == "error"
-    )
-    assert failure["exception"] is not None
-    assert failure["extra"]["stage"] == "restore"
-    assert failure["extra"]["session_key"] == "cli:failure"
-    assert failure["extra"]["turn_id"].startswith("cli:failure:")
-
-
-@pytest.mark.asyncio
-async def test_multiple_subagent_followups_all_persist_as_standalone_history(tmp_path: Path) -> None:
-    loop = _make_full_loop(tmp_path)
-
-    async def fake_run_agent_loop(transcript_input, **_kwargs):
-        initial_messages = _assembled_messages(loop.context, transcript_input)
-        return _agent_run_result(
-            "ack",
-            [*initial_messages, {"role": "assistant", "content": "ack"}],
-            stop_reason="stop",
-        )
-
-    loop._run_agent_loop = fake_run_agent_loop  # type: ignore[method-assign]
-
-    for idx in range(3):
-        await save_completed_subagent(loop, f"sub-{idx}", "cli:multi")
-        await loop._process_message(
-            InboundMessage(
-                channel="system",
-                sender_id="subagent",
-                chat_id="cli:multi",
-                content=f"subagent result {idx}",
-                metadata={"subagent_task_id": f"sub-{idx}"},
-            )
-        )
-
-    loop.sessions.invalidate("cli:multi")
-    persisted = loop.sessions.get_or_create("cli:multi")
-    followups = [m for m in persisted.messages if m.get("injected_event") == "subagent_result"]
-    assert [m["content"] for m in followups] == [
-        "subagent result 0",
-        "subagent result 1",
-        "subagent result 2",
-    ]
-
-
-def test_subagent_followup_uses_user_model_input_and_assistant_history(tmp_path: Path) -> None:
-    loop = _mk_loop()
-    session = Session(key="cli:merge")
-    session.add_message("assistant", "previous assistant")
-    history = session.get_history(max_messages=0)
-
-    inserted = loop._persist_subagent_followup(
-        session,
-        InboundMessage(
-            channel="system",
-            sender_id="subagent",
-            chat_id="cli:merge",
-            content="subagent result",
-            metadata={"subagent_task_id": "sub-1"},
-        ),
-    )
-
-    assert inserted is True
-
-    builder = ContextBuilder(tmp_path)
-    projected = builder.build_messages(
-        history=history,
-        current_message="subagent result",
-        channel="cli",
-    )
-
-    non_system = [m for m in projected if m.get("role") != "system"]
-    assert len(non_system) == 2
-    assert non_system[-1]["role"] == "user"
-    assert "subagent result" in non_system[-1]["content"]
-    assert session.messages[-1]["role"] == "assistant"
-    assert session.messages[-1]["content"] == "subagent result"
-    assert session.messages[-1]["injected_event"] == "subagent_result"
-
-
-def test_subagent_followup_dedupes_by_task_id() -> None:
-    loop = _mk_loop()
-    session = Session(key="cli:dedupe")
-    msg = InboundMessage(
-        channel="system",
-        sender_id="subagent",
-        chat_id="cli:dedupe",
-        content="subagent result",
-        metadata={"subagent_task_id": "sub-1"},
-    )
-
-    assert loop._persist_subagent_followup(session, msg) is True
-    assert loop._persist_subagent_followup(session, msg) is False
-    assert len(session.messages) == 1
-
-
-def test_subagent_followup_skips_empty_content() -> None:
-    loop = _mk_loop()
-    session = Session(key="cli:empty")
-    msg = InboundMessage(
-        channel="system",
-        sender_id="subagent",
-        chat_id="cli:empty",
-        content="",
-        metadata={"subagent_task_id": "sub-empty"},
-    )
-
-    assert loop._persist_subagent_followup(session, msg) is False
-    assert session.messages == []
-
-
-@pytest.mark.asyncio
-async def test_request_context_passes_thread_session_key_to_subagent_create(tmp_path: Path) -> None:
-    loop = _make_full_loop(tmp_path)
-    subagent_tool = loop.tools.get("subagent")
-    assert subagent_tool is not None
-    subagent_tool._manager.spawn = AsyncMock(return_value="started")  # type: ignore[attr-defined]
-    runtime = loop.llm_runtime()
-
-    with request_context(RequestContext(
-        channel="slack",
-        chat_id="C123",
-        message_id="msg-123",
-        metadata={"slack": {"thread_ts": "1700.42", "channel_type": "channel"}},
-        session_key="slack:C123:1700.42",
-        runtime=runtime,
-    )):
-        await subagent_tool.execute(action="create", task="inspect thread")
-
-    call = subagent_tool._manager.spawn.await_args.kwargs  # type: ignore[attr-defined]
-    assert call["session_key"] == "slack:C123:1700.42"
-    assert call["origin_message_id"] == "msg-123"
-    assert call["runtime"] is runtime
-
-
-@pytest.mark.asyncio
-async def test_system_subagent_followup_uses_thread_session_and_slack_metadata(tmp_path: Path) -> None:
-    loop = _make_full_loop(tmp_path)
-
-    thread_session = loop.sessions.get_or_create("slack:C123:1700.42")
-    thread_session.add_message("user", "thread question")
-    loop.sessions.save(thread_session)
-    await save_completed_subagent(loop, "sub-1", thread_session.key)
-
-    seen: dict[str, object] = {}
-
-    async def fake_run_agent_loop(transcript_input, **kwargs):
-        initial_messages = _assembled_messages(loop.context, transcript_input)
-        seen["initial_messages"] = initial_messages
-        seen["request_context"] = kwargs["request_context"]
-        return _agent_run_result(
-            "done",
-            [*initial_messages, {"role": "assistant", "content": "done"}],
-            stop_reason="stop",
-        )
-
-    loop._run_agent_loop = fake_run_agent_loop  # type: ignore[method-assign]
-
-    outbound = await loop._process_message(
-        InboundMessage(
-            channel="system",
-            sender_id="subagent",
-            chat_id="slack:C123",
-            content="subagent result",
-            session_key_override="slack:C123:1700.42",
-            metadata={"subagent_task_id": "sub-1", "origin_message_id": "msg-123"},
-        )
-    )
-
-    assert outbound is not None
-    assert outbound.channel == "slack"
-    assert outbound.chat_id == "C123"
-    assert outbound.metadata == {
-        "slack": {"thread_ts": "1700.42"},
-        "origin_message_id": "msg-123",
-    }
-    request = seen["request_context"]
-    assert isinstance(request, RequestContext)
-    assert request.channel == "slack"
-    assert request.chat_id == "C123"
-    assert request.metadata == {
-        "subagent_task_id": "sub-1",
-        "origin_message_id": "msg-123",
-    }
-    assert "slack" not in request.metadata
-    initial_messages = seen["initial_messages"]
-    assert isinstance(initial_messages, list)
-    assert "thread question" in initial_messages[1]["content"]
-
-    loop.sessions.invalidate("slack:C123:1700.42")
-    persisted = loop.sessions.get_or_create("slack:C123:1700.42")
-    assert any(m.get("subagent_task_id") == "sub-1" for m in persisted.messages)
-
-
-@pytest.mark.asyncio
-async def test_turn_after_unanswered_user_keeps_tool_call_pairing(tmp_path: Path) -> None:
-    loop = _make_full_loop(tmp_path)
-
-    session = loop.sessions.get_or_create("feishu:c-merge")
-    session.add_message("user", "earlier question that never got an answer")
-    loop.sessions.save(session)
-
-    async def fake_run_agent_loop(transcript_input, **_kwargs):
-        initial_messages = _assembled_messages(loop.context, transcript_input)
-        assert [m["role"] for m in initial_messages] == ["system", "user", "user"]
-        assert initial_messages[-2]["content"] == "earlier question that never got an answer"
-        assert visible_message(initial_messages[-1])["content"] == "and another thing"
-        return _agent_run_result(
-            "done",
-            [
-                *initial_messages,
-                {
-                    "role": "assistant",
-                    "content": "",
-                    "tool_calls": [{
-                        "id": "call_ls",
-                        "type": "function",
-                        "function": {"name": "exec", "arguments": '{"command": "ls"}'},
-                    }],
-                },
-                {"role": "tool", "tool_call_id": "call_ls", "name": "exec", "content": "file.txt"},
-                {"role": "assistant", "content": "done"},
-            ],
-            stop_reason="stop",
-        )
-
-    loop._run_agent_loop = fake_run_agent_loop  # type: ignore[method-assign]
-
-    result = await loop._process_message(
-        InboundMessage(
-            channel="feishu", sender_id="u1", chat_id="c-merge", content="and another thing"
-        )
-    )
-
-    assert result is not None
-    loop.sessions.invalidate("feishu:c-merge")
-    persisted = loop.sessions.get_or_create("feishu:c-merge")
-
-    declared: set[str] = set()
-    for message in persisted.messages:
-        if message.get("role") == "assistant":
-            declared.update(
-                str(tc["id"]) for tc in message.get("tool_calls") or [] if tc.get("id")
-            )
-        if message.get("role") == "tool":
-            assert str(message.get("tool_call_id")) in declared, (
-                f"orphaned tool result {message.get('tool_call_id')!r}: "
-                f"{[m.get('role') for m in persisted.messages]}"
-            )
-    assert [m["role"] for m in persisted.messages] == [
-        "user", "user", "assistant", "tool", "assistant",
-    ]
-
-
-def test_save_turn_keeps_placeholder_for_empty_tool_result_blocks() -> None:
-    loop = _mk_loop()
-    session = Session(key="test:empty-tool-blocks")
-
-    loop._save_turn(
-        session,
-        [
-            {
-                "role": "assistant",
-                "content": "",
-                "tool_calls": [{
-                    "id": "call_empty",
-                    "type": "function",
-                    "function": {"name": "exec", "arguments": "{}"},
-                }],
-            },
-            {"role": "tool", "tool_call_id": "call_empty", "name": "exec", "content": []},
-        ],
-        skip=0,
-    )
-
-    assert [m["role"] for m in session.messages] == ["assistant", "tool"]
-    assert session.messages[1]["content"] == [
-        {"type": "text", "text": "[tool result omitted during persistence]"}
-    ]
-
-
-def test_save_turn_drops_orphaned_tool_results() -> None:
-    loop = _mk_loop()
-    session = Session(key="test:orphan-guard")
-    session.add_message("user", "hi")
-
-    loop._save_turn(
-        session,
-        [
-            {"role": "tool", "tool_call_id": "call_ghost", "name": "exec", "content": "boo"},
-            {"role": "assistant", "content": "done"},
-        ],
-        skip=0,
-    )
-
-    assert [m["role"] for m in session.messages] == ["user", "assistant"]
-
-
-def test_save_turn_drops_tool_results_without_tool_call_id() -> None:
-    loop = _mk_loop()
-    session = Session(key="test:missing-tool-call-id")
-    session.add_message("user", "hi")
-
-    loop._save_turn(
-        session,
-        [
-            {"role": "tool", "name": "exec", "content": "missing id"},
-            {"role": "assistant", "content": "done"},
-        ],
-        skip=0,
-    )
-
-    assert [m["role"] for m in session.messages] == ["user", "assistant"]
-
-
-def test_save_turn_keeps_tool_results_declared_in_prior_history() -> None:
-    loop = _mk_loop()
-    session = Session(key="test:prior-declared")
-    session.add_message(
-        "assistant",
-        "working",
-        tool_calls=[{
-            "id": "call_prior",
-            "type": "function",
-            "function": {"name": "exec", "arguments": "{}"},
-        }],
-    )
-
-    loop._save_turn(
-        session,
-        [{"role": "tool", "tool_call_id": "call_prior", "name": "exec", "content": "ok"}],
-        skip=0,
-    )
-
-    assert [m["role"] for m in session.messages] == ["assistant", "tool"]
-
-
-def test_save_turn_drops_tool_result_already_fulfilled_in_history() -> None:
-    loop = _mk_loop()
-    session = Session(key="test:prior-fulfilled")
-    session.add_message(
-        "assistant",
-        "",
-        tool_calls=[{
-            "id": "call_prior",
-            "type": "function",
-            "function": {"name": "exec", "arguments": "{}"},
-        }],
-    )
-    session.add_message(
-        "tool",
-        "first",
-        tool_call_id="call_prior",
-        name="exec",
-    )
-
-    loop._save_turn(
-        session,
-        [{"role": "tool", "tool_call_id": "call_prior", "name": "exec", "content": "duplicate"}],
-        skip=0,
-    )
-
-    assert [m["role"] for m in session.messages] == ["assistant", "tool"]
-    assert session.messages[1]["content"] == "first"
-
-
-def test_save_turn_drops_duplicate_tool_result_ids() -> None:
-    loop = _mk_loop()
-    session = Session(key="test:duplicate-tool-result")
-
-    loop._save_turn(
-        session,
-        [
-            {
-                "role": "assistant",
-                "content": "",
-                "tool_calls": [{
-                    "id": "call_dupe",
-                    "type": "function",
-                    "function": {"name": "exec", "arguments": "{}"},
-                }],
-            },
-            {"role": "tool", "tool_call_id": "call_dupe", "name": "exec", "content": "first"},
-            {"role": "tool", "tool_call_id": "call_dupe", "name": "exec", "content": "second"},
-        ],
-        skip=0,
-    )
-
-    assert [m["role"] for m in session.messages] == ["assistant", "tool"]
-    assert session.messages[1]["content"] == "first"
-
-
-async def test_stop_during_goal_completion_publishes_one_terminal_event(tmp_path):
-    loop = _make_full_loop(tmp_path)
-    loop.settings_store.update(max_tool_iterations=1)
-    key = "websocket:goal-completion"
-    await loop.sessions.state.get(key)
-    await loop.sessions.state.update_metadata(key, {
-        GOAL_STATE_KEY: {"status": "active", "objective": "Verify the result."},
-        "title": "Goal completion",
-    })
-    loop.provider.chat_stream_with_retry = AsyncMock(side_effect=[
-        LLMResponse(content=None, tool_calls=[ToolCallRequest(
-            id="complete", name="update_goal", arguments={"action": "complete", "recap": "Verified."},
-        )]),
-        LLMResponse(content="Verified."),
-    ])
-    publishing, release = asyncio.Event(), asyncio.Event()
-    completed = []
-
-    async def hold_completion(event):
-        completed.append(event)
-        publishing.set()
-        await release.wait()
-
-    loop.bus.subscribe(hold_completion, TurnCompleted)
-    stop = None
-    try:
-        await loop._enqueue_session_message(InboundMessage(
-            channel="websocket", sender_id="user", chat_id="goal-completion", content="Continue",
-            metadata={"webui": True},
-        ))
-        await asyncio.wait_for(publishing.wait(), 5)
-        worker, = loop._active_tasks[key]
-        stop = asyncio.create_task(loop._cancel_active_tasks(key))
-        async with asyncio.timeout(5):
-            while not worker.cancelling():
-                await asyncio.sleep(0)
-        release.set()
-        assert await asyncio.wait_for(stop, 5) == 1
-        assert [event.outcome for event in completed] == ["completed"]
-        outbound = []
-        while not loop.bus.outbound.empty():
-            outbound.append(loop.bus.outbound.get_nowait())
-        endings = [item.event for item in outbound if isinstance(item.event, TurnEndEvent)]
-        assert len(endings) == 1 and endings[0].outcome == "completed"
-        assert [item.event.status for item in outbound if isinstance(item.event, GoalStatusEvent)] == [
-            "running", "idle",
-        ]
-        saved = await loop.sessions.state.read(key)
-        assert saved.metadata[GOAL_STATE_KEY]["status"] == "completed"
-        assert saved.messages[-1]["content"] == "Verified."
-    finally:
-        release.set()
-        if stop is not None:
-            await asyncio.gather(stop, return_exceptions=True)
         await loop.aclose()

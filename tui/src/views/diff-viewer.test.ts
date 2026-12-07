@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test"
 import { latestTurnFileEdits, mergeFileEdits } from "./diff-viewer"
 
 describe("DiffViewer projection", () => {
-  test("merges lifecycle frames without losing the final unified patch", () => {
+  test("merges lifecycle frames into final unified patches and scopes diffs to the latest user turn", () => {
     const edits = mergeFileEdits(
       [{ call_id: "edit-1", tool: "edit_file", path: "src/app.ts", status: "editing" }],
       [{
@@ -16,13 +16,10 @@ describe("DiffViewer projection", () => {
         diff: { format: "unified", text: "--- a/src/app.ts\n+++ b/src/app.ts" },
       }],
     )
-
     expect(edits).toHaveLength(1)
     expect(edits[0]?.status).toBe("done")
     expect(edits[0]?.diff?.text).toContain("+++ b/src/app.ts")
-  })
 
-  test("uses only the newest user turn instead of leaking an older diff", () => {
     const oldEdit = {
       call_id: "old",
       tool: "edit_file",

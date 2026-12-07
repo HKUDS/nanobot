@@ -97,12 +97,36 @@ function buildFixture(extra: ChatSummary[] = [], options: Partial<SessionIntelli
   });
 }
 
+async function resetScenario() {
+  cleanup();
+  vi.unstubAllGlobals();
+  localStorage.removeItem("nanobot-webui.active-dialogues-panel");
+  await i18n.changeLanguage("en");
+  document.documentElement.lang = "en";
+  localStorage.setItem("nanobot.locale", "en");
+  vi.mocked(preloadThreadShellOnIntent).mockClear();
+}
+
 describe("MissionControlView & WorkspaceTopBar", () => {
   afterEach(() => {
     cleanup();
+    vi.unstubAllGlobals();
+    localStorage.removeItem("nanobot-webui.active-dialogues-panel");
   });
 
-  it("warms the shared chat view on navigation intent without opening or selecting the session", async () => {
+  function topBar(overrides: Partial<WorkspaceTopBarProps> = {}) {
+    const intelligence = buildFixture();
+    const activeSession = intelligence.byKey.get("websocket:alpha-ready")!;
+    return <WorkspaceTopBar view="chat" intelligence={intelligence} theme="light"
+      activeSession={activeSession} activeTemporaryTitle={null} mobile={false} activeDialogues={[]}
+      visibleSessionKeys={new Set([activeSession.session.key])} onOpenOverview={vi.fn()}
+      onSelectSession={vi.fn()} onRequestRename={vi.fn()} onNewChat={vi.fn()} onArchiveSession={vi.fn()} onOpenSearch={vi.fn()}
+      onOpenApps={vi.fn()} onOpenAutomations={vi.fn()} onOpenSettings={vi.fn()} onToggleTheme={vi.fn()}
+      {...overrides} />;
+  }
+
+  it("warms thread shell on navigation intent, surfaces attention cards and stale archive, and scopes Archived by project", async () => {
+    // Warms the shared chat view on navigation intent without opening or selecting the session.
     const props = missionProps();
     const user = userEvent.setup();
     vi.mocked(preloadThreadShellOnIntent).mockClear();
@@ -115,31 +139,11 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     expect(props.onSelectSession).not.toHaveBeenCalled();
     await user.click(row);
     expect(props.onSelectSession).toHaveBeenCalledWith("websocket:alpha-ready");
-  });
 
-  it("surfaces running & ready-to-review attention cards, smart cleanup archive, and separate Done tab", async () => {
-    const user = userEvent.setup();
-    const intelligence = buildFixture();
+    // Surfaces running & ready-to-review attention cards, smart cleanup archive, and separate Done tab.
+    await resetScenario();
     const onArchiveMany = vi.fn();
-    const onSelectSession = vi.fn();
-
-    render(
-      <MissionControlView
-        refreshAutomationCounts={async () => new Map()}
-        intelligence={intelligence}
-        activeKey={null}
-        onSelectSession={onSelectSession}
-        onSelectWorkbenchGroup={() => {}}
-        onNewChat={() => {}}
-        onNewChatInProject={() => {}}
-        onTogglePin={() => {}}
-        onArchiveMany={onArchiveMany}
-        onRequestDeleteMany={() => {}}
-        onRequestRename={async () => {}}
-        onRequestRenameProject={() => {}}
-      />,
-    );
-
+    render(<MissionControlView {...missionProps()} onArchiveMany={onArchiveMany} />);
     expect(screen.getAllByText("Deploy ingress controller")).toHaveLength(1);
     expect(screen.getAllByText("Fix arm64 cache")).toHaveLength(1);
     // Done session is isolated from the Open workspace view
@@ -155,10 +159,9 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     await user.click(screen.getByRole("button", { name: "More actions" }));
     await user.click(screen.getByRole("menuitem", { name: "Archived" }));
     expect(screen.getByText("Old finished task")).toBeInTheDocument();
-  });
 
-  it("scopes Archived counts to the selected project and keeps the selected project tab visible across Active and Archived", async () => {
-    const user = userEvent.setup();
+    // Scopes Archived counts to the selected project and keeps the selected project tab visible across Active and Archived.
+    await resetScenario();
     const sessions: ChatSummary[] = [
       {
         key: "websocket:alpha-open",
@@ -183,7 +186,7 @@ describe("MissionControlView & WorkspaceTopBar", () => {
         projectLocked: true,
       },
     ];
-    const intelligence = buildSessionIntelligence(sessions, {
+    const scopedIntelligence = buildSessionIntelligence(sessions, {
       pinnedKeys: [],
       archivedKeys: ["websocket:beta-done"],
       runningChatIds: [],
@@ -200,24 +203,7 @@ describe("MissionControlView & WorkspaceTopBar", () => {
       nowMs: NOW,
     });
 
-    render(
-      <MissionControlView
-        refreshAutomationCounts={async () => new Map()}
-        intelligence={intelligence}
-        activeKey={null}
-        onSelectSession={() => {}}
-        onSelectWorkbenchGroup={() => {}}
-        onNewChat={() => {}}
-        onNewChatInProject={() => {}}
-        onTogglePin={() => {}}
-        onArchiveMany={() => {}}
-        onRequestDeleteMany={() => {}}
-        onRequestRename={async () => {}}
-        onRequestRenameProject={() => {}}
-      />,
-    );
-
-    // Globally Archived shows beta's archived thread
+    render(<MissionControlView {...missionProps()} intelligence={scopedIntelligence} />);
     await user.click(screen.getByRole("button", { name: "More actions" }));
     await user.click(screen.getByRole("menuitem", { name: "Archived" }));
     expect(screen.getByText("Beta archived thread")).toBeInTheDocument();
@@ -231,7 +217,7 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     expect(screen.queryByText("Beta archived thread")).not.toBeInTheDocument();
   });
 
-  it("moves native focus between rendered rows without stealing Enter from other controls", async () => {
+  it("moves native focus across rows without stealing Enter and wraps across expanded lists", async () => {
     const user = userEvent.setup();
     const props = missionProps();
     render(<MissionControlView {...props} />);
@@ -258,10 +244,9 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     await user.keyboard("{Enter}");
     expect(select).toHaveAttribute("aria-pressed", "true");
     expect(props.onSelectSession).toHaveBeenCalledTimes(1);
-  });
 
-  it("wraps at the last rendered session and includes more rows after expansion", async () => {
-    const user = userEvent.setup();
+    // Wraps at the last rendered session and includes more rows after expansion.
+    await resetScenario();
     const base = buildFixture().all[0].session;
     const extra = Array.from({ length: 50 }, (_, index) => ({ ...base, key: `websocket:x${index}`, chatId: `x${index}`, title: `Extra ${index}` }));
     const { container } = render(<MissionControlView {...missionProps()} intelligence={buildFixture(extra)} />);
@@ -278,119 +263,71 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     expect(last).not.toHaveFocus();
   });
 
-  it("offers actions for running and waiting sessions in All without allowing them to be archived", async () => {
+  it("protects running/waiting rows from archive, rechecks stale automation bindings, and supports batch archive and group creation", async () => {
     const user = userEvent.setup();
-    const props = missionProps();
-    render(<MissionControlView {...props} intelligence={buildFixture([], { recoveryChatIds: ["alpha-ready"] })} />);
+
+    // Offers actions for running and waiting sessions in All without allowing them to be archived.
+    const protectedProps = missionProps();
+    render(<MissionControlView {...protectedProps} intelligence={buildFixture([], { recoveryChatIds: ["alpha-ready"] })} />);
     for (const [title, key] of [["Fix arm64 cache", "websocket:alpha-ready"], ["Deploy ingress controller", "websocket:alpha-run"]]) {
       const row = screen.getByText(title).closest("li")!;
       await user.click(within(row).getByRole("button", { name: `Topic actions for ${title}` }));
       expect(screen.queryByRole("menuitem", { name: "Archive" })).not.toBeInTheDocument();
       await user.click(screen.getByRole("menuitem", { name: "Pin" }));
-      expect(props.onTogglePin).toHaveBeenLastCalledWith(key);
-      expect(props.onSelectSession).not.toHaveBeenCalled();
+      expect(protectedProps.onTogglePin).toHaveBeenLastCalledWith(key);
+      expect(protectedProps.onSelectSession).not.toHaveBeenCalled();
       await user.click(within(row).getByRole("button", { name: `Select: ${title}` }));
     }
     expect(screen.getByRole("button", { name: "Archive" })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "Select: One-off DNS lookup" }));
     await user.click(screen.getByRole("button", { name: "Archive" }));
-    expect(props.onArchiveMany).toHaveBeenCalledWith(["websocket:alpha-stale"], true);
-  });
+    expect(protectedProps.onArchiveMany).toHaveBeenCalledWith(["websocket:alpha-stale"], true);
 
-  it("selects only stale 7d sessions and rechecks their bindings before bulk actions", async () => {
-    const user = userEvent.setup();
-    const props = missionProps();
-    const base = props.intelligence.byKey.get("websocket:alpha-stale")!.session;
+    // Selects only stale 7d sessions and rechecks their bindings before bulk actions.
+    await resetScenario();
+    const staleProps = missionProps();
+    const base = staleProps.intelligence.byKey.get("websocket:alpha-stale")!.session;
     const quick = { ...base, key: "websocket:quick", chatId: "quick", title: "Two-day quick chat", updatedAt: minsAgo(2 * 1440), createdAt: minsAgo(2 * 1440 + 1) };
     const counts = new Map([[base.key, 1]]);
     const refresh = vi.fn(async () => counts);
-    const { rerender } = render(<MissionControlView {...props} intelligence={buildFixture([quick])} refreshAutomationCounts={refresh} />);
+    const { rerender } = render(<MissionControlView {...staleProps} intelligence={buildFixture([quick])} refreshAutomationCounts={refresh} />);
     await user.click(screen.getByRole("button", { name: "More actions" }));
     await user.click(screen.getByRole("menuitem", { name: "Select stale 7d" }));
     expect(screen.getByRole("button", { name: "Select: Two-day quick chat" })).toHaveAttribute("aria-pressed", "false");
     await user.click(screen.getByRole("button", { name: "Archive" }));
     expect(refresh).toHaveBeenCalledTimes(1);
-    expect(props.onArchiveMany).not.toHaveBeenCalled();
-    rerender(<MissionControlView {...props} intelligence={buildFixture([quick], { automationCountsByKey: counts })} />);
+    expect(staleProps.onArchiveMany).not.toHaveBeenCalled();
+    rerender(<MissionControlView {...staleProps} intelligence={buildFixture([quick], { automationCountsByKey: counts })} />);
     expect(screen.queryByTestId("mission-control-batch-bar")).not.toBeInTheDocument();
-  });
 
-  it("supports on-demand batch selection with optional stale quick-select and bulk archive", async () => {
-    const user = userEvent.setup();
-    const intelligence = buildFixture();
+    // Supports on-demand batch selection and bulk archive.
+    await resetScenario();
     const onArchiveMany = vi.fn();
-
-    render(
-      <MissionControlView
-        refreshAutomationCounts={async () => new Map()}
-        intelligence={intelligence}
-        activeKey={null}
-        onSelectSession={() => {}}
-        onSelectWorkbenchGroup={() => {}}
-        onNewChat={() => {}}
-        onNewChatInProject={() => {}}
-        onTogglePin={() => {}}
-        onArchiveMany={onArchiveMany}
-        onRequestDeleteMany={() => {}}
-        onRequestRename={async () => {}}
-        onRequestRenameProject={() => {}}
-      />,
-    );
-
+    render(<MissionControlView {...missionProps()} onArchiveMany={onArchiveMany} />);
     expect(screen.queryByRole("tab", { name: "Tidy" })).not.toBeInTheDocument();
     expect(screen.queryByTestId("mission-control-batch-bar")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Select: One-off DNS lookup" }));
-    const batchBar = screen.getByTestId("mission-control-batch-bar");
-    expect(within(batchBar).getByText("1 selected")).toBeInTheDocument();
-    await user.click(within(batchBar).getByRole("button", { name: "Archive" }));
+    const archiveBar = screen.getByTestId("mission-control-batch-bar");
+    expect(within(archiveBar).getByText("1 selected")).toBeInTheDocument();
+    await user.click(within(archiveBar).getByRole("button", { name: "Archive" }));
     expect(onArchiveMany).toHaveBeenCalledWith(["websocket:alpha-stale"], true);
-  });
 
-  it("supports creating a group from multi-selected sessions right in Overview", async () => {
-    const user = userEvent.setup();
-    const intelligence = buildFixture();
+    // Supports creating a group from multi-selected sessions right in Overview.
+    await resetScenario();
     const onCreateGroup = vi.fn();
-
-    render(
-      <MissionControlView
-        refreshAutomationCounts={async () => new Map()}
-        intelligence={intelligence}
-        activeKey={null}
-        onSelectSession={() => {}}
-        onSelectWorkbenchGroup={() => {}}
-        onNewChat={() => {}}
-        onNewChatInProject={() => {}}
-        onTogglePin={() => {}}
-        onArchiveMany={() => {}}
-        onRequestDeleteMany={() => {}}
-        onRequestRename={async () => {}}
-        onRequestRenameProject={() => {}}
-        onCreateGroup={onCreateGroup}
-      />,
-    );
-
+    render(<MissionControlView {...missionProps()} onCreateGroup={onCreateGroup} />);
     await user.click(screen.getByRole("button", { name: "Select: Fix arm64 cache" }));
     await user.click(screen.getByRole("button", { name: "Select: One-off DNS lookup" }));
-    const batchBar = screen.getByTestId("mission-control-batch-bar");
-    await user.click(within(batchBar).getByRole("button", { name: "Create group" }));
+    const groupBar = screen.getByTestId("mission-control-batch-bar");
+    await user.click(within(groupBar).getByRole("button", { name: "Create group" }));
     expect(onCreateGroup).toHaveBeenCalledWith([
       "websocket:alpha-ready",
       "websocket:alpha-stale",
     ]);
   });
 
-  function topBar(overrides: Partial<WorkspaceTopBarProps> = {}) {
-    const intelligence = buildFixture();
-    const activeSession = intelligence.byKey.get("websocket:alpha-ready")!;
-    return <WorkspaceTopBar view="chat" intelligence={intelligence} theme="light"
-      activeSession={activeSession} activeTemporaryTitle={null} mobile={false} activeDialogues={[]}
-      visibleSessionKeys={new Set([activeSession.session.key])} onOpenOverview={vi.fn()}
-      onSelectSession={vi.fn()} onRequestRename={vi.fn()} onNewChat={vi.fn()} onArchiveSession={vi.fn()} onOpenSearch={vi.fn()}
-      onOpenApps={vi.fn()} onOpenAutomations={vi.fn()} onOpenSettings={vi.fn()} onToggleTheme={vi.fn()}
-      {...overrides} />;
-  }
-
-  it("offers archive in the top bar and its overflow only after a session leaves running or recovery", async () => {
+  it("enforces top-bar archive protection, temporary-chat keyboard close, update notice dismissal, and duplicate-title switching", async () => {
+    // Offers archive in the top bar and its overflow only after a session leaves running or recovery.
     await i18n.changeLanguage("fr");
     const user = userEvent.setup();
     const key = "websocket:alpha-run";
@@ -417,79 +354,14 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     await openOverflow();
     await user.click(screen.getByRole("menuitem", archive));
     expect(onArchiveSession).toHaveBeenCalledWith(key, true);
-  });
 
-  it("keeps the same active conversations reachable in both split and single-pane chat", async () => {
-    const user = userEvent.setup();
-    vi.stubGlobal("innerWidth", 1440);
-    const intelligence = buildFixture();
-    const panes = intelligence.attention;
-    const active = intelligence.byKey.get("websocket:alpha-ready")!;
-    const onSelectSession = vi.fn();
-    const view = (keys: string[]) => topBar({ intelligence, activeSession: active,
-      visibleSessionKeys: new Set(keys), onSelectSession,
-      activeDialogues: panes.map(item => ({ key: item.session.key, title: item.title,
-        reason: item.attention === "running" ? "running" : "updated" })),
-    });
-    try {
-      const mounted = render(view(panes.map(pane => pane.session.key)));
-      // Split chat yields auto-pin to the capsule by default and highlights only the focused pane.
-      expect(screen.queryByRole("region", { name: "Chats" })).toBeNull();
-      await user.click(screen.getByTestId("live-pulse-trigger"));
-      const splitDialog = screen.getByRole("dialog", { name: "Chats" });
-      expect(within(splitDialog).getAllByRole("listitem")).toHaveLength(2);
-      expect(within(splitDialog).getByRole("button", { name: /Fix arm64 cache/ })).toHaveAttribute("aria-current", "page");
-      expect(within(splitDialog).getByRole("button", { name: /Fix arm64 cache/ })).toHaveAttribute("data-pane-state", "active");
-      expect(within(splitDialog).getByRole("button", { name: /Deploy ingress controller/ })).not.toHaveAttribute("aria-current");
-      expect(within(splitDialog).getByRole("button", { name: /Deploy ingress controller/ })).toHaveAttribute("data-pane-state", "visible");
-      await user.keyboard("{Escape}");
-      mounted.rerender(view([active.session.key]));
-      expect(within(screen.getByRole("region", { name: "Chats" })).getAllByRole("listitem")).toHaveLength(2);
-      await user.click(within(screen.getByRole("region", { name: "Chats" })).getByRole("button", { name: /Deploy ingress controller/ }));
-      expect(onSelectSession).toHaveBeenCalledWith("websocket:alpha-run");
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it("auto-pins only in wide single-pane chat by default, while an explicit pin stays pinned across all views", async () => {
-    const user = userEvent.setup();
-    vi.stubGlobal("innerWidth", 1440);
-    const intelligence = buildFixture();
-    const active = intelligence.byKey.get("websocket:alpha-ready")!;
-    const activeDialogues = intelligence.attention.map(item => ({
-      key: item.session.key,
-      title: item.title,
-      reason: item.attention === "running" ? "running" as const : "updated" as const,
-    }));
-    try {
-      const mounted = render(topBar({
-        intelligence, view: "chat", activeSession: active, visibleSessionKeys: new Set([active.session.key]), activeDialogues,
-      }));
-      expect(screen.getByRole("region", { name: "Chats" })).toBeVisible();
-      for (const view of ["overview", "settings", "apps", "automations", "remote"] as const) {
-        mounted.rerender(topBar({ intelligence, view, activeSession: active, visibleSessionKeys: new Set([active.session.key]), activeDialogues }));
-        expect(screen.queryByRole("region", { name: "Chats" })).toBeNull();
-        expect(screen.getByTestId("live-pulse-trigger")).toBeVisible();
-      }
-      await user.click(screen.getByTestId("live-pulse-trigger"));
-      await user.click(screen.getByRole("button", { name: "Pin panel" }));
-      for (const view of ["overview", "settings", "apps", "automations", "remote", "chat"] as const) {
-        mounted.rerender(topBar({ intelligence, view, activeSession: active, visibleSessionKeys: new Set([active.session.key]), activeDialogues }));
-        expect(screen.getByRole("region", { name: "Chats" })).toBeVisible();
-      }
-    } finally {
-      localStorage.removeItem("nanobot-webui.active-dialogues-panel");
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it("closes a temporary session with the keyboard without selecting it", async () => {
-    const user = userEvent.setup();
-    const onCloseTemporaryChat = vi.fn(), onSelectSession = vi.fn();
-    const session = { key: "websocket:temp", channel: "websocket", chatId: "temp", createdAt: null,
+    // Closes a temporary session with the keyboard without selecting it.
+    await resetScenario();
+    const onCloseTemporaryChat = vi.fn();
+    const onSelectTemp = vi.fn();
+    const tempSession = { key: "websocket:temp", channel: "websocket", chatId: "temp", createdAt: null,
       updatedAt: null, preview: "Private draft" };
-    render(topBar({ temporarySessions: [session], onCloseTemporaryChat, onSelectSession }));
+    render(topBar({ temporarySessions: [tempSession], onCloseTemporaryChat, onSelectSession: onSelectTemp }));
     screen.getByRole("button", { name: "Switch session" }).focus();
     await user.keyboard("{ArrowDown}");
     expect(screen.getByRole("menuitem", { name: "New topic" })).toHaveFocus();
@@ -498,12 +370,13 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     await user.keyboard("{ArrowDown}");
     expect(screen.getByRole("menuitem", { name: "Close temporary chat: Private draft" })).toHaveFocus();
     await user.keyboard("{Enter}");
-    expect(onCloseTemporaryChat).toHaveBeenCalledWith(session.key);
-    expect(onSelectSession).not.toHaveBeenCalled();
-  });
+    expect(onCloseTemporaryChat).toHaveBeenCalledWith(tempSession.key);
+    expect(onSelectTemp).not.toHaveBeenCalled();
 
-  it("offers details and dismissal in the top bar for externally managed updates", async () => {
-    const onDismiss = vi.fn(), onRequestUpdate = vi.fn();
+    // Offers details and dismissal in the top bar for externally managed updates.
+    await resetScenario();
+    const onDismiss = vi.fn();
+    const onRequestUpdate = vi.fn();
     render(topBar({ availableUpdate: { version: "0.3.6", installationMethod: "container", onDismiss, onRequestUpdate },
       onOpenUpdates: vi.fn() }));
     fireEvent.click(screen.getByRole("button", { name: "Update available v0.3.6" }));
@@ -511,13 +384,12 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     fireEvent.click(screen.getByRole("button", { name: "Dismiss update notice" }));
     expect(onDismiss).toHaveBeenCalledOnce();
     expect(onRequestUpdate).not.toHaveBeenCalled();
-  });
 
-  it("switches to another session with the same title without offering the current session again", () => {
-    const onSelectSession = vi.fn();
-    const intelligence = buildFixture([], { titleOverrides: { "websocket:alpha-run": "Fix arm64 cache" } });
-    render(topBar({ intelligence, onSelectSession }));
-
+    // Switches to another session with the same title without offering the current session again.
+    await resetScenario();
+    const onSelectDuplicate = vi.fn();
+    const duplicateIntelligence = buildFixture([], { titleOverrides: { "websocket:alpha-run": "Fix arm64 cache" } });
+    render(topBar({ intelligence: duplicateIntelligence, onSelectSession: onSelectDuplicate }));
     const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
     expect(breadcrumb).toHaveTextContent(/@malo\s*Fix arm64 cache/);
     fireEvent.pointerDown(within(breadcrumb).getByRole("button", { name: "Switch session" }), { button: 0 });
@@ -525,7 +397,59 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     const matches = menu.getAllByRole("menuitem", { name: /Fix arm64 cache/ });
     expect(matches).toHaveLength(1);
     fireEvent.click(matches[0]);
+    expect(onSelectDuplicate).toHaveBeenCalledWith("websocket:alpha-run");
+  });
+
+  it("keeps active conversations reachable across split/single-pane chat and respects auto-pin vs explicit pin across views", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal("innerWidth", 1440);
+    const intelligence = buildFixture();
+    const panes = intelligence.attention;
+    const active = intelligence.byKey.get("websocket:alpha-ready")!;
+    const activeDialogues = panes.map(item => ({
+      key: item.session.key,
+      title: item.title,
+      reason: item.attention === "running" ? "running" as const : "updated" as const,
+    }));
+    const onSelectSession = vi.fn();
+    const splitView = (keys: string[]) => topBar({
+      intelligence, activeSession: active, visibleSessionKeys: new Set(keys), onSelectSession, activeDialogues,
+    });
+
+    const splitMounted = render(splitView(panes.map(pane => pane.session.key)));
+    // Split chat yields auto-pin to the capsule by default and highlights only the focused pane.
+    expect(screen.queryByRole("region", { name: "Chats" })).toBeNull();
+    await user.click(screen.getByTestId("live-pulse-trigger"));
+    const splitDialog = screen.getByRole("dialog", { name: "Chats" });
+    expect(within(splitDialog).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(splitDialog).getByRole("button", { name: /Fix arm64 cache/ })).toHaveAttribute("aria-current", "page");
+    expect(within(splitDialog).getByRole("button", { name: /Fix arm64 cache/ })).toHaveAttribute("data-pane-state", "active");
+    expect(within(splitDialog).getByRole("button", { name: /Deploy ingress controller/ })).not.toHaveAttribute("aria-current");
+    expect(within(splitDialog).getByRole("button", { name: /Deploy ingress controller/ })).toHaveAttribute("data-pane-state", "visible");
+    await user.keyboard("{Escape}");
+    splitMounted.rerender(splitView([active.session.key]));
+    expect(within(screen.getByRole("region", { name: "Chats" })).getAllByRole("listitem")).toHaveLength(2);
+    await user.click(within(screen.getByRole("region", { name: "Chats" })).getByRole("button", { name: /Deploy ingress controller/ }));
     expect(onSelectSession).toHaveBeenCalledWith("websocket:alpha-run");
+
+    // Auto-pins only in wide single-pane chat by default, while an explicit pin stays pinned across all views.
+    await resetScenario();
+    vi.stubGlobal("innerWidth", 1440);
+    const pinMounted = render(topBar({
+      intelligence, view: "chat", activeSession: active, visibleSessionKeys: new Set([active.session.key]), activeDialogues,
+    }));
+    expect(screen.getByRole("region", { name: "Chats" })).toBeVisible();
+    for (const view of ["overview", "settings", "apps", "automations", "remote"] as const) {
+      pinMounted.rerender(topBar({ intelligence, view, activeSession: active, visibleSessionKeys: new Set([active.session.key]), activeDialogues }));
+      expect(screen.queryByRole("region", { name: "Chats" })).toBeNull();
+      expect(screen.getByTestId("live-pulse-trigger")).toBeVisible();
+    }
+    await user.click(screen.getByTestId("live-pulse-trigger"));
+    await user.click(screen.getByRole("button", { name: "Pin panel" }));
+    for (const view of ["overview", "settings", "apps", "automations", "remote", "chat"] as const) {
+      pinMounted.rerender(topBar({ intelligence, view, activeSession: active, visibleSessionKeys: new Set([active.session.key]), activeDialogues }));
+      expect(screen.getByRole("region", { name: "Chats" })).toBeVisible();
+    }
   });
 
   it("hides session detail at rest only while the active dialogues panel is pinned and starts new topics in the chosen workspace", async () => {
