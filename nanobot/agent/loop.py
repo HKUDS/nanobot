@@ -2120,10 +2120,7 @@ class AgentLoop:
         if ctx.kind is TurnKind.USER:
             ctx.runtime_context_blocks = await self._resolve_runtime_context_for_turn(ctx)
         staged_provider_state = False
-        if stored_state is not None and runtime.provider.can_resume_conversation_state(
-            stored_state,
-            runtime.model,
-        ):
+        if stored_state is not None and runtime.can_resume_conversation_state(stored_state):
             current_provider_message = await self.runner.prepare_prompt(
                 self.context.build_current_message, ctx.msg.content,
                 media=ctx.msg.media if ctx.kind is TurnKind.USER else None,

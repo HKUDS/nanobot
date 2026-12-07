@@ -419,6 +419,7 @@ class AgentRunner:
             messages=messages,
             state=spec.provider_state,
             session_id=spec.session_key,
+            reasoning_effort=spec.runtime.generation.reasoning_effort,
             checkpoint_callback=checkpoint_compaction,
         )
         governance_config = ContextGovernanceConfig(

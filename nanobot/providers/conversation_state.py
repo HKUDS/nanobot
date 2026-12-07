@@ -9,11 +9,13 @@ from nanobot.providers.base import (
     LLMResponse,
     ProviderCallContext,
     ProviderConversationState,
+    provider_can_resume_conversation_state,
 )
 from nanobot.utils.helpers import estimate_prompt_tokens_chain
 
 _PROVIDER_STATE_OUTPUT_META = "provider_state_output"
 _PROVIDER_STATE_BOUNDARY_META = "provider_state_boundary"
+_UNSET = object()
 
 
 def allows_conversation_message_merge(message: dict[str, Any]) -> bool:
@@ -43,20 +45,31 @@ class ProviderConversationStateController:
         messages: list[dict[str, Any]],
         state: ProviderConversationState | None = None,
         session_id: str | None = None,
+        reasoning_effort: str | None | object = _UNSET,
         checkpoint_callback: Callable[[ProviderConversationState], Awaitable[None]] | None = None,
     ) -> None:
         self._provider = provider
         self._model = model
         self._session_id = session_id
+        self._reasoning_effort = reasoning_effort
         self._checkpoint_callback = checkpoint_callback
         self._state = (
             state
-            if state is not None
-            and provider.can_resume_conversation_state(state, model)
+            if state is not None and self._can_resume(state)
             else None
         )
         self._boundary = len(messages)
         self._request_messages: list[dict[str, Any]] = []
+
+    def _can_resume(self, state: ProviderConversationState) -> bool:
+        if self._reasoning_effort is not _UNSET:
+            return provider_can_resume_conversation_state(
+                self._provider,
+                state,
+                self._model,
+                reasoning_effort=cast(str | None, self._reasoning_effort),
+            )
+        return self._provider.can_resume_conversation_state(state, self._model)
 
     def independent_request_context(
         self,
@@ -123,10 +136,7 @@ class ProviderConversationStateController:
         if self._state is None:
             self._request_messages = []
             return independent_context
-        if not self._provider.can_resume_conversation_state(
-            self._state,
-            self._model,
-        ):
+        if not self._can_resume(self._state):
             self._state = None
             self._request_messages = []
             return independent_context
@@ -185,10 +195,7 @@ class ProviderConversationStateController:
         if (
             candidate is not None
             and candidate_is_replayable
-            and self._provider.can_resume_conversation_state(
-                candidate,
-                self._model,
-            )
+            and self._can_resume(candidate)
         ):
             self._state = candidate
             self._boundary = len(messages)

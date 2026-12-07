@@ -394,6 +394,25 @@ class LLMResponse:
 SYNTHETIC_USER_CONTENT = "(conversation continued)"
 
 
+class RequiredConversationStateError(ValueError):
+    """Raised when a delta-only request cannot resume its required state."""
+
+
+def provider_can_resume_conversation_state(
+    provider: LLMProvider,
+    state: ProviderConversationState,
+    model: str | None = None,
+    *,
+    reasoning_effort: str | None = None,
+) -> bool:
+    """Check resumability for one request while staying compatible with test doubles."""
+    if isinstance(cast(object, provider), LLMProvider):
+        return provider.can_resume_conversation_state_for_request(
+            state, model, reasoning_effort=reasoning_effort,
+        )
+    return provider.can_resume_conversation_state(state, model)
+
+
 class LLMProvider(ABC):
     """Base class for LLM providers."""
 
@@ -618,6 +637,17 @@ class LLMProvider(ABC):
     ) -> bool:
         """Whether this provider can safely consume an opaque saved state."""
         return False
+
+    def can_resume_conversation_state_for_request(
+        self,
+        state: ProviderConversationState,
+        model: str | None = None,
+        *,
+        reasoning_effort: str | None = None,
+    ) -> bool:
+        """Whether a request with *reasoning_effort* will resume *state*."""
+        _ = reasoning_effort
+        return self.can_resume_conversation_state(state, model)
 
     def supports_native_compaction(self, model: str | None = None) -> bool:
         """Whether requests may include provider-native context compaction."""
@@ -1125,6 +1155,12 @@ class LLMProvider(ABC):
         """Opt-in continuation hook; ordinary providers delegate to ``chat``."""
         if self._chat_accepts_provider_context:
             kwargs["provider_context"] = provider_context
+        elif provider_context.requires_conversation_state:
+            return LLMResponse(
+                content="Provider cannot resume the required conversation state.",
+                finish_reason="error",
+                error_should_retry=False,
+            )
         return await self.chat(**kwargs)
 
     async def chat_stream_with_context(
@@ -1136,6 +1172,12 @@ class LLMProvider(ABC):
         """Streaming continuation hook with a context-free default."""
         if self._chat_accepts_provider_context:
             kwargs["provider_context"] = provider_context
+        elif provider_context.requires_conversation_state:
+            return LLMResponse(
+                content="Provider cannot resume the required conversation state.",
+                finish_reason="error",
+                error_should_retry=False,
+            )
         return await self.chat_stream(**kwargs)
 
     async def _observed_chat_attempt(self, kwargs: dict[str, Any], *, stream: bool) -> LLMResponse:

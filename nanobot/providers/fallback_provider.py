@@ -21,6 +21,7 @@ from nanobot.providers.base import (
     RetryBudget,
     RetryEventCallback,
     RetryStatusCallback,
+    provider_can_resume_conversation_state,
 )
 from nanobot.providers.compaction import ProviderStateCommitError, provider_compaction_scope
 from nanobot.providers.image_input import replace_replayed_images
@@ -201,6 +202,17 @@ class FallbackProvider(LLMProvider):
         model: str | None = None,
     ) -> bool:
         return self._primary.can_resume_conversation_state(state, model)
+
+    def can_resume_conversation_state_for_request(
+        self,
+        state: ProviderConversationState,
+        model: str | None = None,
+        *,
+        reasoning_effort: str | None = None,
+    ) -> bool:
+        return provider_can_resume_conversation_state(
+            self._primary, state, model, reasoning_effort=reasoning_effort,
+        )
 
     def supports_native_compaction(self, model: str | None = None) -> bool:
         return self._primary.supports_native_compaction(model)
@@ -585,9 +597,11 @@ class FallbackProvider(LLMProvider):
             provider_context = fallback_kwargs.get("provider_context")
             if isinstance(provider_context, ProviderCallContext):
                 state = provider_context.current_conversation_state
-                if state is not None and not fallback_provider.can_resume_conversation_state(
+                if state is not None and not provider_can_resume_conversation_state(
+                    fallback_provider,
                     state,
                     fallback_model,
+                    reasoning_effort=fallback.reasoning_effort,
                 ):
                     state = None
                 if provider_context.requires_conversation_state and state is None:

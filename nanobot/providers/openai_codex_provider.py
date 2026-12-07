@@ -242,6 +242,12 @@ class OpenAICodexProvider(LLMProvider):
         )
         body = prepared.body
         replayed = prepared.replayed
+        if provider_context is not None and provider_context.requires_conversation_state and not replayed:
+            return LLMResponse(
+                content="Codex cannot resume the required conversation state; request not sent.",
+                finish_reason="error",
+                error_should_retry=False,
+            )
         session_id = provider_context.session_id if provider_context is not None else None
         session_routing_key = _prompt_cache_key(session_id) if session_id else None
         body.update({

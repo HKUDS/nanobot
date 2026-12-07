@@ -733,6 +733,98 @@ class TestCompactIdleSession:
         assert req["messages"][-2]["content"] == "not in the saved state"
 
     @pytest.mark.asyncio
+    async def test_idle_falls_back_to_portable_chat_when_responses_routing_is_inactive(
+        self, tmp_path, monkeypatch,
+    ):
+        from nanobot.config.schema import ModelPresetConfig
+        from nanobot.providers.fallback_provider import FallbackProvider
+        from nanobot.providers.model_api import ModelAPICapabilities
+        from nanobot.providers.model_options import ModelOptions
+        from nanobot.providers.openai_compat_provider import OpenAICompatProvider
+        from nanobot.providers.openai_responses.converters import convert_messages
+        from nanobot.providers.openai_responses.state import build_responses_state
+        from nanobot.providers.registry import find_by_name
+
+        rc, _ = _make_real_consolidator(tmp_path)
+        openai_spec = find_by_name("openai")
+        session = Session(key="cli:compat-routing")
+        session.add_message("user", "first")
+        session.add_message("assistant", "done")
+        _, items = convert_messages(session.get_text_history())
+
+        # 1. Explicit chat_completions preference, open circuit, or disabled route_reasoning
+        # must choose the portable full-history request instead of failing on requires_conversation_state.
+        for case in ("chat_only", "circuit_open", "reasoning_off"):
+            model = "gpt-4o" if case == "reasoning_off" else "gpt-5-chat"
+            provider = OpenAICompatProvider(
+                api_key="sk-test", default_model=model, spec=openai_spec,
+                model_api=(
+                    ModelAPICapabilities(("chat_completions",), "chat_completions")
+                    if case == "chat_only" else None
+                ),
+            )
+            if case == "circuit_open":
+                for _ in range(3):
+                    provider._record_responses_failure(model, None)
+            state = build_responses_state(
+                provider=provider._responses_state_provider(), model=model,
+                input_items=items, output_items=[],
+            )
+            state.payload["context_tokens"] = 100
+            session.provider_state = state
+            captured = AsyncMock(return_value=LLMResponse(content="Portable checkpoint."))
+            monkeypatch.setattr(provider, "chat_stream_with_retry", captured)
+            rt = LLMRuntime.capture(provider, model, context_window_tokens=16384)
+            if case == "reasoning_off":
+                rt = rt.with_model_options(ModelOptions(reasoning_effort="none"))
+            assert await rc.archive_session(session, archive_end=2, runtime=rt) == "Portable checkpoint."
+            req = captured.await_args.kwargs
+            assert req["provider_context"] is None, case
+            assert [m["role"] for m in req["messages"]] == ["system", "user", "assistant", "user"], case
+
+        # 2. When route_reasoning IS active for the runtime, the saved state resumes cleanly.
+        routed = OpenAICompatProvider(api_key="sk-test", default_model="gpt-4o", spec=openai_spec)
+        state = build_responses_state(
+            provider=routed._responses_state_provider(), model="gpt-4o",
+            input_items=items, output_items=[],
+        )
+        state.payload["context_tokens"] = 100
+        session.provider_state = state
+        captured = AsyncMock(return_value=LLMResponse(content="Native checkpoint."))
+        monkeypatch.setattr(routed, "chat_stream_with_retry", captured)
+        rt = LLMRuntime.capture(routed, "gpt-4o", context_window_tokens=16384).with_model_options(
+            ModelOptions(reasoning_effort="high"),
+        )
+        assert await rc.archive_session(session, archive_end=2, runtime=rt) == "Native checkpoint."
+        assert captured.await_args.kwargs["provider_context"].requires_conversation_state is True
+
+        # 3. FallbackProvider must skip incompatible fallbacks on a delta-only archive request.
+        primary = MagicMock(aclose=AsyncMock())
+        primary.provider_name = "openai"
+        primary.get_default_model.return_value = "gpt-5"
+        primary.generation = GenerationSettings(max_tokens=100)
+        primary.supports_images = True
+        primary.can_resume_conversation_state.return_value = True
+        primary.supports_native_compaction.return_value = False
+        primary._image_input_error.return_value = None
+        primary.chat_stream_with_retry = AsyncMock(
+            return_value=LLMResponse(content="upstream 503", finish_reason="error", error_status_code=503),
+        )
+        fallback = MagicMock(aclose=AsyncMock())
+        fallback.can_resume_conversation_state.return_value = False
+        fallback.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="bad summary"))
+        wrapper = FallbackProvider(
+            primary=primary,
+            fallback_presets=[ModelPresetConfig(model="claude-sonnet-4-6")],
+            provider_factory=lambda _preset: fallback,
+        )
+        rt = LLMRuntime.capture(wrapper, "gpt-5", context_window_tokens=4096)
+        with pytest.raises(ArchiveError):
+            await rc.archive_session(session, archive_end=2, runtime=rt)
+        fallback.chat_stream_with_retry.assert_not_awaited()
+        fallback.aclose.assert_awaited_once()
+
+    @pytest.mark.asyncio
     async def test_idle_compaction_events_and_failure_preservation(
         self, tmp_path, mock_provider, runtime,
     ):

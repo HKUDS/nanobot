@@ -660,6 +660,15 @@ class MemoryArchiver:
         self._get_tool_definitions = get_tool_definitions
         self._resolve_prompt_context = resolve_prompt_context
 
+    @staticmethod
+    def _leading_instruction_messages(history: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        instructions: list[dict[str, Any]] = []
+        for message in history:
+            if message.get("role") not in {"system", "developer"}:
+                break
+            instructions.append(dict(message))
+        return instructions
+
     async def archive(
         self,
         source_messages: list[dict[str, Any]],
@@ -689,11 +698,7 @@ class MemoryArchiver:
         state_messages: list[dict[str, Any]] = []
         call_tools = request_tools
         if provider_state is not None:
-            instruction_messages: list[dict[str, Any]] = []
-            for message in history:
-                if message.get("role") not in {"system", "developer"}:
-                    break
-                instruction_messages.append(dict(message))
+            instruction_messages = self._leading_instruction_messages(history)
             request_messages = [*instruction_messages, prompt_message]
             state_controller = ProviderConversationStateController(
                 provider=runtime.provider,
@@ -701,6 +706,7 @@ class MemoryArchiver:
                 messages=state_messages,
                 state=provider_state,
                 session_id=session_key,
+                reasoning_effort=runtime.generation.reasoning_effort,
             )
             state_messages.append(dict(prompt_message))
             provider_context = state_controller.prepare_request(
@@ -853,7 +859,7 @@ class MemoryArchiver:
         tools = self._get_tool_definitions()
         state = session.provider_state
         if (state is not None and archive_end == len(session.messages)
-                and runtime.provider.can_resume_conversation_state(state, runtime.model)
+                and runtime.can_resume_conversation_state(state)
                 and await asyncio.to_thread(responses_state_covers_history, state, messages)):
             # Keep the original input budget. If the native state cannot be sized
             # safely, try the fully budgeted portable request instead.
@@ -861,8 +867,8 @@ class MemoryArchiver:
             prompt = render_template("agent/consolidator_archive.md", strip=True, archive_count=len(messages))
             added, _ = await asyncio.to_thread(
                 estimate_prompt_tokens_chain, runtime.provider, runtime.model,
-                [m for m in history_messages if m.get("role") in {"system", "developer"}]
-                + [{"role": "user", "content": prompt}], None,
+                [*self._leading_instruction_messages(history_messages), {"role": "user", "content": prompt}],
+                None,
             )
             if used > 0 and used + added <= input_token_budget:
                 return await self.archive(

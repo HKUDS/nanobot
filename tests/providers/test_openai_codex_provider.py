@@ -1345,3 +1345,19 @@ async def test_codex_native_compaction_terminal_survives_cancellation(monkeypatc
                 assert all(notice.reason == "provider_native" for notice in notices)
                 assert len({notice.compaction_id for notice in notices}) == 1
                 assert requests == (["compaction", "generation"] if cancel_during == "generation" else ["compaction"])
+
+
+@pytest.mark.asyncio
+async def test_codex_rejects_required_conversation_state_without_replay(monkeypatch) -> None:
+    provider = OpenAICodexProvider(default_model="openai-codex/gpt-5.6-sol")
+    monkeypatch.setattr(
+        "nanobot.providers.openai_codex_provider.get_codex_token",
+        lambda **_kwargs: (_ for _ in ()).throw(AssertionError("must not fetch token")),
+    )
+    for call in (provider.chat, provider.chat_stream):
+        result = await call(
+            [{"role": "user", "content": "summarize"}],
+            provider_context=provider_base.ProviderCallContext(requires_conversation_state=True),
+        )
+        assert result.finish_reason == "error"
+        assert result.error_should_retry is False

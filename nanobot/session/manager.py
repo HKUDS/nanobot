@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Literal, TypedDict, TypeVar, cast
 from uuid import uuid4
 
-from nanobot.agent.archive_receipt import ARCHIVE_RECEIPT_KEY
 from nanobot.providers.base import ProviderConversationState
 from nanobot.runtime_context import (
     RUNTIME_CONTEXT_HISTORY_META,
@@ -38,6 +37,7 @@ if TYPE_CHECKING:
 _T = TypeVar("_T")
 SESSION_CACHE_MAX_SIZE = 128
 _SESSION_PREVIEW_MAX_CHARS = 120
+ARCHIVE_RECEIPT_KEY = "_archive_request_receipt"
 EDIT_RECEIPT_KEY = "history_edit_receipt"
 GENERATION_HISTORY_KEYS = frozenset({
     ARCHIVE_RECEIPT_KEY, "_stopped_at_iteration_limit", "webui_recovery",

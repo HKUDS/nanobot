@@ -430,3 +430,13 @@ async def test_chat_stream_text_tool_calls_and_errors() -> None:
     err_res = await provider.chat_stream([{"role": "user", "content": "Hi"}])
     assert "Connection failed" in err_res.content
     assert err_res.finish_reason == "error"
+
+    # Delta-only archive requests must never be sent without replayed state
+    for method in (provider.chat, provider.chat_stream):
+        provider._client.responses.create = AsyncMock(side_effect=AssertionError("must not call SDK"))
+        res = await method(
+            [{"role": "user", "content": "summarize"}],
+            provider_context=ProviderCallContext(requires_conversation_state=True),
+        )
+        assert res.finish_reason == "error" and res.error_should_retry is False
+        provider._client.responses.create.assert_not_awaited()

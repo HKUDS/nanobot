@@ -9,10 +9,10 @@ from dataclasses import asdict
 from itertools import islice
 from typing import TYPE_CHECKING, Any, TypedDict, cast
 
+from nanobot.session.manager import ARCHIVE_RECEIPT_KEY as ARCHIVE_RECEIPT_KEY
+
 if TYPE_CHECKING:
     from nanobot.utils.llm_runtime import LLMRuntime
-
-ARCHIVE_RECEIPT_KEY = "_archive_request_receipt"
 
 
 class ArchiveReceipt(TypedDict):
