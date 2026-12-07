@@ -535,14 +535,12 @@ class WebSocketChannel(BaseChannel):
         self,
         connection: ServerConnection,
         event: str,
-        *,
-        on_sent: Callable[[], None] | None = None,
         **fields: Any,
     ) -> None:
         payload: dict[str, Any] = {"event": event}
         payload.update(fields)
         raw = json.dumps(payload, ensure_ascii=False)
-        await self._safe_send_to(connection, raw, label=f" {event} ", on_sent=on_sent)
+        await self._safe_send_to(connection, raw, label=f" {event} ")
 
     @classmethod
     def default_config(cls) -> dict[str, Any]:

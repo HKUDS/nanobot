@@ -123,8 +123,6 @@ class WebUICommandTransport(Protocol):
         self,
         connection: ServerConnection,
         event: str,
-        *,
-        on_sent: Callable[[], None] | None = None,
         **fields: Any,
     ) -> None: ...
 
@@ -134,6 +132,7 @@ class WebUICommandTransport(Protocol):
         raw: str,
         *,
         label: str = "",
+        on_sent: Callable[[], None] | None = None,
     ) -> None: ...
 
     async def webui_dispatch_message(
@@ -1382,25 +1381,14 @@ class WebUICommandRouter:
         message: str | None = None,
         on_sent: Callable[[], None] | None = None,
     ) -> None:
+        payload: dict[str, Any] = {"event": "webui_response", "request_id": request_id, "ok": status is None}
         if status is None:
-            await self._transport.webui_send_event(
-                connection,
-                "webui_response",
-                on_sent=on_sent,
-                request_id=request_id,
-                ok=True,
-                result=result,
-            )
-            return
-        await self._transport.webui_send_event(
-            connection,
-            "webui_response",
-            request_id=request_id,
-            ok=False,
-            error={
-                "status": status,
-                "message": message or "WebUI mutation failed",
-            },
+            payload["result"] = result
+        else:
+            payload["error"] = {"status": status, "message": message or "WebUI mutation failed"}
+        await self._transport.webui_send_raw(
+            connection, json.dumps(payload, ensure_ascii=False), label=" webui_response ",
+            on_sent=on_sent if status is None else None,
         )
 
     async def close(self) -> None:
