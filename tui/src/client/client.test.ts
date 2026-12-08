@@ -1106,7 +1106,7 @@ describe("gateway protocol", () => {
             { role: "user", content: "hello", turnId: "turn-1", editSourceId: "user:turn-1" },
             { role: "assistant", content: "hi", forkIndex: 1 },
           ],
-          hasMoreBefore: true, beforeCursor: "older-1", userMessageOffset: 0,
+          hasMoreBefore: true, beforeCursor: "older-1",
         })
         expect(requested).toContain("before=newer-page")
       })
@@ -1152,14 +1152,10 @@ describe("gateway protocol", () => {
       },
     })))) as unknown as typeof fetch, async () => {
       expect(await fetchSessionContext("http://nanobot.test", "secret", "chat")).toEqual({
-        totalMessages: 24,
         archivedMessages: 16,
         replayMessages: 10,
-        estimatedReplayTokens: 2048,
-        estimatedSummaryTokens: 128,
         estimatedSessionTokens: 2176,
         archivedSummary: "Older work was compacted.",
-        archivedSummaryAt: "2026-08-13T10:00:00Z",
         lastUsage: {
           prompt_tokens: 1200,
           completion_tokens: 80,
@@ -1255,7 +1251,6 @@ describe("gateway protocol", () => {
         expect(await fetchAvailableSkills("http://nanobot.test", "secret")).toEqual([{
           name: "verify",
           description: "Verify public behavior",
-          source: "builtin",
         }])
         expect(authorization).toBe("Bearer secret")
       })
@@ -1306,7 +1301,6 @@ describe("gateway protocol", () => {
         chatId: "chat-1",
         title: "Pinned release",
         preview: "Prepare the release",
-        createdAt: "2026-08-12T10:00:00Z",
         updatedAt: "2026-08-13T10:00:00Z",
         runStartedAt: 123,
         modelPreset: "Deep Research",

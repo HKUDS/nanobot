@@ -12,7 +12,7 @@ import string
 import time
 import uuid
 from collections import deque
-from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Iterable
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from ipaddress import ip_address
 from typing import TYPE_CHECKING, Any, TypeVar, cast
@@ -1448,13 +1448,6 @@ class OpenAICompatProvider(LLMProvider):
             usage=self._extract_usage(response_map),
             reasoning_content=reasoning_content if isinstance(reasoning_content, str) else None,
         )
-
-    @classmethod
-    def _parse_chunks(cls, chunks: Iterable[Any]) -> LLMResponse:
-        accumulator = cls._ChatStreamAccumulator(cls)
-        for chunk in chunks:
-            accumulator.add(chunk)
-        return accumulator.finish()
 
     @staticmethod
     def _handle_error(

@@ -260,7 +260,6 @@ export interface HistorySnapshot {
   messages: HistoryMessage[]
   hasMoreBefore: boolean
   beforeCursor: string | null
-  userMessageOffset: number
 }
 
 export interface TokenUsage {
@@ -286,14 +285,10 @@ export interface SessionUsageSnapshot {
 }
 
 export interface SessionContextSnapshot {
-  totalMessages: number
   archivedMessages: number
   replayMessages: number
-  estimatedReplayTokens: number
-  estimatedSummaryTokens: number
   estimatedSessionTokens: number
   archivedSummary: string | null
-  archivedSummaryAt: string | null
   lastUsage: TokenUsage | null
 }
 
@@ -316,7 +311,6 @@ export interface MentionCandidate {
 export interface SkillCandidate {
   name: string
   description: string
-  source: string
 }
 
 export interface MessageOptions {
@@ -349,7 +343,6 @@ export interface SessionSummary {
   handle?: { id: string; name: string }
   title: string
   preview: string
-  createdAt: string | null
   updatedAt: string | null
   runStartedAt: number | null
   modelPreset: string | null

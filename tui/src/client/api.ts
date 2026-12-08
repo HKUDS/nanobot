@@ -274,9 +274,6 @@ export async function fetchHistory(
     beforeCursor: typeof payload.page?.before_cursor === "string"
       ? payload.page.before_cursor
       : null,
-    userMessageOffset: typeof payload.page?.user_message_offset === "number"
-      ? Math.max(0, payload.page.user_message_offset)
-      : 0,
   }
 }
 
@@ -299,16 +296,10 @@ export async function fetchSessionContext(
   const value = await response.json() as Record<string, unknown>
   const number = (key: string) => typeof value[key] === "number" ? value[key] as number : 0
   return {
-    totalMessages: number("total_messages"),
     archivedMessages: number("archived_messages"),
     replayMessages: number("replay_messages"),
-    estimatedReplayTokens: number("estimated_replay_tokens"),
-    estimatedSummaryTokens: number("estimated_summary_tokens"),
     estimatedSessionTokens: number("estimated_session_tokens"),
     archivedSummary: typeof value.archived_summary === "string" ? value.archived_summary : null,
-    archivedSummaryAt: typeof value.archived_summary_at === "string"
-      ? value.archived_summary_at
-      : null,
     lastUsage: isTokenUsage(value.last_usage) ? value.last_usage : null,
   }
 }
@@ -360,7 +351,6 @@ export async function fetchAvailableSkills(
     return [{
       name: value.name,
       description: typeof value.description === "string" ? value.description : value.name,
-      source: typeof value.source === "string" ? value.source : "unknown",
     }]
   })
 }
@@ -437,7 +427,6 @@ export async function fetchSessions(
         ? titleOverride
         : typeof value.title === "string" ? value.title : "",
       preview: typeof value.preview === "string" ? value.preview : "",
-      createdAt: typeof value.created_at === "string" ? value.created_at : null,
       updatedAt: typeof value.updated_at === "string" ? value.updated_at : null,
       runStartedAt: typeof value.run_started_at === "number" ? value.run_started_at : null,
       modelPreset: typeof value.model_preset === "string" && value.model_preset.trim()

@@ -51,7 +51,6 @@ def _make_session(
 def _make_autocompact(
     ttl: int = 15,
     sessions: SessionManager | None = None,
-    consolidator: MagicMock | None = None,
 ) -> AutoCompact:
     """Create an AutoCompact with mock dependencies."""
     if sessions is None:
@@ -59,9 +58,8 @@ def _make_autocompact(
         sessions.get_or_create.return_value = Session(key="cli:test")
     if isinstance(sessions, MagicMock):
         sessions.state.get = AsyncMock(side_effect=lambda key: sessions.get_or_create(key))
-    if consolidator is None:
-        consolidator = MagicMock()
-        consolidator.compact_idle_session = AsyncMock(return_value="Summary.")
+    consolidator = MagicMock()
+    consolidator.compact_idle_session = AsyncMock(return_value="Summary.")
     return AutoCompact(
         sessions=sessions,
         consolidator=consolidator,

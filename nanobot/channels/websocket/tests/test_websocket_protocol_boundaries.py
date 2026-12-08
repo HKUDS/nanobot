@@ -2,10 +2,8 @@ from __future__ import annotations
 
 import pytest
 
-from nanobot.channels.websocket.runtime import (
-    _is_valid_chat_id,
-    _parse_envelope,
-)
+from nanobot.channels.websocket.runtime import _parse_envelope
+from nanobot.webui.session_identity import is_valid_webui_chat_id
 
 
 def test_chat_id_validator_accepts_only_compact_capability_keys() -> None:
@@ -27,9 +25,9 @@ def test_chat_id_validator_accepts_only_compact_capability_keys() -> None:
     ]
 
     for value in valid:
-        assert _is_valid_chat_id(value), value
+        assert is_valid_webui_chat_id(value), value
     for value in invalid:
-        assert not _is_valid_chat_id(value), repr(value)
+        assert not is_valid_webui_chat_id(value), repr(value)
 
 
 @pytest.mark.parametrize(

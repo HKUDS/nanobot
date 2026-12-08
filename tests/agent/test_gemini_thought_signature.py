@@ -8,6 +8,7 @@ parse → serialize round-trip so the model can continue reasoning.
 from unittest.mock import patch
 
 from openai.types.chat import ChatCompletion, ChatCompletionChunk
+from providers.stream_helpers import parse_chunks
 
 from nanobot.providers.base import ToolCallRequest
 from nanobot.providers.openai_compat_provider import OpenAICompatProvider
@@ -187,7 +188,7 @@ def test_parse_and_chunks_preserve_extra_content_and_deduplicate_ids() -> None:
             }]},
         }],
     })
-    sdk_chunk_res = OpenAICompatProvider._parse_chunks([sdk_chunk])
+    sdk_chunk_res = parse_chunks([sdk_chunk])
     stc = sdk_chunk_res.tool_calls[0]
     assert stc.extra_content == GEMINI_EXTRA
     assert stc.provider_specific_fields == {"provider_tag": "opaque"}
@@ -197,7 +198,7 @@ def test_parse_and_chunks_preserve_extra_content_and_deduplicate_ids() -> None:
     assert spayload["provider_specific_fields"] == {"provider_tag": "opaque"}
     assert spayload["function"]["provider_specific_fields"] == {"inner": "value"}
 
-    dict_chunk_res = OpenAICompatProvider._parse_chunks([{
+    dict_chunk_res = parse_chunks([{
         "choices": [{
             "finish_reason": "tool_calls",
             "delta": {

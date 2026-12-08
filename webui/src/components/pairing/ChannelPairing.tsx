@@ -11,13 +11,11 @@ const PAIRING_IDLE_POLL_INTERVAL_MS = 15_000;
 const PAIRING_DISMISS_SNOOZE_MS = 30_000;
 
 export type ChannelPairingContextValue = {
-  pendingCount: number;
   snoozedPendingCount: number;
   reopenPairing: () => void;
 };
 
 const ChannelPairingContext = createContext<ChannelPairingContextValue>({
-  pendingCount: 0,
   snoozedPendingCount: 0,
   reopenPairing: () => {},
 });
@@ -166,10 +164,9 @@ export function ChannelPairingProvider({ children }: { children?: ReactNode }) {
 
   const snoozedPendingCount = visiblePairingRequests.length === 0 ? pairingRequests.length : 0;
   const contextValue = useMemo<ChannelPairingContextValue>(() => ({
-    pendingCount: pairingRequests.length,
     snoozedPendingCount,
     reopenPairing,
-  }), [pairingRequests.length, reopenPairing, snoozedPendingCount]);
+  }), [reopenPairing, snoozedPendingCount]);
 
   return (
     <ChannelPairingContext.Provider value={contextValue}>
@@ -187,8 +184,4 @@ export function ChannelPairingProvider({ children }: { children?: ReactNode }) {
       ) : null}
     </ChannelPairingContext.Provider>
   );
-}
-
-export function ChannelPairing() {
-  return <ChannelPairingProvider />;
 }

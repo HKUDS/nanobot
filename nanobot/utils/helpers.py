@@ -459,18 +459,15 @@ def _render_tool_result_reference(
     *,
     original_size: int,
     preview: str,
-    truncated_preview: bool,
     max_chars: int | None = None,
 ) -> str:
     result = (
         f"[tool output persisted]\n"
         f"Full output saved to workspace path: {reference_path}\n"
         f"Original size: {original_size} chars\n"
-        f"Preview:\n{preview}"
+        f"Preview:\n{preview}\n...\nPreview is also truncated."
+        "\nResult truncated. Read the saved file if you need the complete output."
     )
-    if truncated_preview:
-        result += "\n...\nPreview is also truncated."
-    result += "\nResult truncated. Read the saved file if you need the complete output."
     if max_chars and len(result) > max_chars:
         result = f"[truncated: {reference_path}]"
     return result
@@ -525,7 +522,7 @@ def maybe_persist_tool_result(
 
     reference_path = str(path.resolve())
     overhead = len(_render_tool_result_reference(
-        reference_path, original_size=len(content), preview="", truncated_preview=True,
+        reference_path, original_size=len(content), preview="",
     ))
     available = max(0, max_chars - overhead)
     separator = "\n...\n"
@@ -539,7 +536,6 @@ def maybe_persist_tool_result(
         reference_path,
         original_size=len(content),
         preview=preview,
-        truncated_preview=True,
         max_chars=max_chars,
     )
 

@@ -67,7 +67,6 @@ export interface AgentSettingsDraft {
   extraQuery: string;
   extraBody: string;
   timezone: string;
-  toolHintMaxLength: number;
 }
 
 function modelPresetValue(payload: SettingsPayload): string {
@@ -113,7 +112,6 @@ export const DEFAULT_AGENT_SETTINGS_DRAFT: AgentSettingsDraft = {
   extraQuery: "",
   extraBody: "",
   timezone: "UTC",
-  toolHintMaxLength: 40,
 };
 
 export function agentDraftFromPayload(
@@ -142,7 +140,6 @@ export function agentDraftFromPayload(
     extraQuery: providerJsonValue(activePreset?.extra_query),
     extraBody: providerJsonValue(activePreset?.extra_body),
     timezone: payload.agent.timezone,
-    toolHintMaxLength: payload.agent.tool_hint_max_length,
   };
 }
 

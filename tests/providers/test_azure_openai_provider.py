@@ -65,9 +65,7 @@ async def azure_wire_requests(monkeypatch):
                 await client.aclose()
 
 
-def _make_sdk_response(
-    content="Hello!", tool_calls=None, status="completed", usage=None,
-):
+def _make_sdk_response(content="Hello!", tool_calls=None):
     """Build a mock that quacks like an openai Response object."""
     resp = MagicMock()
     resp.model_dump = MagicMock(return_value={
@@ -81,12 +79,8 @@ def _make_sdk_response(
                 "arguments": tc["arguments"],
             } for tc in (tool_calls or [])]),
         ],
-        "status": status,
-        "usage": {
-            "input_tokens": (usage or {}).get("input_tokens", 10),
-            "output_tokens": (usage or {}).get("output_tokens", 5),
-            "total_tokens": (usage or {}).get("total_tokens", 15),
-        },
+        "status": "completed",
+        "usage": {"input_tokens": 10, "output_tokens": 5, "total_tokens": 15},
     })
     return resp
 
