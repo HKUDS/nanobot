@@ -41,7 +41,7 @@ Bundled channel marks in `public/brand/channels/` use the SVG paths and brand co
 | `src/components/settings/shared/` | Reusable settings-specific compositions | Settings rows/groups, feature editors, provider controls |
 | `src/components/settings/` | Settings feature screens and their controllers | Models, capabilities, channels, automations |
 | `src/components/remote/` | Host selection and connection interfaces | Host switcher, pairing and remote connections |
-| `src/components/pairing/` | Chat-channel pairing requests, approval lifecycle, and code input | `ChannelPairing`, `PairingCodePopup` |
+| `src/components/pairing/` | Chat-channel pairing requests, approval lifecycle, and code input | `ChannelPairingProvider`, `PairingCodePopup` |
 | `src/components/workbench/` | Pane layout and its interaction model | `PaneWorkbench` |
 | `src/icons/` | Bespoke nanobot icon system (`16×16` and `24×24` SVGs and React components) | `index.tsx`, `factory.tsx`, `svg/*.svg` |
 | `src/components/icons/` | Stateful animated icon wrappers | `ThemeToggleIcon.tsx` |
