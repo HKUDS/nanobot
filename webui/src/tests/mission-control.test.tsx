@@ -361,10 +361,13 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     const onSelectTemp = vi.fn();
     const tempSession = { key: "websocket:temp", channel: "websocket", chatId: "temp", createdAt: null,
       updatedAt: null, preview: "Private draft" };
-    render(topBar({ temporarySessions: [tempSession], onCloseTemporaryChat, onSelectSession: onSelectTemp }));
+    const intelligence = buildFixture([{ ...tempSession, kind: "channel", key: "telegram:42", channel: "telegram", chatId: "channel.dGVsZWdyYW06NDI", title: "Telegram group" }]);
+    render(topBar({ intelligence, activeSession: null, activeTemporaryTitle: "Other draft", temporarySessions: [tempSession], onCloseTemporaryChat, onSelectSession: onSelectTemp }));
     screen.getByRole("button", { name: "Switch session" }).focus();
     await user.keyboard("{ArrowDown}");
     expect(screen.getByRole("menuitem", { name: "New topic" })).toHaveFocus();
+    expect(screen.queryByRole("menuitem", { name: "Telegram group" })).toBeNull();
+    expect(screen.getByRole("menuitem", { name: /Fix arm64 cache/ })).toBeInTheDocument();
     await user.keyboard("{ArrowDown}");
     expect(screen.getByRole("menuitem", { name: "Private draft" })).toHaveFocus();
     await user.keyboard("{ArrowDown}");

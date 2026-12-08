@@ -557,7 +557,7 @@ export function MissionControlView({
                   role="tab"
                   aria-selected={selected}
                   onClick={(event) => {
-                    setScope(selected ? "all" : entry.scope);
+                    setScope(entry.scope);
                     centerTabInRail(event.currentTarget);
                   }}
                   className={cn(

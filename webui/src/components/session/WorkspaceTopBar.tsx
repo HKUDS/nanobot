@@ -324,9 +324,8 @@ export function WorkspaceTopBar({
   const inChannelWorkspace = (inChat && channelChat) || (view === "overview" && typeof overviewScope === "object" && isChannelWorkspace(overviewScope.projectId));
   const activeScope: OverviewScope = activeSession ? { projectId: activeSession.project.id } : "all";
   const currentProjectSessions = useMemo(() => {
-    if (!activeSession) return intelligence.open;
-    const match = intelligence.projects.find((group) => group.project.id === activeSession.project.id);
-    return match ? match.openSessions : intelligence.open;
+    if (!activeSession) return intelligence.open.filter(item => item.session.kind !== "channel");
+    return intelligence.projects.find(group => group.project.id === activeSession.project.id)?.openSessions ?? [];
   }, [activeSession, intelligence.open, intelligence.projects]);
 
   const otherSessions = currentProjectSessions.filter(item => item.session.key !== activeKey).slice(0, 20);

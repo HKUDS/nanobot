@@ -77,6 +77,7 @@ async function openChannel(name: string) {
 const historyPath = (key: string) => `/api/sessions/${encodeURIComponent(key)}/webui-thread`;
 const workspaceScope = { project_path: "/code/shared", project_name: "Shared", access_mode: "restricted", restrict_to_workspace: true };
 const nativeRow = { key: NATIVE_KEY, title: "Native topic", archived: false, created_at: timestamp, updated_at: timestamp, workspace_scope: workspaceScope };
+const generalRow = { ...nativeRow, key: "websocket:general", title: "General topic", workspace_scope: { ...workspaceScope, project_path: "" } };
 function makeCatalog() {
   return [nativeRow, ...[CATS, DOGS, WORK, DM].map((session, index) => ({
     key: session.key, kind: "channel", chat_id: session.id, archived: false, title: session.title,
@@ -212,6 +213,7 @@ it("streams WebUI sends by alias and reloads channel-origin turns under the cano
 });
 
 it("groups channel chats by platform and preserves native project filters and creation", async () => {
+  catalog.push(generalRow);
   const user = userEvent.setup();
   render(<App />);
   await screen.findByText("Native answer");
@@ -233,6 +235,13 @@ it("groups channel chats by platform and preserves native project filters and cr
   }
   expect(overview.getAllByRole("button", cats)).toHaveLength(1);
   expect(within(overview.getByRole("region", project)).getByText("Native topic")).toBeInTheDocument();
+  const topics = { name: "Topics" };
+  const topicRows = () => within(overview.getByRole("region", topics)).getAllByRole("listitem");
+  expect(topicRows()).toHaveLength(1);
+  expect(topicRows()[0]).toHaveTextContent(generalRow.title);
+  await user.click(overview.getByRole("tab", topics));
+  expect(overview.getAllByRole("region")).toHaveLength(1);
+  expect(topicRows()[0]).toHaveTextContent(generalRow.title);
 
   await user.click(overview.getByRole("tab", telegram));
   expect(overview.getByRole("tab", { ...telegram, selected: true })).toBeInTheDocument();
@@ -252,7 +261,7 @@ it("groups channel chats by platform and preserves native project filters and cr
 
 it("keeps an archived-only channel filter across views and falls back to All when the last channel disappears", async () => {
   const user = userEvent.setup();
-  const archivedNative = { ...nativeRow, key: "websocket:archived-native", title: "Archived native", archived: true };
+  const archivedNative = { ...generalRow, archived: true, title: "Archived native" };
   catalog = [nativeRow, archivedNative, ...catalog.filter(row => row.key === CATS.key).map(row => ({ ...row, archived: true }))];
   render(<App />);
   await screen.findByText("Native answer");
@@ -269,7 +278,10 @@ it("keeps an archived-only channel filter across views and falls back to All whe
   expect(overview.getByRole("tab", { ...telegram, selected: true })).toBeInTheDocument();
   expect(overview.getByRole("button", { name: /^Cat topic prompt/ })).toBeInTheDocument();
   expect(overview.queryByText("Archived native")).not.toBeInTheDocument();
-  await user.click(overview.getByRole("tab", { name: "Shared" }));
+  const topics = overview.getByRole("tab", { name: "Topics" });
+  await user.click(topics);
+  await user.click(topics);
+  expect(topics).toHaveAttribute("aria-selected", "true");
   expect(overview.getByText("Archived native")).toBeInTheDocument();
   expect(overview.queryByRole("button", { name: /^Cat topic prompt/ })).not.toBeInTheDocument();
   await user.click(overview.getByRole("tab", telegram));
