@@ -179,6 +179,12 @@ def pair(
         invitation = read_request(request)
         host_key = " ".join(Path("/etc/ssh/ssh_host_ed25519_key.pub").read_text().split()[:2])
         if config is None:
+            from nanobot.cli.runtime_config import resolve_launch_selectors
+
+            remembered_config, _ = resolve_launch_selectors(None, None)
+            if remembered_config is not None:
+                config = Path(remembered_config)
+        if config is None:
             from nanobot.webui.remote_discovery import (
                 _LOCATE,  # pyright: ignore[reportPrivateUsage]
                 RemoteInspection,

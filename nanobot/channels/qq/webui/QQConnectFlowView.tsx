@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Check } from "lucide-react";
+import { Check } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { channelTranslator } from "@/channel-plugins/i18n";

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import platform
+import re
 import time
 from pathlib import Path
 
@@ -11,12 +12,40 @@ import pytest
 
 def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption("--timing-report", help="Write phase timings as JSON, with one file per worker")
+    parser.addoption("--shard", help="Run a deterministic 1-based slice of collected items, e.g. 1/2")
+
+
+def _parse_shard(spec: str) -> tuple[int, int]:
+    match = re.fullmatch(r"([1-9]\d*)/([1-9]\d*)", spec)
+    if not match:
+        raise pytest.UsageError(f"Invalid --shard value {spec!r}; expected INDEX/COUNT (for example 1/2)")
+    index, count = int(match.group(1)), int(match.group(2))
+    if index > count:
+        raise pytest.UsageError(f"Invalid --shard value {spec!r}; shard index exceeds shard count")
+    return index, count
 
 
 def pytest_configure(config: pytest.Config) -> None:
     path = config.getoption("--timing-report")
     if path:
         config.pluginmanager.register(_TimingReport(config, Path(path)), "phase-timing-report")
+    shard = config.getoption("--shard")
+    if shard:
+        index, count = _parse_shard(shard)
+        config.pluginmanager.register(_ShardSelection(index, count), "pytest-ci-shard")
+
+
+class _ShardSelection:
+    def __init__(self, index: int, count: int) -> None:
+        self.index = index
+        self.count = count
+
+    def pytest_collection_modifyitems(self, items: list[pytest.Item]) -> None:
+        selected = items[self.index - 1 :: self.count]
+        deselected = [item for idx, item in enumerate(items) if idx % self.count != self.index - 1]
+        if deselected:
+            items[0].config.hook.pytest_deselected(items=deselected)
+        items[:] = selected
 
 
 class _TimingReport:

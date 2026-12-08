@@ -210,6 +210,10 @@ Eden AI exposes an OpenAI-compatible chat-completions endpoint at `https://api.e
 
 Nanobot sends the model ID unchanged, including its provider prefix. Use Eden AI's [model listing](https://www.edenai.co/docs/v3/llms/listing-models) to choose a currently available model. The WebUI can also load that catalog after the Eden AI API key is saved under **Settings → Models**.
 
+### AI/ML API Gateway
+
+Select **aimlapi.com** in **Settings → Models**, add your API key, and choose a chat model from its catalog. For manual configuration, use `providers.aimlapiGateway.apiKey`, set the preset's `provider` to `aimlapi_gateway`, and use the full catalog model ID, such as `openai/gpt-5` or `aimlapi/dynamic-router`. The default endpoint is `https://api.aimlapi.com/v1`; you may override `apiBase` with a compatible endpoint. An existing custom provider named `aimlapi` remains separate.
+
 ### OpenCode Zen and Go
 
 OpenCode Zen and OpenCode Go are OpenCode-managed gateways for coding-agent models. They share `OPENCODE_API_KEY`, but use separate provider config keys and default base URLs in nanobot.

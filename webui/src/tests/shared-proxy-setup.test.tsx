@@ -125,7 +125,9 @@ describe("Inline shared proxy setup", () => {
     const { parent, setup } = await openMcpSetup();
     const input = within(setup).getByRole("textbox");
     const save = within(setup).getByRole("button", { name: "Save" });
-    expect(save).toBeDisabled();
+    fireEvent.click(save);
+    expect(input).toHaveAccessibleDescription("Enter a proxy address.");
+    expect(requestMutationMock).not.toHaveBeenCalled();
     fireEvent.change(input, { target: { value: "bad-address" } });
     requestMutationMock.mockRejectedValueOnce(new Error("Unsupported proxy scheme"));
     fireEvent.click(save);

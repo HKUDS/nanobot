@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import sqlite3
 import threading
+from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
@@ -11,16 +12,19 @@ from dataclasses import fields, replace
 from datetime import datetime
 from typing import Any, TypeVar, cast
 
-from nanobot.bus.events import InboundMessage
+from nanobot.bus.events import INBOUND_META_TURN_ID, InboundMessage
 from nanobot.session.display_history import HistoryFact, HistoryImport, HistoryKind, HistoryReader
 from nanobot.session.keys import is_dream_session
 from nanobot.session.manager import (
+    EDIT_RECEIPT_KEY,
+    GENERATION_HISTORY_KEYS,
     Session,
     SessionIdentity,
     SessionInfo,
     SessionPolicy,
     fork_session,
 )
+from nanobot.session.snapshot_capacity import snapshot_capacity
 from nanobot.session.sqlite_store import SessionConflictError, SqliteSessionStore
 from nanobot.session.types import PARENT_SESSION_KEY, SessionTypes
 from nanobot.utils.cancellation import shield_and_drain
@@ -33,6 +37,15 @@ _DEFAULT_CAPACITY = 64
 _DEFAULT_WORKERS = 4
 
 
+InputLocator = Callable[[Session, HistoryReader], tuple[int, int, int, HistoryFact]]
+
+
+class EditError(ValueError):
+    def __init__(self, code: str) -> None:
+        self.code = code
+        super().__init__(code)
+
+
 class SessionOperationQueueFullError(RuntimeError):
     """The bounded session owner cannot admit another operation."""
 
@@ -43,9 +56,10 @@ class SessionState:
     Operations load and change private state under the store transaction lock.
     Only detached reads leave this boundary. Model calls, tool execution, and
     event publication must happen outside these short operations.
-    One writer queues SQLite mutations before they can compete for its lock;
-    readers use separate worker connections. Ordered operations retain key and
-    barrier ordering; display snapshots can read already committed metadata.
+    One writer queues logical mutations; readers use separate worker connections.
+    Ordered operations retain key and barrier ordering; display snapshots can
+    read already committed metadata. Physical archive maintenance is opportunistic
+    and commits only if the store still finds the same eligible data.
     """
 
     def __init__(
@@ -65,7 +79,8 @@ class SessionState:
         )
         self._store = store
         self._on_delete = on_delete
-        self._snapshots: dict[str, Session] = {}
+        self._snapshot_capacity = snapshot_capacity()
+        self._snapshots: OrderedDict[str, Session] = OrderedDict()
         self._transients: dict[str, Session] = {}
         self._policies: dict[str, SessionPolicy] = {}
         # Process-local deletion tombstones reject late key-only mutations. An
@@ -169,10 +184,14 @@ class SessionState:
             )
 
         self._admitted += 1
-        if key is None:
-            predecessors = tuple(self._pending) if barrier else ()
+        if key is None and not barrier:
+            predecessors = ()
         else:
-            ordered = [self._key_tails[item] for item in keys if item in self._key_tails]
+            # Committed-snapshot readers belong to the shutdown drain, not the ordering chain.
+            if key is None:
+                ordered = list(self._key_tails.values())
+            else:
+                ordered = [self._key_tails[item] for item in keys if item in self._key_tails]
             if self._global_tail is not None:
                 ordered.append(self._global_tail)
             predecessors = tuple(dict.fromkeys(ordered))
@@ -288,6 +307,7 @@ class SessionState:
                         session.revision,
                         session.generation,
                     ):
+                        self._snapshots.move_to_end(key)
                         return replace(session, messages=list(cached.messages))
                 return self._store.load(key)
             return session
@@ -335,8 +355,9 @@ class SessionState:
                     return
                 session = replace(session, messages=cached.messages)
             self._snapshots[session.key] = self._working(session)
-            if len(self._snapshots) > 128:
-                self._snapshots.pop(next(iter(self._snapshots)))
+            self._snapshots.move_to_end(session.key)
+            if len(self._snapshots) > self._snapshot_capacity:
+                self._snapshots.popitem(last=False)
 
     @staticmethod
     def _draft(
@@ -354,30 +375,36 @@ class SessionState:
         draft.persisted = present
         return draft
 
+    def _cached_view(self, key: str) -> Session | None:
+        with self._cache_lock:
+            transient = self._transients.get(key)
+            if transient is not None:
+                return transient
+            cached = self._snapshots.get(key)
+            if cached is not None:
+                self._snapshots.move_to_end(key)
+            return cached
+
     def peek(self, key: str) -> Session | None:
         """Return a detached committed view without storage I/O."""
-        with self._cache_lock:
-            session = self._transients.get(key) or self._snapshots.get(key)
+        session = self._cached_view(key)
         # Published records are replaced, never mutated. Copying a stable view
         # outside the lock lets narrow controls read while history is detached.
         return self._draft(session) if session is not None else None
 
     def peek_metadata(self, key: str) -> dict[str, Any] | None:
         """Return detached committed metadata without copying conversation history."""
-        with self._cache_lock:
-            session = self._transients.get(key) or self._snapshots.get(key)
+        session = self._cached_view(key)
         return deepcopy(session.metadata) if session is not None else None
 
     def peek_identity(self, key: str) -> SessionIdentity | None:
         """Read immutable identity and policy without copying history or checkpoints."""
-        with self._cache_lock:
-            session = self._transients.get(key) or self._snapshots.get(key)
-            return SessionIdentity(session.generation, session.policy) if session is not None else None
+        session = self._cached_view(key)
+        return SessionIdentity(session.generation, session.policy) if session is not None else None
 
     def peek_header(self, key: str) -> Session | None:
         """Read cached policy and metadata without detaching message history."""
-        with self._cache_lock:
-            session = self._transients.get(key) or self._snapshots.get(key)
+        session = self._cached_view(key)
         if session is None:
             return None
         header = replace(
@@ -631,10 +658,13 @@ class SessionState:
         *,
         expected_generation: str | None = None,
         validate_existing: Callable[[Mapping[str, Any]], None] | None = None,
+        on_create: Mapping[str, Any] | None = None,
+        remove: tuple[str, ...] = (),
     ) -> tuple[str, bool]:
         """Open one generation and atomically validate and attach admission metadata."""
         values = deepcopy(dict(updates))
-        if _RESERVED_KEYS.intersection(values):
+        initial = deepcopy(dict(on_create or {}))
+        if _RESERVED_KEYS.intersection((*values, *initial, *remove)):
             raise ValueError("turn state must be changed through turn operations")
 
         def open_session() -> tuple[str, bool]:
@@ -646,7 +676,7 @@ class SessionState:
                         raise SessionConflictError("session does not exist")
                     with self._cache_lock:
                         self._retired.discard(key)
-                    session = Session(key=key)
+                    session = Session(key=key, metadata=initial)
                 elif (
                     expected_generation is not None
                     and session.generation != expected_generation
@@ -654,6 +684,8 @@ class SessionState:
                     raise SessionConflictError("session admission belongs to a replaced session")
                 if not created and validate_existing is not None:
                     validate_existing(session.metadata)
+                for name in remove:
+                    session.metadata.pop(name, None)
                 session.metadata.update(values)
                 header_only = session.policy.persist and session.persisted
                 if header_only:
@@ -844,6 +876,28 @@ class SessionState:
             write=False,
         )
 
+    async def _try_archive_operation(self, operation: Callable[[], _T], *, skipped: _T) -> _T:
+        self._bind_loop()
+        if self._closed or self._pending:
+            return skipped
+        # Compression can take longer than an ordinary session operation. Use
+        # short-lived store connections off the foreground executors; count it
+        # for shutdown, but never consume admission capacity or a key barrier.
+        task = asyncio.create_task(asyncio.to_thread(operation))
+        self._pending.add(task)
+        try:
+            return await shield_and_drain(task)
+        finally:
+            self._pending.discard(task)
+
+    async def archive_candidates(self, cutoff: str) -> list[str]:
+        """Discover cold work, or return an empty batch when the owner is busy."""
+        return await self._try_archive_operation(lambda: self._store.archive_candidates(cutoff), skipped=[])
+
+    async def compress_archived(self, key: str, cutoff: str) -> bool:
+        """Try one physical storage unit without queuing behind foreground work."""
+        return await self._try_archive_operation(lambda: self._store.compress_archived(key, cutoff), skipped=False)
+
     async def archives_imported(self) -> bool:
         if not self._archives_imported and await self._execute(
             None, self._store.archives_imported, operation_name="archives_imported",
@@ -866,11 +920,10 @@ class SessionState:
         self._archives_imported = True
         return imported
 
-    async def set_archived_keys(self, keys: Sequence[str]) -> list[str]:
-        values = list(dict.fromkeys(keys))
-        return await self._execute(
-            None, lambda: self._store.set_archived_keys(values), operation_name="set_archived_keys",
-        )
+    async def set_archived(self, keys: Sequence[str], archived: bool) -> None:
+        values = list(keys)
+        if values:
+            await self._execute(values, lambda: self._store.set_archived(values, archived), operation_name="set_archived")
 
     async def typed_session_headers(self, session_type: str) -> list[tuple[str, dict[str, Any]]]:
         return await self._execute(
@@ -885,6 +938,13 @@ class SessionState:
             operation_name="recovery_candidates", write=False,
         )
 
+    async def list_session_activity(self) -> list[tuple[str, str]]:
+        """Discover idle candidates from committed activity; compaction rechecks the session."""
+        return await self._execute(
+            None, self._store.list_session_activity, operation_name="list_session_activity",
+            write=False, barrier=False,
+        )
+
     async def list_sessions(self) -> list[dict[str, Any]]:
         return await self._execute(
             None,
@@ -897,7 +957,8 @@ class SessionState:
         return await self.query_metadata(lambda rows: rows)
 
     async def query_metadata(
-        self, project: Callable[[list[dict[str, Any]]], _T],
+        self, project: Callable[[list[dict[str, Any]]], _T], *, archived: bool | None = None,
+        keys: Sequence[str] | None = None, webui_only: bool = False,
     ) -> _T:
         """Read one committed display snapshot without waiting for active turns.
 
@@ -908,14 +969,31 @@ class SessionState:
         context = copy_context()
 
         def read() -> _T:
-            return context.run(project, self._store.list_metadata())
+            listing = self._store.list_webui_metadata if webui_only else self._store.list_metadata
+            return context.run(project, listing(archived=archived, keys=keys))
 
-        async def query() -> _T:
-            return await self._run_operation(read, write=False)
+        return await self._execute(None, read, operation_name="query_metadata", write=False, barrier=False)
 
-        return await self._submit(
-            None, query, operation_name="query_metadata", barrier=False,
+    async def webui_history_keys(self) -> list[str]:
+        return await self._execute(
+            None, lambda: [key for key, metadata in self._store.list_webui_key_types()
+                           if self._types.public_history(metadata)],
+            operation_name="webui_history_keys", write=False, barrier=False,
         )
+
+    async def query_webui_catalog(
+        self, project: Callable[[list[dict[str, Any]], list[dict[str, Any]]], _T], *, archived: bool | None = None,
+    ) -> _T:
+        """Validate global handles and display rows from the same committed snapshot."""
+        context = copy_context()
+
+        def read() -> _T:
+            with self._store.transaction(write=False):
+                rows = self._store.list_webui_metadata(archived=archived)
+                headers = self._store.list_handle_metadata() if rows else []
+            return context.run(project, rows, headers)
+
+        return await self._execute(None, read, operation_name="query_webui_catalog", write=False, barrier=False)
 
     async def rename_model_preset(self, old_name: str, new_name: str) -> int:
         """Rename persisted preset references in one owner-serialized transaction."""
@@ -940,14 +1018,14 @@ class SessionState:
 
         def read() -> tuple[dict[str, str], dict[str, str]]:
             return self._store.run_read(
-                lambda: allocate_session_handles(self._store.list_metadata(), self._types),
+                lambda: allocate_session_handles(self._store.list_handle_metadata(), self._types),
             )
 
         def allocate() -> dict[str, str]:
             changed: list[str] = []
 
             def write() -> dict[str, str]:
-                names, updates = allocate_session_handles(self._store.list_metadata(), self._types)
+                names, updates = allocate_session_handles(self._store.list_handle_metadata(), self._types)
                 for key, name in updates.items():
                     if self._store.update_metadata(
                         key,
@@ -1017,6 +1095,9 @@ class SessionState:
         *, title: str | None = None,
         history_projection: Callable[[Session], list[HistoryFact]] | None = None,
     ) -> Session | None:
+        if source_key == target_key:
+            raise ValueError("new fork requires a different target session")
+
         def commit() -> Session | None:
             def write() -> Session | None:
                 source = self._load(source_key)
@@ -1048,6 +1129,60 @@ class SessionState:
             operation_name="fork",
         )
 
+    async def replace_input(
+        self, key: str, source_id: str, message: InboundMessage, locate: InputLocator | None,
+    ) -> Session | None:
+        """Replace an anchored input, or return None for an exact retry. A busy lane may only retry."""
+        from nanobot.session.recovery import PENDING_FOLLOWUP_ID_KEY, record_pending_followup
+
+        receipt = {"turn_id": message.metadata[INBOUND_META_TURN_ID], "source_id": source_id, "text": message.content}
+
+        def write() -> tuple[Session, str] | None:
+            session = self._load(key, history=locate is not None)
+            if session is None or not session.policy.persist:
+                raise EditError("edit_source_changed")
+            previous = session.metadata.get(EDIT_RECEIPT_KEY)
+            if isinstance(previous, dict) and cast(dict[str, object], previous).get("turn_id") == receipt["turn_id"]:
+                if previous != receipt:
+                    raise EditError("edit_request_conflict")
+                return None
+            resolve = locate
+            if resolve is None or any(session.metadata.get(name) for name in _RESERVED_KEYS):
+                raise EditError("edit_session_busy")
+            boundary, ordinal, entry, new_input = self._store.project_history(key, lambda history: resolve(session, history))
+            if not 0 <= boundary < len(session.messages):
+                raise EditError("edit_source_changed")
+            if session.provider_state is not None:
+                from nanobot.providers.openai_responses.state import responses_state_before_input
+
+                session.provider_state = (
+                    responses_state_before_input(session.provider_state, session.messages, boundary)
+                    if not session.last_archived else None
+                )
+            del session.messages[boundary:]
+            if session.last_archived > boundary:
+                session.last_archived = 0
+                session.metadata.pop("_last_summary", None)
+            for name in GENERATION_HISTORY_KEYS | self._generation_exclusions | {"_last_usage", "request_origin"}:
+                session.metadata.pop(name, None)
+            followup_id = record_pending_followup(session, message)
+            if followup_id is None:
+                raise ValueError("replacement input cannot be journaled")
+            session.metadata[EDIT_RECEIPT_KEY] = receipt
+            self._store.replace_input_suffix(session, ordinal, entry, new_input)
+            return session, followup_id
+
+        def commit() -> Session | None:
+            result = self._store.run_write(write)
+            if result is None:
+                return None
+            session, followup_id = result
+            message.metadata[PENDING_FOLLOWUP_ID_KEY] = followup_id
+            self._publish(session)
+            return self._draft(session)
+
+        return await self._execute(key, commit, operation_name="replace_input")
+
     async def delete(
         self,
         key: str,
@@ -1061,15 +1196,12 @@ class SessionState:
                     session is None or session.generation != expected_generation
                 ):
                     raise SessionConflictError("delete belongs to a replaced session")
-                rows = self._store.list_metadata()
+                transient_children: dict[str, list[str]] = {}
                 with self._cache_lock:
-                    rows.extend({"key": child.key, "metadata": child.metadata}
-                                for child in self._transients.values())
-                children: dict[str, list[str]] = {}
-                for row in rows:
-                    parent = row["metadata"].get(PARENT_SESSION_KEY)
-                    if isinstance(parent, str):
-                        children.setdefault(parent, []).append(row["key"])
+                    for child in self._transients.values():
+                        parent = child.metadata.get(PARENT_SESSION_KEY)
+                        if isinstance(parent, str):
+                            transient_children.setdefault(parent, []).append(child.key)
                 pending = [key]
                 removed: set[str] = set()
                 deleted = False
@@ -1078,7 +1210,8 @@ class SessionState:
                     if current in removed:
                         continue
                     removed.add(current)
-                    pending.extend(children.get(current, ()))
+                    pending.extend(self._store.child_session_keys(current))
+                    pending.extend(transient_children.get(current, ()))
                     deleted = self._store.delete(current) or deleted
                 return deleted, removed
 
@@ -1170,9 +1303,7 @@ class SessionState:
                 if old is not None:
                     session.policy = old.policy
                     session.metadata = deepcopy(old.metadata)
-                for name in (*_RESERVED_KEYS, "webui_recovery", "_last_summary", "_stopped_at_iteration_limit"):
-                    session.metadata.pop(name, None)
-                for name in self._generation_exclusions:
+                for name in GENERATION_HISTORY_KEYS | self._generation_exclusions | {"_last_summary"}:
                     session.metadata.pop(name, None)
                 if session.policy.persist:
                     self._store.delete(key, preserve_archive=True)

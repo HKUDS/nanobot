@@ -1,30 +1,17 @@
 import type { ModelOptionsControlProps } from "@/components/thread/ModelOptionsControl";
+import { LoadingRing } from "@/components/ui/loading-ring";
 import { pastedFilePath, PastedPathRange, type LocalAttachment } from "../../../../packages/client-events/attachments";
 import {
-  NewChatIcon,
-  CompactIcon,
-  StatusIcon,
-  ModelsIcon,
-  TriggerIcon,
-  DreamLogIcon,
-  PromptTemplateIcon,
-  PairingIcon,
-  ToolRunIcon,
-  ActivityIcon,
-  ArchiveIcon,
-  SkillsIcon,
-  MemoryIcon,
-  HelpIcon,
-  HistoryIcon,
   AttachIcon,
-  RestartIcon,
-  RestrictedAccessIcon,
-  DreamIcon,
-  StopIcon,
+  CornerDownRight,
   EditIcon,
-  GoalIcon,
-  RestoreMemoryIcon,
-} from "@/components/icons/product-icons";
+  Maximize2,
+  Minimize2,
+  Quote,
+  ToolRunIcon,
+  Trash2,
+  X,
+} from "@/icons";
 import {
   useCallback,
   useEffect,
@@ -35,13 +22,13 @@ import {
   useState,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
   type Ref,
 } from "react";
 
 import {
   CapabilityMentionToken,
-  cliAppInitials,
-  mcpPresetInitials,
+  capabilityInitials,
   splitCapabilityMentionSegments,
 } from "@/components/CliAppMentionText";
 import {
@@ -54,29 +41,28 @@ import {
   isCapabilityMentionStart,
   type CapabilityMentionSegment,
 } from "@/lib/composer-mention-text";
-import { INLINE_REFERENCE_HIGHLIGHT_COLOR, INLINE_TOKEN_HIGHLIGHT_COLOR, InlineTokenHighlight } from "@/components/InlineTokenHighlight";
+import { INLINE_REFERENCE_HIGHLIGHT_COLOR, InlineTokenHighlight } from "@/components/InlineTokenHighlight";
+import { useLiquidGlass } from "@/lib/liquid-glass";
 import { SlashCommandText } from "@/components/SlashCommandText";
-import {
-  CornerDownRight,
-  Loader2,
-  Maximize2,
-  Minimize2,
-  Quote,
-  Trash2,
-  X,
-  type LucideIcon,
-} from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { commandLabel } from "../../../../packages/client-events/command-result";
 
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
+import { useToastAttempt } from "@/hooks/useToastAttempt";
 import { AttachmentCard, AttachmentTypeFace, attachmentCardActionClassName } from "@/components/AttachmentCard";
 import { ComposerActionIcon, type ComposerActionState } from "@/components/thread/ComposerActionIcon";
 import {
-  floatingItemClassName,
-  floatingItemFocusClassName,
-  floatingSurfaceVisualClassName,
-} from "@/components/ui/floating-surface";
+  CliAppMentionPalette,
+  SkillPalette,
+  SlashCommandPalette,
+  skillSourceBucket,
+  type MentionCandidate,
+  type SkillPaletteItem,
+  type SlashPaletteCommand,
+  type SlashPaletteLayout,
+  type SlashPalettePlacement,
+} from "@/components/thread/ComposerPalette";
 import {
   Tooltip,
   TooltipContent,
@@ -106,11 +92,11 @@ import {
   type RestoredReadyImage,
 } from "@/hooks/useAttachedImages";
 import { useClipboardAndDrop } from "@/hooks/useClipboardAndDrop";
-import { useComposerMentionInput } from "@/hooks/useComposerMentionInput";
-import { useLogoFallback } from "@/hooks/useLogoFallback";
+import { useComposerMentionInput, type ComposerInputEdit } from "@/hooks/useComposerMentionInput";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import type { SendAttachment, SendOptions } from "@/hooks/useNanobotStream";
-import { useVoiceRecorder, type VoiceRecorderErrorKey } from "@/hooks/useVoiceRecorder";
+import { useComposerVoiceInput } from "@/hooks/useComposerVoiceInput";
+import { type VoiceRecording, useVoiceRecordingMeter } from "@/hooks/useVoiceRecorder";
 import type {
   CliAppInfo,
   ChatSummary,
@@ -127,25 +113,22 @@ import type {
   ProjectDirectory,
   WorkspaceDirectoriesPayload,
 } from "@/lib/types";
-import {
-  logoFallbackUrls,
-} from "@/lib/provider-brand";
-import { sessionHandleColor } from "@/lib/session-handle";
 import { requestSkillsRefresh } from "@/lib/skill-events";
 import {
   isRegisteredSlashCommand,
+  isNamedLocalTriggerCommand,
   isSideChannelLifecycle,
   matchingSlashCommand,
   slashCommandLifecycle,
 } from "@/lib/slash-command";
 import {
-  clearDraggedSession,
   hasDraggedSession,
   readDraggedSession,
 } from "@/lib/session-drag";
 import { formatQuotedUserMessage } from "@/lib/user-message-quote";
 import { cn } from "@/lib/utils";
 import type { ComposerDraft, ComposerDraftStore } from "@/lib/composer-draft";
+import { attachmentCaption, boundAnchors, replaceRange, splitRanges, type AnchoredDraft } from "@/lib/inline-attachments";
 import { useLocalPreferences } from "@/hooks/useLocalPreferences";
 import {
   queuedImagesToSendImages,
@@ -154,10 +137,6 @@ import {
   useQueuedPrompt,
   type QueuedPromptContent,
 } from "@/components/thread/useQueuedPrompt";
-
-const VOICE_SHORTCUT_CODE = "KeyD";
-const VOICE_SHORTCUT_ARIA = "Control+Shift+D";
-type VoiceShortcutPlatform = "apple" | "chromeos" | "linux" | "other" | "windows";
 
 function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`;
@@ -169,54 +148,6 @@ function utf8Bytes(value: string): number {
   return new TextEncoder().encode(value).byteLength;
 }
 
-function isVoiceShortcutDown(event: KeyboardEvent): boolean {
-  return (
-    event.code === VOICE_SHORTCUT_CODE
-    && event.ctrlKey
-    && event.shiftKey
-    && !event.altKey
-    && !event.metaKey
-  );
-}
-
-function isVoiceShortcutRelease(event: KeyboardEvent): boolean {
-  return (
-    event.code === VOICE_SHORTCUT_CODE
-    || event.key === "Control"
-    || event.key === "Shift"
-  );
-}
-
-function getVoiceShortcutPlatform(): VoiceShortcutPlatform {
-  if (typeof navigator === "undefined") return "other";
-  const userAgentData = (navigator as Navigator & { userAgentData?: { platform?: string } })
-    .userAgentData;
-  const platform = [
-    userAgentData?.platform,
-    navigator.platform,
-    navigator.userAgent,
-  ].filter(Boolean).join(" ").toLowerCase();
-  const isIpadPretendingToBeMac =
-    navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
-  if (isIpadPretendingToBeMac || /mac|iphone|ipad|ipod/.test(platform)) return "apple";
-  if (/win/.test(platform)) return "windows";
-  if (/cros/.test(platform)) return "chromeos";
-  if (/linux|x11|android/.test(platform)) return "linux";
-  return "other";
-}
-
-function getVoiceShortcutLabel(): string {
-  switch (getVoiceShortcutPlatform()) {
-    case "apple":
-      return "⌃⇧D";
-    case "chromeos":
-    case "linux":
-    case "windows":
-    case "other":
-      return "Ctrl ⇧ D";
-  }
-}
-
 interface ThreadComposerProps {
   onSend: (
     content: string,
@@ -224,8 +155,11 @@ interface ThreadComposerProps {
     options?: SendOptions,
   ) => boolean | void | Promise<boolean | void>;
   disabled?: boolean;
+  autoFocus?: boolean;
+  onNavigationFocus?: () => void;
   placeholder?: string;
   inputAriaLabel?: string;
+  targetPaneControl?: ReactNode;
   expandable?: boolean;
   compactWhenIdle?: boolean;
   isStreaming?: boolean;
@@ -237,13 +171,16 @@ interface ThreadComposerProps {
   modelPresets?: ModelPresetOption[];
   modelOptionsControl?: ModelOptionsControlProps;
   onModelMenuOpenChange?: (open: boolean) => void;
-  onModelPresetChange?: (name: string) => void;
+  onModelPresetChange?: (name: string) => void | Promise<void>;
+  imageInputBlocked?: boolean;
+  onInspectImagePreset?: () => void;
   modelProvider?: string | null;
   modelProviderLabel?: string | null;
   modelNeedsSetup?: boolean;
   onModelBadgeClick?: () => void;
   onManageModels?: () => void;
   renderContextUsage?: ComposerUsageControl;
+  footerGoal?: ReactNode;
   variant?: "thread" | "hero";
   slashCommands?: SlashCommand[];
   onMentionSearch?: () => void;
@@ -252,6 +189,7 @@ interface ThreadComposerProps {
   sessions?: ChatSummary[];
   skills?: SkillSummary[];
   onStop?: () => void;
+  stopPending?: boolean;
   surfaceRef?: Ref<HTMLDivElement>;
   onTranscribeAudio?: (dataUrl: string, options?: { durationMs?: number }) => Promise<string>;
   onInspectAttachment?: (path: string) => Promise<LocalAttachment>;
@@ -260,6 +198,9 @@ interface ThreadComposerProps {
   workspaceScope?: WorkspaceScopePayload | null;
   workspaceControlsHidden?: boolean;
   workspacePickerLayoutAnchor?: HTMLElement | null;
+  hostOnline?: boolean;
+  connectionOffline?: boolean;
+  blockSendWhileOffline?: boolean;
   workspaceDefaultScope?: WorkspaceScopePayload | null;
   workspaceControls?: WorkspacesPayload["controls"] | null;
   workspaceScopeDisabled?: boolean;
@@ -271,6 +212,7 @@ interface ThreadComposerProps {
   onBrowseWorkspaceDirectories?: (path: string, query: string, showHidden: boolean) => Promise<WorkspaceDirectoriesPayload>;
   onWorkspaceScopeChange?: (scope: WorkspaceScopePayload) => void;
   pendingQueueKey?: string | null;
+  temporaryQueueChatId?: string;
   draftKey?: string;
   draftStore?: ComposerDraftStore;
   persistDraft?: boolean;
@@ -281,69 +223,37 @@ interface ThreadComposerProps {
   onQuotedContextChange?: (text: string | null) => void;
 }
 
-const COMMAND_ICONS: Record<string, LucideIcon> = {
-  activity: ActivityIcon,
-  archive: ArchiveIcon,
-  "book-open": SkillsIcon,
-  brain: MemoryIcon,
-  "circle-help": HelpIcon,
-  history: HistoryIcon,
-  "rotate-cw": RestartIcon,
-  shield: RestrictedAccessIcon,
-  sparkles: DreamIcon,
-  square: StopIcon,
-  "square-pen": EditIcon,
-  "undo-2": RestoreMemoryIcon,
-  zap: TriggerIcon,
-  "file-text": PromptTemplateIcon,
-  wrench: ToolRunIcon,
-};
-
-const BUILTIN_COMMAND_ICONS: Record<string, LucideIcon> = {
-  "/new": NewChatIcon, "/compact": CompactIcon, "/stop": StopIcon,
-  "/restart": RestartIcon, "/status": StatusIcon, "/model": ModelsIcon,
-  "/goal": GoalIcon, "/trigger": TriggerIcon,
-  "/dream": DreamIcon, "/dream-log": DreamLogIcon, "/dream-restore": RestoreMemoryIcon,
-  "/dream-prompt": PromptTemplateIcon, "/evaluator-prompt": PromptTemplateIcon,
-  "/skill": SkillsIcon, "/help": HelpIcon, "/pairing": PairingIcon,
-};
-
 const SLASH_PALETTE_GAP_PX = 8;
 const SLASH_PALETTE_MAX_HEIGHT_PX = 288;
 const SLASH_PALETTE_MIN_HEIGHT_PX = 144;
-const SLASH_PALETTE_CHROME_PX = 12;
 const SLASH_RECENTS_STORAGE_KEY = "nanobot.webui.slashCommandRecents";
 const SLASH_RECENTS_LIMIT = 5;
-const SESSION_MENTIONS_LIMIT = 8;
+const COMPACT_CONTROLS_WIDTH_PX = 512;
+const NARROW_USAGE_META_WIDTH_PX = 360;
 
 function VoiceRecordingMeter({
-  ariaLabel,
-  className,
-  elapsedLabel,
   isHero,
-  levels,
+  recording,
 }: {
-  ariaLabel: string;
-  className?: string;
-  elapsedLabel: string;
   isHero: boolean;
-  levels: number[];
+  recording: VoiceRecording;
 }) {
+  const { t } = useTranslation();
+  const { levels, elapsedLabel } = useVoiceRecordingMeter(recording);
   return (
     <div
       className={cn(
-        "flex min-w-0 items-center gap-2 text-neutral-700 dark:text-white",
+        "mx-1 flex min-w-0 flex-1 items-center gap-2 text-neutral-700 dark:text-white",
         isHero ? "h-8" : "h-9",
-        className,
       )}
       aria-live="polite"
-      aria-label={ariaLabel}
+      aria-label={t("thread.composer.voice.recordingStatus", { time: elapsedLabel, defaultValue: `Recording ${elapsedLabel}` })}
     >
       <span className="flex h-5 min-w-0 flex-1 items-center justify-between overflow-hidden" aria-hidden>
         {levels.map((height, index) => (
           <span
             key={index}
-            className="w-[2px] rounded-full bg-current opacity-85 transition-[height] duration-75 ease-linear motion-reduce:transition-none"
+            className="w-[2px] rounded-full bg-current opacity-85"
             style={{ height }}
           />
         ))}
@@ -355,58 +265,22 @@ function VoiceRecordingMeter({
   );
 }
 
-type SlashPalettePlacement = "above" | "below" | "beside";
-
-interface SlashPaletteLayout {
-  placement: SlashPalettePlacement;
-  maxHeight: number;
-}
-
 interface CliAppMentionQuery {
   query: string;
   start: number;
   end: number;
 }
 
-type MentionCandidate = {
-  name: string;
-  displayName: string;
-} & (
-  | { kind: "session"; mention: SessionMention }
-  | {
-      kind: "cli" | "mcp";
-      brandColor: string | null;
-      logoUrl: string | null;
-      initials: string;
-    }
-);
-
-interface MentionInsertion {
-  value: string;
-  cursor: number;
-  tokenStart: number;
-  tokenEnd: number;
-}
-
-function mentionInsertion(
-  value: string,
-  name: string,
-  start: number,
-  end: number,
-): MentionInsertion {
+function mentionInsertion(draft: AnchoredDraft, name: string, start: number, end: number) {
+  const { value } = draft;
   const from = Math.min(Math.max(start, 0), value.length);
   const to = Math.min(Math.max(end, from), value.length);
-  const prefix = value.slice(0, from);
-  const suffix = value.slice(to);
-  const leadingSpace = prefix && !isCapabilityMentionStart(value, from) ? " " : "";
-  const trailingSpace = /^\s/.test(suffix) ? "" : " ";
-  const tokenStart = prefix.length + leadingSpace.length;
-  const tokenEnd = tokenStart + name.length + 1;
+  const leadingSpace = isCapabilityMentionStart(value, from) ? "" : " ";
+  const trailingSpace = /\s/.test(value.charAt(to)) ? "" : " ";
+  const tokenStart = from + leadingSpace.length;
   return {
-    value: `${prefix}${leadingSpace}@${name}${trailingSpace}${suffix}`,
-    cursor: tokenEnd + trailingSpace.length,
-    tokenStart,
-    tokenEnd,
+    ...replaceRange(draft, { start: from, end: to }, `${leadingSpace}@${name}${trailingSpace}`),
+    tokenStart, tokenEnd: tokenStart + name.length + 1,
   };
 }
 
@@ -422,18 +296,6 @@ function sessionMentionOptions(sessions: ChatSummary[]): SessionMention[] {
   });
 }
 
-interface SlashPaletteCommand {
-  command: string;
-  title: string;
-  description: string;
-  icon: string;
-  kind?: "skill";
-  argHint?: string;
-  detail: string;
-  badge?: string;
-  recent: boolean;
-}
-
 function skillMatchRank(skill: SkillSummary, query: string): number | null {
   if (!query) return 0;
   const name = skill.name.toLowerCase();
@@ -444,8 +306,29 @@ function skillMatchRank(skill: SkillSummary, query: string): number | null {
   return null;
 }
 
-function slashCommandI18nKey(command: string): string {
-  return command.replace(/^\//, "").replace(/-/g, "_");
+function skillSourceOrder(source: string): number {
+  const bucket = skillSourceBucket(source);
+  if (bucket === "workspace") return 0;
+  if (bucket === "builtin") return 1;
+  return 2;
+}
+
+function slashCommandMatchRank(
+  command: SlashCommand,
+  title: string,
+  description: string,
+  query: string,
+): number | null {
+  if (!query) return 0;
+  const name = command.command.replace(/^\//, "").toLowerCase();
+  if (name === query) return 0;
+  if (name.startsWith(query)) return 1;
+  if (name.includes(query)) return 2;
+  if (title.toLowerCase().includes(query) || command.title.toLowerCase().includes(query)) return 3;
+  const haystack = [command.command, command.description, command.argHint ?? "", description]
+    .join(" ")
+    .toLowerCase();
+  return haystack.includes(query) ? 4 : null;
 }
 
 function readSlashRecents(): string[] {
@@ -557,8 +440,11 @@ function autosizeTextarea(input: HTMLTextAreaElement) {
 export function ThreadComposer({
   onSend,
   disabled,
+  autoFocus = true,
+  onNavigationFocus,
   placeholder,
   inputAriaLabel,
+  targetPaneControl,
   expandable = true,
   compactWhenIdle = false,
   isStreaming = false,
@@ -571,12 +457,15 @@ export function ThreadComposer({
   modelOptionsControl,
   onModelMenuOpenChange,
   onModelPresetChange,
+  imageInputBlocked = false,
+  onInspectImagePreset,
   modelProvider = null,
   modelProviderLabel = null,
   modelNeedsSetup = false,
   onModelBadgeClick,
   onManageModels,
   renderContextUsage,
+  footerGoal,
   variant = "thread",
   slashCommands = [],
   onMentionSearch,
@@ -585,6 +474,7 @@ export function ThreadComposer({
   sessions = [],
   skills = [],
   onStop,
+  stopPending = false,
   surfaceRef,
   onTranscribeAudio,
   onInspectAttachment,
@@ -592,6 +482,9 @@ export function ThreadComposer({
   workspaceScope = null,
   workspaceControlsHidden = false,
   workspacePickerLayoutAnchor,
+  hostOnline,
+  connectionOffline = false,
+  blockSendWhileOffline = false,
   workspaceDefaultScope = null,
   workspaceControls = null,
   workspaceScopeDisabled = false,
@@ -603,6 +496,7 @@ export function ThreadComposer({
   onBrowseWorkspaceDirectories,
   onWorkspaceScopeChange,
   pendingQueueKey = null,
+  temporaryQueueChatId,
   draftKey,
   draftStore,
   persistDraft = false,
@@ -612,9 +506,20 @@ export function ThreadComposer({
   focusRequest = 0,
   onQuotedContextChange,
 }: ThreadComposerProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage ?? i18n.language;
+  const composerSurfaceRef = useRef<HTMLDivElement | null>(null);
+  const assignComposerSurfaceRef = useCallback((node: HTMLDivElement | null) => {
+    composerSurfaceRef.current = node;
+    if (typeof surfaceRef === "function") surfaceRef(node);
+    else if (surfaceRef && "current" in surfaceRef) {
+      (surfaceRef as { current: HTMLDivElement | null }).current = node;
+    }
+  }, [surfaceRef]);
+  useLiquidGlass(composerSurfaceRef, { rim: "diagonal", refract: false });
   const [initialDraft] = useState(() => draftKey ? draftStore?.get(draftKey, persistDraft) : undefined);
-  const [value, setValue] = useState(initialDraft?.text ?? "");
+  const [draft, setDraft] = useState<AnchoredDraft>(() => ({ value: initialDraft?.text ?? "", anchors: initialDraft?.anchors ?? [] }));
+  const { value, anchors } = draft;
   const [composerFocused, setComposerFocused] = useState(false);
   const [compactPlaceholder, setCompactPlaceholder] = useState(false);
   const blurFrame = useRef<number | null>(null);
@@ -626,10 +531,8 @@ export function ThreadComposer({
     start: number;
     end: number;
   } | null>(null);
-  const [inlineError, setInlineError] = useState<string | null>(null);
-  const [voiceSetupError, setVoiceSetupError] = useState<VoiceRecorderErrorKey | null>(null);
-  const showToast = useToast();
   const [sendPending, setSendPending] = useState(false);
+  const [modelSwitchPending, setModelSwitchPending] = useState(false);
   const [pathInspection, setPathInspection] = useState<{
     generation: number; scope: string; range: PastedPathRange; attachment?: LocalAttachment;
   } | null>(null);
@@ -638,7 +541,7 @@ export function ThreadComposer({
   const scopeIdentity = `${workspaceScope?.project_path ?? ""}:${workspaceScope?.access_mode ?? ""}`;
   pathCheckScope.current = scopeIdentity;
   useEffect(() => () => { pathCheckGeneration.current += 1; }, []);
-  const [modelSetupAttentionRequest, setModelSetupAttentionRequest] = useState(0);
+  const [modelSetupAttempt, setModelSetupAttempt] = useState(0);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const textareaId = useId();
   const [draftExpanded, setDraftExpanded] = useState(false);
@@ -646,6 +549,13 @@ export function ThreadComposer({
   const focusTextarea = useCallback(() => {
     requestAnimationFrame(() => textareaRef.current?.focus());
   }, []);
+  const showToast = useToast();
+  const beginError = useToastAttempt(`${draftKey}:${scopeIdentity}`);
+  const beginPresetError = useToastAttempt(onInspectImagePreset);
+  const reportError = useCallback((message: string) => {
+    beginError().show?.({ message, tone: "error", dedupeKey: message,
+      action: { label: t("message.editMessage"), run: focusTextarea } });
+  }, [beginError, focusTextarea, t]);
   const maxAttachments = ingressLimits?.attachments.max_count
     ?? MAX_ATTACHMENTS_PER_MESSAGE;
   const maxFileBytes = ingressLimits?.attachments.max_file_bytes ?? MAX_ATTACHMENT_BYTES;
@@ -661,7 +571,7 @@ export function ThreadComposer({
         : reason === "empty_file"
           ? "Empty files cannot be attached"
           : reason === "total_too_large"
-            ? "Attachments are too large together — remove some or use smaller files"
+            ? "The attachments exceed the total size limit. Remove some or use smaller files."
             : "Unsupported file type";
       return t(key, { max: maxAttachments, defaultValue: fallback });
     },
@@ -684,7 +594,7 @@ export function ThreadComposer({
   );
 
   const queuedPromptError = useCallback((prompt: QueuedPromptContent): string | null => {
-    if (utf8Bytes(formatQuotedUserMessage(prompt.text, prompt.quotedContext)) > maxTextBytes) {
+    if (utf8Bytes(formatQuotedUserMessage(attachmentCaption(prompt.text, prompt.anchors, prompt.images).trim(), prompt.quotedContext)) > maxTextBytes) {
       return textTooLargeMessage();
     }
     const attachments = prompt.images ?? [];
@@ -699,11 +609,25 @@ export function ThreadComposer({
     if (total > (ingressLimits?.attachments.max_total_bytes ?? MAX_TOTAL_ATTACHMENT_BYTES)) {
       return formatRejection("total_too_large");
     }
-    if ((prompt.sessionMentions?.length ?? 0) > SESSION_MENTIONS_LIMIT) {
-      return t("thread.composer.queued.tooManyMentions", { max: SESSION_MENTIONS_LIMIT });
-    }
     return null;
-  }, [formatRejection, formatUploadTooLarge, ingressLimits, maxAttachments, maxFileBytes, maxTextBytes, t, textTooLargeMessage]);
+  }, [formatRejection, formatUploadTooLarge, ingressLimits, maxAttachments, maxFileBytes, maxTextBytes, textTooLargeMessage]);
+
+  const validatePrompt = useCallback((prompt: QueuedPromptContent): boolean => {
+    if (imageInputBlocked && prompt.images?.some(({ kind }) => kind === "image")) {
+      beginPresetError().show?.({
+        dedupeKey: "composer-image-preset",
+        message: t("errors.modelRequestFailed.imageInputTitle"),
+        tone: "error",
+        action: onInspectImagePreset
+          ? { label: t("settings.models.viewPreset"), run: onInspectImagePreset }
+          : undefined,
+      });
+      return false;
+    }
+    const error = queuedPromptError(prompt);
+    if (error) reportError(error);
+    return error === null;
+  }, [imageInputBlocked, onInspectImagePreset, queuedPromptError, reportError, beginPresetError, t]);
 
   const {
     snapshot: queueSnapshot,
@@ -713,17 +637,17 @@ export function ThreadComposer({
     pause: pauseQueue,
     send: sendQueuedPrompt,
   } = useQueuedPrompt(pendingQueueKey, { isStreaming, activeTurnId, completedTurnIds }, {
-    disabled: !!disabled || sendPending,
+    disabled: !!disabled || sendPending || modelSwitchPending || stopPending,
     onSend,
-    validate: queuedPromptError,
-    onValidationError: setInlineError,
+    validate: validatePrompt,
     onSendAttempt: focusTextarea,
-  });
+  }, temporaryQueueChatId);
   const queuedPrompt = queueSnapshot.prompt;
   const interactionDisabled = !!disabled || sendPending || queueSnapshot.sending;
+  const sendDisabled = interactionDisabled || modelSwitchPending || stopPending;
   useEffect(() => {
-    if (queueSnapshot.error) setInlineError(queueSnapshot.error);
-  }, [queueSnapshot.error]);
+    if (queueSnapshot.error) reportError(queueSnapshot.error);
+  }, [queueSnapshot.error, reportError]);
   const [slashMenuDismissed, setSlashMenuDismissed] = useState(false);
   const [selectedCommandIndex, setSelectedCommandIndex] = useState(0);
   const [cliAppMenuDismissed, setCliAppMenuDismissed] = useState(false);
@@ -735,19 +659,23 @@ export function ThreadComposer({
   // keyboard still get the newline-on-Enter behavior.
   const hasCoarsePointer = useMediaQuery("(pointer: coarse)");
   const mobileWorkspaceControls = useMediaQuery("(max-width: 639px)");
+  const isHero = variant === "hero";
+  const mobileInlineThread = mobileWorkspaceControls && !isHero;
   const { readingTextSize, customReadingTextSize } = useLocalPreferences();
   const placeholderMeasureRef = useRef<HTMLSpanElement>(null);
   const mentionOverlayRef = useRef<HTMLDivElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const [compactControls, setCompactControls] = useState(false);
+  const [narrowUsageControls, setNarrowUsageControls] = useState(false);
+  const nativeDraftSizing = globalThis.CSS?.supports?.("field-sizing", "content") ?? false;
 
   const measureDraft = useCallback(() => {
     const input = textareaRef.current;
     if (!input) return;
-    autosizeTextarea(input);
+    if (!nativeDraftSizing) autosizeTextarea(input);
     if (expandable) setDraftOverflows(input.scrollHeight > input.clientHeight);
     if (mentionOverlayRef.current) mentionOverlayRef.current.scrollTop = input.scrollTop;
-  }, [expandable]);
+  }, [expandable, nativeDraftSizing]);
 
   useLayoutEffect(() => {
     const form = formRef.current;
@@ -755,11 +683,12 @@ export function ThreadComposer({
     if (!form || !input) return;
     let previousWidth = 0;
     const update = () => {
-      const width = form.getBoundingClientRect().width;
+      const width = form.clientWidth || form.getBoundingClientRect().width;
       if (width <= 0) return;
       if (width !== previousWidth) {
         previousWidth = width;
-        setCompactControls(width <= 512);
+        setCompactControls(width <= COMPACT_CONTROLS_WIDTH_PX);
+        setNarrowUsageControls(width <= NARROW_USAGE_META_WIDTH_PX);
         measureDraft();
       } else if (expandable) {
         setDraftOverflows(input.scrollHeight > input.clientHeight);
@@ -778,9 +707,6 @@ export function ThreadComposer({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const chipRefs = useRef(new Map<string, HTMLButtonElement>());
   const previousPendingQueueKeyRef = useRef(pendingQueueKey);
-  const voiceShortcutDownRef = useRef(false);
-  const isHero = variant === "hero";
-  const voiceShortcutLabel = useMemo(getVoiceShortcutLabel, []);
   const projectPickerAvailable =
     !workspaceProjectLocked
     && !!workspaceDefaultScope
@@ -840,18 +766,12 @@ export function ThreadComposer({
       const { rejected } = enqueue(files);
       if (rejected.length > 0) {
         const { reason, file } = rejected[0];
-        if (reason === "empty_file" || reason === "unsupported_type") {
-          showToast?.({ message: formatRejection(reason), tone: "error", dedupeKey: `attachment:${reason}` });
-          return;
-        }
-        setInlineError(reason === "too_large"
+        reportError(reason === "too_large"
           ? formatUploadTooLarge(file.size, acceptedAttachmentKind(file) === "video" ? MAX_VIDEO_BYTES : maxFileBytes)
           : formatRejection(reason));
-      } else {
-        setInlineError(null);
       }
     },
-    [enqueue, formatRejection, formatUploadTooLarge, interactionDisabled, maxFileBytes, showToast],
+    [enqueue, formatRejection, formatUploadTooLarge, interactionDisabled, maxFileBytes, reportError],
   );
 
   const {
@@ -864,14 +784,19 @@ export function ThreadComposer({
   } = useClipboardAndDrop(addFiles);
 
   useEffect(() => {
-    if (compactWhenIdle || interactionDisabled || hasTouchPrimaryPointer || (workspaceError && showProjectPicker)) {
+    if ((!autoFocus && !onNavigationFocus) || compactWhenIdle || interactionDisabled || hasTouchPrimaryPointer || (workspaceError && showProjectPicker)) {
       return;
     }
     const el = textareaRef.current;
     if (!el) return;
-    const id = requestAnimationFrame(() => el.focus());
+    const id = requestAnimationFrame(() => {
+      if (onNavigationFocus || el.ownerDocument.activeElement === el.ownerDocument.body) {
+        el.focus({ preventScroll: true });
+        onNavigationFocus?.();
+      }
+    });
     return () => cancelAnimationFrame(id);
-  }, [compactWhenIdle, hasTouchPrimaryPointer, interactionDisabled, showProjectPicker, workspaceError]);
+  }, [autoFocus, compactWhenIdle, hasTouchPrimaryPointer, interactionDisabled, onNavigationFocus, showProjectPicker, workspaceError]);
 
   useEffect(() => () => {
     if (blurFrame.current !== null) cancelAnimationFrame(blurFrame.current);
@@ -895,20 +820,43 @@ export function ThreadComposer({
 
   const isUserShell = value.trimStart().startsWith("!");
   const requiresModelSetup = modelNeedsSetup && !isUserShell;
+  const offlineBlocked = blockSendWhileOffline && connectionOffline && !isUserShell;
   const hasComposerContent = value.trim().length > 0 || readyImages.length > 0;
   const canSend =
-    !interactionDisabled
+    !sendDisabled
     && !requiresModelSetup
+    && !offlineBlocked
     && !encoding
     && !hasErrors
     && hasComposerContent;
-  const canOpenModelSettings = Boolean(
-    requiresModelSetup && onModelBadgeClick && !interactionDisabled,
+  useEffect(() => setModelSetupAttempt(0), [draftKey, requiresModelSetup]);
+  const showModelSetupHint = requiresModelSetup && modelSetupAttempt > 0;
+  const beginSetupPrompt = useToastAttempt(
+    requiresModelSetup ? `${draftKey}:${Boolean(onModelBadgeClick)}` : "model-ready",
   );
+  const beginOfflinePrompt = useToastAttempt(offlineBlocked ? draftKey : "gateway-online");
+  const promptModelSetup = useCallback(() => {
+    setModelSetupAttempt((attempt) => attempt + 1);
+    beginSetupPrompt().show?.({
+      message: t("thread.composer.setupBeforeSending"),
+      tone: "error",
+      dedupeKey: "composer-model-setup",
+      action: onModelBadgeClick
+        ? { label: t("thread.composer.reauthSettings"), run: onModelBadgeClick }
+        : undefined,
+    });
+  }, [beginSetupPrompt, onModelBadgeClick, t]);
+  const promptOfflineSend = useCallback(() => {
+    beginOfflinePrompt().show?.({
+      message: t("thread.composer.offlineBeforeSending"),
+      tone: "error",
+      dedupeKey: "composer-offline-send",
+    });
+  }, [beginOfflinePrompt, t]);
   const canQueueGuidance =
     isStreaming
     && !isUserShell
-    && !interactionDisabled
+    && !sendDisabled
     && !modelNeedsSetup
     && !encoding
     && !hasErrors
@@ -954,48 +902,46 @@ export function ThreadComposer({
     ];
   }, [isStreaming, onStop, slashCommands]);
 
-  const filteredSlashCommands = useMemo<SlashPaletteCommand[]>(() => {
-    if (skillQuery !== null) {
-      const query = skillQuery.text;
-      return skills
-        .filter((skill) => skill.enabled !== false && skill.available)
-        .flatMap((skill) => {
-          const matchRank = skillMatchRank(skill, query);
-          return matchRank === null
-            ? []
-            : [{
-                command: `$${skill.name}`,
-                matchRank,
-                skill,
-              }];
-        })
-        .sort((a, b) => {
-          if (a.matchRank !== b.matchRank) return a.matchRank - b.matchRank;
-          if (query !== "") return 0;
-          const aRecent = recentSlashCommands.indexOf(a.command);
-          const bRecent = recentSlashCommands.indexOf(b.command);
-          if (aRecent === -1 && bRecent === -1) return 0;
+  const filteredSkills = useMemo<SkillPaletteItem[]>(() => {
+    if (skillQuery === null) return [];
+    const query = skillQuery.text;
+    return skills
+      .filter((skill) => skill.enabled !== false && skill.available)
+      .flatMap((skill) => {
+        const matchRank = skillMatchRank(skill, query);
+        return matchRank === null
+          ? []
+          : [{
+              command: `$${skill.name}`,
+              matchRank,
+              skill,
+            }];
+      })
+      .sort((a, b) => {
+        if (a.matchRank !== b.matchRank) return a.matchRank - b.matchRank;
+        if (query !== "") return 0;
+        const aRecent = recentSlashCommands.indexOf(a.command);
+        const bRecent = recentSlashCommands.indexOf(b.command);
+        if (aRecent !== -1 || bRecent !== -1) {
           if (aRecent === -1) return 1;
           if (bRecent === -1) return -1;
           return aRecent - bRecent;
-        })
-        .slice(0, 8)
-        .map(({ command, skill }) => {
-          const description = skill.description || skill.name;
-          return {
-            command,
-            title: skill.name,
-            description,
-            detail: description,
-            icon: "brain",
-            kind: "skill" as const,
-            recent: recentSlashCommands.includes(command),
-          };
-        });
-    }
-    if (slashQuery === null) return [];
-    const withDetails = visibleSlashCommands
-      .filter((command) => {
+        }
+        return skillSourceOrder(a.skill.source) - skillSourceOrder(b.skill.source);
+      })
+      .map(({ command, skill }) => ({
+        name: skill.name,
+        command,
+        description: skill.description || skill.name,
+        source: skill.source,
+        recent: recentSlashCommands.includes(command),
+      }));
+  }, [recentSlashCommands, skills, skillQuery]);
+
+  const filteredSlashCommands = useMemo<SlashPaletteCommand[]>(() => {
+    if (skillQuery !== null || slashQuery === null) return [];
+    return visibleSlashCommands
+      .flatMap((command) => {
         if (
           slashQuery === ""
           && (
@@ -1003,30 +949,12 @@ export function ThreadComposer({
             || (command.command === "/stop" && !(isStreaming && onStop))
           )
         ) {
-          return false;
+          return [];
         }
-        const commandKey = slashCommandI18nKey(command.command);
-        const title = t(`thread.composer.slash.commands.${commandKey}.title`, {
-          defaultValue: command.title,
-        });
-        const description = t(`thread.composer.slash.commands.${commandKey}.description`, {
-          defaultValue: command.description,
-        });
-        const haystack = [
-          command.command,
-          command.title,
-          command.description,
-          command.argHint ?? "",
-          title,
-          description,
-        ].join(" ").toLowerCase();
-        return haystack.includes(slashQuery);
-      })
-      .map((command) => {
-        const commandKey = slashCommandI18nKey(command.command);
-        const description = t(`thread.composer.slash.commands.${commandKey}.description`, {
-          defaultValue: command.description,
-        });
+        const title = commandLabel(command.command, "title", locale) ?? command.title;
+        const description = commandLabel(command.command, "description", locale) ?? command.description;
+        const matchRank = slashCommandMatchRank(command, title, description, slashQuery);
+        if (matchRank === null) return [];
         let detail = description;
         let badge: string | undefined;
         if (command.command === "/model" && modelLabel) {
@@ -1039,34 +967,39 @@ export function ThreadComposer({
         } else if (command.command === "/stop" && isStreaming) {
           detail = t("thread.composer.slash.details.stopRunning");
         }
-        return {
-          ...command,
-          detail,
-          badge,
-          recent: recentSlashCommands.includes(command.command),
-        };
+        return [{
+          matchRank,
+          item: {
+            ...command,
+            title,
+            description,
+            detail,
+            badge,
+            recent: recentSlashCommands.includes(command.command),
+          },
+        }];
       })
       .sort((a, b) => {
         if (isStreaming) {
-          if (a.command === "/stop") return -1;
-          if (b.command === "/stop") return 1;
+          if (a.item.command === "/stop") return -1;
+          if (b.item.command === "/stop") return 1;
         }
+        if (a.matchRank !== b.matchRank) return a.matchRank - b.matchRank;
         if (slashQuery !== "") return 0;
-        const aRecent = recentSlashCommands.indexOf(a.command);
-        const bRecent = recentSlashCommands.indexOf(b.command);
+        const aRecent = recentSlashCommands.indexOf(a.item.command);
+        const bRecent = recentSlashCommands.indexOf(b.item.command);
         if (aRecent !== -1 || bRecent !== -1) {
           if (aRecent === -1) return 1;
           if (bRecent === -1) return -1;
           return aRecent - bRecent;
         }
         return 0;
-      });
+      })
+      .map(({ item }) => item);
+  }, [goalState?.active, isStreaming, locale, modelLabel, onStop, recentSlashCommands, skillQuery, slashQuery, t, visibleSlashCommands]);
 
-    return withDetails
-      .slice(0, 8);
-  }, [goalState?.active, isStreaming, modelLabel, recentSlashCommands, skills, skillQuery, slashQuery, t, visibleSlashCommands]);
-
-  const showSlashMenu = filteredSlashCommands.length > 0;
+  const showSkillMenu = filteredSkills.length > 0;
+  const showSlashMenu = !showSkillMenu && filteredSlashCommands.length > 0;
   const cliAppMention = useMemo<CliAppMentionQuery | null>(() => {
     if (interactionDisabled || isUserShell || cliAppMenuDismissed) return null;
     const caret = Math.min(Math.max(cursorPosition, 0), value.length);
@@ -1094,19 +1027,24 @@ export function ThreadComposer({
     () => [...availableSessionMentions, ...boundSessionMentions],
     [availableSessionMentions, boundSessionMentions],
   );
+  const anchored = useMemo(() => anchors.length ? boundAnchors(value, anchors, readyImagesToQueuedImages(images)) : [], [value, anchors, images]);
   const mentionSegments = useMemo<CapabilityMentionSegment[]>(
     () => isUserShell ? [{ kind: "text", text: value }]
-      : splitCapabilityMentionSegments(value, cliApps, mcpPresets, sessionMentionCatalog),
-    [cliApps, isUserShell, mcpPresets, sessionMentionCatalog, value],
+      : splitRanges(value, anchored).flatMap<CapabilityMentionSegment>(({ text, ref }) => ref
+        ? [{ kind: "attachment", text }]
+        : splitCapabilityMentionSegments(text, cliApps, mcpPresets, sessionMentionCatalog)),
+    [anchored, cliApps, isUserShell, mcpPresets, sessionMentionCatalog, value],
   );
-  const editMentionInput = useCallback((next: string, cursor: number) => {
-    setValue(next);
+  const editMentionInput = useCallback((edit: ComposerInputEdit, fromHistory = false) => {
+    // Undo restores references, not files that were explicitly removed from the tray.
+    setDraft({ value: edit.value, anchors: fromHistory ? edit.anchors.filter(r => images.some(i => i.local?.path === r.path)) : edit.anchors });
     setSlashMenuDismissed(false);
     setCliAppMenuDismissed(false);
-    setCursorPosition(cursor);
-  }, []);
+    setCursorPosition(edit.cursor);
+  }, [images]);
   const mentionInput = useComposerMentionInput({
     segments: mentionSegments,
+    anchors,
     inputRef: textareaRef,
     onEdit: editMentionInput,
     resetKey: pendingQueueKey,
@@ -1119,42 +1057,50 @@ export function ThreadComposer({
     const path = pastedFilePath(raw);
     if (!path) return;
     event.preventDefault();
-    const { start, end } = rawSelection();
-    const pasted = value.slice(0, start) + raw + value.slice(end);
+    const selection = rawSelection();
+    const pasted = replaceRange(draft, selection, raw);
     const generation = ++pathCheckGeneration.current;
-    replaceMentionInput(pasted, start + raw.length);
-    setPathInspection({ generation, scope: scopeIdentity, range: new PastedPathRange(pasted, start, start + raw.length) });
+    replaceMentionInput(pasted);
+    setPathInspection({ generation, scope: scopeIdentity, range: new PastedPathRange(pasted.value, { start: selection.start, end: pasted.cursor }) });
     void onInspectAttachment(path).then((attachment) => {
       if (generation !== pathCheckGeneration.current) return;
       setPathInspection((current) => current?.generation === generation ? { ...current, attachment } : current);
-    }).catch(() => {
+    }).catch((error: unknown) => {
       if (generation !== pathCheckGeneration.current || pathCheckScope.current !== scopeIdentity) return;
       // Attachment recognition is optional; the pasted text is already in the draft.
       setPathInspection(null);
+      if (error && typeof error === "object" && (error as { status?: unknown }).status === 403) {
+        showToast?.({
+          message: t("thread.composer.pasteOutsideWorkspace"),
+          tone: "info",
+          dedupeKey: "composer-paste-outside-workspace",
+        });
+      }
     });
-  }, [interactionDisabled, isUserShell, onAttachmentPaste, onInspectAttachment, rawSelection, replaceMentionInput, scopeIdentity, value]);
+  }, [draft, interactionDisabled, isUserShell, onAttachmentPaste, onInspectAttachment, rawSelection, replaceMentionInput, scopeIdentity, showToast, t]);
 
   useLayoutEffect(() => {
     if (!pathInspection) return;
-    if (isUserShell || pathInspection.scope !== scopeIdentity || !pathInspection.range.update(value)) {
+    const caret = rawSelection().start;
+    const bounds = !isUserShell && pathInspection.scope === scopeIdentity && pathInspection.range.update(draft.value, caret);
+    if (!bounds) {
       pathCheckGeneration.current += 1;
       setPathInspection(null);
       return;
     }
-    // Let the native IME commit before removing the confirmed path from its text.
+    // Let the native IME commit before replacing the path with a reference.
     if (!pathInspection.attachment || mentionInput.isComposing) return;
-    const edited = pathInspection.range.replace("", rawSelection().start);
-    if (edited && !addLocal(pathInspection.attachment)) {
-      replaceMentionInput(edited.value, edited.cursor, { preserveFocus: true });
-      setInlineError(null);
+    const file = pathInspection.attachment;
+    if (images.some(img => img.local?.path === file.path) || !addLocal(file)) {
+      replaceMentionInput(replaceRange(draft, bounds, file, caret), { preserveFocus: true });
     }
     setPathInspection(null);
-  }, [addLocal, isUserShell, mentionInput.isComposing, pathInspection, rawSelection, replaceMentionInput, scopeIdentity, value]);
+  }, [addLocal, draft, images, isUserShell, mentionInput.isComposing, pathInspection, rawSelection, replaceMentionInput, scopeIdentity]);
 
   const draftText = composerMentionText(mentionInput.segments).raw;
   const sessionDragInsertion = sessionDragPreview
     ? mentionInsertion(
-        value,
+        draft,
         sessionDragPreview.mention.name,
         sessionDragPreview.start,
         sessionDragPreview.end,
@@ -1191,20 +1137,19 @@ export function ThreadComposer({
     }
     draftStore.set(draftKey, {
       text: draftText,
+      ...(anchors.length ? { anchors } : {}),
       attachments: images.flatMap((image): ComposerDraft["attachments"] => (
         image.local ? [image.local] : image.file instanceof File ? [image.file] : []
       )),
       sessionMentions: activeSessionMentions,
       quotedContext,
     }, persistDraft);
-  }, [activeSessionMentions, draftAttachmentsReady, draftKey, draftStore, images, persistDraft, quotedContext, draftText]);
+  }, [activeSessionMentions, anchors, draftAttachmentsReady, draftKey, draftStore, images, persistDraft, quotedContext, draftText]);
   const insertableSessionMentions = useMemo(() => availableSessionMentions.filter((mention) => {
     const bound = activeSessionMentions.find(
       (active) => active.name.toLowerCase() === mention.name.toLowerCase(),
     );
-    return (!bound || bound.session_key === mention.session_key)
-      && (activeSessionMentions.length < SESSION_MENTIONS_LIMIT
-        || activeSessionMentions.some((active) => active.session_key === mention.session_key));
+    return !bound || bound.session_key === mention.session_key;
   }), [activeSessionMentions, availableSessionMentions]);
   const filteredMentionCandidates = useMemo<MentionCandidate[]>(() => {
     if (!cliAppMention) return [];
@@ -1241,7 +1186,7 @@ export function ThreadComposer({
         displayName: app.display_name,
         brandColor: app.brand_color ?? null,
         logoUrl: app.logo_url ?? null,
-        initials: cliAppInitials(app),
+        initials: capabilityInitials(app),
       }));
     const mcpCandidates: MentionCandidate[] = mcpPresets
       .filter((preset) => preset.installed && preset.configured)
@@ -1262,7 +1207,7 @@ export function ThreadComposer({
         displayName: preset.display_name,
         brandColor: preset.brand_color ?? null,
         logoUrl: preset.logo_url ?? null,
-        initials: mcpPresetInitials(preset),
+        initials: capabilityInitials(preset),
       }));
     const groups = [
       { candidates: sessionCandidates, reserved: 4 },
@@ -1284,7 +1229,7 @@ export function ThreadComposer({
   }, [cliAppMention, cliApps, insertableSessionMentions, mcpPresets, sessionMentionCatalog]);
 
   const showCliAppMenu = filteredMentionCandidates.length > 0;
-  const showAnyPalette = showSlashMenu || showCliAppMenu;
+  const showAnyPalette = showSlashMenu || showSkillMenu || showCliAppMenu;
   const inlineSegments = useMemo(
     () => isUserShell ? displayMentionSegments : withSkillReferences(displayMentionSegments),
     [displayMentionSegments, isUserShell],
@@ -1312,19 +1257,21 @@ export function ThreadComposer({
     maxHeight: SLASH_PALETTE_MAX_HEIGHT_PX,
   });
 
+  const activeCommandCount = showSkillMenu ? filteredSkills.length : filteredSlashCommands.length;
+
   useEffect(() => {
     setSelectedCommandIndex(0);
-  }, [slashQuery]);
+  }, [skillQuery?.text, slashQuery]);
 
   useEffect(() => {
     setSelectedCliAppIndex(0);
   }, [cliAppMention?.query]);
 
   useEffect(() => {
-    if (selectedCommandIndex >= filteredSlashCommands.length) {
+    if (selectedCommandIndex >= activeCommandCount) {
       setSelectedCommandIndex(0);
     }
-  }, [filteredSlashCommands.length, selectedCommandIndex]);
+  }, [activeCommandCount, selectedCommandIndex]);
 
   useEffect(() => {
     if (selectedCliAppIndex >= filteredMentionCandidates.length) {
@@ -1396,147 +1343,106 @@ export function ThreadComposer({
       window.removeEventListener("resize", updateLayout);
       document.removeEventListener("scroll", updateLayout, true);
     };
-  }, [filteredMentionCandidates.length, filteredSlashCommands.length, showAnyPalette]);
+  }, [filteredMentionCandidates.length, filteredSkills.length, filteredSlashCommands.length, showAnyPalette]);
 
   useLayoutEffect(() => {
     if (mentionInput.isComposing) return;
     if (!mentionInput.value) setDraftExpanded(false);
     measureDraft();
-  }, [compactControls, measureDraft, mentionInput.isComposing, mentionInput.value]);
+  }, [compactControls, draftExpanded, measureDraft, mentionInput.isComposing, mentionInput.value]);
 
   useEffect(() => {
     // The parent projects typography tokens in its layout effect; measure after it.
     measureDraft();
   }, [readingTextSize, customReadingTextSize, measureDraft]);
 
-  // Runs before paint so switching sessions never flashes stale draft text.
-  useLayoutEffect(() => {
-    if (previousPendingQueueKeyRef.current === pendingQueueKey) return;
-    previousPendingQueueKeyRef.current = pendingQueueKey;
-    setValue("");
-    setInlineError(null);
-    setVoiceSetupError(null);
-    setSlashMenuDismissed(false);
-    setCliAppMenuDismissed(false);
-    setCursorPosition(0);
-    clear();
-  }, [clear, pendingQueueKey]);
-
   const appendTranscription = useCallback((text: string) => {
     const transcript = text.trim();
     if (!transcript) return;
-    setValue((current) => {
-      if (!current.trim()) return transcript;
-      const separator = /[\s\n]$/.test(current) ? "" : " ";
-      return `${current}${separator}${transcript}`;
+    setDraft((current) => {
+      if (!current.value.trim()) return { value: transcript, anchors: [] };
+      const end = current.value.length;
+      return replaceRange(current, { start: end, end }, /\s$/.test(current.value) ? transcript : " " + transcript);
     });
     setSlashMenuDismissed(false);
     setCliAppMenuDismissed(false);
     focusTextarea();
   }, [focusTextarea]);
 
-  const clearVoiceSetupError = useCallback(() => setVoiceSetupError(null), []);
-  const setVoiceError = useCallback((key: VoiceRecorderErrorKey) => {
-    // Setup blockers carry instructions users may need to keep in view while fixing them.
-    if (key === "insecureContext" || key === "permission" || key === "notConfigured") {
-      setVoiceSetupError(key);
-      return;
-    }
-    showToast?.({ message: t(`thread.composer.voiceErrors.${key}`), tone: "error", dedupeKey: "voice-input" });
-  }, [showToast, t]);
-  const voiceRecorder = useVoiceRecorder({
-    disabled: interactionDisabled,
-    onClearError: clearVoiceSetupError,
-    onError: setVoiceError,
-    onTranscript: appendTranscription,
-    onTranscribeAudio,
+  const {
+    recorder: voiceRecorder,
+    shortcutLabel: voiceShortcutLabel, shortcutAria, canSendQueuedPrompt,
+  } = useComposerVoiceInput({
+    disabled: interactionDisabled, onTranscribeAudio, onTranscript: appendTranscription,
     wantsWav: transcriptionProvider === "xiaomi_mimo",
   });
 
-  useEffect(() => {
-    if (!onTranscribeAudio) return;
-
-    function onKeyDown(event: KeyboardEvent): void {
-      if (!isVoiceShortcutDown(event) || event.repeat || voiceShortcutDownRef.current) return;
-      event.preventDefault();
-      voiceShortcutDownRef.current = true;
-      voiceRecorder.beginShortcutHold();
-    }
-
-    function onKeyUp(event: KeyboardEvent): void {
-      if (!voiceShortcutDownRef.current || !isVoiceShortcutRelease(event)) return;
-      event.preventDefault();
-      voiceShortcutDownRef.current = false;
-      voiceRecorder.endShortcutHold();
-    }
-
-    function onWindowBlur(): void {
-      if (!voiceShortcutDownRef.current) return;
-      voiceShortcutDownRef.current = false;
-      voiceRecorder.endShortcutHold();
-    }
-
-    window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("keyup", onKeyUp);
-    window.addEventListener("blur", onWindowBlur);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("keyup", onKeyUp);
-      window.removeEventListener("blur", onWindowBlur);
-    };
-  }, [onTranscribeAudio, voiceRecorder.beginShortcutHold, voiceRecorder.endShortcutHold]);
+  // Runs before paint so switching sessions never flashes stale draft text.
+  useLayoutEffect(() => {
+    if (previousPendingQueueKeyRef.current === pendingQueueKey) return;
+    previousPendingQueueKeyRef.current = pendingQueueKey;
+    setDraft({ value: "", anchors: [] });
+    setSlashMenuDismissed(false);
+    setCliAppMenuDismissed(false);
+    setCursorPosition(0);
+    clear();
+  }, [clear, pendingQueueKey]);
 
   const handleStop = useCallback(() => {
     pauseQueue();
     onStop?.();
   }, [onStop, pauseQueue]);
 
+  const recordSlashRecent = useCallback((command: string) => {
+    const nextRecents = [
+      command,
+      ...recentSlashCommands.filter((item) => item !== command),
+    ].slice(0, SLASH_RECENTS_LIMIT);
+    setRecentSlashCommands(nextRecents);
+    storeSlashRecents(nextRecents);
+  }, [recentSlashCommands]);
+
+  const chooseSkill = useCallback(
+    (skill: SkillPaletteItem) => {
+      if (skillQuery === null) return;
+      recordSlashRecent(skill.command);
+      const inserted = skill.command + (draft.value[skillQuery.end] === " " ? "" : " ");
+      replaceMentionInput(replaceRange(draft, skillQuery, inserted));
+      setSlashMenuDismissed(true);
+      setCliAppMenuDismissed(false);
+      focusTextarea();
+    },
+    [draft, focusTextarea, recordSlashRecent, replaceMentionInput, skillQuery],
+  );
+
   const chooseSlashCommand = useCallback(
     (command: SlashPaletteCommand) => {
       if (command.command === "/stop" && isStreaming && onStop) {
         handleStop();
-        setValue("");
+        setDraft({ value: "", anchors: [] });
         setSlashMenuDismissed(true);
         setCliAppMenuDismissed(false);
-        setInlineError(null);
         focusTextarea();
         return;
       }
 
-      const nextRecents = [
-        command.command,
-        ...recentSlashCommands.filter((item) => item !== command.command),
-      ].slice(0, SLASH_RECENTS_LIMIT);
-      setRecentSlashCommands(nextRecents);
-      storeSlashRecents(nextRecents);
-
-      if (skillQuery !== null) {
-        const suffix = value.slice(skillQuery.end);
-        const inserted = `${command.command}${suffix.startsWith(" ") ? "" : " "}`;
-        const next = `${value.slice(0, skillQuery.start)}${inserted}${suffix}`;
-        const nextCursor = skillQuery.start + inserted.length;
-        replaceMentionInput(next, nextCursor);
-      } else {
-        setValue(command.argHint ? `${command.command} ` : command.command);
-      }
+      recordSlashRecent(command.command);
+      setDraft({ value: command.argHint ? `${command.command} ` : command.command, anchors: [] });
       setSlashMenuDismissed(true);
       setCliAppMenuDismissed(false);
-      setInlineError(null);
       focusTextarea();
     },
-    [handleStop, isStreaming, onStop, recentSlashCommands, replaceMentionInput, focusTextarea, skillQuery, value],
+    [focusTextarea, handleStop, isStreaming, onStop, recordSlashRecent],
   );
 
   const insertMention = useCallback(
     (name: string, start: number, end: number) => {
-      const insertion = mentionInsertion(value, name, start, end);
-      replaceMentionInput(insertion.value, insertion.cursor);
+      replaceMentionInput(mentionInsertion(draft, name, start, end));
       setCliAppMenuDismissed(true);
       setSlashMenuDismissed(false);
-      setInlineError(null);
       focusTextarea();
     },
-    [replaceMentionInput, focusTextarea, value],
+    [draft, replaceMentionInput, focusTextarea],
   );
 
   const chooseMentionCandidate = useCallback(
@@ -1550,7 +1456,6 @@ export function ThreadComposer({
   const handleSessionDrop = useCallback((event: React.DragEvent) => {
     if (!hasDraggedSession(event.dataTransfer)) return false;
     event.preventDefault();
-    clearDraggedSession();
     const preview = sessionDragPreview;
     setSessionDragPreview(null);
     if (interactionDisabled) return true;
@@ -1595,17 +1500,13 @@ export function ThreadComposer({
 
   useEffect(() => {
     if (!sessionDragPreview) return;
-    const clearPreview = () => {
-      clearDraggedSession();
-      setSessionDragPreview(null);
-    };
+    const clearPreview = () => setSessionDragPreview(null);
     document.addEventListener("dragend", clearPreview);
     return () => document.removeEventListener("dragend", clearPreview);
   }, [sessionDragPreview]);
 
   const clearComposerText = useCallback((restoreFocus = true) => {
-    setValue("");
-    setInlineError(null);
+    setDraft({ value: "", anchors: [] });
     setSlashMenuDismissed(false);
     setCliAppMenuDismissed(false);
     setCursorPosition(0);
@@ -1614,10 +1515,11 @@ export function ThreadComposer({
 
   const collectGuidancePrompt = useCallback(() => collectQueuedPrompt({
     text: value,
+    ...(anchors.length ? { anchors } : {}),
     images: readyImagesToQueuedImages(readyImages),
     ...(normalizedQuotedContext ? { quotedContext: normalizedQuotedContext } : {}),
     sessionMentions: activeSessionMentions,
-  }), [activeSessionMentions, collectQueuedPrompt, normalizedQuotedContext, readyImages, value]);
+  }), [activeSessionMentions, anchors, collectQueuedPrompt, normalizedQuotedContext, readyImages, value]);
 
   const queueGuidancePrompt = useCallback(() => {
     if (!canQueueGuidance) return;
@@ -1635,9 +1537,8 @@ export function ThreadComposer({
   const editQueuedPrompt = useCallback((pending: QueuedPromptContent) => {
     const prompt = hasComposerContent || normalizedQuotedContext ? collectGuidancePrompt() : pending;
     clearQueuedPrompt();
-    replaceMentionInput(prompt.text, prompt.text.length);
+    replaceMentionInput({ value: prompt.text, cursor: prompt.text.length, anchors: prompt.anchors ?? [] });
     setBoundSessionMentions(prompt.sessionMentions ?? []);
-    setInlineError(null);
     setSlashMenuDismissed(false);
     setCliAppMenuDismissed(false);
     onQuotedContextChange?.(prompt.quotedContext ?? null);
@@ -1652,24 +1553,30 @@ export function ThreadComposer({
   const submit = useCallback(() => {
     if (requiresModelSetup) {
       if (hasComposerContent) {
-        setModelSetupAttentionRequest((request) => request + 1);
+        promptModelSetup();
+      }
+      return;
+    }
+    if (offlineBlocked) {
+      if (hasComposerContent) {
+        promptOfflineSend();
       }
       return;
     }
     if (!canSend) return;
     if (isUserShell && (images.length > 0 || normalizedQuotedContext)) {
-      setInlineError(t("thread.composer.shell.removeContext"));
+      reportError(t("thread.composer.shell.removeContext"));
       return;
     }
-    const trimmed = value.trim();
-    const content = trimmed;
+    const outgoingImages = readyImagesToQueuedImages(readyImages);
+    const content = attachmentCaption(value, anchors, outgoingImages).trim();
     if (utf8Bytes(formatQuotedUserMessage(content, normalizedQuotedContext)) > maxTextBytes) {
-      setInlineError(textTooLargeMessage());
+      reportError(textTooLargeMessage());
       return;
     }
     // Keep self-contained local previews across drafts and optimistic bubbles.
     // The client decodes these to HTTP binary; WS messages contain only refs.
-    const payload = queuedImagesToSendImages(readyImagesToQueuedImages(readyImages));
+    const payload = queuedImagesToSendImages(outgoingImages);
     const attachedCliApps = activeCliMentionApps.map(cliAppMentionPayload);
     const attachedMcpPresets = activeMcpPresetMentions.map(mcpPresetMentionPayload);
     const options: SendOptions | undefined = !isUserShell && (
@@ -1697,7 +1604,6 @@ export function ThreadComposer({
       : null;
     if (
       slashLifecycle === "stop_active_turn"
-      && isStreaming
       && onStop
     ) {
       handleStop();
@@ -1706,16 +1612,14 @@ export function ThreadComposer({
       onQuotedContextChange?.(null);
       return;
     }
-    const isSideChannel = isUserShell || isSideChannelLifecycle(slashLifecycle);
+    const isPlainNamedLocalTrigger = hasPlainTextCommandPayload
+      && isNamedLocalTriggerCommand(content, slashCommands);
+    const isSideChannel = isUserShell || isSideChannelLifecycle(slashLifecycle) || isPlainNamedLocalTrigger;
     const finalizeActiveTurn =
       slashLifecycle === "finalize_active_turn";
-    if (!isUserShell && !slashLifecycle) {
+    if (!isUserShell && !slashLifecycle && !isPlainNamedLocalTrigger) {
       const prompt = collectGuidancePrompt();
-      const error = queuedPromptError(prompt);
-      if (error) {
-        setInlineError(error);
-        return;
-      }
+      if (!validatePrompt(prompt)) return;
       if (queuedPrompt) {
         sendQueuedPrompt(prompt, options);
         if (draftKey) draftStore?.delete(draftKey);
@@ -1747,6 +1651,7 @@ export function ThreadComposer({
             sideChannel: true,
             ...(isUserShell ? { userShell: true } : {}),
             ...(finalizeActiveTurn ? { finalizeActiveTurn } : {}),
+            ...(isPlainNamedLocalTrigger ? { createLocalTrigger: true } : {}),
           }
         : isStreaming ? { ...options, continueActiveTurn: true } : options,
     );
@@ -1757,7 +1662,7 @@ export function ThreadComposer({
           if (accepted !== false) finishSend();
         })
         .catch((error: unknown) => {
-          setInlineError(error instanceof Error ? error.message : "Failed to send message");
+          reportError(error instanceof Error ? error.message : "Failed to send message");
         })
         .finally(() => setSendPending(false));
       return;
@@ -1765,6 +1670,7 @@ export function ThreadComposer({
     if (result !== false) finishSend();
   }, [
     activeCliMentionApps,
+    anchors,
     activeMcpPresetMentions,
     activeSessionMentions,
     canSend,
@@ -1774,7 +1680,7 @@ export function ThreadComposer({
     clearComposerText,
     collectGuidancePrompt,
     queuedPrompt,
-    queuedPromptError,
+    validatePrompt,
     sendQueuedPrompt,
     clearQueuedPrompt,
     hasTouchPrimaryPointer,
@@ -1784,6 +1690,9 @@ export function ThreadComposer({
     isStreaming,
     isUserShell,
     maxTextBytes,
+    offlineBlocked,
+    promptModelSetup,
+    promptOfflineSend,
     requiresModelSetup,
     onSend,
     onStop,
@@ -1793,57 +1702,33 @@ export function ThreadComposer({
     slashCommands,
     t,
     textTooLargeMessage,
+    reportError,
     value,
   ]);
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     mentionInput.onKeyDown(e);
     if (e.defaultPrevented || e.nativeEvent.isComposing || mentionInput.isComposing) return;
-    if (showCliAppMenu) {
-      if (e.key === "ArrowDown") {
+    if (showAnyPalette) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
-        setSelectedCliAppIndex((idx) => (idx + 1) % filteredMentionCandidates.length);
-        return;
-      }
-      if (e.key === "ArrowUp") {
-        e.preventDefault();
-        setSelectedCliAppIndex(
-          (idx) => (idx - 1 + filteredMentionCandidates.length) % filteredMentionCandidates.length,
-        );
+        const count = showCliAppMenu ? filteredMentionCandidates.length : activeCommandCount;
+        const setIndex = showCliAppMenu ? setSelectedCliAppIndex : setSelectedCommandIndex;
+        const delta = e.key === "ArrowDown" ? 1 : -1;
+        setIndex((idx) => (idx + delta + count) % count);
         return;
       }
       if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
         e.preventDefault();
-        chooseMentionCandidate(filteredMentionCandidates[selectedCliAppIndex]);
+        if (showCliAppMenu) chooseMentionCandidate(filteredMentionCandidates[selectedCliAppIndex]);
+        else if (showSkillMenu) chooseSkill(filteredSkills[selectedCommandIndex]);
+        else chooseSlashCommand(filteredSlashCommands[selectedCommandIndex]);
         return;
       }
       if (e.key === "Escape") {
         e.preventDefault();
-        setCliAppMenuDismissed(true);
-        return;
-      }
-    }
-    if (showSlashMenu) {
-      if (e.key === "ArrowDown") {
-        e.preventDefault();
-        setSelectedCommandIndex((idx) => (idx + 1) % filteredSlashCommands.length);
-        return;
-      }
-      if (e.key === "ArrowUp") {
-        e.preventDefault();
-        setSelectedCommandIndex(
-          (idx) => (idx - 1 + filteredSlashCommands.length) % filteredSlashCommands.length,
-        );
-        return;
-      }
-      if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
-        e.preventDefault();
-        chooseSlashCommand(filteredSlashCommands[selectedCommandIndex]);
-        return;
-      }
-      if (e.key === "Escape") {
-        e.preventDefault();
-        setSlashMenuDismissed(true);
+        if (showCliAppMenu) setCliAppMenuDismissed(true);
+        else setSlashMenuDismissed(true);
         return;
       }
     }
@@ -1855,12 +1740,11 @@ export function ThreadComposer({
       && !e.altKey
       && !e.ctrlKey
       && !e.metaKey
-      && !e.nativeEvent.isComposing
       && hasCoarsePointer
     ) {
       return;
     }
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+    if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       if (canQueueGuidance) {
         if (!e.repeat) queueGuidancePrompt();
@@ -1875,12 +1759,12 @@ export function ThreadComposer({
         && !e.ctrlKey
         && !e.metaKey
       ) {
-        if (!e.repeat && voiceRecorder.state === "idle" && !voiceShortcutDownRef.current) {
+        if (!e.repeat && canSendQueuedPrompt()) {
           sendQueuedPrompt(queuedPrompt);
         }
         return;
       }
-      submit();
+      if (!requiresModelSetup || !e.repeat) submit();
     }
   };
 
@@ -1892,8 +1776,13 @@ export function ThreadComposer({
 
   const removeChip = useCallback(
     (id: string) => {
+      const path = images.find(image => image.id === id)?.local?.path;
+      const removed = anchored.filter(ref => ref.path === path);
+      if (removed.length) {
+        const next = removed.reduceRight((current, ref) => replaceRange(current, ref, ""), draft);
+        replaceMentionInput({ ...next, cursor: removed[0].start }, { preserveFocus: true });
+      }
       const { nextFocusId } = remove(id);
-      setInlineError(null);
       requestAnimationFrame(() => {
         const el = nextFocusId ? chipRefs.current.get(nextFocusId) : null;
         if (el) {
@@ -1903,7 +1792,7 @@ export function ThreadComposer({
         }
       });
     },
-    [remove],
+    [anchored, draft, images, remove, replaceMentionInput],
   );
 
   const onChipKey = useCallback(
@@ -1922,36 +1811,29 @@ export function ThreadComposer({
   );
 
   const attachButtonDisabled = interactionDisabled || full;
+  const { recording, state: voiceState } = voiceRecorder;
+  const isRecording = recording !== null;
   const showVoiceButton = Boolean(onTranscribeAudio) && (
-    voiceRecorder.state !== "idle"
+    voiceState !== "idle"
     || (!hasComposerContent && images.length === 0 && !isStreaming && !modelNeedsSetup)
   );
-  const voiceRecordingStatusLabel = t("thread.composer.voice.recordingStatus", {
-    time: voiceRecorder.elapsedLabel,
-    defaultValue: `Recording ${voiceRecorder.elapsedLabel}`,
-  });
   const voiceButtonLabel =
-    voiceRecorder.state === "recording"
+    isRecording
       ? t("thread.composer.voice.stop")
-      : voiceRecorder.state === "transcribing"
+      : voiceState === "transcribing"
         ? t("thread.composer.voice.transcribing")
         : t("thread.composer.tools.voice");
-  const voiceButtonTooltip =
-    voiceRecorder.state === "recording"
-      ? t("thread.composer.voice.stop")
-      : voiceRecorder.state === "transcribing"
-        ? t("thread.composer.voice.transcribing")
-        : t("thread.composer.voice.hint");
+  const voiceButtonTooltip = voiceState === "idle" ? t("thread.composer.voice.hint") : voiceButtonLabel;
   // Touch users need an explicit send action; keep Stop while sending is unavailable.
   const showStopButton = isStreaming && !!onStop && !canSend;
   const actionState: ComposerActionState = showVoiceButton
-    ? voiceRecorder.state === "transcribing" ? "busy" : voiceRecorder.isRecording ? "recording" : "voice"
-    : showStopButton ? "stop" : requiresModelSetup ? "setup" : canSend || !isStreaming ? "send" : "busy";
+    ? voiceState === "transcribing" ? "busy" : isRecording ? "recording" : "voice"
+    : showStopButton ? stopPending ? "busy" : "stop" : canSend || !isStreaming ? "send" : "busy";
   const relaxedHeroInput = isHero && images.length === 0 && !isStreaming;
   const compactIdle = compactWhenIdle && !compactControls && !isHero && !composerFocused
-    && value.length === 0 && images.length === 0 && !inlineError && !(onTranscribeAudio && voiceSetupError)
+    && value.length === 0 && images.length === 0
     && !normalizedQuotedContext && !queuedPrompt
-    && !isDragging && !sessionDragPreview && !voiceRecorder.isRecording && !showProjectPicker;
+    && !isDragging && !sessionDragPreview && !isRecording && !showProjectPicker;
   useLayoutEffect(() => {
     if (!compactWhenIdle || compactControls) return;
     const form = formRef.current;
@@ -1972,7 +1854,7 @@ export function ThreadComposer({
     controls.forEach((control) => observer?.observe(control));
     observer?.observe(actions);
     return () => observer?.disconnect();
-  }, [compactControls, compactWhenIdle, modelLabel, voiceRecorder.isRecording, workspaceScope]);
+  }, [compactControls, compactWhenIdle, modelLabel, isRecording, workspaceScope, targetPaneControl]);
   const accessControl = workspaceScope && !workspaceControlsHidden ? (
     <WorkspaceAccessMenu
       scope={workspaceScope}
@@ -1984,6 +1866,7 @@ export function ThreadComposer({
   const workspaceControl = showProjectPicker ? (
     <WorkspaceProjectPicker
       layoutAnchor={workspacePickerLayoutAnchor}
+      hostOnline={hostOnline}
       disabled={interactionDisabled || workspaceScopeDisabled}
       scope={workspaceScope}
       defaultScope={workspaceDefaultScope}
@@ -1996,7 +1879,7 @@ export function ThreadComposer({
       onChange={onWorkspaceScopeChange}
     />
   ) : null;
-  const modelControl = modelLabel && !voiceRecorder.isRecording ? (
+  const modelControl = modelLabel && !isRecording ? (
     <ModelPresetBadge
       label={modelLabel}
       modelDetail={modelDetail}
@@ -2004,31 +1887,47 @@ export function ThreadComposer({
       modelPresets={modelPresets}
       modelOptionsControl={modelOptionsControl}
       onMenuOpenChange={onModelMenuOpenChange}
-      onPresetChange={onModelPresetChange}
+      disabled={sendDisabled}
+      onPresetChange={onModelPresetChange && ((name) => {
+        const selection = onModelPresetChange(name);
+        if (!selection) return;
+        setModelSwitchPending(true);
+        void selection.catch((error: unknown) => {
+          pauseQueue();
+          reportError(error instanceof Error ? error.message : t("message.agentActivity.commandFailed"));
+        }).finally(() => setModelSwitchPending(false));
+      })}
       onManageModels={onManageModels}
       onRequestComposerFocus={() => textareaRef.current?.focus()}
       provider={modelProvider}
       providerLabel={modelProviderLabel}
       needsSetup={modelNeedsSetup}
-      attentionRequest={modelSetupAttentionRequest}
+      setupAttempt={showModelSetupHint ? modelSetupAttempt : 0}
       isHero={isHero && !compactControls}
+      compactMeta={mobileInlineThread}
+      iconOnly={mobileInlineThread && Boolean(footerGoal)}
       onClick={modelNeedsSetup ? onModelBadgeClick : undefined}
     />
   ) : null;
-  const usageInMeta = mobileWorkspaceControls || compactControls;
-  const usageControl = !voiceRecorder.isRecording
+  const usageInMeta = mobileWorkspaceControls || narrowUsageControls;
+  const usageControl = !isRecording
     ? renderContextUsage?.({ showLabel: usageInMeta, compactLabel: mobileWorkspaceControls }) : null;
   const inputTextClasses = cn(
     // The native input and its reference overlay must wrap and space text alike.
-    "inset-scrollbar w-full resize-none bg-transparent text-composer [scrollbar-gutter:stable] [text-autospace:no-autospace]",
-    compactControls
-      ? "min-h-[52px] px-4 pb-2 pt-3"
-      : isHero
-        ? cn(
-            "min-h-[78px] px-4 sm:px-5",
-            relaxedHeroInput ? "pb-2 pt-[27px]" : "pb-1.5 pt-4",
-          )
-        : "min-h-[50px] px-3.5 pb-1.5 pt-3 sm:px-4",
+    "inset-scrollbar w-full resize-none bg-transparent text-composer [text-autospace:no-autospace]",
+    mobileInlineThread
+      ? "min-h-[36px] py-[7px] pl-[2.5rem] pr-[2.5rem] leading-[1.375]"
+      : cn(
+          "[scrollbar-gutter:stable]",
+          compactControls
+            ? "min-h-[52px] px-4 pb-2 pt-3"
+            : isHero
+              ? cn(
+                  "min-h-[78px] px-4 sm:px-5",
+                  relaxedHeroInput ? "pb-2 pt-[27px]" : "pb-1.5 pt-4",
+                )
+              : "min-h-[50px] px-3.5 pb-1.5 pt-3 sm:px-4",
+        ),
   );
   const paletteBeside = showAnyPalette && slashPaletteLayout.placement === "beside";
   const draftResizeLabel = t(draftExpanded ? "thread.composer.collapseDraft" : "thread.composer.expandDraft");
@@ -2046,6 +1945,7 @@ export function ThreadComposer({
     <form
       ref={formRef}
       data-compact-controls={compactControls ? "true" : undefined}
+      data-mobile-inline-thread={mobileInlineThread ? "true" : undefined}
       data-palette-beside={paletteBeside || undefined}
       onFocusCapture={() => {
         if (!compactWhenIdle) return;
@@ -2093,9 +1993,20 @@ export function ThreadComposer({
         paletteBeside && "grid grid-cols-2 items-start gap-2 p-0",
       )}
     >
-      {showSlashMenu ? (
+      {showSkillMenu ? (
+        <SkillPalette
+          skills={filteredSkills}
+          query={skillQuery?.text ?? ""}
+          selectedIndex={selectedCommandIndex}
+          layout={slashPaletteLayout}
+          isHero={isHero}
+          onHover={setSelectedCommandIndex}
+          onChoose={chooseSkill}
+        />
+      ) : showSlashMenu ? (
         <SlashCommandPalette
           commands={filteredSlashCommands}
+          query={slashQuery ?? ""}
           selectedIndex={selectedCommandIndex}
           layout={slashPaletteLayout}
           isHero={isHero}
@@ -2106,6 +2017,7 @@ export function ThreadComposer({
       {showCliAppMenu ? (
         <CliAppMentionPalette
           candidates={filteredMentionCandidates}
+          query={cliAppMention?.query ?? ""}
           selectedIndex={selectedCliAppIndex}
           layout={slashPaletteLayout}
           isHero={isHero}
@@ -2114,15 +2026,17 @@ export function ThreadComposer({
         />
       ) : null}
       <div
-        ref={surfaceRef}
+        ref={assignComposerSurfaceRef}
         data-compact={compactIdle || undefined}
         style={paletteBeside ? { maxHeight: slashPaletteLayout.maxHeight, overflowY: "auto" } : undefined}
         className={cn(
-          "thread-composer-surface group/composer relative mx-auto flex w-full flex-col overflow-visible bg-card",
+          "thread-composer-surface liquid-glass-surface group/composer relative mx-auto flex w-full flex-col overflow-visible",
           paletteBeside && "col-start-1 row-start-1",
           isHero
             ? "max-w-[var(--composer-content-width,58rem)] rounded-prominent"
-            : "max-w-[var(--composer-content-width,49.5rem)] rounded-panel",
+            : mobileInlineThread
+              ? "max-w-[var(--composer-content-width,49.5rem)] rounded-[22px]"
+              : "max-w-[var(--composer-content-width,49.5rem)] rounded-panel",
           compactWhenIdle && "thread-composer-collapsible transition-colors motion-reduce:transition-none",
           interactionDisabled && "opacity-60",
           sessionDragPreview && "ring-1 ring-primary/25",
@@ -2132,7 +2046,7 @@ export function ThreadComposer({
         {queuedPrompt ? (
           <QueuedPromptPreview
             prompt={queuedPrompt}
-            disabled={interactionDisabled}
+            disabled={sendDisabled}
             editDisabled={encoding || hasErrors}
             label={t("thread.composer.queued.label")}
             guideLabel={t("thread.composer.queued.guide")}
@@ -2200,6 +2114,7 @@ export function ThreadComposer({
           data-expandable={expandable || undefined}
           data-expanded={draftExpanded || undefined}
           data-overflowing={draftOverflows || undefined}
+          data-recording={isRecording ? "true" : undefined}
         >
           {placeholder === undefined ? (
             <span className="pointer-events-none invisible absolute h-0 w-0 overflow-hidden">
@@ -2227,12 +2142,25 @@ export function ThreadComposer({
               if (compactWhenIdle) setComposerFocused(true);
             }}
             onChange={mentionInput.onChange}
-            onCompositionStart={mentionInput.onCompositionStart}
-            onCompositionEnd={mentionInput.onCompositionEnd}
+            onCompositionStart={event => {
+              // Provisional IME text must not move the transcript before the user commits it.
+              const input = event.currentTarget;
+              if (nativeDraftSizing) input.style.height = `${input.offsetHeight}px`;
+              mentionInput.onCompositionStart();
+            }}
+            onCompositionEnd={event => {
+              if (nativeDraftSizing) event.currentTarget.style.removeProperty("height");
+              mentionInput.onCompositionEnd();
+            }}
             onKeyDown={onKeyDown}
             onKeyUp={() => setCursorPosition(rawSelection().start)}
             onSelect={() => setCursorPosition(rawSelection().start)}
-            onClick={() => setCursorPosition(rawSelection().start)}
+            onClick={() => {
+              const { start, end } = rawSelection();
+              setCursorPosition(start);
+              const ref = start === end && anchored.find(r => r.start < start && start < r.end);
+              if (ref) document.getElementById(`attachment-info-${images[ref.index].id}`)?.focus();
+            }}
             onCopy={mentionInput.onCopy}
             onCut={mentionInput.onCut}
             onScroll={(e) => {
@@ -2254,14 +2182,14 @@ export function ThreadComposer({
             )}
           />
         </div>
-        {inlineError || (onTranscribeAudio && voiceSetupError) ? (
-          <div role="alert" className="mx-3 mb-1 break-words rounded-md border border-destructive/40 bg-destructive/8 px-2.5 py-1 text-[11.5px] font-medium text-destructive">
-            {inlineError ?? t(`thread.composer.voiceErrors.${voiceSetupError}`)}
-          </div>
-        ) : null}
+        {requiresModelSetup && (
+          <p role="status" className="sr-only">
+            {showModelSetupHint ? t("thread.composer.setupBeforeSending") : null}
+          </p>
+        )}
         <div
           className={cn(
-            "thread-composer-footer flex flex-nowrap items-center px-[var(--composer-footer-inset)] motion-safe:transition-[padding-bottom] motion-safe:[transition-duration:220ms] motion-safe:ease-in-out",
+            "thread-composer-footer flex flex-nowrap items-center px-[var(--composer-footer-inset)]",
             isHero
               ? cn(
                   "gap-x-1.5",
@@ -2271,10 +2199,7 @@ export function ThreadComposer({
           )}
         >
           <div
-            className={cn(
-              "thread-composer-footer-primary flex min-w-0 flex-1 basis-0 items-center",
-              isHero ? "gap-1.5" : "gap-2",
-            )}
+            className="thread-composer-footer-primary flex min-w-0 flex-1 basis-0 items-center gap-1"
           >
             <input
               ref={fileInputRef}
@@ -2299,14 +2224,9 @@ export function ThreadComposer({
               <AttachIcon className="h-3.5 w-3.5" />
             </Button>
             {!mobileWorkspaceControls ? accessControl : null}
-            {voiceRecorder.isRecording ? (
-              <VoiceRecordingMeter
-                ariaLabel={voiceRecordingStatusLabel}
-                className="mx-1 flex-1"
-                elapsedLabel={voiceRecorder.elapsedLabel}
-                isHero={isHero}
-                levels={voiceRecorder.levels}
-              />
+            {!mobileWorkspaceControls ? targetPaneControl : null}
+            {recording ? (
+              <VoiceRecordingMeter isHero={isHero} recording={recording} />
             ) : null}
           </div>
           <div
@@ -2338,59 +2258,89 @@ export function ThreadComposer({
                 </Tooltip>
               </TooltipProvider>
             ) : null}
-            {modelControl}
+            {!mobileInlineThread ? modelControl : null}
             {!usageInMeta ? usageControl : null}
             <TooltipProvider>
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Button
-                    type={showVoiceButton || showStopButton || requiresModelSetup ? "button" : "submit"}
-                    size="icon"
-                    disabled={showVoiceButton ? voiceRecorder.buttonDisabled : showStopButton ? interactionDisabled : !canSend && !canOpenModelSettings}
-                    aria-label={
-                      showVoiceButton
-                        ? voiceButtonLabel
-                        : showStopButton
-                          ? t("thread.composer.stop")
-                          : requiresModelSetup
-                            ? t("thread.composer.configureModel", { defaultValue: "Configure model" })
+                  {(requiresModelSetup || offlineBlocked) && !showVoiceButton && !showStopButton ? (
+                    <span
+                      data-testid={requiresModelSetup ? "composer-send-disabled-trigger" : "composer-send-offline-trigger"}
+                      className="inline-flex cursor-not-allowed rounded-full"
+                      onClick={() => {
+                        if (requiresModelSetup) promptModelSetup();
+                        else promptOfflineSend();
+                      }}
+                    >
+                      <Button
+                        type="submit"
+                        size="icon"
+                        disabled
+                        aria-label={t("thread.composer.send")}
+                        className={cn(
+                          "composer-primary-action thread-composer-action thread-composer-round-action touch-target pointer-events-none rounded-full bg-clip-padding",
+                          "border border-transparent bg-foreground text-background hover:bg-foreground/90 hover:text-background disabled:border-transparent disabled:bg-foreground/[0.12] disabled:text-muted-foreground",
+                          isHero ? "h-8 w-8" : "h-9 w-9",
+                        )}
+                      >
+                        <ComposerActionIcon state={actionState} />
+                      </Button>
+                    </span>
+                  ) : (
+                    <Button
+                      type={showVoiceButton || showStopButton ? "button" : "submit"}
+                      size="icon"
+                      aria-busy={stopPending || undefined}
+                      disabled={showVoiceButton ? voiceRecorder.buttonDisabled : showStopButton ? interactionDisabled || stopPending : !canSend}
+                      aria-label={
+                        showVoiceButton
+                          ? voiceButtonLabel
+                          : showStopButton
+                            ? t("thread.composer.stop")
                             : isUserShell ? t("thread.composer.shell.run") : t("thread.composer.send")
-                    }
-                    aria-keyshortcuts={showVoiceButton ? VOICE_SHORTCUT_ARIA : undefined}
-                    onPointerDown={showVoiceButton ? voiceRecorder.beginPress : undefined}
-                    onPointerUp={showVoiceButton ? voiceRecorder.endPress : undefined}
-                    onPointerCancel={showVoiceButton ? voiceRecorder.endPress : undefined}
-                    onClickCapture={event => {
-                      if (!voiceRecorder.consumeSuppressedClick()) return;
-                      event.preventDefault();
-                      event.stopPropagation();
-                    }}
-                    onClick={showVoiceButton ? voiceRecorder.handleClick : showStopButton ? handleStop : requiresModelSetup ? onModelBadgeClick : undefined}
-                    className={cn(
-                      "composer-primary-action thread-composer-action thread-composer-round-action touch-target rounded-full bg-clip-padding",
-                      actionState === "stop"
-                        ? "border border-transparent bg-foreground/[0.045] text-foreground/85 hover:bg-foreground/[0.08] hover:text-foreground disabled:text-muted-foreground/50"
-                        : actionState === "voice"
-                          ? "border border-transparent bg-foreground/75 text-background hover:bg-foreground/[0.85] hover:text-background disabled:bg-foreground/[0.12] disabled:text-muted-foreground"
-                          : "border border-transparent bg-foreground text-background hover:bg-foreground/90 hover:text-background disabled:border-foreground disabled:bg-foreground disabled:text-background",
-                      actionState === "send" && "disabled:border-transparent disabled:bg-foreground/[0.12] disabled:text-muted-foreground",
-                      showVoiceButton && voiceRecorder.isRecording && "border-transparent bg-red-500 text-white hover:bg-red-500 hover:text-white",
-                      isHero ? "h-8 w-8" : "h-9 w-9",
-                    )}
-                  >
-                    {isUserShell && actionState === "send"
-                      ? <ToolRunIcon className="h-4 w-4" />
-                      : <ComposerActionIcon state={actionState} />}
-                  </Button>
+                      }
+                      aria-keyshortcuts={showVoiceButton ? shortcutAria : undefined}
+                      onPointerDown={showVoiceButton ? voiceRecorder.beginPress : undefined}
+                      onPointerUp={showVoiceButton ? voiceRecorder.endPress : undefined}
+                      onPointerCancel={showVoiceButton ? voiceRecorder.endPress : undefined}
+                      onClickCapture={event => {
+                        if (!voiceRecorder.consumeSuppressedClick()) return;
+                        event.preventDefault();
+                        event.stopPropagation();
+                      }}
+                      onClick={showVoiceButton ? voiceRecorder.handleClick : showStopButton ? handleStop : undefined}
+                      data-offline-degraded={connectionOffline && actionState === "send" ? "true" : undefined}
+                      className={cn(
+                        "composer-primary-action thread-composer-action thread-composer-round-action touch-target rounded-full bg-clip-padding",
+                        actionState === "stop"
+                          ? "border border-transparent bg-foreground/[0.045] text-foreground/85 hover:bg-foreground/[0.08] hover:text-foreground disabled:text-muted-foreground/50"
+                          : actionState === "voice"
+                            ? "border border-transparent bg-foreground/75 text-background hover:bg-foreground/[0.85] hover:text-background disabled:bg-foreground/[0.12] disabled:text-muted-foreground"
+                            : connectionOffline
+                              ? "border border-amber-500/40 bg-amber-500/15 text-amber-700 hover:bg-amber-500/25 dark:text-amber-300"
+                              : "border border-transparent bg-foreground text-background hover:bg-foreground/90 hover:text-background disabled:border-foreground disabled:bg-foreground disabled:text-background",
+                        actionState === "send" && "disabled:border-transparent disabled:bg-foreground/[0.12] disabled:text-muted-foreground",
+                        showVoiceButton && isRecording && "border-transparent bg-red-500 text-white hover:bg-red-500 hover:text-white",
+                        isHero ? "h-8 w-8" : "h-9 w-9",
+                      )}
+                    >
+                      {isUserShell && actionState === "send"
+                        ? <ToolRunIcon className="h-4 w-4" />
+                        : <ComposerActionIcon state={actionState} />}
+                    </Button>
+                  )}
                 </TooltipTrigger>
                 {showVoiceButton ? (
                   <TooltipContent
                     side="top"
                     align="center"
-                    className="flex items-center gap-2 rounded-full border border-border/70 bg-popover px-3 py-1.5 text-[13px] font-medium text-popover-foreground shadow-[0_8px_24px_rgba(15,23,42,0.13)] dark:border-white/10"
+                    className={cn(
+                      "flex items-center gap-2 rounded-full border border-border/70 bg-popover py-1.5 text-[13px] font-medium text-popover-foreground shadow-[0_8px_24px_rgba(15,23,42,0.13)] dark:border-white/10",
+                      voiceState === "idle" ? "ps-3.5 pe-2" : "px-3.5",
+                    )}
                   >
                     <span>{voiceButtonTooltip}</span>
-                    {voiceRecorder.state === "idle" ? (
+                    {voiceState === "idle" ? (
                       <kbd className="rounded-full bg-muted px-2 py-0.5 font-sans text-[12px] font-semibold leading-none text-muted-foreground dark:bg-white/10">
                         {voiceShortcutLabel}
                       </kbd>
@@ -2398,24 +2348,31 @@ export function ThreadComposer({
                   </TooltipContent>
                 ) : isUserShell ? (
                   <TooltipContent>{t("thread.composer.shell.run")}</TooltipContent>
+                ) : requiresModelSetup && !showStopButton ? (
+                  <TooltipContent>{t("thread.composer.setupBeforeSending")}</TooltipContent>
+                ) : connectionOffline && !showStopButton ? (
+                  <TooltipContent>{t("thread.composer.offlineBeforeSending")}</TooltipContent>
                 ) : null}
               </Tooltip>
             </TooltipProvider>
           </div>
         </div>
       </div>
-      {workspaceControl || mobileWorkspaceControls && accessControl || usageInMeta && usageControl ? (
+      {workspaceControl || footerGoal || (mobileWorkspaceControls && (accessControl || (mobileInlineThread && modelControl))) || (usageInMeta && usageControl) ? (
         <div className={cn(
-          "thread-composer-meta mx-auto mt-1 flex w-full min-w-0 items-center gap-x-2 pr-2 sm:pr-3",
-          mobileWorkspaceControls ? "flex-nowrap gap-x-1 pr-0" : "flex-wrap gap-y-1",
+          "thread-composer-meta mx-auto flex w-full min-w-0 items-center gap-x-2 pr-2 sm:pr-3",
+          mobileWorkspaceControls ? "mt-0.5 flex-nowrap gap-x-1 pr-0" : "mt-1 flex-wrap gap-y-1",
           isHero ? "max-w-[58rem]" : "max-w-[49.5rem]",
           paletteBeside && "col-start-1 row-start-2",
         )}>
           <div className={cn("thread-composer-workspace-group flex min-w-0 items-center gap-1", mobileWorkspaceControls ? "flex-1" : "flex-auto max-[359px]:flex-wrap")}>
             {workspaceControl}
+            {!workspaceControl && !footerGoal && mobileInlineThread ? modelControl : null}
+            {footerGoal}
           </div>
-          {usageInMeta && usageControl || mobileWorkspaceControls && accessControl ? (
-            <div className={cn("ml-auto flex shrink-0 items-center gap-1", mobileWorkspaceControls && "h-11 max-w-[calc(100%-3rem)]")}>
+          {(usageInMeta && usageControl) || (mobileWorkspaceControls && (accessControl || ((workspaceControl || footerGoal) && mobileInlineThread && modelControl))) ? (
+            <div className={cn("ml-auto flex shrink-0 items-center gap-1", mobileWorkspaceControls && "h-7 max-w-[calc(100%-3rem)]")}>
+              {(workspaceControl || footerGoal) && mobileInlineThread ? modelControl : null}
               {usageInMeta ? usageControl : null}
               {mobileWorkspaceControls ? accessControl : null}
             </div>
@@ -2469,10 +2426,10 @@ function QueuedPromptPreview({
           variant="ghost"
           size="sm"
           disabled={disabled}
-          className="h-7 shrink-0 rounded-full px-2 text-[11.5px] font-medium text-muted-foreground hover:bg-muted/70 hover:text-foreground dark:hover:bg-white/[0.07]"
+          className="h-7 shrink-0 rounded-full ps-2.5 pe-3 text-[11.5px] font-medium text-muted-foreground hover:bg-muted/70 hover:text-foreground dark:hover:bg-white/[0.07]"
           onClick={onGuide}
         >
-          <CornerDownRight className="mr-1 h-3 w-3" aria-hidden />
+          <CornerDownRight className="me-1 h-3 w-3" aria-hidden />
           {guideLabel}
         </Button>
         <Button
@@ -2567,7 +2524,7 @@ function ComposerInlineReferenceOverlay({
           />;
         }
         const isGhost = ghostRange?.start === start && ghostRange.end === offset;
-        const identity = `${segment.kind}-${segment.kind === "cli"
+        const identity = `${segment.kind}-${segment.kind === "attachment" ? segment.text : segment.kind === "cli"
           ? segment.app.name : segment.kind === "mcp" ? segment.preset.name : segment.mention.session_key}`;
         const occurrence = occurrences.get(identity) ?? 0;
         occurrences.set(identity, occurrence + 1);
@@ -2586,311 +2543,6 @@ function ComposerInlineReferenceOverlay({
         );
       })}
       {segments.at(-1)?.text.endsWith("\n") ? "\u200b" : null}
-    </div>
-  );
-}
-interface SlashCommandPaletteProps {
-  commands: SlashPaletteCommand[];
-  selectedIndex: number;
-  layout: SlashPaletteLayout;
-  isHero: boolean;
-  onHover: (index: number) => void;
-  onChoose: (command: SlashPaletteCommand) => void;
-}
-
-interface CliAppMentionPaletteProps {
-  candidates: MentionCandidate[];
-  selectedIndex: number;
-  layout: SlashPaletteLayout;
-  isHero: boolean;
-  onHover: (index: number) => void;
-  onChoose: (candidate: MentionCandidate) => void;
-}
-
-function useSelectedOptionScroll(selectedIndex: number) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-
-  useLayoutEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
-    const option = container.querySelector<HTMLElement>(
-      `[data-palette-index="${selectedIndex}"]`,
-    );
-    if (typeof option?.scrollIntoView === "function") {
-      option.scrollIntoView({ block: "nearest" });
-    }
-  }, [selectedIndex]);
-
-  return containerRef;
-}
-
-function CliAppMentionPalette({
-  candidates,
-  selectedIndex,
-  layout,
-  isHero,
-  onHover,
-  onChoose,
-}: CliAppMentionPaletteProps) {
-  const { t } = useTranslation();
-  const listMaxHeight = Math.max(
-    0,
-    layout.maxHeight - SLASH_PALETTE_CHROME_PX,
-  );
-  const listRef = useSelectedOptionScroll(selectedIndex);
-  const groupedCandidates = (["session", "cli", "mcp"] as const)
-    .map((kind) => ({
-      kind,
-      label: kind === "session"
-        ? t("thread.composer.mentions.sessionGroup")
-        : kind === "cli"
-          ? t("thread.composer.mentions.cliGroup")
-          : t("thread.composer.mentions.mcpGroup"),
-      items: candidates
-        .map((candidate, index) => ({ candidate, index }))
-        .filter(({ candidate }) => candidate.kind === kind),
-    }))
-    .filter((group) => group.items.length > 0);
-  return (
-    <div
-      role="listbox"
-      aria-label={t("thread.composer.mentions.ariaLabel")}
-      style={{ maxHeight: layout.maxHeight }}
-      className={cn(
-        floatingSurfaceVisualClassName,
-        "z-30 overflow-hidden",
-        layout.placement === "beside"
-          ? "relative col-start-2 row-start-1 w-full"
-          : cn("absolute left-1/2 w-[calc(100%-0.5rem)] -translate-x-1/2",
-            layout.placement === "above" ? "bottom-full mb-2" : "top-full mt-2"),
-        isHero ? "max-w-[58rem]" : "max-w-[49.5rem]",
-      )}
-    >
-      <div ref={listRef} className="overflow-y-auto" style={{ maxHeight: listMaxHeight }}>
-        {groupedCandidates.map((group) => (
-          <div key={group.kind} role="group" aria-label={group.label} className="mt-1.5 first:mt-0">
-            <div className="px-2 pb-1 pt-1 text-[12px] font-medium text-muted-foreground/72">
-              {group.label}
-            </div>
-            {group.items.map(({ candidate, index }) => {
-              const selected = index === selectedIndex;
-              const name = candidate.name;
-              const handleColor = candidate.kind === "session"
-                ? candidate.mention.id ? sessionHandleColor(candidate.mention.id) : INLINE_TOKEN_HIGHLIGHT_COLOR
-                : undefined;
-              const typeLabel = candidate.kind === "cli"
-                ? t("thread.composer.mentions.cliBadge")
-                : candidate.kind === "mcp"
-                  ? t("thread.composer.mentions.mcpBadge")
-                  : t("thread.composer.mentions.sessionBadge");
-              const ariaDescription = candidate.kind === "cli"
-                ? t("thread.composer.mentions.cliDescription", { name })
-                : candidate.kind === "mcp"
-                  ? t("thread.composer.mentions.mcpDescription", { name })
-                  : t("thread.composer.mentions.sessionDescription", { name });
-              return (
-                <button
-                  key={`${candidate.kind}-${name}`}
-                  type="button"
-                  role="option"
-                  data-palette-index={index}
-                  aria-selected={selected}
-                  aria-label={`@${name} ${candidate.displayName} ${ariaDescription} ${typeLabel}`}
-                  onMouseEnter={() => onHover(index)}
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    onChoose(candidate);
-                  }}
-                  className={cn(
-                    floatingItemClassName,
-                    floatingItemFocusClassName,
-                    "touch-target flex min-h-10 w-full flex-wrap items-center gap-x-2.5 gap-y-1 px-2.5 py-1.5 text-left transition-colors",
-                    selected
-                      ? "bg-foreground/[0.055] text-foreground dark:bg-black/[0.12]"
-                      : "text-foreground/90 hover:bg-foreground/[0.04]",
-                  )}
-                >
-                  <span
-                    className="max-w-full shrink-0 truncate text-[15px] font-normal tracking-normal text-muted-foreground/72"
-                    style={{ color: handleColor }}
-                  >
-                    @{name}
-                  </span>
-                  <span className={cn(
-                    "flex max-w-full flex-1 flex-wrap items-center gap-x-2.5 gap-y-1",
-                    candidate.kind === "session" ? "min-w-[min(4rem,100%)]" : "min-w-[min(8rem,100%)]",
-                  )}>
-                    {candidate.kind !== "session" ? <MentionCandidateLogo candidate={candidate} selected={selected} /> : null}
-                    <span className="min-w-[min(4rem,100%)] flex-1 truncate text-[15px] font-medium tracking-normal text-foreground">
-                      {candidate.displayName}
-                    </span>
-                    {candidate.kind !== "session" ? (
-                      <span
-                        className={cn(
-                          "ml-2 shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold tracking-normal",
-                          candidate.kind === "cli"
-                            ? "bg-orange-500/10 text-orange-600 dark:text-orange-300"
-                            : "bg-sky-500/10 text-sky-600 dark:text-sky-300",
-                        )}
-                      >
-                        {typeLabel}
-                      </span>
-                    ) : null}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function MentionCandidateLogo({
-  candidate,
-  selected,
-}: {
-  candidate: Extract<MentionCandidate, { kind: "cli" | "mcp" }>;
-  selected: boolean;
-}) {
-  const color = candidate.brandColor || INLINE_TOKEN_HIGHLIGHT_COLOR;
-  const logoUrls = useMemo(() => logoFallbackUrls(candidate.logoUrl), [candidate.logoUrl]);
-  const { logoUrl, onLogoError, onLogoLoad } = useLogoFallback(logoUrls);
-
-  if (logoUrl) {
-    return (
-      <span
-        className={cn(
-          "flex h-5 w-5 shrink-0 items-center justify-center overflow-hidden rounded-compact",
-          selected ? "bg-background/55" : "bg-transparent",
-        )}
-      >
-        <img
-          src={logoUrl}
-          alt=""
-          decoding="async"
-          loading="lazy"
-          className="h-5 w-5 object-contain"
-          onLoad={onLogoLoad}
-          onError={onLogoError}
-        />
-      </span>
-    );
-  }
-  return (
-    <span
-      className="flex h-5 w-5 shrink-0 items-center justify-center rounded-compact text-[7.5px] font-semibold text-white"
-      style={{ backgroundColor: color }}
-    >
-      {candidate.initials}
-    </span>
-  );
-}
-
-function SlashCommandPalette({
-  commands,
-  selectedIndex,
-  layout,
-  isHero,
-  onHover,
-  onChoose,
-}: SlashCommandPaletteProps) {
-  const { t } = useTranslation();
-  const listMaxHeight = Math.max(
-    0,
-    layout.maxHeight - SLASH_PALETTE_CHROME_PX,
-  );
-  const listRef = useSelectedOptionScroll(selectedIndex);
-  return (
-    <div
-      role="listbox"
-      aria-label={t("thread.composer.slash.ariaLabel")}
-      style={{ maxHeight: layout.maxHeight }}
-      className={cn(
-        floatingSurfaceVisualClassName,
-        "z-30 overflow-hidden",
-        layout.placement === "beside"
-          ? "relative col-start-2 row-start-1 w-full"
-          : cn("absolute left-1/2 w-[calc(100%-0.5rem)] -translate-x-1/2",
-            layout.placement === "above" ? "bottom-full mb-2" : "top-full mt-2"),
-        isHero ? "max-w-[58rem]" : "max-w-[49.5rem]",
-      )}
-    >
-      <div ref={listRef} className="overflow-y-auto pr-0.5" style={{ maxHeight: listMaxHeight }}>
-        {commands.map((command, index) => {
-          const Icon = command.kind === "skill" ? SkillsIcon : BUILTIN_COMMAND_ICONS[command.command] ?? COMMAND_ICONS[command.icon] ?? HelpIcon;
-          const selected = index === selectedIndex;
-          const isSkill = command.kind === "skill";
-          const commandKey = slashCommandI18nKey(command.command);
-          const title = t(`thread.composer.slash.commands.${commandKey}.title`, {
-            defaultValue: command.title,
-          });
-          const description = t(`thread.composer.slash.commands.${commandKey}.description`, {
-            defaultValue: command.description,
-          });
-          return (
-            <button
-              key={command.command}
-              type="button"
-              role="option"
-              data-palette-index={index}
-              aria-selected={selected}
-              onMouseEnter={() => onHover(index)}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                onChoose(command);
-              }}
-              className={cn(
-                floatingItemClassName,
-                floatingItemFocusClassName,
-                "flex min-h-[44px] w-full items-center gap-3 px-3 py-2 text-left transition-colors",
-                selected
-                  ? "bg-foreground/[0.065] text-foreground dark:bg-white/[0.09]"
-                  : "text-foreground/86 hover:bg-foreground/[0.045] dark:hover:bg-white/[0.065]",
-              )}
-            >
-              <span
-                className={cn(
-                  "flex h-7 w-7 shrink-0 items-center justify-center text-muted-foreground transition-colors",
-                  selected && "text-foreground",
-                )}
-              >
-                <Icon className="h-4 w-4" />
-              </span>
-              <span className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-2">
-                <span
-                  className={cn(
-                    "text-[13.5px] font-semibold tracking-normal text-foreground",
-                    isSkill
-                      ? "max-w-full shrink-0 break-all sm:max-w-[55%]"
-                      : "min-w-0 truncate",
-                  )}
-                >
-                  {title}
-                </span>
-                <span className="min-w-0 truncate text-[13px] text-muted-foreground">
-                  {command.detail || description}
-                </span>
-              </span>
-              {!isSkill || command.badge || command.recent ? (
-                <span className="ml-2 flex max-w-[42%] shrink-0 items-center gap-1.5 sm:max-w-none">
-                  {command.badge || command.recent ? (
-                    <span className="hidden rounded-full bg-foreground/[0.055] px-2 py-1 text-[11px] font-medium text-muted-foreground sm:inline-flex">
-                      {command.badge ?? t("thread.composer.slash.badges.recent")}
-                    </span>
-                  ) : null}
-                  {!isSkill ? (
-                    <span className="font-mono text-[12px] text-muted-foreground/60">
-                      {command.argHint ? `${command.command} ${command.argHint}` : command.command}
-                    </span>
-                  ) : null}
-                </span>
-              ) : null}
-            </button>
-          );
-        })}
-      </div>
     </div>
   );
 }
@@ -2921,11 +2573,12 @@ function AttachmentChip({
       ? normalizedHint(image.file.size, image.encodedBytes)
       : formatBytes(image.file.size);
   const isThumbnail = image.kind === "image" && image.status !== "error";
+  const isCompact = image.kind === "file";
   const error = image.status === "error" && image.error ? formatError(image.error) : null;
 
   return (
-    <div className="flex w-24 max-w-full shrink-0 flex-col gap-1" data-testid="composer-chip">
-      <AttachmentCard name={image.file.name} description={sizeLabel} invalid={!!error}
+    <div className={cn("flex max-w-full shrink-0 flex-col gap-1", isCompact ? "w-44" : "w-24")} data-testid="composer-chip">
+      <AttachmentCard buttonId={`attachment-info-${image.id}`} name={image.file.name} description={sizeLabel} invalid={!!error} layout={isCompact ? "compact" : "square"}
         action={<button type="button" ref={registerRef} onClick={onRemove} onKeyDown={onKeyDown}
           aria-label={labelRemove} aria-description={image.file.name} title={labelRemove}
           className={cn(attachmentCardActionClassName, "group/remove focus-visible:bg-black/50 focus-visible:ring-white")}>
@@ -2934,9 +2587,9 @@ function AttachmentChip({
           </span>
         </button>}>
         {isThumbnail && image.previewUrl ? <img src={image.previewUrl} alt={image.file.name} loading="eager" draggable={false}
-          className="h-full w-full object-cover" /> : <AttachmentTypeFace name={image.file.name} kind={image.kind} />}
+          className="h-full w-full object-cover" /> : <AttachmentTypeFace name={image.file.name} kind={image.kind} layout={isCompact ? "compact" : "square"} displayName={image.file.name} subtitle={sizeLabel} />}
         {image.status === "encoding" ? <span className="absolute inset-0 flex items-center justify-center bg-background/60" aria-label={labelEncoding}>
-          <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden />
+          <LoadingRing className="h-4 w-4" />
         </span> : null}
       </AttachmentCard>
       {error ? <span className="break-words text-center text-[11px] leading-4 text-destructive">{error}</span> : null}

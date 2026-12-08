@@ -223,7 +223,6 @@ export function recoveryNoticeTheme(palette: Palette): RecoveryNoticeTheme {
 export function footerHintTheme(palette: Palette): FooterHintTheme {
   return {
     accent: palette.accent,
-    danger: palette.error,
     muted: palette.muted,
   }
 }

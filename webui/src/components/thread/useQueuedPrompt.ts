@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 
 import { isLocalAttachment } from "../../../../packages/client-events/attachments";
+import { attachmentCaption, readAnchors, type AttachmentAnchor } from "@/lib/inline-attachments";
 import type { AttachedImage, RestoredReadyImage } from "@/hooks/useAttachedImages";
 import type { SendAttachment, SendOptions } from "@/hooks/useNanobotStream";
 import type { SessionMention } from "@/lib/types";
+import { queuedPromptsStorageKey, publishStoredQueuePresence, publishTemporaryQueuePresence } from "@/lib/queued-guidance-presence";
 
-const QUEUED_PROMPTS_STORAGE_PREFIX = "nanobot.webui.composerQueuedGuidance.v1:";
 const EMPTY_COMPLETED_TURN_IDS: readonly string[] = [];
 const QUEUED_PROMPTS_LIMIT = 20;
 
@@ -13,6 +14,7 @@ type QueuedPromptImage = RestoredReadyImage;
 
 export interface QueuedPromptContent {
   text: string;
+  anchors?: AttachmentAnchor[];
   images?: QueuedPromptImage[];
   quotedContext?: string;
   sessionMentions?: SessionMention[];
@@ -47,21 +49,21 @@ function mergeQueuedPrompt(first: QueuedPrompt, next: QueuedPrompt): QueuedPromp
       if (!mentions.has(mention.session_key)) mentions.set(mention.session_key, mention);
     }
   }
+  const shift = first.text ? first.text.length + 1 : 0;
+  const anchors = [...(first.anchors ?? []), ...(next.anchors ?? []).map(r => ({ ...r, start: r.start + shift, end: r.end + shift }))];
+  const images = prompts.flatMap(prompt => prompt.images ?? []).filter((image, i, all) =>
+    !image.local || all.findIndex(other => other.local?.path === image.local!.path) === i);
   return {
     id: first.id,
     text: prompts.map((prompt) => prompt.text).filter(Boolean).join("\n"),
-    images: prompts.flatMap((prompt) => prompt.images ?? []),
+    ...(anchors.length ? { anchors } : {}),
+    images,
     quotedContext: [...new Set(prompts.map((prompt) => prompt.quotedContext).filter(Boolean))].join("\n\n"),
     sessionMentions: [...mentions.values()],
     autoAfterTurnId: first.autoAfterTurnId,
     autoPaused: prompts.some((prompt) => prompt.autoPaused),
     autoSendPageId: first.autoSendPageId,
   };
-}
-
-function queuedPromptsStorageKey(key: string | null): string | null {
-  const clean = key?.trim();
-  return clean ? `${QUEUED_PROMPTS_STORAGE_PREFIX}${clean}` : null;
 }
 
 function normalizeQueuedSessionMentions(value: unknown): SessionMention[] {
@@ -91,7 +93,8 @@ function normalizeQueuedPrompt(item: unknown, index: number): QueuedPrompt | nul
   if (!item || typeof item !== "object") return null;
   const record = item as Partial<QueuedPrompt>;
   if (typeof record.text !== "string") return null;
-  const text = record.text.trim();
+  const anchors = readAnchors(record.anchors);
+  const text = anchors.length ? record.text : record.text.trim();
   const images = Array.isArray(record.images)
     ? record.images.flatMap((image): QueuedPromptImage[] => {
         if (!image || typeof image !== "object") return [];
@@ -127,6 +130,7 @@ function normalizeQueuedPrompt(item: unknown, index: number): QueuedPrompt | nul
   const prompt: QueuedPrompt = {
     id,
     text,
+    ...(anchors.length ? { anchors } : {}),
     ...(images.length > 0 ? { images } : {}),
     ...(quotedContext ? { quotedContext } : {}),
     ...(sessionMentions.length > 0 ? { sessionMentions } : {}),
@@ -205,7 +209,10 @@ class QueuedPromptStore {
   }
 
   private publish(next: QueuedPromptSnapshot) {
-    if (this.storageKey && next.prompt !== this.snapshot.prompt) storeQueuedPrompt(this.storageKey, next.prompt);
+    if (this.storageKey && next.prompt !== this.snapshot.prompt) {
+      storeQueuedPrompt(this.storageKey, next.prompt);
+      if (Boolean(next.prompt) !== Boolean(this.snapshot.prompt)) publishStoredQueuePresence(this.storageKey, !!next.prompt);
+    }
     this.snapshot = next;
     for (const listener of this.listeners) listener();
     this.release();
@@ -311,8 +318,7 @@ interface QueuedPromptDelivery {
     images?: SendAttachment[],
     options?: SendOptions,
   ) => boolean | void | Promise<boolean | void>;
-  validate: (prompt: QueuedPromptContent) => string | null;
-  onValidationError: (error: string) => void;
+  validate: (prompt: QueuedPromptContent) => boolean;
   onSendAttempt: () => void;
 }
 
@@ -320,12 +326,19 @@ interface QueuedPromptDelivery {
 export function useQueuedPrompt(
   pendingQueueKey: string | null,
   { isStreaming, activeTurnId, completedTurnIds = EMPTY_COMPLETED_TURN_IDS }: QueuedPromptRun,
-  { disabled, onSend, validate, onValidationError, onSendAttempt }: QueuedPromptDelivery,
+  { disabled, onSend, validate, onSendAttempt }: QueuedPromptDelivery,
+  temporaryChatId?: string,
 ) {
   const storageKey = queuedPromptsStorageKey(pendingQueueKey);
-  const store = useMemo(() => queuedPromptStoreFor(storageKey), [storageKey]);
+  const store = useMemo(() => queuedPromptStoreFor(storageKey), [storageKey, temporaryChatId]);
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const queuedPrompt = snapshot.prompt;
+  const hasPrompt = !!queuedPrompt;
+  useEffect(() => {
+    if (!temporaryChatId) return;
+    publishTemporaryQueuePresence(temporaryChatId, hasPrompt);
+    return () => publishTemporaryQueuePresence(temporaryChatId, false);
+  }, [hasPrompt, temporaryChatId]);
   const setQueuedPrompt = store.set;
   const interactionDisabled = disabled || snapshot.sending;
   const queuedPromptCounterRef = useRef(0);
@@ -345,7 +358,8 @@ export function useQueuedPrompt(
     queuedPromptCounterRef.current += 1;
     const prompt: QueuedPrompt = {
       id: `queued-prompt-${Date.now()}-${queuedPromptCounterRef.current}`,
-      text: content.text.trim(),
+      text: content.anchors?.length ? content.text : content.text.trim(),
+      anchors: content.anchors,
       autoSendPageId: getQueuedPromptPageId(),
       images: content.images,
       ...(activeTurnId ? { autoAfterTurnId: activeTurnId } : {}),
@@ -356,14 +370,10 @@ export function useQueuedPrompt(
   }, [activeTurnId, queuedPrompt]);
 
   const enqueue = useCallback((prompt: QueuedPrompt): boolean => {
-    const error = validate(prompt);
-    if (error) {
-      onValidationError(error);
-      return false;
-    }
+    if (!validate(prompt)) return false;
     setQueuedPrompt(prompt);
     return true;
-  }, [onValidationError, setQueuedPrompt, validate]);
+  }, [setQueuedPrompt, validate]);
 
   const clear = useCallback(() => {
     setQueuedPrompt(null);
@@ -376,13 +386,11 @@ export function useQueuedPrompt(
   const send = useCallback(
     (prompt: QueuedPrompt, extraOptions?: SendOptions) => {
       if (interactionDisabled) return;
-      const error = validate(prompt);
-      if (error) {
+      if (!validate(prompt)) {
         setQueuedPrompt(pauseQueuedPrompt(prompt));
-        onValidationError(error);
         return;
       }
-      const text = prompt.text.trim();
+      const text = attachmentCaption(prompt.text, prompt.anchors, prompt.images).trim();
       const queuedImages = queuedImagesToSendImages(prompt.images);
       const options: SendOptions | undefined = (
         extraOptions || prompt.quotedContext || prompt.sessionMentions?.length || isStreaming
@@ -401,7 +409,7 @@ export function useQueuedPrompt(
       ));
       onSendAttempt();
     },
-    [interactionDisabled, isStreaming, onSend, onSendAttempt, onValidationError, store, validate, setQueuedPrompt],
+    [interactionDisabled, isStreaming, onSend, onSendAttempt, store, validate, setQueuedPrompt],
   );
 
   useEffect(() => {

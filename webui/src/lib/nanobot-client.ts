@@ -1,7 +1,11 @@
+import i18n from "i18next";
+import { resolveInitialLocale } from "../i18n/config";
 import { uploadAttachments, uploadCapability, type AttachmentReference, type UploadCapability } from "../../../packages/client-events/attachments";
 import { DeliveryReceipts } from "../../../packages/client-events/delivery";
 import { decodeNotification } from "../../../packages/client-events/notifications";
 import type {
+  ActiveDialogueIntent,
+  ActiveDialogueRow,
   ConnectionStatus,
   InboundEvent,
   Outbound,
@@ -14,6 +18,8 @@ import type {
   GoalStateWsPayload,
   WorkspaceScopePayload,
 } from "./types";
+import { webuiThreadCache } from "./webui-thread-cache";
+import { pendingTurnReply, replyStreamKey } from "./received-turn-reply";
 import { createHostWebSocket } from "./runtime";
 import { ClientRunLedger } from "./client-run-ledger";
 import type { CanonicalRunSnapshot, RunEffect, RunObservation, RunState } from "./client-run-ledger";
@@ -33,29 +39,40 @@ function createDefaultSocket(url: string): WebSocket {
   return new WebSocket(url);
 }
 
+const WS_DEBUG_CACHE_TTL_MS = 1_000;
+let wsDebugCache: { checkedAt: number; enabled: boolean } | null = null;
+
 /** Inbound WebSocket ``console.log`` / parse-failure ``console.warn``.
  *
  * - **Dev** (non-production bundle): **on by default** — messages appear at default log level.
  * - **Production**: off unless ``localStorage.setItem('nanobot_debug_ws','1')`` (or ``true``).
  * - **Silence anywhere**: ``localStorage.setItem('nanobot_debug_ws','0')`` (or ``false`` / ``off``).
- * Values are read on every frame; no reload needed.
+ * Values are cached briefly so toggling takes effect without reload while avoiding
+ * synchronous ``localStorage`` reads on every streamed delta frame.
  */
 function wsInboundDebugEnabled(): boolean {
   if (typeof globalThis === "undefined") return false;
+  if (import.meta.env.MODE === "test") return false;
+  const now = Date.now();
+  if (wsDebugCache && now - wsDebugCache.checkedAt < WS_DEBUG_CACHE_TTL_MS) {
+    return wsDebugCache.enabled;
+  }
+  let enabled: boolean;
   try {
-    if (import.meta.env.MODE === "test") return false;
     const ls = (globalThis as unknown as { localStorage?: Storage }).localStorage;
     const raw = ls?.getItem("nanobot_debug_ws")?.trim().toLowerCase() ?? "";
     if (raw === "0" || raw === "false" || raw === "off" || raw === "no") {
-      return false;
+      enabled = false;
+    } else if (raw === "1" || raw === "true" || raw === "on" || raw === "yes") {
+      enabled = true;
+    } else {
+      enabled = !import.meta.env.PROD;
     }
-    if (raw === "1" || raw === "true" || raw === "on" || raw === "yes") {
-      return true;
-    }
-    return !import.meta.env.PROD;
   } catch {
-    return !import.meta.env.PROD;
+    enabled = !import.meta.env.PROD;
   }
+  wsDebugCache = { checkedAt: now, enabled };
+  return enabled;
 }
 
 function summarizeInboundWsPayload(ev: InboundEvent): unknown {
@@ -70,6 +87,17 @@ function summarizeInboundWsPayload(ev: InboundEvent): unknown {
   }
   return row;
 }
+
+function validDialogueRow(row: ActiveDialogueRow): boolean {
+  return !!row && typeof row.key === "string"
+    && Number.isSafeInteger(row.sequence) && row.sequence >= 0
+    && Number.isSafeInteger(row.viewed_until_ms) && row.viewed_until_ms >= 0
+    && Number.isSafeInteger(row.active_until_ms) && row.active_until_ms >= 0
+    && typeof row.queued === "boolean" && typeof row.unread === "boolean"
+    && typeof row.running === "boolean" && typeof row.recovery === "boolean";
+}
+
+type SystemCommandReply = Extract<InboundEvent, { event: "message" }> | undefined;
 
 type Unsubscribe = () => void;
 type EventHandler = (ev: InboundEvent) => void;
@@ -131,7 +159,7 @@ interface PendingRequest<T> {
 }
 
 interface PendingWebUIRequest extends PendingRequest<unknown> {
-  serializedFrame: string;
+  replayFrame?: string;
 }
 
 class WebUIMutationError extends Error {
@@ -141,6 +169,13 @@ class WebUIMutationError extends Error {
     super(message);
     this.status = status;
     this.name = "WebUIMutationError";
+  }
+}
+
+export class ChatCreationCancelledError extends Error {
+  constructor(message = "chat creation cancelled") {
+    super(message);
+    this.name = "ChatCreationCancelledError";
   }
 }
 
@@ -194,6 +229,8 @@ function runObservation(event: InboundEvent): RunObservation | null {
     }
     case "goal_status":
       return { ...base, kind: "status", activity: event.status, startedAt: event.started_at };
+    case "turn_failure_notice":
+      return null;
     case "turn_end":
       return { ...base, kind: "completed" };
     case "error":
@@ -234,8 +271,10 @@ export class NanobotClient {
   private receipts = new DeliveryReceipts();
   private statusHandlers = new Set<StatusHandler>();
   private runtimeModelHandlers = new Set<RuntimeModelHandler>();
+  private sessionsChangedHandlers = new Set<() => void>();
   private sessionUpdateHandlers = new Set<SessionUpdateHandler>();
   private sidebarStateUpdateHandlers = new Set<SidebarStateUpdateHandler>();
+  private activeDialogueHandlers = new Set<(rows: ActiveDialogueRow[]) => void>();
   private runStatusHandlers = new Set<RunStatusHandler>();
   private runCompletionHandlers = new Set<RunCompletionHandler>();
   private errorHandlers = new Set<ErrorHandler>();
@@ -243,10 +282,20 @@ export class NanobotClient {
   private pairingChangeHandlers = new Set<PairingChangeHandler>();
   private readyHandlers = new Set<() => void>();
   private chatHandlers = new Map<string, Set<EventHandler>>();
-  private transcriptHandlers = new Map<string, { handler: EventHandler }>();
+  private transcriptHandlers = new Map<string, {
+    handler: EventHandler;
+    readReply?: (turnId: string, disconnectedStreams?: ReadonlySet<string>) => string | undefined;
+    readPrompt?: (turnId: string) => string | undefined;
+  }>();
   /** Inbound frames received while the transcript owner is absent, regardless of observers. */
   private pendingInboundByChat = new Map<string, InboundEvent[]>();
+  /** Unmounted streams that saw a transport disconnect before completion and may have missed middle deltas. */
+  private disconnectedStreamsByChat = new Map<string, Set<string>>();
+  /** Latest user prompt per active turn for optional notification titles across mounted/unmounted chats. */
+  private turnPromptsByChat = new Map<string, Map<string, string>>();
+  private static readonly TURN_PROMPTS_MAX = 32;
   private static readonly PENDING_INBOUND_MAX = 2000;
+  private static readonly PENDING_TEMP_INBOUND_MAX = 20_000;
   private knownChats = new Set<string>();
   /** Temporary chats are connection-owned and intentionally not reattached. */
   private temporaryChatIds = new Set<string>();
@@ -256,7 +305,7 @@ export class NanobotClient {
   private goalStateByChatId = new Map<string, GoalStateWsPayload>();
   private pendingChatRequest: PendingChatRequest | null = null;
   private pendingTranscriptions = new Map<string, PendingRequest<string>>();
-  private pendingSystemCommands = new Map<string, PendingRequest<void>>();
+  private pendingSystemCommands = new Map<string, PendingRequest<SystemCommandReply>>();
   private pendingWebUIRequests = new Map<string, PendingWebUIRequest>();
   private sendQueue: Outbound[] = [];
   private reconnectAttempts = 0;
@@ -295,7 +344,7 @@ export class NanobotClient {
     return `${url.protocol}//${url.host}${url.pathname}`;
   }
 
-  /** Swap the URL (e.g. after fetching a fresh token) then reconnect. */
+  /** Set the URL and optional socket factory for the next connection. */
   updateUrl(url: string, socketFactory?: (url: string) => WebSocket): void {
     this.currentUrl = url;
     if (socketFactory) {
@@ -318,6 +367,11 @@ export class NanobotClient {
     };
   }
 
+  onSessionsChanged(handler: () => void): Unsubscribe {
+    this.sessionsChangedHandlers.add(handler);
+    return () => { this.sessionsChangedHandlers.delete(handler); };
+  }
+
   onSessionUpdate(handler: SessionUpdateHandler): Unsubscribe {
     this.sessionUpdateHandlers.add(handler);
     return () => {
@@ -333,6 +387,20 @@ export class NanobotClient {
   onReady(handler: () => void): Unsubscribe {
     this.readyHandlers.add(handler);
     return () => { this.readyHandlers.delete(handler); };
+  }
+
+  onActiveDialogues(handler: (rows: ActiveDialogueRow[]) => void): Unsubscribe {
+    this.activeDialogueHandlers.add(handler);
+    return () => { this.activeDialogueHandlers.delete(handler); };
+  }
+
+  requestActiveDialogues(): void {
+    if (this.status_ === "open") this.rawSend({ type: "get_active_dialogues" });
+  }
+
+  updateActiveDialogue(key: string, intent: ActiveDialogueIntent): void {
+    if (this.status_ !== "open" || (key.startsWith("websocket:") && this.temporaryChatIds.has(key.slice(10)))) return;
+    this.rawSend({ type: "update_active_dialogue", key, ...intent });
   }
 
   onSidebarStateUpdate(handler: SidebarStateUpdateHandler): Unsubscribe {
@@ -504,6 +572,12 @@ export class NanobotClient {
           ));
           if (remaining.length > 0) this.pendingInboundByChat.set(effect.chatId, remaining);
           else this.pendingInboundByChat.delete(effect.chatId);
+          if (effect.kind === "prune-inbound") {
+            for (const turnId of turnIds) {
+              this.clearDisconnectedStreams(effect.chatId, turnId);
+              this.clearTurnPrompt(effect.chatId, turnId);
+            }
+          }
           break;
         }
         default: {
@@ -541,12 +615,30 @@ export class NanobotClient {
     };
   }
 
+  readTurnReply(chatId: string, turnId: string): string | undefined {
+    const disconnected = this.disconnectedStreamsByChat.get(chatId);
+    const mounted = this.transcriptHandlers.get(chatId);
+    return mounted
+      ? mounted.readReply?.(turnId, disconnected)
+      : pendingTurnReply(this.pendingInboundByChat.get(chatId) ?? [], turnId, disconnected);
+  }
+
+  readTurnPrompt(chatId: string, turnId: string): string | undefined {
+    return this.turnPromptsByChat.get(chatId)?.get(turnId)
+      ?? this.transcriptHandlers.get(chatId)?.readPrompt?.(turnId);
+  }
+
   /** Own transcript delivery: consume the pending tail once, then receive live events. */
-  onTranscript(chatId: string, handler: EventHandler): Unsubscribe {
+  onTranscript(
+    chatId: string,
+    handler: EventHandler,
+    readReply?: (turnId: string, disconnectedStreams?: ReadonlySet<string>) => string | undefined,
+    readPrompt?: (turnId: string) => string | undefined,
+  ): Unsubscribe {
     if (this.transcriptHandlers.has(chatId)) {
       throw new Error(`Transcript already subscribed: ${chatId}`);
     }
-    const subscription = { handler };
+    const subscription = { handler, readReply, readPrompt };
     this.transcriptHandlers.set(chatId, subscription);
     const pending = this.pendingInboundByChat.get(chatId);
     this.pendingInboundByChat.delete(chatId);
@@ -582,6 +674,51 @@ export class NanobotClient {
     } catch {
       // Local cleanup has already completed.
     }
+  }
+
+  /** Immediately attempt reconnection, bypassing any pending backoff delay. */
+  reconnectNow(): void {
+    if (this.intentionallyClosed) return;
+    if (this.socket?.readyState === WS_OPEN) return;
+    this.cancelReconnect();
+    this.reconnectAttempts = 0;
+    if (this.socket) {
+      const sock = this.socket;
+      this.socket = null;
+      try {
+        sock.close();
+      } catch {
+        // Ignore errors from closing a stale connecting socket.
+      }
+    }
+    if (!this.options.onReauth) {
+      this.connect();
+      return;
+    }
+    const controller = new AbortController();
+    this.reconnectController = controller;
+    this.setStatus("connecting");
+    void (async () => {
+      let refreshed: string | null = null;
+      try {
+        refreshed = await this.options.onReauth!(controller.signal);
+      } catch {
+        // fall through to retry with current URL
+      }
+      if (controller.signal.aborted || this.intentionallyClosed) return;
+      if (refreshed) this.currentUrl = refreshed;
+      this.connect();
+    })();
+  }
+
+  /** Cancel an in-flight new_chat / fork_chat request so the composer is not wedged. */
+  cancelPendingChat(): boolean {
+    const pending = this.pendingChatRequest;
+    if (!pending) return false;
+    this.pendingChatRequest = null;
+    clearTimeout(pending.timer);
+    pending.reject(new ChatCreationCancelledError());
+    return true;
   }
 
   discardTemporaryChat(chatId: string): void {
@@ -667,7 +804,8 @@ export class NanobotClient {
   /**
    * Send one WebUI mutation over the authenticated socket. Pending requests are
    * replayed with the same request_id after reconnect so the gateway can join or
-   * replay the original operation. A client-side timeout still ends all retries.
+   * replay the original operation, except gateway.stop: confirmation applies to
+   * this connection only. A client-side timeout still ends all retries.
    */
   requestMutation<T>(
     action: string,
@@ -714,7 +852,7 @@ export class NanobotClient {
         resolve: (value) => resolve(value as T),
         reject,
         timer,
-        serializedFrame,
+        replayFrame: action === "gateway.stop" ? undefined : serializedFrame,
       });
       try {
         socket.send(serializedFrame);
@@ -854,6 +992,7 @@ export class NanobotClient {
       ...(options?.workspaceScope ? { workspace_scope: options.workspaceScope } : {}),
       ...(options?.turnId ? { turn_id: options.turnId } : {}),
       webui: true,
+      ...(content.trimStart().startsWith("/") ? { locale: i18n.resolvedLanguage || resolveInitialLocale() } : {}),
     };
     if (!this.frameFitsTransport(frame)) {
       if (options?.turnId && isSystemCommandTurnId(options.turnId)) {
@@ -867,6 +1006,9 @@ export class NanobotClient {
       return false;
     }
     if (options?.turnId && !isSystemCommandTurnId(options.turnId)) {
+      if (options.startsNewRun !== false && content.trim()) {
+        this.recordTurnPrompt(chatId, options.turnId, content);
+      }
       this.applyRunEffects(this.runs.transition({
         kind: "submit",
         chatId,
@@ -879,16 +1021,18 @@ export class NanobotClient {
     return true;
   }
 
-  sendSystemCommand(chatId: string, command: string, timeoutMs = 5_000): Promise<void> {
+  sendSystemCommand(chatId: string, command: string, { timeoutMs = 5_000, ...options }: {
+    timeoutMs?: number; workspaceScope?: WorkspaceScopePayload | null; intent?: "create_automation";
+  } = {}): Promise<SystemCommandReply> {
     const normalized = command.trim();
     const turnId = `${SYSTEM_COMMAND_TURN_PREFIX}${crypto.randomUUID()}`;
-    return new Promise<void>((resolve, reject) => {
+    return new Promise<SystemCommandReply>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pendingSystemCommands.delete(turnId);
         reject(new Error("system command timed out"));
       }, timeoutMs);
       this.pendingSystemCommands.set(turnId, { resolve, reject, timer });
-      this.sendMessage(chatId, normalized, undefined, { turnId });
+      this.sendMessage(chatId, normalized, undefined, { ...options, turnId });
     });
   }
 
@@ -900,6 +1044,10 @@ export class NanobotClient {
       chat_id: chatId,
       workspace_scope: workspaceScope,
     });
+  }
+
+  archiveSessions(keys: string[], archived: boolean): Promise<{ ok: true }> {
+    return this.requestMutation("sessions.archive", { keys, archived });
   }
 
   setSidebarState(state: SidebarStatePayload): Promise<SidebarStatePayload> {
@@ -920,7 +1068,7 @@ export class NanobotClient {
       this.rawSend({ type: "attach", chat_id: chatId });
     }
     for (const pending of this.pendingWebUIRequests.values()) {
-      this.rawSendSerialized(pending.serializedFrame);
+      if (pending.replayFrame) this.rawSendSerialized(pending.replayFrame);
     }
     const queued = this.sendQueue.splice(0);
     for (const frame of queued) this.rawSend(frame);
@@ -947,6 +1095,13 @@ export class NanobotClient {
       console.log("[nanobot ws inbound]", summarizeInboundWsPayload(parsed));
     }
 
+    if (parsed.event === "active_dialogues") {
+      if (Array.isArray(parsed.rows) && parsed.rows.every(validDialogueRow)) {
+        for (const handler of this.activeDialogueHandlers) handler(parsed.rows);
+      }
+      return;
+    }
+
     if (parsed.event === "webui_response") {
       const pending = this.pendingWebUIRequests.get(parsed.request_id);
       if (!pending) return;
@@ -964,6 +1119,18 @@ export class NanobotClient {
       return;
     }
 
+    if (parsed.event === "history_invalidated") {
+      const chatId = parsed.chat_id;
+      webuiThreadCache.delete(`websocket:${chatId}`);
+      this.pendingInboundByChat.delete(chatId);
+      this.disconnectedStreamsByChat.delete(chatId);
+      this.turnPromptsByChat.delete(chatId);
+      this.goalStateByChatId.delete(chatId);
+      this.applyRunEffects(this.runs.transition({ kind: "forget", chatId }));
+      this.dispatch(chatId, parsed);
+      this.emitSessionUpdate(chatId, "history_invalidated");
+      return;
+    }
     if (parsed.event === "error" && parsed.request_id !== undefined) {
       const pending = this.pendingChatRequest;
       if (pending && pending.phase !== "queued" && pending.frame.request_id === parsed.request_id) {
@@ -1023,7 +1190,7 @@ export class NanobotClient {
           [parsed.detail, parsed.reason].filter(Boolean).join(":") || "server error",
         );
       } else if (parsed.event === "message" || parsed.event === "turn_end") {
-        this.resolveSystemCommand(turnId);
+        this.resolveSystemCommand(turnId, parsed.event === "message" ? parsed : undefined);
       }
       return;
     }
@@ -1099,6 +1266,11 @@ export class NanobotClient {
       return;
     }
 
+    if (parsed.event === "sessions_changed") {
+      for (const handler of this.sessionsChangedHandlers) handler();
+      return;
+    }
+
     if (parsed.event === "session_updated") {
       this.emitSessionUpdate(parsed.chat_id, parsed.scope, parsed.workspace_scope);
       return;
@@ -1119,6 +1291,12 @@ export class NanobotClient {
     }
 
     if (correlatedChatId) {
+      if (parsed.event === "user_message" && !parsed.provenance?.session_message) {
+        const promptTurnId = parsed.active_turn_id ?? parsed.turn_id;
+        if (promptTurnId && !isSystemCommandTurnId(promptTurnId) && parsed.text.trim()) {
+          this.recordTurnPrompt(correlatedChatId, promptTurnId, parsed.text);
+        }
+      }
       this.recordGoalStateSnapshot(correlatedChatId, parsed);
       if ((parsed.event === "turn_end" || parsed.event === "recovery_state")
         && (this.knownChats.has(correlatedChatId) || this.temporaryChatIds.has(correlatedChatId))) {
@@ -1129,6 +1307,10 @@ export class NanobotClient {
         }
       }
       this.dispatch(correlatedChatId, parsed);
+      if (parsed.event === "turn_end" && parsed.turn_id) {
+        this.clearDisconnectedStreams(correlatedChatId, parsed.turn_id);
+        this.clearTurnPrompt(correlatedChatId, parsed.turn_id);
+      }
     }
   }
 
@@ -1171,11 +1353,13 @@ export class NanobotClient {
         this.pendingInboundByChat.set(chatId, pending);
       }
       pending.push(ev);
-      // Temporary chats have no canonical history to recover evicted events from.
-      if (!this.temporaryChatIds.has(chatId)) {
-        const over = pending.length - NanobotClient.PENDING_INBOUND_MAX;
-        if (over > 0) pending.splice(0, over);
-      }
+      // Temporary chats have no canonical history to recover evicted events from,
+      // but still keep a generous upper bound so an unmounted chat cannot OOM the tab.
+      const maxPending = this.temporaryChatIds.has(chatId)
+        ? NanobotClient.PENDING_TEMP_INBOUND_MAX
+        : NanobotClient.PENDING_INBOUND_MAX;
+      const over = pending.length - maxPending;
+      if (over > 0) pending.splice(0, over);
     }
     for (const handler of this.chatHandlers.get(chatId) ?? []) handler(ev);
   }
@@ -1186,17 +1370,15 @@ export class NanobotClient {
     this.receipts.close();
     this.socket = null;
     this.clearTemporaryChats();
+    this.taintPendingDisconnectedStreams();
     const willReconnect = !this.intentionallyClosed && this.shouldReconnect;
     this.rejectPendingChat("socket closed");
     this.rejectAllTranscriptions("socket closed");
-    if (!willReconnect) {
-      for (const pending of this.pendingWebUIRequests.values()) {
-        clearTimeout(pending.timer);
-        pending.reject(
-          new WebUIMutationError(503, "Socket closed before WebUI response"),
-        );
-      }
-      this.pendingWebUIRequests.clear();
+    for (const [id, pending] of this.pendingWebUIRequests) {
+      if (willReconnect && pending.replayFrame) continue;
+      clearTimeout(pending.timer);
+      pending.reject(new WebUIMutationError(503, "Socket closed before WebUI response"));
+      this.pendingWebUIRequests.delete(id);
     }
     for (const pending of this.pendingSystemCommands.values()) {
       clearTimeout(pending.timer);
@@ -1233,15 +1415,11 @@ export class NanobotClient {
   }
 
   private emitError(error: StreamError): void {
-    // Isolate subscribers so a throwing handler cannot abort the surrounding
-    // ``handleClose`` flow (which still owes us a reconnect decision + status
-    // update). We deliberately swallow here: error reporting is best-effort
-    // and must never be allowed to compound the failure it's reporting.
     for (const handler of this.errorHandlers) {
       try {
         handler(error);
       } catch {
-        // best-effort: subscriber fault must not stall transport bookkeeping
+        // A failing subscriber must not prevent reconnect after handleClose.
       }
     }
   }
@@ -1274,12 +1452,12 @@ export class NanobotClient {
     }
   }
 
-  private resolveSystemCommand(turnId: string): void {
+  private resolveSystemCommand(turnId: string, reply: SystemCommandReply): void {
     const pending = this.pendingSystemCommands.get(turnId);
     if (!pending) return;
     clearTimeout(pending.timer);
     this.pendingSystemCommands.delete(turnId);
-    pending.resolve();
+    pending.resolve(reply);
   }
 
   private rejectSystemCommand(turnId: string, detail: string): void {
@@ -1334,12 +1512,60 @@ export class NanobotClient {
     }
   }
 
+  private taintPendingDisconnectedStreams(): void {
+    for (const [chatId, pending] of this.pendingInboundByChat) {
+      let tainted = this.disconnectedStreamsByChat.get(chatId);
+      for (const ev of pending) {
+        if (ev.event !== "delta") continue;
+        const key = replyStreamKey(ev.turn_id, ev.stream_id);
+        if (!key) continue;
+        if (!tainted) {
+          tainted = new Set();
+          this.disconnectedStreamsByChat.set(chatId, tainted);
+        }
+        tainted.add(key);
+      }
+    }
+  }
+
+  private clearDisconnectedStreams(chatId: string, turnId: string): void {
+    const tainted = this.disconnectedStreamsByChat.get(chatId);
+    if (!tainted) return;
+    const prefix = `${turnId}\0`;
+    for (const key of tainted) if (key.startsWith(prefix)) tainted.delete(key);
+    if (tainted.size === 0) this.disconnectedStreamsByChat.delete(chatId);
+  }
+
+  private recordTurnPrompt(chatId: string, turnId: string, text: string): void {
+    let prompts = this.turnPromptsByChat.get(chatId);
+    if (!prompts) {
+      prompts = new Map();
+      this.turnPromptsByChat.set(chatId, prompts);
+    }
+    prompts.delete(turnId);
+    prompts.set(turnId, text);
+    while (prompts.size > NanobotClient.TURN_PROMPTS_MAX) {
+      const oldest = prompts.keys().next().value;
+      if (oldest === undefined) break;
+      prompts.delete(oldest);
+    }
+  }
+
+  private clearTurnPrompt(chatId: string, turnId: string): void {
+    const prompts = this.turnPromptsByChat.get(chatId);
+    if (!prompts) return;
+    prompts.delete(turnId);
+    if (prompts.size === 0) this.turnPromptsByChat.delete(chatId);
+  }
+
   private forgetTemporaryChat(chatId: string): void {
     this.temporaryChatIds.delete(chatId);
     this.knownChats.delete(chatId);
     this.chatHandlers.delete(chatId);
     this.transcriptHandlers.delete(chatId);
     this.pendingInboundByChat.delete(chatId);
+    this.disconnectedStreamsByChat.delete(chatId);
+    this.turnPromptsByChat.delete(chatId);
     const effects = this.runs.transition({ kind: "forget", chatId });
     this.goalStateByChatId.delete(chatId);
     this.sendQueue = this.sendQueue.filter((frame) => (

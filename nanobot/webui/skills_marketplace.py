@@ -699,7 +699,7 @@ def _skillhub_client() -> httpx.AsyncClient:
 def _installed_skill_origins(workspace_path: Path) -> dict[str, tuple[str, str] | None]:
     """Read optional installation receipts, never infer origin from a skill name."""
     installed: dict[str, tuple[str, str] | None] = {}
-    for entry in SkillsLoader(workspace_path).list_skills(filter_unavailable=False):
+    for entry in SkillsLoader(workspace_path, installed_only=True).list_skills(filter_unavailable=False):
         name = entry["name"]
         installed[name] = None
         if entry["source"] != "workspace":

@@ -109,7 +109,7 @@ export function TokenUsageCard({ usage, timeZone, onDetailsOpenChange, detailsLo
   const breakdown = [...sources].filter(([, tokens]) => tokens > 0).sort((a, b) => b[1] - a[1]);
 
   return (
-    <div className="min-w-0 space-y-5">
+    <div className="min-w-0 select-none space-y-5">
       <div className="flex items-start justify-between gap-4">
         <div>
           <h3 className="flex items-baseline gap-2 text-sm font-medium">
@@ -117,7 +117,7 @@ export function TokenUsageCard({ usage, timeZone, onDetailsOpenChange, detailsLo
             {usage && <span className="text-[11px] font-normal leading-none text-muted-foreground">{t("settings.usage.last30Days", { defaultValue: "Last 30 days" })}</span>}
           </h3>
           <p className="mt-2 text-3xl font-semibold tracking-tight tabular-nums" aria-label={usage ? `${exact(total)} tokens in the last 30 days` : undefined}>
-            {usage ? compact(total) : "—"}
+            {usage ? compact(total) : "-"}
           </p>
         </div>
         {usage && <TokenUsageDetails days={days} models={usage.providers_30d} modelDays={usage.model_days_30d} onOpenChange={onDetailsOpenChange} loading={detailsLoading} />}
@@ -154,7 +154,7 @@ export function TokenUsageCard({ usage, timeZone, onDetailsOpenChange, detailsLo
                               </span>
                             </span>
                           </TooltipTrigger>
-                          <TooltipContent className="min-w-56 p-3">
+                          <TooltipContent className="min-w-56 select-none p-3">
                             <div className="mb-2 flex justify-between gap-6 font-medium tabular-nums"><span>{day.date}</span><span title={exact(tokens)}>{display(tokens)}</span></div>
                             <dl className="space-y-1.5">
                               {segments.map((value, index) => (index < 5 || value > 0) && <div key={index} className="flex items-center justify-between gap-6">
@@ -163,7 +163,7 @@ export function TokenUsageCard({ usage, timeZone, onDetailsOpenChange, detailsLo
                               </div>)}
                               <div className="flex justify-between gap-6 border-t border-border/50 pt-2">
                                 <dt className="text-muted-foreground">{t("settings.usage.cacheHitRate", { defaultValue: "Cache hit rate" })}</dt>
-                                <dd className="tabular-nums">{day.usage?.cache_read_observed_input_tokens ? percent(day.usage.cache_read_tokens / day.usage.cache_read_observed_input_tokens) : "—"}</dd>
+                                <dd className="tabular-nums">{day.usage?.cache_read_observed_input_tokens ? percent(day.usage.cache_read_tokens / day.usage.cache_read_observed_input_tokens) : "-"}</dd>
                               </div>
                               <div className="flex justify-between gap-6">
                                 <dt className="text-muted-foreground">{t("settings.usage.requests", { defaultValue: "Requests" })}</dt>

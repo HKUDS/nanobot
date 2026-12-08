@@ -26,12 +26,15 @@ When in-app updating is unavailable, update on the **gateway computer** using th
 
 | Installation method | How to update |
 |---|---|
+| Bundled desktop application | On the computer running nanobot, use the desktop app's update menu or its installer (`.exe` on Windows). Do not update its bundled Python environment with `pip` or `uv`. |
 | Official installer | Use WebUI **Update & restart** |
 | `uv` tool | Use WebUI **Update & restart**, or run `uv tool upgrade nanobot-ai` in the original environment |
 | `pipx` | Run `pipx upgrade nanobot-ai` (preserve any custom options or injected packages) |
 | Python virtual environment (`pip`) | Run `nanobot update` or `<venv-python> -m pip install --upgrade nanobot-ai` (include any extras you originally installed) |
 | Source checkout | Pull the latest branch in Git, preserve local changes, and follow [`CONTRIBUTING.md`](../CONTRIBUTING.md) |
 | Docker / Compose | Pull or rebuild the image and recreate the service with your existing data volumes |
+
+On desktop, **Settings → About** checks the nanobot core, not the desktop app. Check the app menu on the gateway computer for desktop releases. Channels with bundled dependencies work normally. If a channel needs additional Python packages, use a desktop build that includes them or a standalone nanobot installation.
 
 For manual updates: stop nanobot, back up your config and workspace, run the update, restart, and verify the running version in **Settings → About** or `nanobot --version`.
 
@@ -90,11 +93,11 @@ If packages were already partially changed, use [Standalone recovery](#standalon
 <details>
 <summary>Upgrading from older JSONL installations (pre-0.4)</summary>
 
-0.4.x releases automatically import legacy JSONL chat history and per-feature proxy settings; these importers are scheduled for removal in 0.5.0.
+**0.5.0 still imports legacy JSONL history and per-feature proxy settings.** You do not need to install 0.4.2 first for these migrations. Their removal is planned for **0.5.1**. If your chats are already in SQLite and your proxy settings are current, no migration step is needed.
 
 1. Stop nanobot and back up your complete config directory and workspace.
-2. Upgrade to 0.4.x using your original installation method.
-3. Start nanobot, verify your conversations and shared proxy settings, and confirm a restart works cleanly before eventually upgrading to 0.5.0.
+2. Install 0.5.0 using your original installation method and start each affected workspace with its usual configuration.
+3. Open an old conversation to verify its history. If you used per-feature proxies, review and save the [shared proxy settings](configuration.md#shared-network-proxy). Restart and verify again before moving beyond 0.5.0. Keep your backups.
 
 </details>
 

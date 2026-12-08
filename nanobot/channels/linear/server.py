@@ -16,6 +16,7 @@ from loguru import logger
 from nanobot.channels.linear.config import LinearConfig
 from nanobot.channels.linear.oauth import OAUTH_FLOWS
 from nanobot.channels.linear.state import LinearStateStore
+from nanobot.utils.oauth_page import oauth_result_page
 
 MAX_WEBHOOK_BYTES = 1024 * 1024
 MAX_WEBHOOK_AGE_SECONDS = 60
@@ -265,15 +266,7 @@ def _oauth_html(status: str) -> bytes:
         ),
     }
     title, detail = messages.get(status, messages["invalid"])
-    return (
-        "<!doctype html><html><head><meta charset=utf-8><title>"
-        + title
-        + "</title></head><body><main><h1>"
-        + title
-        + "</h1><p>"
-        + detail
-        + "</p></main></body></html>"
-    ).encode()
+    return oauth_result_page(title, detail).encode()
 
 
 def _query_first(query: dict[str, list[str]], key: str) -> str | None:

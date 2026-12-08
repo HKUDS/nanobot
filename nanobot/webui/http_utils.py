@@ -18,7 +18,7 @@ from websockets.http11 import Response
 QueryParams = dict[str, list[str]]
 
 _JSON_GZIP_MIN_BYTES = 4 * 1024
-_JSON_GZIP_LEVEL = 5
+_JSON_GZIP_LEVEL = 2
 
 
 @dataclass(slots=True)
@@ -84,6 +84,14 @@ def host_for_url(host: str, port: int) -> str:
     if ":" in host and not host.startswith("["):
         host = f"[{host}]"
     return f"{host}:{port}"
+
+
+def etag_matches(value: str, etag: str) -> bool:
+    target = etag.strip().removeprefix("W/")
+    return any(
+        candidate.strip().removeprefix("W/") in {"*", target}
+        for candidate in value.split(",")
+    )
 
 
 def accepts_gzip(value: str) -> bool:
@@ -194,8 +202,7 @@ def is_localhost(connection: Any) -> bool:
     return host in {"127.0.0.1", "::1", "localhost"}
 
 
-def _connection_ip(connection: Any) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
-    addr = getattr(connection, "remote_address", None)
+def _peer_ip(addr: Any) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
     host = cast(Any, addr[0] if isinstance(addr, tuple) else addr)
     if not isinstance(host, str):
         return None
@@ -225,10 +232,14 @@ def is_trusted_proxy_authenticated_request(
     config: Any,
 ) -> bool:
     """Return True when a configured proxy peer presents a non-empty assertion."""
+    return trusted_proxy_peer(getattr(connection, "remote_address", None), headers, config)
+
+
+def trusted_proxy_peer(peer: Any, headers: Any, config: Any) -> bool:
     trusted_proxy_auth = getattr(config, "trusted_proxy_auth", None)
     if trusted_proxy_auth is None:
         return False
-    address = _connection_ip(connection)
+    address = _peer_ip(peer)
     if address is None:
         return False
     networks = getattr(trusted_proxy_auth, "_trusted_peer_networks", ())

@@ -1,6 +1,8 @@
 import base64
 import mimetypes
 import platform
+from collections.abc import Callable
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping, Sequence, cast
@@ -9,6 +11,7 @@ from nanobot.agent.memory import MemoryStore
 from nanobot.agent.skills import SkillsLoader
 from nanobot.agent.tools import mcp as mcp_tools
 from nanobot.agent.tools import sessions as session_tools
+from nanobot.agent.tools.mcp_metadata import MCPServerInfo
 from nanobot.apps.cli import utils as cli_app_utils
 from nanobot.context_sources import record_source, system_source_scope
 from nanobot.runtime_context import (
@@ -18,9 +21,18 @@ from nanobot.runtime_context import (
 )
 from nanobot.security.workspace_access import WorkspaceScopeResolver
 from nanobot.session.manager import Session
-from nanobot.session.summary import SessionSummary
+from nanobot.session.summary import SessionSummary, is_empty_summary
 from nanobot.utils.helpers import detect_image_mime, load_bundled_template
 from nanobot.utils.prompt_templates import render_template
+
+
+def message_content_blocks(value: Any) -> list[dict[str, Any]]:
+    if not isinstance(value, list):
+        return [] if value is None else [{"type": "text", "text": str(value)}]
+    return [
+        cast(dict[str, Any], item) if isinstance(item, dict) else {"type": "text", "text": str(item)}
+        for item in cast(list[Any], value)
+    ]
 
 
 def session_extra(metadata: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -73,11 +85,25 @@ class ContextBuilder:
     _SKIPPABLE_DEFAULTS = {"AGENTS.md", "USER.md"}
     _MEMORY_SKILLS = frozenset({"memory"})
 
-    def __init__(self, workspace: Path, timezone: str | None = None, disabled_skills: list[str] | None = None):
+    def __init__(
+        self, workspace: Path, timezone: str | None = None, disabled_skills: list[str] | None = None,
+        *, reply_format_for: Callable[[str], str] | None = None,
+    ):
         self.workspace = workspace
         self.timezone = timezone
+        self._reply_format_for = reply_format_for
         self.memory = MemoryStore(workspace)
         self.skills = SkillsLoader(workspace, disabled_skills=set(disabled_skills) if disabled_skills else None)
+
+    def prompt_scope(self, workspace: Path) -> AbstractContextManager[None]:
+        """Bind the effective project across prompt fragments for this turn."""
+        return self.skills.snapshot(workspace)
+
+    def private_memory_paths(self) -> tuple[Path, ...]:
+        return (
+            self.memory.soul_file, self.memory.user_file, self.memory.memory_dir,
+            *self.skills.local_package_dirs("memory"),
+        )
 
     def build_system_prompt(
         self,
@@ -87,9 +113,10 @@ class ContextBuilder:
         workspace: Path | None = None,
         include_memory: bool = True,
         has_cron: bool = True,
+        mcp_servers: tuple[MCPServerInfo, ...] = (),
     ) -> str:
         """Build the system prompt from identity, bootstrap files, memory, and skills."""
-        root = workspace or self.workspace
+        root = workspace or self.skills.project_workspace
         parts = [self._get_identity(channel=channel, workspace=root, include_memory=include_memory)]
 
         bootstrap = self._load_bootstrap_files(root, include_memory=include_memory)
@@ -117,26 +144,22 @@ class ContextBuilder:
                 record_source(self.memory.memory_file, "", loaded=False)
 
         excluded_skills = self._excluded_skills(include_memory=include_memory, has_cron=has_cron)
-        with self.skills.snapshot():
+        with self.prompt_scope(root):
             active_skills = self.skills.get_always_skills(exclude=excluded_skills)
             if active_skills:
                 active_content = self.skills.load_skills_for_context(active_skills)
                 if active_content:
                     parts.append(f"# Active Skills\n\n{active_content}")
 
-            skills_summary = self.skills.build_skills_summary(
-                exclude=set(active_skills).union(excluded_skills),
-                workspace=root,
-            )
+            skills_summary = self.skills.build_skills_summary(exclude=set(active_skills).union(excluded_skills))
         if skills_summary:
             parts.append(render_template("agent/skills_section.md", skills_summary=skills_summary, track_source=True))
 
-        if session_summary and session_summary["text"] != "(nothing)":
-            parts.append(
-                "[Archived Context Summary]\n\n"
-                f"Previous conversation summary (last active {session_summary['last_active']}):\n"
-                f"{session_summary['text']}"
-            )
+        if mcp_servers:
+            parts.append(render_template("agent/mcp_servers.md", servers=mcp_servers, track_source=True))
+
+        if session_summary and not is_empty_summary(session_summary["text"]):
+            parts.append(f"[Archived Context Summary]\n\n{session_summary['text']}")
 
         return "\n\n---\n\n".join(parts)
 
@@ -157,7 +180,7 @@ class ContextBuilder:
             include_memory=include_memory,
             runtime=runtime,
             platform_policy=render_template("agent/platform_policy.md", system=system),
-            channel=channel or "",
+            reply_format=self._reply_format_for(channel) if channel and self._reply_format_for else "",
         )
 
     @staticmethod
@@ -169,19 +192,7 @@ class ContextBuilder:
                 return left
             return f"{left}\n\n{right}"
 
-        def _to_blocks(value: Any) -> list[dict[str, Any]]:
-            if isinstance(value, list):
-                return [
-                    cast(dict[str, Any], item)
-                    if isinstance(item, dict)
-                    else {"type": "text", "text": str(item)}
-                    for item in cast(list[Any], value)
-                ]
-            if value is None:
-                return []
-            return [{"type": "text", "text": str(value)}]
-
-        return _to_blocks(left) + _to_blocks(right)
+        return message_content_blocks(left) + message_content_blocks(right)
 
     def _load_bootstrap_files(self, workspace: Path | None = None, *, include_memory: bool = True) -> str:
         parts: list[str] = []
@@ -274,10 +285,11 @@ class ContextBuilder:
         workspace: Path | None = None,
         include_memory: bool = True,
         has_cron: bool = True,
+        mcp_servers: tuple[MCPServerInfo, ...] = (),
     ) -> list[dict[str, Any]]:
         """Build a model transcript while preserving the fresh-turn boundary."""
-        root = workspace or self.workspace
-        with self.skills.snapshot():
+        root = workspace or self.skills.project_workspace
+        with self.prompt_scope(root):
             with system_source_scope():
                 system_prompt = self.build_system_prompt(
                     channel=channel,
@@ -285,6 +297,7 @@ class ContextBuilder:
                     workspace=root,
                     include_memory=include_memory,
                     has_cron=has_cron,
+                    mcp_servers=mcp_servers,
                 )
             messages: list[dict[str, Any]] = [
                 {"role": "system", "content": system_prompt},
@@ -355,16 +368,22 @@ class ContextBuilder:
     ) -> str | list[dict[str, Any]]:
         """Build user message content from prefiltered image paths."""
         media_blocks: list[dict[str, Any]] = []
+        slots: list[tuple[str, bool]] = []
+        has_references = "[Image #" in text
         for path in image_paths or ():
             p = Path(path)
             try:
-                if not p.is_file():
-                    continue
-                raw = p.read_bytes()
+                raw = p.read_bytes() if p.is_file() else b""
             except OSError:
+                raw = b""
+            if not raw and not has_references:
                 continue
             mime = detect_image_mime(raw) or mimetypes.guess_type(path)[0]
             if not mime or not mime.startswith("image/"):
+                continue
+            if has_references:
+                slots.append((f"[Image #{len(slots) + 1}: {p.name}]", bool(raw)))
+            if not raw:
                 continue
             b64 = base64.b64encode(raw).decode()
             media_blocks.append({
@@ -372,6 +391,13 @@ class ContextBuilder:
                 "image_url": {"url": f"data:{mime};base64,{b64}"},
             })
 
+        # A borrowed file can disappear after inspection. Never let a later image silently take its number.
+        if any(not present for _, present in slots) and any(label in text for label, _ in slots):
+            missing = ", ".join(label for label, present in slots if not present)
+            remaining = ", ".join(label for label, present in slots if present)
+            text += f"\n\nUnavailable: {missing}."
+            if remaining:
+                text += f" Supplied images, in order: {remaining}."
         if not media_blocks:
             return text
         if text:

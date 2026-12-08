@@ -6,7 +6,6 @@ from pathlib import Path
 
 from nanobot.config.schema import (
     Config,
-    InlineFallbackConfig,
     ModelPresetConfig,
     ProviderConfig,
     RequestOverrides,
@@ -158,39 +157,11 @@ def _make_provider_core(
     return provider
 
 
-def _inline_fallback_preset(
-    primary: ModelPresetConfig,
-    fallback: InlineFallbackConfig,
-) -> ModelPresetConfig:
-    return ModelPresetConfig(
-        model=fallback.model,
-        provider=fallback.provider,
-        supports_images=fallback.supports_images,
-        max_tokens=fallback.max_tokens if fallback.max_tokens is not None else primary.max_tokens,
-        context_window_tokens=(
-            fallback.context_window_tokens
-            if fallback.context_window_tokens is not None
-            else primary.context_window_tokens
-        ),
-        temperature=(
-            fallback.temperature if fallback.temperature is not None else primary.temperature
-        ),
-        reasoning_effort=fallback.reasoning_effort,
-        api=fallback.api,
-        extra_headers=fallback.extra_headers,
-        extra_query=fallback.extra_query,
-        extra_body=fallback.extra_body,
-    )
-
-
 def _resolve_fallback_presets(config: Config, primary: ModelPresetConfig) -> list[ModelPresetConfig]:
-    presets: list[ModelPresetConfig] = []
-    for fallback in config.agents.defaults.fallback_models:
-        if isinstance(fallback, str):
-            presets.append(config.model_presets[fallback])
-        else:
-            presets.append(_inline_fallback_preset(primary, fallback))
-    return presets
+    return [
+        config.model_presets[fallback] if isinstance(fallback, str) else fallback.to_preset(primary)
+        for fallback in config.agents.defaults.fallback_models
+    ]
 
 
 def make_provider(

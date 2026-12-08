@@ -501,9 +501,7 @@
     "error": "Não foi possível obter a versão. Tente novamente.",
     "state": "Estado da versão",
     "selectedLink": "Link do GitHub selecionado",
-    "preferenceSaved": "Preferência de exemplo salva; nada será instalado ou reiniciado.",
-    "updateRequested": "Revisão da atualização selecionada; esta prévia não instala nem reinicia nada.",
-    "dismissed": "Aviso de atualização dispensado"
+    "updateRequested": "Revisão da atualização selecionada; esta prévia não instala nem reinicia nada."
   },
   "appearance": {
     "title": "Preferências de aparência",

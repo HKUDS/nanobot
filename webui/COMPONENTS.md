@@ -36,17 +36,18 @@ Bundled channel marks in `public/brand/channels/` use the SVG paths and brand co
 | Location | Ownership | Examples |
 | --- | --- | --- |
 | `src/components/ui/` | Foundation controls and small presentation primitives shared across features | `Button`, `Input`, `ToggleButton`, dialog/menu/tooltip primitives, `StreamingLabelSheen` |
-| `src/components/` | Shared content renderers and application-shell compositions | `MarkdownText`, `CodeBlock`, `ImageGallery`, `MessageBubble`, `Sidebar` |
+| `src/components/` | Shared content renderers and application-shell compositions | `MarkdownText`, `CodeBlock`, `ImageGallery`, `MessageBubble`, `UpdateNotice` |
 | `src/components/thread/` | Conversation UI and its display models | Composer, viewport, prompt navigation, activity rows |
 | `src/components/settings/shared/` | Reusable settings-specific compositions | Settings rows/groups, feature editors, provider controls |
 | `src/components/settings/` | Settings feature screens and their controllers | Models, capabilities, channels, automations |
 | `src/components/remote/` | Host selection and connection interfaces | Host switcher, pairing and remote connections |
 | `src/components/pairing/` | Chat-channel pairing requests, approval lifecycle, and code input | `ChannelPairing`, `PairingCodePopup` |
 | `src/components/workbench/` | Pane layout and its interaction model | `PaneWorkbench` |
-| `src/components/icons/` | Product-specific icon vocabulary | `product-icons.tsx` |
+| `src/icons/` | Bespoke nanobot icon system (`16×16` and `24×24` SVGs and React components) | `index.tsx`, `factory.tsx`, `svg/*.svg` |
+| `src/components/icons/` | Stateful animated icon wrappers | `ThemeToggleIcon.tsx` |
 | `nanobot/channels/<channel>/webui/` | Channel-owned screens, components, and translations | Feishu assistants, Linear setup, Weixin connection |
 
-Supporting hooks and display-model helpers stay near the feature that owns them. Common theme tokens and reusable CSS treatments live in `src/globals.css`, `tailwind.config.js`, and the relevant `ui/` modules. The component inventory lists `.tsx` modules; pure `.ts` helpers remain discoverable through their callers and source imports.
+Supporting hooks and display-model helpers stay near the feature that owns them. Keep a component’s styles next to its owner, including responsive, reduced-motion, and forced-color variants. Import standalone CSS from the component. For Tailwind 3 `@layer` rules and overrides that must follow generated utilities, import the owner stylesheet once from [`src/globals.css`](src/globals.css) so the app, gallery, and browser fixtures compile the same cascade. Shared theme tokens live in [`styles/tokens.css`](src/styles/tokens.css); document defaults stay in the entry. The component inventory lists `.tsx` modules; pure `.ts` helpers remain discoverable through their callers and source imports.
 
 `NanobotClient` adapts WebSocket frames into observations for its `ClientRunLedger`. The ledger owns each chat's message delivery, run identities, clocks, and completion records, and returns effects for the client to apply to its queues and subscribers. A dropped connection makes unconfirmed delivery unknown while durable runs remain unresolved. Wire completion still permits late final messages; canonical completion records suppress matching top-level turn events. `useNanobotStream` owns message projection and render batching, while `ThreadShell` adopts canonical history and confirms completion after the messages commit.
 
@@ -60,7 +61,7 @@ Prompt navigation keeps a three-page raw window. Fragmented turns also retain th
 
 ## Theme artwork and surface motion
 
-The application theme remains the single owner for paired day/night artwork. The Sidebar keeps the original daytime mark and uses a sleeping-cap variant in dark mode; the Star invitation pairs matching day/night illustrations. Both layers reserve the same geometry. `.theme-art` blends opacity for System changes and browsers without native snapshots; a native root View Transition owns the whole-frame fade instead. Reduced motion switches artwork directly. Entry and conversation surfaces keep their normal theme colors without decorative ambient glow.
+The application theme remains the single owner for paired day/night artwork. The workspace top bar keeps the original daytime mark and uses a sleeping-cap variant in dark mode; the Star invitation pairs matching day/night illustrations. Both layers reserve the same geometry. `.theme-art` blends opacity for System changes and browsers without native snapshots; a native root View Transition owns the whole-frame fade instead. Reduced motion switches artwork directly. Entry and conversation surfaces keep their normal theme colors without decorative ambient glow.
 
 Dropdowns, popovers, and tooltips use Radix's resolved transform origin so scaling stays on the trigger-facing edge after collision handling. The file context menu uses the pointer location or the focused file as its anchor. Surfaces with slide motion use the resolved side. Radix owns their presence and focus. `SidebarPanel` retains its content until the slot and surface finish their actual exit animations, ignores descendant activity, and cancels teardown when reopened. Closing content is inert and hidden from assistive navigation; callers still own focus restoration. Disclosures keep their existing in-flow height transition and draft retention.
 
@@ -74,11 +75,24 @@ The Composer shares `text-composer` between its textarea and mention overlay, wi
 
 ## Choose an existing component
 
+- Control labels should not be selectable. Native controls, labels, menus, and navigation get `user-select: none` from the base stylesheet; use `select-none` on standalone UI labels. Keep message text, code, and editable values selectable, and use `select-text` for copyable content inside a control.
 - Check the gallery and current callers before creating a control. Different labels, colors, or sizes usually call for an existing component's options. `Button` already has appearance and size variants; `Input` and `SearchInput` share the input implementation.
 - Compose controls for a larger interaction. A settings row owns its layout, while the switch or text field supplies its own focus, disabled, and keyboard behavior.
 - Extract a shared component when current callers need the same behavior. Keep feature-specific state and actions in the owning screen. A reusable animation should not import an entire message renderer, and a foundation control should not depend on a settings screen.
 - Preserve meaningful differences. A one-shot action and an on/off switch have different interaction contracts even when their silhouettes look similar. Use `className` for local placement; put a shared appearance change in the component or token that owns it.
+- For reversible changes (names, membership in a list, preferences), show the user's choice in every affected view immediately. Reconcile it with the gateway in the background. On rejection, restore only that operation's change and retain the input for retry. Test with the request still pending, not only after a fast success.
+- For actions with external effects (execution, permissions, installation, connection), immediately show what is being requested; show the result only once confirmed. Keep confirmation and undo boundaries for destructive changes.
 - Keep agent execution, sessions, tools, memory, and security policy in the Python gateway. UI components receive display data and caller-owned actions.
+
+### Feedback surfaces
+
+Choose one shared feedback surface for each scenario; do not add custom inline alert banners or floating status bars in feature components:
+
+| Scenario | Canonical component | Notes |
+| --- | --- | --- |
+| Blocked action, disconnection, failure, or recoverable error | `useToast`, `useToastAttempt`, or `PersistentToast` (`src/components/ui/toast.tsx`) | Put commands or extended diagnostics in the `details` popover and recovery or navigation in `action`. |
+| Single-field form validation | Inline `<p role="alert" className="text-destructive">` | Render directly adjacent to the input control and link it via `aria-describedby`. |
+| Multi-step guidance or static help | `Dialog` (`src/components/ui/dialog.tsx`) | Keep copy concise per [`.agent/copywriting.md`](../.agent/copywriting.md). |
 
 For example, a caller controls a shared switch:
 

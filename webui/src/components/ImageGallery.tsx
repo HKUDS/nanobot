@@ -1,16 +1,16 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import { ImageIcon } from "lucide-react";
+import { ImageIcon } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { ImageLightbox } from "@/components/ImageLightbox";
 import { PendingEdgeOverlay, type PendingEdgeState } from "@/components/PendingEdgeOverlay";
-import { IMAGE_GAP, imageFrameRatio, layoutImageRows, type ImageDimensions } from "@/lib/image-gallery-layout";
+import { IMAGE_GAP, imageFrameRatio, layoutImageRows, signedImageDimensions, type ImageDimensions } from "@/lib/image-gallery-layout";
 import type { UIImage } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 /** A bounded, quiet preview; the viewer still contains every delivered image. */
 export function ImageGallery({ images, align = "left", size = "large", edgeState = "solid", onSealEnd }: {
-  images: UIImage[];
+  images: (UIImage & { referenceId?: string })[];
   align?: "left" | "right";
   size?: "compact" | "large";
   edgeState?: PendingEdgeState;
@@ -23,7 +23,8 @@ export function ImageGallery({ images, align = "left", size = "large", edgeState
   const container = useRef<HTMLSpanElement>(null);
   const viewable = images.filter((image) => image.url);
   const visible = images.slice(0, 4);
-  const measured = visible.map((image) => image.url ? dimensions[image.url] : null);
+  const measured = visible.map(({ url }) => !url ? null
+    : url in dimensions ? dimensions[url] : signedImageDimensions(url));
   const ready = measured.every((image) => image !== undefined);
   const maxWidth = size === "large" ? 448 : 360;
   const maxHeight = visible.length === 1 ? (size === "large" ? 352 : 320) : (size === "large" ? 256 : 224);
@@ -82,13 +83,19 @@ export function ImageGallery({ images, align = "left", size = "large", edgeState
           overlay={overflow ? `+${remaining}` : undefined} />;
       })}
     </span>
+    {images.slice(4).map(image => image.referenceId && (
+      <span id={image.referenceId} key={image.referenceId} tabIndex={-1} className="sr-only focus:not-sr-only"
+        onFocus={() => { if (image.url) setIndex(viewable.indexOf(image)); }}>
+        {image.url ? image.name : t("message.attachmentUnavailable")}
+      </span>
+    ))}
     <ImageLightbox images={viewable} index={index} onIndexChange={setIndex}
       onOpenChange={(open) => { if (!open) setIndex(null); }} />
   </>;
 }
 
 export function ImageThumbnail({ image, size = "large", frame, onOpen, label, overlay, onLoad, onError, edgeState = "solid", onSealEnd }: {
-  image: UIImage;
+  image: UIImage & { referenceId?: string };
   size?: "compact" | "large";
   edgeState?: PendingEdgeState;
   onSealEnd?: () => void;
@@ -104,12 +111,14 @@ export function ImageThumbnail({ image, size = "large", frame, onOpen, label, ov
   const classes = cn(
     "relative block max-w-full shrink-0 overflow-hidden rounded-control bg-muted/25",
     edgeState === "solid" && "ring-1 ring-inset ring-border/60",
+    image.referenceId && "focus:outline focus:outline-2 focus:outline-ring",
     !frame && (size === "large" ? "w-[min(100%,28rem)]" : "w-48"),
   );
   const style: CSSProperties | undefined = frame ? { ...frame, position: "absolute" } : undefined;
   const unavailable = t("message.attachmentUnavailable");
   const edgeOverlay = <PendingEdgeOverlay state={edgeState} solidTone="media" onSealEnd={onSealEnd} />;
-  const content = image.url && !failed ? <img src={image.url} alt={image.name ?? ""}
+  const intrinsic = frame ? undefined : signedImageDimensions(image.url);
+  const content = image.url && !failed ? <img src={image.url} alt={image.name ?? ""} width={intrinsic?.width} height={intrinsic?.height}
     loading="lazy" decoding="async" draggable={false}
     onLoad={(event) => {
       const { naturalWidth, naturalHeight } = event.currentTarget;
@@ -122,8 +131,8 @@ export function ImageThumbnail({ image, size = "large", frame, onOpen, label, ov
       <ImageIcon className="h-4 w-4 shrink-0" aria-hidden />
       <span className="min-w-0 truncate">{unavailable}</span>
     </span>;
-  if (!onOpen || ((!image.url || failed) && !overlay)) return <span className={classes} style={style}>{content}{edgeOverlay}</span>;
-  return <button type="button" onClick={onOpen} style={style}
+  if (!onOpen || ((!image.url || failed) && !overlay)) return <span id={image.referenceId} tabIndex={image.referenceId ? -1 : undefined} className={classes} style={style}>{content}{edgeOverlay}</span>;
+  return <button id={image.referenceId} type="button" onClick={onOpen} style={style}
     aria-label={label ?? (image.name ? `${t("lightbox.open")}: ${image.name}` : t("lightbox.open"))}
     className={cn(classes, "cursor-zoom-in p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background")}>
     {content}

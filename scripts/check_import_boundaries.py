@@ -233,8 +233,7 @@ class ImportCollector(ast.NodeVisitor):
                         self.builtin_import_calls.add(binding)
 
     def _add(self, target: str, line: int) -> None:
-        if _within(target, "nanobot"):
-            self.edges.append(ImportEdge(target, line, self.type_only))
+        self.edges.append(ImportEdge(target, line, self.type_only))
 
     def visit_Import(self, node: ast.Import) -> None:
         for alias in node.names:

@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Awaitable, Callable
 
 from nanobot.bus.events import InboundMessage, OutboundMessage
+from nanobot.command.results import command_reply, line
 from nanobot.command.spec import BuiltinCommandSpec
 
 if TYPE_CHECKING:
@@ -14,7 +15,7 @@ if TYPE_CHECKING:
 
 Handler = Callable[["CommandContext"], Awaitable["CommandExpansion | InboundMessage | OutboundMessage | None"]]
 InputHandler = Callable[["CommandInput"], Awaitable["CommandExpansion | OutboundMessage"]]
-_BOT_SUFFIX_RE = re.compile(r"^[A-Za-z0-9_]+$")
+_BOT_SUFFIX_RE = re.compile(r"@[A-Za-z0-9_]+$")
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,7 +32,7 @@ class CommandExpansion:
     """A transformed input whose original command is persisted by the runtime."""
 
     message: InboundMessage
-    temporary_session_error: str | None = None
+    temporary_session_error: OutboundMessage | None = None
 
 
 def command_text(message: InboundMessage) -> str:
@@ -49,13 +50,11 @@ def normalize_command_text(text: str) -> str:
     stripped = text.strip()
     if not stripped.startswith("/"):
         return stripped
-    first, sep, rest = stripped.partition(" ")
-    if "@" not in first:
-        return stripped
-    command, suffix = first.rsplit("@", 1)
-    if command and suffix and _BOT_SUFFIX_RE.fullmatch(suffix):
-        return f"{command}{sep}{rest}" if sep else command
-    return stripped
+    parts = stripped.split(maxsplit=1)
+    parts[0] = _BOT_SUFFIX_RE.sub("", parts[0])
+    # Prefix registrations use a single space; accept the same whitespace as
+    # command-name lookup without changing whitespace inside the argument.
+    return " ".join(parts)
 
 
 @dataclass
@@ -70,6 +69,9 @@ class CommandContext:
     loop: AgentLoop = field(kw_only=True)
     runtime: LLMRuntime | None = None
     is_user_turn: bool = False
+    record_exchange: bool = True
+    # Start deferred work only once the command acknowledgement has been delivered.
+    after_reply: Callable[[], None] | None = None
 
 
 class CommandRouter:
@@ -193,23 +195,8 @@ class CommandRouter:
             pfx.rstrip().lower() == entered.lower()
             for pfx, _ in self._prefix
         )
-        if accepts_args:
-            content = (
-                f'Invalid command "{entered}". '
-                'Use "/help" to list available commands.'
-            )
-        else:
-            content = (
-                f'Command "{canonical}" does not accept arguments. '
-                f'Did you mean "{canonical}"?'
-            )
-
-        return OutboundMessage(
-            channel=ctx.msg.channel,
-            chat_id=ctx.msg.chat_id,
-            content=content,
-            metadata={**dict(ctx.msg.metadata or {}), "render_as": "text"},
-        )
+        result = line("invalid.command", command=entered) if accepts_args else line("invalid.args", command=canonical)
+        return command_reply(ctx.msg, canonical, result)
 
     def _registered_commands(self) -> dict[str, str]:
         commands = [*self._priority, *self._exact]

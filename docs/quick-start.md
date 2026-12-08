@@ -160,7 +160,7 @@ If pip reports `externally-managed-environment`, use the official installer, `uv
 
 **From source (latest `main`)**
 
-Requires Git. nanobot downloads the matching Bun runtime automatically for the TUI; Node.js is not required.
+Requires Git. The TUI uses Bun 1.3.x or 1.4.x from your PATH (stable releases only). If neither is available, nanobot uses its cached runtime or downloads it. Node.js is not required.
 
 ```bash
 git clone https://github.com/HKUDS/nanobot.git

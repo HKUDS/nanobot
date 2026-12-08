@@ -75,6 +75,20 @@ function expectBefore(first: Node, second: Node) {
   expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 }
 
+async function resetScenario() {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  localStorage.removeItem(LOCAL_PREFS_STORAGE_KEY);
+  await setAppLanguage("en");
+  requestMutation.mockReset();
+  client.onChat.mockClear();
+  client.onStatus.mockClear();
+  chatHandlers.clear();
+  statusHandlers.clear();
+  vi.stubGlobal("fetch", vi.fn(async () => response([task()])));
+}
+
 describe("subagent result archives", () => {
   beforeEach(async () => {
     localStorage.removeItem(LOCAL_PREFS_STORAGE_KEY);
@@ -93,7 +107,7 @@ describe("subagent result archives", () => {
     localStorage.removeItem(LOCAL_PREFS_STORAGE_KEY);
   });
 
-  it("keeps queued, running and stopping work out of chat until a terminal result arrives", async () => {
+  it("gates archive visibility until terminal states, counts outcomes truthfully, and keeps Markdown in details", async () => {
     vi.mocked(fetch).mockImplementation(async () => response([
       task({ state: "running", phase: "awaiting_model", completed_at: null }),
       task({ task_id: "queued", label: "Waiting check", state: "queued", completed_at: null, created_at: 101 }),
@@ -110,20 +124,19 @@ describe("subagent result archives", () => {
     expect(transcript).not.toHaveTextContent("Stopping check");
 
     emitTask(task({ revision: 2, result: "Full findings stay in details" }));
-    const archive = screen.getByRole("region", { name: "Subtasks" });
-    expect(summary(archive)).toHaveTextContent("Completed: 1");
-    expect(summary(archive).querySelector("img")).toHaveAttribute("src", "/brand/nanobot_mark.svg");
-    expect(summary(archive).querySelector("img")).toHaveAttribute("alt", "");
-    expect(summary(archive)).toHaveAttribute("aria-expanded", "false");
-    await user.click(summary(archive));
-    expect(within(archive).getByRole("button", { name: "Config check Completed 4s" })).toBeVisible();
-    expect(within(archive).getAllByRole("listitem")).toHaveLength(1);
+    const liveArchive = screen.getByRole("region", { name: "Subtasks" });
+    expect(summary(liveArchive)).toHaveTextContent("Completed: 1");
+    expect(summary(liveArchive).querySelector("img")).toHaveAttribute("src", "/brand/nanobot_mark.svg");
+    expect(summary(liveArchive).querySelector("img")).toHaveAttribute("alt", "");
+    expect(summary(liveArchive)).toHaveAttribute("aria-expanded", "false");
+    await user.click(summary(liveArchive));
+    expect(within(liveArchive).getByRole("button", { name: "Config check Completed 4s" })).toBeVisible();
+    expect(within(liveArchive).getAllByRole("listitem")).toHaveLength(1);
     expect(transcript).not.toHaveTextContent("Waiting check");
     expect(transcript).not.toHaveTextContent("Stopping check");
     expect(transcript).not.toHaveTextContent("Full findings stay in details");
-  });
 
-  it("counts finished work truthfully and keeps cancellation distinct from failures", async () => {
+    await resetScenario();
     vi.mocked(fetch).mockImplementation(async () => response([
       task({ task_id: "cancelled", label: "Cancelled check", state: "cancelled", created_at: 102 }),
       task({ task_id: "interrupted", label: "Interrupted check", state: "interrupted", created_at: 104 }),
@@ -131,44 +144,41 @@ describe("subagent result archives", () => {
       task({ task_id: "failed", label: "Failed check", state: "error", error: "Unreadable file", created_at: 101 }),
       task(),
     ]));
-    const user = userEvent.setup();
     render(layout());
-    const archive = await screen.findByRole("region", { name: "Subtasks" });
-    const header = summary(archive);
+    const outcomeArchive = await screen.findByRole("region", { name: "Subtasks" });
+    const header = summary(outcomeArchive);
     expect(header).toHaveTextContent("Finished: 5");
     expect(header).toHaveTextContent("Review needed: 3");
     expect(header).not.toHaveTextContent("Completed: 5");
     await user.click(header);
-    expect(within(archive).getByRole("button", { name: "Cancelled check Cancelled 4s" })).toBeVisible();
-    expect(within(archive).getByRole("button", { name: "Failed check Failed 4s" })).toBeVisible();
-    expect(within(archive).getByRole("button", { name: "Incomplete check Incomplete 4s" })).toBeVisible();
-    expect(within(archive).getByRole("button", { name: "Interrupted check Interrupted 4s" })).toBeVisible();
-    expect([...archive.querySelectorAll("[data-subagent-id]")].map((row) => row.getAttribute("data-subagent-id")))
+    expect(within(outcomeArchive).getByRole("button", { name: "Cancelled check Cancelled 4s" })).toBeVisible();
+    expect(within(outcomeArchive).getByRole("button", { name: "Failed check Failed 4s" })).toBeVisible();
+    expect(within(outcomeArchive).getByRole("button", { name: "Incomplete check Incomplete 4s" })).toBeVisible();
+    expect(within(outcomeArchive).getByRole("button", { name: "Interrupted check Interrupted 4s" })).toBeVisible();
+    expect([...outcomeArchive.querySelectorAll("[data-subagent-id]")].map((row) => row.getAttribute("data-subagent-id")))
       .toEqual(["task-1", "failed", "cancelled", "incomplete", "interrupted"]);
-    await user.click(within(archive).getByRole("button", { name: "Failed check Failed 4s" }));
+    await user.click(within(outcomeArchive).getByRole("button", { name: "Failed check Failed 4s" }));
     expect(within(screen.getByRole("dialog", { name: "Failed check" })).getByRole("alert")).toHaveTextContent("Unreadable file");
     expect(requestMutation).not.toHaveBeenCalled();
-  });
 
-  it("restores completed work only in collapsed history and leaves full Markdown in the shared details", async () => {
+    await resetScenario();
     const result = "## Saved findings\n\n- **Verified** the configuration\n\n[Evidence](https://example.com/evidence)";
     vi.mocked(fetch).mockImplementation(async (url) => String(url).endsWith("/webui-thread")
       ? childThread(result) : response([task({ result: "A snapshot summary, not a chat panel" })]));
-    const user = userEvent.setup();
-    const view = render(layout({ liveEvents: false, historyEnabled: true }));
-    const archive = await screen.findByRole("region", { name: "Subtasks" });
+    const historyView = render(layout({ liveEvents: false, historyEnabled: true }));
+    const historyArchive = await screen.findByRole("region", { name: "Subtasks" });
     expect(screen.getByTestId("composer")).not.toHaveTextContent("Config check");
     expect(screen.queryByTestId("subagent-task-dock-trigger")).not.toBeInTheDocument();
-    expect(summary(archive)).toHaveAttribute("aria-expanded", "false");
-    await user.click(summary(archive));
+    expect(summary(historyArchive)).toHaveAttribute("aria-expanded", "false");
+    await user.click(summary(historyArchive));
     expect(screen.getByTestId("messages")).not.toHaveTextContent("A snapshot summary, not a chat panel");
-    expect(within(archive).queryByRole("link")).not.toBeInTheDocument();
-    expect(within(archive).queryByRole("heading", { name: "Saved findings" })).not.toBeInTheDocument();
-    await user.click(within(archive).getByRole("button", { name: "Config check Completed 4s" }));
+    expect(within(historyArchive).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(historyArchive).queryByRole("heading", { name: "Saved findings" })).not.toBeInTheDocument();
+    await user.click(within(historyArchive).getByRole("button", { name: "Config check Completed 4s" }));
     const detail = screen.getByRole("dialog", { name: "Config check" });
     expect(await within(detail).findByRole("heading", { name: "Saved findings" })).toBeVisible();
     expect(within(detail).getByRole("link", { name: "Evidence" })).toHaveAttribute("href", "https://example.com/evidence");
-    view.unmount();
+    historyView.unmount();
 
     render(layout({ liveEvents: false, historyEnabled: true }));
     const restored = await screen.findByRole("region", { name: "Subtasks" });
@@ -180,49 +190,47 @@ describe("subagent result archives", () => {
     expect(requestMutation).not.toHaveBeenCalled();
   });
 
-  it("resets task disclosures across sessions without remounting the outgoing transcript", async () => {
+  it("anchors archives to initiating prompts and preserves or resets disclosures across sessions and updates", async () => {
     vi.mocked(fetch).mockImplementation(async (input) => response([
       task(String(input).includes("websocket%3Ab") ? { task_id: "task-b", label: "Other check" } : {}),
     ]));
     const user = userEvent.setup();
-    const view = render(layout());
+    const sessionView = render(layout());
     const archive = await screen.findByRole("region", { name: "Subtasks" });
     await user.click(summary(archive));
     expect(summary(archive)).toHaveAttribute("aria-expanded", "true");
     const outgoingPrompt = screen.getByText("Inspect config");
 
     // The selected session changes before useNanobotStream hands over its messages.
-    view.rerender(layout({ sessionKey: "websocket:b" }));
+    sessionView.rerender(layout({ sessionKey: "websocket:b" }));
     expect(screen.getByText("Inspect config")).toBe(outgoingPrompt);
     const other = await screen.findByRole("region", { name: "Subtasks" });
     expect(summary(other)).toHaveAttribute("aria-expanded", "false");
     await user.click(summary(other));
     expect(within(other).getByRole("button", { name: "Other check Completed 4s" })).toBeVisible();
 
-    view.rerender(layout({ sessionKey: "websocket:b", threadMessages: [
+    sessionView.rerender(layout({ sessionKey: "websocket:b", threadMessages: [
       { ...messages[0], id: "prompt-b", content: "Other request" },
       { ...messages[1], id: "answer-b", content: "Other answer" },
     ] }));
     expect(await screen.findByText("Other answer")).toBeVisible();
     expect(summary(screen.getByRole("region", { name: "Subtasks" }))).toHaveAttribute("aria-expanded", "true");
 
-    view.rerender(layout());
+    sessionView.rerender(layout());
     const restored = await screen.findByRole("region", { name: "Subtasks" });
     expect(summary(restored)).toHaveAttribute("aria-expanded", "false");
     await user.click(summary(restored));
     expect(within(restored).getByRole("button", { name: "Config check Completed 4s" })).toBeVisible();
-    view.rerender(layout({ sessionKey: "websocket:b" }));
+    sessionView.rerender(layout({ sessionKey: "websocket:b" }));
     expect(summary(await screen.findByRole("region", { name: "Subtasks" }))).toHaveAttribute("aria-expanded", "false");
-    view.rerender(layout());
+    sessionView.rerender(layout());
     expect(summary(await screen.findByRole("region", { name: "Subtasks" }))).toHaveAttribute("aria-expanded", "false");
-  });
 
-  it("prefers the exact initiating prompt and falls back once to the first user message of its turn", async () => {
+    await resetScenario();
     vi.mocked(fetch).mockImplementation(async () => response([
       task({ task_id: "exact", label: "Exact check", origin_message_id: "followup", created_at: 101 }),
       task({ task_id: "fallback", label: "Turn fallback", origin_message_id: "replayed-original-id" }),
     ]));
-    const user = userEvent.setup();
     render(layout({ threadMessages: [
       ...messages,
       { id: "followup", role: "user", content: "Check the follow-up", turnId: "turn-a", createdAt: 102_000 },
@@ -239,38 +247,138 @@ describe("subagent result archives", () => {
     expect(within(archives[0]).getByRole("button", { name: "Turn fallback Completed 4s" })).toBeVisible();
     expect(within(archives[1]).getByRole("button", { name: "Exact check Completed 4s" })).toBeVisible();
     expect(screen.getByTestId("messages").querySelectorAll("[data-subagent-id]")).toHaveLength(2);
+
+    await resetScenario();
+    const onActivityToggle = vi.fn(() => {
+      expect(summary(screen.getByRole("region", { name: "Subtasks" }))).toHaveAttribute("aria-expanded", "false");
+    });
+    const toggleView = render(layout({ onActivityToggle }));
+    const toggleArchive = await screen.findByRole("region", { name: "Subtasks" });
+    await user.click(summary(toggleArchive));
+    expect(onActivityToggle).toHaveBeenCalledTimes(1);
+    expect(summary(toggleArchive)).toHaveAttribute("data-thread-disclosure");
+    toggleView.rerender(layout({ threadMessages: [{ ...messages[0], id: "canonical-input" }, messages[1]], onActivityToggle }));
+    const replayed = screen.getByRole("region", { name: "Subtasks" });
+    expect(summary(replayed)).toHaveAttribute("aria-expanded", "true");
+    expect(within(replayed).getByRole("button", { name: "Config check Completed 4s" })).toBeVisible();
+
+    await resetScenario();
+    act(() => { writeLocalPreferences({ ...DEFAULT_LOCAL_PREFS, activityMode: "expanded" }); });
+    vi.mocked(fetch).mockImplementation(async () => response([
+      task(),
+      task({ task_id: "second", label: "Second check", created_at: 101 }),
+      task({ task_id: "other", label: "Other check", state: "running", completed_at: null, origin_message_id: null, origin_turn_id: null, created_at: 102 }),
+    ]));
+    const prefsView = render(layout());
+    const prefsArchive = await screen.findByRole("region", { name: "Subtasks" });
+    expect(summary(prefsArchive)).toHaveAttribute("aria-expanded", "false");
+    await user.click(summary(prefsArchive));
+    act(() => { writeLocalPreferences(DEFAULT_LOCAL_PREFS); });
+    expect(summary(prefsArchive)).toHaveAttribute("aria-expanded", "true");
+
+    emitTask(task({ task_id: "other", label: "Other check", revision: 2, state: "error", error: "Other work failed",
+      origin_message_id: null, origin_turn_id: null, created_at: 102 }));
+    expect(summary(prefsArchive)).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByTestId("messages").querySelector('[data-subagent-id="other"]')).toBeNull();
+    prefsView.rerender(layout({ threadMessages: [
+      { id: "prepended", role: "user", content: "Earlier request from this turn", turnId: "turn-a", createdAt: 99_000 },
+      ...messages,
+    ] }));
+    const retained = screen.getByRole("region", { name: "Subtasks" });
+    expect(summary(retained)).toHaveAttribute("aria-expanded", "true");
+    expect(within(retained).getByRole("button", { name: "Config check Completed 4s" })).toBeVisible();
+    expect([...retained.querySelectorAll("[data-subagent-id]")].map((row) => row.getAttribute("data-subagent-id")))
+      .toEqual(["task-1", "second"]);
+    await user.click(summary(retained));
+    act(() => { writeLocalPreferences({ ...DEFAULT_LOCAL_PREFS, activityMode: "expanded" }); });
+    expect(summary(retained)).toHaveAttribute("aria-expanded", "false");
+    expect(within(retained).queryByRole("button", { name: "Config check Completed 4s" })).not.toBeInTheDocument();
   });
 
-  it.each([
-    { name: "loaded", threadMessages: [messages[0]], turnIds: ["turn-a"] },
-    { name: "empty", threadMessages: [], turnIds: [] },
-  ])("reads the $name history window while keeping active tasks available", async ({ threadMessages, turnIds }) => {
-    const old: UIMessage = { id: "old", role: "user", content: "Earlier prompt", turnId: "old", createdAt: 99_000 };
-    const seen: URL[] = [];
+  it("loads scoped history windows, preserves details through navigation, and reconciles off-window tasks on focus", async () => {
+    const user = userEvent.setup();
+    for (const { name, threadMessages, turnIds } of [
+      { name: "loaded", threadMessages: [messages[0]], turnIds: ["turn-a"] },
+      { name: "empty", threadMessages: [] as UIMessage[], turnIds: [] as string[] },
+    ]) {
+      await resetScenario();
+      const old: UIMessage = { id: "old", role: "user", content: "Earlier prompt", turnId: "old", createdAt: 99_000 };
+      const seen: URL[] = [];
+      vi.mocked(fetch).mockImplementation(async (input) => {
+        const url = new URL(String(input), "http://localhost");
+        seen.push(url);
+        return response([
+          task({ task_id: "live", label: "Live", state: "running", completed_at: null, origin_message_id: "elsewhere", origin_turn_id: "elsewhere" }),
+          ...(url.searchParams.getAll("turn_id").includes("old")
+            ? [task({ task_id: "old", label: "Earlier check", origin_message_id: "old", origin_turn_id: "old" })] : []),
+        ]);
+      });
+      const view = render(layout({ threadMessages }));
+      expect(await screen.findByTestId("subagent-task-dock-trigger"), name).toHaveTextContent("Running: 1");
+      expect(screen.getByTestId("messages").querySelector("[data-subagent-results]"), name).toBeNull();
+      expect(seen[0].searchParams.get("scope"), name).toBe("window");
+      expect(seen[0].searchParams.getAll("turn_id"), name).toEqual(turnIds);
+      view.rerender(layout({ threadMessages: [old, messages[0]] }));
+      const archive = await screen.findByRole("region", { name: "Subtasks" });
+      await user.click(summary(archive));
+      expect(within(archive).getByRole("button", { name: /Earlier check/ }), name).toBeVisible();
+      expect(seen.some((url) => url.searchParams.getAll("turn_id").includes("old")), name).toBe(true);
+      expect(screen.getByTestId("subagent-task-dock-trigger"), name).toHaveTextContent("Running: 1");
+    }
+
+    await resetScenario();
+    const seenFocus: URL[] = [];
     vi.mocked(fetch).mockImplementation(async (input) => {
       const url = new URL(String(input), "http://localhost");
-      seen.push(url);
-      return response([
-        task({ task_id: "live", label: "Live", state: "running", completed_at: null, origin_message_id: "elsewhere", origin_turn_id: "elsewhere" }),
-        ...(url.searchParams.getAll("turn_id").includes("old")
-          ? [task({ task_id: "old", label: "Earlier check", origin_message_id: "old", origin_turn_id: "old" })] : []),
-      ]);
+      seenFocus.push(url);
+      return response(url.searchParams.getAll("track").includes("task-1")
+        ? [task({ revision: 2, origin_message_id: "other", origin_turn_id: "other" })]
+        : [task({ state: "running", completed_at: null, origin_message_id: "other", origin_turn_id: "other" })]);
     });
-    const user = userEvent.setup();
-    const view = render(layout({ threadMessages }));
+    render(layout({ threadMessages: [messages[0]] }));
+    expect(await screen.findByTestId("subagent-task-dock-trigger")).toHaveTextContent("Running: 1");
+    act(() => { window.dispatchEvent(new Event("focus")); });
+    await waitFor(() => expect(seenFocus.some((url) => url.searchParams.getAll("track").includes("task-1"))).toBe(true));
+    await waitFor(() => expect(screen.getByTestId("subagent-task-dock-trigger")).toHaveTextContent("Completed: 1"));
+    expect(screen.getByTestId("messages").querySelector("[data-subagent-results]")).toBeNull();
+
+    await resetScenario();
+    vi.mocked(fetch).mockImplementation(async () => response([
+      task({ task_id: "older", label: "Earlier check", origin_turn_id: "older-turn", origin_message_id: "older-prompt",
+        result: "## Earlier findings\n\nThe saved result remains available" }),
+      task({ task_id: "unlinked-active", label: "Unlinked live check", state: "running", completed_at: null,
+        origin_message_id: null, origin_turn_id: null, created_at: 200 }),
+    ]));
+    const navView = render(layout());
     expect(await screen.findByTestId("subagent-task-dock-trigger")).toHaveTextContent("Running: 1");
     expect(screen.getByTestId("messages").querySelector("[data-subagent-results]")).toBeNull();
-    expect(seen[0].searchParams.get("scope")).toBe("window");
-    expect(seen[0].searchParams.getAll("turn_id")).toEqual(turnIds);
-    view.rerender(layout({ threadMessages: [old, messages[0]] }));
-    const archive = await screen.findByRole("region", { name: "Subtasks" });
-    await user.click(summary(archive));
-    expect(within(archive).getByRole("button", { name: /Earlier check/ })).toBeVisible();
-    expect(seen.some((url) => url.searchParams.getAll("turn_id").includes("old"))).toBe(true);
-    expect(screen.getByTestId("subagent-task-dock-trigger")).toHaveTextContent("Running: 1");
+    const olderMessages: UIMessage[] = [
+      { id: "older-prompt", role: "user", content: "Inspect earlier work", turnId: "older-turn", createdAt: 99_000 },
+      ...messages,
+    ];
+    navView.rerender(layout({ threadMessages: olderMessages }));
+    let linked = screen.getByRole("region", { name: "Subtasks" });
+    expect(summary(linked)).toHaveAttribute("aria-expanded", "false");
+    await user.click(summary(linked));
+    await user.click(within(linked).getByRole("button", { name: "Earlier check Completed 4s" }));
+    const detail = screen.getByRole("dialog", { name: "Earlier check" });
+    expect(await within(detail).findByRole("heading", { name: "Earlier findings" })).toBeVisible();
+    navView.rerender(layout());
+    expect(screen.getByTestId("messages").querySelector("[data-subagent-results]")).toBeNull();
+    expect(within(detail).getByText("The saved result remains available")).toBeVisible();
+    navView.rerender(layout({ threadMessages: olderMessages }));
+    await user.keyboard("{Escape}");
+    linked = screen.getByRole("region", { name: "Subtasks" });
+    expect(summary(linked)).toHaveAttribute("aria-expanded", "true");
+    await waitFor(() => expect(within(linked).getByRole("button", { name: "Earlier check Completed 4s" })).toHaveFocus());
+    expect(screen.getByTestId("messages").querySelectorAll('[data-subagent-id="older"]')).toHaveLength(1);
+    expectBefore(screen.getByText("Inspect earlier work"), linked);
+    expectBefore(linked, screen.getByText("Inspect config"));
+    expect(within(linked).getByRole("button", { name: "Earlier check Completed 4s" })).toBeVisible();
+    expect(requestMutation).not.toHaveBeenCalled();
   });
 
-  it("coalesces window changes and refreshes while reads are in flight, retaining the newest task revision", async () => {
+  it("coalesces in-flight window reads, retains the newest revision, and isolates delayed session reads", async () => {
     const first = messages[0];
     const second: UIMessage = { id: "second", role: "user", content: "Second prompt", turnId: "turn-second", createdAt: 1 };
     const seen: URL[] = [];
@@ -316,181 +424,72 @@ describe("subagent result archives", () => {
     view.rerender(tree([first]));
     await waitFor(() => expect(seen).toHaveLength(6));
     expect(seen[5].searchParams.getAll("turn_id")).toEqual(["turn-a"]);
-  });
 
-  it("retries a failed history page when revisited without rereading a cached page", async () => {
-    const first = messages[0];
-    const second: UIMessage = { id: "second", role: "user", content: "Second prompt", turnId: "turn-second", createdAt: 1 };
-    const seen: URL[] = [];
-    vi.mocked(fetch).mockImplementation(async (input) => {
-      const url = new URL(String(input), "http://localhost");
-      seen.push(url);
-      if (seen.length === 2) return new Response("unavailable", { status: 503 });
-      return response(url.searchParams.getAll("turn_id").includes("turn-second")
-        ? [task({ origin_message_id: "second", origin_turn_id: "turn-second", label: "Recovered result" })] : []);
-    });
-    const view = render(layout({ threadMessages: [first] }));
-    await waitFor(() => expect(seen).toHaveLength(1));
-    view.rerender(layout({ threadMessages: [second] }));
-    await waitFor(() => expect(seen).toHaveLength(2));
-    view.rerender(layout({ threadMessages: [first] }));
-    await act(async () => { await Promise.resolve(); });
-    expect(seen).toHaveLength(2);
-    view.rerender(layout({ threadMessages: [second] }));
-    const archive = await screen.findByRole("region", { name: "Subtasks" });
-    await userEvent.setup().click(summary(archive));
-    expect(within(archive).getByRole("button", { name: /Recovered result/ })).toBeVisible();
-    expect(seen).toHaveLength(3);
-    expect(seen[2].searchParams.getAll("turn_id")).toEqual(["turn-second"]);
-  });
-
-  it("revalidates a cached off-window page after reconnect misses a completed task", async () => {
-    const first = messages[0];
-    const second: UIMessage = { id: "second", role: "user", content: "Second prompt", turnId: "turn-second", createdAt: 1 };
-    const seen: URL[] = [];
-    let completedWhileOffline = false;
-    vi.mocked(fetch).mockImplementation(async (input) => {
-      const url = new URL(String(input), "http://localhost");
-      seen.push(url);
-      return response(completedWhileOffline && url.searchParams.getAll("turn_id").includes("turn-a")
-        ? [task({ origin_message_id: "prompt-a", label: "Completed while offline" })] : []);
-    });
-    const view = render(layout({ threadMessages: [first] }));
-    await waitFor(() => expect(seen).toHaveLength(1));
-    view.rerender(layout({ threadMessages: [second] }));
-    await waitFor(() => expect(seen).toHaveLength(2));
-    completedWhileOffline = true;
-    act(() => statusHandlers.forEach((handler) => handler("open")));
-    await waitFor(() => expect(seen).toHaveLength(3));
-    expect(seen[2].searchParams.getAll("turn_id")).toEqual(["turn-second"]);
-    view.rerender(layout({ threadMessages: [first] }));
-    const archive = await screen.findByRole("region", { name: "Subtasks" });
-    await userEvent.setup().click(summary(archive));
-    expect(within(archive).getByRole("button", { name: /Completed while offline/ })).toBeVisible();
-    expect(seen[3].searchParams.getAll("turn_id")).toEqual(["turn-a"]);
-  });
-
-  it("does not let an old session's delayed scoped read contaminate the new session", async () => {
+    await resetScenario();
     let resolveOld!: (response: Response) => void;
-    const seen: URL[] = [];
+    const seenSession: URL[] = [];
     vi.mocked(fetch).mockImplementation((input) => {
       const url = new URL(String(input), "http://localhost");
-      seen.push(url);
+      seenSession.push(url);
       if (url.pathname.includes("websocket%3Aa")) return new Promise<Response>((resolve) => { resolveOld = resolve; });
       return Promise.resolve(response([task({ task_id: "new", label: "New session", state: "running", completed_at: null })]));
     });
-    const view = render(layout());
+    const sessionView = render(layout());
     await waitFor(() => expect(resolveOld).toBeTypeOf("function"));
-    view.rerender(layout({ sessionKey: "websocket:b" }));
-    const user = userEvent.setup();
+    sessionView.rerender(layout({ sessionKey: "websocket:b" }));
     await user.click(await screen.findByTestId("subagent-task-dock-trigger"));
     expect(await screen.findByRole("button", { name: /New session Running/ })).toBeVisible();
     await act(async () => resolveOld(response([task({ label: "Old session", state: "running", completed_at: null })])));
     expect(screen.queryByRole("button", { name: /Old session/ })).not.toBeInTheDocument();
-    expect(seen).toHaveLength(2);
+    expect(seenSession).toHaveLength(2);
   });
 
-  it("reconciles a previously active off-window task after focus", async () => {
-    const seen: URL[] = [];
+  it("retries failed history pages and revalidates cached off-window pages after reconnect", async () => {
+    const first = messages[0];
+    const second: UIMessage = { id: "second", role: "user", content: "Second prompt", turnId: "turn-second", createdAt: 1 };
+    const seenRetry: URL[] = [];
     vi.mocked(fetch).mockImplementation(async (input) => {
       const url = new URL(String(input), "http://localhost");
-      seen.push(url);
-      return response(url.searchParams.getAll("track").includes("task-1")
-        ? [task({ revision: 2, origin_message_id: "other", origin_turn_id: "other" })]
-        : [task({ state: "running", completed_at: null, origin_message_id: "other", origin_turn_id: "other" })]);
+      seenRetry.push(url);
+      if (seenRetry.length === 2) return new Response("unavailable", { status: 503 });
+      return response(url.searchParams.getAll("turn_id").includes("turn-second")
+        ? [task({ origin_message_id: "second", origin_turn_id: "turn-second", label: "Recovered result" })] : []);
     });
-    render(layout({ threadMessages: [messages[0]] }));
-    expect(await screen.findByTestId("subagent-task-dock-trigger")).toHaveTextContent("Running: 1");
-    act(() => { window.dispatchEvent(new Event("focus")); });
-    await waitFor(() => expect(seen.some((url) => url.searchParams.getAll("track").includes("task-1"))).toBe(true));
-    await waitFor(() => expect(screen.getByTestId("subagent-task-dock-trigger")).toHaveTextContent("Completed: 1"));
-    expect(screen.getByTestId("messages").querySelector("[data-subagent-results]")).toBeNull();
-  });
+    const retryView = render(layout({ threadMessages: [first] }));
+    await waitFor(() => expect(seenRetry).toHaveLength(1));
+    retryView.rerender(layout({ threadMessages: [second] }));
+    await waitFor(() => expect(seenRetry).toHaveLength(2));
+    retryView.rerender(layout({ threadMessages: [first] }));
+    await act(async () => { await Promise.resolve(); });
+    expect(seenRetry).toHaveLength(2);
+    retryView.rerender(layout({ threadMessages: [second] }));
+    const retryArchive = await screen.findByRole("region", { name: "Subtasks" });
+    await userEvent.setup().click(summary(retryArchive));
+    expect(within(retryArchive).getByRole("button", { name: /Recovered result/ })).toBeVisible();
+    expect(seenRetry).toHaveLength(3);
+    expect(seenRetry[2].searchParams.getAll("turn_id")).toEqual(["turn-second"]);
 
-  it("shows older results only with their loaded prompt and preserves details through history navigation", async () => {
-    vi.mocked(fetch).mockImplementation(async () => response([
-      task({ task_id: "older", label: "Earlier check", origin_turn_id: "older-turn", origin_message_id: "older-prompt",
-        result: "## Earlier findings\n\nThe saved result remains available" }),
-      task({ task_id: "unlinked-active", label: "Unlinked live check", state: "running", completed_at: null,
-        origin_message_id: null, origin_turn_id: null, created_at: 200 }),
-    ]));
-    const user = userEvent.setup();
-    const view = render(layout());
-    expect(await screen.findByTestId("subagent-task-dock-trigger")).toHaveTextContent("Running: 1");
-    expect(screen.getByTestId("messages").querySelector("[data-subagent-results]")).toBeNull();
-    const olderMessages: UIMessage[] = [
-      { id: "older-prompt", role: "user", content: "Inspect earlier work", turnId: "older-turn", createdAt: 99_000 },
-      ...messages,
-    ];
-    view.rerender(layout({ threadMessages: olderMessages }));
-    let linked = screen.getByRole("region", { name: "Subtasks" });
-    expect(summary(linked)).toHaveAttribute("aria-expanded", "false");
-    await user.click(summary(linked));
-    await user.click(within(linked).getByRole("button", { name: "Earlier check Completed 4s" }));
-    const detail = screen.getByRole("dialog", { name: "Earlier check" });
-    expect(await within(detail).findByRole("heading", { name: "Earlier findings" })).toBeVisible();
-    view.rerender(layout());
-    expect(screen.getByTestId("messages").querySelector("[data-subagent-results]")).toBeNull();
-    expect(within(detail).getByText("The saved result remains available")).toBeVisible();
-    view.rerender(layout({ threadMessages: olderMessages }));
-    await user.keyboard("{Escape}");
-    linked = screen.getByRole("region", { name: "Subtasks" });
-    expect(summary(linked)).toHaveAttribute("aria-expanded", "true");
-    await waitFor(() => expect(within(linked).getByRole("button", { name: "Earlier check Completed 4s" })).toHaveFocus());
-    expect(screen.getByTestId("messages").querySelectorAll('[data-subagent-id="older"]')).toHaveLength(1);
-    expectBefore(screen.getByText("Inspect earlier work"), linked);
-    expectBefore(linked, screen.getByText("Inspect config"));
-    expect(within(linked).getByRole("button", { name: "Earlier check Completed 4s" })).toBeVisible();
-    expect(requestMutation).not.toHaveBeenCalled();
-  });
-
-  it("yields reading control before expanding and keeps the archive open when its prompt display id changes", async () => {
-    const user = userEvent.setup();
-    const onActivityToggle = vi.fn(() => {
-      expect(summary(screen.getByRole("region", { name: "Subtasks" }))).toHaveAttribute("aria-expanded", "false");
+    await resetScenario();
+    const seenReconnect: URL[] = [];
+    let completedWhileOffline = false;
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = new URL(String(input), "http://localhost");
+      seenReconnect.push(url);
+      return response(completedWhileOffline && url.searchParams.getAll("turn_id").includes("turn-a")
+        ? [task({ origin_message_id: "prompt-a", label: "Completed while offline" })] : []);
     });
-    const view = render(layout({ onActivityToggle }));
-    const archive = await screen.findByRole("region", { name: "Subtasks" });
-    await user.click(summary(archive));
-    expect(onActivityToggle).toHaveBeenCalledTimes(1);
-    expect(summary(archive)).toHaveAttribute("data-thread-disclosure");
-    view.rerender(layout({ threadMessages: [{ ...messages[0], id: "canonical-input" }, messages[1]], onActivityToggle }));
-    const replayed = screen.getByRole("region", { name: "Subtasks" });
-    expect(summary(replayed)).toHaveAttribute("aria-expanded", "true");
-    expect(within(replayed).getByRole("button", { name: "Config check Completed 4s" })).toBeVisible();
-  });
-
-  it("preserves disclosure through off-page task outcomes, history prepends and Activity preference changes", async () => {
-    act(() => { writeLocalPreferences({ ...DEFAULT_LOCAL_PREFS, activityMode: "expanded" }); });
-    vi.mocked(fetch).mockImplementation(async () => response([
-      task(),
-      task({ task_id: "second", label: "Second check", created_at: 101 }),
-      task({ task_id: "other", label: "Other check", state: "running", completed_at: null, origin_message_id: null, origin_turn_id: null, created_at: 102 }),
-    ]));
-    const user = userEvent.setup();
-    const view = render(layout());
-    const archive = await screen.findByRole("region", { name: "Subtasks" });
-    expect(summary(archive)).toHaveAttribute("aria-expanded", "false");
-    await user.click(summary(archive));
-    act(() => { writeLocalPreferences(DEFAULT_LOCAL_PREFS); });
-    expect(summary(archive)).toHaveAttribute("aria-expanded", "true");
-
-    emitTask(task({ task_id: "other", label: "Other check", revision: 2, state: "error", error: "Other work failed",
-      origin_message_id: null, origin_turn_id: null, created_at: 102 }));
-    expect(summary(archive)).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByTestId("messages").querySelector('[data-subagent-id="other"]')).toBeNull();
-    view.rerender(layout({ threadMessages: [
-      { id: "prepended", role: "user", content: "Earlier request from this turn", turnId: "turn-a", createdAt: 99_000 },
-      ...messages,
-    ] }));
-    const retained = screen.getByRole("region", { name: "Subtasks" });
-    expect(summary(retained)).toHaveAttribute("aria-expanded", "true");
-    expect(within(retained).getByRole("button", { name: "Config check Completed 4s" })).toBeVisible();
-    expect([...retained.querySelectorAll("[data-subagent-id]")].map((row) => row.getAttribute("data-subagent-id")))
-      .toEqual(["task-1", "second"]);
-    await user.click(summary(retained));
-    act(() => { writeLocalPreferences({ ...DEFAULT_LOCAL_PREFS, activityMode: "expanded" }); });
-    expect(summary(retained)).toHaveAttribute("aria-expanded", "false");
-    expect(within(retained).queryByRole("button", { name: "Config check Completed 4s" })).not.toBeInTheDocument();
+    const reconnectView = render(layout({ threadMessages: [first] }));
+    await waitFor(() => expect(seenReconnect).toHaveLength(1));
+    reconnectView.rerender(layout({ threadMessages: [second] }));
+    await waitFor(() => expect(seenReconnect).toHaveLength(2));
+    completedWhileOffline = true;
+    act(() => statusHandlers.forEach((handler) => handler("open")));
+    await waitFor(() => expect(seenReconnect).toHaveLength(3));
+    expect(seenReconnect[2].searchParams.getAll("turn_id")).toEqual(["turn-second"]);
+    reconnectView.rerender(layout({ threadMessages: [first] }));
+    const reconnectArchive = await screen.findByRole("region", { name: "Subtasks" });
+    await userEvent.setup().click(summary(reconnectArchive));
+    expect(within(reconnectArchive).getByRole("button", { name: /Completed while offline/ })).toBeVisible();
+    expect(seenReconnect[3].searchParams.getAll("turn_id")).toEqual(["turn-a"]);
   });
 });

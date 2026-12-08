@@ -141,7 +141,9 @@ Whenever you want to open the WebUI again, run:
 nanobot webui
 ```
 
-With the official installer, nanobot stays running in the background even after you close the browser or terminal. You can check or stop it anytime with `nanobot gateway status`, `nanobot gateway restart`, or `nanobot gateway stop`.
+With the official installer, nanobot keeps running when you close the browser or terminal. To shut it down, open **Settings → Shutdown** and confirm. This disconnects everyone using that instance. To start it again, run `nanobot webui`.
+
+From a terminal, you can also use `nanobot gateway status`, `nanobot gateway restart`, or `nanobot gateway stop`.
 
 ## If Something Fails
 

@@ -1,11 +1,30 @@
-import { Bot, Brain, Cloud, Cpu, Database, Gem, Grid3X3, Hexagon, Layers, Moon, Orbit, Search, Sparkles, Triangle, Waves, Zap, type LucideIcon } from "lucide-react";
+import {
+  Bot,
+  Brain,
+  Cloud,
+  Cpu,
+  Database,
+  Gem,
+  Grid3X3,
+  Hexagon,
+  Layers,
+  Moon,
+  Orbit,
+  Search,
+  Sparkles,
+  Triangle,
+  Waves,
+  Zap,
+  type IconComponent,
+} from "@/icons";
 
-export const PROVIDER_ICONS: Record<string, LucideIcon> = {
+export const PROVIDER_ICONS: Record<string, IconComponent> = {
   custom: Hexagon,
   openrouter: Sparkles,
   orcarouter: Sparkles,
   skywork: Sparkles,
   aihubmix: Triangle,
+  aimlapi_gateway: Sparkles,
   anthropic: Brain,
   openai: Bot,
   deepseek: Waves,

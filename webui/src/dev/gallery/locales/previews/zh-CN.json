@@ -14,15 +14,6 @@
     "options": "调用方提供 dialogTitle、description 和 placeholder。title 设置初值，onConfirm 接收去除两端空白的标题。空标题无法保存。",
     "hint": "保存后更新上方标题。"
   },
-  "delete": {
-    "title": "DeleteConfirm · 删除确认",
-    "description": "比较单个、批量和带自动任务的删除确认。",
-    "options": "count 控制批量文案；automations 展示关联任务、计划和下次运行时间。确认按钮调用 onConfirm。",
-    "scenario": "删除场景",
-    "open": "打开删除确认",
-    "confirmed": "已确认删除示例。",
-    "hint": "选择单个、批量或带自动任务的会话。"
-  },
   "inlineTokens": {
     "title": "Inline tokens · 命令与会话标识",
     "description": "编辑命令与标识，查看高亮和会话颜色。",
@@ -315,15 +306,6 @@
     "manage": "已打开连接管理。",
     "cancelled": "已取消示例切换。",
     "selected": "预览中的主机：{{name}}"
-  },
-  "chats": {
-    "title": "ChatList · 会话列表",
-    "description": "选择会话并试用置顶、归档和删除。",
-    "options": "sessions、activeKey 和置顶或归档的 key 由调用方提供；操作回调更新示例列表。",
-    "state": "会话列表状态",
-    "renamed": "已重命名：{{name}}",
-    "selected": "选择的会话：{{name}}",
-    "none": "无"
   },
   "sidebarResize": {
     "title": "SidebarResizeHandle · 侧栏尺寸",

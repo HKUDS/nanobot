@@ -13,7 +13,7 @@ export function readGraphPalette(element: HTMLElement): GraphPalette {
     const values = color.match(/[\d.]+/g)?.map(Number) ?? [];
     return [values[0] ?? 0, values[1] ?? 0, values[2] ?? 0];
   };
-  return { background: parse(style.backgroundColor), muted: parse(style.color), foreground: getComputedStyle(element.parentElement!).color, font: `10px ${style.fontFamily}`, labels: new Map() };
+  return { background: parse(style.backgroundColor), muted: parse(style.color), foreground: getComputedStyle(element.parentElement!).color, font: `12px ${style.fontFamily}`, labels: new Map() };
 }
 
 export function fitGraphLabel(name: string, measure: (text: string) => number, maxWidth = 128): string {

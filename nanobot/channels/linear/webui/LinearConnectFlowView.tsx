@@ -1,5 +1,5 @@
 import { useCallback, useRef } from "react";
-import { ExternalLink } from "lucide-react";
+import { ExternalLink } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { channelTranslator } from "@/channel-plugins/i18n";

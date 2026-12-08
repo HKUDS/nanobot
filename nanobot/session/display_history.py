@@ -5,6 +5,7 @@ import sqlite3
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
+from functools import cached_property
 from pathlib import Path
 from typing import Any, cast
 
@@ -100,16 +101,26 @@ class HistoryReader:
         self.key = key
         self.storage_path = storage_path
 
-    @property
-    def revision(self) -> tuple[str, int] | None:
+    # A reader belongs to one transaction snapshot. Page cursors, edit sources and
+    # conditional responses can reuse its header, never one from an earlier request.
+    @cached_property
+    def _versions(self) -> tuple[str, int, int] | None:
         row = self._db.execute(
-            """SELECT sessions.generation, coalesce(history_heads.revision, -1) FROM sessions
+            """SELECT sessions.generation, sessions.revision, coalesce(history_heads.revision, -1) FROM sessions
                LEFT JOIN history_heads ON history_heads.session_key=sessions.key WHERE sessions.key=?""",
             (self.key,),
         ).fetchone()
-        return (str(row[0]), int(row[1])) if row is not None else None
+        return (str(row[0]), int(row[1]), int(row[2])) if row is not None else None
 
     @property
+    def session_version(self) -> tuple[str, int] | None:
+        return (self._versions[0], self._versions[1]) if self._versions is not None else None
+
+    @property
+    def revision(self) -> tuple[str, int] | None:
+        return (self._versions[0], self._versions[2]) if self._versions is not None else None
+
+    @cached_property
     def turn_count(self) -> int:
         return int(self._db.execute(
             "SELECT coalesce(max(ordinal)+1, 0) FROM history_turns WHERE session_key=?",
@@ -130,10 +141,35 @@ class HistoryReader:
 
     def read_entries(self, ordinal: int) -> list[tuple[int, HistoryFact]]:
         return [(row[0], HistoryFact.decode(row[1])) for row in self._db.execute(
-            """SELECT position, record FROM history_entries
+            """SELECT position, record FROM decoded_history_entries
                WHERE session_key=? AND turn_ordinal=? ORDER BY position""",
             (self.key, ordinal),
         )]
+
+    def latest_context_usage(self, generation: str) -> tuple[int, int, bool] | None:
+        """Read (tokens, window, estimated) from the latest request or compaction boundary."""
+        revision = self.revision
+        if revision is None or revision[0] != generation:
+            return None
+        rows = self._db.execute(
+            """SELECT kind, json_extract(record, '$.content.phase'),
+                      coalesce(json_extract(record, '$.content.request_usage.context_tokens'),
+                               json_extract(record, '$.content.request_usage.prompt_tokens')),
+                      json_extract(record, '$.content.context_window_tokens'),
+                      json_extract(record, '$.content.context_snapshot.estimated_tokens'),
+                      json_extract(record, '$.content.context_snapshot.context_window_tokens')
+               FROM decoded_history_entries WHERE session_key=? AND kind IN (?, ?)
+               ORDER BY turn_ordinal DESC, position DESC""",
+            (self.key, HistoryKind.MODEL_REQUEST, HistoryKind.COMPACTION),
+        )
+        for kind, phase, tokens, window, estimate, estimate_window in rows:
+            if kind == HistoryKind.COMPACTION and phase == "succeeded":
+                if isinstance(estimate, int) and estimate >= 0 and isinstance(estimate_window, int) and estimate_window > 0:
+                    return estimate, estimate_window, True
+                return None
+            if isinstance(tokens, int) and tokens >= 0 and isinstance(window, int) and window > 0:
+                return tokens, window, False
+        return None
 
     def open_tail_sequences(self) -> dict[str, int]:
         """Last sequence for each identity in an unclosed tail, in first-appearance order."""
@@ -148,7 +184,7 @@ class HistoryReader:
         return {turn_id: sequence for turn_id, sequence in self._db.execute(
             """SELECT json_extract(record, '$.turn_id') AS turn_id,
                       max(coalesce(json_extract(record, '$.sequence'), 0))
-               FROM history_entries WHERE session_key=? AND turn_ordinal=?
+               FROM decoded_history_entries WHERE session_key=? AND turn_ordinal=?
                GROUP BY turn_id ORDER BY min(position)""", (self.key, ordinal),
         ) if turn_id}
 
@@ -180,7 +216,7 @@ class HistoryReader:
             return HistoryEntryPage([], 0)
         first, last = min(positions), max(positions) + 1
         entries = [(row[0], HistoryFact.decode(row[1])) for row in self._db.execute(
-            """SELECT position, record FROM history_entries WHERE session_key=? AND turn_ordinal=?
+            """SELECT position, record FROM decoded_history_entries WHERE session_key=? AND turn_ordinal=?
                AND position>=? AND position<? ORDER BY position""",
             (self.key, ordinal, first, last),
         )]
@@ -200,6 +236,23 @@ class HistoryReader:
         ).fetchone()[0]
         return earlier + int(within_turn)
 
+    def read_turns_entries_batch(
+        self, start_ordinal: int, end_ordinal: int,
+    ) -> dict[int, list[tuple[int, HistoryFact, int]]]:
+        """Batch-read all decoded entries and byte sizes for [start_ordinal, end_ordinal) in one query."""
+        by_turn: dict[int, list[tuple[int, HistoryFact, int]]] = {}
+        for ordinal, position, raw, size in self._db.execute(
+            """SELECT turn_ordinal, position, record,
+                      max(length(CAST(record AS BLOB)),
+                          coalesce(json_extract(record, '$.uncompressed_bytes'), 0))
+               FROM decoded_history_entries
+               WHERE session_key=? AND turn_ordinal>=? AND turn_ordinal<?
+               ORDER BY turn_ordinal, position""",
+            (self.key, start_ordinal, end_ordinal),
+        ):
+            by_turn.setdefault(ordinal, []).append((position, HistoryFact.decode(raw), int(size)))
+        return by_turn
+
     def has_input(self, input_id: str) -> bool:
         return self._db.execute(
             """SELECT 1 FROM history_entries WHERE session_key=? AND kind='input'
@@ -207,10 +260,24 @@ class HistoryReader:
             (self.key, input_id),
         ).fetchone() is not None
 
+    def has_all_inputs(self, input_ids: set[str] | frozenset[str]) -> bool:
+        if not input_ids:
+            return True
+        if len(input_ids) == 1:
+            return self.has_input(next(iter(input_ids)))
+        found = int(self._db.execute(
+            """SELECT count(DISTINCT json_extract(record, '$.content.input_id'))
+               FROM history_entries
+               WHERE session_key=? AND kind='input'
+                 AND json_extract(record, '$.content.input_id') IN (SELECT value FROM json_each(?))""",
+            (self.key, json.dumps(list(input_ids), ensure_ascii=False)),
+        ).fetchone()[0])
+        return found >= len(input_ids)
+
     def has_missing_input_references(self, ordinal: int) -> bool:
         """Detect backfill across page boundaries without loading answer bodies."""
         return self._db.execute(
-            """SELECT 1 FROM history_entries AS answer,
+            """SELECT 1 FROM decoded_history_entries AS answer,
                           json_each(answer.record, '$.content.response_input_ids') AS reference
                WHERE answer.session_key=? AND answer.turn_ordinal=? AND answer.kind IN (?, ?, ?)
                AND reference.type='text' AND reference.value!=''
@@ -246,12 +313,33 @@ class HistoryReader:
             (self.key, ordinal, HistoryKind.ANSWER, HistoryKind.ANSWER_SEGMENT, HistoryKind.ANSWER_FRAGMENT),
         ).fetchone() is not None
 
+    def recent_context_facts(self) -> Iterator[HistoryFact]:
+        """Stream potential graph checkpoints and reads, newest first until restore stops."""
+        # Project rather than filter: sqlite3 steps to the next row before yielding,
+        # which must not scan past the latest checkpoint to find an older match.
+        for row in self._db.execute(
+            """SELECT CASE WHEN kind IN (?, ?) OR json_type(record, '$.content.tool_events')='array'
+                           THEN record END FROM decoded_history_entries WHERE session_key=?
+               ORDER BY turn_ordinal DESC, position DESC""",
+            (HistoryKind.MODEL_REQUEST, HistoryKind.COMPACTION, self.key),
+        ):
+            if row[0] is not None:
+                yield HistoryFact.decode(row[0])
+
+    def inputs_by_id(self, input_id: str | None) -> Iterator[tuple[int, int, HistoryFact]]:
+        """Use history_input_identity; NULL selects only legacy inputs with no stored ID."""
+        for ordinal, position, record in self._db.execute(
+            """SELECT turn_ordinal, position, record FROM decoded_history_entries WHERE session_key=?
+               AND kind='input' AND json_extract(header, '$.content.input_id') IS ?""", (self.key, input_id),
+        ):
+            yield ordinal, position, HistoryFact.decode(record)
+
     def navigation(self) -> Iterator[tuple[int, int, HistoryFact]]:
         """Read input/answer records only, never file diffs or tool result bodies."""
         kinds = (HistoryKind.INPUT, HistoryKind.ANSWER, HistoryKind.ANSWER_SEGMENT,
                  HistoryKind.ANSWER_FRAGMENT, HistoryKind.COMPLETION)
         for row in self._db.execute(
-            """SELECT turn_ordinal, position, record FROM history_entries
+            """SELECT turn_ordinal, position, record FROM decoded_history_entries
                WHERE session_key=? AND kind IN (?, ?, ?, ?, ?) ORDER BY turn_ordinal, position""",
             (self.key, *kinds),
         ):
@@ -259,6 +347,6 @@ class HistoryReader:
 
     def all_facts(self) -> list[HistoryFact]:
         return [HistoryFact.decode(row[0]) for row in self._db.execute(
-            "SELECT record FROM history_entries WHERE session_key=? ORDER BY turn_ordinal, position",
+            "SELECT record FROM decoded_history_entries WHERE session_key=? ORDER BY turn_ordinal, position",
             (self.key,),
         )]

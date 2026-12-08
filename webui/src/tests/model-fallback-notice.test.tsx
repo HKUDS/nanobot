@@ -1,20 +1,26 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { cleanup, fireEvent, render as renderUI, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ModelFallbackNotice } from "@/components/thread/ModelFallbackNotice";
+import { ThreadToastViewport } from "@/components/ui/toast";
 import { __clearLogoFallbackCacheForTests } from "@/hooks/useLogoFallback";
 import { providerBrand } from "@/lib/provider-brand";
+
+const render = (element: ReactElement) => renderUI(element, { wrapper: ThreadToastViewport });
 
 describe("model fallback notice", () => {
   beforeEach(__clearLogoFallbackCacheForTests);
   afterEach(cleanup);
 
-  it("centers the notice contents and labels its model-settings destination", () => {
+  it("renders as a centered persistent toast and labels its model-settings destination", () => {
     const onOpenSettings = vi.fn();
     render(<ModelFallbackNotice model="xai-grok/grok-4.5" reauthProvider="openai_codex"
       reauthProviderLabel="OpenAI Codex" onDismiss={vi.fn()} onOpenSettings={onOpenSettings} />);
-    expect(screen.getByRole("status")).toHaveClass("items-center");
-    expect(screen.getByRole("status")).not.toHaveClass("items-start");
+    const card = screen.getByRole("status").closest(".toast-card");
+    expect(card).toHaveAttribute("data-toast-timed", "false");
+    expect(card).toHaveClass("items-center");
+    expect(card).not.toHaveClass("items-start");
     fireEvent.click(screen.getByRole("button", { name: "Open model settings" }));
     expect(onOpenSettings).toHaveBeenCalledOnce();
   });

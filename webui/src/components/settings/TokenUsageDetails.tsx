@@ -1,4 +1,4 @@
-import { ChevronRight } from "lucide-react";
+import { ChevronRight } from "@/icons";
 import { useTranslation } from "react-i18next";
 import { Dialog, DialogContent, DialogLayoutContext, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import type { SettingsPayload } from "@/lib/types";
@@ -26,11 +26,11 @@ export function TokenUsageDetails({ days, models, modelDays, onOpenChange, loadi
     <DialogLayoutContext.Provider value={null}>
       <Dialog onOpenChange={onOpenChange}>
         <DialogTrigger asChild>
-          <button type="button" className="settings-hover flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-xs text-muted-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+          <button type="button" className="settings-hover flex shrink-0 items-center gap-1 rounded-full ps-3 pe-2 py-1 text-xs text-muted-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
             {t("settings.usage.viewDetails")}<ChevronRight className="size-3.5" aria-hidden />
           </button>
         </DialogTrigger>
-        <DialogContent className="w-[min(1100px,calc(100vw-32px))] max-w-none gap-5 p-5 pt-10 sm:p-7 sm:pt-10" aria-describedby={undefined}>
+        <DialogContent className="w-[min(1100px,calc(100vw-32px))] max-w-none select-none gap-5 p-5 pt-10 sm:p-7 sm:pt-10" aria-describedby={undefined}>
           <div className="flex items-baseline justify-between gap-4 pr-8">
             <DialogTitle className="text-sm font-medium">{t("settings.usage.shortTitle")}</DialogTitle>
             <span className="text-[11px] text-muted-foreground">{t("settings.usage.last30Days", { defaultValue: "Last 30 days" })}</span>

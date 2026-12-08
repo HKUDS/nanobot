@@ -20,7 +20,8 @@ from uuid import uuid4
 
 from loguru import logger
 
-from nanobot.agent.context import TranscriptInput
+from nanobot.agent.context import TranscriptInput, message_content_blocks
+from nanobot.agent.tools.tool_search import is_discovery_search
 from nanobot.context_sources import drain_system_sources
 from nanobot.events import NO_EVENTS, ContextCompactionEvent, EventSink
 from nanobot.providers.base import (
@@ -43,6 +44,7 @@ from nanobot.session.history_visibility import is_hidden_history_message
 from nanobot.session.summary import (
     SUMMARY_CONTINUATION_TEXT,
     SessionSummaryCheckpoint,
+    is_empty_summary,
 )
 from nanobot.utils.cancellation import shield_and_drain
 from nanobot.utils.helpers import (
@@ -58,8 +60,21 @@ if TYPE_CHECKING:
 
 TranscriptBuilder = Callable[[TranscriptInput], list[dict[str, Any]]]
 SummaryTranscriptBuilder = Callable[[str], list[dict[str, Any]]]
+
+
+@dataclass(frozen=True, slots=True)
+class MeasuredArchivePrefix:
+    """The last independent request in this run, borrowed only while archiving."""
+
+    provider: LLMProvider
+    model: str
+    messages: list[dict[str, Any]]
+    tools: list[dict[str, Any]] | None
+    input_tokens: int
+
+
 HistoryConsolidator = Callable[
-    [list[dict[str, Any]], str | None],
+    [list[dict[str, Any]], str | None, MeasuredArchivePrefix | None],
     Awaitable[str | None],
 ]
 ProviderCompactionConsolidator = Callable[
@@ -105,6 +120,21 @@ def _request_extends_measured(
     return len(current) >= len(measured) and all(
         current[index] == measured[index] for index in range(len(measured))
     )
+
+
+def _message_meta(message: dict[str, Any]) -> dict[str, Any]:
+    meta = message.get("_meta")
+    return cast(dict[str, Any], meta) if isinstance(meta, dict) else {}
+
+
+def _split_runtime_context(
+    message: dict[str, Any], meta: dict[str, Any],
+) -> tuple[Any, list[str], list[dict[str, Any]]] | None:
+    content = message.get("content")
+    marker = meta.get(RUNTIME_CONTEXT_MESSAGE_META)
+    if isinstance(marker, dict):
+        return detach_runtime_context(content, cast(dict[str, Any], marker))
+    return content, [], []
 
 
 def _tool_call_name_is_valid(tool_call: Any) -> bool:
@@ -204,11 +234,9 @@ class ContextCompactionState:
             instruction_prefix.append(dict(message))
 
         def build_summary_transcript(summary: str) -> list[dict[str, Any]]:
-            archived_context = (
-                "[Archived Context Summary]\n\n"
-                "Previous conversation summary:\n"
-                f"{summary}"
-            )
+            if is_empty_summary(summary):
+                return deepcopy(instruction_prefix)
+            archived_context = f"[Archived Context Summary]\n\n{summary}"
             prefix = deepcopy(instruction_prefix)
             for index in range(len(prefix) - 1, -1, -1):
                 content = prefix[index].get("content")
@@ -252,6 +280,7 @@ class ModelRequestState:
     conversation: ProviderConversationStateController
     compaction: ContextCompactionState
     usage: LLMUsage | None = None
+    request_is_resumed: bool = False
     messages: list[dict[str, Any]] | None = None
     tool_definitions: list[dict[str, Any]] | None = None
     provider_compaction_applied: bool = False
@@ -315,19 +344,7 @@ class ContextGovernor:
         if isinstance(left, str) and isinstance(right, str):
             return f"{left}\n\n{right}" if left else right
 
-        def _to_blocks(value: Any) -> list[dict[str, Any]]:
-            if isinstance(value, list):
-                return [
-                    cast(dict[str, Any], item)
-                    if isinstance(item, dict)
-                    else {"type": "text", "text": str(item)}
-                    for item in cast(list[Any], value)
-                ]
-            if value is None:
-                return []
-            return [{"type": "text", "text": str(value)}]
-
-        return _to_blocks(left) + _to_blocks(right)
+        return message_content_blocks(left) + message_content_blocks(right)
 
     @classmethod
     def _merge_adjacent_user_messages_for_model(
@@ -350,42 +367,10 @@ class ContextGovernor:
                 and allows_conversation_message_merge(prepared[-1])
             ):
                 merged = dict(prepared[-1])
-                left_meta = merged.get("_meta")
-                right_meta = injection.get("_meta")
-                left_meta_dict = (
-                    cast(dict[str, Any], left_meta) if isinstance(left_meta, dict) else None
-                )
-                right_meta_dict = (
-                    cast(dict[str, Any], right_meta) if isinstance(right_meta, dict) else None
-                )
-                left_marker = (
-                    left_meta_dict.get(RUNTIME_CONTEXT_MESSAGE_META)
-                    if left_meta_dict is not None
-                    else None
-                )
-                right_marker = (
-                    right_meta_dict.get(RUNTIME_CONTEXT_MESSAGE_META)
-                    if right_meta_dict is not None
-                    else None
-                )
-                left_marker_dict = (
-                    cast(dict[str, Any], left_marker) if isinstance(left_marker, dict) else None
-                )
-                right_marker_dict = (
-                    cast(dict[str, Any], right_marker) if isinstance(right_marker, dict) else None
-                )
-                empty_sources: list[str] = []
-                empty_blocks: list[dict[str, Any]] = []
-                detached_left = (
-                    detach_runtime_context(merged.get("content"), left_marker_dict)
-                    if left_marker_dict is not None
-                    else (merged.get("content"), empty_sources, empty_blocks)
-                )
-                detached_right = (
-                    detach_runtime_context(injection.get("content"), right_marker_dict)
-                    if right_marker_dict is not None
-                    else (injection.get("content"), empty_sources, empty_blocks)
-                )
+                left_meta = _message_meta(merged)
+                right_meta = _message_meta(injection)
+                detached_left = _split_runtime_context(merged, left_meta)
+                detached_right = _split_runtime_context(injection, right_meta)
                 if detached_left is not None and detached_right is not None:
                     left_content, left_sources, left_blocks = detached_left
                     right_content, right_sources, right_blocks = detached_right
@@ -397,12 +382,9 @@ class ContextGovernor:
                             [*left_sources, *right_sources],
                             context_blocks,
                         )
-                        internal_meta = (
-                            dict(left_meta_dict) if left_meta_dict is not None else {}
-                        )
-                        if right_meta_dict is not None:
-                            for key, value in right_meta_dict.items():
-                                internal_meta.setdefault(key, value)
+                        internal_meta = dict(left_meta)
+                        for key, value in right_meta.items():
+                            internal_meta.setdefault(key, value)
                         internal_meta[RUNTIME_CONTEXT_MESSAGE_META] = marker
                         merged["_meta"] = internal_meta
                     merged["content"] = merged_content
@@ -648,9 +630,19 @@ class ContextGovernor:
                 self.prepare_messages_for_model, state.config,
                 compaction.accepted_messages,
             )
+            prefix = None
+            usage = state.usage
+            if (
+                state.messages is not None and usage is not None and usage.source == "reported"
+                and usage.request_count == 1 and usage.input_tokens > 0
+                and not state.request_is_resumed and not state.provider_compaction_applied
+            ):
+                prefix = MeasuredArchivePrefix(
+                    state.config.provider, state.config.model, state.messages, state.tool_definitions, usage.input_tokens,
+                )
             summary = await compaction.consolidate_history(
                 await self.prepare_in_background(deepcopy, consolidation_prefix),
-                compaction.active_summary,
+                compaction.active_summary, prefix,
             )
             if not summary:
                 raise ContextWindowExceededError(
@@ -809,6 +801,7 @@ class ContextGovernor:
             provider_context = replace(
                 provider_context or ProviderCallContext(), events=state.events,
             )
+        state.request_is_resumed = provider_context is not None and provider_context.conversation_state is not None
         state.messages, state.tool_definitions = await self.prepare_in_background(
             self._request_snapshot, prepared, tool_definitions,
         )
@@ -845,7 +838,7 @@ class ContextGovernor:
         result: Any,
     ) -> Any:
         result = ensure_nonempty_tool_result(tool_name, result)
-        if tool_name in TOOL_RESULT_OFFLOAD_EXEMPT_TOOLS:
+        if tool_name in TOOL_RESULT_OFFLOAD_EXEMPT_TOOLS or is_discovery_search(config.tools, tool_name):
             return result
 
         def persist_text(text: str, call_id: str) -> str:

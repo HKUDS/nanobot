@@ -25,13 +25,17 @@ On macOS, diagrams use installed Heiti SC Light and Medium fonts. The system res
 
 Automatic theme selection follows the terminal's OSC 10/11 responses. Until a response arrives, the TUI uses the terminal's default foreground and background without semantic colors or color animations. Terminals that do not answer keep this readable fallback. Use `nanobot --theme light` or `nanobot --theme dark` to select a color palette explicitly.
 
+Terminals that support the [Program Status Protocol (OSC 7501)](https://www.superlogical.com/rex/docs/build/program-status) can show which nanobot pane is working, waiting for you, finished, or failed. Status reports contain no chat content or workspace path. Exiting or detaching clears nanobot’s status from the pane.
+
 ## Herdr pane titles
 
-When Herdr supplies `HERDR_ENV=1` and `HERDR_PANE_ID`, nanobot keeps the same full-screen layout, controls, and navigation available in any other terminal. Its only host-specific behavior is reporting the latest user task as the Herdr pane title through the supported pane CLI. Creating a new chat, switching to a chat without a task, and exiting the TUI clear that title. Nanobot does not report agent lifecycle, session, model, Git branch, workspace, or action metadata to Herdr.
+When Herdr supplies `HERDR_ENV=1` and `HERDR_PANE_ID`, nanobot keeps the same full-screen layout, controls, and navigation available in any other terminal. Its only host-specific behavior is reporting the latest user task as the Herdr pane title through the supported pane CLI. Creating a new chat, switching to a chat without a task, and exiting the TUI clear that title. The Herdr CLI integration sends no metadata other than the title.
 
 The model preset and workspace access labels above the composer are live controls. Click either label, then click a choice; arrow keys, `Enter`, and `Esc` provide the same flow without a mouse. Changes reuse the gateway's normal model command and workspace policy checks.
 
 When you scroll away from the latest output, the scrollbar and `Ctrl+End` hint appear only until you return to the bottom. Large pastes are represented by a short editable placeholder in the composer; nanobot sends the original text unchanged. Press `Ctrl+V` or `Alt+V` while the composer is focused to attach an image from the system clipboard. Image bytes stay behind removable `[Image #n]` placeholders until the message is sent; each placeholder behaves as one unit, and deleting it removes its image.
+
+Paste a workspace file path by itself to reference that file at the cursor. For example, `Keep [Image #1: before.png]; change [Image #2: after.png].` keeps both references in the message when you send it. Moving a reference within the sentence does not change its number. If you remove an attachment, the editor shows the remaining numbers before you send. Pasting a whole sentence leaves it as text.
 
 While nanobot is working, the composer prompt becomes `Enter send now  Tab send next`; narrow terminals shorten it to `Enter now  Tab next`. The footer shows progress and elapsed time without repeating the latest tool activity already visible in the transcript.
 
@@ -39,11 +43,13 @@ Type `/` to discover slash commands published by the connected gateway. Use the 
 
 Type `@` to complete installed CLI apps, configured MCP servers, or saved sessions through the same gateway metadata used by the WebUI. While nanobot is working, `Enter` sends immediately, `Tab` waits until the current response is finished, and `Option+Up` on macOS (`Alt+Up` on Windows/Linux) returns the latest waiting message to the composer for editing. Waiting messages stay visible above the composer. `/goal <task>` follows the same keys: `Enter` sends the goal into the running conversation, while `Tab` waits for the current response to finish. Use `Shift+Enter` for a newline; `Ctrl+J` is the universal fallback when a terminal cannot distinguish modified Enter keys. `Alt+Enter` and `Ctrl+Enter` are also accepted when distinguishable. Unsent prompts return to the composer if the turn stops or fails.
 
-Use `/sessions` to search and switch persisted conversations without leaving the terminal. `/new-chat` preserves the current conversation and starts another one; nanobot's existing `/new` command keeps its cross-channel behavior and resets the current chat. Each launch starts a new session using the launch directory as its workspace; `--session` selects an existing session and `--workspace` overrides the launch directory. On exit, the restored terminal prints a ready-to-run `nanobot agent --session ...` command that resumes the current session. When earlier transcript pages exist, press `PageUp` at the top to load them in place.
+Use `/sessions` to search and switch persisted conversations without leaving the terminal. `/new-chat` preserves the current conversation and starts another one; nanobot's existing `/new` command keeps its cross-channel behavior and resets the current chat. Each launch starts a new session using the launch directory as its workspace; `--session` selects an existing session and `--workspace` overrides the launch directory. On exit, the restored terminal prints a ready-to-run `nanobot agent --session ...` command that resumes the current session. In terminals that support [program resume (OSC 7577)](https://www.superlogical.com/rex/docs/build/program-resume), a restored pane can reopen the last attached local chat. Quitting or detaching intentionally clears the request. When earlier transcript pages exist, press `PageUp` at the top to load them in place.
 
 The native client accepts bare WebSocket chat IDs or `websocket:<id>` selectors. Use `nanobot agent --classic --session <channel:id>` to resume a session owned by another channel; the TUI never silently maps one channel's identity into the WebSocket namespace.
 
 Sessions are live across clients: if two terminals or the WebUI attach to the same session, an accepted user message and the resulting agent/tool stream appear on every attached client while the gateway executes the input only once.
+
+With the chat idle and the composer empty, press `Esc` twice to select your latest editable message. Use `↑`/`↓` to choose another, then `Enter` to edit its text. Press `Enter` again to replace the conversation from that message and generate a new reply in the same chat. `Esc` cancels without changing history. Editing a message does not undo earlier tool actions or file changes.
 
 `/branch` creates a new saved conversation from a completed reply without changing the source session. The picker uses durable history indices, so paginated transcripts branch at the selected turn rather than the currently visible row.
 

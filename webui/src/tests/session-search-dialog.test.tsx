@@ -1,12 +1,16 @@
 import { useState } from "react";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { SessionSearchDialog } from "@/components/SessionSearchDialog";
 import { useAppViewport } from "@/hooks/useAppViewport";
+import { setAppLanguage } from "@/i18n";
 import { ThreadMessageCache } from "@/lib/thread-message-cache";
 import { ThreadTranscript } from "@/lib/thread-transcript";
 import type { ChatSummary, UIMessage } from "@/lib/types";
+
+const waitForSearch = () => waitFor(() => expect(screen.getByTestId("session-search-scroll")).toHaveAttribute("aria-busy", "false"));
 
 function session(index: number): ChatSummary {
   return {
@@ -21,31 +25,85 @@ function session(index: number): ChatSummary {
 }
 
 describe("SessionSearchDialog", () => {
-  it("windows large result sets and selects an item reached beyond the first window", () => {
-    const onSelect = vi.fn();
-    render(<SessionSearchDialog open sessions={Array.from({ length: 1000 }, (_, i) => session(i))}
-      activeKey={null} loading={false} onOpenChange={() => {}} onSelect={onSelect} />);
-    expect(screen.getAllByRole("button").length).toBeLessThanOrEqual(24);
-    const input = screen.getByRole("textbox", { name: "Search" });
-    for (let i = 0; i < 40; i++) fireEvent.keyDown(input, { key: "ArrowDown" });
-    fireEvent.keyDown(input, { key: "Enter" });
-    expect(onSelect).toHaveBeenCalledWith("websocket:chat-40");
-    expect(screen.getAllByRole("button").length).toBeLessThanOrEqual(24);
-  });
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
-  it("shares keyboard rotation and dismissal with the body portal without losing a draft", () => {
+  it("windows large result sets, renders the compact liquid-glass surface, and scrolls keyboard selection", () => {
+    const onSelect = vi.fn();
+    render(<SessionSearchDialog open sessions={Array.from({ length: 1000 }, (_, i) => session(i))}
+      activeKey={null} loading={false} onOpenChange={() => {}} onSelect={onSelect} />);
+    expect(within(screen.getByTestId("session-search-scroll")).getAllByRole("button").length).toBeLessThanOrEqual(24);
+    const input = screen.getByRole("textbox", { name: "Search" });
+    for (let i = 0; i < 40; i++) fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSelect).toHaveBeenCalledWith("websocket:chat-40");
+    expect(within(screen.getByTestId("session-search-scroll")).getAllByRole("button").length).toBeLessThanOrEqual(24);
+    cleanup();
+
+    render(
+      <SessionSearchDialog
+        open
+        sessions={[{ ...session(1), title: "Model chat", preview: "/model fast" }]}
+        activeKey={null}
+        loading={false}
+        onOpenChange={() => {}}
+        onSelect={() => {}}
+      />,
+    );
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveClass("liquid-glass-modal");
+    expect(dialog.className).not.toContain("bg-popover/");
+    // The body portal must share the app's keyboard-fitted frame. Its list
+    // height is bounded by that frame, not by the layout viewport's 100vh.
+    expect(dialog.parentElement).toHaveStyle({
+      top: "var(--app-viewport-top, 0px)",
+      height: "var(--app-viewport-height, 100%)",
+      bottom: "auto",
+    });
+    expect(dialog).toHaveClass("mb-auto", "mt-[min(11vh,5.5rem)]", "max-h-[min(36rem,calc(100dvh-min(11vh,5.5rem)-2rem))]");
+    expect(screen.getByTestId("session-search-scroll")).toHaveClass("overflow-y-auto");
+    expect(screen.getByText("/model fast")).toBeInTheDocument();
+    fireEvent.change(screen.getByRole("textbox", { name: "Search" }), {
+      target: { value: "model fast" },
+    });
+    expect(screen.getByText("Model chat")).toBeInTheDocument();
+    cleanup();
+
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+      configurable: true,
+      value: scrollIntoView,
+    });
+    render(
+      <SessionSearchDialog
+        open
+        sessions={Array.from({ length: 24 }, (_, index) => session(index + 1))}
+        activeKey={null}
+        loading={false}
+        onOpenChange={() => {}}
+        onSelect={() => {}}
+      />,
+    );
+    const scrollInput = screen.getByRole("textbox", { name: "Search" });
+    fireEvent.keyDown(scrollInput, { key: "ArrowDown" });
+    fireEvent.keyDown(scrollInput, { key: "ArrowDown" });
+    expect(scrollIntoView).toHaveBeenCalledWith({
+      block: "nearest",
+      inline: "nearest",
+    });
+  });
+
+  it("handles body portal viewport rotation, draft preservation, Escape focus return, and tabbed arrow navigation", async () => {
     vi.stubGlobal("matchMedia", vi.fn(() => ({
       matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn(),
     })));
     const viewport = Object.assign(new EventTarget(), { height: 428, offsetTop: 0, scale: 1 });
     vi.stubGlobal("visualViewport", viewport);
     const onSelect = vi.fn();
-    function SearchApp() {
+    function ViewportSearchApp() {
       useAppViewport();
       const [open, setOpen] = useState(true);
       return <>
@@ -57,7 +115,7 @@ describe("SessionSearchDialog", () => {
     const root = document.createElement("div");
     root.id = "root";
     document.body.append(root);
-    const app = render(<SearchApp />, { container: root });
+    const app = render(<ViewportSearchApp />, { container: root });
     try {
       const dialog = screen.getByRole("dialog");
       expect(root.contains(dialog)).toBe(false);
@@ -75,7 +133,8 @@ describe("SessionSearchDialog", () => {
       });
       expect(root).not.toHaveClass("short-visual-viewport");
       fireEvent.change(screen.getByRole("textbox", { name: "Search" }), { target: { value: "Chat 2" } });
-      expect(screen.getAllByRole("button")).toHaveLength(1);
+      await waitForSearch();
+      expect(within(screen.getByTestId("session-search-scroll")).getAllByRole("button")).toHaveLength(1);
       fireEvent.click(screen.getByRole("button", { name: /Chat 2/ }));
       expect(onSelect).toHaveBeenCalledOnce();
       expect(onSelect).toHaveBeenCalledWith("websocket:chat-2");
@@ -85,41 +144,33 @@ describe("SessionSearchDialog", () => {
       app.unmount();
       root.remove();
     }
+    cleanup();
+    vi.unstubAllGlobals();
+
+    const user = userEvent.setup();
+    const onTabSelect = vi.fn();
+    function FocusSearchApp() {
+      const [open, setOpen] = useState(false);
+      return <>
+        <button onClick={() => setOpen(true)}>Find sessions</button>
+        <SessionSearchDialog open={open} sessions={[session(1), session(2)]} activeKey={null}
+          loading={false} onOpenChange={setOpen} onSelect={onTabSelect} />
+      </>;
+    }
+    render(<FocusSearchApp />);
+    const trigger = screen.getByRole("button", { name: "Find sessions" });
+    await user.click(trigger);
+    expect(screen.getByRole("textbox")).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(trigger).toHaveFocus();
+    await user.click(trigger);
+    await user.tab();
+    expect(screen.getByRole("button", { name: /Chat 1/ })).toHaveFocus();
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(onTabSelect).toHaveBeenCalledWith("websocket:chat-2");
   });
 
-  it("uses a solid compact command palette surface", () => {
-    render(
-      <SessionSearchDialog
-        open
-        sessions={[{ ...session(1), title: "Model chat", preview: "/model fast" }]}
-        activeKey={null}
-        loading={false}
-        onOpenChange={() => {}}
-        onSelect={() => {}}
-      />,
-    );
-
-    const dialog = screen.getByRole("dialog");
-    expect(dialog).toHaveClass("bg-background");
-    expect(dialog.className).not.toContain("bg-popover/");
-    expect(dialog.className).not.toContain("backdrop-blur");
-    // The body portal must share the app's keyboard-fitted frame. Its list
-    // height is bounded by that frame, not by the layout viewport's 100vh.
-    expect(dialog.parentElement).toHaveStyle({
-      top: "var(--app-viewport-top, 0px)",
-      height: "var(--app-viewport-height, 100%)",
-      bottom: "auto",
-    });
-    expect(dialog).toHaveClass("max-h-[min(40rem,100%)]");
-    expect(screen.getByTestId("session-search-scroll")).toHaveClass("overflow-y-auto");
-    expect(screen.queryByText("/model fast")).not.toBeInTheDocument();
-    fireEvent.change(screen.getByRole("textbox", { name: "Search" }), {
-      target: { value: "model fast" },
-    });
-    expect(screen.queryByText("Model chat")).not.toBeInTheDocument();
-  });
-
-  it("finds loaded session handles with or without @ and selects the matching session without requests", () => {
+  it("finds session handles and cached body substrings with bounded previews without network requests", async () => {
     const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
     const onSelect = vi.fn();
@@ -128,91 +179,165 @@ describe("SessionSearchDialog", () => {
       { ...session(2), handle: { id: "handle_00000000000000000000000000000002", name: "mira" } },
       session(3),
     ]} activeKey={null} loading={false} onOpenChange={() => {}} onSelect={onSelect} />);
-    const input = screen.getByRole("textbox", { name: "Search" });
+    const handleInput = screen.getByRole("textbox", { name: "Search" });
     for (const query of ["@betu", "betu", "@BETU", "@be", "etu"]) {
-      fireEvent.change(input, { target: { value: query } });
-      expect(screen.getAllByRole("button")).toHaveLength(1);
-      expect(screen.getByText("Chat 1")).toBeInTheDocument();
+      fireEvent.change(handleInput, { target: { value: query } });
+      await waitForSearch();
+      expect(within(screen.getByTestId("session-search-scroll")).getAllByRole("button"), query).toHaveLength(1);
+      expect(screen.getByText("Chat 1"), query).toBeInTheDocument();
     }
-    fireEvent.change(input, { target: { value: "@mira" } });
-    expect(screen.getAllByRole("button")).toHaveLength(1);
+    fireEvent.change(handleInput, { target: { value: "@mira" } });
+    await waitForSearch();
+    expect(within(screen.getByTestId("session-search-scroll")).getAllByRole("button")).toHaveLength(1);
     expect(screen.getByText("Chat 2")).toBeInTheDocument();
-    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.keyDown(handleInput, { key: "Enter" });
     expect(onSelect).toHaveBeenCalledWith("websocket:chat-2");
     expect(fetch).not.toHaveBeenCalled();
-  });
+    cleanup();
 
-  it("finds cached body substrings with a bounded preview and no data requests", () => {
-    const fetch = vi.fn();
-    vi.stubGlobal("fetch", fetch);
+    const user = userEvent.setup();
     const cache = new ThreadMessageCache(() => false);
     const body: UIMessage = {
       id: "answer", role: "assistant", createdAt: 1,
       content: `${"Earlier content. ".repeat(1000)}权限配置 Full Access 25% session_history.py`,
     };
     cache.set("chat-1", new ThreadTranscript([body]).save());
-    const onSelect = vi.fn();
+    const onBodySelect = vi.fn();
     render(<SessionSearchDialog open sessions={[session(1), session(2)]}
       activeKey={null} loading={false} messageCache={cache}
-      onOpenChange={() => {}} onSelect={onSelect} />);
-    expect(screen.getByPlaceholderText("Search loaded content")).toBeInTheDocument();
+      onOpenChange={() => {}} onSelect={onBodySelect} />);
+    expect(screen.getByPlaceholderText(/in:project/i)).toBeInTheDocument();
     const input = screen.getByRole("textbox", { name: "Search" });
     for (const query of ["权限", "full access", "25%", "session_history.py"]) {
       fireEvent.change(input, { target: { value: query } });
-      expect(screen.getByText("Chat 1")).toBeInTheDocument();
-      expect(screen.queryByText("Chat 2")).not.toBeInTheDocument();
-      expect(screen.getByText(/权限配置 Full Access/).textContent!.length).toBeLessThanOrEqual(162);
+      await waitForSearch();
+      expect(screen.getByText("Chat 1"), query).toBeInTheDocument();
+      expect(screen.queryByText("Chat 2"), query).not.toBeInTheDocument();
+      expect(screen.getByText((_, node) => node?.tagName === "SPAN" && !!node.textContent?.includes("权限配置 Full Access")).textContent!.length, query).toBeLessThanOrEqual(162);
     }
     fireEvent.change(input, { target: { value: "uncached server content" } });
-    expect(screen.getByText("No matching topics.")).toBeInTheDocument();
+    await waitForSearch();
+    expect(screen.getByText("No matching topics")).toBeInTheDocument();
+    const clear = screen.getByRole("button", { name: "Clear search" });
+    expect(within(screen.getByTestId("session-search-scroll")).queryByRole("button")).toBeNull();
+    await user.tab();
+    expect(clear).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(input).toHaveValue("");
+    expect(input).toHaveFocus();
+    expect(screen.getByText("Chat 2")).toBeVisible();
+    expect(onBodySelect).not.toHaveBeenCalled();
     fireEvent.change(input, { target: { value: "权限" } });
+    await waitForSearch();
     fireEvent.keyDown(input, { key: "Enter" });
-    expect(onSelect).toHaveBeenCalledWith("websocket:chat-1");
+    expect(onBodySelect).toHaveBeenCalledWith("websocket:chat-1");
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("updates an open query for streamed messages and cache eviction without duplicate sessions", () => {
-    const cache = new ThreadMessageCache(() => false, 100_000, 1);
+  it("handles original-language receipts, live cache updates/eviction, and in:project/is:status syntax", async () => {
+    const receiptCache = new ThreadMessageCache(() => false);
+    receiptCache.setLoadedMessages("chat-1", [[{
+      id: "answer", role: "assistant", createdAt: 1, renderAs: "text", content: "Model preset `typo` not found.",
+      sideChannel: true,
+    }]]);
+    render(<SessionSearchDialog open sessions={[session(1)]} activeKey={null} loading={false}
+      messageCache={receiptCache} onOpenChange={() => {}} onSelect={() => {}} />);
+    const receiptInput = screen.getByRole("textbox");
+    fireEvent.change(receiptInput, { target: { value: "typo" } });
+    await waitForSearch();
+    expect(screen.getByText((_, node) => node?.tagName === "SPAN" && node.textContent === "Model preset `typo` not found.")).toBeVisible();
+    await act(() => setAppLanguage("zh-CN"));
+    expect(screen.getByText((_, node) => node?.tagName === "SPAN" && node.textContent === "Model preset `typo` not found.")).toBeVisible();
+    fireEvent.change(receiptInput, { target: { value: "找不到模型预设" } });
+    await waitForSearch();
+    expect(screen.queryByText("Chat 1")).not.toBeInTheDocument();
+    fireEvent.change(receiptInput, { target: { value: "not found" } });
+    await waitForSearch();
+    expect(screen.getByText("Chat 1")).toBeVisible();
+    await act(() => setAppLanguage("en"));
+    cleanup();
+
+    const liveCache = new ThreadMessageCache(() => false, 100_000, 1);
     const body = (content: string): UIMessage => ({ id: "answer", role: "assistant", content, createdAt: 1 });
-    cache.set("chat-1", new ThreadTranscript([body("Cached needle")]).save());
+    liveCache.set("chat-1", new ThreadTranscript([body("Cached needle")]).save());
     render(<SessionSearchDialog open sessions={[session(1), session(2)]}
-      activeKey={null} loading={false} messageCache={cache}
+      activeKey={null} loading={false} messageCache={liveCache}
       onOpenChange={() => {}} onSelect={() => {}} />);
     fireEvent.change(screen.getByRole("textbox", { name: "Search" }), { target: { value: "needle" } });
+    await waitForSearch();
     expect(screen.getByText("Chat 1")).toBeInTheDocument();
-    act(() => cache.setLoadedMessages("chat-2", [[body("Streaming needle"), body("Another needle")]]));
+    act(() => liveCache.setLoadedMessages("chat-2", [[body("Streaming needle"), body("Another needle")]]));
     expect(screen.getAllByText("Chat 2")).toHaveLength(1);
-    act(() => cache.set("chat-2", new ThreadTranscript([body("Streaming needle")]).save()));
+    act(() => liveCache.set("chat-2", new ThreadTranscript([body("Streaming needle")]).save()));
     expect(screen.queryByText("Chat 1")).not.toBeInTheDocument();
-    act(() => cache.setLoadedMessages("chat-2", [[body("Replacement answer")]]));
+    act(() => liveCache.setLoadedMessages("chat-2", [[body("Replacement answer")]]));
     expect(screen.queryByText("Chat 2")).not.toBeInTheDocument();
-  });
+    cleanup();
 
-  it("keeps keyboard navigation scrollable through long result lists", () => {
-    const scrollIntoView = vi.fn();
-    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
-      configurable: true,
-      value: scrollIntoView,
-    });
-
+    const onSelect = vi.fn();
     render(
       <SessionSearchDialog
         open
-        sessions={Array.from({ length: 24 }, (_, index) => session(index + 1))}
+        sessions={[
+          {
+            ...session(1),
+            workspaceScope: { project_path: "/code/alpha", project_name: "alpha", access_mode: "restricted" },
+            projectLocked: true,
+          },
+          {
+            ...session(2),
+            workspaceScope: { project_path: "/code/beta", project_name: "beta", access_mode: "restricted" },
+            projectLocked: true,
+          },
+          {
+            ...session(3),
+            workspaceScope: { project_path: "/code/beta", project_name: "beta", access_mode: "restricted" },
+            projectLocked: true,
+          },
+        ]}
         activeKey={null}
         loading={false}
+        archivedKeys={["websocket:chat-3"]}
+        runningChatIds={["chat-2"]}
+        updatedChatIds={["chat-1"]}
+        recoveryChatIds={["chat-3"]}
         onOpenChange={() => {}}
-        onSelect={() => {}}
+        onSelect={onSelect}
       />,
     );
-
     const input = screen.getByRole("textbox", { name: "Search" });
-    fireEvent.keyDown(input, { key: "ArrowDown" });
-    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(screen.getByText("Chat 1")).toBeInTheDocument();
+    expect(screen.getByText("Chat 2")).toBeInTheDocument();
+    expect(screen.queryByText("Chat 3")).not.toBeInTheDocument();
 
-    expect(scrollIntoView).toHaveBeenCalledWith({
-      block: "nearest",
-      inline: "nearest",
-    });
+    fireEvent.change(input, { target: { value: "in:beta" } });
+    await waitForSearch();
+    expect(screen.queryByText("Chat 1")).not.toBeInTheDocument();
+    expect(screen.getByText("Chat 2")).toBeInTheDocument();
+    expect(screen.queryByText("Chat 3")).not.toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: "in:beta is:all" } });
+    await waitForSearch();
+    expect(screen.getByText("Chat 2")).toBeInTheDocument();
+    expect(screen.getByText("Chat 3")).toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: "in:beta is:archived" } });
+    await waitForSearch();
+    expect(screen.queryByText("Chat 2")).not.toBeInTheDocument();
+    expect(screen.getByText("Chat 3")).toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: "in:beta is:live" } });
+    await waitForSearch();
+    expect(screen.getByText("Chat 2")).toBeInTheDocument();
+    expect(screen.getByText("Chat 3")).toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: "is:running" } });
+    await waitForSearch();
+    expect(screen.queryByText("Chat 1")).not.toBeInTheDocument();
+    expect(screen.getByText("Chat 2")).toBeInTheDocument();
+    expect(screen.queryByText("Chat 3")).not.toBeInTheDocument();
+
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSelect).toHaveBeenCalledWith("websocket:chat-2");
   });
 });

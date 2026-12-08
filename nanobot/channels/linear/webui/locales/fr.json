@@ -105,7 +105,7 @@
     "working": "Enregistrement…",
     "saved": "Enregistré",
     "retry": "Actualisez les membres pour vérifier l’état actuel et réessayez.",
-    "empty": "Aucun membre actif correspondant.",
+    "empty": "Aucun membre actif correspondant",
     "allow": "Autoriser {{name}} à utiliser nanobot",
     "saveUnconfirmed": "L’accès n’a pas été confirmé. Actualisez les membres avant de réessayer.",
     "guide": "Utilisez Accès des membres pour approuver vos collègues sans code. Les autorisations existantes restent valables sauf désactivation. Connectez Linear MCP pour rechercher ou modifier des issues.",

@@ -20,7 +20,7 @@ Use these slash commands inside the WebUI, terminal chat, or connected chat apps
 | `/dream-restore <sha>` | Restore memory to the state before a specific change |
 | `/dream-prompt` | Show how Dream is guided for memory |
 | `/dream-prompt init` | Create an editable Dream guide at `prompts/dream.md` |
-| `/skill` | List enabled skills and their descriptions |
+| `/skill` | List enabled skills in text channels. In WebUI and TUI, use `$` instead. |
 | `/trigger <name>` | Create a named local trigger for the current chat |
 | `/pairing` | List pending pairing requests |
 | `/pairing approve <code>` | Approve a pairing code |
@@ -69,7 +69,7 @@ Create a local trigger inside the chat where future messages should appear:
 /trigger PR review
 ```
 
-nanobot replies with a trigger ID and CLI command:
+In the WebUI, copy the CLI command from the creation notification or find it later in **Automations**. In text channels, nanobot replies with the trigger ID and command:
 
 ```bash
 nanobot trigger trg_8K4P2Q9X "Review PR #4502"

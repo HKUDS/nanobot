@@ -20,8 +20,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import pytest
-
 from nanobot.config.schema import ProvidersConfig
 from nanobot.providers.openai_compat_provider import OpenAICompatProvider
 from nanobot.providers.registry import PROVIDERS
@@ -60,140 +58,91 @@ def _simple_messages() -> list[dict[str, Any]]:
     return [{"role": "user", "content": "hello"}]
 
 
-def test_xiaomi_mimo_config_field_exists():
+def test_xiaomi_mimo_and_openrouter_specs_and_config():
     config = ProvidersConfig()
     assert hasattr(config, "xiaomi_mimo")
 
+    mimo = _mimo_spec()
+    assert mimo.thinking_style == "thinking_type"
+    assert mimo.backend == "openai_compat"
+    assert mimo.default_api_base == "https://api.xiaomimimo.com/v1"
 
-def test_xiaomi_mimo_uses_thinking_type_style():
-    spec = _mimo_spec()
-    assert spec.thinking_style == "thinking_type"
-    assert spec.backend == "openai_compat"
-    assert spec.default_api_base == "https://api.xiaomimimo.com/v1"
-
-
-def test_openrouter_declares_gateway_reasoning_style():
-    spec = _openrouter_spec()
-    assert spec.thinking_style == ""
-    assert spec.gateway_reasoning_style == "reasoning_effort"
+    openrouter = _openrouter_spec()
+    assert openrouter.thinking_style == ""
+    assert openrouter.gateway_reasoning_style == "reasoning_effort"
 
 
-def test_mimo_reasoning_effort_none_disables_thinking():
+def test_mimo_direct_reasoning_effort_controls_thinking_body():
+    """Verify explicit reasoning_effort toggles thinking and unset preserves provider default."""
     provider = _mimo_provider()
-    kwargs = provider._build_kwargs(
-        messages=_simple_messages(),
-        tools=None, model=None, max_tokens=100,
-        temperature=0.7, reasoning_effort="none", tool_choice=None,
-    )
-    assert "reasoning_effort" not in kwargs
-    assert kwargs["extra_body"] == {"thinking": {"type": "disabled"}}
+
+    for effort, expected_effort, expected_extra_body in (
+        ("none", None, {"thinking": {"type": "disabled"}}),
+        ("medium", "medium", {"thinking": {"type": "enabled"}}),
+        ("low", "low", {"thinking": {"type": "enabled"}}),
+        # When reasoning_effort is None, omit thinking so the provider default is preserved.
+        (None, None, None),
+    ):
+        kwargs = provider._build_kwargs(
+            messages=_simple_messages(),
+            tools=None, model=None, max_tokens=100,
+            temperature=0.7, reasoning_effort=effort, tool_choice=None,
+        )
+        if expected_effort is None:
+            assert "reasoning_effort" not in kwargs, f"effort={effort}"
+        else:
+            assert kwargs.get("reasoning_effort") == expected_effort, f"effort={effort}"
+        if expected_extra_body is None:
+            assert "extra_body" not in kwargs, f"effort={effort}"
+        else:
+            assert kwargs["extra_body"] == expected_extra_body, f"effort={effort}"
 
 
-def test_mimo_reasoning_effort_medium_enables_thinking():
-    provider = _mimo_provider()
-    kwargs = provider._build_kwargs(
-        messages=_simple_messages(),
-        tools=None, model=None, max_tokens=100,
-        temperature=0.7, reasoning_effort="medium", tool_choice=None,
-    )
-    assert kwargs.get("reasoning_effort") == "medium"
-    assert kwargs["extra_body"] == {"thinking": {"type": "enabled"}}
-
-
-def test_mimo_reasoning_effort_low_enables_thinking():
-    provider = _mimo_provider()
-    kwargs = provider._build_kwargs(
-        messages=_simple_messages(),
-        tools=None, model=None, max_tokens=100,
-        temperature=0.7, reasoning_effort="low", tool_choice=None,
-    )
-    assert kwargs["extra_body"] == {"thinking": {"type": "enabled"}}
-
-
-def test_mimo_reasoning_effort_unset_preserves_provider_default():
-    """When reasoning_effort is None, no thinking field is sent.
-
-    This preserves the provider default (varies by model per Xiaomi docs).
-    Required so that omitting the config field behaves the same as before
-    this fix — no behavior change for users who never set reasoning_effort.
-    """
-    provider = _mimo_provider()
-    kwargs = provider._build_kwargs(
-        messages=_simple_messages(),
-        tools=None, model=None, max_tokens=100,
-        temperature=0.7, reasoning_effort=None, tool_choice=None,
-    )
-    assert "reasoning_effort" not in kwargs
-    assert "extra_body" not in kwargs
-
-
-def test_mimo_via_openrouter_reasoning_effort_none_disables_thinking():
+def test_openrouter_mimo_thinking_and_allowlist_routing():
     """OpenRouter routes MiMo as "xiaomi/mimo-v2.5-pro" and does NOT forward
-    extra_body.thinking to upstream, so a disable signal must also reach OR
-    in its own `reasoning.effort` shape. Verifies both the upstream-MiMo
-    payload (#3845) and the OR-native payload (#3851 follow-up) are sent.
+    extra_body.thinking to upstream, so both the upstream-MiMo payload (#3845)
+    and the OR-native `reasoning.effort` payload (#3851 follow-up) must be sent
+    for allowlisted thinking models while non-thinking models omit extra_body.
     """
     provider = _openrouter_provider("xiaomi/mimo-v2.5-pro")
-    kwargs = provider._build_kwargs(
+
+    kwargs_none = provider._build_kwargs(
         messages=_simple_messages(),
         tools=None, model=None, max_tokens=100,
         temperature=0.7, reasoning_effort="none", tool_choice=None,
     )
-    assert "reasoning_effort" not in kwargs
-    assert kwargs["extra_body"] == {
+    assert "reasoning_effort" not in kwargs_none
+    assert kwargs_none["extra_body"] == {
         "thinking": {"type": "disabled"},
         "reasoning": {"effort": "none"},
     }
 
-
-def test_mimo_via_openrouter_reasoning_effort_medium_enables_thinking():
-    """Non-none/minimal effort enables thinking and the OR `reasoning.effort`
-    field mirrors the requested effort level."""
-    provider = _openrouter_provider("xiaomi/mimo-v2.5-pro")
-    kwargs = provider._build_kwargs(
+    kwargs_medium = provider._build_kwargs(
         messages=_simple_messages(),
         tools=None, model=None, max_tokens=100,
         temperature=0.7, reasoning_effort="medium", tool_choice=None,
     )
-    assert kwargs.get("reasoning_effort") == "medium"
-    assert kwargs["extra_body"] == {
+    assert kwargs_medium.get("reasoning_effort") == "medium"
+    assert kwargs_medium["extra_body"] == {
         "thinking": {"type": "enabled"},
         "reasoning": {"effort": "medium"},
     }
 
+    for model in ("mimo-v2.5-pro", "moonshotai/kimi-k2.5"):
+        kwargs = _openrouter_provider(model)._build_kwargs(
+            messages=_simple_messages(),
+            tools=None, model=None, max_tokens=100,
+            temperature=0.7, reasoning_effort="none", tool_choice=None,
+        )
+        assert kwargs["extra_body"] == {
+            "thinking": {"type": "disabled"},
+            "reasoning": {"effort": "none"},
+        }, f"allowlist model={model}"
 
-@pytest.mark.parametrize(
-    "model",
-    [
-        pytest.param("mimo-v2.5-pro", id="mimo_via_openrouter_bare_slug_also_matches"),
-        pytest.param("moonshotai/kimi-k2.5", id="kimi_via_openrouter_also_injects_reasoning_effort"),
-    ],
-)
-def test_openrouter_thinking_allowlist_accepts_model_slugs(model):
-    provider = _openrouter_provider(model)
-    kwargs = provider._build_kwargs(
-        messages=_simple_messages(),
-        tools=None, model=None, max_tokens=100,
-        temperature=0.7, reasoning_effort="none", tool_choice=None,
-    )
-    assert kwargs["extra_body"] == {
-        "thinking": {"type": "disabled"},
-        "reasoning": {"effort": "none"},
-    }
-
-
-@pytest.mark.parametrize(
-    "model",
-    [
-        pytest.param("xiaomi/mimo-v2-flash", id="mimo_flash_via_openrouter_does_not_inject_thinking"),
-        pytest.param("openai/gpt-4o", id="non_mimo_model_via_openrouter_unaffected"),
-    ],
-)
-def test_openrouter_non_thinking_models_omit_extra_body(model):
-    provider = _openrouter_provider(model)
-    kwargs = provider._build_kwargs(
-        messages=_simple_messages(),
-        tools=None, model=None, max_tokens=100,
-        temperature=0.7, reasoning_effort="none", tool_choice=None,
-    )
-    assert "extra_body" not in kwargs
+    for model in ("xiaomi/mimo-v2-flash", "openai/gpt-4o"):
+        kwargs = _openrouter_provider(model)._build_kwargs(
+            messages=_simple_messages(),
+            tools=None, model=None, max_tokens=100,
+            temperature=0.7, reasoning_effort="none", tool_choice=None,
+        )
+        assert "extra_body" not in kwargs, f"non-thinking model={model}"

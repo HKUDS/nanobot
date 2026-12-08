@@ -59,6 +59,7 @@
   "custom": {
     "qrAlt": "WeChat 로그인 QR 코드",
     "scanTitle": "WeChat으로 스캔",
+    "scanDescription": "WeChat으로 스캔하여 연결하세요.",
     "waiting": "WeChat으로 QR 코드를 스캔해 주세요…",
     "connected": "WeChat이 연결되었습니다.",
     "stopped": "WeChat 로그인이 중지되었습니다.",

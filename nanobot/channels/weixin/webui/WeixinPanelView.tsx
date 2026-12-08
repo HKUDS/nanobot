@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
-import { Check, ChevronDown, Loader2, Plus } from "lucide-react";
+import { Check, ChevronDown, Loader2, Plus } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { channelTranslator } from "@/channel-plugins/i18n";
@@ -50,7 +50,7 @@ export function WeixinPanelView({
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 pe-20">
         <div className="flex min-w-0 max-w-full items-center gap-3">
           <ChannelLogo feature={feature} showBrandLogos={showBrandLogos} />
-          <h3 className="sr-only">{displayName}</h3>
+          <h3 className="text-ui-heading">{displayName}</h3>
           {missingSupport && feature.install_supported ? (
             <Button
               type="button"
@@ -61,7 +61,7 @@ export function WeixinPanelView({
               className="h-8 rounded-full px-3 text-[12px] font-semibold"
             >
               {enabledBusy ? (
-                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden />
+                <Loader2 className="mr-1.5 h-3.5 w-3.5 motion-safe:animate-spin" aria-hidden />
               ) : (
                 <Plus className="mr-1.5 h-3.5 w-3.5" aria-hidden />
               )}
@@ -87,9 +87,9 @@ export function WeixinPanelView({
       </div>
 
       {runtimeError ? (
-        <div role="alert" className="mt-4 rounded-control border border-destructive/20 bg-destructive/5 px-3 py-2 text-[12px] leading-5 text-destructive">
+        <p role="alert" className="mt-4 text-[12px] leading-5 text-destructive">
           {runtimeError}
-        </div>
+        </p>
       ) : null}
 
       <div className="mt-4 space-y-4">
@@ -120,7 +120,7 @@ export function WeixinPanelView({
         >
           {saving ? (
             <>
-              <Loader2 className="h-3 w-3 animate-spin" aria-hidden />
+              <Loader2 className="h-3 w-3 motion-safe:animate-spin" aria-hidden />
               {tx("settings.actions.saving", "Saving")}
             </>
           ) : saveState === "saved" ? (
@@ -132,12 +132,12 @@ export function WeixinPanelView({
         </div>
 
         {saveError ? (
-          <div
+          <p
             role="alert"
-            className="rounded-control border border-destructive/20 bg-destructive/5 px-3 py-2 text-[12px] leading-5 text-destructive"
+            className="text-[12px] leading-5 text-destructive"
           >
             {saveError}
-          </div>
+          </p>
         ) : null}
 
         {advancedFields.length ? (

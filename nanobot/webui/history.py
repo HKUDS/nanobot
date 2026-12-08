@@ -16,6 +16,7 @@ from nanobot.session.manager import SessionInfo, SessionManager
 from nanobot.webui.session_identity import is_valid_webui_chat_id, webui_chat_id, webui_session_key
 
 HISTORY_IMPORT_MARKER = "webui_history_import_v1"
+MODEL_PROJECTED_INPUT = "_model_projected_input"
 _SEGMENT_NAME = re.compile(r"^\d{6}\.jsonl$")
 _EVENTS = {
     "user": HistoryKind.INPUT,
@@ -35,12 +36,17 @@ _MESSAGE_KINDS = {
     "progress": HistoryKind.PROGRESS,
     "tool_hint": HistoryKind.TOOL_ACTIVITY,
 }
+_FACT_KIND_TO_EVENT: dict[HistoryKind, tuple[str, str | None]] = {
+    **{kind: (event, None) for event, kind in _EVENTS.items()},
+    **{kind: ("message", name) for name, kind in _MESSAGE_KINDS.items()},
+}
 _CONTENT_FIELDS = frozenset({
     "text", "media_paths", "media", "media_urls", "reply_to", "agent_ui", "cli_apps", "mcp_presets", "session_mentions",
     "session_message", "input_id", "response_input_ids", INBOUND_META_LOCAL_MEDIA, "tool_events", "edits", "source", "response_sources", "resuming",
     "merge_next", "latency_ms", "usage", "round_usages", "context_window_tokens", "goal_state",
     "outcome", "failure_kind", "failure_error_kind", "failure_attempts", "failure_message",
     "transcript_incomplete", "stream_id", "text_from_seq", "compaction_id", "phase", "reason", "render_as",
+    "side_channel", MODEL_PROJECTED_INPUT,
     "request_usage", "request_id", "run_id", "sequence", "context_graph", "context_snapshot",
 })
 
@@ -81,12 +87,7 @@ def fact_from_record(record: Mapping[str, Any]) -> HistoryFact:
 
 
 def record_from_fact(fact: HistoryFact, key: str, *, expand_graphs: bool = True) -> dict[str, Any]:
-    if fact.kind in _MESSAGE_KINDS.values():
-        event = "message"
-        message_kind = next(name for name, kind in _MESSAGE_KINDS.items() if kind is fact.kind)
-    else:
-        event = next(name for name, kind in _EVENTS.items() if kind is fact.kind)
-        message_kind = None
+    event, message_kind = _FACT_KIND_TO_EVENT[fact.kind]
     record = {"event": event, "chat_id": webui_chat_id(key), **(expand_graph_fields(fact.content) if expand_graphs else fact.content),
               "created_at_ms": fact.created_at_ms}
     if message_kind:
@@ -100,16 +101,12 @@ def record_from_fact(fact: HistoryFact, key: str, *, expand_graphs: bool = True)
     return record
 
 
-def _records_from_entries(
+def records_from_entries(
     history: HistoryReader, ordinal: int, entries: Sequence[tuple[int, HistoryFact]],
 ) -> list[dict[str, Any]]:
     return [{**record_from_fact(fact, history.key, expand_graphs=False),
              "_webui_replay_identity": f"turn:{ordinal}:record:{position}"}
             for position, fact in entries]
-
-
-def turn_records(history: HistoryReader, ordinal: int) -> list[dict[str, Any]]:
-    return _records_from_entries(history, ordinal, history.read_entries(ordinal))
 
 
 def turn_record_page(
@@ -121,7 +118,7 @@ def turn_record_page(
                                    allow_oversized=allow_oversized)
     if not page.entries:
         return [], start, start, 0
-    return (_records_from_entries(history, ordinal, page.entries), page.entries[0][0],
+    return (records_from_entries(history, ordinal, page.entries), page.entries[0][0],
             page.entries[-1][0] + 1, page.source_bytes)
 
 
@@ -235,7 +232,7 @@ def collect_legacy_history(
     return imports
 
 
-# TODO(0.5.0): Remove legacy WebUI history import and startup hooks; retain throughout 0.4.x.
+# TODO(0.5.1): Remove legacy WebUI history import and startup hooks.
 async def initialize_history(sessions: SessionManager) -> None:
     """Finish the once-only import before recovery or transport admission."""
     await sessions.state.migrate_history(

@@ -22,82 +22,84 @@ def git_ready(git):
 
 
 class TestInit:
-    def test_not_initialized_by_default(self, git, tmp_path):
-        assert not git.is_initialized()
-        assert not (tmp_path / ".git").is_dir()
+    def test_init_lifecycle_idempotency_and_failure(self, tmp_path):
+        # Uninitialized defaults, init creation, gitignore, tracked files, initial commit, idempotency
+        repo_dir = tmp_path / "repo"
+        repo_dir.mkdir()
+        gs = GitStore(repo_dir, tracked_files=TRACKED)
+        assert not gs.is_initialized()
+        assert not (repo_dir / ".git").is_dir()
 
-    def test_init_creates_git_dir(self, git, tmp_path):
-        assert git.init()
-        assert (tmp_path / ".git").is_dir()
+        assert gs.init()
+        assert (repo_dir / ".git").is_dir()
+        assert not gs.init()
 
-    def test_init_idempotent(self, git_ready):
-        assert not git_ready.init()
-
-    def test_init_creates_gitignore(self, git_ready):
-        gi = git_ready._workspace / ".gitignore"
+        gi = repo_dir / ".gitignore"
         assert gi.exists()
         content = gi.read_text(encoding="utf-8")
         for f in TRACKED:
             assert f"!{f}" in content
+            assert (repo_dir / f).exists()
 
-    def test_init_touches_tracked_files(self, git_ready):
-        for f in TRACKED:
-            assert (git_ready._workspace / f).exists()
-
-    def test_init_makes_initial_commit(self, git_ready):
-        commits = git_ready.log()
+        commits = gs.log()
         assert len(commits) == 1
         assert "init" in commits[0].message
 
-    def test_init_failure_is_explicit(self, git):
+        # Explicit failure when dulwich init fails
+        fail_dir = tmp_path / "fail"
+        fail_dir.mkdir()
+        gs_fail = GitStore(fail_dir, tracked_files=TRACKED)
         with patch("dulwich.porcelain.init", side_effect=OSError("cannot initialize")):
             with pytest.raises(GitStoreError, match="init failed"):
-                git.init()
+                gs_fail.init()
 
 
 class TestBuildGitignore:
-    def test_subdirectory_dirs(self, git):
+    def test_subdirectory_and_root_level_entries(self, git, tmp_path):
         content = git._build_gitignore()
         assert "!memory/\n" in content
         for f in TRACKED:
             assert f"!{f}\n" in content
         assert content.startswith("/*\n")
 
-    def test_root_level_files_no_dir_entries(self, tmp_path):
         gs = GitStore(tmp_path, tracked_files=["a.md", "b.md"])
-        content = gs._build_gitignore()
-        assert "!a.md\n" in content
-        assert "!b.md\n" in content
+        root_content = gs._build_gitignore()
+        assert "!a.md\n" in root_content
+        assert "!b.md\n" in root_content
         dir_lines = [
             line
-            for line in content.split("\n")
+            for line in root_content.split("\n")
             if line.startswith("!") and line.endswith("/")
         ]
         assert dir_lines == []
 
 
 class TestAutoCommit:
-    def test_returns_none_when_not_initialized(self, git):
-        assert git.auto_commit("test") is None
+    def test_auto_commit_noop_and_change_logging(self, tmp_path):
+        uninit = GitStore(tmp_path / "uninit", tracked_files=TRACKED)
+        assert uninit.auto_commit("test") is None
 
-    def test_commits_file_change(self, git_ready):
-        (git_ready._workspace / "SOUL.md").write_text("updated", encoding="utf-8")
-        sha = git_ready.auto_commit("update soul")
+        repo_dir = tmp_path / "repo"
+        repo_dir.mkdir()
+        gs = GitStore(repo_dir, tracked_files=TRACKED)
+        gs.init()
+
+        # No-op calls return None and do not create empty commits
+        assert gs.auto_commit("no change") is None
+        assert gs.auto_commit("nothing 1") is None
+        assert gs.auto_commit("nothing 2") is None
+        assert len(gs.log()) == 1
+
+        # File change commits with 8-char sha and appears at top of log
+        (repo_dir / "SOUL.md").write_text("updated", encoding="utf-8")
+        sha = gs.auto_commit("update soul")
         assert sha is not None
         assert len(sha) == 8
-
-    def test_returns_none_when_no_changes(self, git_ready):
-        assert git_ready.auto_commit("no change") is None
-
-    def test_commit_appears_in_log(self, git_ready):
-        ws = git_ready._workspace
-        (ws / "SOUL.md").write_text("v2", encoding="utf-8")
-        sha = git_ready.auto_commit("update soul")
-        commits = git_ready.log()
+        commits = gs.log()
         assert len(commits) == 2
         assert commits[0].sha == sha
 
-    def test_commits_same_size_rewrite_with_unchanged_mtime(self, git_ready):
+    def test_auto_commit_same_mtime_rewrite_and_status_failure(self, git_ready):
         path = git_ready._workspace / "SOUL.md"
         path.write_text("v1", encoding="utf-8")
         git_ready.auto_commit("v1")
@@ -109,163 +111,159 @@ class TestAutoCommit:
         assert git_ready.auto_commit("v2") is not None
         assert [commit.message for commit in git_ready.log()[:2]] == ["v2", "v1"]
 
-    def test_does_not_create_empty_commits(self, git_ready):
-        git_ready.auto_commit("nothing 1")
-        git_ready.auto_commit("nothing 2")
-        assert len(git_ready.log()) == 1
-
-    def test_status_failure_is_explicit(self, git_ready):
         with patch("dulwich.porcelain.status", side_effect=OSError("broken index")):
             with pytest.raises(GitStoreError, match="auto-commit failed"):
                 git_ready.auto_commit("update")
 
 
 class TestLog:
-    def test_empty_when_not_initialized(self, git):
-        assert git.log() == []
+    def test_log_ordering_fields_limits_and_prefix_filtering(self, tmp_path):
+        uninit = GitStore(tmp_path / "uninit", tracked_files=TRACKED)
+        assert uninit.log() == []
 
-    def test_newest_first(self, git_ready):
-        ws = git_ready._workspace
+        # CommitInfo fields, newest-first order, and max_entries
+        repo_dir = tmp_path / "order"
+        repo_dir.mkdir()
+        gs = GitStore(repo_dir, tracked_files=TRACKED)
+        gs.init()
+        init_commit = gs.log()[0]
+        assert isinstance(init_commit, CommitInfo)
+        assert len(init_commit.sha) == 8
+        assert init_commit.timestamp
+        assert init_commit.message
+
         for i in range(3):
-            (ws / "SOUL.md").write_text(f"v{i}", encoding="utf-8")
-            git_ready.auto_commit(f"commit {i}")
-
-        commits = git_ready.log()
+            (repo_dir / "SOUL.md").write_text(f"v{i}", encoding="utf-8")
+            gs.auto_commit(f"commit {i}")
+        commits = gs.log()
         assert len(commits) == 4
         assert "commit 2" in commits[0].message
         assert "init" in commits[-1].message
 
-    def test_max_entries(self, git_ready):
-        ws = git_ready._workspace
-        for i in range(10):
-            (ws / "SOUL.md").write_text(f"v{i}", encoding="utf-8")
-            git_ready.auto_commit(f"c{i}")
-        assert len(git_ready.log(max_entries=3)) == 3
+        for i in range(3, 10):
+            (repo_dir / "SOUL.md").write_text(f"v{i}", encoding="utf-8")
+            gs.auto_commit(f"c{i}")
+        assert len(gs.log(max_entries=3)) == 3
 
-    def test_message_prefix_skips_unrelated_commits_before_counting_limit(self, git_ready):
-        ws = git_ready._workspace
+        # message_prefix skips unrelated commits before applying max_entries
+        prefix_dir = tmp_path / "prefix"
+        prefix_dir.mkdir()
+        gs_prefix = GitStore(prefix_dir, tracked_files=TRACKED)
+        gs_prefix.init()
         messages = ["dream: older", "backup: first", "dream: latest", "backup: newest"]
         for i, message in enumerate(messages):
-            (ws / "SOUL.md").write_text(f"v{i}", encoding="utf-8")
-            git_ready.auto_commit(message)
+            (prefix_dir / "SOUL.md").write_text(f"v{i}", encoding="utf-8")
+            gs_prefix.auto_commit(message)
 
-        commits = git_ready.log(max_entries=2, message_prefix="dream:")
-
-        assert [commit.message for commit in commits] == ["dream: latest", "dream: older"]
-
-    def test_commit_info_fields(self, git_ready):
-        c = git_ready.log()[0]
-        assert isinstance(c, CommitInfo)
-        assert len(c.sha) == 8
-        assert c.timestamp
-        assert c.message
+        filtered = gs_prefix.log(max_entries=2, message_prefix="dream:")
+        assert [commit.message for commit in filtered] == ["dream: latest", "dream: older"]
 
 
 class TestDiffCommits:
-    def test_empty_when_not_initialized(self, git):
-        assert git.diff_commits("a", "b") == ""
+    def test_diff_commits_uninitialized_valid_and_invalid_shas(self, tmp_path):
+        uninit = GitStore(tmp_path / "uninit", tracked_files=TRACKED)
+        assert uninit.diff_commits("a", "b") == ""
 
-    def test_diff_between_two_commits(self, git_ready):
-        ws = git_ready._workspace
-        (ws / "SOUL.md").write_text("original", encoding="utf-8")
-        git_ready.auto_commit("v1")
-        (ws / "SOUL.md").write_text("modified", encoding="utf-8")
-        git_ready.auto_commit("v2")
+        repo_dir = tmp_path / "repo"
+        repo_dir.mkdir()
+        gs = GitStore(repo_dir, tracked_files=TRACKED)
+        gs.init()
+        (repo_dir / "SOUL.md").write_text("original", encoding="utf-8")
+        gs.auto_commit("v1")
+        (repo_dir / "SOUL.md").write_text("modified", encoding="utf-8")
+        gs.auto_commit("v2")
 
-        commits = git_ready.log()
-        diff = git_ready.diff_commits(commits[1].sha, commits[0].sha)
+        commits = gs.log()
+        diff = gs.diff_commits(commits[1].sha, commits[0].sha)
         assert "modified" in diff
-
-    def test_invalid_sha_returns_empty(self, git_ready):
-        assert git_ready.diff_commits("deadbeef", "cafebabe") == ""
+        assert gs.diff_commits("deadbeef", "cafebabe") == ""
 
 
 class TestShowCommitDiff:
-    def test_returns_commit_with_diff(self, git_ready):
-        ws = git_ready._workspace
-        (ws / "SOUL.md").write_text("content", encoding="utf-8")
-        sha = git_ready.auto_commit("add content")
-        result = git_ready.show_commit_diff(sha)
+    def test_show_commit_diff_valid_root_unknown_and_prefix_window(self, tmp_path):
+        repo_dir = tmp_path / "basic"
+        repo_dir.mkdir()
+        gs = GitStore(repo_dir, tracked_files=TRACKED)
+        gs.init()
+
+        # Root commit has empty diff; unknown sha returns None
+        init_sha = gs.log()[-1].sha
+        root_result = gs.show_commit_diff(init_sha)
+        assert root_result is not None
+        assert root_result[1] == ""
+        assert gs.show_commit_diff("deadbeef") is None
+
+        # Regular commit returns commit metadata with diff
+        (repo_dir / "SOUL.md").write_text("content", encoding="utf-8")
+        sha = gs.auto_commit("add content")
+        result = gs.show_commit_diff(sha)
         assert result is not None
         commit, diff = result
         assert commit.sha == sha
         assert "content" in diff
 
-    def test_first_commit_has_empty_diff(self, git_ready):
-        init_sha = git_ready.log()[-1].sha
-        result = git_ready.show_commit_diff(init_sha)
-        assert result is not None
-        _, diff = result
-        assert diff == ""
-
-    def test_returns_none_for_unknown(self, git_ready):
-        assert git_ready.show_commit_diff("deadbeef") is None
-
-    def test_message_prefix_finds_commit_beyond_unrelated_history_window(self, git_ready):
-        ws = git_ready._workspace
-        (ws / "SOUL.md").write_text("dream content", encoding="utf-8")
-        dream_sha = git_ready.auto_commit("dream: latest")
+        # message_prefix finds commit beyond unrelated history window
+        prefix_dir = tmp_path / "prefix_window"
+        prefix_dir.mkdir()
+        gs_prefix = GitStore(prefix_dir, tracked_files=TRACKED)
+        gs_prefix.init()
+        (prefix_dir / "SOUL.md").write_text("dream content", encoding="utf-8")
+        dream_sha = gs_prefix.auto_commit("dream: latest")
         for i in range(20):
-            (ws / "SOUL.md").write_text(f"backup {i}", encoding="utf-8")
-            git_ready.auto_commit(f"backup: {i}")
+            (prefix_dir / "SOUL.md").write_text(f"backup {i}", encoding="utf-8")
+            gs_prefix.auto_commit(f"backup: {i}")
 
-        result = git_ready.show_commit_diff(
+        found = gs_prefix.show_commit_diff(
             dream_sha,
             max_entries=1,
             message_prefix="dream:",
         )
-
-        assert result is not None
-        commit, diff = result
+        assert found is not None
+        commit, diff = found
         assert commit.sha == dream_sha
         assert "dream content" in diff
 
 
 class TestCommitInfoFormat:
-    def test_format_with_diff(self):
-        from nanobot.utils.gitstore import CommitInfo
-        c = CommitInfo(sha="abcd1234", message="test commit\nsecond line", timestamp="2026-04-02 12:00")
-        result = c.format(diff="some diff")
+    def test_format_with_diff_without_diff_and_empty_message(self):
+        with_diff = CommitInfo(
+            sha="abcd1234", message="test commit\nsecond line", timestamp="2026-04-02 12:00",
+        )
+        result = with_diff.format(diff="some diff")
         assert "test commit" in result
         assert "`abcd1234`" in result
         assert "some diff" in result
 
-    def test_format_without_diff(self):
-        from nanobot.utils.gitstore import CommitInfo
-        c = CommitInfo(sha="abcd1234", message="test", timestamp="2026-04-02 12:00")
-        result = c.format()
-        assert "(no file changes)" in result
+        without_diff = CommitInfo(sha="abcd1234", message="test", timestamp="2026-04-02 12:00")
+        assert "(no file changes)" in without_diff.format()
 
-    def test_format_empty_message(self):
-        from nanobot.utils.gitstore import CommitInfo
-        c = CommitInfo(sha="abcd1234", message="", timestamp="2026-04-02 12:00")
-        result = c.format()
-        assert "(no message)" in result
-        assert "`abcd1234`" in result
-        assert c.subject() == "(no message)"
+        empty_msg = CommitInfo(sha="abcd1234", message="", timestamp="2026-04-02 12:00")
+        empty_result = empty_msg.format()
+        assert "(no message)" in empty_result
+        assert "`abcd1234`" in empty_result
+        assert empty_msg.subject() == "(no message)"
 
 
 class TestRevert:
-    def test_returns_none_when_not_initialized(self, git):
-        assert git.revert("abc") is None
+    def test_revert_uninitialized_invalid_root_and_undo(self, tmp_path):
+        uninit = GitStore(tmp_path / "uninit", tracked_files=TRACKED)
+        assert uninit.revert("abc") is None
 
-    def test_undoes_commit_changes(self, git_ready):
-        ws = git_ready._workspace
-        (ws / "SOUL.md").write_text("v2 content", encoding="utf-8")
-        git_ready.auto_commit("v2")
+        repo_dir = tmp_path / "repo"
+        repo_dir.mkdir()
+        gs = GitStore(repo_dir, tracked_files=TRACKED)
+        gs.init()
 
-        commits = git_ready.log()
-        new_sha = git_ready.revert(commits[0].sha)
-        assert new_sha is not None
-        assert (ws / "SOUL.md").read_text(encoding="utf-8") == ""
-
-    def test_root_commit_returns_none(self, git_ready):
-        commits = git_ready.log()
+        commits = gs.log()
         assert len(commits) == 1
-        assert git_ready.revert(commits[0].sha) is None
+        assert gs.revert(commits[0].sha) is None
+        assert gs.revert("deadbeef") is None
 
-    def test_invalid_sha_returns_none(self, git_ready):
-        assert git_ready.revert("deadbeef") is None
+        (repo_dir / "SOUL.md").write_text("v2 content", encoding="utf-8")
+        gs.auto_commit("v2")
+        new_sha = gs.revert(gs.log()[0].sha)
+        assert new_sha is not None
+        assert (repo_dir / "SOUL.md").read_text(encoding="utf-8") == ""
 
     def test_message_prefix_rejects_unrelated_commit_without_changing_files(self, git_ready):
         ws = git_ready._workspace
@@ -282,12 +280,9 @@ class TestRevert:
 
 
 class TestMemoryStoreGitProperty:
-    def test_git_property_exposes_gitstore(self, tmp_path):
+    def test_git_property_exposes_cached_gitstore(self, tmp_path):
         from nanobot.agent.memory import MemoryStore
+
         store = MemoryStore(tmp_path)
         assert isinstance(store.git, GitStore)
-
-    def test_git_property_is_same_object(self, tmp_path):
-        from nanobot.agent.memory import MemoryStore
-        store = MemoryStore(tmp_path)
         assert store.git is store._git

@@ -24,22 +24,6 @@ from nanobot.security.network import (
 _PROXY_ENV_VARS = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy")
 
 
-@pytest.mark.parametrize(
-    "host",
-    ["localhost", "LOCALHOST.", "127.0.0.1", "127.0.0.2", "::1", "[::1]"],
-)
-def test_is_loopback_host_accepts_explicit_loopback(host: str) -> None:
-    assert is_loopback_host(host)
-
-
-@pytest.mark.parametrize(
-    "host",
-    ["0.0.0.0", "::", "192.168.1.10", "api.internal", "example.com"],
-)
-def test_is_loopback_host_rejects_network_targets(host: str) -> None:
-    assert not is_loopback_host(host)
-
-
 @pytest.fixture(autouse=True)
 def _clear_proxy_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in (*_PROXY_ENV_VARS, "NO_PROXY", "no_proxy"):
@@ -58,41 +42,6 @@ def _fake_resolve(host: str, results: list[str]):
     return _resolver
 
 
-def test_rejects_non_http_scheme():
-    ok, err = validate_url_target("ftp://example.com/file")
-    assert not ok
-    assert "http" in err.lower()
-
-
-def test_rejects_missing_domain():
-    ok, err = validate_url_target("http://")
-    assert not ok
-
-
-@pytest.mark.parametrize("ip,label", [
-    ("127.0.0.1", "loopback"),
-    ("127.0.0.2", "loopback_alt"),
-    ("10.0.0.1", "rfc1918_10"),
-    ("172.16.5.1", "rfc1918_172"),
-    ("192.168.1.1", "rfc1918_192"),
-    ("169.254.169.254", "metadata"),
-    ("0.0.0.0", "zero"),
-])
-def test_blocks_private_ipv4(ip: str, label: str):
-    with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve("evil.com", [ip])):
-        ok, err = validate_url_target("http://evil.com/path")
-        assert not ok, f"Should block {label} ({ip})"
-        assert "private" in err.lower() or "blocked" in err.lower()
-
-
-def test_blocks_ipv6_loopback():
-    def _resolver(hostname, port, family=0, type_=0):
-        return [(socket.AF_INET6, socket.SOCK_STREAM, 0, "", ("::1", 0, 0, 0))]
-    with patch("nanobot.security.network.socket.getaddrinfo", _resolver):
-        ok, err = validate_url_target("http://evil.com/")
-        assert not ok
-
-
 def _fake_resolve_v6(host: str, results: list[str]):
     """Like _fake_resolve but returns AF_INET6 tuples for IPv6 addresses."""
     def _resolver(hostname, port, family=0, type_=0):
@@ -108,26 +57,65 @@ def _fake_resolve_v6(host: str, results: list[str]):
     return _resolver
 
 
-def test_blocks_ipv6_mapped_loopback():
-    with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve_v6("evil.com", ["::ffff:127.0.0.1"])):
-        ok, err = validate_url_target("http://evil.com/")
+def test_is_loopback_host_classification() -> None:
+    for host in ("localhost", "LOCALHOST.", "127.0.0.1", "127.0.0.2", "::1", "[::1]"):
+        assert is_loopback_host(host), f"Expected loopback: {host}"
+    for host in ("0.0.0.0", "::", "192.168.1.10", "api.internal", "example.com"):
+        assert not is_loopback_host(host), f"Expected non-loopback: {host}"
+
+
+def test_validate_url_target_scheme_and_ip_policies() -> None:
+    ok, err = validate_url_target("ftp://example.com/file")
+    assert not ok
+    assert "http" in err.lower()
+
+    ok, _ = validate_url_target("http://")
+    assert not ok
+
+    private_ipv4_cases = [
+        ("127.0.0.1", "loopback"),
+        ("127.0.0.2", "loopback_alt"),
+        ("10.0.0.1", "rfc1918_10"),
+        ("172.16.5.1", "rfc1918_172"),
+        ("192.168.1.1", "rfc1918_192"),
+        ("169.254.169.254", "metadata"),
+        ("0.0.0.0", "zero"),
+    ]
+    for ip, label in private_ipv4_cases:
+        with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve("evil.com", [ip])):
+            ok, err = validate_url_target("http://evil.com/path")
+            assert not ok, f"Should block {label} ({ip})"
+            assert "private" in err.lower() or "blocked" in err.lower()
+
+    with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve_v6("evil.com", ["::1"])):
+        ok, _ = validate_url_target("http://evil.com/")
         assert not ok
-        assert "blocked" in err.lower()
+
+    for ipv6_mapped, check_msg in (
+        ("::ffff:127.0.0.1", True),
+        ("::ffff:169.254.169.254", False),
+        ("::ffff:10.0.0.1", False),
+    ):
+        with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve_v6("evil.com", [ipv6_mapped])):
+            ok, err = validate_url_target("http://evil.com/")
+            assert not ok, f"Should block {ipv6_mapped}"
+            if check_msg:
+                assert "blocked" in err.lower()
+
+    with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve_v6("example.com", ["2606:4700::6810:84e5"])):
+        ok, err = validate_url_target("http://example.com/")
+        assert ok, f"Should allow public IPv6, got: {err}"
+
+    with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve("example.com", ["93.184.216.34"])):
+        ok, err = validate_url_target("http://example.com/page")
+        assert ok, f"Should allow public IP, got: {err}"
+
+    with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve("github.com", ["140.82.121.3"])):
+        ok, _ = validate_url_target("https://github.com/HKUDS/nanobot")
+        assert ok
 
 
-def test_blocks_ipv6_mapped_metadata():
-    with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve_v6("evil.com", ["::ffff:169.254.169.254"])):
-        ok, err = validate_url_target("http://evil.com/")
-        assert not ok
-
-
-def test_blocks_ipv6_mapped_rfc1918():
-    with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve_v6("evil.com", ["::ffff:10.0.0.1"])):
-        ok, err = validate_url_target("http://evil.com/")
-        assert not ok
-
-
-def test_blocks_sampled_addresses_from_internal_networks():
+def test_blocks_sampled_addresses_from_internal_networks() -> None:
     configure_ssrf_whitelist([])
     blocked_networks = [
         "0.0.0.0/8",
@@ -159,109 +147,76 @@ def test_blocks_sampled_addresses_from_internal_networks():
         assert "blocked" in err.lower() or "private" in err.lower()
 
 
-def test_allows_public_ipv6():
-    with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve_v6("example.com", ["2606:4700::6810:84e5"])):
-        ok, err = validate_url_target("http://example.com/")
-        assert ok, f"Should allow public IPv6, got: {err}"
-
-
-def test_allows_public_ip():
-    with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve("example.com", ["93.184.216.34"])):
-        ok, err = validate_url_target("http://example.com/page")
-        assert ok, f"Should allow public IP, got: {err}"
-
-
-def test_resolve_url_target_returns_validated_public_ips():
+def test_resolve_url_target_validation_and_proxy_delegation() -> None:
     with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve("example.com", ["93.184.216.34"])):
         ok, err, resolved_ips = resolve_url_target("http://example.com/page")
-
     assert ok, err
     assert resolved_ips == ("93.184.216.34",)
 
+    for label, character in (("nul", "\x00"), ("tab", "\t"), ("space", " "), ("del", "\x7f")):
+        with patch("nanobot.security.network.socket.getaddrinfo") as getaddrinfo:
+            ok, error, resolved_ips = resolve_url_target(f"https://mail{character}host.invalid/")
+        assert not ok, label
+        assert error.startswith(("Invalid URL:", "Invalid hostname:")), label
+        assert resolved_ips == (), label
+        getaddrinfo.assert_not_called()
 
-@pytest.mark.parametrize("character", ["\x00", "\t", " ", "\x7f"], ids=["nul", "tab", "space", "del"])
-def test_resolve_url_target_rejects_invalid_hostname_before_dns(character: str) -> None:
-    with patch("nanobot.security.network.socket.getaddrinfo") as getaddrinfo:
-        ok, error, resolved_ips = resolve_url_target(f"https://mail{character}host.invalid/")
+    for trust_remote_dns, expected_ok in ((False, False), (True, True)):
+        with patch(
+            "nanobot.security.network.socket.getaddrinfo",
+            side_effect=socket.gaierror("local DNS unavailable"),
+        ):
+            ok, err, resolved_ips = resolve_url_target(
+                "https://proxy-only.example/image.png",
+                trust_remote_dns=trust_remote_dns,
+            )
+        assert ok is expected_ok, err
+        assert resolved_ips == ()
 
-    assert not ok
-    assert error.startswith(("Invalid URL:", "Invalid hostname:"))
-    assert resolved_ips == ()
-    getaddrinfo.assert_not_called()
-
-
-@pytest.mark.parametrize(
-    ("trust_remote_dns", "expected_ok"),
-    [(False, False), (True, True)],
-)
-def test_resolve_url_target_only_delegates_dns_to_trusted_proxy(
-    trust_remote_dns: bool,
-    expected_ok: bool,
-):
-    with patch(
-        "nanobot.security.network.socket.getaddrinfo",
-        side_effect=socket.gaierror("local DNS unavailable"),
-    ):
-        ok, err, resolved_ips = resolve_url_target(
-            "https://proxy-only.example/image.png",
-            trust_remote_dns=trust_remote_dns,
-        )
-
-    assert ok is expected_ok, err
-    assert resolved_ips == ()
-
-
-@pytest.mark.parametrize(
-    "url",
-    [
+    local_urls = (
         "http://localhost/secret",
         "http://service.localhost/secret",
         "http://127.0.0.1/secret",
         "http://169.254.169.254/latest",
         "http://[::1]/secret",
-    ],
-)
-def test_resolve_url_target_does_not_delegate_local_targets(url: str):
-    with patch(
-        "nanobot.security.network.socket.getaddrinfo",
-        side_effect=socket.gaierror("local DNS unavailable"),
-    ):
-        ok, _, _ = resolve_url_target(url, trust_remote_dns=True)
-
-    assert not ok
+    )
+    for url in local_urls:
+        with patch(
+            "nanobot.security.network.socket.getaddrinfo",
+            side_effect=socket.gaierror("local DNS unavailable"),
+        ):
+            ok, _, _ = resolve_url_target(url, trust_remote_dns=True)
+        assert not ok, url
 
 
-@pytest.mark.parametrize("host", ["example.com", b"example.com", "EXAMPLE.COM.", b"EXAMPLE.COM."])
-def test_pin_resolved_url_dns_prevents_second_resolution_rebind(host):
+def test_pin_resolved_url_dns_prevents_rebind_and_preserves_other_hosts() -> None:
     def _rebinding_resolver(hostname, port, family=0, type_=0, proto=0, flags=0):
         return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("169.254.169.254", 0))]
 
-    with patch(
-        "nanobot.security.network.socket.getaddrinfo", side_effect=_rebinding_resolver
-    ) as resolver:
-        with pin_resolved_url_dns("http://example.com/page", ("93.184.216.34",)):
-            infos = socket.getaddrinfo(host, 80, socket.AF_UNSPEC, socket.SOCK_STREAM)
-        assert socket.getaddrinfo is resolver
-        resolver.assert_not_called()
+    for host in ("example.com", b"example.com", "EXAMPLE.COM.", b"EXAMPLE.COM."):
+        with patch(
+            "nanobot.security.network.socket.getaddrinfo", side_effect=_rebinding_resolver
+        ) as resolver:
+            with pin_resolved_url_dns("http://example.com/page", ("93.184.216.34",)):
+                infos = socket.getaddrinfo(host, 80, socket.AF_UNSPEC, socket.SOCK_STREAM)
+            assert socket.getaddrinfo is resolver
+            resolver.assert_not_called()
+        assert infos[0][4][0] == "93.184.216.34", host
 
-    assert infos[0][4][0] == "93.184.216.34"
-
-
-@pytest.mark.parametrize("host", ["other.example", b"other.example"])
-def test_pin_resolved_url_dns_preserves_other_host_lookups(host):
     expected = [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("93.184.216.35", 443))]
-    with patch(
-        "nanobot.security.network.socket.getaddrinfo", return_value=expected
-    ) as resolver:
-        with pin_resolved_url_dns("https://example.com/", ("93.184.216.34",)):
-            infos = socket.getaddrinfo(
+    for host in ("other.example", b"other.example"):
+        with patch(
+            "nanobot.security.network.socket.getaddrinfo", return_value=expected
+        ) as resolver:
+            with pin_resolved_url_dns("https://example.com/", ("93.184.216.34",)):
+                infos = socket.getaddrinfo(
+                    host, 443, socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, socket.AI_CANONNAME
+                )
+            assert socket.getaddrinfo is resolver
+            resolver.assert_called_once_with(
                 host, 443, socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, socket.AI_CANONNAME
             )
-        assert socket.getaddrinfo is resolver
-        resolver.assert_called_once_with(
-            host, 443, socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, socket.AI_CANONNAME
-        )
-    assert infos == expected
+        assert infos == expected, host
 
 
 @pytest.mark.asyncio
@@ -323,106 +278,61 @@ async def test_pinned_dns_httpx_does_not_connect_to_rebound_loopback(monkeypatch
     assert lookups == ["rebind.example"]
 
 
-def test_allows_normal_https():
-    with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve("github.com", ["140.82.121.3"])):
-        ok, err = validate_url_target("https://github.com/HKUDS/nanobot")
-        assert ok
+def test_env_proxy_helpers_and_contains_internal_url(monkeypatch) -> None:
+    with monkeypatch.context() as mp:
+        mp.setenv("HTTPS_PROXY", "http://proxy.example:8080")
+        mp.setenv("NO_PROXY", "localhost,127.0.0.1,::1")
 
+        assert env_proxy_applies_to_url("https://example.com/page")
+        assert not env_proxy_applies_to_url("http://localhost:8765/mcp")
 
-def test_env_proxy_helpers_respect_no_proxy(monkeypatch):
-    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.example:8080")
-    monkeypatch.setenv("NO_PROXY", "localhost,127.0.0.1,::1")
+        mounts = httpx_env_proxy_mounts()
+        assert any(transport is None for transport in mounts.values())
+        assert any(transport is not None for transport in mounts.values())
 
-    assert env_proxy_applies_to_url("https://example.com/page")
-    assert not env_proxy_applies_to_url("http://localhost:8765/mcp")
-
-    mounts = httpx_env_proxy_mounts()
-    assert any(transport is None for transport in mounts.values())
-    assert any(transport is not None for transport in mounts.values())
-
-
-def test_detects_curl_metadata():
     with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve("169.254.169.254", ["169.254.169.254"])):
-        assert contains_internal_url('curl -s http://169.254.169.254/computeMetadata/v1/')
+        assert contains_internal_url("curl -s http://169.254.169.254/computeMetadata/v1/")
+        assert contains_internal_url("curl http://169.254.169.254/latest/meta-data/", allow_loopback=True)
 
-
-def test_detects_wget_localhost():
     with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve("localhost", ["127.0.0.1"])):
         assert contains_internal_url("wget http://localhost:8080/secret")
-
-
-def test_loopback_exception_allows_literal_localhost_only():
-    with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve("localhost", ["127.0.0.1"])):
         assert not contains_internal_url("curl http://localhost:8765/", allow_loopback=True)
 
-
-def test_loopback_exception_rejects_public_name_resolving_to_loopback():
     with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve("example.com", ["127.0.0.1"])):
         assert contains_internal_url("curl http://example.com:8765/", allow_loopback=True)
 
-
-def test_loopback_exception_rejects_metadata():
-    with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve("169.254.169.254", ["169.254.169.254"])):
-        assert contains_internal_url("curl http://169.254.169.254/latest/meta-data/", allow_loopback=True)
-
-
-def test_detects_ipv6_mapped_loopback():
     with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve_v6("evil.com", ["::ffff:127.0.0.1"])):
         assert contains_internal_url("curl http://evil.com/secret")
 
-
-def test_allows_normal_curl():
     with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve("example.com", ["93.184.216.34"])):
         assert not contains_internal_url("curl https://example.com/api/data")
 
-
-def test_no_urls_returns_false():
     assert not contains_internal_url("echo hello && ls -la")
 
 
-# SSRF whitelist — allow specific CIDR ranges (#2669)
-
-def test_blocks_cgnat_by_default():
+def test_ssrf_whitelist_cgnat_behavior() -> None:
+    # SSRF whitelist — allow specific CIDR ranges (#2669)
     with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve("ts.local", ["100.100.1.1"])):
         ok, _ = validate_url_target("http://ts.local/api")
         assert not ok
 
-
-def test_whitelist_allows_cgnat():
-    configure_ssrf_whitelist(["100.64.0.0/10"])
     try:
+        configure_ssrf_whitelist(["100.64.0.0/10"])
         with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve("ts.local", ["100.100.1.1"])):
             ok, err = validate_url_target("http://ts.local/api")
             assert ok, f"Whitelisted CGNAT should be allowed, got: {err}"
-    finally:
-        configure_ssrf_whitelist([])
 
-
-def test_whitelist_does_not_affect_other_blocked():
-    configure_ssrf_whitelist(["100.64.0.0/10"])
-    try:
         with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve("evil.com", ["10.0.0.1"])):
             ok, _ = validate_url_target("http://evil.com/secret")
             assert not ok
-    finally:
-        configure_ssrf_whitelist([])
 
-
-def test_whitelist_invalid_cidr_ignored():
-    configure_ssrf_whitelist(["not-a-cidr", "100.64.0.0/10"])
-    try:
-        with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve("ts.local", ["100.100.1.1"])):
-            ok, _ = validate_url_target("http://ts.local/api")
-            assert ok
-    finally:
-        configure_ssrf_whitelist([])
-
-
-def test_whitelist_allows_ipv6_mapped_cgnat():
-    configure_ssrf_whitelist(["100.64.0.0/10"])
-    try:
         with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve_v6("ts.local", ["::ffff:100.100.1.1"])):
             ok, err = validate_url_target("http://ts.local/api")
             assert ok, f"Whitelisted IPv6-mapped CGNAT should be allowed, got: {err}"
+
+        configure_ssrf_whitelist(["not-a-cidr", "100.64.0.0/10"])
+        with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve("ts.local", ["100.100.1.1"])):
+            ok, _ = validate_url_target("http://ts.local/api")
+            assert ok
     finally:
         configure_ssrf_whitelist([])

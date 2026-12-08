@@ -5,7 +5,8 @@ from contextlib import asynccontextmanager
 
 import pytest
 
-from nanobot.agent.tools.filesystem import EditFileTool, ReadFileTool, WriteFileTool
+from nanobot.agent.tools.apply_patch import ApplyPatchTool
+from nanobot.agent.tools.filesystem import ReadFileTool, WriteFileTool
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.websocket.runtime import WebSocketChannel, WebSocketConfig
 from nanobot.security.workspace_access import (
@@ -71,12 +72,14 @@ async def _check_file_authority(msg, workspace, project, *, allowed, restricted=
     try:
         read = ReadFileTool(workspace=workspace, restrict_to_workspace=restricted)
         write = WriteFileTool(workspace=workspace, restrict_to_workspace=restricted)
-        edit = EditFileTool(workspace=workspace, restrict_to_workspace=restricted)
+        patch = ApplyPatchTool(workspace=workspace, restrict_to_workspace=restricted)
         outside = project / "canary.txt"
         results = [
             await read.execute(path=str(outside)),
             await write.execute(path=str(project / "written.txt"), content="owner-write"),
-            await edit.execute(path=str(outside), old_text="owner-project", new_text="owner-edited"),
+            await patch.execute(edits=[{
+                "action": "replace", "path": str(outside), "old_text": "owner-project", "new_text": "owner-edited",
+            }]),
         ]
         if allowed:
             assert "owner-project" in results[0]
@@ -89,7 +92,9 @@ async def _check_file_authority(msg, workspace, project, *, allowed, restricted=
             assert outside.read_text() == "owner-project"
             assert "ordinary-workspace" in await read.execute(path="canary.txt")
             await write.execute(path="local.txt", content="ordinary-write")
-            await edit.execute(path="local.txt", old_text="ordinary-write", new_text="ordinary-edit")
+            await patch.execute(edits=[{
+                "action": "replace", "path": "local.txt", "old_text": "ordinary-write", "new_text": "ordinary-edit",
+            }])
             assert (workspace / "local.txt").read_text() == "ordinary-edit"
     finally:
         reset_workspace_scope(bound)

@@ -4,7 +4,6 @@ import { fetchPromptIndex, fetchWebuiThread } from "@/lib/api";
 import { projectThreadEvents } from "@/lib/thread-event-projection";
 import { historyContentSnapshot, projectWebuiThreadMessages, sameHistoryContent } from "@/lib/thread-display-projection";
 import { joinThreadFragments } from "@/lib/thread-page-fragments";
-import { isModelCommandText } from "@/lib/format";
 import { isSystemCommandTurnId } from "@/lib/nanobot-client";
 import type { PromptIndex, ThreadProjectionEvent, UIMessage, WebuiThreadPersistedPayload } from "@/lib/types";
 import { type PromptAnchor, userPromptAnchors } from "@/components/thread/promptNavigation";
@@ -107,7 +106,7 @@ function projectHistoryWindow(pages: HistoryPage[]): NonNullable<PromptHistoryNa
 }
 
 /** Browsing pages never replace the canonical latest page or live turn state. */
-export function usePromptHistory(key: string | null, version: number, messages: UIMessage[]): PromptHistoryNavigation {
+export function usePromptHistory(key: string | null, version: number, messages: UIMessage[], generation?: string | null): PromptHistoryNavigation {
   const { client, getToken, webuiCapabilities } = useClient();
   const enabled = !!key && webuiCapabilities.includes("webui.prompt-navigation.v1");
   const [index, setIndex] = useState<{ key: string; prompts: PromptAnchor[] } | null>(null);
@@ -128,8 +127,8 @@ export function usePromptHistory(key: string | null, version: number, messages: 
   const request = useRef<AbortController | null>(null);
   const sequence = useRef(0);
   const retry = useRef<(() => void) | null>(null);
-  const scope = useRef({ key, client });
-  const currentScope = scope.current.key === key && scope.current.client === client;
+  const scope = useRef({ key, client, generation });
+  const currentScope = scope.current.key === key && scope.current.client === client && scope.current.generation === generation;
 
   const cancel = useCallback(() => {
     request.current?.abort();
@@ -146,13 +145,13 @@ export function usePromptHistory(key: string | null, version: number, messages: 
   }, [cancel, publishPages]);
 
   useEffect(() => {
-    scope.current = { key, client };
+    scope.current = { key, client, generation };
     latest();
     setIndex(null);
     indexSnapshot.current = undefined;
     setIndexError(null);
     return () => request.current?.abort();
-  }, [key, client, enabled, latest]);
+  }, [key, client, enabled, latest, generation]);
 
   useEffect(() => {
     if (!enabled || !key) return;
@@ -161,7 +160,7 @@ export function usePromptHistory(key: string | null, version: number, messages: 
       if (controller.signal.aborted) return;
       if (snapshot === indexSnapshot.current) { setIndexError(null); return; }
       indexSnapshot.current = snapshot;
-      setIndex({ key, prompts: snapshot.prompts.filter((item) => !isSystemCommandTurnId(item.turnId) && !isModelCommandText(item.preview)).map((item, position) => ({ ...item, index: position,
+      setIndex({ key, prompts: snapshot.prompts.filter((item) => !isSystemCommandTurnId(item.turnId)).map((item, position) => ({ ...item, index: position,
         label: item.preview.replace(/\s+/g, " ").slice(0, 80) || `Prompt ${position + 1}`,
       })) });
       setIndexError(null);
@@ -170,7 +169,7 @@ export function usePromptHistory(key: string | null, version: number, messages: 
       setIndexError(cause instanceof Error ? cause.message : String(cause));
     });
     return () => controller.abort();
-  }, [client, enabled, getToken, key, version, refresh]);
+  }, [client, enabled, getToken, key, version, refresh, generation]);
 
   const indexed = useMemo(() => {
     const ids = new Set<string>();
@@ -197,8 +196,12 @@ export function usePromptHistory(key: string | null, version: number, messages: 
     });
     if (!users.length) return index.prompts;
     // Refresh consumed-input previews at response boundaries, not on every token.
-    const responses = JSON.stringify(messages.filter((message) => message.responseInputIds !== undefined)
-      .map((message) => [message.id, message.responseInputIds, message.isStreaming ? null : message.content.slice(0, 240)]));
+    let responses = "";
+    for (let i = 0; i < messages.length; i += 1) {
+      const message = messages[i];
+      if (message.responseInputIds === undefined) continue;
+      responses += `${message.id}\0${message.responseInputIds.join(",")}\0${message.isStreaming ? "" : message.content.slice(0, 240)}\x01`;
+    }
     const cached = localCache.current;
     if (cached?.index === index && cached.responses === responses && users.length === cached.users.length
       && users.every((user, position) => user === cached.users[position])) return cached.prompts;
@@ -312,30 +315,95 @@ export function usePromptHistory(key: string | null, version: number, messages: 
         setLoading(false);
       }
     }
-  }, [getToken, key, publishPages]);
+  }, [generation, getToken, key, publishPages]);
 
   const first = pages[0]?.body.page;
   const last = pages[pages.length - 1]?.body.page;
   const window = useMemo(() => currentScope && pages.length ? projectHistoryWindow(pages) : null,
     [currentScope, pages]);
-  const readBoundary = (direction: "before" | "after") => {
-    if (error && operation === (direction === "before" ? "older" : "newer")) {
+
+  const boundaryRef = useRef({
+    error,
+    operation,
+    first,
+    last,
+    prompts,
+    enabled,
+    read,
+  });
+  boundaryRef.current = {
+    error,
+    operation,
+    first,
+    last,
+    prompts,
+    enabled,
+    read,
+  };
+
+  const retryAction = useCallback(() => {
+    if (boundaryRef.current.error) retry.current?.();
+    else setRefresh((value) => value + 1);
+  }, []);
+
+  const jumpAction = useCallback((id: string) => {
+    const { prompts: currentPrompts, enabled: isEnabled, read: readPage } = boundaryRef.current;
+    const prompt = currentPrompts.find((item) => item.id === id);
+    if (isEnabled && prompt?.cursor) void readPage(prompt.cursor, "after", id);
+  }, []);
+
+  const olderAction = useCallback(() => {
+    const { error: curError, operation: curOp, first: curFirst, read: readPage } = boundaryRef.current;
+    if (curError && curOp === "older") {
       retry.current?.();
       return;
     }
-    const cursor = direction === "before" ? first?.before_cursor : last?.after_cursor;
-    if (cursor) void read(cursor, direction);
-  };
+    const cursor = curFirst?.before_cursor;
+    if (cursor) void readPage(cursor, "before");
+  }, []);
 
-  return { prompts, window, target: currentScope ? target : null, loading: currentScope && loading,
-    operation: currentScope && (loading || error) ? operation : null,
-    error: currentScope ? error ?? indexError : null, cancel, latest, expandTraceDetail,
-    retry: () => error ? retry.current?.() : setRefresh((value) => value + 1),
-    jump: (id) => {
-      const prompt = prompts.find((item) => item.id === id);
-      if (enabled && prompt?.cursor) void read(prompt.cursor, "after", id);
-    },
-    older: () => readBoundary("before"),
-    newer: () => readBoundary("after"),
-  };
+  const newerAction = useCallback(() => {
+    const { error: curError, operation: curOp, last: curLast, read: readPage } = boundaryRef.current;
+    if (curError && curOp === "newer") {
+      retry.current?.();
+      return;
+    }
+    const cursor = curLast?.after_cursor;
+    if (cursor) void readPage(cursor, "after");
+  }, []);
+
+  const resolvedTarget = currentScope ? target : null;
+  const resolvedLoading = currentScope && loading;
+  const resolvedOperation = currentScope && (loading || error) ? operation : null;
+  const resolvedError = currentScope ? error ?? indexError : null;
+
+  return useMemo(() => ({
+    prompts,
+    window,
+    target: resolvedTarget,
+    loading: resolvedLoading,
+    operation: resolvedOperation,
+    error: resolvedError,
+    cancel,
+    latest,
+    expandTraceDetail,
+    retry: retryAction,
+    jump: jumpAction,
+    older: olderAction,
+    newer: newerAction,
+  }), [
+    prompts,
+    window,
+    resolvedTarget,
+    resolvedLoading,
+    resolvedOperation,
+    resolvedError,
+    cancel,
+    latest,
+    expandTraceDetail,
+    retryAction,
+    jumpAction,
+    olderAction,
+    newerAction,
+  ]);
 }

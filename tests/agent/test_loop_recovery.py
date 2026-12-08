@@ -7,7 +7,8 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from agent.session_helpers import save_completed_subagent
+from agent.session_helpers import make_agent_loop, save_completed_subagent
+from nanobot.agent.automation_turns import AutomationTurnCoordinator
 from nanobot.agent.loop import AgentLoop
 from nanobot.agent.session_inbox import SessionInboxes
 from nanobot.agent.turn_delivery import TurnDeliveryFactory
@@ -61,12 +62,12 @@ async def test_committed_model_failure_continues_with_tool_results_without_resen
 
     provider.chat_stream_with_retry = AsyncMock(side_effect=respond)
     (tmp_path / "note.txt").write_text("saved evidence", encoding="utf-8")
-    loop = AgentLoop(
+    loop = make_agent_loop(
         bus=bus, provider=provider, workspace=tmp_path, model="test-model",
         session_manager=sessions, recovery_admission=recovery,
     )
     loop.turn_delivery_factory = TurnDeliveryFactory(bus, WebuiTurnRoutePolicy(sessions))
-    coordinator = WebuiTurnCoordinator(bus, sessions, loop.schedule_background, recovery=recovery)
+    coordinator = WebuiTurnCoordinator(bus, sessions, recovery=recovery)
     read_tool = loop.tools.get("read_file")
     assert read_tool is not None
     execute = AsyncMock(wraps=read_tool.execute)
@@ -131,8 +132,8 @@ async def test_recovery_continuation_runs_without_a_sustained_goal(
     loop._recovery_admission = recovery
     loop._session_locks = {}
     loop._concurrency_gate = None
-    loop._automation_turn_coordinators = []
-    loop._pending_queues = SessionInboxes()
+    loop._automation_turns = AutomationTurnCoordinator(enqueue=bus.publish_inbound)
+    loop._pending_queues = MagicMock(spec=SessionInboxes)
     loop._preserve_inflight_turns_on_shutdown = False
     loop.turn_delivery_factory = TurnDeliveryFactory(bus)
     process_message = AsyncMock(return_value=OutboundMessage(
@@ -183,9 +184,9 @@ async def test_recovery_preserves_turn_origin_until_the_next_user_turn(
         entered.set()
         await asyncio.Event().wait()
 
-    loop = AgentLoop(bus=bus, provider=provider, workspace=tmp_path, model="test-model")
+    loop = make_agent_loop(bus=bus, provider=provider, workspace=tmp_path, model="test-model")
     loop.turn_delivery_factory = TurnDeliveryFactory(bus, WebuiTurnRoutePolicy(loop.sessions))
-    coordinator = WebuiTurnCoordinator(bus, loop.sessions, loop.schedule_background)
+    coordinator = WebuiTurnCoordinator(bus, loop.sessions)
     request = InboundMessage(
         channel="websocket", sender_id="user", chat_id="chat", content="Inspect configuration",
         metadata={"webui": True, "webui_turn_id": "user-request", "message_id": "user-message"},
@@ -259,12 +260,12 @@ async def test_recovery_preserves_turn_origin_until_the_next_user_turn(
         LLMResponse(content="Logs verified"),
         LLMResponse(content="Log inspection complete"),
     ])
-    loop = AgentLoop(
+    loop = make_agent_loop(
         bus=bus, provider=provider, workspace=tmp_path, model="test-model",
         session_manager=sessions, recovery_admission=recovery,
     )
     loop.turn_delivery_factory = TurnDeliveryFactory(bus, WebuiTurnRoutePolicy(sessions))
-    coordinator = WebuiTurnCoordinator(bus, sessions, loop.schedule_background, recovery=recovery)
+    coordinator = WebuiTurnCoordinator(bus, sessions, recovery=recovery)
     try:
         with coordinator.connected():
             await loop._dispatch_one(continuation, asyncio.Queue())
@@ -323,12 +324,12 @@ async def test_recovery_distinguishes_explicit_stop_from_gateway_shutdown(
         await asyncio.Event().wait()
 
     provider.chat_stream_with_retry = AsyncMock(side_effect=respond)
-    loop = AgentLoop(
+    loop = make_agent_loop(
         bus=bus, provider=provider, workspace=tmp_path, model="test-model",
         session_manager=sessions, recovery_admission=recovery,
         turn_delivery_factory=TurnDeliveryFactory(bus, WebuiTurnRoutePolicy(sessions)),
     )
-    coordinator = WebuiTurnCoordinator(bus, sessions, loop.schedule_background, recovery=recovery)
+    coordinator = WebuiTurnCoordinator(bus, sessions, recovery=recovery)
     request = InboundMessage(
         channel="websocket", sender_id="user", chat_id="chat", content="Read the note and summarize",
         metadata={"webui": True, "webui_turn_id": "request-1"},
@@ -345,7 +346,7 @@ async def test_recovery_distinguishes_explicit_stop_from_gateway_shutdown(
                     metadata={"webui": True},
                 ))
                 outbound = [bus.outbound.get_nowait() for _ in range(bus.outbound.qsize())]
-                assert any(message.content == "Stopped 1 task(s)." for message in outbound)
+                assert any(getattr(message.event, "command", None) == "/stop" for message in outbound)
     finally:
         await loop.aclose()
 
@@ -375,7 +376,7 @@ def _recovery_loop(tmp_path, provider, sessions=None):
     bus = MessageBus()
     sessions = sessions or SessionManager(tmp_path)
     recovery = RecoveryCoordinator(sessions, bus)
-    loop = AgentLoop(
+    loop = make_agent_loop(
         bus=bus, provider=provider, workspace=tmp_path, model="test-model",
         session_manager=sessions, recovery_admission=recovery,
         turn_delivery_factory=TurnDeliveryFactory(bus, WebuiTurnRoutePolicy(sessions)),
@@ -524,7 +525,7 @@ async def test_new_input_waits_for_real_recovery_cancellation_before_reading_dra
             cancelled.set()
 
     monkeypatch.setattr(loop.tools.get("read_file"), "execute", read)
-    coordinator = WebuiTurnCoordinator(loop.bus, loop.sessions, loop.schedule_background, recovery=recovery)
+    coordinator = WebuiTurnCoordinator(loop.bus, loop.sessions, recovery=recovery)
     try:
         with coordinator.connected():
             await recovery.handle_action("continue", {"chat_id": "chat", "recovery_id": "recover"})
@@ -580,10 +581,10 @@ async def test_length_recovery_retains_original_prompt_attribution(tmp_path: Pat
         return next(responses)
 
     provider.chat_stream_with_retry = AsyncMock(side_effect=respond)
-    loop = AgentLoop(bus=bus, provider=provider, workspace=tmp_path, model="test-model",
+    loop = make_agent_loop(bus=bus, provider=provider, workspace=tmp_path, model="test-model",
                      session_manager=sessions, recovery_admission=recovery)
     loop.turn_delivery_factory = TurnDeliveryFactory(bus, WebuiTurnRoutePolicy(sessions))
-    coordinator = WebuiTurnCoordinator(bus, sessions, loop.schedule_background, recovery=recovery)
+    coordinator = WebuiTurnCoordinator(bus, sessions, recovery=recovery)
     request = InboundMessage(channel="websocket", sender_id="user", chat_id="chat", content="Original question",
                              metadata={"webui": True, "webui_turn_id": "original", "message_id": "original"})
     recorder = WebUITranscriptRecorder(sessions)

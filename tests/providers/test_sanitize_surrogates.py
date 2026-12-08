@@ -16,6 +16,8 @@ These lock down two behaviors:
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from nanobot.providers.base import LLMProvider
@@ -26,35 +28,34 @@ from nanobot.utils.helpers import (
 
 
 class TestSanitizeSurrogates:
-    def test_paired_surrogates_reconstructed_to_emoji(self):
-        raw = "hello \ud83e\udd16 world"
-        cleaned = sanitize_surrogates(raw)
-        assert cleaned == "hello 🤖 world"
-        cleaned.encode("utf-8")
+    def test_sanitize_surrogates_handles_paired_lone_clean_and_non_strings(self):
+        # Paired surrogates reconstruct to emoji and encode cleanly.
+        paired = sanitize_surrogates("hello \ud83e\udd16 world")
+        assert paired == "hello 🤖 world"
+        paired.encode("utf-8")
 
-    def test_lone_surrogate_replaced_with_fffd(self):
-        raw = "hello \ud83e world"
-        cleaned = sanitize_surrogates(raw)
-        assert "\ud83e" not in cleaned
-        assert "\ufffd" in cleaned
-        cleaned.encode("utf-8")
+        # Lone surrogate is replaced with U+FFFD and encodes cleanly.
+        lone = sanitize_surrogates("hello \ud83e world")
+        assert "\ud83e" not in lone
+        assert "\ufffd" in lone
+        lone.encode("utf-8")
 
-    def test_normal_text_returned_unchanged_identity(self):
-        raw = "plain ascii + 中文 + 🤖"
-        assert sanitize_surrogates(raw) == raw
+        # Clean text is returned unchanged.
+        clean = "plain ascii + 中文 + 🤖"
+        assert sanitize_surrogates(clean) == clean
 
-    def test_non_string_returned_as_is(self):
+        # Non-strings pass through untouched.
         assert sanitize_surrogates(None) is None  # type: ignore[arg-type]
         assert sanitize_surrogates(42) == 42  # type: ignore[arg-type]
 
 
 class TestSanitizeSurrogatesDeep:
-    def test_clean_input_returns_same_object(self):
+    def test_sanitize_surrogates_deep_preserves_clean_and_cleans_nested_structures(self):
+        # Clean nested input returns the exact same object.
         payload = {"role": "user", "content": [{"type": "text", "text": "hi 🤖"}]}
-        result = sanitize_surrogates_deep(payload)
-        assert result is payload
+        assert sanitize_surrogates_deep(payload) is payload
 
-    def test_lone_surrogate_in_nested_content_cleaned(self):
+        # Lone surrogate inside nested dict/list content is scrubbed without mutating clean siblings.
         dirty = {
             "role": "user",
             "content": [
@@ -64,28 +65,23 @@ class TestSanitizeSurrogatesDeep:
         }
         cleaned = sanitize_surrogates_deep(dirty)
         assert cleaned is not dirty
-        first = cleaned["content"][0]["text"]
-        assert "\ud83e" not in first
+        assert "\ud83e" not in cleaned["content"][0]["text"]
         assert cleaned["content"][1]["text"] == "normal 🤖"
-        import json
-
         json.dumps(cleaned, ensure_ascii=False).encode("utf-8")
 
-    def test_paired_surrogates_in_list_collapse_to_emoji(self):
-        dirty = ["a", "b \ud83e\udd16", "c"]
-        cleaned = sanitize_surrogates_deep(dirty)
-        assert cleaned == ["a", "b 🤖", "c"]
+        # Paired surrogates in a list collapse to emoji.
+        assert sanitize_surrogates_deep(["a", "b \ud83e\udd16", "c"]) == ["a", "b 🤖", "c"]
 
-    def test_deep_recursion_on_tuple_and_dict(self):
-        dirty = (
+        # Deep recursion preserves tuple type and cleans nested dict/list/str elements.
+        dirty_tuple = (
             {"k": "\ud83e"},
             ["nested", "\ud83e\udd16"],
             "\ud83e clean",
         )
-        cleaned = sanitize_surrogates_deep(dirty)
-        assert isinstance(cleaned, tuple)
-        assert "\ud83e" not in cleaned[0]["k"]
-        assert cleaned[1][1] == "🤖"
+        cleaned_tuple = sanitize_surrogates_deep(dirty_tuple)
+        assert isinstance(cleaned_tuple, tuple)
+        assert "\ud83e" not in cleaned_tuple[0]["k"]
+        assert cleaned_tuple[1][1] == "🤖"
 
 
 class TestProviderSanitizeEmptyContent:
@@ -96,51 +92,40 @@ class TestProviderSanitizeEmptyContent:
     raise ``UnicodeEncodeError`` when serializing the request body.
     """
 
-    def test_lone_surrogate_in_string_content_scrubbed(self):
-        messages = [
+    def test_provider_sanitize_empty_content_scrubs_surrogates_and_preserves_clean(self):
+        # Lone surrogate in plain string content.
+        str_res = LLMProvider._sanitize_empty_content([
             {"role": "user", "content": "leak \ud83e here"},
-        ]
-        result = LLMProvider._sanitize_empty_content(messages)
-        text = result[0]["content"]
-        assert "\ud83e" not in text
-        text.encode("utf-8")
+        ])
+        assert "\ud83e" not in str_res[0]["content"]
+        str_res[0]["content"].encode("utf-8")
 
-    def test_lone_surrogate_in_content_block_scrubbed(self):
-        messages = [
+        # Lone surrogate in structured content block.
+        block_res = LLMProvider._sanitize_empty_content([
             {
                 "role": "assistant",
-                "content": [
-                    {"type": "text", "text": "hi \ud83e there"},
-                ],
+                "content": [{"type": "text", "text": "hi \ud83e there"}],
             },
-        ]
-        result = LLMProvider._sanitize_empty_content(messages)
-        text = result[0]["content"][0]["text"]
-        assert "\ud83e" not in text
-        text.encode("utf-8")
+        ])
+        assert "\ud83e" not in block_res[0]["content"][0]["text"]
+        block_res[0]["content"][0]["text"].encode("utf-8")
 
-    def test_paired_surrogates_reconstructed_in_content(self):
-        messages = [
+        # Paired surrogates reconstructed in content.
+        paired_res = LLMProvider._sanitize_empty_content([
             {"role": "user", "content": "robot \ud83e\udd16 hello"},
-        ]
-        result = LLMProvider._sanitize_empty_content(messages)
-        assert result[0]["content"] == "robot 🤖 hello"
+        ])
+        assert paired_res[0]["content"] == "robot 🤖 hello"
 
-    def test_clean_input_semantics_unchanged(self):
-        messages = [
+        # Clean input semantics remain unchanged.
+        clean_res = LLMProvider._sanitize_empty_content([
             {"role": "user", "content": "plain 🤖 content"},
             {"role": "assistant", "content": [{"type": "text", "text": "ok"}]},
-        ]
-        result = LLMProvider._sanitize_empty_content(messages)
-        assert result[0]["content"] == "plain 🤖 content"
-        assert result[1]["content"][0]["text"] == "ok"
+        ])
+        assert clean_res[0]["content"] == "plain 🤖 content"
+        assert clean_res[1]["content"][0]["text"] == "ok"
 
-    def test_full_request_body_is_utf8_encodable_after_sanitize(self):
-        """End-to-end: an emoji-heavy history plus a lone surrogate must
-        no longer break utf-8 encoding of the outgoing HTTP request body."""
-        import json
-
-        messages = [
+        # End-to-end: emoji-heavy history plus lone and paired surrogates encodes to UTF-8.
+        full_messages = [
             {"role": "system", "content": "You are a 🐱 assistant."},
             {"role": "user", "content": "🤖 fixed?"},
             {
@@ -150,7 +135,7 @@ class TestProviderSanitizeEmptyContent:
                 ],
             },
         ]
-        cleaned = LLMProvider._sanitize_empty_content(messages)
+        cleaned = LLMProvider._sanitize_empty_content(full_messages)
         json.dumps({"model": "x", "messages": cleaned}, ensure_ascii=False).encode("utf-8")
         assert cleaned[0]["content"] == "You are a 🐱 assistant."
         assert cleaned[1]["content"] == "🤖 fixed?"

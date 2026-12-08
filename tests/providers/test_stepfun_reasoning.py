@@ -24,47 +24,6 @@ _STEPFUN_SPEC = ProviderSpec(
 )
 
 
-def test_parse_dict_stepfun_reasoning_fallback() -> None:
-    with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI"):
-        provider = OpenAICompatProvider(spec=_STEPFUN_SPEC)
-
-    response = {
-        "choices": [{
-            "message": {
-                "content": None,
-                "reasoning": "Let me think... The answer is 42.",
-            },
-            "finish_reason": "stop",
-        }],
-    }
-
-    result = provider._parse(response)
-
-    assert result.content == "Let me think... The answer is 42."
-    assert result.reasoning_content == "Let me think... The answer is 42."
-
-
-def test_parse_dict_stepfun_reasoning_priority() -> None:
-    with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI"):
-        provider = OpenAICompatProvider(spec=_STEPFUN_SPEC)
-
-    response = {
-        "choices": [{
-            "message": {
-                "content": None,
-                "reasoning": "informal thinking",
-                "reasoning_content": "formal reasoning content",
-            },
-            "finish_reason": "stop",
-        }],
-    }
-
-    result = provider._parse(response)
-
-    assert result.content == "informal thinking"
-    assert result.reasoning_content == "formal reasoning content"
-
-
 def _make_sdk_response(content, reasoning=None, reasoning_content=None) -> ChatCompletion:
     return ChatCompletion.model_validate({
         "id": "chatcmpl-stepfun",
@@ -82,124 +41,6 @@ def _make_sdk_response(content, reasoning=None, reasoning_content=None) -> ChatC
             },
         }],
     })
-
-
-def test_parse_sdk_stepfun_reasoning_fallback() -> None:
-    with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI"):
-        provider = OpenAICompatProvider(spec=_STEPFUN_SPEC)
-
-    response = _make_sdk_response(content=None, reasoning="After analysis: result is 4.")
-
-    result = provider._parse(response)
-
-    assert result.content == "After analysis: result is 4."
-    assert result.reasoning_content == "After analysis: result is 4."
-
-
-def test_parse_sdk_stepfun_reasoning_priority() -> None:
-    with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI"):
-        provider = OpenAICompatProvider(spec=_STEPFUN_SPEC)
-
-    response = _make_sdk_response(
-        content=None,
-        reasoning="thinking process",
-        reasoning_content="formal reasoning",
-    )
-
-    result = provider._parse(response)
-
-    assert result.content == "thinking process"
-    assert result.reasoning_content == "formal reasoning"
-
-
-def test_parse_chunks_dict_stepfun_reasoning_fallback() -> None:
-    chunks = [
-        {
-            "choices": [{
-                "finish_reason": None,
-                "delta": {"content": None, "reasoning": "Thinking step 1... "},
-            }],
-        },
-        {
-            "choices": [{
-                "finish_reason": None,
-                "delta": {"content": None, "reasoning": "step 2."},
-            }],
-        },
-        {
-            "choices": [{
-                "finish_reason": "stop",
-                "delta": {"content": "final answer"},
-            }],
-        },
-    ]
-
-    result = OpenAICompatProvider._parse_chunks(chunks)
-
-    assert result.content == "final answer"
-    assert result.reasoning_content == "Thinking step 1... step 2."
-
-
-def test_parse_dict_normal_model_with_reasoning_content_unaffected() -> None:
-    with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI"):
-        provider = OpenAICompatProvider()
-
-    response = {
-        "choices": [{
-            "message": {
-                "content": "The answer is 42.",
-                "reasoning_content": "Let me think step by step...",
-            },
-            "finish_reason": "stop",
-        }],
-    }
-
-    result = provider._parse(response)
-
-    assert result.content == "The answer is 42."
-    assert result.reasoning_content == "Let me think step by step..."
-
-
-def test_parse_dict_standard_model_no_reasoning_unaffected() -> None:
-    with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI"):
-        provider = OpenAICompatProvider()
-
-    response = {
-        "choices": [{
-            "message": {"content": "Hello!"},
-            "finish_reason": "stop",
-        }],
-    }
-
-    result = provider._parse(response)
-
-    assert result.content == "Hello!"
-    assert result.reasoning_content is None
-
-
-def test_parse_chunks_dict_reasoning_precedence() -> None:
-    chunks = [
-        {
-            "choices": [{
-                "finish_reason": None,
-                "delta": {
-                    "content": None,
-                    "reasoning_content": "formal: ",
-                    "reasoning": "informal: ",
-                },
-            }],
-        },
-        {
-            "choices": [{
-                "finish_reason": "stop",
-                "delta": {"content": "result"},
-            }],
-        },
-    ]
-
-    result = OpenAICompatProvider._parse_chunks(chunks)
-
-    assert result.reasoning_content == "formal: "
 
 
 def _make_sdk_chunk(
@@ -222,34 +63,85 @@ def _make_sdk_chunk(
     })
 
 
-def test_parse_chunks_sdk_stepfun_reasoning_fallback() -> None:
-    chunks = [
-        _make_sdk_chunk(reasoning="Thinking... ", content=None, finish=None),
-        _make_sdk_chunk(reasoning=None, content="answer", finish="stop"),
-    ]
+def test_parse_stepfun_reasoning_fallback_and_priority() -> None:
+    with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI"):
+        provider = OpenAICompatProvider(spec=_STEPFUN_SPEC)
 
-    result = OpenAICompatProvider._parse_chunks(chunks)
+    # Dict response: fallback promotes reasoning to content when content is None.
+    dict_fallback = provider._parse({
+        "choices": [{
+            "message": {
+                "content": None,
+                "reasoning": "Let me think... The answer is 42.",
+            },
+            "finish_reason": "stop",
+        }],
+    })
+    assert dict_fallback.content == "Let me think... The answer is 42."
+    assert dict_fallback.reasoning_content == "Let me think... The answer is 42."
 
-    assert result.content == "answer"
-    assert result.reasoning_content == "Thinking... "
+    # Dict response: reasoning fills empty content while reasoning_content keeps precedence.
+    dict_priority = provider._parse({
+        "choices": [{
+            "message": {
+                "content": None,
+                "reasoning": "informal thinking",
+                "reasoning_content": "formal reasoning content",
+            },
+            "finish_reason": "stop",
+        }],
+    })
+    assert dict_priority.content == "informal thinking"
+    assert dict_priority.reasoning_content == "formal reasoning content"
+
+    # SDK response: fallback promotes reasoning to content when content is None.
+    sdk_fallback = provider._parse(
+        _make_sdk_response(content=None, reasoning="After analysis: result is 4.")
+    )
+    assert sdk_fallback.content == "After analysis: result is 4."
+    assert sdk_fallback.reasoning_content == "After analysis: result is 4."
+
+    # SDK response: reasoning fills empty content while reasoning_content keeps precedence.
+    sdk_priority = provider._parse(
+        _make_sdk_response(
+            content=None,
+            reasoning="thinking process",
+            reasoning_content="formal reasoning",
+        )
+    )
+    assert sdk_priority.content == "thinking process"
+    assert sdk_priority.reasoning_content == "formal reasoning"
 
 
-def test_parse_chunks_sdk_reasoning_precedence() -> None:
-    chunks = [
-        _make_sdk_chunk(reasoning_content="formal: ", reasoning="informal: ", content=None),
-        _make_sdk_chunk(reasoning_content=None, reasoning=None, content="result", finish="stop"),
-    ]
-
-    result = OpenAICompatProvider._parse_chunks(chunks)
-
-    assert result.reasoning_content == "formal: "
-
-
-def test_parse_dict_non_stepfun_no_reasoning_as_content() -> None:
+def test_parse_non_stepfun_models_keep_reasoning_separate_from_content() -> None:
     with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI"):
         provider = OpenAICompatProvider()
 
-    response = {
+    # Normal model with explicit content and reasoning_content.
+    normal = provider._parse({
+        "choices": [{
+            "message": {
+                "content": "The answer is 42.",
+                "reasoning_content": "Let me think step by step...",
+            },
+            "finish_reason": "stop",
+        }],
+    })
+    assert normal.content == "The answer is 42."
+    assert normal.reasoning_content == "Let me think step by step..."
+
+    # Standard model with no reasoning field.
+    standard = provider._parse({
+        "choices": [{
+            "message": {"content": "Hello!"},
+            "finish_reason": "stop",
+        }],
+    })
+    assert standard.content == "Hello!"
+    assert standard.reasoning_content is None
+
+    # Dict response on non-StepFun spec must not promote reasoning into content.
+    dict_non_stepfun = provider._parse({
         "choices": [{
             "message": {
                 "content": None,
@@ -257,21 +149,78 @@ def test_parse_dict_non_stepfun_no_reasoning_as_content() -> None:
             },
             "finish_reason": "stop",
         }],
-    }
+    })
+    assert dict_non_stepfun.content is None
+    assert (
+        dict_non_stepfun.reasoning_content
+        == "internal thought process that should NOT be shown to user"
+    )
 
-    result = provider._parse(response)
+    # SDK response on non-StepFun spec must not promote reasoning into content.
+    sdk_non_stepfun = provider._parse(
+        _make_sdk_response(content=None, reasoning="internal monologue")
+    )
+    assert sdk_non_stepfun.content is None
+    assert sdk_non_stepfun.reasoning_content == "internal monologue"
 
-    assert result.content is None
-    assert result.reasoning_content == "internal thought process that should NOT be shown to user"
 
+def test_parse_chunks_reasoning_fallback_and_precedence() -> None:
+    # Dict chunks: accumulates reasoning delta when reasoning_content is absent.
+    dict_fallback = OpenAICompatProvider._parse_chunks([
+        {
+            "choices": [{
+                "finish_reason": None,
+                "delta": {"content": None, "reasoning": "Thinking step 1... "},
+            }],
+        },
+        {
+            "choices": [{
+                "finish_reason": None,
+                "delta": {"content": None, "reasoning": "step 2."},
+            }],
+        },
+        {
+            "choices": [{
+                "finish_reason": "stop",
+                "delta": {"content": "final answer"},
+            }],
+        },
+    ])
+    assert dict_fallback.content == "final answer"
+    assert dict_fallback.reasoning_content == "Thinking step 1... step 2."
 
-def test_parse_sdk_non_stepfun_no_reasoning_as_content() -> None:
-    with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI"):
-        provider = OpenAICompatProvider()
+    # Dict chunks: reasoning_content takes precedence over reasoning.
+    dict_precedence = OpenAICompatProvider._parse_chunks([
+        {
+            "choices": [{
+                "finish_reason": None,
+                "delta": {
+                    "content": None,
+                    "reasoning_content": "formal: ",
+                    "reasoning": "informal: ",
+                },
+            }],
+        },
+        {
+            "choices": [{
+                "finish_reason": "stop",
+                "delta": {"content": "result"},
+            }],
+        },
+    ])
+    assert dict_precedence.reasoning_content == "formal: "
 
-    response = _make_sdk_response(content=None, reasoning="internal monologue")
+    # SDK chunks: accumulates reasoning delta when reasoning_content is absent.
+    sdk_fallback = OpenAICompatProvider._parse_chunks([
+        _make_sdk_chunk(reasoning="Thinking... ", content=None, finish=None),
+        _make_sdk_chunk(reasoning=None, content="answer", finish="stop"),
+    ])
+    assert sdk_fallback.content == "answer"
+    assert sdk_fallback.reasoning_content == "Thinking... "
 
-    result = provider._parse(response)
-
-    assert result.content is None
-    assert result.reasoning_content == "internal monologue"
+    # SDK chunks: reasoning_content takes precedence over reasoning.
+    sdk_precedence = OpenAICompatProvider._parse_chunks([
+        _make_sdk_chunk(reasoning_content="formal: ", reasoning="informal: ", content=None),
+        _make_sdk_chunk(reasoning_content=None, reasoning=None, content="result", finish="stop"),
+    ])
+    assert sdk_precedence.reasoning_content == "formal: "

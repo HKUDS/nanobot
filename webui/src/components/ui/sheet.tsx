@@ -1,9 +1,10 @@
 import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { X } from "lucide-react";
+import { X } from "@/icons";
 import { cva, type VariantProps } from "class-variance-authority";
 import { useTranslation } from "react-i18next";
 
+import { useOverlaySurfaceRef } from "@/lib/dom-overlays";
 import { cn } from "@/lib/utils";
 import { modalOverlayClassName, sidePanelSurfaceClassName } from "./floating-surface";
 
@@ -30,16 +31,16 @@ const SheetOverlay = React.forwardRef<
 SheetOverlay.displayName = DialogPrimitive.Overlay.displayName;
 
 const sheetVariants = cva(
-  "fixed z-50 flex flex-col gap-4 bg-background outline-none ease-out",
+  "fixed z-50 flex flex-col gap-4 text-foreground outline-none ease-out",
   {
     variants: {
       side: {
         top: cn(
-          "inset-x-0 top-0",
+          "liquid-glass-modal inset-x-0 top-0",
           "data-[state=closed]:slide-out-to-top data-[state=open]:slide-in-from-top",
         ),
         bottom: cn(
-          "inset-x-0 bottom-0",
+          "liquid-glass-modal inset-x-0 bottom-0",
           "data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom",
         ),
         left: cn(
@@ -84,11 +85,12 @@ const SheetContent = React.forwardRef<
   ref,
 ) => {
   const { t } = useTranslation();
+  const surfaceRef = useOverlaySurfaceRef("dialog", ref);
   return (
     <SheetPortal>
       <SheetOverlay className={cn((side === "right" || side === "left") && modalOverlayClassName, overlayClassName)} />
       <DialogPrimitive.Content
-        ref={ref}
+        ref={surfaceRef}
         className={cn(
           sheetVariants({ side }),
           "data-[state=open]:animate-in data-[state=closed]:animate-out",
@@ -124,7 +126,7 @@ const SheetTitle = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Title
     ref={ref}
-    className={cn("text-lg font-semibold text-foreground", className)}
+    className={cn("select-none text-lg font-semibold text-foreground", className)}
     {...props}
   />
 ));

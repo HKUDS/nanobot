@@ -1,8 +1,8 @@
-:root[data-theme-transition="dark"] {
+:root[data-theme-fade="dark"] {
   --theme-ink-delay: 180ms;
 }
 
-:root[data-theme-transition="light"] {
+:root[data-theme-fade="light"] {
   --theme-ink-delay: 100ms;
 }
 
@@ -15,34 +15,31 @@
 }
 
 /* Paint owners opt in; components with local motion compose these lists instead. */
-:root[data-theme-transition] {
+:root[data-theme-fade] {
   --theme-paint-duration: 280ms;
   --theme-paint-transition: background-color var(--theme-paint-duration) linear, border-color var(--theme-paint-duration) linear, box-shadow var(--theme-paint-duration) linear;
   --theme-ink-transition: color 0s linear var(--theme-ink-delay);
-}
 
-:root[data-theme-transition] [data-theme-surface] {
-  transition: var(--theme-paint-transition);
-}
+  & [data-theme-surface] { transition: var(--theme-paint-transition); }
 
-/* Delay only explicitly colored ink, not every inheriting layout wrapper. */
-:root[data-theme-transition] [data-theme-ink] {
-  transition: var(--theme-ink-transition);
-}
+  /* Delay only explicitly colored ink, not every inheriting layout wrapper. */
+  & [data-theme-ink] { transition: var(--theme-ink-transition); }
 
-:root[data-theme-transition] :is(body, [data-theme-surface][data-theme-ink]) {
-  transition: var(--theme-paint-transition), var(--theme-ink-transition);
-}
+  & :is(body, [data-theme-surface][data-theme-ink]) {
+    transition: var(--theme-paint-transition), var(--theme-ink-transition);
+  }
 
-:root[data-theme-transition] .thread-composer-surface textarea::placeholder {
-  transition: color 0s linear var(--theme-ink-delay);
+  & .thread-composer-surface textarea::placeholder {
+    transition: color 0s linear var(--theme-ink-delay);
+  }
 }
 
 /* Blend complete palettes, without a second layer of per-surface paint interpolation. */
-:root[data-theme-snapshot] {
-  --theme-paint-duration: 0s;
-  --theme-ink-delay: 0s;
-}
+:root[data-theme-snapshot] .thread-composer-surface { --theme-paint-transition: background-color 0s; }
+
+/* The snapshot already blends these colors. Capture the target palette, not
+   a second set of hover fades; local transforms and the theme icon keep moving. */
+:root[data-theme-snapshot] .transition-colors { transition-duration: 0s; }
 
 :root[data-theme-snapshot]::view-transition {
   pointer-events: none;

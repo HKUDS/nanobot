@@ -171,7 +171,7 @@ export function ChannelLogo({
         "transition-opacity duration-150 motion-reduce:transition-none",
         showLoadedLogo ? "opacity-0" : "opacity-100",
       )}>
-        {Icon ? <Icon className="h-6 w-6" strokeWidth={2} /> : initials}
+        {Icon ? <Icon className="h-6 w-6" /> : initials}
       </span>
       {showLogo ? <img
         src={logoUrl}
@@ -207,10 +207,6 @@ export function channelIsRunning(feature: NanobotFeatureInfo): boolean {
   return feature.runtime_status === "running";
 }
 
-export function channelToggleChecked(feature: NanobotFeatureInfo): boolean {
-  return feature.runtime_status === "running" || feature.runtime_status === "starting";
-}
-
 export function channelStatusLabel(
   feature: NanobotFeatureInfo,
   tx: (key: string, fallback: string) => string,
@@ -237,7 +233,7 @@ export function ChannelStatusBadge({
 }) {
   return (
     <span className={[
-      "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium leading-4",
+      "shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium leading-4",
       status === "failed"
         ? "bg-destructive/10 text-destructive"
         : status === "running"

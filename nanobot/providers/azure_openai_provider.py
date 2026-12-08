@@ -87,6 +87,8 @@ class AzureOpenAIProvider(LLMProvider):
       is empty.  See module docstring for details.
     """
 
+    _chat_accepts_provider_context = True
+
     def __init__(
         self,
         api_key: str = "",
@@ -220,65 +222,8 @@ class AzureOpenAIProvider(LLMProvider):
         body = getattr(e, "body", None) or getattr(response, "text", None)
         body_text = str(body).strip() if body is not None else ""
         msg = f"Error: {body_text[:500]}" if body_text else f"Error calling Azure OpenAI: {e}"
-        headers = getattr(response, "headers", None)
-        retry_after = LLMProvider._extract_retry_after_from_headers(headers)
-        if retry_after is None:
-            retry_after = LLMProvider._extract_retry_after(msg)
-        status_code = getattr(e, "status_code", None)
-        if status_code is None and response is not None:
-            status_code = getattr(response, "status_code", None)
-        error_type, error_code = LLMProvider._extract_error_type_code(body)
-        should_retry: bool | None = None
-        if headers is not None:
-            raw_should_retry = headers.get("x-should-retry")
-            if isinstance(raw_should_retry, str):
-                lowered = raw_should_retry.strip().lower()
-                if lowered == "true":
-                    should_retry = True
-                elif lowered == "false":
-                    should_retry = False
-        error_name = type(e).__name__.lower()
-        error_kind = (
-            "timeout"
-            if "timeout" in error_name
-            else "connection"
-            if "connection" in error_name
-            else None
-        )
-        return LLMResponse(
-            content=msg,
-            finish_reason="error",
-            retry_after=retry_after,
-            error_status_code=int(status_code) if status_code is not None else None,
-            error_kind=error_kind,
-            error_type=error_type,
-            error_code=error_code,
-            error_retry_after_s=retry_after,
-            error_should_retry=should_retry,
-        )
+        return LLMProvider._sdk_error_response(e, msg, body)
 
-
-    async def chat_with_context(
-        self,
-        *,
-        provider_context: ProviderCallContext,
-        **kwargs: Any,
-    ) -> LLMResponse:
-        return await self.chat(
-            **kwargs,
-            provider_context=provider_context,
-        )
-
-    async def chat_stream_with_context(
-        self,
-        *,
-        provider_context: ProviderCallContext,
-        **kwargs: Any,
-    ) -> LLMResponse:
-        return await self.chat_stream(
-            **kwargs,
-            provider_context=provider_context,
-        )
 
     async def chat(
         self,

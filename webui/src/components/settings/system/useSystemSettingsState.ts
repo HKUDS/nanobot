@@ -1,4 +1,4 @@
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import type { ToolsCatalog } from "@/lib/tools-catalog-cache";
 
@@ -24,7 +24,12 @@ export function useSystemSettingsState(toolsCatalog: ToolsCatalog) {
   const { cliApps, mcpPresets, invalidation: toolsCatalogInvalidation } = useSyncExternalStore(toolsCatalog.subscribe, toolsCatalog.getSnapshot);
   const { setCliApps, setMcpPresets } = toolsCatalog;
   const [nanobotFeatures, setNanobotFeatures] = useState<NanobotFeaturesPayload | null>(null);
-  const [automations, setAutomations] = useState<AutomationsPayload | null>(null);
+  const [confirmedAutomations, setAutomations] = useState<AutomationsPayload | null>(null);
+  const automationRevision = useRef(0);
+  const [automationPreview, setAutomationPreview] = useState<{ id: string; apply: (job: SessionAutomationJob) => SessionAutomationJob | null } | null>(null);
+  const automations = useMemo(() => !confirmedAutomations || !automationPreview ? confirmedAutomations : {
+    jobs: confirmedAutomations.jobs.flatMap(job => job.id !== automationPreview.id ? job : automationPreview.apply(job) ?? []),
+  }, [confirmedAutomations, automationPreview]);
   const [cliAppsLoading, setCliAppsLoading] = useState(true);
   const [nanobotFeaturesLoading, setNanobotFeaturesLoading] = useState(true);
   const [mcpPresetsLoading, setMcpPresetsLoading] = useState(true);
@@ -106,6 +111,8 @@ export function useSystemSettingsState(toolsCatalog: ToolsCatalog) {
     setAutomationPendingDelete,
     setAutomationPendingEdit,
     setAutomations,
+    automationRevision,
+    setAutomationPreview,
     setAutomationsError,
     automationDialogError,
     setAutomationDialogError,

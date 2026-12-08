@@ -1,4 +1,4 @@
-import { MessageCircle } from "lucide-react";
+import { ConversationLargeIcon } from "@/icons";
 
 import type { ChannelUiContribution } from "@/channel-plugins/types";
 import { chatAppGuideUrl } from "@/channel-plugins/catalog";
@@ -11,7 +11,7 @@ export default {
     displayName: "WhatsApp",
     initials: "WA",
     color: "#25D366",
-    icon: MessageCircle,
+    icon: ConversationLargeIcon,
     setup: {
       mode: "connect",
       docsUrl: chatAppGuideUrl("whatsapp"),

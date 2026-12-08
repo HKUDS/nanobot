@@ -8,6 +8,7 @@ from nanobot.security.workspace_access import WORKSPACE_SCOPE_METADATA_KEY
 from nanobot.session.manager import SessionManager
 from nanobot.session.model_selection import SessionModelPreset
 from nanobot.session.recovery import recovery_state_from_metadata
+from nanobot.webui.metadata import WEBUI_PRESET_DRAFT_KEY
 
 _WORKSPACE_SCOPE_PRESENT_FIELD = "_workspace_scope_present"
 _WORKSPACE_SCOPE_VALUE_FIELD = "_workspace_scope_value"
@@ -16,6 +17,11 @@ WEBUI_SESSION_INDEX_INTERNAL_FIELDS = frozenset(
 )
 _INDEXED_WORKSPACE_SCOPE_KEYS = ("project_path", "path", "access_mode")
 _MAX_INDEXED_WORKSPACE_SCOPE_BYTES = 4096
+
+
+def conversation_activity_ms(row: dict[str, Any]) -> int:
+    """The last interaction, not the last title or metadata edit."""
+    return max(int(_timestamp(row["visible_updated_at"]) * 1000), row["history_updated_at_ms"] or 0)
 
 
 def list_webui_sessions(
@@ -27,14 +33,15 @@ def list_webui_sessions(
     rows: list[dict[str, Any]] = []
     for row in stored:
         metadata = row["metadata"]
-        if not session_manager.types.public_history(metadata):
+        if metadata.get(WEBUI_PRESET_DRAFT_KEY) or not session_manager.types.public_history(metadata):
             continue
         millis = row["history_updated_at_ms"]
         activity = datetime.fromtimestamp(millis / 1000).isoformat() if millis else None
         selection = SessionModelPreset.from_metadata(metadata)
         rows.append({
-            "key": row["key"], "created_at": row["created_at"],
-            "updated_at": _visible_activity_updated_at(row["updated_at"], row["visible_updated_at"], activity),
+            "key": row["key"], "created_at": row["created_at"], "archived": bool(row["archived"]),
+            "updated_at": _latest_updated_at(row["visible_updated_at"], activity) or row["updated_at"],
+            "conversation_activity_ms": conversation_activity_ms(row) or None,
             "title": row["title"], "preview": row["preview"] or row["history_preview"],
             "model_preset": selection.base_preset,
             "model_options": selection.overrides.to_dict(),
@@ -76,13 +83,33 @@ def _indexed_workspace_scope_fields(metadata: object) -> dict[str, object]:
             for key in _INDEXED_WORKSPACE_SCOPE_KEYS
             if key in scope_data
         }
-        try:
-            encoded = json.dumps(recognized, ensure_ascii=False)
-        except (TypeError, ValueError):
-            pass
+        # Fast path for the common case (3 primitive strings/bools): avoid JSON round-trip.
+        if all(
+            v is None or isinstance(v, (str, bool, int, float))
+            for v in recognized.values()
+        ):
+            approx_bytes = sum(
+                len(k) + (len(v.encode("utf-8")) if isinstance(v, str) else 8) + 6
+                for k, v in recognized.items()
+            ) + 2
+            if approx_bytes <= _MAX_INDEXED_WORKSPACE_SCOPE_BYTES:
+                indexed_scope = recognized
+            else:
+                try:
+                    encoded = json.dumps(recognized, ensure_ascii=False)
+                except (TypeError, ValueError):
+                    pass
+                else:
+                    if len(encoded.encode("utf-8")) <= _MAX_INDEXED_WORKSPACE_SCOPE_BYTES:
+                        indexed_scope = recognized
         else:
-            if len(encoded.encode("utf-8")) <= _MAX_INDEXED_WORKSPACE_SCOPE_BYTES:
-                indexed_scope = cast(object, json.loads(encoded))
+            try:
+                encoded = json.dumps(recognized, ensure_ascii=False)
+            except (TypeError, ValueError):
+                pass
+            else:
+                if len(encoded.encode("utf-8")) <= _MAX_INDEXED_WORKSPACE_SCOPE_BYTES:
+                    indexed_scope = cast(object, json.loads(encoded))
     return {
         _WORKSPACE_SCOPE_PRESENT_FIELD: True,
         _WORKSPACE_SCOPE_VALUE_FIELD: indexed_scope,
@@ -102,11 +129,3 @@ def _latest_updated_at(stored: str | None, activity: str | None) -> str | None:
     if _timestamp(activity) > _timestamp(stored):
         return activity
     return stored
-
-
-def _visible_activity_updated_at(
-    stored: str | None,
-    visible_message_at: str | None,
-    webui_activity: str | None,
-) -> str | None:
-    return _latest_updated_at(visible_message_at, webui_activity) or stored

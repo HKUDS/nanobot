@@ -50,7 +50,7 @@ export function weixinConnectLabels(t: Parameters<typeof channelTranslator>[0]):
   return {
     qrAlt: tx("custom.qrAlt", "WeChat login QR code"),
     scanTitle: tx("custom.scanTitle", "Scan with WeChat"),
-    scanDescription: "",
+    scanDescription: tx("custom.scanDescription", "Scan with WeChat to connect."),
     waiting: tx("custom.waiting", "Waiting for WeChat scan..."),
     connected: tx("custom.connected", "WeChat is connected."),
     stopped: tx("custom.stopped", "WeChat login stopped."),
@@ -84,7 +84,7 @@ export function WeixinConnectFlowView(props: WeixinConnectFlowViewProps) {
         onSubmit={(event) => {
           event.preventDefault();
           const code = verificationCode.trim();
-          if (!code) return;
+          if (busy || !/^\d+$/.test(code)) return;
           void poll({ verify_code: code }).then((payload) => {
             if (payload && !isVerificationChallenge(payload)) {
               setVerificationCode("");
@@ -102,6 +102,7 @@ export function WeixinConnectFlowView(props: WeixinConnectFlowViewProps) {
           <Input
             value={verificationCode}
             onChange={(event) => setVerificationCode(event.target.value)}
+            required pattern="\s*[0-9]+\s*"
             inputMode="numeric"
             autoComplete="one-time-code"
             placeholder={tx("custom.verifyPlaceholder", "Code")}
@@ -114,7 +115,7 @@ export function WeixinConnectFlowView(props: WeixinConnectFlowViewProps) {
             type="submit"
             size="sm"
             className="h-8 rounded-full px-3 text-[12px] font-semibold"
-            disabled={busy || !verificationCode.trim()}
+            disabled={busy}
           >
             {tx("custom.verifySubmit", "Verify")}
           </Button>

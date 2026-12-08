@@ -5,7 +5,7 @@ import os
 import sys
 from contextlib import suppress
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 if sys.platform == "win32":
     if sys.stdout.encoding != "utf-8":
@@ -32,7 +32,6 @@ from rich.text import Text  # noqa: E402
 
 from nanobot import __logo__, __version__  # noqa: E402
 from nanobot import optional_features as feature_support  # noqa: E402
-from nanobot.cli import terminal as cli_terminal  # noqa: E402
 from nanobot.cli.agent import agent  # noqa: E402
 from nanobot.cli.gateway import create_gateway_app  # noqa: E402
 from nanobot.cli.gateway_runtime import _run_gateway  # noqa: E402
@@ -46,6 +45,7 @@ from nanobot.cli.runtime_config import (  # noqa: E402
     _print_config_error,
     _print_model_setup_steps,
     _provider_setup_error,
+    resolve_launch_selectors,
 )
 from nanobot.cli.update import update  # noqa: E402
 from nanobot.cli.webui import webui  # noqa: E402
@@ -60,8 +60,17 @@ from nanobot.utils.helpers import (  # noqa: E402
     sync_workspace_templates,
 )
 
-# Backward-compatible import for callers that used the former module location.
-SafeFileHistory = cli_terminal.SafeFileHistory
+if TYPE_CHECKING:
+    from nanobot.cli.terminal import SafeFileHistory as SafeFileHistory
+
+
+def __getattr__(name: str) -> Any:
+    # Keep the former history import path without loading the interactive CLI at startup.
+    if name == "SafeFileHistory":
+        from nanobot.cli.terminal import SafeFileHistory
+
+        return SafeFileHistory
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 class _DesktopAwareGroup(TyperGroup):
@@ -112,10 +121,13 @@ def main(
     """nanobot - Personal AI Assistant."""
     if home is not None:
         from nanobot.config.home import get_selected_home_path, set_home_path
+        from nanobot.config.loader import set_config_path
 
         previous_home = get_selected_home_path()
+        previous_config = set_config_path(None)
         set_home_path(home)
         ctx.call_on_close(lambda: set_home_path(previous_home))
+        ctx.call_on_close(lambda: set_config_path(previous_config))
     # Editable/source installs can retain an older generated console script that
     # imports this Typer app directly instead of ``nanobot.cli.entry``. Keep the
     # role identity correct until that launcher is regenerated.
@@ -159,9 +171,15 @@ def onboard(
     non_interactive_refresh: bool = typer.Option(False, "--refresh", help="Refresh config, preserving existing settings without prompting"),
 ):
     """Initialize nanobot configuration and workspace."""
-    from nanobot.config.loader import get_config_path, load_config, save_config, set_config_path
-    from nanobot.config.schema import Config
+    from nanobot.config.home import get_selected_home_path
+    from nanobot.config.loader import (
+        get_config_path,
+        load_config_for_setup,
+        save_config,
+        set_config_path,
+    )
 
+    config, workspace = resolve_launch_selectors(config, workspace)
     explicit_config = config is not None
     if config:
         config_path = Path(config).expanduser().resolve()
@@ -170,46 +188,20 @@ def onboard(
     else:
         config_path = get_config_path()
 
-    def _apply_workspace_override(loaded: Config) -> Config:
-        if workspace:
-            loaded.agents.defaults.workspace = workspace
-        return loaded
+    overwrite = False
+    if not wizard and not non_interactive_refresh and config_path.exists():
+        console.print(f"[yellow]Config already exists at {config_path}[/yellow]")
+        console.print("  [bold]y[/bold] = overwrite with defaults (existing values will be lost)")
+        console.print("  [bold]N[/bold] = refresh config, keeping existing values and adding new fields")
+        overwrite = typer.confirm("Overwrite?")
 
-    loaded_config: Config | None = None
-    if config_path.exists():
-        if wizard:
-            loaded_config = _apply_workspace_override(load_config(config_path))
-        else:
-            should_refresh = non_interactive_refresh
-            if not non_interactive_refresh:
-                console.print(f"[yellow]Config already exists at {config_path}[/yellow]")
-                console.print(
-                    "  [bold]y[/bold] = overwrite with defaults (existing values will be lost)"
-                )
-                console.print(
-                    "  [bold]N[/bold] = refresh config, keeping existing values and adding new fields"
-                )
-                if typer.confirm("Overwrite?"):
-                    loaded_config = _apply_workspace_override(Config())
-                    save_config(loaded_config, config_path)
-                    console.print(f"[green]✓[/green] Config reset to defaults at {config_path}")
-                else:
-                    should_refresh = True
-
-            if should_refresh:
-                loaded_config = _apply_workspace_override(load_config(config_path))
-                save_config(loaded_config, config_path)
-                console.print(
-                    f"[green]✓[/green] Config refreshed at {config_path} (existing values preserved)"
-                )
+    if overwrite:
+        loaded_config = Config.for_new_profile()
+        created = False
     else:
-        loaded_config = _apply_workspace_override(Config())
-        # In wizard mode, don't save yet - the wizard will handle saving if should_save=True
-        if not wizard:
-            save_config(loaded_config, config_path)
-            console.print(f"[green]✓[/green] Created config at {config_path}")
-
-    assert loaded_config is not None
+        loaded_config, created = load_config_for_setup(config_path)
+    if workspace:
+        loaded_config.agents.defaults.workspace = workspace
 
     if wizard:
         from nanobot.cli.onboard import run_onboard
@@ -227,6 +219,14 @@ def onboard(
             console.print(f"[red]✗[/red] Error during configuration: {e}")
             console.print("[yellow]Please run 'nanobot onboard' again to complete setup.[/yellow]")
             raise typer.Exit(1)
+    else:
+        save_config(loaded_config, config_path)
+        if overwrite:
+            console.print(f"[green]✓[/green] Config reset to defaults at {config_path}")
+        elif created:
+            console.print(f"[green]✓[/green] Created config at {config_path}")
+        else:
+            console.print(f"[green]✓[/green] Config refreshed at {config_path} (existing values preserved)")
     _onboard_plugins(config_path)
 
     workspace_path = get_workspace_path(loaded_config.workspace_path)
@@ -236,9 +236,20 @@ def onboard(
 
     sync_workspace_templates(workspace_path)
 
-    webui_cmd = "nanobot webui"
-    if explicit_config:
-        webui_cmd += f' -c "{config_path}"'
+    home = get_selected_home_path()
+    if home is not None:
+        import shlex
+
+        parts = ["nanobot", "--home", str(home), "webui"]
+        if explicit_config and config_path != home / "config.json":
+            parts.extend(["--config", str(config_path)])
+        if workspace:
+            parts.extend(["--workspace", str(workspace_path)])
+        webui_cmd = shlex.join(parts)
+    else:
+        webui_cmd = "nanobot webui"
+        if explicit_config:
+            webui_cmd += f' -c "{config_path}"'
 
     typer.echo(f"\n✓ nanobot is ready. Run: {webui_cmd}")
 
@@ -330,6 +341,7 @@ def trigger(
         TriggerStoreError,
     )
 
+    config, workspace = resolve_launch_selectors(config, workspace)
     runtime_config = _load_runtime_config(config, workspace)
     content = _read_trigger_cli_message(message)
     store = LocalTriggerStore(runtime_config.workspace_path)
@@ -384,13 +396,7 @@ def channels_status(
     table.add_column("Enabled")
 
     for name, cls in sorted(discover_all().items()):
-        section = getattr(loaded.channels, name, None)
-        if section is None:
-            enabled = False
-        elif isinstance(section, dict):
-            enabled = cast(dict[str, Any], section).get("enabled", False)
-        else:
-            enabled = getattr(section, "enabled", False)
+        enabled = feature_support.channel_enabled(loaded, name)
         table.add_row(
             cls.display_name,
             "[green]\u2713[/green]" if enabled else "[dim]\u2717[/dim]",
@@ -441,6 +447,7 @@ def plugins_list(
     from nanobot.channels.registry import discover_plugins
     from nanobot.config.loader import load_config, set_config_path
 
+    config_path, _ = resolve_launch_selectors(config_path, None)
     resolved_config_path = Path(config_path).expanduser().resolve() if config_path else None
     if resolved_config_path is not None:
         set_config_path(resolved_config_path)
@@ -461,6 +468,7 @@ def plugins_enable(
     """Enable a nanobot feature."""
     from nanobot.config.loader import get_config_path, set_config_path
 
+    config_path, _ = resolve_launch_selectors(config_path, None)
     resolved_config_path = Path(config_path).expanduser().resolve() if config_path else None
     if resolved_config_path is not None:
         set_config_path(resolved_config_path)
@@ -489,6 +497,7 @@ def plugins_disable(
     """Disable a nanobot channel feature."""
     from nanobot.config.loader import get_config_path, set_config_path
 
+    config_path, _ = resolve_launch_selectors(config_path, None)
     resolved_config_path = Path(config_path).expanduser().resolve() if config_path else None
     if resolved_config_path is not None:
         set_config_path(resolved_config_path)
@@ -510,16 +519,21 @@ def status(
     workspace: str | None = typer.Option(None, "--workspace", "-w", help="Workspace directory"),
 ):
     """Show nanobot status."""
+    from nanobot.config.home import get_selected_home_path
+
+    selected_home = get_selected_home_path()
     config_path, loaded = _load_inspection_config(config=config, workspace=workspace)
     workspace_path = loaded.workspace_path
 
     console.print(f"{__logo__} nanobot Status\n")
 
-    console.print(f"Config: {config_path} {'[green]✓[/green]' if config_path.exists() else '[red]✗[/red]'}")
-    console.print(
-        f"Workspace: {workspace_path} "
-        f"{'[green]✓[/green]' if workspace_path.exists() else '[red]✗[/red]'}"
-    )
+    if selected_home is not None:
+        console.print(Text(f"Home: {selected_home}"), soft_wrap=True)
+    for label, path in (("Config", config_path), ("Workspace", workspace_path)):
+        line = Text(f"{label}: {path} ")
+        exists = path.exists()
+        line.append("✓" if exists else "✗", style="green" if exists else "red")
+        console.print(line, soft_wrap=True)
 
     if config_path.exists():
         from nanobot.config.errors import ConfigLoadError
@@ -565,7 +579,13 @@ def status(
 
         if provider_ready:
             console.print()
-            console.print('Next: [cyan]nanobot agent -m "Hello!"[/cyan]')
+            if selected_home is not None:
+                import shlex
+
+                next_cmd = shlex.join(["nanobot", "--home", str(selected_home), "agent", "-m", "Hello!"])
+                console.print(f"Next: [cyan]{escape(next_cmd)}[/cyan]", soft_wrap=True)
+            else:
+                console.print('Next: [cyan]nanobot agent -m "Hello!"[/cyan]')
             console.print(
                 "[dim]Status does not call the model or verify network access and credentials.[/dim]"
             )

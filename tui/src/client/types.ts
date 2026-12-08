@@ -85,6 +85,19 @@ export interface RuntimeControls {
   canUseFullAccess: boolean
 }
 
+export type UserEditInput = {
+  text: string
+  turn_id?: string
+  input_id?: string
+  projection_id?: string
+  media_urls?: readonly unknown[]
+  cli_apps?: readonly unknown[]
+  mcp_presets?: readonly unknown[]
+  session_mentions?: readonly unknown[]
+  provenance?: { session_message?: unknown }
+  source?: unknown
+}
+
 export type InboundEvent =
   | { event: "ready"; chat_id: string; client_id: string }
   | {
@@ -102,21 +115,23 @@ export type InboundEvent =
       active_turn_id?: string
       started_at?: number
     }
-  | {
+  | { event: "history_invalidated"; chat_id: string }
+  | (Omit<UserEditInput, "media_urls"> & {
       event: "user_message"
       chat_id: string
-      text: string
-      turn_id?: string
       active_turn_id?: string
       starts_turn: boolean
       started_at?: number
       media_urls?: MediaAttachment[]
-    }
+      editSourceId?: string
+    })
   | {
       event: "message"
       chat_id: string
       text: string
       render_as?: "text"
+      side_channel?: true
+      command_result?: unknown
       kind?: "tool_hint" | "progress" | "reasoning"
       tool_events?: ToolProgressEvent[]
       turn_id?: string
@@ -190,6 +205,7 @@ export type OutboundEvent =
       content: string
       turn_id: string
       webui: true
+      locale?: string
       workspace_scope?: WorkspaceScopePayload
       media?: import("../../../packages/client-events/attachments").AttachmentReference[]
       cli_apps?: Array<{ name: string }>
@@ -228,10 +244,11 @@ export type ApiReauthenticator = (
 ) => Promise<GatewayApiConnection>
 
 export interface HistoryMessage {
-  role: "user" | "assistant" | "activity"
+  role: "user" | "assistant" | "activity" | "error"
   content: string
   renderAs?: "text"
   turnId?: string
+  editSourceId?: string
   media?: MediaAttachment[]
   toolEvents?: ToolProgressEvent[]
   fileEdits?: FileEditEvent[]

@@ -17,6 +17,7 @@ from nanobot.session.summary import (
 
 if TYPE_CHECKING:
     from nanobot.agent.memory import Consolidator
+    from nanobot.config.live_settings import SettingsStore
     from nanobot.utils.llm_runtime import LLMRuntime
 
 SessionEventFactory = Callable[[str], EventSink]
@@ -27,14 +28,14 @@ class AutoCompact:
         self,
         sessions: SessionManager,
         consolidator: Consolidator,
-        session_ttl_minutes: int = 0,
+        settings_store: SettingsStore,
         bind_events: SessionEventFactory | None = None,
         *,
         session_lock: Callable[[str], asyncio.Lock],
     ):
         self.sessions = sessions
         self.consolidator = consolidator
-        self._ttl = session_ttl_minutes
+        self._settings_store = settings_store
         self._archiving: set[str] = set()
         self._summaries: dict[str, SessionSummary] = {}
         self._bind_events = bind_events
@@ -42,11 +43,12 @@ class AutoCompact:
 
     @property
     def enabled(self) -> bool:
-        return self._ttl > 0
+        return self._settings_store.current.session_ttl_minutes > 0
 
     def _is_expired(self, ts: datetime | str | None,
                     now: datetime | None = None) -> bool:
-        if not self.enabled or not ts:
+        ttl = self._settings_store.current.session_ttl_minutes
+        if ttl <= 0 or not ts:
             return False
         try:
             if isinstance(ts, str):
@@ -57,10 +59,9 @@ class AutoCompact:
             else:
                 idle_seconds = (current - ts).total_seconds()
         except (OSError, OverflowError, TypeError, ValueError):
-            # list_sessions() forwards raw persisted metadata; an unusable value
-            # must not escape the idle scan and stop the agent loop.
+            # An unusable persisted timestamp must not stop the idle scan.
             return False
-        return idle_seconds >= self._ttl * 60
+        return idle_seconds >= ttl * 60
 
     async def check_expired(
         self,
@@ -73,8 +74,7 @@ class AutoCompact:
             return
         now = datetime.now()
         active_keys = set(active_session_keys)
-        for info in await self.sessions.state.list_sessions():
-            key = info.get("key", "")
+        for key, updated_at in await self.sessions.state.list_session_activity():
             if (
                 not key
                 or is_dream_session(key)
@@ -82,7 +82,7 @@ class AutoCompact:
                 or key in self._archiving
             ):
                 continue
-            if key in active_keys or not self._is_expired(info.get("updated_at"), now):
+            if key in active_keys or not self._is_expired(updated_at, now):
                 continue
             if not await self.sessions.state.has_unarchived_messages(key):
                 continue
@@ -123,6 +123,10 @@ class AutoCompact:
             logger.exception("Auto-compact: failed for {}", key)
         finally:
             self._archiving.discard(key)
+
+    def discard_summary(self, key: str) -> None:
+        """A replaced history must reload its retained summary from the owner."""
+        self._summaries.pop(key, None)
 
     async def prepare_session(
         self,

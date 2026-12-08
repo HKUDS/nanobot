@@ -25,6 +25,9 @@ def _cron_history_text(trigger: Mapping[str, Any]) -> str | None:
 CRON_AUTOMATION_SPEC = AutomationTurnSpec(
     kind="cron",
     trigger_meta_key=CRON_TRIGGER_META,
+    definition_id_field="job_id",
+    run_id_field="run_id",
+    defer_flag=CRON_DEFER_UNTIL_IDLE_META,
     legacy_history_meta_key=CRON_HISTORY_META,
     history_fields={
         "cron_job_id": "job_id",
@@ -36,28 +39,8 @@ CRON_AUTOMATION_SPEC = AutomationTurnSpec(
 )
 
 
-def cron_trigger(metadata: Mapping[str, Any] | None) -> dict[str, Any] | None:
-    """Return structured cron trigger metadata when present."""
-    return automation_trigger(metadata, CRON_AUTOMATION_SPEC)
-
-
 def is_cron_turn(metadata: Mapping[str, Any] | None) -> bool:
-    return cron_trigger(metadata) is not None
-
-
-def defer_cron_until_session_idle(metadata: Mapping[str, Any] | None) -> bool:
-    return bool(
-        is_cron_turn(metadata)
-        and (metadata or {}).get(CRON_DEFER_UNTIL_IDLE_META) is True
-    )
-
-
-def cron_run_id(metadata: Mapping[str, Any] | None) -> str | None:
-    trigger = cron_trigger(metadata)
-    if not trigger:
-        return None
-    value = trigger.get("run_id")
-    return value if isinstance(value, str) and value else None
+    return automation_trigger(metadata, CRON_AUTOMATION_SPEC) is not None
 
 
 def is_bound_cron_job(job: CronJob) -> bool:

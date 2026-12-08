@@ -7,12 +7,13 @@ Adding a new provider:
   Done. Env vars, config matching, status display all derive from here.
 
 Order matters — it controls match priority and fallback. Gateways first.
-Every entry writes out all fields so you can copy-paste as a template.
+OpenAI-compatible gateway entries share adapter defaults; list routing exceptions explicitly.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from pydantic.alias_generators import to_snake
@@ -66,6 +67,7 @@ class ProviderSpec:
     request_apis: tuple[ProviderAPI, ...]
     display_name: str = ""  # shown in `nanobot status`
     model_catalog: str = "auto"  # WebUI model-list source, including builtin/hybrid
+    model_catalog_types: tuple[str, ...] = ()  # supported types in the provider's /models response
     builtin_models: tuple[ProviderModelSpec, ...] = ()
     settings_alias_for: str = ""  # compatibility alias grouped under this provider in Settings
 
@@ -236,6 +238,19 @@ KIMI_K3_MODELS: frozenset[str] = frozenset({
 
 _DEEPSEEK_REASONING_EFFORTS = ("none", "low", "high", "max")
 
+_openai_gateway = partial(ProviderSpec, is_gateway=True, request_apis=("chat_completions", "responses"))
+
+# OpenCode Zen aliases share the endpoint, credentials, and wire model naming.
+_OPENCODE_ZEN = _openai_gateway(
+    name="opencode",
+    keywords=("opencode/", "opencode", "opencode-zen", "opencode_zen"),
+    env_key="OPENCODE_API_KEY",
+    display_name="OpenCode Zen",
+    detect_by_base_keyword="opencode.ai/zen",
+    default_api_base="https://opencode.ai/zen/v1",
+    strip_model_prefixes=("opencode", "opencode_zen", "opencode-zen"),
+)
+
 PROVIDERS: tuple[ProviderSpec, ...] = (
     ProviderSpec(
         name="custom",
@@ -280,95 +295,72 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         is_direct=True,
     ),
     # Gateways can route any model, so they win in fallback.
-    ProviderSpec(
+    _openai_gateway(
         name="openrouter",
         keywords=("openrouter",),
         env_key="OPENROUTER_API_KEY",
-        request_apis=("chat_completions", "responses"),
         display_name="OpenRouter",
-        backend="openai_compat",
-        is_gateway=True,
         detect_by_key_prefix="sk-or-",
         detect_by_base_keyword="openrouter",
         default_api_base="https://openrouter.ai/api/v1",
         supports_prompt_caching=True,
         gateway_reasoning_style="reasoning_effort",
     ),
-    ProviderSpec(
+    _openai_gateway(
         name="orcarouter",
         keywords=("orcarouter",),
         env_key="ORCAROUTER_API_KEY",
-        request_apis=("chat_completions", "responses"),
         display_name="OrcaRouter",
-        backend="openai_compat",
-        is_gateway=True,
         detect_by_key_prefix="sk-orca-",
         detect_by_base_keyword="orcarouter",
         default_api_base="https://api.orcarouter.ai/v1",
     ),
-    ProviderSpec(
+    _openai_gateway(
         name="shengsuanyun",
         keywords=("shengsuanyun",),
         env_key="SHENGSUANYUN_API_KEY",
-        request_apis=("chat_completions", "responses"),
         display_name="ShengSuanYun Router",
-        is_gateway=True,
         default_api_base="https://router.shengsuanyun.com/api/v1",
         accepts_legacy_custom_config=True,
         strip_model_prefixes=("shengsuanyun",),
     ),
     # Eden AI: OpenAI-compatible gateway. Models use the "provider/model"
     # naming scheme (e.g. "anthropic/claude-sonnet-4-5"); the full id is sent upstream.
-    ProviderSpec(
+    _openai_gateway(
         name="edenai",
         keywords=("edenai",),
         env_key="EDENAI_API_KEY",
-        request_apis=("chat_completions", "responses"),
         display_name="Eden AI",
-        backend="openai_compat",
-        is_gateway=True,
         detect_by_base_keyword="edenai",
         default_api_base="https://api.edenai.run/v3",
     ),
-    # OpenCode Zen: OpenAI-compatible chat-completions gateway for coding models.
-    # models.dev/OpenCode use provider id "opencode" and model ids like
-    # "opencode/<model>"; send the bare model upstream.
-    ProviderSpec(
-        name="opencode",
-        keywords=("opencode/", "opencode", "opencode-zen", "opencode_zen"),
-        env_key="OPENCODE_API_KEY",
-        request_apis=("chat_completions", "responses"),
-        display_name="OpenCode Zen",
-        backend="openai_compat",
-        is_gateway=True,
-        detect_by_base_keyword="opencode.ai/zen",
-        default_api_base="https://opencode.ai/zen/v1",
-        strip_model_prefixes=("opencode", "opencode_zen", "opencode-zen"),
+    # Keep the built-in key distinct from existing custom providers named aimlapi.
+    # The gateway's catalog IDs, including aimlapi/dynamic-router, are sent unchanged.
+    _openai_gateway(
+        name="aimlapi_gateway",
+        keywords=("aimlapi_gateway",),
+        env_key="AIMLAPI_API_KEY",
+        request_apis=("chat_completions",),
+        display_name="aimlapi.com",
+        default_api_base="https://api.aimlapi.com/v1",
+        strip_model_prefixes=("aimlapi_gateway",),
+        model_catalog_types=("openai/chat-completions",),
     ),
+    _OPENCODE_ZEN,
     # Compatibility alias for configs that already used providers.opencodeZen.
-    ProviderSpec(
+    replace(
+        _OPENCODE_ZEN,
         name="opencode_zen",
         keywords=("opencode/", "opencode_zen", "opencode-zen"),
-        env_key="OPENCODE_API_KEY",
-        request_apis=("chat_completions", "responses"),
-        display_name="OpenCode Zen",
         settings_alias_for="opencode",
-        backend="openai_compat",
-        is_gateway=True,
-        detect_by_base_keyword="opencode.ai/zen",
-        default_api_base="https://opencode.ai/zen/v1",
-        strip_model_prefixes=("opencode", "opencode_zen", "opencode-zen"),
     ),
     # OpenCode Go: low-cost gateway with model-specific request API routing.
     # OpenCode's own config uses "opencode-go/<model>"; send the bare model upstream.
-    ProviderSpec(
+    _openai_gateway(
         name="opencode_go",
         keywords=("opencode-go", "opencode_go"),
         env_key="OPENCODE_API_KEY",
-        request_apis=("chat_completions", "responses"),
         display_name="OpenCode Go",
-        backend="openai_compat",
-        is_gateway=True,
         detect_by_base_keyword="opencode.ai/zen/go",
         default_api_base="https://opencode.ai/zen/go/v1",
         strip_model_prefixes=("opencode-go", "opencode_go"),
@@ -377,78 +369,60 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
             allows_chat_fallback=False,
         ),
     ),
-    ProviderSpec(
+    _openai_gateway(
         name="huggingface",
         keywords=("huggingface", "hugging-face"),
         env_key="HF_TOKEN",
-        request_apis=("chat_completions", "responses"),
         display_name="Hugging Face",
-        backend="openai_compat",
-        is_gateway=True,
         detect_by_key_prefix="hf_",
         detect_by_base_keyword="huggingface",
         default_api_base="https://router.huggingface.co/v1",
     ),
-    ProviderSpec(
+    _openai_gateway(
         name="skywork",
         keywords=("skywork", "skyclaw", "apifree"),
         env_key="SKYWORK_API_KEY",
-        request_apis=("chat_completions", "responses"),
         display_name="Skywork",
         model_catalog="official",
-        backend="openai_compat",
         env_extras=(("APIFREE_API_KEY", "{api_key}"),),
-        is_gateway=True,
         detect_by_base_keyword="apifree.ai",
         default_api_base="https://api.apifree.ai/agent/v1",
     ),
     # strip_model_prefix=True: doesn't understand "anthropic/claude-3",
     # strips to bare "claude-3".
-    ProviderSpec(
+    _openai_gateway(
         name="aihubmix",
         keywords=("aihubmix",),
         env_key="OPENAI_API_KEY",
-        request_apis=("chat_completions", "responses"),
         display_name="AiHubMix",
-        backend="openai_compat",
-        is_gateway=True,
         detect_by_base_keyword="aihubmix",
         default_api_base="https://aihubmix.com/v1",
         strip_model_prefix=True,
     ),
     # SiliconFlow (硅基流动): OpenAI-compatible gateway, model names keep org prefix
-    ProviderSpec(
+    _openai_gateway(
         name="siliconflow",
         keywords=("siliconflow",),
         env_key="OPENAI_API_KEY",
-        request_apis=("chat_completions", "responses"),
         display_name="SiliconFlow",
-        backend="openai_compat",
-        is_gateway=True,
         detect_by_base_keyword="siliconflow",
         default_api_base="https://api.siliconflow.cn/v1",
     ),
 
-    ProviderSpec(
+    _openai_gateway(
         name="novita",
         keywords=("novita",),
         env_key="NOVITA_API_KEY",
-        request_apis=("chat_completions", "responses"),
         display_name="Novita AI",
-        backend="openai_compat",
-        is_gateway=True,
         detect_by_base_keyword="novita",
         default_api_base="https://api.novita.ai/openai",
     ),
 
-    ProviderSpec(
+    _openai_gateway(
         name="volcengine",
         keywords=("volcengine", "volces", "ark"),
         env_key="OPENAI_API_KEY",
-        request_apis=("chat_completions", "responses"),
         display_name="VolcEngine",
-        backend="openai_compat",
-        is_gateway=True,
         detect_by_base_keyword="volces",
         default_api_base="https://ark.cn-beijing.volces.com/api/v3",
         thinking_style="thinking_type",
@@ -456,28 +430,22 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
     ),
 
     # VolcEngine Coding Plan (火山引擎 Coding Plan): same key as volcengine
-    ProviderSpec(
+    _openai_gateway(
         name="volcengine_coding_plan",
         keywords=("volcengine-plan",),
         env_key="OPENAI_API_KEY",
-        request_apis=("chat_completions", "responses"),
         display_name="VolcEngine Coding Plan",
-        backend="openai_compat",
-        is_gateway=True,
         default_api_base="https://ark.cn-beijing.volces.com/api/coding/v3",
         strip_model_prefix=True,
         thinking_style="thinking_type",
         supports_max_completion_tokens=True,
     ),
 
-    ProviderSpec(
+    _openai_gateway(
         name="byteplus",
         keywords=("byteplus",),
         env_key="OPENAI_API_KEY",
-        request_apis=("chat_completions", "responses"),
         display_name="BytePlus",
-        backend="openai_compat",
-        is_gateway=True,
         detect_by_base_keyword="bytepluses",
         default_api_base="https://ark.ap-southeast.bytepluses.com/api/v3",
         strip_model_prefix=True,
@@ -485,14 +453,11 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
     ),
 
     # BytePlus Coding Plan: same key as byteplus
-    ProviderSpec(
+    _openai_gateway(
         name="byteplus_coding_plan",
         keywords=("byteplus-plan",),
         env_key="OPENAI_API_KEY",
-        request_apis=("chat_completions", "responses"),
         display_name="BytePlus Coding Plan",
-        backend="openai_compat",
-        is_gateway=True,
         default_api_base="https://ark.ap-southeast.bytepluses.com/api/coding/v3",
         strip_model_prefix=True,
         thinking_style="thinking_type",
@@ -715,14 +680,11 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         default_api_base="https://dashscope.aliyuncs.com/compatible-mode/v1",
         thinking_style="enable_thinking",
     ),
-    ProviderSpec(
+    _openai_gateway(
         name="modelscope",
         keywords=("modelscope",),
         env_key="MODELSCOPE_API_KEY",
-        request_apis=("chat_completions", "responses"),
         display_name="ModelScope",
-        backend="openai_compat",
-        is_gateway=True,
         detect_by_base_keyword="modelscope",
         default_api_base="https://api-inference.modelscope.cn/v1",
         strip_model_prefixes=("modelscope",),
@@ -744,7 +706,6 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
             ("kimi-k2.7-code-highspeed", {"temperature": 1.0}),
         ),
     ),
-    # Kimi Coding Plan — Anthropic Messages API at api.kimi.com/coding
     # sk-kimi-* keys; requires User-Agent: claude-code/0.1.0 header.
     ProviderSpec(
         name="kimi_coding",
@@ -766,6 +727,16 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         default_api_base="https://api.minimax.io/v1",
         thinking_style="reasoning_split",
         builtin_models=(
+            ProviderModelSpec(
+                id="MiniMax-M4",
+                label="MiniMax-M4",
+                aliases=("minimax-m4",),
+                context_window=1_000_000,
+                max_output_tokens=131_072,
+                reasoning_efforts=("low", "medium", "high", "xhigh", "max"),
+                default_reasoning_effort="max",
+                input_modalities=("text", "image"),
+            ),
             ProviderModelSpec(
                 id="MiniMax-M3.1-Flash",
                 label="MiniMax-M3.1-Flash",
@@ -910,7 +881,6 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         is_local=True,
         default_api_base="http://localhost:8000/v3",
     ),
-    # Keys start with "nvapi-", base URL at integrate.api.nvidia.com
     ProviderSpec(
         name="nvidia",
         keywords=("nvidia", "nemotron", "nvapi"),

@@ -31,7 +31,6 @@ export function WeixinConnectFlow({
       idleLabel={authExpired ? scanAgainLabel : idleLabel}
       connectRequestId={connectRequestId}
       autoStart={!feature.configured || authExpired}
-      minimalPending
       forceOnRepeat
       onFeaturesUpdate={onFeaturesUpdate}
       pausePolling={isVerificationChallenge}

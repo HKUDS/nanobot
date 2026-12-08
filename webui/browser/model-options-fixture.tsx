@@ -74,7 +74,8 @@ const base = loadCodexCatalog
   ? preset("Review", "openai_codex", "openai-codex/gpt-6.2-sol", "xhigh", ["low", "medium", "high"], { default: false, ultrafast_supported: true })
   : group.id === "oauth" ? (params.has("ultrafast") ? ultrafastCodex : standardCodex) : group.presets[0]!;
 const extraPresets = params.has("many-presets")
-  ? Array.from({ length: 12 }, (_, index) => preset(`Example ${index + 1}`, "openai_codex", "gpt-6.2-sol"))
+  ? [preset("Multilingual document analysis with a large context window", "openai_codex", "gpt-6.2-sol"),
+    ...Array.from({ length: 12 }, (_, index) => preset(`Example ${index + 1}`, "openai_codex", "gpt-6.2-sol"))]
   : [];
 const settings: SettingsPayload = {
   ...baseSettings,
@@ -145,7 +146,10 @@ export function ModelOptionsFixture() {
       if (frame.type !== "message") return;
       if (!frame.content.startsWith("/")) setSent(frame.model_options);
       queueMicrotask(() => {
-        preview.receive({ event: "message", chat_id: frame.chat_id, turn_id: frame.turn_id, text: "Fixture message accepted." });
+        const preset = frame.content.startsWith("/model ") ? frame.content.slice(7) : null;
+        preview.receive({ event: "message", chat_id: frame.chat_id, turn_id: frame.turn_id, text: "Fixture message accepted.",
+          ...(preset && { side_channel: true, command_result: { command: "/model", switched_preset: preset } }),
+        });
         preview.receive({ event: "turn_end", chat_id: frame.chat_id, turn_id: frame.turn_id });
       });
     });

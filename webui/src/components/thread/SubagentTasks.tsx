@@ -1,16 +1,17 @@
 import {
-  StopIcon,
-  QueuedTaskIcon,
-  StoppingTaskIcon,
   CancelledTaskIcon,
+  ErrorTaskIcon,
   IncompleteTaskIcon,
   InterruptedTaskIcon,
-  ErrorTaskIcon,
-} from "@/components/icons/product-icons";
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+  QueuedTaskIcon,
+  StopIcon,
+  StoppingTaskIcon,
+} from "@/icons";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
+import { FloatingPortalContext } from "@/components/ui/floating-portal";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { HoverHint } from "@/components/ui/hover-hint";
 import { SubagentThread } from "@/components/thread/SubagentThread";
@@ -65,7 +66,7 @@ export function SubagentTasksProvider({ client, sessionKey, token, enabled, live
   const mounted = useRef(true);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const buttons = useRef(new Map<string, HTMLButtonElement>());
-  const detailPanel = useRef<HTMLDivElement | null>(null);
+  const [detailPanel, setDetailPanel] = useState<HTMLDivElement | null>(null);
   const taskRef = useRef(tasks);
   taskRef.current = tasks;
   const windowScope = { turnIds };
@@ -181,7 +182,7 @@ export function SubagentTasksProvider({ client, sessionKey, token, enabled, live
 
   useEffect(() => { refreshRef.current?.(false); }, [windowKey]);
 
-  const stop = async (task: SubagentTaskSnapshot) => {
+  const stop = useCallback(async (task: SubagentTaskSnapshot) => {
     if (!sessionKey) return;
     const generation = scopeGeneration.current;
     setStoppingId(task.task_id);
@@ -195,29 +196,42 @@ export function SubagentTasksProvider({ client, sessionKey, token, enabled, live
     } finally {
       if (mounted.current && generation === scopeGeneration.current) setStoppingId(null);
     }
-  };
+  }, [client, sessionKey, t]);
+  const openTask = useCallback((task: SubagentTaskSnapshot, target: HTMLButtonElement | null) => {
+    trigger.current = target;
+    setSelectedId(task.task_id);
+  }, []);
+  const registerButton = useCallback((key: string, button: HTMLButtonElement | null, previous?: HTMLButtonElement | null) => {
+    if (button) buttons.current.set(key, button);
+    else if (buttons.current.get(key) === previous) buttons.current.delete(key);
+  }, []);
   const selected = enabled && active && paneVisible ? tasks.find((task) => task.task_id === selectedId) : undefined;
   const canStopSelected = selected?.state === "queued" || selected?.state === "running";
-  const value: TaskContext = {
-    sessionKey, available: enabled && active && paneVisible, detailOpen: !!selected,
-    tasks: enabled ? tasks : [],
-    stopError: enabled ? stopError : null, stoppingId,
-    open: (task, target) => { trigger.current = target; setSelectedId(task.task_id); }, stop,
-    register: (key, button, previous) => {
-      if (button) buttons.current.set(key, button);
-      else if (buttons.current.get(key) === previous) buttons.current.delete(key);
-    },
-  };
+  const available = enabled && active && paneVisible;
+  const detailOpen = !!selected;
+  const visibleTasks = useMemo(() => (enabled ? tasks : []), [enabled, tasks]);
+  const visibleStopError = enabled ? stopError : null;
+  const value = useMemo<TaskContext>(() => ({
+    sessionKey,
+    available,
+    detailOpen,
+    tasks: visibleTasks,
+    stopError: visibleStopError,
+    stoppingId,
+    open: openTask,
+    stop,
+    register: registerButton,
+  }), [sessionKey, available, detailOpen, visibleTasks, visibleStopError, stoppingId, openTask, stop, registerButton]);
 
   return <TasksContext.Provider value={value}>
       {children}
       <Sheet open={!!selected} onOpenChange={(open) => { if (!open) setSelectedId(null); }}>
-        <SheetContent ref={detailPanel} tabIndex={-1}
+        <SheetContent ref={setDetailPanel} tabIndex={-1}
           className="w-[calc(100vw-1rem)] gap-0 p-0 sm:w-[min(32rem,calc(100vw-1rem))] sm:max-w-none"
           closeButtonClassName="right-2 top-2 grid h-11 w-11 place-items-center rounded-full sm:right-3 sm:top-3 sm:h-9 sm:w-9"
           onOpenAutoFocus={(event) => {
             event.preventDefault();
-            detailPanel.current?.focus({ preventScroll: true });
+            if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus({ preventScroll: true });
           }}
           onCloseAutoFocus={(event) => {
           event.preventDefault();
@@ -247,12 +261,11 @@ export function SubagentTasksProvider({ client, sessionKey, token, enabled, live
           </div>
           {canStopSelected && stopError ? <p role="alert" className="px-5 pt-3 text-xs text-destructive">{stopError}</p> : null}
           {selected && sessionKey ? <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-5">
-            {selected.state === "interrupted" || selected.error ? <div className="space-y-2 px-5 pb-4 text-sm">
-              {selected.state === "interrupted" ? <p className="text-muted-foreground">{t("thread.subagents.interruptedHelp")}</p> : null}
-              {selected.error ? <p role="alert" className="whitespace-pre-wrap break-words text-destructive">{selected.error}</p> : null}
-            </div> : null}
-            <SubagentThread key={`${sessionKey}:${selected.task_id}`} token={token} sessionKey={sessionKey}
-              task={selected} historyEnabled={historyEnabled} isStreaming={isActiveSubagentTask(selected)} />
+            {selected.error ? <p role="alert" className="whitespace-pre-wrap break-words px-5 pb-4 text-sm text-destructive">{selected.error}</p> : null}
+            <FloatingPortalContext.Provider value={detailPanel}>
+              <SubagentThread key={`${sessionKey}:${selected.task_id}`} token={token} sessionKey={sessionKey}
+                task={selected} historyEnabled={historyEnabled} isStreaming={isActiveSubagentTask(selected)} />
+            </FloatingPortalContext.Provider>
           </div> : null}
         </SheetContent>
       </Sheet>

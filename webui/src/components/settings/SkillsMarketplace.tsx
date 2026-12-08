@@ -1,12 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  Check,
-  Info,
-  ExternalLink,
-  Loader2,
-  PackagePlus,
-  ShieldAlert,
-} from "lucide-react";
+import { LoadingRing } from "@/components/ui/loading-ring";
+import { Check, ExternalLink, Info, PackagePlus, ShieldAlert } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { SkeletonStatus } from "@/components/settings/shared/SkeletonStatus";
@@ -158,7 +152,7 @@ export function SkillsMarketplace({
         .finally(() => {
           if (!cancelled) setLoading(false);
         });
-    }, 300);
+    }, 250);
 
     return () => {
       cancelled = true;
@@ -200,9 +194,9 @@ export function SkillsMarketplace({
       {loading ? <span className="sr-only" role="status">{t("settings.skills.marketplaceSearching")}</span> : null}
 
       {error || installError ? (
-        <div role="alert" className="rounded-control bg-destructive/10 px-3 py-2.5 text-[13px] text-destructive">
+        <p role="alert" className="px-1 text-[13px] leading-5 text-destructive">
           {installError || error}
-        </div>
+        </p>
       ) : null}
 
       {(query.trim().length < 2 ? visibleTrending : visibleResults).some((skill) =>
@@ -547,7 +541,7 @@ function MarketplaceSkillRow({
         }
       >
         {isInstalling ? (
-          <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden />
+          <LoadingRing className="h-4 w-4" />
         ) : installed ? (
           <Check className="h-4 w-4" aria-hidden />
         ) : conflict ? (

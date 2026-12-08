@@ -2,11 +2,10 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
-import pytest
 from openai.types.chat import ChatCompletionChunk
 from openai.types.chat.chat_completion_chunk import Choice, ChoiceDelta
 
-from nanobot.config.schema import ProvidersConfig
+from nanobot.config.schema import Config, ProvidersConfig
 from nanobot.providers.openai_compat_provider import OpenAICompatProvider
 from nanobot.providers.registry import PROVIDERS, find_by_name
 
@@ -22,22 +21,14 @@ def _mistral_provider(default_model: str = "mistral-medium-3-5") -> OpenAICompat
         )
 
 
-def test_mistral_config_field_exists() -> None:
-    config = ProvidersConfig()
-    assert hasattr(config, "mistral")
+def test_mistral_config_registry_and_keyword_routing() -> None:
+    assert hasattr(ProvidersConfig(), "mistral")
 
-
-def test_mistral_provider_in_registry() -> None:
     specs = {s.name: s for s in PROVIDERS}
     assert "mistral" in specs
-
     mistral = specs["mistral"]
     assert mistral.env_key == "MISTRAL_API_KEY"
     assert mistral.default_api_base == "https://api.mistral.ai/v1"
-
-
-def test_mistral_keyword_match_covers_model_families() -> None:
-    from nanobot.config.schema import Config
 
     for model in (
         "mistral-large-latest",
@@ -53,214 +44,105 @@ def test_mistral_keyword_match_covers_model_families() -> None:
         assert config.get_provider_name(model) == "mistral", model
 
 
-@pytest.mark.parametrize(
-    "model, effort",
-    [
-        pytest.param("mistral-medium-3-5", "low", id="low_remaps_to_none_omitted"),
-        pytest.param("mistral-vibe-cli-latest", "minimal", id="minimal_remaps_to_none_omitted"),
-    ],
-)
-def test_mistral_omits_low_reasoning_effort(model, effort) -> None:
+def test_mistral_and_magistral_reasoning_effort_mapping() -> None:
     p = _mistral_provider()
-    kwargs = p._build_kwargs(
-        messages=[{"role": "user", "content": "hi"}],
-        tools=None,
-        model=model,
-        max_tokens=64,
-        temperature=0.5,
-        reasoning_effort=effort,
-        tool_choice=None,
-    )
-    assert "reasoning_effort" not in kwargs
 
+    for model, effort in (("mistral-medium-3-5", "low"), ("mistral-vibe-cli-latest", "minimal")):
+        kwargs = p._build_kwargs(
+            messages=[{"role": "user", "content": "hi"}],
+            tools=None, model=model, max_tokens=64, temperature=0.5,
+            reasoning_effort=effort, tool_choice=None,
+        )
+        assert "reasoning_effort" not in kwargs, f"{model}/{effort}"
 
-@pytest.mark.parametrize(
-    "effort",
-    [
-        pytest.param("medium", id="medium_remaps_to_high"),
-        pytest.param("high", id="high_passes_through"),
-    ],
-)
-def test_mistral_uses_high_reasoning_effort(effort) -> None:
-    p = _mistral_provider()
-    kwargs = p._build_kwargs(
-        messages=[{"role": "user", "content": "hi"}],
-        tools=None,
-        model="mistral-medium-3-5",
-        max_tokens=64,
-        temperature=0.5,
-        reasoning_effort=effort,
-        tool_choice=None,
-    )
-    assert kwargs["reasoning_effort"] == "high"
+    for effort in ("medium", "high"):
+        kwargs = p._build_kwargs(
+            messages=[{"role": "user", "content": "hi"}],
+            tools=None, model="mistral-medium-3-5", max_tokens=64, temperature=0.5,
+            reasoning_effort=effort, tool_choice=None,
+        )
+        assert kwargs["reasoning_effort"] == "high", effort
 
-
-def test_magistral_strips_reasoning_effort() -> None:
-    p = _mistral_provider()
     for effort in ("low", "medium", "high", "minimal"):
         kwargs = p._build_kwargs(
             messages=[{"role": "user", "content": "hi"}],
-            tools=None,
-            model="magistral-medium-latest",
-            max_tokens=64,
-            temperature=0.5,
-            reasoning_effort=effort,
-            tool_choice=None,
+            tools=None, model="magistral-medium-latest", max_tokens=64, temperature=0.5,
+            reasoning_effort=effort, tool_choice=None,
         )
         assert "reasoning_effort" not in kwargs, effort
 
 
-def test_extract_thinking_content_from_mistral_response() -> None:
+def test_mistral_thinking_extraction_and_streaming_chunks() -> None:
     p = _mistral_provider()
-    response = {
-        "choices": [
-            {
-                "finish_reason": "stop",
-                "message": {
-                    "role": "assistant",
-                    "content": [
-                        {
-                            "type": "thinking",
-                            "thinking": [
-                                {"type": "text", "text": "Let me think..."}
-                            ],
-                            "closed": True,
-                        },
-                        {"type": "text", "text": "Final answer is 35."},
-                    ],
-                },
-            }
-        ],
+
+    # Text + thinking
+    parsed_text = p._parse({
+        "choices": [{
+            "finish_reason": "stop",
+            "message": {
+                "role": "assistant",
+                "content": [
+                    {"type": "thinking", "thinking": [{"type": "text", "text": "Let me think..."}], "closed": True},
+                    {"type": "text", "text": "Final answer is 35."},
+                ],
+            },
+        }],
         "usage": {"prompt_tokens": 10, "completion_tokens": 20, "total_tokens": 30},
-    }
-    parsed = p._parse(response)
-    assert parsed.content == "Final answer is 35."
-    assert parsed.reasoning_content == "Let me think..."
+    })
+    assert parsed_text.content == "Final answer is 35."
+    assert parsed_text.reasoning_content == "Let me think..."
 
+    # Tool calls + thinking
+    parsed_tc = p._parse({
+        "choices": [{
+            "finish_reason": "tool_calls",
+            "message": {
+                "role": "assistant",
+                "tool_calls": [{
+                    "id": "abc123def",
+                    "type": "function",
+                    "function": {"name": "get_weather", "arguments": '{"city": "Paris"}'},
+                }],
+                "content": [{"type": "thinking", "thinking": [{"type": "text", "text": "I should call get_weather."}]}],
+            },
+        }],
+    })
+    assert parsed_tc.content in (None, "")
+    assert parsed_tc.reasoning_content == "I should call get_weather."
+    assert len(parsed_tc.tool_calls) == 1
+    assert parsed_tc.tool_calls[0].name == "get_weather"
+    assert parsed_tc.tool_calls[0].arguments == {"city": "Paris"}
 
-def test_extract_thinking_content_with_tool_calls() -> None:
-    p = _mistral_provider()
-    response = {
-        "choices": [
-            {
-                "finish_reason": "tool_calls",
-                "message": {
-                    "role": "assistant",
-                    "tool_calls": [
-                        {
-                            "id": "abc123def",
-                            "type": "function",
-                            "function": {
-                                "name": "get_weather",
-                                "arguments": '{"city": "Paris"}',
-                            },
-                        }
-                    ],
-                    "content": [
-                        {
-                            "type": "thinking",
-                            "thinking": [
-                                {"type": "text", "text": "I should call get_weather."}
-                            ],
-                        }
-                    ],
-                },
-            }
-        ],
-    }
-    parsed = p._parse(response)
-    assert parsed.content in (None, "")
-    assert parsed.reasoning_content == "I should call get_weather."
-    assert len(parsed.tool_calls) == 1
-    assert parsed.tool_calls[0].name == "get_weather"
-    assert parsed.tool_calls[0].arguments == {"city": "Paris"}
-
-
-def test_thinking_content_only_for_mistral_spec() -> None:
+    # Non-mistral spec ignores thinking blocks
     other_spec = find_by_name("openai")
     assert other_spec is not None
     with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI"):
-        p = OpenAICompatProvider(
-            api_key="test-key",
-            default_model="gpt-4o",
-            spec=other_spec,
-        )
+        other = OpenAICompatProvider(api_key="test-key", default_model="gpt-4o", spec=other_spec)
+    parsed_other = other._parse({
+        "choices": [{
+            "finish_reason": "stop",
+            "message": {
+                "role": "assistant",
+                "content": [
+                    {"type": "thinking", "thinking": [{"type": "text", "text": "secret"}]},
+                    {"type": "text", "text": "hi"},
+                ],
+            },
+        }],
+    })
+    assert parsed_other.content == "hi"
+    assert parsed_other.reasoning_content is None
 
-    response = {
-        "choices": [
-            {
-                "finish_reason": "stop",
-                "message": {
-                    "role": "assistant",
-                    "content": [
-                        {
-                            "type": "thinking",
-                            "thinking": [{"type": "text", "text": "secret"}],
-                        },
-                        {"type": "text", "text": "hi"},
-                    ],
-                },
-            }
-        ],
-    }
-    parsed = p._parse(response)
-    assert parsed.content == "hi"
-    assert parsed.reasoning_content is None
+    # Streaming dict chunks
+    stream_dict = OpenAICompatProvider._parse_chunks([
+        {"choices": [{"delta": {"content": [{"type": "thinking", "thinking": [{"type": "text", "text": "step 1 "}]}]}, "finish_reason": None}]},
+        {"choices": [{"delta": {"content": [{"type": "thinking", "thinking": [{"type": "text", "text": "step 2"}]}]}, "finish_reason": None}]},
+        {"choices": [{"delta": {"content": "final"}, "finish_reason": "stop"}]},
+    ])
+    assert stream_dict.content == "final"
+    assert stream_dict.reasoning_content == "step 1 step 2"
 
-
-def test_streaming_thinking_chunks_become_reasoning() -> None:
-    chunks = [
-        {
-            "choices": [
-                {
-                    "delta": {
-                        "content": [
-                            {
-                                "type": "thinking",
-                                "thinking": [{"type": "text", "text": "step 1 "}],
-                            }
-                        ]
-                    },
-                    "finish_reason": None,
-                }
-            ]
-        },
-        {
-            "choices": [
-                {
-                    "delta": {
-                        "content": [
-                            {
-                                "type": "thinking",
-                                "thinking": [{"type": "text", "text": "step 2"}],
-                            }
-                        ]
-                    },
-                    "finish_reason": None,
-                }
-            ]
-        },
-        {
-            "choices": [
-                {
-                    "delta": {"content": "final"},
-                    "finish_reason": "stop",
-                }
-            ]
-        },
-    ]
-    parsed = OpenAICompatProvider._parse_chunks(chunks)
-    assert parsed.content == "final"
-    assert parsed.reasoning_content == "step 1 step 2"
-
-
-def test_streaming_thinking_chunks_via_sdk_path() -> None:
-    """SDK chunks with list-shaped delta.content keep text and thinking separate.
-
-    Mistral's vibe-cli/medium-3-5 streams content as a list. The SDK accepts
-    it through non-strict construction even though its schema declares str.
-    """
-
+    # Streaming SDK chunks with list-shaped delta.content
     def chunk(content, finish=None) -> ChatCompletionChunk:
         return ChatCompletionChunk(
             id="chatcmpl-mistral",
@@ -274,78 +156,56 @@ def test_streaming_thinking_chunks_via_sdk_path() -> None:
             )],
         )
 
-    chunks = [
+    stream_sdk = OpenAICompatProvider._parse_chunks([
         chunk([{"type": "thinking", "thinking": [{"type": "text", "text": "ponder"}]}]),
         chunk([{"type": "text", "text": "Hello "}]),
         chunk("world.", finish="stop"),
-    ]
-    parsed = OpenAICompatProvider._parse_chunks(chunks)
-    assert parsed.content == "Hello world."
-    assert parsed.reasoning_content == "ponder"
+    ])
+    assert stream_sdk.content == "Hello world."
+    assert stream_sdk.reasoning_content == "ponder"
 
 
-def test_mistral_strips_reasoning_content_from_history() -> None:
+def test_mistral_history_sanitization_and_tool_call_id_normalization() -> None:
     p = _mistral_provider()
-    messages = [
+
+    # Strips reasoning_content
+    stripped = p._sanitize_messages([
         {"role": "user", "content": "hi"},
-        {
-            "role": "assistant",
-            "content": "Hello!",
-            "reasoning_content": "internal thoughts",
-        },
+        {"role": "assistant", "content": "Hello!", "reasoning_content": "internal thoughts"},
         {"role": "user", "content": "follow up"},
-    ]
-    sanitized = p._sanitize_messages(messages)
-    assert all("reasoning_content" not in msg for msg in sanitized)
-    assert sanitized[1]["content"] == "Hello!"
+    ])
+    assert all("reasoning_content" not in msg for msg in stripped)
+    assert stripped[1]["content"] == "Hello!"
 
-
-def test_mistral_tool_call_ids_get_normalized() -> None:
-    p = _mistral_provider()
-    messages = [
+    # Normalizes long tool_call_ids to 9-char alphanumeric matching tool result
+    norm = p._sanitize_messages([
         {"role": "user", "content": "hi"},
         {
             "role": "assistant",
-            "tool_calls": [
-                {
-                    "id": "call_abc_xyz_too_long_for_mistral",
-                    "type": "function",
-                    "function": {"name": "x", "arguments": "{}"},
-                }
-            ],
+            "tool_calls": [{
+                "id": "call_abc_xyz_too_long_for_mistral",
+                "type": "function",
+                "function": {"name": "x", "arguments": "{}"},
+            }],
         },
-        {
-            "role": "tool",
-            "tool_call_id": "call_abc_xyz_too_long_for_mistral",
-            "content": "ok",
-        },
-    ]
-    sanitized = p._sanitize_messages(messages)
-    assistant_id = sanitized[1]["tool_calls"][0]["id"]
-    tool_id = sanitized[2]["tool_call_id"]
-    assert len(assistant_id) == 9
-    assert assistant_id.isalnum()
-    assert assistant_id == tool_id
+        {"role": "tool", "tool_call_id": "call_abc_xyz_too_long_for_mistral", "content": "ok"},
+    ])
+    assistant_id = norm[1]["tool_calls"][0]["id"]
+    tool_id = norm[2]["tool_call_id"]
+    assert len(assistant_id) == 9 and assistant_id.isalnum() and assistant_id == tool_id
 
-
-def test_mistral_preserves_text_with_tool_call_history() -> None:
-    p = _mistral_provider()
-    messages = [
+    # Preserves assistant text alongside tool_calls
+    with_text = p._sanitize_messages([
         {"role": "user", "content": "check"},
         {
             "role": "assistant",
             "content": "I will inspect it.",
-            "tool_calls": [
-                {
-                    "id": "call_1",
-                    "type": "function",
-                    "function": {"name": "read_file", "arguments": "{}"},
-                }
-            ],
+            "tool_calls": [{
+                "id": "call_1",
+                "type": "function",
+                "function": {"name": "read_file", "arguments": "{}"},
+            }],
         },
         {"role": "tool", "tool_call_id": "call_1", "content": "done"},
-    ]
-
-    sanitized = p._sanitize_messages(messages)
-
-    assert sanitized[1]["content"] == "I will inspect it."
+    ])
+    assert with_text[1]["content"] == "I will inspect it."

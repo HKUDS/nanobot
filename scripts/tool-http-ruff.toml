@@ -1,0 +1,7 @@
+# Scoped to agent tools: transport owners and other HTTP clients have different contracts.
+[lint]
+select = ["TID251"]
+
+[lint.flake8-tidy-imports.banned-api]
+"httpx.get".msg = "Use the guarded fetch path for tool-supplied URLs."
+"requests.get".msg = "Use the guarded fetch path for tool-supplied URLs."
