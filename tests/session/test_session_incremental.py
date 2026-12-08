@@ -9,21 +9,28 @@ from nanobot.session.manager import SessionManager
 from nanobot.session.sqlite_store import SessionConflictError
 
 
-async def test_append_does_not_resubmit_committed_rows(tmp_path):
+@pytest.mark.parametrize("archived", [False, True], ids=["full", "archived"])
+async def test_append_does_not_resubmit_committed_rows(tmp_path, archived):
     manager = SessionManager(tmp_path)
     state = manager.state
     draft = await state.import_messages("chat:a", [
         {"role": "user", "content": str(i)} for i in range(100)
     ])
+    if archived:
+        await state.commit_summary(draft, "summary", archive_end=100)
+        draft = await state.get_replay(draft.key)
+    before = manager.read_session_snapshot(draft.key).messages
     with sqlite3.connect(manager._store.path) as db:
-        db.execute("""CREATE TRIGGER reject_prefix BEFORE INSERT ON messages
-                      WHEN NEW.position < 100 BEGIN SELECT RAISE(ABORT, 'prefix'); END""")
+        for event, row in [("INSERT", "NEW"), ("UPDATE", "OLD"), ("DELETE", "OLD")]:
+            db.execute(f"""CREATE TRIGGER reject_{event} BEFORE {event} ON messages
+                           WHEN {row}.position < {len(before)} BEGIN SELECT RAISE(ABORT, 'prefix'); END""")
     draft.add_message("user", "new input")
     await state.prepare_input(draft)
     draft.add_message("assistant", "new answer")
     await state.finish_turn(draft)
     stored = manager.read_session_snapshot(draft.key)
-    assert [m["content"] for m in stored.messages] == [str(i) for i in range(100)] + ["new input", "new answer"]
+    assert stored.messages[:-2] == before
+    assert [m["content"] for m in stored.messages[-2:]] == ["new input", "new answer"]
     await state.aclose()
 
 
@@ -286,7 +293,9 @@ async def test_cold_turn_and_second_compaction_keep_compressed_prefix_untouched(
         assert [m["content"] for m in stored.messages[41:46]] == [
             "recent q", "recent a", "next q", "proactive note", "next a",
         ]
-        # Administrative get_existing always returns full history even when replay is cached.
+        fork = await state.fork(key, "websocket:fork", 1)
+        assert fork is not None and fork.messages == seeded.messages[:2]
+        assert (await state.read(key)).messages == stored.messages
         assert reopened.get_existing(key).messages == stored.messages
     finally:
         await state.aclose()
