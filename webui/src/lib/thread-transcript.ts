@@ -255,6 +255,7 @@ export class ThreadTranscript {
     this.projection = checkpoint.projection;
     this.sideChannelTurnIds = checkpoint.sideChannelTurnIds;
     if (saved) {
+      this.projection.messages = this.messages.map((row) => row.announceStop ? { ...row, announceStop: undefined } : row);
       this.installed = copyMembers(saved.installed);
       this.textCoverage = saved.textCoverage.map(copyText);
       this.boundaries = new Map(saved.boundaries);

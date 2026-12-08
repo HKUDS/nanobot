@@ -1882,6 +1882,7 @@
       "completed": "Completed: {{count}}",
       "needsReview": "Review needed: {{count}}"
     },
+    "responseStopped": "Response stopped",
     "compaction": {
       "reasons": {
         "idle": {

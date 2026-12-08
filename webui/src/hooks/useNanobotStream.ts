@@ -920,7 +920,7 @@ export function useNanobotStream(
           : null;
         // Recovery decides whether an image failure needs an action card or just a toast.
         if (modelFailure && !isImageRequestFailure(modelFailure.errorKind)) setStreamError(modelFailure);
-        applyProjectionEvent(ev);
+        applyProjectionEvent(ev, { sideChannel: sideChannelEvent });
         playTurnCompleteSound();
         onTurnEnd?.();
         return;

@@ -3538,12 +3538,15 @@ describe("useNanobotStream", () => {
       expect(result.current.isStreaming).toBe(true);
       act(() => result.current.stop());
       expect(fake.client.sendMessage.mock.calls.filter(([, content]) => content === "/stop")).toHaveLength(1);
+      expect(result.current.messages).toHaveLength(1);
       const turnId = result.current.messages[0].turnId!;
       act(() => fake.emit("chat-stop", { event: "turn_end", chat_id: "chat-stop", turn_id: turnId, outcome: "cancelled" }));
       expect(result.current.stopPending).toBe(false);
       expect(result.current.isStreaming).toBe(false);
-      expect(result.current.messages).toHaveLength(1);
-      expect(result.current.messages[0].content).toBe("long task");
+      expect(result.current.messages).toMatchObject([
+        { role: "user", content: "long task" },
+        { role: "system", kind: "turn_stopped", turnId },
+      ]);
     });
 
     await runScenario(async () => {

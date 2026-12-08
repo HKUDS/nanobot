@@ -274,7 +274,7 @@ function projectOrderedTurn(
       absorbDisplayNoop();
       continue;
     }
-    if (message.kind === "compaction" || message.renderAs === "text" || message.sideChannel) {
+    if (message.kind === "compaction" || message.kind === "turn_stopped" || message.renderAs === "text" || message.sideChannel) {
       flushActivity();
       flushAnswers();
       units.push({

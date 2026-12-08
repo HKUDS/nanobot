@@ -36,6 +36,7 @@ import { SlashCommandText } from "@/components/SlashCommandText";
 import { DiffViewportContext } from "@/components/thread/activity/DiffViewportContext";
 import { ReasoningRow } from "@/components/thread/activity/ReasoningRow";
 import { StreamingLabelSheen } from "@/components/ui/streaming-label-sheen";
+import { ThreadDivider } from "@/components/thread/ThreadDivider";
 import { ContextCompactionNotice } from "@/components/thread/ContextCompactionNotice";
 import { UserMessageText } from "@/components/UserMessageText";
 import { linkMessageAttachments, type LinkedAttachment } from "@/lib/inline-attachments";
@@ -328,6 +329,10 @@ export function MessageBubble({
     message.role === "user" ? message.processingStatus : undefined,
     temporary || message.role !== "user",
   );
+
+  if (message.kind === "turn_stopped") {
+    return <ThreadDivider role={message.announceStop ? "status" : undefined}>{t("thread.responseStopped")}</ThreadDivider>;
+  }
 
   if (message.kind === "compaction" && message.compaction) {
     return <ContextCompactionNotice compaction={message.compaction} />;

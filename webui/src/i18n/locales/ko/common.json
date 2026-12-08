@@ -1882,6 +1882,7 @@
       "completed": "완료: {{count}}",
       "needsReview": "확인 필요: {{count}}"
     },
+    "responseStopped": "응답이 중지되었습니다",
     "compaction": {
       "reasons": {
         "idle": {

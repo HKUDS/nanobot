@@ -1882,6 +1882,7 @@
       "completed": "Đã hoàn thành: {{count}}",
       "needsReview": "Cần kiểm tra: {{count}}"
     },
+    "responseStopped": "Đã dừng phản hồi",
     "compaction": {
       "reasons": {
         "idle": {

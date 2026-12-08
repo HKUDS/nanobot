@@ -314,6 +314,14 @@ describe("MessageBubble", () => {
     expect(notice).toHaveTextContent(/^Context compacted$/);
     cleanup();
 
+    const stopped = { id: "stop", role: "system", content: "", kind: "turn_stopped", createdAt: 1 } as const;
+    const stopView = render(<MessageBubble message={{ ...stopped, announceStop: true }} />);
+    expect(screen.getByRole("status")).toHaveTextContent("Response stopped");
+    stopView.rerender(<MessageBubble message={stopped} />);
+    expect(screen.getByText("Response stopped")).toBeVisible();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    cleanup();
+
     const pillView = render(<MessageBubble message={{ id: "u1", role: "user", content: "hello", createdAt: Date.now() }} />);
     const pill = screen.getByText("hello");
     expect(pillView.container.firstElementChild).toHaveClass("ml-auto", "flex");

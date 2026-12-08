@@ -1193,6 +1193,9 @@ function reduceThreadEvent(
     return state;
   }
 
+  const stoppedId = event.outcome === "cancelled" && !options.sideChannel && event.turn_id
+    ? `turn-stopped:${event.turn_id}:${event.turn_seq ?? ""}` : null;
+  if (stoppedId && state.messages.some((row) => row.id === stoppedId)) return state;
   const turn = turnFieldsForProjection(state, event, "complete");
   state.activitySegmentId = null;
   state.fileEditSegmentId = null;
@@ -1225,6 +1228,18 @@ function reduceThreadEvent(
     },
     turn.turnId,
   );
+  if (stoppedId) {
+    const notice: UIMessage = {
+      id: stoppedId, role: "system", kind: "turn_stopped", content: "", ...turn,
+      createdAt: projectionCreatedAt(event, options), ...(!options.persisted && { announceStop: true }),
+    };
+    // A newer prompt can already be visible when the stopped turn settles.
+    let after = state.messages.length;
+    while (after > 0 && state.messages[after - 1].turnId !== turn.turnId) after--;
+    state.messages = after === 0 || after === state.messages.length ? [...state.messages, notice]
+      : [...state.messages.slice(0, after), notice, ...state.messages.slice(after)];
+    options.effects?.bodyWrites.add(stoppedId);
+  }
   state.activeAssistantId = null;
   state.closedAssistantIds = new Set();
   state.closedAnswerStreamIds = new Set();

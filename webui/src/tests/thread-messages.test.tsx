@@ -1715,6 +1715,7 @@ describe("ThreadMessages", () => {
           createdAt: 3,
           compaction: { id: "compact-1", phase: "succeeded" },
         },
+        { id: "stopped", role: "system", kind: "turn_stopped", content: "", createdAt: 4 },
       ]);
       const flags = assistantForkFlags(units);
       expect(units.map((unit, index) => [
@@ -1724,6 +1725,7 @@ describe("ThreadMessages", () => {
         ["u1", true],
         ["a1", true],
         ["compaction-1", false],
+        ["stopped", false],
       ]);
     }
   });

@@ -1882,6 +1882,7 @@
       "completed": "Concluídas: {{count}}",
       "needsReview": "Revisar: {{count}}"
     },
+    "responseStopped": "Resposta interrompida",
     "compaction": {
       "reasons": {
         "idle": {
