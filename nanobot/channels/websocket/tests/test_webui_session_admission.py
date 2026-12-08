@@ -144,10 +144,10 @@ async def test_webui_session_routing_mcp_rename_and_model_command_visibility(
     async with _open_runtime(tmp_path / "mcp-rename") as runtime:
         register_nanobot_op_tools(runtime.loop.tools, runtime.sessions, runtime.bus)
         tool = "mcp_nanobot_op_rename_session"
-        calls = iter([
+        rename_calls = [
             ToolCallRequest(id="discover", name="tool_search", arguments={"query": tool}),
             ToolCallRequest(id="rename", name="call_tool", arguments={"name": tool, "arguments": {"title": "Book exchange"}}),
-        ])
+        ]
 
         async def chat(messages, **kwargs):
             if call := next(calls, None):
@@ -156,16 +156,28 @@ async def test_webui_session_routing_mcp_rename_and_model_command_visibility(
 
         with monkeypatch.context() as mp:
             mp.setattr(runtime.provider, "chat", chat)
-            key = "websocket:books"
-            await runtime.execute(await runtime.message("books", "Help me plan a book exchange"))
-            await runtime.execute(await runtime.message("books", "Shorten the invitation"))
-            session = await runtime.sessions.state.read(key)
-            assert session is not None
-            first, follow_up = [row for row in session.messages if row["role"] == "user"]
-            assert session.metadata["title"] == "Book exchange"
-            assert tool in first["content"]
-            assert '"Book exchange"' in follow_up["content"]
-            assert public_history_message(follow_up)["content"] == "Shorten the invitation"
+            alias = channel_session_chat_id(_TOPIC)
+            assert alias is not None
+            existing = await runtime.sessions.state.get(_TOPIC)
+            existing.add_message("user", "Earlier Telegram message")
+            await runtime.sessions.state.finish_turn(existing)
+            for key, chat_id in (("websocket:books", "books"), (_TOPIC, alias)):
+                calls = iter(rename_calls)
+                await runtime.execute(await runtime.message(chat_id, "Help me plan a book exchange"))
+                await runtime.execute(await runtime.message(chat_id, "Shorten the invitation"))
+                session = await runtime.sessions.state.read(key)
+                assert session is not None
+                first, follow_up = [row for row in session.messages if row["role"] == "user"][-2:]
+                assert session.metadata["title"] == "Book exchange"
+                assert tool in first["content"]
+                assert '"Book exchange"' in follow_up["content"]
+                assert public_history_message(follow_up)["content"] == "Shorten the invitation"
+                row = next(row for row in list_webui_sessions(runtime.sessions) if row["key"] == key)
+                assert row["title"] == "Book exchange"
+            await runtime.deliver_outbound()
+            assert any(frame.get("event") == "session_updated" and frame.get("scope") == "metadata"
+                       and frame.get("chat_id") == alias for frame in runtime.connection.sent)
+            assert await runtime.sessions.state.read(webui_session_key(alias)) is None
 
     # Preset draft appears in session history only after the first real prompt
     async with _open_runtime(tmp_path / "preset-draft") as runtime:
