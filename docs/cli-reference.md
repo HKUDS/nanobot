@@ -57,29 +57,21 @@ Desktop-only distributions use the narrow `nanobot-desktop-tui` entrypoint insid
 
 ### Use nanobot with an ACP client
 
-Run nanobot as an ACP agent in Zed or T3 Code. Configure a model first (`nanobot onboard --wizard`), then add `nanobot` as a local agent in your [ACP client](https://agentclientprotocol.com/get-started/clients) with `acp` as its first argument. No gateway or listening port is needed.
+Run nanobot as a local agent in your [ACP client](https://agentclientprotocol.com/get-started/clients). Configure a model first (`nanobot onboard --wizard`), then add a local stdio agent with these settings:
 
-For example, add this to Zed's `settings.json`, replace the path with your project directory, and open that project in Zed:
+| Setting | Value |
+| --- | --- |
+| Name | `nanobot` |
+| Executable | `nanobot` |
+| Arguments, in order | `acp`, `--workspace`, and the absolute path to your project, each as a separate argument |
 
-```json
-{
-  "agent_servers": {
-    "nanobot": {
-      "type": "custom",
-      "command": "nanobot",
-      "args": ["acp", "--workspace", "/absolute/path/to/project"]
-    }
-  }
-}
-```
+Open the same project in the client. The client starts nanobot directly; no gateway or listening port is needed.
 
 Choose **nanobot** for a new agent thread. You can send text and resource links, see replies and tool status as they arrive, and cancel a turn. Each thread has its own conversation. With v2, clients can list and resume threads created by the running ACP process. Closing a thread does not delete its saved nanobot history, but a new ACP process cannot reopen that history.
 
 The project must match the launched workspace. Omit `--workspace` to use the workspace from your nanobot configuration. If the client cannot find `nanobot`, use the full executable path. By default, the client and nanobot negotiate ACP v1 or v2 Preview. To pin a version, add `--acp-version 1` or `--acp-version 2` to the agent arguments.
 
 MCP servers configured in nanobot remain available. To let a **trusted client** add its own servers for a session, start nanobot with `--allow-client-mcp`. This grants the client permission to launch MCP commands as your OS user; leave it off for clients you do not trust. Without it, turn off client-provided MCP servers for this agent. Tools run under nanobot’s configured permissions without prompting for approval in the client.
-
-For **T3 Code**, choose **Settings → Providers → Add provider → Show more → Local ACP command**. Set the executable to `nanobot` and add `acp`, `--allow-client-mcp`, `--workspace`, and the absolute project path as four separate arguments. This lets T3 supply its own tools without changing your nanobot configuration.
 
 ### Updating
 
