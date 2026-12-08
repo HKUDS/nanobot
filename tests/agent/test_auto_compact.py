@@ -82,7 +82,6 @@ def _make_fake_compact(
     loop: AgentLoop,
     *,
     summary: str = "Summary.",
-    on_archive=None,
     track_archived: list | None = None,
 ):
     state = {"count": 0}
@@ -101,14 +100,10 @@ def _make_fake_compact(
         if not tail:
             return ""
         archive_end = session.last_archived + len(tail)
-        s = summary
-        if on_archive:
-            result = on_archive(tail)
-            s = result if isinstance(result, str) else summary
         if track_archived is not None:
             track_archived.extend(tail)
-        await loop.sessions.state.commit_summary(session, s, archive_end=archive_end)
-        return s
+        await loop.sessions.state.commit_summary(session, summary, archive_end=archive_end)
+        return summary
 
     _fake_compact.state = state  # type: ignore[attr-defined]
     return _fake_compact

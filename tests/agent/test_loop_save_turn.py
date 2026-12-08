@@ -83,14 +83,12 @@ def _agent_run_result(
     messages: list[dict],
     *,
     stop_reason: str = "completed",
-    had_injections: bool = False,
     usage: LLMUsage | None = None,
 ) -> AgentRunResult:
     return AgentRunResult(
         final_content=final_content,
         messages=messages,
         stop_reason=stop_reason,
-        had_injections=had_injections,
         usage=usage,
     )
 

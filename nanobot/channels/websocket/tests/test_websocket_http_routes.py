@@ -2355,12 +2355,13 @@ async def test_workspace_controls_directories_project_selection_and_remote_new_c
         ch = _ch(bus, port=_free_port())
         token = ch.gateway.tokens.issue_api_token(300)
         req = _FakeReq({"Authorization": f"Bearer {token}", **headers}, path="/api/workspaces")
-        resp = ch.gateway.http._handle_workspaces(conn, req)
+        resp = await ch.gateway.http.dispatch(conn, req)
         assert resp.status_code == 200
         payload = json.loads(resp.body.decode())
         assert "locations" not in payload
         picker = _FakeReq(req.headers, path="/api/workspaces?locations=1")
-        assert json.loads(ch.gateway.http._handle_workspaces(conn, picker).body)["locations"]["home"] == str(Path.home())
+        locations = await ch.gateway.http.dispatch(conn, picker)
+        assert json.loads(locations.body)["locations"]["home"] == str(Path.home())
         controls = payload["controls"]
         assert all(controls[k] is True for k in ("can_change_project", "can_browse_directories", "can_resolve_project", "can_manage_favorites"))
 
@@ -2399,15 +2400,14 @@ async def test_workspace_controls_directories_project_selection_and_remote_new_c
             # Directories read requires auth, filters files, supports partial=1, keeps default scope
             ch = _ch(bus, workspace_path=cdir, port=_free_port())
             dpath = f"/api/workspaces/directories?path={root}"
-            unauth = await ch.gateway.http._dispatch_misc_routes(conn, _FakeReq({}, path=dpath), "/api/workspaces/directories")
+            unauth = await ch.gateway.http.dispatch(conn, _FakeReq({}, path=dpath))
             assert unauth is not None and unauth.status_code == 401
             token = ch.gateway.tokens.issue_api_token(300)
-            ok = await ch.gateway.http._dispatch_misc_routes(conn, _FakeReq({"Authorization": f"Bearer {token}"}, path=dpath), "/api/workspaces/directories")
+            ok = await ch.gateway.http.dispatch(conn, _FakeReq({"Authorization": f"Bearer {token}"}, path=dpath))
             assert ok is not None and ok.status_code == 200
             assert json.loads(ok.body)["entries"] == [{"name": "project", "path": str(root / "project")}]
-            partial = await ch.gateway.http._dispatch_misc_routes(
+            partial = await ch.gateway.http.dispatch(
                 conn, _FakeReq({"Authorization": f"Bearer {token}"}, path=f"/api/workspaces/directories?path={root / 'proj'}&partial=1"),
-                "/api/workspaces/directories",
             )
             assert partial is not None and partial.status_code == 200
             assert json.loads(partial.body)["partial"] is True

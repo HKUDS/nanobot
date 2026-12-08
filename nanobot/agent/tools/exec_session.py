@@ -428,7 +428,6 @@ class ExecSessionManager:
     ) -> None:
         if min(max_foreground, max_sessions) < 1:
             raise ValueError("exec session limits must be positive")
-        self.max_foreground = max_foreground
         self.max_sessions = max_sessions
         self.result_retention = result_retention
         self._slots = asyncio.Semaphore(max_foreground)

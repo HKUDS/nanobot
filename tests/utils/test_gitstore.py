@@ -39,8 +39,8 @@ def _try_make_link(link, target, *, junction=False) -> str | None:
     return None
 
 
-def _make_link(link, target, *, junction=False):
-    reason = _try_make_link(link, target, junction=junction)
+def _make_link(link, target):
+    reason = _try_make_link(link, target)
     if reason is not None:
         pytest.skip(reason)
 

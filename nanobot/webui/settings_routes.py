@@ -544,22 +544,6 @@ class WebUISettingsRouter:
                 "error": str(exc),
             }
 
-    def _save_channel_config_values(
-        self,
-        name: str,
-        raw_values: dict[str, Any],
-        instance_id: str = "default",
-    ) -> list[str]:
-        return self.settings.config.update(
-            lambda config: system_domain.save_channel_config_values(
-                config,
-                name,
-                raw_values,
-                instance_id,
-                load_channel_plugin=load_channel_plugin,
-            )
-        )
-
     async def _handle_mcp_oauth_start(self, headers: Any, query: MutationParams) -> MutationResult:
         if self._mcp_oauth_redirect_uri is None:
             return MutationResult.failure(500, "MCP OAuth callback is not configured")

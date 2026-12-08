@@ -610,7 +610,7 @@ class GatewayHTTPHandler:
         if response is not None:
             return response
 
-        response = await self._dispatch_misc_routes(connection, request, got)
+        response = await self._dispatch_misc_routes(request, got)
         if response is not None:
             return response
 
@@ -1428,17 +1428,15 @@ class GatewayHTTPHandler:
         )
 
 
-    async def _dispatch_misc_routes(
-        self, connection: Any, request: WsRequest, got: str
-    ) -> Response | None:
+    async def _dispatch_misc_routes(self, request: WsRequest, got: str) -> Response | None:
         if got == "/api/sessions":
             return await self._handle_sessions_list(request)
         if got == "/api/commands":
             return self._handle_commands(request)
         if got == "/api/workspaces/directories":
-            return await self._handle_workspace_directories(connection, request)
+            return await self._handle_workspace_directories(request)
         if got == "/api/workspaces":
-            return await asyncio.to_thread(self._handle_workspaces, connection, request)
+            return await asyncio.to_thread(self._handle_workspaces, request)
         if got == "/api/webui/skills/search":
             return await self._handle_webui_skills_search(request)
         if got == "/api/webui/skills/trending":
@@ -1462,7 +1460,7 @@ class GatewayHTTPHandler:
             accept_encoding=_combined_list_header(request.headers, "Accept-Encoding"),
         )
 
-    def _handle_workspaces(self, connection: Any, request: WsRequest) -> Response:
+    def _handle_workspaces(self, request: WsRequest) -> Response:
         if not self.check_api_token(request):
             return _http_error(401, "Unauthorized")
         payload = self.workspaces.payload(can_change_project=True)  # Owner API authentication above.
@@ -1489,7 +1487,7 @@ class GatewayHTTPHandler:
             return MutationResult.failure(exc.status, exc.message)
         return MutationResult.success(project)
 
-    async def _handle_workspace_directories(self, connection: Any, request: WsRequest) -> Response:
+    async def _handle_workspace_directories(self, request: WsRequest) -> Response:
         if not self.check_api_token(request):
             return _http_error(401, "Unauthorized")
         query = _parse_query(request.path)

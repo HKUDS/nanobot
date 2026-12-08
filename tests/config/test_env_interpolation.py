@@ -4,7 +4,6 @@ import pytest
 
 from nanobot.config.errors import ConfigLoadError
 from nanobot.config.loader import (
-    _resolve_env_vars,
     load_config,
     resolve_config_env_vars,
     resolve_env_refs,
@@ -17,23 +16,18 @@ class TestResolveEnvVars:
     def test_env_var_resolution_and_passthrough(self, monkeypatch):
         with monkeypatch.context() as mp:
             mp.setenv("HOST", "example.com")
-            assert _resolve_env_vars("https://${HOST}/api") == "https://example.com/api"
+            assert resolve_env_refs("https://${HOST}/api") == "https://example.com/api"
 
         with monkeypatch.context() as mp:
             mp.setenv("USER", "alice")
             mp.setenv("PASS", "secret")
-            assert _resolve_env_vars("${USER}:${PASS}") == "alice:secret"
+            assert resolve_env_refs("${USER}:${PASS}") == "alice:secret"
 
         with monkeypatch.context() as mp:
             mp.setenv("VAL", "x")
-            assert _resolve_env_vars(["${VAL}", "plain"]) == ["x", "plain"]
+            assert resolve_config_env_vars(["${VAL}", "plain"]) == ["x", "plain"]
 
-        assert _resolve_env_vars(42) == 42
-        assert _resolve_env_vars(True) is True
-        assert _resolve_env_vars(None) is None
-        assert _resolve_env_vars(3.14) == 3.14
-
-        for value in [None, 42, True, {"key": "value"}]:
+        for value in [None, 42, True, 3.14, {"key": "value"}]:
             assert resolve_env_refs(value) is value
 
 
