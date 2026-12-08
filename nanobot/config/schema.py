@@ -29,7 +29,7 @@ from nanobot.agent.tools.web_config import (
 )
 from nanobot.agent.tools.web_config import WebToolsConfig
 from nanobot.config.home import get_default_workspace, get_selected_home_path
-from nanobot.config.network import NetworkConfig, migrate_legacy_proxy_config
+from nanobot.config.network import NetworkConfig
 from nanobot.config.timezone import detect_system_timezone
 from nanobot.config_base import Base
 from nanobot.cron.types import CronSchedule
@@ -535,11 +535,13 @@ class Config(BaseSettings):
     @model_validator(mode="before")
     @classmethod
     def _migrate_legacy_config(cls, value: Any) -> Any:
-        if isinstance(value, dict) and "api" in value:
+        if not isinstance(value, dict):
+            return value
+        settings = cast(dict[str, Any], value)
+        if "api" in settings:
             # Old installations saved this block even if they never ran serve.
-            legacy = cast(dict[object, object], value)
-            value = {key: item for key, item in legacy.items() if key != "api"}
-        return migrate_legacy_proxy_config(value)
+            return {key: item for key, item in settings.items() if key != "api"}
+        return settings
 
     @classmethod
     def settings_customise_sources(

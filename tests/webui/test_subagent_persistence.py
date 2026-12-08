@@ -1,5 +1,4 @@
 import asyncio
-import hashlib
 import json
 import subprocess
 import sys
@@ -32,8 +31,6 @@ from nanobot.providers.base import (
     ProviderConversationState,
     ToolCallRequest,
 )
-from nanobot.session.jsonl_migration import WORKSPACE_BACKUP_DIR
-from nanobot.session.location import SessionLocation
 from nanobot.session.manager import SessionManager, SessionPolicy
 from nanobot.session.session_handles import SessionHandleResolver
 from nanobot.session.sqlite_store import SqliteSessionStore
@@ -340,7 +337,6 @@ async def test_child_thread_replay_tool_diffs_and_hosted_activity(tmp_path):
         path = f"/api/sessions/websocket%3Aparent/subagents/{task_id}/webui-thread"
 
         async def assert_activity(gw, conn, hdrs):
-            before = {file.name: file.read_bytes() for file in root.glob("*.jsonl")}
             response = await gw.http.dispatch(conn, Request(path, hdrs))
             assert response.status_code == 200
             thread = json.loads(response.body)
@@ -357,7 +353,6 @@ async def test_child_thread_replay_tool_diffs_and_hosted_activity(tmp_path):
             net = second["turn_diff"]
             assert (net["added"], net["deleted"]) == (2, 1)
             assert all(line in net["diff"]["text"].splitlines() for line in ("-before", "+after", "+extra"))
-            assert {file.name: file.read_bytes() for file in root.glob("*.jsonl")} == before
             return thread
 
         assert (await assert_activity(gateway, connection, headers))["active_turn_id"]
@@ -948,7 +943,7 @@ async def test_panel_metadata_reads_off_loop_concurrency_and_reader_isolation(tm
 
 
 @pytest.mark.asyncio
-async def test_temporary_parent_non_persistence_and_legacy_jsonl_migration(tmp_path, monkeypatch):
+async def test_temporary_parent_non_persistence(tmp_path, monkeypatch):
     # Temporary parent never persists task content and respects metadata-only access
     temp_case = tmp_path / "temporary"
     manager, sessions, runtime = manager_with_storage(temp_case / "agent", temp_case / "sessions")
@@ -981,59 +976,3 @@ async def test_temporary_parent_non_persistence_and_legacy_jsonl_migration(tmp_p
         await reopened.close()
     finally:
         await manager.close()
-
-    # Child sessions migrate cleanly from legacy JSONL with intact backups and survive reopen
-    mig_case = tmp_path / "legacy_migration"
-    workspace, root = mig_case / "agent", mig_case / "sessions"
-    parent_key, task_id = "websocket:parent", "legacy-inspection"
-    child_key = SubagentSessions.key(task_id)
-    task_metadata = {
-        "task_id": task_id, "owner": parent_key, "revision": 3,
-        "label": "inspect", "task_description": "inspect", "state": "done", "phase": "done",
-        "created_at": 1767225600.0, "completed_at": 1767225601.2, "elapsed_seconds": 1.2,
-        "origin_turn_id": "turn-1", "iteration": 1, "result": "Verified", "stop_reason": "stop",
-    }
-    fixtures = {
-        parent_key: [
-            {"_type": "metadata", "key": parent_key, "metadata": {"webui": True},
-             "created_at": "2026-01-01T00:00:00", "updated_at": "2026-01-01T00:00:00",
-             "last_archived": 0},
-            {"role": "user", "content": "Inspect config"},
-        ],
-        child_key: [
-            {"_type": "metadata", "key": child_key,
-             "metadata": {SESSION_TYPE_KEY: SUBAGENT.name, PARENT_SESSION_KEY: parent_key,
-                          TASK_METADATA_KEY: task_metadata},
-             "created_at": "2026-01-01T00:00:00", "updated_at": "2026-01-01T00:00:01.200000",
-             "last_archived": 0},
-            {"role": "user", "content": "inspect"},
-            {"role": "assistant", "content": "Verified"},
-        ],
-    }
-    legacy = workspace / "sessions"
-    legacy.mkdir(parents=True)
-    for key, records in fixtures.items():
-        (legacy / f"{SessionLocation.storage_key(key)}.jsonl").write_text(
-            "\n".join(json.dumps(record) for record in records) + "\n", encoding="utf-8",
-        )
-    source_hashes = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in legacy.glob("*.jsonl")}
-
-    for _ in range(2):
-        manager, sessions, _ = manager_with_storage(workspace, root)
-        try:
-            assert {row["key"] for row in sessions.list_sessions()} == set(fixtures)
-            assert sessions.child_session_keys(parent_key) == [child_key]
-            status = manager.check(task_id, parent_key)
-            assert status.state == "done" and status.result == "Verified"
-            assert status.origin_turn_id == "turn-1"
-            assert manager.get_running_count() == 0
-            for key, records in fixtures.items():
-                restored = sessions.read_session_file(key)
-                assert restored["metadata"] == records[0]["metadata"]
-                assert restored["messages"] == records[1:]
-            assert list(legacy.glob("*.jsonl")) == []
-            backups = sessions.sessions_dir / WORKSPACE_BACKUP_DIR
-            assert {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
-                    for path in backups.glob("*.jsonl")} == source_hashes
-        finally:
-            await manager.close()

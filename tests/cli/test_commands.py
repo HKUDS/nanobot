@@ -139,7 +139,6 @@ class _EmptyGatewaySessionManager:
         return SimpleNamespace(
             list_sessions=AsyncMock(return_value=[]),
             recovery_candidates=AsyncMock(return_value=[]),
-            migrate_history=AsyncMock(),
             record_delivery=AsyncMock(),
             aclose=AsyncMock(),
         )
@@ -880,7 +879,9 @@ def test_provider_login_proxy_resolution_and_flows(tmp_path: Path, monkeypatch) 
     with monkeypatch.context() as mp:
         config_path = tmp_path / "explicit_proxy" / "config.json"
         config_path.parent.mkdir(parents=True, exist_ok=True)
-        config_path.write_text(json.dumps({"providers": {"openaiCodex": {"proxy": proxy}}}), encoding="utf-8")
+        config_path.write_text(json.dumps({
+            "network": {"proxy": proxy}, "providers": {"openaiCodex": {"useProxy": True}},
+        }), encoding="utf-8")
         active_path: dict[str, Path] = {}
         real_load_config = loader.load_config
 

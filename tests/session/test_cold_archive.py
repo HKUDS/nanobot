@@ -11,7 +11,7 @@ from nanobot.webui.transcript import build_webui_thread_response
 
 def test_cold_history_survives_reopen_search_fork_and_continue(tmp_path):
     store = SqliteSessionStore(tmp_path)
-    store.initialize(tmp_path / 'workspace')
+    store.initialize()
     key = 'websocket:cold'
     question = 'a searchable question ' * 200
     answer = '一段带有 Unicode 的回答。' * 500
@@ -40,7 +40,7 @@ def test_cold_history_survives_reopen_search_fork_and_continue(tmp_path):
     assert key not in store.archive_candidates(cutoff)
 
     reopened = SqliteSessionStore(tmp_path)
-    reopened.initialize(tmp_path / 'workspace')
+    reopened.initialize()
     assert page(reopened) == before
     assert reopened.load(key).messages == session.messages
     assert reopened.project_session_messages(key, lambda _, rows: [row['content'] for _, row in rows]) == [answer, question]
@@ -62,7 +62,7 @@ def test_cold_history_survives_reopen_search_fork_and_continue(tmp_path):
 
 def test_child_requires_finished_task_and_still_archived_parent(tmp_path):
     store = SqliteSessionStore(tmp_path)
-    store.initialize(tmp_path / 'workspace')
+    store.initialize()
     parent = Session(key='websocket:parent')
     store.save(parent)
     child = Session(key='subagent:worker', metadata={
@@ -89,7 +89,7 @@ def test_child_requires_finished_task_and_still_archived_parent(tmp_path):
 
 def test_interrupted_archive_unit_leaves_history_intact_and_retries(tmp_path):
     store = SqliteSessionStore(tmp_path)
-    store.initialize(tmp_path / 'workspace')
+    store.initialize()
     session = Session(key='websocket:retry')
     session.add_message('user', 'compressible ' * 1000)
     store.save(session)

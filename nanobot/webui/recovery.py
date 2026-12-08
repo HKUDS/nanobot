@@ -90,9 +90,6 @@ class RecoveryCoordinator:
 
     async def scan(self) -> None:
         """Recover every interrupted WebUI session once at gateway startup."""
-        from nanobot.webui.history import initialize_history
-
-        await initialize_history(self.sessions)
         for key, unfinished in await self.sessions.state.recovery_candidates(WEBUI_SESSION_STORAGE_PREFIX):
             chat_id = webui_chat_id(key)
             if chat_id is None:

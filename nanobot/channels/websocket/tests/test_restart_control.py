@@ -151,7 +151,6 @@ async def test_settings_restart_does_not_create_or_change_chat_history(history, 
             "event": "user", "chat_id": "existing", "text": "Keep my conversation",
         })
     before_rows = list_webui_sessions(sessions)
-    before_files = {p: p.read_bytes() for p in tmp_path.rglob("*.jsonl")}
     before_transcript = history.read(key)
 
     chat_ids = ["ready-default-1", "ready-default-2"]
@@ -175,7 +174,6 @@ async def test_settings_restart_does_not_create_or_change_chat_history(history, 
     replies = [frame for frame in frames if frame["event"] == "message"]
     assert len(replies) == len(chat_ids)
     assert all(frame["text"] == "Restarting..." and frame["turn_id"].startswith("webui-system:") for frame in replies)
-    assert {p: p.read_bytes() for p in tmp_path.rglob("*.jsonl")} == before_files
     assert history.read(key) == before_transcript
     fresh = SessionManager(sessions.workspace)
     assert list_webui_sessions(fresh) == before_rows

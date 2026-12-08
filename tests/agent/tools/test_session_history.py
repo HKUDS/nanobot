@@ -73,47 +73,41 @@ async def test_session_tools_search_and_read_full_compacted_and_canonical_histor
     for state in ("canonical", "transcript", "mixed"):
         case_dir = tmp_path / f"canonical_{state}"
         case_dir.mkdir()
-        webui_dir = case_dir / "webui"
         manager = SessionManager(case_dir)
         try:
-            with monkeypatch.context() as mp:
-                mp.setattr("nanobot.webui.history.get_webui_dir", lambda _d=webui_dir: _d)
-                key = "websocket:history"
-                if state != "transcript":
-                    session = manager.get_or_create(key)
-                    session.metadata["title"] = "Project notes"
-                    session.add_message("user", "canonical needle")
-                    manager.save(session)
-                if state != "canonical":
-                    append_transcript_object(key, {
-                        "event": "user", "chat_id": "history", "text": "display-only needle",
-                    }, sessions=manager)
-                    append_transcript_object(key, {"event": "turn_end", "chat_id": "history"}, sessions=manager)
+            key = "websocket:history"
+            if state != "transcript":
+                session = manager.get_or_create(key)
+                session.metadata["title"] = "Project notes"
+                session.add_message("user", "canonical needle")
+                manager.save(session)
+            if state != "canonical":
+                append_transcript_object(key, {
+                    "event": "user", "chat_id": "history", "text": "display-only needle",
+                }, sessions=manager)
+                append_transcript_object(key, {"event": "turn_end", "chat_id": "history"}, sessions=manager)
 
-                def durable_files(_manager=manager, _webui_dir=webui_dir):
-                    return {
-                        path: path.read_bytes()
-                        for root in (_manager.sessions_dir, _webui_dir)
-                        for path in root.rglob("*.jsonl")
-                    }
+            def snapshot(manager=manager, key=key):
+                record = manager.read_session_file(key)
+                return record and record["messages"], manager.project_history(key, lambda history: history.all_facts())
 
-                original = durable_files()
-                for _ in range(2):
-                    with request_context(RequestContext(
-                        channel="websocket", chat_id="current", session_key="websocket:current",
-                    )):
-                        search = json.loads(await SearchSessionsTool(manager).execute(query="needle"))
-                        read = await ReadSessionTool(manager).execute(session_key=key, query="needle")
-                        display_search = json.loads(await SearchSessionsTool(manager).execute(query="display-only"))
-                    if state == "transcript":
-                        assert search["results"] == []
-                        assert json.loads(read)["messages"] == []
-                    else:
-                        assert [row["session_key"] for row in search["results"]] == [key]
-                        assert search["results"][0]["excerpts"][0]["content"] == "canonical needle"
-                        assert [item["content"] for item in json.loads(read)["messages"]] == ["canonical needle"]
-                    assert display_search["results"] == []
-                    assert durable_files() == original
+            original = snapshot()
+            for _ in range(2):
+                with request_context(RequestContext(
+                    channel="websocket", chat_id="current", session_key="websocket:current",
+                )):
+                    search = json.loads(await SearchSessionsTool(manager).execute(query="needle"))
+                    read = await ReadSessionTool(manager).execute(session_key=key, query="needle")
+                    display_search = json.loads(await SearchSessionsTool(manager).execute(query="display-only"))
+                if state == "transcript":
+                    assert search["results"] == []
+                    assert json.loads(read)["messages"] == []
+                else:
+                    assert [row["session_key"] for row in search["results"]] == [key]
+                    assert search["results"][0]["excerpts"][0]["content"] == "canonical needle"
+                    assert [item["content"] for item in json.loads(read)["messages"]] == ["canonical needle"]
+                assert display_search["results"] == []
+                assert snapshot() == original
         finally:
             if manager._state is not None:
                 await manager.state.aclose()

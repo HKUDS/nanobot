@@ -189,13 +189,6 @@ def test_stream_identity_augmentation_and_legacy_delta_folding(history, tmp_path
                 "user_message", "message", end_event, end_event, "turn_end",
             ]
             assert history.read(key) == original_rows
-            assert transcript_module.compact_legacy_records(original_rows) == [
-                original_rows[0],
-                original_rows[3],
-                {**original_rows[6], "text": primary_text},
-                {**original_rows[7], "text": "other"},
-                original_rows[8],
-            ]
 
     # Event projection augments complete stream text only
     key_aug = "websocket:project-stream-media"

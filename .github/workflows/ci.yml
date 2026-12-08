@@ -813,7 +813,7 @@ jobs:
       - name: Check out the real previous release for retained-volume acceptance
         uses: actions/checkout@v4
         with:
-          ref: 1bb712d3488915ca4ed9ccc1a93067ff722f5ab9 # v0.3.5
+          ref: 55265dcede0f97d79f2c68ad61aaa6164d4fe9b3 # v0.5.0
           path: .docker-baseline
           persist-credentials: false
 
@@ -829,8 +829,8 @@ jobs:
           context: ${{ runner.temp }}/docker-baseline
           load: true
           tags: nanobot:baseline
-          cache-from: type=gha,scope=docker-baseline-v0.3.5
-          cache-to: type=gha,mode=max,scope=docker-baseline-v0.3.5
+          cache-from: type=gha,scope=docker-baseline-v0.5.0
+          cache-to: type=gha,mode=max,scope=docker-baseline-v0.5.0
 
       - name: Build candidate image
         uses: docker/build-push-action@v6
