@@ -283,7 +283,7 @@ describe("SessionSearchDialog", () => {
     const fetch = vi.fn(() => new Promise<Response>(resolve => { finish = resolve; }));
     vi.stubGlobal("fetch", fetch);
     const cache = new ThreadMessageCache(() => false);
-    cache.setLoadedMessages("chat-3", [[{ id: "live", role: "assistant", content: "live needle", createdAt: 1 }]]);
+    cache.setLoadedMessages("websocket:chat-3", [[{ id: "live", role: "assistant", content: "live needle", createdAt: 1 }]]);
     const select = vi.fn();
     render(<SessionSearchDialog open getToken={() => "test"} sessions={[
       { ...session(1), title: "needle" }, session(2), session(3),
