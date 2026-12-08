@@ -93,7 +93,9 @@ If packages were already partially changed, use [Standalone recovery](#standalon
 <details>
 <summary>Upgrading to 0.5.1 or later from JSONL history or per-feature proxy URLs</summary>
 
-If your conversations already open from SQLite and your proxy uses `network.proxy` with per-feature `useProxy`, upgrade directly. Otherwise use **0.5.0** as a bridge:
+If any of your chat history exists only in JSONL files or you still rely on old per-feature proxy URLs, migrate with **0.5.0** before upgrading. Everyone else can upgrade directly.
+
+If you need to migrate:
 
 1. Stop nanobot and back up each instance's configuration, data directory and workspaces (including old WebUI transcripts).
 2. Install **0.5.0** using your existing installation method. Start the gateway for **each workspace** with its usual config and user account; open an old chat and verify its transcript. Starting just one workspace does not migrate the others.
