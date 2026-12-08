@@ -424,6 +424,140 @@ async def test_queued_webui_turn_resumes_long_history_with_one_full_draft(tmp_pa
         await loop.aclose()
 
 
+async def test_cold_archived_webui_turn_skips_archived_prefix_and_preserves_full_operations(
+    tmp_path, monkeypatch,
+):
+    import sqlite3
+
+    from nanobot.session import sqlite_store
+    from nanobot.session.manager import Session
+    from nanobot.session.summary import SessionSummaryCheckpoint
+
+    key = "websocket:archived-long-chat"
+    archived = [
+        {"role": role, "content": f"archived {role} {i}"}
+        for i in range(100) for role in ("user", "assistant")
+    ]
+    seed = SessionManager(tmp_path)
+    seeded = Session(key=key, messages=list(archived), metadata={"webui": True})
+    seeded.commit_summary_checkpoint("Earlier conversation summary.")
+    seeded.add_message("user", "Recent question")
+    seeded.add_message("assistant", "Recent answer")
+    seed.save(seeded)
+    original_snapshot = seed.read_session_snapshot(key)
+    assert original_snapshot is not None
+    original_preview = seed.list_sessions()[0]["preview"]
+    assert original_preview == "archived user 0"
+    assert original_snapshot.last_archived == len(archived)
+    assert len(original_snapshot.messages) == len(archived) + 3
+
+    with sqlite3.connect(seed._store.path) as db:
+        db.execute(f"""CREATE TRIGGER reject_archived_insert BEFORE INSERT ON messages
+                       WHEN NEW.session_key = '{key}' AND NEW.position < {len(original_snapshot.messages)}
+                       BEGIN SELECT RAISE(ABORT, 'prefix_insert'); END""")
+        db.execute(f"""CREATE TRIGGER reject_archived_update BEFORE UPDATE ON messages
+                       WHEN OLD.session_key = '{key}' AND OLD.position < {len(original_snapshot.messages)}
+                       BEGIN SELECT RAISE(ABORT, 'prefix_update'); END""")
+        db.execute(f"""CREATE TRIGGER reject_archived_delete BEFORE DELETE ON messages
+                       WHEN OLD.session_key = '{key}' AND OLD.position < {len(original_snapshot.messages)}
+                       BEGIN SELECT RAISE(ABORT, 'prefix_delete'); END""")
+
+    decoded_messages = []
+    original_object = sqlite_store._object
+
+    def track_object(value):
+        parsed = original_object(value)
+        if isinstance(parsed, dict) and "role" in parsed and "content" in parsed:
+            decoded_messages.append(parsed)
+        return parsed
+
+    seen_prompts = []
+
+    async def chat_stream(*args, **kwargs):
+        seen_prompts.append(list(kwargs.get("messages") or (args[0] if args else [])))
+        return LLMResponse(content="Fresh archived continuation.")
+
+    provider = MagicMock(aclose=AsyncMock(), generation=GenerationSettings())
+    provider.can_resume_conversation_state.return_value = False
+    provider.chat_stream_with_retry = AsyncMock(side_effect=chat_stream)
+    loop, recovery = _recovery_loop(tmp_path, provider)
+    coordinator = WebuiTurnCoordinator(loop.bus, loop.sessions, recovery=recovery)
+    message = InboundMessage(
+        channel="websocket", sender_id="user", chat_id="archived-long-chat",
+        content="Continue after restart",
+        metadata={"webui": True, "webui_turn_id": "turn-after-archive"},
+    )
+    try:
+        with monkeypatch.context() as mp:
+            mp.setattr(sqlite_store, "_object", track_object)
+            with coordinator.connected():
+                await run_session(loop, message)
+
+        # Only the 3 unarchived suffix rows (summary boundary + 2 recent messages) were decoded.
+        assert len(decoded_messages) == 3
+        assert not any(
+            isinstance(m.get("content"), str) and m["content"].startswith("archived ")
+            for m in decoded_messages
+        )
+        prompt_text = "\n".join(str(m.get("content") or "") for m in seen_prompts[0])
+        assert "Earlier conversation summary." in prompt_text
+        assert "Recent question" in prompt_text
+        assert "Recent answer" in prompt_text
+        assert "archived user 0" not in prompt_text
+
+        saved = loop.sessions.read_session_snapshot(key)
+        assert saved is not None
+        assert saved.last_archived == len(archived)
+        assert saved.messages[:len(original_snapshot.messages)] == original_snapshot.messages
+        assert [(row["role"], public_history_message(row)["content"]) for row in saved.messages[-2:]] == [
+            ("user", message.content), ("assistant", "Fresh archived continuation."),
+        ]
+        assert loop.sessions.list_sessions()[0]["preview"] == original_preview
+
+        # Full-history consumers (state.read, fork) still see the complete archived transcript.
+        full_read = await loop.sessions.state.read(key)
+        assert full_read is not None
+        assert full_read.message_offset == 0
+        assert full_read.messages == saved.messages
+
+        forked = await loop.sessions.state.fork(key, "websocket:archived-fork", 2)
+        assert forked is not None
+        assert [m["content"] for m in forked.messages] == [m["content"] for m in archived[:4]]
+
+        # Tool validation and mid-turn checkpoint insertion work on replay drafts.
+        replay = await loop.sessions.state.read_replay(key)
+        assert replay is not None and replay.message_offset == len(archived)
+        before_total = replay.total_message_count
+        replay.add_message("user", "trigger")
+        loop._save_turn(
+            replay,
+            [
+                {"role": "user", "content": "trigger"},
+                {"role": "assistant", "content": "", "tool_calls": [{"id": "call-new", "function": {"name": "read_file"}}]},
+                {"role": "tool", "tool_call_id": "call-new", "name": "read_file", "content": "ok"},
+                {"role": "tool", "tool_call_id": "call-new", "name": "read_file", "content": "dup"},
+                {"role": "tool", "tool_call_id": "undeclared", "name": "read_file", "content": "bad"},
+                {"role": "assistant", "content": "tool done"},
+            ],
+            skip=1,
+            summary_checkpoint=SessionSummaryCheckpoint(summary="Second summary.", transcript_boundary=0),
+            input_persisted_early=True,
+        )
+        assert replay.last_archived == before_total
+        await loop.sessions.state.finish_turn(replay)
+        after_tool_turn = loop.sessions.read_session_snapshot(key)
+        assert after_tool_turn is not None
+        assert after_tool_turn.last_archived == before_total
+        assert [(m["role"], m.get("tool_call_id")) for m in after_tool_turn.messages[-4:]] == [
+            ("user", None),
+            ("assistant", None),
+            ("tool", "call-new"),
+            ("assistant", None),
+        ]
+    finally:
+        await loop.aclose()
+
+
 @pytest.mark.parametrize(("boundary", "gateway_shutdown"), [
     ("awaiting_tools", False), ("tools_completed", False), ("final_response", False),
     ("awaiting_tools", True), ("tools_completed", True), ("final_response", True),

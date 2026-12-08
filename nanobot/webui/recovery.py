@@ -139,7 +139,7 @@ class RecoveryCoordinator:
             await self._cancel_active_recovery(message.session_key)
             # Cancellation may have committed the checkpoint or completed the
             # recovery. Classify a fresh owner draft after that handoff.
-            session = await self.sessions.state.get(message.session_key)
+            session = await self.sessions.state.get_replay(message.session_key)
             state = recovery_state_from_metadata(session.metadata)
             if not state or state["status"] not in {"resuming", "awaiting_user", "failed"}:
                 return True
@@ -174,7 +174,7 @@ class RecoveryCoordinator:
             state = recovery_state_from_metadata(header.metadata)
             if not state or state["status"] != "resuming":
                 return
-        session = await self.sessions.state.get(session_key)
+        session = await self.sessions.state.get_replay(session_key)
         state = recovery_state_from_metadata(session.metadata)
         if failure_kind == "model":
             # The turn has already saved its transcript and tool results. Use
@@ -225,7 +225,7 @@ class RecoveryCoordinator:
             raise RecoveryActionError("missing chat_id")
         if not isinstance(recovery_id, str) or not recovery_id:
             raise RecoveryActionError("missing recovery_id")
-        session = await self.sessions.state.get(webui_session_key(chat_id))
+        session = await self.sessions.state.get_replay(webui_session_key(chat_id))
         state = recovery_state_from_metadata(session.metadata)
         if not state or state["recovery_id"] != recovery_id:
             raise RecoveryActionError("recovery state is stale", status=409)
@@ -255,7 +255,7 @@ class RecoveryCoordinator:
             recovery_id=recovery_id,
             attempts=cast(int, state.get("attempts", 0)) + 1,
             reason="user_confirmed",
-            resume_message_count=len(session.messages),
+            resume_message_count=session.total_message_count,
         )
         await self.sessions.state.restore_interruption(session)
         await self._publish(chat_id, next_state)
@@ -274,7 +274,7 @@ class RecoveryCoordinator:
         if not pending and checkpoint is None:
             if state and state["status"] == "resuming":
                 resume_count = self._resume_message_count(session)
-                if resume_count is not None and len(session.messages) > resume_count:
+                if resume_count is not None and session.total_message_count > resume_count:
                     next_state = self._set_state(
                         session,
                         status="recovered",

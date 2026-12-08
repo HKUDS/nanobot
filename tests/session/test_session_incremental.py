@@ -210,3 +210,134 @@ async def test_owner_reuses_worker_connections_and_closes_them_after_drain(tmp_p
     assert {identifier for identifier, _ in closed} == {identifier for identifier, _ in connections}
     assert len(closed) == len(connections)
     assert all(thread_id != threading.get_ident() for _, thread_id in closed)
+
+
+async def test_replay_window_lifecycle_conflicts_eviction_compaction_and_cold_blobs(
+    tmp_path, monkeypatch,
+):
+    from datetime import datetime, timedelta
+
+    from nanobot.session import sqlite_archive
+    from nanobot.session.manager import Session
+
+    # 1. Replay draft preserves preview/visible_updated_at, survives cache eviction and metadata
+    #    updates without reading archived rows, and never exposes partial views through peek().
+    manager = SessionManager(tmp_path / "lifecycle")
+    key = "websocket:archived"
+    seeded = Session(key=key)
+    for i in range(40):
+        seeded.add_message("user" if i % 2 == 0 else "assistant", f"old {i} " + ("z" * 300))
+    seeded.commit_summary_checkpoint("Summary 1")
+    seeded.add_message("user", "recent q")
+    seeded.add_message("assistant", "recent a")
+    manager.save(seeded)
+    original_preview = manager.list_sessions()[0]["preview"]
+
+    # Compress archived blobs and ensure cold replay never inflates archived rows.
+    cutoff = (datetime.now() + timedelta(minutes=1)).isoformat()
+    manager._store.set_archived([key], True)
+    assert manager._store.compress_archived(key, cutoff)
+    manager._store.set_archived([key], False)
+
+    inflated = []
+    original_inflate = sqlite_archive.inflate
+
+    def track_inflate(blob):
+        text = original_inflate(blob)
+        inflated.append(text)
+        return text
+
+    reopened = SessionManager(tmp_path / "lifecycle")
+    state = reopened.state
+    try:
+        with monkeypatch.context() as mp:
+            mp.setattr(sqlite_archive, "inflate", track_inflate)
+            draft = await state.read_replay(key)
+            assert draft is not None
+            assert draft.message_offset == 40
+            assert draft.total_message_count == 43
+            assert len(draft.messages) == 3
+            assert state.peek(key) is None
+            assert state.peek_header(key) is not None
+            assert state.peek_header(key).last_archived == 40
+
+            # In-process metadata, checkpoint, followup, and delivery compose cleanly.
+            await state.update_metadata(key, {"title": "retained"})
+            draft.add_message("user", "next q")
+            await state.prepare_input(draft)
+            await state.checkpoint_view(draft, {"phase": "model_input"})
+            await state.record_delivery(key, "proactive note", {}, expected_generation=draft.generation)
+
+            # Even after cache eviction with no external writes, next turn draft commits cleanly.
+            draft2 = await state.read_replay(key)
+            assert draft2 is not None
+            with state._cache_lock:
+                state._snapshots.clear()
+            draft2.add_message("assistant", "next a")
+            await state.finish_turn(draft2)
+
+            # Second compaction advances last_archived without reading archived prefix.
+            await state.commit_summary(draft2, "Summary 2", archive_end=draft2.total_message_count)
+
+        # Archived rows 0..39 were never inflated during replay/save/delivery/compaction.
+        assert not any("old 0 " in text for text in inflated)
+
+        stored = reopened.read_session_snapshot(key)
+        assert stored is not None
+        assert stored.last_archived == 46
+        assert len(stored.messages) == 47
+        assert reopened.list_sessions()[0]["preview"] == original_preview
+        assert [m["content"] for m in stored.messages[41:46]] == [
+            "recent q", "recent a", "next q", "proactive note", "next a",
+        ]
+        # Administrative get_existing always returns full history even when replay is cached.
+        assert reopened.get_existing(key).messages == stored.messages
+    finally:
+        await state.aclose()
+
+    # 2. Version conflict: external edit to an archived row rejects an open replay draft.
+    conflict_dir = tmp_path / "external_conflict"
+    m1 = SessionManager(conflict_dir)
+    s1 = Session(key="chat:conflict")
+    for i in range(10):
+        s1.add_message("user", f"msg {i}")
+    s1.commit_summary_checkpoint("Summary")
+    s1.add_message("user", "tail")
+    m1.save(s1)
+
+    m2 = SessionManager(conflict_dir)
+    draft = await m2.state.read_replay("chat:conflict")
+    assert draft is not None and draft.message_offset == 10
+    ext = m1.get_or_create("chat:conflict")
+    ext.messages[0]["content"] = "externally edited archived row"
+    m1.save(ext)
+    await m2.state.update_metadata("chat:conflict", {"title": "after external"})
+    draft.add_message("assistant", "stale reply")
+    with pytest.raises(SessionConflictError):
+        await m2.state.finish_turn(draft)
+    assert (await m2.state.read("chat:conflict")).messages[0]["content"] == "externally edited archived row"
+
+    # 3. Version conflict: in-process full draft editing an archived row rejects open replay draft.
+    replay_draft = await m2.state.read_replay("chat:conflict")
+    full_draft = await m2.state.read("chat:conflict")
+    assert replay_draft is not None and full_draft is not None
+    full_draft.messages[0]["content"] = "in-process edited archived row"
+    await m2.state.finish_turn(full_draft)
+    replay_draft.add_message("assistant", "stale against full edit")
+    with pytest.raises(SessionConflictError):
+        await m2.state.finish_turn(replay_draft)
+    await m2.state.aclose()
+
+    # 4. Corrupt out-of-range last_archived falls back to full load and clamps to 0.
+    corrupt_mgr = SessionManager(tmp_path / "corrupt")
+    corrupt = Session(key="chat:corrupt")
+    corrupt.add_message("user", "keep me")
+    corrupt_mgr.save(corrupt)
+    with sqlite3.connect(corrupt_mgr._store.path) as db:
+        db.execute("UPDATE sessions SET last_archived = 999 WHERE key = ?", ("chat:corrupt",))
+    reloaded = await corrupt_mgr.state.read_replay("chat:corrupt")
+    assert reloaded is not None
+    assert reloaded.message_offset == 0
+    assert reloaded.last_archived == 0
+    assert [m["content"] for m in reloaded.messages] == ["keep me"]
+    await corrupt_mgr.state.aclose()

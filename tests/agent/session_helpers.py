@@ -130,7 +130,11 @@ def mock_session_manager(*_args, **_kwargs):
     manager.get_or_create.side_effect = lambda key: Session(key=key)
     manager.state = MagicMock(spec=SessionState)
     manager.state.get = AsyncMock(side_effect=lambda key: manager.get_or_create(key))
+    manager.state.get_replay = AsyncMock(side_effect=lambda key: manager.get_or_create(key))
+    manager.state.get_header = AsyncMock(side_effect=lambda key: manager.get_or_create(key))
     manager.state.read = AsyncMock(return_value=None)
+    manager.state.read_replay = AsyncMock(return_value=None)
+    manager.state.read_header = AsyncMock(return_value=None)
     manager.state.read_metadata = AsyncMock(return_value=None)
     manager.state.list_session_activity = AsyncMock(return_value=[])
     manager.state.peek.return_value = None

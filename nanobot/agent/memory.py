@@ -1075,8 +1075,13 @@ class MemoryArchiver:
         input_token_budget: int,
     ) -> str | None:
         """Archive a captured session prefix without mutating the session."""
+        offset = session.message_offset
+        local_start = session.last_archived - offset
+        local_end = archive_end - offset
+        if not 0 <= local_start <= local_end <= len(session.messages):
+            raise ArchiveError("Archive range is outside the loaded message window")
         messages = [
-            message for message in session.messages[session.last_archived:archive_end]
+            message for message in session.messages[local_start:local_end]
             if not message.get("_command") and not is_summary_checkpoint(message)
         ]
         if not messages:
@@ -1089,8 +1094,8 @@ class MemoryArchiver:
             raise ArchiveError("No input budget for the archive request")
         prefix = Session(
             key=session.key,
-            messages=list(session.messages[:archive_end]),
-            last_consolidated=session.last_archived,
+            messages=list(session.messages[local_start:local_end]),
+            last_consolidated=0,
         )
         history = await asyncio.to_thread(prefix.get_text_history)
         if not history:
@@ -1114,7 +1119,7 @@ class MemoryArchiver:
             history=history_messages,
             request_tools=tools,
             input_token_budget=input_token_budget,
-            current_session=session if archive_end == len(session.messages) else None,
+            current_session=session if archive_end == session.total_message_count else None,
         )
 
 
@@ -1265,10 +1270,10 @@ class Consolidator:
         lock = self.get_lock(session_key)
         async with lock:
             await self.sessions.state.discard(session_key)
-            session = await self.sessions.state.get(session_key)
+            session = await self.sessions.state.get_replay(session_key)
 
             archive_start = session.last_archived
-            messages_to_archive = list(session.messages[archive_start:])
+            messages_to_archive = list(session.messages[archive_start - session.message_offset:])
             has_new_messages = any(
                 not message.get("_command") and not is_summary_checkpoint(message)
                 for message in messages_to_archive
@@ -1328,7 +1333,7 @@ class Consolidator:
                 session_key,
                 len(messages_to_archive),
                 len(session.get_text_history()),
-                len(session.messages),
+                session.total_message_count,
                 bool(summary),
             )
 

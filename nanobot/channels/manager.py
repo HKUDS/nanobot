@@ -883,7 +883,7 @@ class ChannelManager:
     async def _send_scheduled(self, channel: BaseChannel, msg: OutboundMessage) -> None:
         request = msg.delivery
         if request is not None and request.session_generation is not None and self._session_manager:
-            session = await self._session_manager.state.read(request.session_key)
+            session = await self._session_manager.state.read_header(request.session_key)
             if session is None or session.generation != request.session_generation:
                 self._outbox.finish(msg, "failed", "session_replaced")
                 return

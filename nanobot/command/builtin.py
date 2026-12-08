@@ -91,7 +91,7 @@ async def cmd_restart(ctx: CommandContext) -> OutboundMessage:
 async def cmd_status(ctx: CommandContext) -> OutboundMessage:
     """Build an outbound status message for a session."""
     loop = ctx.loop
-    session = ctx.session or await loop.sessions.state.get(ctx.key)
+    session = ctx.session or await loop.sessions.state.get_replay(ctx.key)
     runtime = ctx.runtime or await loop.runtime_for_session(session)
     last_usage = LLMUsage.from_dict(session.metadata.get("_last_usage"))
     snapshot = await loop.sessions.state.project_history(
@@ -138,11 +138,11 @@ async def cmd_new(ctx: CommandContext) -> OutboundMessage:
     loop = ctx.loop
     await loop._cancel_active_tasks(ctx.key)  # pyright: ignore[reportPrivateUsage]
     loop.discard_session_file_state(ctx.key)
-    session = ctx.session or await loop.sessions.state.get(ctx.key)
+    session = ctx.session or await loop.sessions.state.get_replay(ctx.key)
     snapshot = list(session.messages)
     archive_snapshot = None
     runtime = None
-    if session.last_archived < len(snapshot):
+    if session.last_archived < session.total_message_count:
         runtime = ctx.runtime or await loop.runtime_for_session(session)
         archive_snapshot = replace(
             session,
@@ -157,7 +157,7 @@ async def cmd_new(ctx: CommandContext) -> OutboundMessage:
             loop.schedule_background(
                 loop.consolidator.archive_session(  # pyright: ignore[reportUnknownMemberType]
                     archive_snapshot,
-                    archive_end=len(snapshot),
+                    archive_end=archive_snapshot.total_message_count,
                     runtime=runtime,
                 )
             )
@@ -170,7 +170,7 @@ async def cmd_new(ctx: CommandContext) -> OutboundMessage:
 async def cmd_compact(ctx: CommandContext) -> OutboundMessage | None:
     """Compact the current session without resetting the conversation."""
     loop = ctx.loop
-    session = ctx.session or await loop.sessions.state.get(ctx.key)
+    session = ctx.session or await loop.sessions.state.get_header(ctx.key)
     runtime = ctx.runtime or await loop.runtime_for_session(session)
     delivery = loop.turn_delivery_factory.create(ctx.msg, ctx.key)
 
@@ -215,7 +215,7 @@ async def cmd_model(ctx: CommandContext) -> OutboundMessage:
     parts: list[str | CommandLine]
     switched_preset = None
     if not name:
-        session = ctx.session or await loop.sessions.state.get(ctx.key)
+        session = ctx.session or await loop.sessions.state.get_header(ctx.key)
         try:
             runtime = await loop.runtime_for_session(session, recover_removed=False)
         except UnknownModelPresetError as exc:
