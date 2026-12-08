@@ -3,15 +3,23 @@ import { isRecoveryState } from "../../../packages/client-events/notifications"
 
 import type {
   ApiReauthenticator,
+  ChannelFeatureInfo,
+  ChannelSetupField,
   GatewayApiConnection,
   HistoryMessage,
   HistorySnapshot,
   InboundEvent,
   MentionCandidate,
+  ModelAPIConfig,
+  ProviderModelItem,
+  ProviderModelsResult,
   RuntimeControls,
   SessionContextSnapshot,
   SessionSummary,
   SessionUsageSnapshot,
+  SettingsModelPreset,
+  SettingsPayloadSnapshot,
+  SettingsProvider,
   SkillCandidate,
   SlashCommand,
   SlashCommandLifecycle,
@@ -529,4 +537,411 @@ export async function fetchMentionCandidates(
 
 function sessionLabelForMention(session: SessionSummary): string {
   return (session.title || session.preview || "Untitled chat").replace(/\s+/gu, " ").trim()
+}
+
+function asString(value: unknown, fallback = ""): string {
+  return typeof value === "string" ? value : fallback
+}
+
+function asNullableString(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value : null
+}
+
+function asNumber(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback
+}
+
+function asNullableNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null
+}
+
+function asStringArray(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []
+}
+
+function asRecordOrNull(value: unknown): Record<string, unknown> | null {
+  return isRecord(value) ? value : null
+}
+
+function decodeModelApiConfig(value: unknown): ModelAPIConfig | null {
+  if (!isRecord(value) || typeof value.preferred_api !== "string" || !Array.isArray(value.supported_apis)) {
+    return null
+  }
+  const supported = asStringArray(value.supported_apis)
+  if (!supported.length) return null
+  return { supported_apis: supported, preferred_api: value.preferred_api }
+}
+
+async function readErrorMessage(response: Response, fallback: string): Promise<string> {
+  try {
+    const body = await response.json() as unknown
+    if (isRecord(body) && typeof body.error === "string" && body.error.trim()) {
+      return `HTTP ${response.status}: ${body.error.trim()}`
+    }
+  } catch {
+    // Keep HTTP status fallback when response body is not JSON.
+  }
+  return `${fallback}: HTTP ${response.status}`
+}
+
+export function decodeSettingsPayload(payload: unknown): SettingsPayloadSnapshot {
+  if (!isRecord(payload)) throw new Error("Invalid settings payload")
+  const agent = isRecord(payload.agent) ? payload.agent : {}
+  const providers: SettingsProvider[] = Array.isArray(payload.providers)
+    ? payload.providers.flatMap((raw): SettingsProvider[] => {
+        if (!isRecord(raw) || typeof raw.name !== "string" || !raw.name) return []
+        const label = typeof raw.label === "string" && raw.label.trim() ? raw.label.trim() : raw.name
+        const catalog = asString(raw.model_catalog, "unsupported")
+        const authType = raw.auth_type === "oauth" ? "oauth" : "api_key"
+        const isCustom = raw.is_custom === true
+        const isLocal = catalog === "local"
+        const apiKeyRequired = raw.api_key_required !== false
+        const defaultApiBase = asNullableString(raw.default_api_base)
+        const apiBaseRequired = isCustom
+          || raw.name === "azure_openai"
+          || (!apiKeyRequired && authType !== "oauth" && !isLocal && !defaultApiBase)
+        return [{
+          name: raw.name,
+          label,
+          isCustom,
+          configured: raw.configured === true,
+          authType,
+          isLocal,
+          apiKeyRequired,
+          apiBaseRequired,
+          apiKeyHint: asNullableString(raw.api_key_hint),
+          apiBase: asNullableString(raw.api_base),
+          defaultApiBase,
+          modelSelectable: raw.model_selectable !== false,
+          modelCatalog: catalog,
+          requestApis: asStringArray(raw.request_apis),
+          adapterRequestApis: asStringArray(raw.adapter_request_apis),
+          api: decodeModelApiConfig(raw.api),
+          providerApiConfigurable: raw.provider_api_configurable === true,
+          modelApiConfigurable: raw.model_api_configurable === true,
+          codexFastModeSupported: raw.codex_fast_mode_supported === true,
+          codexUltrafastModels: asStringArray(raw.codex_ultrafast_models),
+          advancedFields: asStringArray(raw.advanced_fields),
+          extraHeaders: asRecordOrNull(raw.extra_headers),
+          extraBody: asRecordOrNull(raw.extra_body),
+          extraQuery: asRecordOrNull(raw.extra_query),
+          thinkingStyle: asNullableString(raw.thinking_style),
+          region: asNullableString(raw.region),
+          profile: asNullableString(raw.profile),
+          useProxy: raw.use_proxy === true,
+          oauthAccount: asNullableString(raw.oauth_account),
+          oauthExpiresAt: asNullableNumber(raw.oauth_expires_at),
+          oauthLoginSupported: raw.oauth_login_supported === true,
+        }]
+      })
+    : []
+
+  const modelPresets: SettingsModelPreset[] = Array.isArray(payload.model_presets)
+    ? payload.model_presets.flatMap((raw): SettingsModelPreset[] => {
+        if (!isRecord(raw) || typeof raw.name !== "string" || !raw.name) return []
+        const modelOptions = isRecord(raw.model_options) ? raw.model_options : {}
+        const codexOpt = isRecord(modelOptions.codex_fast_mode) ? modelOptions.codex_fast_mode : null
+        const rawFast = raw.codex_fast_mode
+        const codexFastMode = rawFast === "ultrafast" || typeof rawFast === "boolean" ? rawFast : null
+        return [{
+          name: raw.name,
+          model: asString(raw.model),
+          provider: asString(raw.provider, "auto"),
+          resolvedProvider: asString(raw.resolved_provider, asString(raw.provider, "auto")),
+          active: raw.active === true,
+          isDefault: raw.is_default === true,
+          maxTokens: asNumber(raw.max_tokens, 8192),
+          contextWindowTokens: asNumber(raw.context_window_tokens, 200_000),
+          temperature: asNumber(raw.temperature, 0.1),
+          supportsImages: raw.supports_images !== false,
+          reasoningEffort: asNullableString(raw.reasoning_effort),
+          reasoningEffortValues: asStringArray(raw.reasoning_effort_values),
+          codexFastMode,
+          codexUltrafastSupported: codexOpt?.ultrafast_supported === true,
+          api: decodeModelApiConfig(raw.api),
+          extraHeaders: asRecordOrNull(raw.extra_headers),
+          extraBody: asRecordOrNull(raw.extra_body),
+          extraQuery: asRecordOrNull(raw.extra_query),
+        }]
+      })
+    : []
+
+  const webSearch = isRecord(payload.web_search) ? payload.web_search : {}
+  const web = isRecord(payload.web) ? payload.web : {}
+  const webFetch = isRecord(web.fetch) ? web.fetch : {}
+  const imageGen = isRecord(payload.image_generation) ? payload.image_generation : {}
+  const transcription = isRecord(payload.transcription) ? payload.transcription : {}
+  const runtime = isRecord(payload.runtime) ? payload.runtime : {}
+  const advanced = isRecord(payload.advanced) ? payload.advanced : {}
+
+  return {
+    agent: {
+      model: asString(agent.model),
+      provider: asString(agent.provider, "auto"),
+      resolvedProvider: asString(agent.resolved_provider, asString(agent.provider, "auto")),
+      modelPreset: asString(agent.model_preset, "default"),
+      maxTokens: asNumber(agent.max_tokens, 8192),
+      contextWindowTokens: asNumber(agent.context_window_tokens, 200_000),
+      temperature: asNumber(agent.temperature, 0.1),
+      supportsImages: agent.supports_images !== false,
+      reasoningEffort: asNullableString(agent.reasoning_effort),
+      timezone: asString(agent.timezone, "UTC"),
+      toolHintMaxLength: asNumber(agent.tool_hint_max_length, 40),
+    },
+    providers,
+    modelPresets,
+    modelCallOrder: asStringArray(payload.model_call_order),
+    modelCallOrderEditable: payload.model_call_order_editable === true,
+    modelConfigurationMigratable: payload.model_configuration_migratable === true,
+    modelApiResolutionSupported: payload.model_api_resolution_supported === true,
+    providerApiConfigurationSupported: payload.provider_api_configuration_supported === true,
+    modelRequestOverridesSupported: payload.model_request_overrides_supported === true,
+    requiresRestart: payload.requires_restart === true,
+    restartRequiredSections: asStringArray(payload.restart_required_sections),
+    restartRequiredReasons: asStringArray(payload.restart_required_reasons),
+    webSearch: {
+      provider: asString(webSearch.provider, "duckduckgo"),
+      apiKeyHint: asNullableString(webSearch.api_key_hint),
+      baseUrl: asNullableString(webSearch.base_url),
+      maxResults: asNumber(webSearch.max_results, 5),
+      timeout: asNumber(webSearch.timeout, 15),
+      providers: Array.isArray(webSearch.providers)
+        ? webSearch.providers.flatMap((item) => {
+            if (!isRecord(item) || typeof item.name !== "string") return []
+            const rawCred = typeof item.credential === "string" ? item.credential : ""
+            const credential = rawCred === "api_key" || rawCred === "optional_api_key" || rawCred === "base_url" || rawCred === "none"
+              ? rawCred
+              : (item.requires_api_key === true ? "api_key" : "none")
+            return [{
+              name: item.name,
+              label: asString(item.label, item.name),
+              credential,
+              requiresApiKey: credential === "api_key" || credential === "optional_api_key",
+            }]
+          })
+        : [],
+    },
+    web: {
+      enable: web.enable !== false,
+      useProxy: web.use_proxy === true,
+      userAgent: asNullableString(web.user_agent),
+      useJinaReader: webFetch.use_jina_reader === true,
+    },
+    imageGeneration: {
+      enabled: imageGen.enabled === true,
+      provider: asString(imageGen.provider),
+      providerConfigured: imageGen.provider_configured === true,
+      model: asString(imageGen.model),
+      defaultAspectRatio: asString(imageGen.default_aspect_ratio, "1:1"),
+      defaultImageSize: asString(imageGen.default_image_size, "1K"),
+      maxImagesPerTurn: asNumber(imageGen.max_images_per_turn, 1),
+      saveDir: asString(imageGen.save_dir, "generated_images"),
+      providers: Array.isArray(imageGen.providers)
+        ? imageGen.providers.flatMap((item) => {
+            if (!isRecord(item) || typeof item.name !== "string") return []
+            return [{
+              name: item.name,
+              label: asString(item.label, item.name),
+              configured: item.configured === true,
+              models: asStringArray(item.models),
+              defaultModel: asNullableString(item.default_model),
+            }]
+          })
+        : [],
+    },
+    transcription: {
+      enabled: transcription.enabled === true,
+      provider: asString(transcription.provider),
+      providerConfigured: transcription.provider_configured === true,
+      model: asString(transcription.model),
+      language: asString(transcription.language),
+      providers: Array.isArray(transcription.providers)
+        ? transcription.providers.flatMap((item) => {
+            if (!isRecord(item) || typeof item.name !== "string") return []
+            return [{
+              name: item.name,
+              label: asString(item.label, item.name),
+              configured: item.configured === true,
+            }]
+          })
+        : [],
+    },
+    runtimeConfig: isRecord(payload.runtime_config) ? payload.runtime_config : {},
+    runtime: {
+      configPath: asString(runtime.config_path),
+      workspacePath: asString(runtime.workspace_path),
+      gatewayHost: asString(runtime.gateway_host, "127.0.0.1"),
+      gatewayPort: asNumber(runtime.gateway_port, 18790),
+    },
+    advanced: {
+      restrictToWorkspace: advanced.restrict_to_workspace === true,
+      webuiDefaultAccessMode: advanced.webui_default_access_mode === "full" ? "full" : "restricted",
+      webuiAllowLocalServiceAccess: advanced.webui_allow_local_service_access === true,
+      mcpServerCount: asNumber(advanced.mcp_server_count, 0),
+      execEnabled: advanced.exec_enabled !== false,
+      execSandbox: asNullableString(advanced.exec_sandbox),
+    },
+    raw: payload,
+  }
+}
+
+export function decodeProviderModelsPayload(payload: unknown): ProviderModelsResult {
+  if (!isRecord(payload)) throw new Error("Invalid provider models payload")
+  const models: ProviderModelItem[] = Array.isArray(payload.models)
+    ? payload.models.flatMap((raw): ProviderModelItem[] => {
+        if (!isRecord(raw) || typeof raw.id !== "string" || !raw.id.trim()) return []
+        return [{
+          id: raw.id.trim(),
+          label: asNullableString(raw.label),
+          description: asNullableString(raw.description),
+          ownedBy: asNullableString(raw.owned_by),
+          contextWindow: asNullableNumber(raw.context_window),
+          maxOutputTokens: asNullableNumber(raw.max_output_tokens),
+          inputModalities: Array.isArray(raw.input_modalities) ? asStringArray(raw.input_modalities) : null,
+          reasoningEfforts: asStringArray(raw.reasoning_efforts),
+          defaultReasoningEffort: asNullableString(raw.default_reasoning_effort),
+          api: decodeModelApiConfig(raw.api),
+        }]
+      })
+    : []
+  return {
+    provider: asString(payload.provider),
+    status: asString(payload.status, "error"),
+    catalogKind: asString(payload.catalog_kind, "unsupported"),
+    source: asNullableString(payload.source),
+    errorKind: asNullableString(payload.error_kind),
+    models,
+    modelCount: asNumber(payload.model_count, models.length),
+    message: asNullableString(payload.message),
+  }
+}
+
+export function decodeChannelFeaturesPayload(payload: unknown): ChannelFeatureInfo[] {
+  if (!isRecord(payload) || !Array.isArray(payload.features)) return []
+  return payload.features.flatMap((raw): ChannelFeatureInfo[] => {
+    if (!isRecord(raw) || raw.type !== "channel" || typeof raw.name !== "string") return []
+    const capabilities = asStringArray(raw.capabilities)
+    const setup = isRecord(raw.setup) ? raw.setup : null
+    const setupFields: ChannelSetupField[] = Array.isArray(setup?.fields)
+      ? setup.fields.flatMap((field): ChannelSetupField[] => {
+          if (!isRecord(field) || typeof field.key !== "string" || typeof field.field !== "string") return []
+          return [{
+            key: field.key,
+            field: field.field,
+            kind: asString(field.kind, "string"),
+            choices: asStringArray(field.choices),
+            required: field.required === true,
+            defaultValue: asNullableString(field.default_value),
+          }]
+        })
+      : []
+    const configValues: Record<string, string> = {}
+    if (isRecord(raw.config_values)) {
+      for (const [k, v] of Object.entries(raw.config_values)) {
+        if (typeof v === "string") configValues[k] = v
+      }
+    }
+    return [{
+      name: raw.name,
+      displayName: asString(raw.display_name, raw.name),
+      enabled: raw.enabled === true,
+      running: raw.running === true,
+      runtimeStatus: asNullableString(raw.runtime_status),
+      runtimeError: asNullableString(raw.runtime_error),
+      configured: raw.configured === true,
+      installed: raw.installed !== false,
+      installSupported: raw.install_supported === true,
+      requiresRestart: raw.requires_restart === true,
+      restartPending: raw.restart_pending === true,
+      settingsVisible: raw.settings_visible !== false,
+      alwaysEnabled: capabilities.includes("always_enabled"),
+      dependencies: asStringArray(raw.dependencies),
+      configValues,
+      configuredFields: asStringArray(raw.configured_fields),
+      setupFields,
+      verifiesConnection: setup?.verifies_connection === true,
+      officialUrl: asNullableString(setup?.official_url),
+    }]
+  })
+}
+
+export async function fetchSetupData(
+  apiUrl: string,
+  apiToken: string,
+  path: string,
+  reauthenticate?: ApiReauthenticator,
+  signal?: AbortSignal,
+): Promise<unknown> {
+  if (!apiUrl || !apiToken) throw new Error("gateway API is not ready")
+  const response = await fetchApi(apiUrl, apiToken, path, reauthenticate, signal)
+  if (!response.ok) throw new Error(await readErrorMessage(response, `request failed for ${path}`))
+  return response.json() as Promise<unknown>
+}
+
+export async function fetchSettingsSnapshot(
+  apiUrl: string,
+  apiToken: string,
+  reauthenticate?: ApiReauthenticator,
+  signal?: AbortSignal,
+): Promise<SettingsPayloadSnapshot> {
+  const payload = await fetchSetupData(apiUrl, apiToken, "/api/settings", reauthenticate, signal)
+  return decodeSettingsPayload(payload)
+}
+
+export async function fetchProviderModels(
+  apiUrl: string,
+  apiToken: string,
+  provider: string,
+  refresh = false,
+  reauthenticate?: ApiReauthenticator,
+  signal?: AbortSignal,
+): Promise<ProviderModelsResult> {
+  const params = new URLSearchParams({ provider })
+  if (refresh) params.set("refresh", "1")
+  const payload = await fetchSetupData(
+    apiUrl,
+    apiToken,
+    `/api/settings/provider-models?${params}`,
+    reauthenticate,
+    signal,
+  )
+  return decodeProviderModelsPayload(payload)
+}
+
+export async function fetchChannelFeatures(
+  apiUrl: string,
+  apiToken: string,
+  reauthenticate?: ApiReauthenticator,
+  signal?: AbortSignal,
+): Promise<ChannelFeatureInfo[]> {
+  const payload = await fetchSetupData(
+    apiUrl,
+    apiToken,
+    "/api/settings/nanobot-features",
+    reauthenticate,
+    signal,
+  )
+  return decodeChannelFeaturesPayload(payload)
+}
+
+export async function fetchModelApiResolution(
+  apiUrl: string,
+  apiToken: string,
+  provider: string,
+  model: string,
+  reasoningEffort?: string,
+  reauthenticate?: ApiReauthenticator,
+  signal?: AbortSignal,
+): Promise<{ provider: string; api: string } | null> {
+  const params = new URLSearchParams({ provider, model })
+  if (reasoningEffort) params.set("reasoning_effort", reasoningEffort)
+  const payload = await fetchSetupData(
+    apiUrl,
+    apiToken,
+    `/api/settings/model-api?${params}`,
+    reauthenticate,
+    signal,
+  )
+  if (!isRecord(payload) || typeof payload.api !== "string") return null
+  return { provider: asString(payload.provider, provider), api: payload.api }
 }

@@ -1,0 +1,418 @@
+import type {
+  ChannelFeatureInfo,
+  ModelAPIConfig,
+  ProviderModelItem,
+  SettingsModelPreset,
+  SettingsPayloadSnapshot,
+  SettingsProvider,
+} from "../../client"
+import { suggestedPresetName } from "./provider-catalog"
+import type { ChannelDraft, PresetDraft, ProviderDraft } from "./types"
+
+export function jsonObjectToText(value: Record<string, unknown> | null | undefined): string {
+  if (!value || Object.keys(value).length === 0) return ""
+  return JSON.stringify(value, null, 2)
+}
+
+export function parseOptionalJsonObject(
+  raw: string,
+  fieldLabel: string,
+): { ok: true; value: Record<string, unknown> | null } | { ok: false; error: string } {
+  const trimmed = raw.trim()
+  if (!trimmed) return { ok: true, value: null }
+  try {
+    const parsed: unknown = JSON.parse(trimmed)
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      return { ok: false, error: `${fieldLabel} must be a JSON object` }
+    }
+    return { ok: true, value: parsed as Record<string, unknown> }
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? `${fieldLabel}: ${err.message}` : `${fieldLabel} must be valid JSON`,
+    }
+  }
+}
+
+export function providerDraftFromRow(provider: SettingsProvider): ProviderDraft {
+  return {
+    provider: provider.name,
+    displayName: provider.label,
+    apiKey: "",
+    apiKeyEdited: false,
+    // Pre-fill local provider default API base so accepting defaults persists it cleanly.
+    apiBase: provider.apiBase ?? (provider.isLocal ? provider.defaultApiBase ?? "" : ""),
+    thinkingStyle: provider.thinkingStyle ?? "",
+    region: provider.region ?? "",
+    profile: provider.profile ?? "",
+    useProxy: provider.useProxy,
+    api: provider.api ? { ...provider.api, supported_apis: [...provider.api.supported_apis] } : null,
+    extraHeaders: jsonObjectToText(provider.extraHeaders),
+    extraQuery: jsonObjectToText(provider.extraQuery),
+    extraBody: jsonObjectToText(provider.extraBody),
+    showAdvanced: false,
+  }
+}
+
+export function emptyCustomProviderDraft(): ProviderDraft {
+  return {
+    provider: "custom",
+    displayName: "",
+    apiKey: "",
+    apiKeyEdited: true,
+    apiBase: "",
+    thinkingStyle: "",
+    region: "",
+    profile: "",
+    useProxy: false,
+    api: null,
+    extraHeaders: "",
+    extraQuery: "",
+    extraBody: "",
+    showAdvanced: false,
+  }
+}
+
+export function buildProviderUpdatePayload(
+  provider: SettingsProvider,
+  draft: ProviderDraft,
+): { ok: true; payload: Record<string, unknown> } | { ok: false; error: string } {
+  if (provider.authType === "oauth") {
+    const body = parseOptionalJsonObject(draft.extraBody, "Extra body")
+    if (!body.ok) return body
+    return {
+      ok: true,
+      payload: {
+        provider: provider.name,
+        use_proxy: draft.useProxy,
+        extra_body: draft.extraBody.trim() ? JSON.stringify(body.value) : "",
+      },
+    }
+  }
+
+  const trimmedBase = draft.apiBase.trim()
+  if (trimmedBase && !/^https?:\/\//i.test(trimmedBase)) {
+    return { ok: false, error: "API base URL must start with http:// or https://" }
+  }
+  if (provider.apiBaseRequired && !trimmedBase) {
+    return { ok: false, error: "API base URL is required for this provider." }
+  }
+  if (provider.apiKeyRequired && !provider.apiKeyHint && !draft.apiKey.trim()) {
+    return { ok: false, error: "Enter an API key before saving." }
+  }
+  if (provider.apiKeyRequired && draft.apiKeyEdited && !draft.apiKey.trim()) {
+    return { ok: false, error: "Enter an API key (or cancel clearing it)." }
+  }
+
+  const headers = parseOptionalJsonObject(draft.extraHeaders, "Extra headers")
+  if (!headers.ok) return headers
+  const query = parseOptionalJsonObject(draft.extraQuery, "Extra query")
+  if (!query.ok) return query
+  const body = parseOptionalJsonObject(draft.extraBody, "Extra body")
+  if (!body.ok) return body
+
+  const payload: Record<string, unknown> = {
+    provider: provider.name,
+    api_base: trimmedBase,
+  }
+  if (draft.apiKeyEdited) payload.api_key = draft.apiKey.trim()
+  if (provider.isCustom) {
+    const name = draft.displayName.trim()
+    if (!name) return { ok: false, error: "Provider name is required." }
+    payload.display_name = name
+  }
+  if (provider.providerApiConfigurable) {
+    payload.api = draft.api ? JSON.stringify(draft.api) : ""
+  }
+  const fields = new Set(provider.advancedFields)
+  if (fields.has("use_proxy")) payload.use_proxy = draft.useProxy
+  if (fields.has("region")) payload.region = draft.region.trim()
+  if (fields.has("profile")) payload.profile = draft.profile.trim()
+  if (fields.has("thinking_style")) payload.thinking_style = draft.thinkingStyle.trim()
+  if (fields.has("extra_headers")) payload.extra_headers = draft.extraHeaders.trim() ? JSON.stringify(headers.value) : ""
+  if (fields.has("extra_query")) payload.extra_query = draft.extraQuery.trim() ? JSON.stringify(query.value) : ""
+  if (fields.has("extra_body")) payload.extra_body = draft.extraBody.trim() ? JSON.stringify(body.value) : ""
+  return { ok: true, payload }
+}
+
+export function buildCustomProviderCreatePayload(
+  draft: ProviderDraft,
+): { ok: true; payload: Record<string, unknown> } | { ok: false; error: string } {
+  const name = draft.displayName.trim()
+  if (!name) return { ok: false, error: "Enter a display name for the custom provider." }
+  const apiBase = draft.apiBase.trim()
+  if (!apiBase) return { ok: false, error: "Enter an API base URL (e.g. https://api.example.com/v1)." }
+  if (!/^https?:\/\//i.test(apiBase)) {
+    return { ok: false, error: "API base URL must start with http:// or https://" }
+  }
+  const headers = parseOptionalJsonObject(draft.extraHeaders, "Extra headers")
+  if (!headers.ok) return headers
+  const query = parseOptionalJsonObject(draft.extraQuery, "Extra query")
+  if (!query.ok) return query
+  const body = parseOptionalJsonObject(draft.extraBody, "Extra body")
+  if (!body.ok) return body
+  return {
+    ok: true,
+    payload: {
+      name,
+      api_base: apiBase,
+      api_key: draft.apiKey.trim(),
+      use_proxy: draft.useProxy,
+      ...(draft.thinkingStyle.trim() ? { thinking_style: draft.thinkingStyle.trim() } : {}),
+      ...(draft.api ? { api: JSON.stringify(draft.api) } : {}),
+      ...(headers.value ? { extra_headers: JSON.stringify(headers.value) } : {}),
+      ...(query.value ? { extra_query: JSON.stringify(query.value) } : {}),
+      ...(body.value ? { extra_body: JSON.stringify(body.value) } : {}),
+    },
+  }
+}
+
+export function buildProviderTestPayload(
+  provider: SettingsProvider | null,
+  draft: ProviderDraft,
+): Record<string, unknown> {
+  const payload: Record<string, unknown> = {
+    provider: provider ? provider.name : "custom",
+    use_proxy: draft.useProxy,
+  }
+  if (draft.apiBase.trim()) payload.api_base = draft.apiBase.trim()
+  if (draft.apiKeyEdited && draft.apiKey.trim()) payload.api_key = draft.apiKey.trim()
+  return payload
+}
+
+export function createNewPresetDraft(
+  settings: SettingsPayloadSnapshot,
+  providerName: string,
+  options: { makePrimary?: boolean } = {},
+): PresetDraft {
+  const namedPresets = settings.modelPresets.filter((p) => !p.isDefault)
+  const primary = namedPresets.find((p) => p.name === settings.modelCallOrder[0]) ?? null
+  return {
+    creating: true,
+    originalName: null,
+    name: "",
+    nameTouched: false,
+    provider: providerName,
+    model: "",
+    maxTokens: primary?.maxTokens ?? settings.agent.maxTokens,
+    maxTokensTouched: false,
+    contextWindowTokens: primary?.contextWindowTokens ?? settings.agent.contextWindowTokens,
+    contextTouched: false,
+    temperature: primary?.temperature ?? settings.agent.temperature,
+    supportsImages: true,
+    reasoningEffort: "",
+    codexFastMode: null,
+    api: null,
+    extraHeaders: "",
+    extraQuery: "",
+    extraBody: "",
+    makePrimary: options.makePrimary ?? (namedPresets.length === 0),
+    showAdvanced: false,
+  }
+}
+
+export function presetDraftFromExisting(
+  settings: SettingsPayloadSnapshot,
+  preset: SettingsModelPreset,
+): PresetDraft {
+  const isPrimary = settings.modelCallOrder[0] === preset.name || preset.active
+  return {
+    creating: false,
+    originalName: preset.name,
+    name: preset.name,
+    nameTouched: true,
+    provider: preset.provider,
+    model: preset.model,
+    maxTokens: preset.maxTokens,
+    maxTokensTouched: true,
+    contextWindowTokens: preset.contextWindowTokens,
+    contextTouched: true,
+    temperature: preset.temperature,
+    supportsImages: preset.supportsImages,
+    reasoningEffort: preset.reasoningEffort ?? "",
+    codexFastMode: preset.codexFastMode,
+    api: preset.api ? { ...preset.api, supported_apis: [...preset.api.supported_apis] } : null,
+    extraHeaders: jsonObjectToText(preset.extraHeaders),
+    extraQuery: jsonObjectToText(preset.extraQuery),
+    extraBody: jsonObjectToText(preset.extraBody),
+    makePrimary: isPrimary,
+    showAdvanced: false,
+  }
+}
+
+export function applySelectedModelToPresetDraft(
+  draft: PresetDraft,
+  modelId: string,
+  info: ProviderModelItem | null,
+  existingPresetNames: string[],
+): PresetDraft {
+  const next: PresetDraft = { ...draft, model: modelId }
+  if (draft.creating && !draft.nameTouched) {
+    next.name = suggestedPresetName(modelId, existingPresetNames)
+  }
+  if (draft.creating && !draft.contextTouched && info?.contextWindow && info.contextWindow > 0) {
+    next.contextWindowTokens = info.contextWindow
+  }
+  if (draft.creating && !draft.maxTokensTouched && info?.maxOutputTokens && info.maxOutputTokens > 0) {
+    next.maxTokens = Math.min(draft.maxTokens, info.maxOutputTokens)
+  }
+  if (draft.creating && info?.inputModalities) {
+    next.supportsImages = info.inputModalities.includes("image")
+  }
+  if (info?.reasoningEfforts.length) {
+    if (next.reasoningEffort && !info.reasoningEfforts.includes(next.reasoningEffort)) {
+      next.reasoningEffort = info.defaultReasoningEffort ?? ""
+    }
+  }
+  if (modelId !== draft.model) {
+    next.api = null
+  }
+  return next
+}
+
+export function validatePresetDraft(
+  draft: PresetDraft,
+  existingPresetNames: string[],
+): string | null {
+  const name = draft.name.trim()
+  if (!name) return "Preset name is required."
+  if (name.toLowerCase() === "default") return 'Preset name "default" is reserved.'
+  if (name.length > 48) return "Preset name must be 48 characters or fewer."
+  const conflict = existingPresetNames.some(
+    (existing) => existing !== draft.originalName && existing.toLowerCase() === name.toLowerCase(),
+  )
+  if (conflict) return `A preset named "${name}" already exists.`
+  if (!draft.provider.trim()) return "Choose a provider first."
+  if (!draft.model.trim()) return "Choose or enter a model ID first."
+  if (!Number.isSafeInteger(draft.maxTokens) || draft.maxTokens <= 0) {
+    return "Max output tokens must be a positive integer."
+  }
+  if (!Number.isSafeInteger(draft.contextWindowTokens) || draft.contextWindowTokens <= 0) {
+    return "Context window must be a positive integer."
+  }
+  if (!Number.isFinite(draft.temperature) || draft.temperature < 0 || draft.temperature > 2) {
+    return "Temperature must be between 0 and 2."
+  }
+  return null
+}
+
+export function buildPresetMutationPayload(
+  draft: PresetDraft,
+  settings: SettingsPayloadSnapshot,
+): { ok: true; action: string; payload: Record<string, unknown> } | { ok: false; error: string } {
+  const existing = settings.modelPresets.filter((p) => !p.isDefault).map((p) => p.name)
+  const err = validatePresetDraft(draft, existing)
+  if (err) return { ok: false, error: err }
+
+  const headers = parseOptionalJsonObject(draft.extraHeaders, "Extra headers")
+  if (!headers.ok) return headers
+  const query = parseOptionalJsonObject(draft.extraQuery, "Extra query")
+  if (!query.ok) return query
+  const body = parseOptionalJsonObject(draft.extraBody, "Extra body")
+  if (!body.ok) return body
+
+  const base: Record<string, unknown> = {
+    provider: draft.provider.trim(),
+    model: draft.model.trim(),
+    max_tokens: draft.maxTokens,
+    context_window_tokens: draft.contextWindowTokens,
+    temperature: draft.temperature,
+    reasoning_effort: draft.reasoningEffort.trim(),
+    supports_images: draft.supportsImages,
+    include_usage: "false",
+  }
+  if (draft.codexFastMode !== null) base.codex_fast_mode = draft.codexFastMode
+  if (draft.api !== null) base.api = JSON.stringify(draft.api)
+  if (settings.modelRequestOverridesSupported) {
+    if (draft.extraHeaders.trim()) base.extra_headers = JSON.stringify(headers.value)
+    if (draft.extraQuery.trim()) base.extra_query = JSON.stringify(query.value)
+    if (draft.extraBody.trim()) base.extra_body = JSON.stringify(body.value)
+  }
+
+  if (draft.creating) {
+    return {
+      ok: true,
+      action: "settings.model_configuration.create",
+      payload: {
+        ...base,
+        name: draft.name.trim(),
+        append_to_order: "true",
+      },
+    }
+  }
+  const original = draft.originalName ?? draft.name.trim()
+  const payload: Record<string, unknown> = {
+    ...base,
+    name: original,
+    ...(draft.name.trim() !== original ? { new_name: draft.name.trim() } : {}),
+    ...(draft.api === null ? { api: "" } : {}),
+    ...(draft.codexFastMode === null ? { codex_fast_mode: "" } : {}),
+  }
+  if (settings.modelRequestOverridesSupported) {
+    payload.extra_headers = draft.extraHeaders.trim() ? JSON.stringify(headers.value) : ""
+    payload.extra_query = draft.extraQuery.trim() ? JSON.stringify(query.value) : ""
+    payload.extra_body = draft.extraBody.trim() ? JSON.stringify(body.value) : ""
+  }
+  return {
+    ok: true,
+    action: "settings.model_configuration.update",
+    payload,
+  }
+}
+
+export function channelDraftFromFeature(channel: ChannelFeatureInfo): ChannelDraft {
+  const values: Record<string, string> = {}
+  for (const field of channel.setupFields) {
+    values[field.key] = channel.configValues[field.key] ?? field.defaultValue ?? ""
+  }
+  return {
+    channelName: channel.name,
+    values,
+    touched: new Set(),
+    clearedSecrets: new Set(),
+    showAdvanced: false,
+    fieldErrors: {},
+  }
+}
+
+export function buildChannelSubmitValues(
+  channel: ChannelFeatureInfo,
+  draft: ChannelDraft,
+): Record<string, string> {
+  const configured = new Set(channel.configuredFields)
+  const out: Record<string, string> = {}
+  for (const field of channel.setupFields) {
+    const val = draft.values[field.key] ?? ""
+    if (field.kind === "secret") {
+      if (draft.clearedSecrets.has(field.key)) out[field.key] = ""
+      else if (draft.touched.has(field.key) && val.trim()) out[field.key] = val.trim()
+      else if (!configured.has(field.key) && val.trim()) out[field.key] = val.trim()
+    } else if (draft.touched.has(field.key) || val !== (channel.configValues[field.key] ?? "")) {
+      out[field.key] = val
+    } else if (val) {
+      out[field.key] = val
+    }
+  }
+  return out
+}
+
+export function cycleModelApi(
+  supportedApis: string[],
+  current: ModelAPIConfig | null,
+): ModelAPIConfig | null {
+  const choices: Array<ModelAPIConfig | null> = [
+    null,
+    ...supportedApis.map((api) => ({ supported_apis: [...supportedApis], preferred_api: api })),
+  ]
+  const currentApi = current?.preferred_api ?? null
+  const idx = choices.findIndex((choice) => (choice?.preferred_api ?? null) === currentApi)
+  return choices[(idx + 1) % choices.length] ?? null
+}
+
+export function formatApiLabel(api: string | null): string {
+  if (!api) return "Auto"
+  if (api === "responses") return "Responses"
+  if (api === "chat_completions") return "Chat Completions"
+  if (api === "messages") return "Messages"
+  return api
+}

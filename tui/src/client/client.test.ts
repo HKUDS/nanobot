@@ -1475,3 +1475,63 @@ test("uploads clipboard bytes over HTTP, sends only a reference, and awaits acce
     Object.defineProperty(globalThis, "WebSocket", { configurable: true, value: originalSocket })
   }
 })
+
+test("NanobotClient.requestMutation correlates tui-* requests, formats HTTP errors, and isolates chat events", async () => {
+  const originalSocket = globalThis.WebSocket
+  let socket: FakeSocket | undefined
+  const inbound: InboundEvent[] = []
+  Object.defineProperty(globalThis, "WebSocket", {
+    configurable: true,
+    value: class extends FakeSocket { constructor() { super(); socket = this } },
+  })
+  const client = new NanobotClient({
+    url: "ws://127.0.0.1:1234/ws?token=one-shot",
+    chatId: "chat",
+    reconnect: false,
+    onStatus() {},
+    onEvent(event) { inbound.push(event) },
+  })
+  try {
+    client.connect()
+    if (!socket) throw new Error("no socket")
+    socket.emit("message", { data: JSON.stringify({ event: "ready", chat_id: "chat", client_id: "test" }) })
+
+    const mutations = () => socket!.sent.map((frame) => JSON.parse(frame)).filter((frame) => frame.type === "webui_request")
+
+    const okPromise = client.requestMutation<{ status: string }>("settings.model.probe", { preset_name: "sonnet" })
+    await waitUntil(() => mutations().length === 1)
+    const sentOk = mutations()[0]!
+    expect(sentOk.type).toBe("webui_request")
+    expect(sentOk.action).toBe("settings.model.probe")
+    expect(sentOk.payload).toEqual({ preset_name: "sonnet" })
+    expect(String(sentOk.request_id)).toMatch(/^tui-/)
+
+    socket.emit("message", {
+      data: JSON.stringify({
+        event: "webui_response",
+        request_id: sentOk.request_id,
+        ok: true,
+        result: { status: "ok" },
+      }),
+    })
+    expect(await okPromise).toEqual({ status: "ok" })
+
+    const errPromise = client.requestMutation("settings.provider.oauth_complete", { provider: "openai_codex" })
+    await waitUntil(() => mutations().length === 2)
+    const sentErr = mutations()[1]!
+    socket.emit("message", {
+      data: JSON.stringify({
+        event: "webui_response",
+        request_id: sentErr.request_id,
+        ok: false,
+        error: { status: 400, message: "Invalid callback URL" },
+      }),
+    })
+    await expect(errPromise).rejects.toThrow("HTTP 400: Invalid callback URL")
+    // webui_response frames must never leak to chat inbound events.
+    expect(inbound.some((e) => (e as { event?: string }).event === "webui_response")).toBe(false)
+  } finally {
+    client.close()
+    Object.defineProperty(globalThis, "WebSocket", { configurable: true, value: originalSocket })
+  }
+})

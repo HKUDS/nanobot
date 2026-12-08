@@ -271,7 +271,7 @@ export class NanobotClient {
     })
   }
 
-  private requestMutation<T>(
+  requestMutation<T>(
     action: string,
     payload: Record<string, unknown> = {},
     timeoutMs = 20_000,
@@ -282,7 +282,7 @@ export class NanobotClient {
     if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
       return Promise.reject(new Error("gateway connection is not open"))
     }
-    const requestId = crypto.randomUUID()
+    const requestId = `tui-${crypto.randomUUID()}`
     const frame = JSON.stringify({
       type: "webui_request",
       request_id: requestId,
@@ -349,7 +349,13 @@ export class NanobotClient {
       clearTimeout(pending.timer)
       this.pendingMutations.delete(response.request_id)
       if (response.ok) pending.resolve(response.result)
-      else pending.reject(new Error(response.error?.message || "gateway request failed"))
+      else {
+        const message = response.error?.message || "gateway request failed"
+        const status = response.error?.status
+        const err = new Error(typeof status === "number" ? `HTTP ${status}: ${message}` : message)
+        if (typeof status === "number") (err as Error & { status?: number }).status = status
+        pending.reject(err)
+      }
       return
     }
     const event = decodeInboundEvent(value)

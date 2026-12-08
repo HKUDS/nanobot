@@ -23,13 +23,16 @@ import {
   NanobotClient,
   connectionEndpoint,
   fetchAvailableSkills,
+  fetchChannelFeatures,
   fetchGatewayHealth,
   fetchHistory,
   fetchGatewayConnection,
   fetchMentionCandidates,
+  fetchProviderModels,
   fetchSessionContext,
   fetchSessionUsage,
   fetchSessions,
+  fetchSettingsSnapshot,
   fetchSlashCommands,
   type ApiReauthenticator,
   type ConnectionStatus,
@@ -42,6 +45,7 @@ import {
   type MentionCandidate,
   type MessageOptions,
   type RecoveryState,
+  type SettingsPayloadSnapshot,
   type SkillCandidate,
   type SlashCommand,
   type SessionSummary,
@@ -55,6 +59,7 @@ import {
 } from "../menus/command-menu"
 import { SessionMenu, sessionLabel } from "../menus/session-menu"
 import { ContextPanel, formatTokenCount } from "../views/context-panel"
+import { ConfigEditor } from "../views/config"
 import { UsagePanel } from "../views/usage-panel"
 import {
   DiffViewer,
@@ -93,6 +98,7 @@ import {
 import { copyWithSystemClipboard } from "../platform/clipboard"
 import { configureOpenTuiEnvironment, createTuiHost, type ProgramStatus, type TuiHost } from "../platform/host"
 import { applySelectionColors } from "../platform/selection"
+import { listenForSetupCallback, openExternalUrl } from "../platform/setup-callback"
 import { LOCAL_COMMANDS } from "./commands"
 import { CooperativeEventQueue } from "./event-queue"
 import { HistoryEditor } from "./history-editor"
@@ -117,6 +123,7 @@ import {
   TERMINAL,
   commandMenuTheme,
   composerSyntaxStyle,
+  configEditorTheme,
   contextPanelTheme,
   diffViewerTheme,
   footerHintTheme,
@@ -146,6 +153,7 @@ export class NanobotTui {
   private usageRequest: AbortController | null = null
   private usageRefreshPending = false
   private readonly diffViewer: DiffViewer
+  private readonly configEditor: ConfigEditor
   private readonly queuePreview: QueuePreview
   private readonly recoveryNotice: RecoveryNotice
   private readonly client: ChatClient
@@ -211,6 +219,8 @@ export class NanobotTui {
     unseenOutput: false,
   }
   private quitting = false
+  private rendererStarted = false
+  private initialViewOpened = false
   private sessionLoadId = 0
   private sessionLoading = false
   private sessionRefreshPending = false
@@ -384,6 +394,46 @@ export class NanobotTui {
         },
       },
     )
+    this.configEditor = new ConfigEditor(renderer, configEditorTheme(this.palette), {
+      apiUrl: () => this.options.apiUrl,
+      loadSettings: () => fetchSettingsSnapshot(
+        this.options.apiUrl,
+        this.options.apiToken,
+        this.apiReauthenticator,
+      ),
+      loadProviderModels: (provider, refresh) => fetchProviderModels(
+        this.options.apiUrl,
+        this.options.apiToken,
+        provider,
+        refresh,
+        this.apiReauthenticator,
+      ),
+      loadChannels: () => fetchChannelFeatures(
+        this.options.apiUrl,
+        this.options.apiToken,
+        this.apiReauthenticator,
+      ),
+      requestMutation: (action, payload, timeoutMs) => this.requestConfigMutation(action, payload, timeoutMs),
+      openUrl: openExternalUrl,
+      copyText: async (text) => {
+        if (!this.renderer.copyToClipboardOSC52(text)) await copyWithSystemClipboard(text)
+      },
+      listenForCallback: listenForSetupCallback,
+      onVisibilityChange: (visible) => {
+        if (visible) {
+          this.closeTransientMenus()
+          this.composer.blur()
+        } else {
+          this.composer.focus()
+          if (this.activeTurn) this.renderActiveStatus()
+          else this.status.content = this.readyStatus()
+          this.updateMeta()
+        }
+      },
+      onStatus: (message) => { this.status.content = message },
+      onSettingsUpdated: (settings) => this.syncSettingsToRuntime(settings),
+      onStartNewChat: () => this.startNewChat(),
+    })
     const layout = createAppLayout(
       renderer,
       this.palette,
@@ -402,10 +452,13 @@ export class NanobotTui {
         queuePreview: this.queuePreview,
         recoveryNotice: this.recoveryNotice,
         diffViewer: this.diffViewer,
+        configEditor: this.configEditor,
       },
       {
         onPrimaryMouseDown: () => {
-          const restoreComposerFocus = !this.diffViewer.visible && !this.transcript.diagrams.viewer.visible
+          const restoreComposerFocus = !this.configEditor.visible
+            && !this.diffViewer.visible
+            && !this.transcript.diagrams.viewer.visible
           if (restoreComposerFocus) this.composer.focus()
           this.dismissRuntimeControls()
           if (this.sessionLoading || this.sessionMenu.visible) this.closeSessions()
@@ -447,14 +500,20 @@ export class NanobotTui {
     }
 
     this.renderer.keyInput.on("keypress", this.handleKey)
+    this.renderer.keyInput.on("paste", this.handleGlobalPaste)
     this.renderer.on(CliRenderEvents.THEME_MODE, this.handleTheme)
     this.renderer.on(CliRenderEvents.CAPABILITIES, this.handleCapabilities)
     this.renderer.on(CliRenderEvents.RESIZE, this.handleResize)
     this.renderer.on(CliRenderEvents.DESTROY, this.handleDestroy)
     this.renderer.console.onCopySelection = (text) => void this.copySelection(text)
     this.handleResize()
-    this.composer.focus()
     this.transcript.header({ workspace: options.workspace, version: options.version })
+    if (options.initialView === "config") {
+      this.composer.blur()
+      this.configEditor.showWaitingForGateway()
+    } else {
+      this.composer.focus()
+    }
     this.host.reportStatus(this.turnStatus)
   }
 
@@ -500,6 +559,8 @@ export class NanobotTui {
     void this.loadSkills()
     this.runtimeControls.preload()
     this.renderer.start()
+    this.rendererStarted = true
+    this.openInitialViewIfReady()
     // OpenTUI learns the real terminal background through OSC 10/11. Wait for
     // that bounded probe after first paint. Terminal-default foreground and
     // background keep the first frame readable before a palette is detected.
@@ -604,7 +665,8 @@ export class NanobotTui {
       return
     }
     if (command?.source === "tui") {
-      if (command.command.action === "sessions") void this.openSessions()
+      if (command.command.action === "config") void this.openConfig(false)
+      else if (command.command.action === "sessions") void this.openSessions()
       else if (command.command.action === "context") void this.openContext()
       else if (command.command.action === "usage") this.openUsage()
       else if (command.command.action === "diff") this.openDiff()
@@ -1148,9 +1210,56 @@ export class NanobotTui {
 
   private useGatewayConnection(apiUrl: string, apiToken: string): void {
     this.updateGatewayApiConnection(apiUrl, apiToken)
+    if (this.quitting) return
+    this.openInitialViewIfReady()
     void this.loadCommands()
     void this.loadMentions()
     void this.loadSkills()
+  }
+
+  private openInitialViewIfReady(): void {
+    if (
+      this.options.initialView !== "config"
+      || this.initialViewOpened
+      || this.quitting
+      || !this.rendererStarted
+      || !this.options.apiUrl
+      || !this.options.apiToken
+    ) return
+    this.initialViewOpened = true
+    void this.openConfig(true)
+  }
+
+  private async openConfig(onboarding: boolean): Promise<void> {
+    this.clearComposer()
+    this.commandMenu.hide()
+    await this.configEditor.open(onboarding)
+  }
+
+  private requestConfigMutation<T = unknown>(
+    action: string,
+    payload: Record<string, unknown> = {},
+    timeoutMs = 20_000,
+  ): Promise<T> {
+    if (!this.client.requestMutation) {
+      return Promise.reject(new Error("gateway mutations are unavailable on this client"))
+    }
+    return this.client.requestMutation<T>(action, payload, timeoutMs)
+  }
+
+  private syncSettingsToRuntime(settings: SettingsPayloadSnapshot): void {
+    const primary = settings.modelCallOrder[0] || settings.agent.modelPreset || "default"
+    const model = settings.agent.model || this.defaultModelName
+    this.defaultModelName = model
+    this.defaultModelPreset = primary
+    if (!this.sessionModelPreset) {
+      this.modelName = model
+      this.modelPreset = primary
+      this.updateTitle()
+    }
+    if (this.options.apiUrl && this.options.apiToken) {
+      this.runtimeControls.useApiConnection(this.options.apiUrl, this.options.apiToken)
+    }
   }
 
   private async refreshApiConnection(
@@ -1225,6 +1334,7 @@ export class NanobotTui {
   }
 
   private renderConnectionMessage(): void {
+    this.configEditor.updateConnectionStatus(this.connectionMessage)
     this.status.content = this.unsentSubmit
       ? `Not sent. ${this.connectionMessage} Press Enter to retry when ready.`
       : this.connectionMessage
@@ -1414,6 +1524,15 @@ export class NanobotTui {
         key.preventDefault()
         return
       }
+    }
+    if (this.configEditor.visible) {
+      if (key.ctrl && key.name === "c") {
+        key.preventDefault()
+        setTimeout(() => this.quit(), 0)
+        return
+      }
+      this.configEditor.handleKey(key)
+      return
     }
     if (key.name !== "escape") this.historyEditor.disarm()
     if (this.historyEditor.handleKey(key)) return
@@ -1734,6 +1853,7 @@ export class NanobotTui {
     this.contextPanel.setTheme(contextPanelTheme(this.palette))
     this.usagePanel.setTheme(usagePanelTheme(this.palette))
     this.diffViewer.setTheme(diffViewerTheme(this.palette, this.backgroundKnown))
+    this.configEditor.setTheme(configEditorTheme(this.palette))
     this.queuePreview.setTheme(queuePreviewTheme(this.palette))
     this.recoveryNotice.setTheme(recoveryNoticeTheme(this.palette))
     this.updateComposerAppearance()
@@ -1756,6 +1876,7 @@ export class NanobotTui {
     this.contextPanel.resize(this.renderer.height)
     this.usagePanel.resize(this.renderer.width, this.renderer.height)
     this.diffViewer.resize(this.renderer.width)
+    this.configEditor.resize(this.renderer.width)
     this.title.visible = this.renderer.height >= 14
     this.runtimeControls.resize(this.renderer.width)
     this.updateTitle()
@@ -1886,7 +2007,7 @@ export class NanobotTui {
 
   private syncCommandMenu(): void {
     if (this.historyEditor.phase) return
-    const limit = this.renderer.height >= 20 ? 7 : 3
+    const limit = this.renderer.height >= 20 ? 8 : 3
     this.commandMenu.update(this.composer.plainText, limit)
     this.updateMeta()
   }
@@ -2726,11 +2847,16 @@ export class NanobotTui {
     }
   }
 
+  private handleGlobalPaste = (event: PasteEvent): void => {
+    if (this.configEditor.visible) this.configEditor.handlePaste(event)
+  }
+
   private quit(reason: "exit" | "detach" | "shutdown" = "exit"): void {
     if (this.quitting) return
     this.quitting = true
     this.submitGeneration += 1
     this.submitPending = false
+    this.configEditor.destroy()
     this.stopSessionRefresh()
     if (reason !== "shutdown") this.host.reportSession(null)
     this.host.release()
@@ -2752,6 +2878,7 @@ export class NanobotTui {
     this.composerSyntax.destroy()
     this.transcript.destroy()
     this.diffViewer.destroy()
+    this.configEditor.destroy()
     void this.clipboardImageReader.dispose().catch(() => {})
     this.host.release()
     this.client.close()
