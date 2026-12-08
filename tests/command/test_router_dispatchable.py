@@ -87,14 +87,15 @@ class TestMidTurnCommandDispatchedDirectly:
     def fake_loop(self) -> MagicMock:
         loop = MagicMock()
         loop.sessions = MagicMock()
-        loop.sessions.state.get = AsyncMock(
-            return_value=MagicMock(
-                key="test:chat1",
-                messages=[],
-                last_archived=0,
-                clear=MagicMock(),
-            )
+        fake_session = MagicMock(
+            key="test:chat1",
+            messages=[],
+            last_archived=0,
+            total_message_count=0,
+            clear=MagicMock(),
         )
+        loop.sessions.state.get = AsyncMock(return_value=fake_session)
+        loop.sessions.state.get_replay = AsyncMock(return_value=fake_session)
         loop.sessions.save = MagicMock()
         loop.sessions.invalidate = MagicMock()
         loop.schedule_background = MagicMock()

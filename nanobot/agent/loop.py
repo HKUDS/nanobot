@@ -780,11 +780,11 @@ class AgentLoop:
         session = ctx.session
         if session is None:
             if ctx.msg.require_existing_session or ctx.msg.session_generation is not None:
-                session = await self.sessions.state.read(ctx.key)
+                session = await self.sessions.state.read_replay(ctx.key)
                 if session is None:
                     raise SessionConflictError("command session no longer exists")
             else:
-                session = await self.sessions.state.get(ctx.key)
+                session = await self.sessions.state.get_replay(ctx.key)
         if ctx.msg.session_generation is not None and session.generation != ctx.msg.session_generation:
             raise SessionConflictError("command belongs to a replaced session")
         if result.temporary_session_error is not None and not session.policy.persist:
@@ -866,7 +866,7 @@ class AgentLoop:
         owns_queue = current in tracked
         tasks = tuple(task for task in tracked if task is not current)
         cancelled = self._request_worker_cancellation(tasks)
-        journal_session = await self.sessions.state.read(key)
+        journal_session = await self.sessions.state.read_header(key)
         journaled_followup_ids = (
             tuple(
                 followup_id
@@ -1524,7 +1524,7 @@ class AgentLoop:
                             return
                     await execution.enter_async_context(lock)
                     await execution.enter_async_context(gate)
-                    session = await self.sessions.state.read(session_key)
+                    session = await self.sessions.state.read_replay(session_key)
                     if msg.session_generation is not None and (
                         session is None or session.generation != msg.session_generation
                     ):
@@ -1574,7 +1574,7 @@ class AgentLoop:
                         raise exc
                     generation = delivery.delivery_message.session_generation
                     try:
-                        session = await self.sessions.state.read(session_key)
+                        session = await self.sessions.state.read_replay(session_key)
                         if session is None or (generation is not None and session.generation != generation):
                             self.runtime_event_publisher.clear_turn(session_key, run_id=delivery.run_id)
                             skip_idle = True
@@ -1752,9 +1752,9 @@ class AgentLoop:
         if not self.subagents.accepts_result(msg, key):
             return None
         if session is None:
-            session = (await self.sessions.state.read(key)
+            session = (await self.sessions.state.read_replay(key)
                        if msg.require_existing_session or msg.session_generation is not None
-                       else await self.sessions.state.get(key))
+                       else await self.sessions.state.get_replay(key))
         if msg.require_existing_session and session is None:
             raise RuntimeError("required session is not active")
         if msg.session_generation is not None and (
@@ -1954,7 +1954,7 @@ class AgentLoop:
 
         if ctx.session is None:
             if msg.require_existing_session or msg.session_generation is not None:
-                ctx.session = await self.sessions.state.read(ctx.session_key)
+                ctx.session = await self.sessions.state.read_replay(ctx.session_key)
                 if ctx.session is None:
                     raise RuntimeError("required session is not active")
                 if (
@@ -1963,7 +1963,7 @@ class AgentLoop:
                 ):
                     raise RuntimeError("required session generation was replaced")
             else:
-                ctx.session = await self.sessions.state.get(ctx.session_key)
+                ctx.session = await self.sessions.state.get_replay(ctx.session_key)
         session = ctx.session
         await ctx.delivery.bind_session_generation(session.generation)
         ctx.ephemeral = ctx.ephemeral or not session.policy.persist
@@ -2354,9 +2354,10 @@ class AgentLoop:
         input_persisted_early: bool = False,
         store_images: bool = True,
     ) -> None:
+        replay_messages = session.replay_messages()
         declared_tool_call_ids = {
             str(tc["id"])
-            for m in session.messages
+            for m in replay_messages
             if m.get("role") == "assistant"
             for tc_value in cast(Iterable[object], m.get("tool_calls") or [])
             if isinstance(tc_value, dict)
@@ -2365,7 +2366,7 @@ class AgentLoop:
         }
         fulfilled_tool_call_ids = {
             str(m["tool_call_id"])
-            for m in session.messages
+            for m in replay_messages
             if m.get("role") == "tool" and m.get("tool_call_id")
         }
         last_assistant_idx: int | None = None
@@ -2380,7 +2381,7 @@ class AgentLoop:
         # The trigger input may already be the session tail while still being
         # the first message after the replacement checkpoint.
         if summary_checkpoint is not None and checkpoint_boundary == skip - 1:
-            insert_at = len(session.messages) - (1 if input_persisted_early else 0)
+            insert_at = session.total_message_count - (1 if input_persisted_early else 0)
             session.commit_summary_checkpoint(
                 summary_checkpoint.summary,
                 insert_at=insert_at,
@@ -2541,9 +2542,9 @@ class AgentLoop:
                     if _session_policy is not None:
                         # Isolate per-run state before any early save or checkpoint;
                         # the cached conversation must survive a temporary SDK turn.
-                        session = (await self.sessions.state.read(session_key) or Session(key=session_key)
+                        session = (await self.sessions.state.read_replay(session_key) or Session(key=session_key)
                                    if not _session_policy.persist
-                                   else await self.sessions.state.get(session_key))
+                                   else await self.sessions.state.get_replay(session_key))
                         temporary_parent = not _session_policy.persist and not session.persisted
                         session.policy = SessionPolicy(
                             persist=session.policy.persist and _session_policy.persist,

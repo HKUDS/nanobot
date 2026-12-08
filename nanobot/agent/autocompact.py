@@ -86,7 +86,7 @@ class AutoCompact:
                 continue
             if not await self.sessions.state.has_unarchived_messages(key):
                 continue
-            session = await self.sessions.state.get(key)
+            session = await self.sessions.state.get_header(key)
             try:
                 runtime = await resolve_runtime(session)
             except (KeyError, ValueError):
@@ -112,7 +112,7 @@ class AutoCompact:
                     reason="idle",
                 )
                 if summary:
-                    session = await self.sessions.state.get(key)
+                    session = await self.sessions.state.get_header(key)
                     stored = session_summary_from_metadata(
                         session.metadata,
                         fallback_last_active=session.updated_at,

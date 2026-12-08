@@ -9,21 +9,28 @@ from nanobot.session.manager import SessionManager
 from nanobot.session.sqlite_store import SessionConflictError
 
 
-async def test_append_does_not_resubmit_committed_rows(tmp_path):
+@pytest.mark.parametrize("archived", [False, True], ids=["full", "archived"])
+async def test_append_does_not_resubmit_committed_rows(tmp_path, archived):
     manager = SessionManager(tmp_path)
     state = manager.state
     draft = await state.import_messages("chat:a", [
         {"role": "user", "content": str(i)} for i in range(100)
     ])
+    if archived:
+        await state.commit_summary(draft, "summary", archive_end=100)
+        draft = await state.get_replay(draft.key)
+    before = manager.read_session_snapshot(draft.key).messages
     with sqlite3.connect(manager._store.path) as db:
-        db.execute("""CREATE TRIGGER reject_prefix BEFORE INSERT ON messages
-                      WHEN NEW.position < 100 BEGIN SELECT RAISE(ABORT, 'prefix'); END""")
+        for event, row in [("INSERT", "NEW"), ("UPDATE", "OLD"), ("DELETE", "OLD")]:
+            db.execute(f"""CREATE TRIGGER reject_{event} BEFORE {event} ON messages
+                           WHEN {row}.position < {len(before)} BEGIN SELECT RAISE(ABORT, 'prefix'); END""")
     draft.add_message("user", "new input")
     await state.prepare_input(draft)
     draft.add_message("assistant", "new answer")
     await state.finish_turn(draft)
     stored = manager.read_session_snapshot(draft.key)
-    assert [m["content"] for m in stored.messages] == [str(i) for i in range(100)] + ["new input", "new answer"]
+    assert stored.messages[:-2] == before
+    assert [m["content"] for m in stored.messages[-2:]] == ["new input", "new answer"]
     await state.aclose()
 
 
@@ -210,3 +217,147 @@ async def test_owner_reuses_worker_connections_and_closes_them_after_drain(tmp_p
     assert {identifier for identifier, _ in closed} == {identifier for identifier, _ in connections}
     assert len(closed) == len(connections)
     assert all(thread_id != threading.get_ident() for _, thread_id in closed)
+
+
+async def test_cold_turn_and_second_compaction_keep_compressed_prefix_untouched(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta
+
+    from nanobot.session import sqlite_archive
+
+    manager = SessionManager(tmp_path)
+    key = "websocket:archived"
+    seeded = manager.get_or_create(key)
+    for i in range(40):
+        seeded.add_message("user" if i % 2 == 0 else "assistant", f"old {i} " + ("z" * 300))
+    seeded.commit_summary_checkpoint("Summary 1")
+    seeded.add_message("user", "recent q")
+    seeded.add_message("assistant", "recent a")
+    manager.save(seeded)
+    original_preview = manager.list_sessions()[0]["preview"]
+
+    # Compress archived blobs and ensure cold replay never inflates archived rows.
+    cutoff = (datetime.now() + timedelta(minutes=1)).isoformat()
+    manager._store.set_archived([key], True)
+    assert manager._store.compress_archived(key, cutoff)
+    manager._store.set_archived([key], False)
+
+    inflated = []
+    original_inflate = sqlite_archive.inflate
+
+    def track_inflate(blob):
+        text = original_inflate(blob)
+        inflated.append(text)
+        return text
+
+    reopened = SessionManager(tmp_path)
+    state = reopened.state
+    try:
+        with monkeypatch.context() as mp:
+            mp.setattr(sqlite_archive, "inflate", track_inflate)
+            draft = await state.read_replay(key)
+            assert draft is not None
+            assert draft.message_offset == 40
+            assert draft.total_message_count == 43
+            assert len(draft.messages) == 3
+            assert state.peek(key) is None
+            assert state.peek_header(key) is not None
+            assert state.peek_header(key).last_archived == 40
+
+            # In-process metadata, checkpoint, followup, and delivery compose cleanly.
+            await state.update_metadata(key, {"title": "retained"})
+            draft.add_message("user", "next q")
+            await state.prepare_input(draft)
+            await state.checkpoint_view(draft, {"phase": "model_input"})
+            await state.record_delivery(key, "proactive note", {}, expected_generation=draft.generation)
+
+            # Even after cache eviction with no external writes, next turn draft commits cleanly.
+            draft2 = await state.read_replay(key)
+            assert draft2 is not None
+            reopened.invalidate(key)
+            draft2.add_message("assistant", "next a")
+            await state.finish_turn(draft2)
+
+            # Second compaction advances last_archived without reading archived prefix.
+            await state.commit_summary(draft2, "Summary 2", archive_end=draft2.total_message_count)
+            with pytest.raises(SessionConflictError):
+                await state.commit_summary(draft2, "obsolete summary", archive_end=draft2.total_message_count)
+
+        # Archived rows 0..39 were never inflated during replay/save/delivery/compaction.
+        assert not any("old " in text for text in inflated)
+
+        stored = reopened.read_session_snapshot(key)
+        assert stored is not None
+        assert stored.last_archived == 46
+        assert len(stored.messages) == 47
+        assert reopened.list_sessions()[0]["preview"] == original_preview
+        assert [m["content"] for m in stored.messages[41:46]] == [
+            "recent q", "recent a", "next q", "proactive note", "next a",
+        ]
+        fork = await state.fork(key, "websocket:fork", 1)
+        assert fork is not None and fork.messages == seeded.messages[:2]
+        assert (await state.read(key)).messages == stored.messages
+        assert reopened.get_existing(key).messages == stored.messages
+    finally:
+        await state.aclose()
+
+
+@pytest.mark.parametrize("external", [False, True], ids=["same_owner", "other_owner"])
+async def test_archived_edit_rejects_open_replay_turn(tmp_path, external):
+    writer = SessionManager(tmp_path)
+    seed = writer.get_or_create("chat:conflict")
+    seed.add_message("user", "old")
+    seed.commit_summary_checkpoint("summary")
+    seed.add_message("user", "tail")
+    writer.save(seed)
+    state = SessionManager(tmp_path).state
+    try:
+        turn = await state.get_replay(seed.key)
+        edit = writer.get_or_create(seed.key) if external else await state.get(seed.key)
+        edit.messages[0]["content"] = "edited prefix"
+        if external:
+            writer.save(edit)
+        else:
+            await state.finish_turn(edit)
+        await state.update_metadata(seed.key, {"title": "after edit"})
+        turn.add_message("assistant", "stale reply")
+        with pytest.raises(SessionConflictError):
+            await state.finish_turn(turn)
+        assert (await state.get(seed.key)).messages == edit.messages
+    finally:
+        await state.aclose()
+
+
+async def test_invalid_archive_boundary_keeps_history_on_cold_and_cached_reads(tmp_path):
+    corrupt_mgr = SessionManager(tmp_path)
+    corrupt = corrupt_mgr.get_or_create("chat:corrupt")
+    corrupt.add_message("user", "keep me")
+    corrupt_mgr.save(corrupt)
+    with sqlite3.connect(corrupt_mgr._store.path) as db:
+        db.execute("UPDATE sessions SET last_archived = 999 WHERE key = ?", ("chat:corrupt",))
+    reloaded = await corrupt_mgr.state.read_replay("chat:corrupt")
+    assert reloaded is not None
+    assert reloaded.message_offset == 0
+    assert reloaded.last_archived == 0
+    assert [m["content"] for m in reloaded.messages] == ["keep me"]
+    warm = await corrupt_mgr.state.get_replay(corrupt.key)
+    assert warm.message_offset == 0
+    assert warm.messages == reloaded.messages
+    await corrupt_mgr.state.aclose()
+
+
+async def test_open_replay_turn_merges_deliveries_without_a_revision_limit(tmp_path):
+    manager = SessionManager(tmp_path)
+    seed = manager.get_or_create("chat:archived")
+    seed.add_message("user", "archived")
+    seed.commit_summary_checkpoint("summary")
+    manager.save(seed)
+    state = manager.state
+    try:
+        turn = await state.get_replay(seed.key)
+        for index in range(65):
+            await state.record_delivery(seed.key, str(index), {}, expected_generation=seed.generation)
+        turn.add_message("assistant", "turn reply")
+        await state.finish_turn(turn)
+        assert [m["content"] for m in turn.messages[1:]] == [*map(str, range(65)), "turn reply"]
+    finally:
+        await state.aclose()

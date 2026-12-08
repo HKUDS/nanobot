@@ -31,6 +31,11 @@ def _make_loop():
     with patch("nanobot.agent.loop.SubagentManager") as mock_sub_mgr:
         sessions.state = MagicMock(spec=SessionState)
         sessions.state.get = AsyncMock(side_effect=lambda key: Session(key))
+        sessions.state.get_replay = AsyncMock(side_effect=lambda key: Session(key))
+        sessions.state.get_header = AsyncMock(side_effect=lambda key: Session(key))
+        sessions.state.read = AsyncMock(return_value=None)
+        sessions.state.read_replay = AsyncMock(return_value=None)
+        sessions.state.read_header = AsyncMock(return_value=None)
         sessions.state.peek.return_value = None
         sessions.state.project_history = AsyncMock(return_value=None)
         mock_sub_mgr.return_value.close = AsyncMock()
@@ -216,6 +221,7 @@ class TestRestartCommand:
             "_last_usage": LLMUsage.reported(input_tokens=0, output_tokens=0).to_dict()
         }
         loop.sessions.state.get = AsyncMock(return_value=session)
+        loop.sessions.state.get_replay = AsyncMock(return_value=session)
         loop.consolidator.estimate_session_prompt_tokens = MagicMock(
             return_value=(20500, "tiktoken")
         )
@@ -253,6 +259,7 @@ class TestRestartCommand:
         task_session = Session("telegram:c1")
         task_session.add_message("user", "Hello")
         loop.sessions.state.get = AsyncMock(return_value=task_session)
+        loop.sessions.state.get_replay = AsyncMock(return_value=task_session)
         loop.consolidator.estimate_session_prompt_tokens = MagicMock(
             return_value=(1000, "tiktoken")
         )
@@ -270,6 +277,7 @@ class TestRestartCommand:
         # process_direct preserves render_as="text" metadata for /status.
         loop, _bus = _make_loop()
         loop.sessions.state.get = AsyncMock(return_value=Session("cli:test"))
+        loop.sessions.state.get_replay = AsyncMock(return_value=Session("cli:test"))
         loop.subagents.get_running_count.return_value = 0
         loop.subagents.get_running_count_by_session.return_value = 0
         direct_response = await loop.process_direct("/status", session_key="cli:test")
@@ -310,6 +318,7 @@ class TestRestartCommand:
                     })], expected_generation=session.generation)
                 loop.sessions.state.project_history = sessions.state.project_history
                 loop.sessions.state.get = AsyncMock(return_value=session)
+                loop.sessions.state.get_replay = AsyncMock(return_value=session)
                 loop.consolidator.estimate_session_prompt_tokens = MagicMock(
                     side_effect=RuntimeError("unavailable")
                 )

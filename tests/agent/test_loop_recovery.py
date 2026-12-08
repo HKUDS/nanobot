@@ -383,40 +383,61 @@ def _recovery_loop(tmp_path, provider, sessions=None):
     return loop, recovery
 
 
-async def test_queued_webui_turn_resumes_long_history_with_one_full_draft(tmp_path, monkeypatch):
+@pytest.mark.parametrize("archived", [False, True], ids=["full", "archived"])
+async def test_cold_webui_turn_loads_one_replay_window(tmp_path, monkeypatch, archived):
+    from nanobot.session import sqlite_store
+
     message = InboundMessage(
         channel="websocket", sender_id="user", chat_id="long-chat", content="Continue the chat",
         metadata={"webui": True, "webui_turn_id": "next-turn"},
     )
-    history = [
-        {"role": role, "content": f"{role} {i}"}
-        for i in range(100) for role in ("user", "assistant")
-    ]
     seed = SessionManager(tmp_path)
-    await seed.state.import_messages(message.session_key, history)
-    await seed.state.aclose()
+    session = seed.get_or_create(message.session_key)
+    for i in range(100):
+        session.add_message("user", f"older question {i}")
+        session.add_message("assistant", f"older answer {i}")
+    if archived:
+        session.commit_summary_checkpoint("Earlier conversation summary.")
+    session.add_message("user", "Recent question")
+    session.add_message("assistant", "Recent answer")
+    seed.save(session)
+    expected = session.messages[session.last_archived:]
 
     provider = MagicMock(aclose=AsyncMock(), generation=GenerationSettings())
     provider.can_resume_conversation_state.return_value = False
     provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="Chat resumed."))
     loop, recovery = _recovery_loop(tmp_path, provider)
     coordinator = WebuiTurnCoordinator(loop.bus, loop.sessions, recovery=recovery)
-    full_draft_sizes = []
+    draft_sizes = []
     draft = loop.sessions.state._draft
+    decoded = []
+    decode = sqlite_store._object
+
+    def track_decode(value):
+        row = decode(value)
+        if "role" in row and "content" in row:
+            decoded.append(row)
+        return row
 
     def track_draft(session, **kwargs):
         if session.key == message.session_key and session.messages and kwargs.get("previous") is None:
-            full_draft_sizes.append(len(session.messages))
+            draft_sizes.append(len(session.messages))
         return draft(session, **kwargs)
 
     monkeypatch.setattr(loop.sessions.state, "_draft", track_draft)
     try:
-        with coordinator.connected():
+        with monkeypatch.context() as probe, coordinator.connected():
+            probe.setattr(sqlite_store, "_object", track_decode)
             await run_session(loop, message)
-        assert full_draft_sizes == [len(history)]
+        assert decoded == expected
+        assert draft_sizes == [len(expected)]
+        prompt = str(provider.chat_stream_with_retry.await_args.kwargs["messages"])
+        assert "Recent question" in prompt and "Recent answer" in prompt
+        if archived:
+            assert "Earlier conversation summary." in prompt and "older question 0" not in prompt
         saved = loop.sessions.read_session_snapshot(message.session_key)
-        assert saved is not None
-        assert saved.messages[:-2] == history
+        assert saved is not None and saved.last_archived == session.last_archived
+        assert saved.messages[:-2] == session.messages
         assert [(row["role"], public_history_message(row)["content"]) for row in saved.messages[-2:]] == [
             ("user", message.content), ("assistant", "Chat resumed."),
         ]

@@ -23,7 +23,7 @@ async def cmd_user_shell(ctx: CommandContext) -> OutboundMessage:
     elif not isinstance(tool := ctx.loop.tools.get("exec"), ExecTool):
         content = line("shell.disabled")
     else:
-        session = ctx.session or await ctx.loop.sessions.state.get(ctx.key)
+        session = ctx.session or await ctx.loop.sessions.state.get_header(ctx.key)
         scope = ctx.loop.workspace_scopes.for_turn(
             channel=ctx.msg.channel,
             message_metadata=metadata,

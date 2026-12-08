@@ -7,6 +7,7 @@ import threading
 from collections.abc import Callable, Generator, Iterator, Sequence
 from concurrent.futures import CancelledError
 from contextlib import closing, contextmanager, suppress
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any, TypeVar, cast
@@ -336,24 +337,46 @@ class SqliteSessionStore:
             row = db.execute("SELECT * FROM sessions WHERE key=?", (key,)).fetchone()
             if row is None:
                 return None
+            last_archived = int(row["last_archived"])
             session = Session(
                 key=key,
-                messages=[_object(item[0]) for item in db.execute(
-                    "SELECT record FROM messages WHERE session_key=? ORDER BY position", (key,),
-                )] if history else [],
                 created_at=datetime.fromisoformat(row["created_at"]),
                 updated_at=datetime.fromisoformat(row["updated_at"]),
                 metadata=self._metadata(db, key, row["metadata"]),
-                last_consolidated=row["last_archived"],
+                last_consolidated=last_archived,
                 provider_state=ProviderConversationState.from_private_record(
                     _object(row["provider_state"])
                 ) if row["provider_state"] is not None else None,
                 revision=row["revision"], generation=row["generation"], persisted=True,
             )
-            if not history:
-                # A header carries the real offset even though history was not requested.
-                session.last_archived = row["last_archived"]
-            return session
+            # Headers have no messages against which to validate the archive boundary.
+            session.last_archived = last_archived
+            return self.load_message_window(session, 0) if history else session
+
+    def load_message_window(self, header: Session, offset: int) -> Session:
+        """Attach messages from the same read transaction as the header."""
+        key = header.key
+        with self.transaction(write=False) as db:
+            if offset > 0 and db.execute(
+                """SELECT EXISTS(SELECT 1 FROM messages WHERE session_key=? AND position=0)
+                      AND EXISTS(SELECT 1 FROM messages WHERE session_key=? AND position=?)""",
+                (key, key, offset - 1),
+            ).fetchone()[0]:
+                messages: list[dict[str, Any]] = []
+                for position, record in db.execute(
+                    "SELECT position, record FROM messages WHERE session_key=? AND position>=? ORDER BY position",
+                    (key, offset),
+                ):
+                    if position != offset + len(messages):
+                        break
+                    messages.append(_object(record))
+                else:
+                    if header.last_archived <= offset + len(messages):
+                        return replace(header, messages=messages, _message_offset=offset)
+            # A missing anchor or inconsistent suffix must not hide valid history.
+            return replace(header, messages=[_object(row[0]) for row in db.execute(
+                "SELECT record FROM messages WHERE session_key=? ORDER BY position", (key,),
+            )])
 
     def has_unarchived_messages(self, key: str) -> bool:
         """Check the indexed suffix without loading the archived transcript."""
@@ -395,41 +418,56 @@ class SqliteSessionStore:
         ))
 
     @staticmethod
-    def _message_list_summary(session: Session) -> tuple[str, str | None]:
-        preview = ""
-        fallback = ""
-        scanned_chars = 0
-        for message in session.messages[:200]:
-            scanned_chars += len(_encode(message)) + 1
-            if scanned_chars > 1_000_000:
-                break
-            if is_hidden_history_message(message):
-                continue
-            text = message_preview_text(message)
-            if message.get("role") == "user" and text:
-                preview = text
-                break
-            if message.get("role") == "assistant" and not fallback:
-                fallback = text
-        preview = preview or fallback
+    def _message_list_summary(
+        session: Session,
+        *,
+        existing_preview: str = "",
+        existing_visible: str | None = None,
+    ) -> tuple[str, str | None]:
+        offset = session.message_offset
+        preview = existing_preview if offset > 0 else ""
+        if not preview and offset < 200:
+            fallback = ""
+            scanned_chars = 0
+            for message in session.messages[: 200 - offset]:
+                scanned_chars += len(_encode(message)) + 1
+                if scanned_chars > 1_000_000:
+                    break
+                if is_hidden_history_message(message):
+                    continue
+                text = message_preview_text(message)
+                if message.get("role") == "user" and text:
+                    preview = text
+                    break
+                if message.get("role") == "assistant" and not fallback:
+                    fallback = text
+            preview = preview or fallback
         last_visible = next((m["timestamp"] for m in reversed(session.messages)
                              if m.get("timestamp") and not is_hidden_history_message(m)
                              and m.get("role") in {"user", "assistant"}), None)
+        if last_visible is None and offset > 0:
+            last_visible = existing_visible
         return preview, last_visible
 
     def save(self, session: Session, *, message_start: int = 0) -> None:
         """Commit history, optionally skipping a prefix verified at this revision."""
-        if not 0 <= message_start <= len(session.messages):
+        offset = session.message_offset
+        total = session.total_message_count
+        if offset and message_start < offset:
+            raise ValueError("partial session cannot overwrite omitted prefix")
+        if not offset <= message_start <= total:
             raise ValueError("invalid message suffix boundary")
-        records = [_encode(message) for message in session.messages[message_start:]]
+        records = [_encode(message) for message in session.messages[message_start - offset:]]
         provider = _encode(session.provider_state.to_private_record()) if session.provider_state else None
-        preview, last_visible = self._message_list_summary(session)
         with self.transaction() as db:
-            row = db.execute("SELECT revision, generation FROM sessions WHERE key=?", (session.key,)).fetchone()
+            row = db.execute(
+                "SELECT revision, generation, preview, visible_updated_at FROM sessions WHERE key=?",
+                (session.key,),
+            ).fetchone()
             if row is None:
                 if session.persisted:
                     raise SessionConflictError("session was deleted")
-                if message_start:
+                if message_start or offset:
                     raise ValueError("a new session must include its full history")
                 db.execute("""INSERT INTO sessions (
                     key, created_at, updated_at, metadata, provider_state, last_archived,
@@ -437,8 +475,12 @@ class SqliteSessionStore:
                 ) VALUES (?, ?, ?, '{}', NULL, 0, 0, ?, '', '', NULL)""", (
                     session.key, session.created_at.isoformat(), session.updated_at.isoformat(), session.generation,
                 ))
-            elif row[0] != session.revision or row[1] != session.generation:
+            elif row["revision"] != session.revision or row["generation"] != session.generation:
                 raise SessionConflictError("session history changed")
+            preview, last_visible = self._message_list_summary(
+                session, existing_preview=row["preview"] if row and offset else "",
+                existing_visible=row["visible_updated_at"] if row and offset else None,
+            )
             db.execute("UPDATE sessions SET updated_at=?, provider_state=?, last_archived=?, revision=revision+1, preview=?, visible_updated_at=? WHERE key=?", (
                 session.updated_at.isoformat(), provider, session.last_archived,
                 preview, last_visible, session.key,
@@ -451,7 +493,7 @@ class SqliteSessionStore:
                     (session.key, position, record)
                     for position, record in enumerate(records, message_start)
                 ])
-            db.execute("DELETE FROM messages WHERE session_key=? AND position>=?", (session.key, len(session.messages)))
+            db.execute("DELETE FROM messages WHERE session_key=? AND position>=?", (session.key, total))
             self._write_metadata(db, session.key, session.metadata, bump_revision=False)
         session.revision += 1
         session.persisted = True
@@ -771,6 +813,8 @@ class SqliteSessionStore:
 
     def replace_input_suffix(self, session: Session, ordinal: int, position: int, new_input: HistoryFact) -> None:
         """Delete only the model/display suffix and persist the journal with its displayed input."""
+        if session.message_offset:
+            raise ValueError("replace_input_suffix requires full session history")
         key = session.key
         generation = uuid4().hex
         provider = _encode(session.provider_state.to_private_record()) if session.provider_state else None

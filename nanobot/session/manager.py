@@ -106,6 +106,8 @@ class Session:
 
     # Owner-private committed snapshot. Never mutate or expose its records as draft data.
     _baseline: Session | None = field(default=None, repr=False, compare=False)
+    # Number of archived prefix messages omitted when loaded as a replay-only window.
+    _message_offset: int = field(default=0, repr=False, compare=False)
     # Explicit draft command, committed with history against the latest owner journal.
     consumed_followup_ids: frozenset[str] = field(default_factory=frozenset, repr=False, compare=False)
     persisted: bool = field(default=False, repr=False, compare=False)
@@ -122,9 +124,19 @@ class Session:
         if (
             isinstance(last_consolidated, bool)
             or not isinstance(last_consolidated, int)
-            or not 0 <= last_consolidated <= len(self.messages)
+            or not self._message_offset <= last_consolidated <= self.total_message_count
         ):
-            self.last_consolidated = 0
+            self.last_consolidated = self._message_offset
+
+    @property
+    def message_offset(self) -> int:
+        """Number of archived prefix messages omitted from ``self.messages``."""
+        return self._message_offset
+
+    @property
+    def total_message_count(self) -> int:
+        """Total message count, including any omitted archived prefix."""
+        return self._message_offset + len(self.messages)
 
     @property
     def last_archived(self) -> int:
@@ -154,8 +166,11 @@ class Session:
         last_active: datetime | None = None,
     ) -> None:
         """Replace replay before a hidden boundary while preserving the transcript."""
-        boundary = len(self.messages) if insert_at is None else insert_at
-        self.messages.insert(boundary, {
+        boundary = self.total_message_count if insert_at is None else insert_at
+        local_boundary = boundary - self._message_offset
+        if not 0 <= local_boundary <= len(self.messages):
+            raise ValueError("summary checkpoint boundary is outside the loaded message window")
+        self.messages.insert(local_boundary, {
             "role": "user",
             "content": SUMMARY_CONTINUATION_TEXT,
             HIDDEN_HISTORY_META: True,
@@ -166,6 +181,12 @@ class Session:
             "last_active": (last_active or self.updated_at).isoformat(),
         }
         self.last_archived = boundary
+
+    def replay_messages(self, *, end: int | None = None) -> list[dict[str, Any]]:
+        """Raw unarchived records up to an optional global message boundary."""
+        start = self.last_archived - self._message_offset
+        stop = None if end is None else end - self._message_offset
+        return self.messages[start:stop]
 
     def get_history(
         self,
@@ -198,7 +219,7 @@ class Session:
         view: Literal["model", "text", "public"],
     ) -> list[dict[str, Any]]:
         include_runtime_context = view != "public"
-        replayable = self.messages[self.last_archived:]
+        replayable = self.replay_messages()
         if max_messages <= 0:
             start_idx = 0
         else:
@@ -321,6 +342,7 @@ class Session:
     def clear(self) -> None:
         """Clear all messages and reset session to initial state."""
         self.messages = []
+        self._message_offset = 0
         self.last_archived = 0
         self.provider_state = None
         self.updated_at = datetime.now()
@@ -358,6 +380,8 @@ class SessionInfo(TypedDict):
 
 def history_prefix_boundary(source: Session, before_user_index: int) -> int | None:
     """Locate a global visible-user boundary, shared by new forks and replacement."""
+    if source.message_offset:
+        raise ValueError("history_prefix_boundary requires full session history")
     if before_user_index < 0:
         return None
     user_index = 0

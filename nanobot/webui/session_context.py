@@ -41,8 +41,8 @@ def session_context_payload(session: Session) -> dict[str, Any]:
     return {
         "schema_version": 1,
         "session_key": session.key,
-        "total_messages": len(session.messages),
-        "archived_messages": min(session.last_archived, len(session.messages)),
+        "total_messages": session.total_message_count,
+        "archived_messages": min(session.last_archived, session.total_message_count),
         "replay_messages": len(replay),
         "estimated_replay_tokens": replay_tokens,
         "estimated_summary_tokens": summary_tokens,

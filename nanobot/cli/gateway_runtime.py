@@ -686,7 +686,7 @@ def _run_claimed_gateway(
             if channel == "cli":
                 return None
             delivery_key = f"{channel}:{chat_id}"
-            delivery_session = await session_manager.state.read(delivery_key)
+            delivery_session = await session_manager.state.read_header(delivery_key)
             if delivery_session is None:
                 return None
             delivery_generation = delivery_session.generation
