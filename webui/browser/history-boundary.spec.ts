@@ -1076,6 +1076,10 @@ test("exhausted hints follow wheel and touch feedback across motion preferences"
       await touch("touchStart");
       await touch("touchMove", 300);
       await expect(touchHint).toBeVisible();
+      const stops = await touchPage.locator('.thread-history-status[data-state="exhausted"]').evaluate((node) =>
+        getComputedStyle(node).backgroundImage.match(/rgba?\([^)]+\)/g) ?? []);
+      expect(stops[0], "pulled hint fades into the surface above").toBe("rgba(0, 0, 0, 0)");
+      expect(stops.at(-1), "pulled hint fades into the messages below").toBe("rgba(0, 0, 0, 0)");
       if (reducedMotion === "reduce") expect(await displacement(touchBody)).toBe(0);
       else expect(await displacement(touchBody)).toBeGreaterThan(0);
       await touchPage.screenshot({ path: test.info().outputPath(`exhausted-touch-${reducedMotion}.png`) });

@@ -1,7 +1,7 @@
 @layer utilities {
   .thread-history-status {
     height: 48px;
-    background: linear-gradient(currentColor 35%, transparent);
+    background: linear-gradient(transparent, currentColor 25% 75%, transparent);
     color: hsl(var(--background));
     transition: color var(--theme-paint-duration, 0s) linear;
   }
