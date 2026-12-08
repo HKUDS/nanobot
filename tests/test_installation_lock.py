@@ -143,15 +143,17 @@ def test_installation_lock_grants_account_access_independent_of_owner(isolated_i
         $ErrorActionPreference = 'Stop'
         $user = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
         $dir = $env:NANOBOT_TEST_LOCK_DIR
-        if (!(Get-Acl -LiteralPath $dir).AreAccessRulesProtected) { throw 'unprotected lock directory' }
-        foreach ($path in $dir, (Join-Path $dir 'runtime.lock')) {
-            $rules = (Get-Acl -LiteralPath $path).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
+        $directoryAcl = [IO.Directory]::GetAccessControl($dir)
+        if (!$directoryAcl.AreAccessRulesProtected) { throw 'unprotected lock directory' }
+        $fileAcl = [IO.File]::GetAccessControl([IO.Path]::Combine($dir, 'runtime.lock'))
+        foreach ($acl in $directoryAcl, $fileAcl) {
+            $rules = $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
             $allowed = @($rules | Where-Object AccessControlType -eq Allow | ForEach-Object { $_.IdentityReference.Value })
-            if ($user -notin $allowed) { throw "missing account ACE: $path" }
+            if ($user -notin $allowed) { throw "missing account ACE: $acl" }
             if ($allowed | Where-Object { $_ -notin @($user, 'S-1-5-18', 'S-1-5-32-544') }) { throw 'unexpected grant' }
             $full = [Security.AccessControl.FileSystemRights]::FullControl
             if (!($rules | Where-Object { $_.IdentityReference.Value -eq $user -and ($_.FileSystemRights -band $full) -eq $full })) {
-                throw "incomplete account access: $path"
+                throw "incomplete account access: $acl"
             }
         }
     """], capture_output=True, text=True, errors="replace", timeout=30)
