@@ -63,7 +63,7 @@ async function openThread(
   };
 }
 
-test("moves previous answer out of view smoothly on send and anchors with reduced motion", async ({ browser, baseURL }) => {
+test("anchors submitted prompt smoothly at the top inset on send and with reduced motion", async ({ browser, baseURL }) => {
   {
     const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 800 } });
     try {
@@ -96,17 +96,12 @@ test("moves previous answer out of view smoothly on send and anchors with reduce
       expect(distinctPositions.size).toBeGreaterThan(3);
       const viewport = page.getByTestId("thread-message-region");
       const prompt = viewport.locator("[data-user-prompt-id]").filter({ hasText: "My anchored question" });
-      const geometry = await prompt.evaluate((node) => {
-        const viewport = node.closest('[data-testid="thread-message-region"]')!;
-        const previous = node.previousElementSibling!;
-        return {
-          previousBottom: previous.getBoundingClientRect().bottom - viewport.getBoundingClientRect().top,
-          promptTop: node.getBoundingClientRect().top - viewport.getBoundingClientRect().top,
-        };
+      const promptTopOffset = await prompt.evaluate((node) => {
+        const region = node.closest('[data-testid="thread-message-region"]')!;
+        return node.getBoundingClientRect().top - region.getBoundingClientRect().top;
       });
-      expect(geometry.previousBottom).toBeLessThanOrEqual(0);
-      expect(geometry.promptTop).toBeGreaterThanOrEqual(0);
-      expect(geometry.promptTop).toBeLessThanOrEqual(48);
+      expect(promptTopOffset).toBeGreaterThanOrEqual(48);
+      expect(promptTopOffset).toBeLessThan(49);
     } finally {
       await context.close();
     }
@@ -118,10 +113,12 @@ test("moves previous answer out of view smoothly on send and anchors with reduce
       const { errors } = await openThread(page, true, false, { shortHistory: true });
       const viewport = page.getByTestId("thread-message-region");
       const prompt = viewport.locator("[data-user-prompt-id]").filter({ hasText: "My anchored question" });
-      await expect.poll(() => prompt.evaluate((node) => {
+      const promptOffset = () => prompt.evaluate((node) => {
         const region = node.closest('[data-testid="thread-message-region"]')!;
-        return node.previousElementSibling!.getBoundingClientRect().bottom - region.getBoundingClientRect().top;
-      })).toBeLessThanOrEqual(0);
+        return node.getBoundingClientRect().top - region.getBoundingClientRect().top;
+      });
+      await expect.poll(promptOffset).toBeLessThan(49);
+      expect(await promptOffset()).toBeGreaterThanOrEqual(48);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -144,24 +141,19 @@ test("anchors submitted prompts without following streamed text across widths an
           const viewport = node.closest('[data-testid="thread-message-region"]')!;
           return node.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
         });
-        if (withHistory) {
-          await expect.poll(() => prompt.evaluate((node) => {
-            const viewport = node.closest('[data-testid="thread-message-region"]')!;
-            return node.previousElementSibling!.getBoundingClientRect().bottom - viewport.getBoundingClientRect().top;
-          })).toBeLessThanOrEqual(0);
-        } else {
-          await expect.poll(promptOffset).toBeCloseTo(48, 0);
-        }
+        await expect.poll(promptOffset).toBeLessThan(49);
+        expect(await promptOffset()).toBeGreaterThanOrEqual(48);
         if (width === 1440 && withHistory) {
           const beforeResize = await viewport.evaluate((node) => node.scrollTop);
           // A taller window must not move the prompt before the transcript rewraps.
           await page.setViewportSize({ width, height: 1000 });
-          await expect.poll(promptOffset).toBeLessThanOrEqual(48);
+          await expect.poll(promptOffset).toBeLessThan(49);
+          expect(await promptOffset()).toBeGreaterThanOrEqual(48);
           expect(await viewport.evaluate((node) => node.scrollTop)).toBe(beforeResize);
           await page.setViewportSize({ width: 390, height: 800 });
           await expect(prompt.getByRole("button", { name: "Message actions" })).toBeVisible();
-          await expect.poll(promptOffset).toBeLessThanOrEqual(48);
-          expect(await promptOffset()).toBeGreaterThanOrEqual(0);
+          await expect.poll(promptOffset).toBeLessThan(49);
+          expect(await promptOffset()).toBeGreaterThanOrEqual(48);
           expect(await viewport.evaluate((node) => node.scrollTop)).toBeGreaterThan(beforeResize);
         }
         const initialOffset = await promptOffset();
@@ -223,20 +215,16 @@ test("keeps prompt anchored through immediate completion/lazy layout and clears 
       const prompt = viewport.locator("[data-user-prompt-id]").filter({ hasText: "My anchored question" });
       await expect(viewport).toContainText("Immediate answer");
       await expect(page.getByRole("button", { name: "Stop response" })).toHaveCount(0);
-      const precedingBottom = () => prompt.evaluate((node) => {
-        const viewport = node.closest('[data-testid="thread-message-region"]')!;
-        return node.previousElementSibling!.getBoundingClientRect().bottom - viewport.getBoundingClientRect().top;
+      const promptOffset = () => prompt.evaluate((node) => {
+        const region = node.closest('[data-testid="thread-message-region"]')!;
+        return node.getBoundingClientRect().top - region.getBoundingClientRect().top;
       });
-      await expect.poll(precedingBottom).toBeLessThanOrEqual(0);
+      await expect.poll(promptOffset).toBeLessThan(49);
+      expect(await promptOffset()).toBeGreaterThanOrEqual(48);
       releaseMarkdown();
       await expect(viewport.getByRole("heading", { name: "Earlier answer 0" })).toBeAttached();
-      await expect.poll(precedingBottom).toBeLessThanOrEqual(0);
-      await expect.poll(precedingBottom).toBeGreaterThan(-1);
-      await expect.poll(() => prompt.evaluate((node) => {
-        const offset = node.getBoundingClientRect().top
-          - node.closest('[data-testid="thread-message-region"]')!.getBoundingClientRect().top;
-        return offset >= 0 && offset <= 48;
-      })).toBe(true);
+      await expect.poll(promptOffset).toBeLessThan(49);
+      expect(await promptOffset()).toBeGreaterThanOrEqual(48);
       expect(errors).toEqual([]);
     } finally {
       releaseMarkdown();
@@ -273,6 +261,161 @@ test("keeps prompt anchored through immediate completion/lazy layout and clears 
       expect(errors).toEqual([]);
     } finally {
       await page.close();
+    }
+  }
+});
+
+test("keeps anchored follow-up prompts below the floating chat topbar capsules on mobile and narrow desktop", async ({ browser, baseURL }) => {
+  const historyEvents: ThreadProjectionEvent[] = Array.from({ length: 4 }, (_, index) => [
+    { event: "user_message" as const, chat_id: chatId, turn_id: `old-${index}`, turn_seq: 1, text: `Earlier question ${index}`, starts_turn: true },
+    { event: "message" as const, chat_id: chatId, turn_id: `old-${index}`, turn_seq: 2, text: `Earlier answer ${index}. `.repeat(12) },
+    { event: "turn_end" as const, chat_id: chatId, turn_seq: 3, turn_id: `old-${index}` },
+  ]).flat();
+
+  for (const { viewport, hasTouch } of [
+    { viewport: { width: 390, height: 844 }, hasTouch: true },
+    { viewport: { width: 960, height: 760 }, hasTouch: false },
+  ]) {
+    const context = await browser.newContext({
+      baseURL,
+      viewport,
+      hasTouch,
+      reducedMotion: "reduce",
+      serviceWorkers: "block",
+    });
+    try {
+      const page = await context.newPage();
+      const errors: string[] = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await page.addInitScript(() => localStorage.setItem("nanobot.locale", "en"));
+      await page.route("**/webui/bootstrap*", (route) => route.fulfill({
+        json: {
+          token: "fixture",
+          api_token: "fixture",
+          ws_path: "/topbar-clearance-events",
+          expires_in: 300,
+          terminal: { webui: { capabilities: ["webui.core.v1"] } },
+        },
+      }));
+      let attached = false;
+      const sent: Array<{ type: string; turn_id?: string }> = [];
+      await page.routeWebSocket("**/topbar-clearance-events*", (route) => {
+        route.onMessage((raw) => {
+          const frame = JSON.parse(String(raw)) as { type: string; chat_id: string; turn_id?: string };
+          if (frame.type === "attach") {
+            attached = true;
+            route.send(JSON.stringify({ event: "attached", chat_id: frame.chat_id }));
+          } else if (frame.type === "message") {
+            sent.push(frame);
+          }
+        });
+      });
+      await page.route("**/api/**", (route) => {
+        const url = new URL(route.request().url());
+        if (url.pathname === "/api/sessions") {
+          const list = [
+            { key: `websocket:${chatId}`, title: "1", handle: { id: "handle_0123456789abcdef0123456789abcdef", name: "fima" }, updated_at: "2026-12-08T10:00:00Z", preview: "Earlier question 3" },
+            { key: "websocket:other-1", title: "2", handle: { id: "handle_0123456789abcdef0123456789abcde0", name: "alpha" }, updated_at: "2026-12-08T09:59:00Z", preview: "Other" },
+          ];
+          return route.fulfill({
+            json: url.searchParams.has("view")
+              ? { keys: list.map((item) => item.key) }
+              : { sessions: url.searchParams.get("archived") === "true" ? [] : list },
+          });
+        }
+        if (url.pathname === "/api/webui/sidebar-state") return route.fulfill({ json: {} });
+        if (url.pathname === "/api/settings") {
+          return route.fulfill({
+            json: {
+              agent: {
+                model: "gpt-5.4",
+                provider: "openai",
+                resolved_provider: "openai",
+                has_api_key: true,
+                model_preset: "default",
+                max_tokens: 8192,
+                context_window_tokens: 200_000,
+                temperature: 0.1,
+                reasoning_effort: null,
+              },
+              providers: [{ name: "openai", label: "OpenAI", configured: true, auth_type: "api_key" }],
+              channels: [],
+              model_presets: [{
+                name: "default",
+                label: "Default",
+                active: true,
+                is_default: true,
+                model: "gpt-5.4",
+                provider: "openai",
+                resolved_provider: "openai",
+                max_tokens: 8192,
+                context_window_tokens: 200_000,
+                temperature: 0.1,
+                reasoning_effort: null,
+              }],
+              model_call_order: ["default"],
+            },
+          });
+        }
+        if (url.pathname === "/api/commands") return route.fulfill({ json: { commands: [] } });
+        if (url.pathname.endsWith("/webui-thread")) {
+          return route.fulfill({
+            json: {
+              schemaVersion: 3,
+              projection: "events",
+              events: historyEvents,
+              has_more: false,
+              has_pending_tool_calls: false,
+            },
+          });
+        }
+        return route.fulfill({ status: 404, json: {} });
+      });
+
+      await page.goto(`/#/chat/${encodeURIComponent(`websocket:${chatId}`)}`);
+      await expect.poll(() => attached).toBe(true);
+      await expect(page.getByTestId("workspace-top-bar")).toHaveAttribute("data-topbar-overlay", "");
+      const input = page.getByRole("textbox", { name: "Message 1" });
+      await input.fill("u");
+      await page.getByRole("button", { name: "Send message" }).click();
+      await expect.poll(() => sent.length).toBeGreaterThan(0);
+
+      const viewportRegion = page.getByTestId("thread-message-region");
+      const prompt = viewportRegion.locator("[data-user-prompt-id]").last();
+      const bubble = prompt.locator("[data-user-text-bubble]");
+      await expect(bubble).toContainText("u");
+
+      // Wait for the anchor animation to move the new prompt to the top and settle.
+      await expect.poll(() => prompt.evaluate((node) => {
+        const region = node.closest('[data-testid="thread-message-region"]')!;
+        return node.getBoundingClientRect().top - region.getBoundingClientRect().top;
+      })).toBeLessThan(80);
+      await expect.poll(async () => viewportRegion.evaluate((node) => new Promise<boolean>((resolve) => {
+        const before = node.scrollTop;
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve(Math.abs(node.scrollTop - before) < 0.5)));
+      }))).toBe(true);
+
+      const hit = await bubble.evaluate((node) => {
+        const rect = node.getBoundingClientRect();
+        const bar = document.querySelector<HTMLElement>("[data-workspace-topbar]")!;
+        const capsules = Array.from(bar.querySelectorAll<HTMLElement>(".liquid-glass-capsule"))
+          .map((capsule) => capsule.getBoundingClientRect())
+          .filter((capsule) => capsule.width > 0 && capsule.height > 0);
+        const maxCapsuleBottom = Math.max(...capsules.map((capsule) => capsule.bottom));
+        const topPoint = document.elementFromPoint(rect.left + rect.width / 2, rect.top + 4);
+        return {
+          bubbleTop: rect.top,
+          topBarBottom: bar.getBoundingClientRect().bottom,
+          maxCapsuleBottom,
+          topHitInsideBubble: Boolean(topPoint && node.contains(topPoint)),
+        };
+      });
+      expect(hit.bubbleTop).toBeGreaterThanOrEqual(hit.topBarBottom);
+      expect(hit.bubbleTop).toBeGreaterThan(hit.maxCapsuleBottom);
+      expect(hit.topHitInsideBubble).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
     }
   }
 });

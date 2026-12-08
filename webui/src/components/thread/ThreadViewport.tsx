@@ -115,18 +115,6 @@ function promptTopInset(scroller: HTMLElement): number {
   return Number.isFinite(padding) ? padding : PROMPT_TOP_INSET_PX;
 }
 
-function submittedPromptInset(scroller: HTMLElement, prompt: HTMLElement): number {
-  const inset = promptTopInset(scroller);
-  const previous = prompt.previousElementSibling;
-  let previousUnit = previous;
-  while (previousUnit && !previousUnit.hasAttribute("data-thread-display-unit")) {
-    previousUnit = previousUnit.previousElementSibling;
-  }
-  if (!previous || !previousUnit) return inset;
-  const gap = prompt.getBoundingClientRect().top - previous.getBoundingClientRect().bottom;
-  return Math.max(0, Math.min(inset, gap));
-}
-
 function historyPrefetchDistance(scroller: HTMLElement): number {
   return Math.min(
     HISTORY_PREFETCH_MAX_PX,
@@ -453,17 +441,18 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
         const composerHeight = composerDock
           ? composerDock.getBoundingClientRect().height || composerDock.offsetHeight
           : 0;
+        const inset = promptTopInset(scrollEl);
         const anchor = anchoredPromptIdRef.current
           ? findPromptElement(scrollEl, anchoredPromptIdRef.current) : null;
         const submittedTop = anchor
-          ? Math.ceil(promptTop(scrollEl, anchor) - submittedPromptInset(scrollEl, anchor)) : null;
+          ? Math.floor(Math.max(0, promptTop(scrollEl, anchor) - inset)) : null;
         // Reserve a live scrollport below the prompt, outside the observed transcript.
         // This keeps resize from clamping scrollTop or feeding back into ResizeObserver.
         if (promptSpaceRef.current) {
           promptSpaceRef.current.style.height = submittedTop === null ? "" : `calc(100% + ${submittedTop}px)`;
         }
         const prompt = !submitted && promptId ? findNavigationElement(scrollEl, promptId) : null;
-        const targetTop = submitted ? submittedTop : prompt && promptTop(scrollEl, prompt) - promptTopInset(scrollEl);
+        const targetTop = submitted ? submittedTop : prompt && promptTop(scrollEl, prompt) - inset;
         const scrollHeight = scrollEl.scrollHeight;
         const clientHeight = scrollEl.clientHeight;
         const maxScrollTop = Math.max(0, scrollHeight - clientHeight);
