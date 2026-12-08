@@ -49,7 +49,6 @@ export const ContextGraphScene = memo(function ContextGraphScene({ graph, epoch,
   const previousEpoch = useRef(epoch);
   const pan = useRef<{ id: number; x: number; y: number } | null>(null);
   const dragging = useRef<{ id: number; path: string; x: number; y: number; moved: boolean } | null>(null);
-  const restoreNodeFocus = useRef(false);
   const schedule = useCallback(() => {
     if (!clock.current.frame && clock.current.visible && !document.hidden) clock.current.frame = requestAnimationFrame((time) => draw.current(time));
   }, []);
@@ -288,8 +287,8 @@ export const ContextGraphScene = memo(function ContextGraphScene({ graph, epoch,
     <Popover open={!!selected} onOpenChange={(open) => { if (!open) setActive(null); }}>
       <PopoverAnchor virtualRef={anchor} />
       {selected && <PopoverContent updatePositionStrategy="always" side="bottom" sideOffset={12} collisionPadding={12} onOpenAutoFocus={(e) => e.preventDefault()}
-        onEscapeKeyDown={() => { restoreNodeFocus.current = true; }}
-        onCloseAutoFocus={(e) => { e.preventDefault(); if (restoreNodeFocus.current) nodeElements.current.get(selected.path)?.focus(); restoreNodeFocus.current = false; }} onInteractOutside={(e) => { if (e.target instanceof Element && container.current?.contains(e.target) && e.target.closest("[data-context-node],canvas")) e.preventDefault(); }} className="flex w-auto select-none items-center gap-4 rounded-xl px-3 py-2.5 font-sans text-ui-label">
+        onEscapeKeyDown={() => nodeElements.current.get(selected.path)?.focus()}
+        onCloseAutoFocus={(e) => e.preventDefault()} onInteractOutside={(e) => { if (e.target instanceof Element && container.current?.contains(e.target) && e.target.closest("[data-context-node],canvas")) e.preventDefault(); }} className="flex w-auto select-none items-center gap-4 rounded-xl px-3 py-2.5 font-sans text-ui-label">
         <span className="text-muted-foreground">{t(selected.state === "loaded" ? "thread.composer.context.loaded" : "thread.composer.context.unloaded")}</span>
         {selected.state === "loaded" && <span className="tabular-nums text-muted-foreground">{t("thread.composer.context.estimatedNodeTokens", { value: formatCompactTokenCount(selected.tokens) })}</span>}
         {onOpenFile && <button type="button" className="min-h-8 font-sans text-ui-label text-orange-600 dark:text-orange-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => onOpenFile(selected.path)}>{t("thread.composer.context.openFile")}</button>}
