@@ -940,8 +940,8 @@ describe("NanobotTui composer", () => {
       app.accept({ event: "attached", chat_id: "chat" })
       await waitUntil(() => ui.ready)
       ui.skillCandidates = [
-        { name: "simplify", description: "Simplify code", source: "workspace" },
-        { name: "verify", description: "Verify public behavior", source: "builtin" },
+        { name: "simplify", description: "Simplify code" },
+        { name: "verify", description: "Verify public behavior" },
       ]
 
       await s.mockInput.typeText("$")
@@ -1007,7 +1007,6 @@ describe("NanobotTui composer", () => {
       ui.skillCandidates = [{
         name: "verify",
         description: "Verify public behavior",
-        source: "builtin",
       }]
 
       ui.composer.setText("start an active turn")

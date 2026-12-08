@@ -5,8 +5,8 @@ import { insertSkill, SkillMenu, skillQuery } from "./skill-menu"
 import type { SkillCandidate } from "../client"
 
 const skills: SkillCandidate[] = [
-  { name: "simplify", description: "Simplify code", source: "workspace" },
-  { name: "verify", description: "Verify public behavior", source: "builtin" },
+  { name: "simplify", description: "Simplify code" },
+  { name: "verify", description: "Verify public behavior" },
 ]
 
 describe("skill completion", () => {
@@ -56,7 +56,7 @@ describe("skill completion", () => {
     expect(menu.choose()).toEqual(skills[0]!)
 
     menu.show([
-      { name: "alpha", description: "Verify workflow", source: "workspace" },
+      { name: "alpha", description: "Verify workflow" },
       skills[1]!,
     ], "verify", 6)
     expect(menu.choose()).toEqual(skills[1]!)
