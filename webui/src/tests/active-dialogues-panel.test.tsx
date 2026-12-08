@@ -4,13 +4,17 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { ActiveDialoguesPanel, type ActiveDialoguesPanelProps } from "@/components/session/ActiveDialoguesPanel";
 import { SidebarPanel } from "@/components/ui/sidebar-panel";
+import type { ActiveDialogue } from "@/hooks/use-active-dialogues";
 import i18n from "@/i18n";
 
-const label = (key: string) => i18n.t(`chat.activePanel.${key}`);
-const button = (name: string) => screen.getByRole("button", { name });
+const label = (key: string, options?: Record<string, unknown>) => i18n.t(`chat.activePanel.${key}`, options);
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const trigger = () => screen.getByTestId("live-pulse-trigger");
 const panel = () => screen.getByRole("region", { name: label("title") });
 const queryPanel = () => screen.queryByRole("region", { name: label("title") });
+const groupTrigger = () => screen.getByTestId("active-dialogues-group-trigger");
+const filterTrigger = () => screen.getByTestId("active-dialogues-filter-trigger");
+
 function preferPopover() {
   localStorage.setItem("nanobot-webui.active-dialogues-panel", JSON.stringify({ pinned: false }));
 }
@@ -19,15 +23,35 @@ function setViewport(width: number, height = 800) {
   vi.stubGlobal("innerHeight", height);
 }
 function props(): ActiveDialoguesPanelProps {
-  return { items: [{ key: "a", title: "Report", reason: "running" }, { key: "b", title: "Review", reason: "queued" }],
-    mobile: false, onSelectSession: vi.fn(), onOpenOverview: vi.fn() };
+  return {
+    items: [
+      { key: "a", title: "Report", reason: "running" },
+      { key: "b", title: "Review", reason: "queued" },
+    ],
+    mobile: false,
+    onSelectSession: vi.fn(),
+    onOpenOverview: vi.fn(),
+  };
 }
 async function pin(user: ReturnType<typeof userEvent.setup>) {
   await user.click(trigger());
   await user.click(button(label("pin")));
   await waitFor(() => expect(button(label("move"))).toHaveFocus());
 }
-afterEach(() => { cleanup(); localStorage.removeItem("nanobot-webui.active-dialogues-panel"); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+async function chooseGroupBy(user: ReturnType<typeof userEvent.setup>, option: string) {
+  await user.click(groupTrigger());
+  await user.click(within(screen.getByTestId("active-dialogues-group-menu")).getByRole("menuitemradio", { name: option }));
+}
+async function toggleFilter(user: ReturnType<typeof userEvent.setup>, group: string, option: string | RegExp) {
+  const menu = screen.getByTestId("active-dialogues-filter-menu");
+  await user.click(within(within(menu).getByRole("group", { name: group })).getByRole("checkbox", { name: option }));
+}
+afterEach(() => {
+  cleanup();
+  localStorage.removeItem("nanobot-webui.active-dialogues-panel");
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 it("offers keyboard navigation without trapping focus and dismisses after selection or Escape", async () => {
   const user = userEvent.setup();
@@ -103,41 +127,191 @@ it("uses the latest bottom-edge visibility when the browser delivers changes tog
   expect(list).not.toHaveAttribute("data-more-below");
 });
 
-it("switches the same feed between list and project views without confusing identically titled chats", async () => {
+it("groups by project or status via cascading submenus, preserves identical titles, and remembers grouping", async () => {
   const user = userEvent.setup();
   const select = vi.fn();
-  const items = [
+  const items: readonly ActiveDialogue[] = [
     { key: "core", title: "Release checks", projectKey: "/core", projectName: "Core", reason: "running" },
-    { key: "desk", title: "Release checks", projectKey: "/desktop", projectName: "Desktop", reason: "recent" },
-    { key: "note", title: "A note", reason: "recent" },
-  ] as const;
+    { key: "desk", title: "Release checks", projectKey: "/desktop", projectName: "Desktop", reason: "updated" },
+    { key: "note", title: "A note", reason: "viewed" },
+  ];
   preferPopover();
   const picker = <ActiveDialoguesPanel items={items} activeKey="core" onSelectSession={select} mobile={false} />;
   const mounted = render(picker);
   await user.click(trigger());
   const dialog = screen.getByRole("dialog", { name: label("title") });
   const view = within(dialog);
-  const choices = within(view.getByRole("radiogroup", { name: label("viewMode") }));
-  const chats = choices.getByRole("radio", { name: label("byChat"), checked: true });
-  const projects = choices.getByRole("radio", { name: label("byProject"), checked: false });
-  await user.click(projects);
-  await user.click(projects);
-  expect(projects).toBeChecked();
+
+  // Default is ungrouped flat list matching main order.
+  expect(groupTrigger()).toHaveAttribute("aria-label", label("groupBy"));
+  expect(groupTrigger()).not.toHaveAttribute("data-active");
   expect(view.queryByRole("textbox")).not.toBeInTheDocument();
-  expect(view.getByRole("button", { name: /Core 1/ })).toHaveAttribute("aria-expanded", "true");
-  const desktop = view.getByRole("button", { name: /Desktop 1/ });
-  await user.click(desktop);
-  await user.click(chats);
-  expect(view.queryByRole("button", { name: /Desktop 1/ })).not.toBeInTheDocument();
-  expect(chats).toHaveFocus();
+  expect(within(view.getByRole("list")).getAllByRole("button")).toHaveLength(3);
+
+  // Switch Group by -> Project.
+  await user.click(groupTrigger());
+  const groupMenu = screen.getByTestId("active-dialogues-group-menu");
+  expect(within(groupMenu).getByRole("menuitemradio", { name: label("groupNone") })).toHaveAttribute("aria-checked", "true");
+  await user.click(within(groupMenu).getByRole("menuitemradio", { name: label("groupByProject") }));
+
+  expect(groupTrigger()).toHaveAttribute("data-active", "true");
+  expect(groupTrigger()).toHaveAttribute("aria-label", label("groupByActive", { dimension: label("groupByProject") }));
+  expect(view.getByRole("button", { name: /Core 1/ })).toBeVisible();
+  expect(view.getByRole("button", { name: /Desktop 1/ })).toBeVisible();
+  expect(view.getByRole("button", { name: new RegExp(`${label("general")} 1`) })).toBeVisible();
+
+  // Open Desktop cascading submenu via keyboard, return focus with ArrowLeft, then click to select.
+  const desktopRow = view.getByRole("button", { name: /Desktop 1/ });
+  desktopRow.focus();
   await user.keyboard("{ArrowRight}");
-  expect(projects).toHaveFocus();
-  await user.click(within(view.getByRole("list", { name: "Desktop" })).getByRole("button", { name: "Release checks" }));
+  const desktopMenu = screen.getByTestId("active-dialogue-dimension-menu-project:/desktop");
+  expect(within(desktopMenu).getByRole("button", { name: /Release checks/ })).toHaveFocus();
+  await user.keyboard("{ArrowLeft}");
+  expect(screen.queryByTestId("active-dialogue-dimension-menu-project:/desktop")).toBeNull();
+  expect(desktopRow).toHaveFocus();
+
+  await user.click(desktopRow);
+  await user.click(within(screen.getByTestId("active-dialogue-dimension-menu-project:/desktop")).getByRole("button", { name: /Release checks/ }));
   expect(select).toHaveBeenCalledWith("desk");
+
+  // Remount restores Group by preference; switching to Status shows status buckets.
   mounted.unmount();
   render(picker);
   await user.click(trigger());
-  expect(screen.getByRole("radio", { name: label("byProject"), checked: true })).toBeVisible();
+  expect(groupTrigger()).toHaveAttribute("data-group-by", "project");
+  expect(screen.getByRole("button", { name: /Desktop 1/ })).toBeVisible();
+
+  await chooseGroupBy(user, label("groupByStatus"));
+  for (const status of ["running", "updated", "viewed"] as const) {
+    expect(screen.getByRole("button", { name: new RegExp(`${label(status)} 1`) })).toBeVisible();
+  }
+});
+
+it("filters independently with same-dimension union, cross-dimension intersection, and overlays on both grouping directions", async () => {
+  const user = userEvent.setup();
+  const items: readonly ActiveDialogue[] = [
+    { key: "a-rec", title: "Deploy fix", projectKey: "/atlas", projectName: "Atlas", reason: "recovery" },
+    { key: "a-upd", title: "Release checks", projectKey: "/atlas", projectName: "Atlas", reason: "updated" },
+    { key: "a-vwd", title: "Notes", projectKey: "/atlas", projectName: "Atlas", reason: "viewed" },
+    { key: "b-upd", title: "Release checks", projectKey: "/beacon", projectName: "Beacon", reason: "updated" },
+    { key: "b-rec", title: "Crash triage", projectKey: "/beacon", projectName: "Beacon", reason: "recent" },
+    { key: "g-vwd", title: "Inbox scratch", reason: "viewed" },
+  ];
+  setViewport(1440);
+  render(<ActiveDialoguesPanel items={items} activeKey="a-rec" onSelectSession={vi.fn()} mobile={false} />);
+
+  // Flat list + same-dimension union (Status: recovery OR updated = 3 items).
+  await user.click(filterTrigger());
+  await toggleFilter(user, label("status"), new RegExp(label("recovery")));
+  await toggleFilter(user, label("status"), new RegExp(label("updated")));
+  expect(filterTrigger()).toHaveAttribute("data-active", "true");
+  expect(filterTrigger()).toHaveAttribute("data-filter-count", "2");
+  expect(filterTrigger()).toHaveAttribute("aria-label", label("filterActive", { count: 2 }));
+
+  const list = within(panel()).getByRole("list");
+  expect(within(list).getAllByRole("button").map(b => b.textContent)).toEqual([
+    expect.stringContaining("Deploy fix"),
+    expect.stringContaining("Release checks"),
+    expect.stringContaining("Release checks"),
+  ]);
+
+  // Cross-dimension intersection (AND Beacon -> 1) + project union (OR No project -> still 1).
+  await toggleFilter(user, label("project"), /Beacon/);
+  expect(within(list).getAllByRole("button")).toHaveLength(1);
+  expect(within(list).getByRole("button", { name: /Release checks/ })).toHaveTextContent("Beacon");
+  await toggleFilter(user, label("project"), new RegExp(label("general")));
+  expect(within(list).getAllByRole("button")).toHaveLength(1);
+
+  // Clear filters, then Direction 1: Group by Project + Filter by Status (updated).
+  await user.click(within(screen.getByTestId("active-dialogues-filter-menu")).getByRole("button", { name: label("clearFilters") }));
+  expect(filterTrigger()).not.toHaveAttribute("data-active");
+  await user.keyboard("{Escape}");
+
+  await chooseGroupBy(user, label("groupByProject"));
+  await user.click(filterTrigger());
+  await toggleFilter(user, label("status"), new RegExp(label("updated")));
+  await user.keyboard("{Escape}");
+  expect(within(panel()).getByRole("button", { name: /Atlas 1/ })).toBeVisible();
+  expect(within(panel()).getByRole("button", { name: /Beacon 1/ })).toBeVisible();
+  expect(within(panel()).queryByRole("button", { name: new RegExp(label("general")) })).toBeNull();
+
+  // Reverse direction: Group by Status + Filter by Project (Atlas OR No project).
+  await chooseGroupBy(user, label("groupByStatus"));
+  await user.click(filterTrigger());
+  await user.click(within(screen.getByTestId("active-dialogues-filter-menu")).getByRole("button", { name: label("clearFilters") }));
+  await toggleFilter(user, label("project"), /Atlas/);
+  await toggleFilter(user, label("project"), new RegExp(label("general")));
+  await user.keyboard("{Escape}");
+  expect(within(panel()).getByRole("button", { name: new RegExp(`${label("recovery")} 1`) })).toBeVisible();
+  expect(within(panel()).getByRole("button", { name: new RegExp(`${label("updated")} 1`) })).toBeVisible();
+  expect(within(panel()).getByRole("button", { name: new RegExp(`${label("viewed")} 2`) })).toBeVisible();
+  expect(within(panel()).queryByRole("button", { name: new RegExp(label("recent")) })).toBeNull();
+
+  // Empty intersection shows filtered-empty state with inline Clear filters button.
+  await user.click(filterTrigger());
+  await toggleFilter(user, label("status"), new RegExp(label("recent")));
+  await user.keyboard("{Escape}");
+  expect(within(panel()).getByText(label("filteredEmpty"))).toBeVisible();
+  await user.click(within(panel()).getByRole("button", { name: label("clearFilters") }));
+  expect(filterTrigger()).not.toHaveAttribute("data-active");
+  expect(within(panel()).getByRole("button", { name: new RegExp(`${label("recent")} 1`) })).toBeVisible();
+});
+
+it("supports touch layered drill-down and return on mobile when grouped", async () => {
+  const user = userEvent.setup();
+  const select = vi.fn();
+  const items: readonly ActiveDialogue[] = [
+    { key: "atlas-1", title: "Release checks", projectKey: "/atlas", projectName: "Atlas", reason: "updated" },
+    { key: "beacon-1", title: "Release checks", projectKey: "/beacon", projectName: "Beacon", reason: "viewed" },
+    { key: "inbox-1", title: "Quick note", reason: "recent" },
+  ];
+  render(<ActiveDialoguesPanel items={items} activeKey="atlas-1" onSelectSession={select} mobile />);
+  await user.click(trigger());
+  const sheet = screen.getByRole("dialog", { name: label("title") });
+  await chooseGroupBy(user, label("groupByProject"));
+
+  await user.click(within(sheet).getByRole("button", { name: /Beacon 1/ }));
+  expect(within(sheet).getByTestId("active-dialogues-mobile-back")).toBeVisible();
+  expect(within(sheet).getByRole("heading", { name: /Beacon/ })).toBeVisible();
+  expect(within(sheet).getByRole("button", { name: "Release checks" })).toBeVisible();
+
+  await user.click(within(sheet).getByTestId("active-dialogues-mobile-back"));
+  expect(within(sheet).getByRole("button", { name: /Atlas 1/ })).toBeVisible();
+  expect(within(sheet).getByRole("button", { name: new RegExp(`${label("general")} 1`) })).toBeVisible();
+
+  await user.click(within(sheet).getByRole("button", { name: /Beacon 1/ }));
+  await user.click(within(sheet).getByRole("button", { name: "Release checks" }));
+  expect(select).toHaveBeenCalledWith("beacon-1");
+});
+
+it("preserves split-pane folding and keeps outer popover open when dismissing toolbar menus with Escape", async () => {
+  const user = userEvent.setup();
+  const select = vi.fn();
+  const items: readonly ActiveDialogue[] = [
+    { key: "p1", title: "Left pane", projectKey: "/atlas", projectName: "Atlas", reason: "updated", workbenchTabKey: "tab-1", workbenchTabTitle: "Split tab" },
+    { key: "p2", title: "Right pane", projectKey: "/atlas", projectName: "Atlas", reason: "viewed", workbenchTabKey: "tab-1", workbenchTabTitle: "Split tab" },
+    { key: "solo", title: "Solo chat", projectKey: "/beacon", projectName: "Beacon", reason: "viewed" },
+  ];
+  preferPopover();
+  render(<ActiveDialoguesPanel items={items} activeKey="p1" visibleKeys={new Set(["p1", "p2"])} onSelectSession={select} mobile={false} />);
+  await user.click(trigger());
+  const dialog = screen.getByRole("dialog", { name: label("title") });
+  expect(within(dialog).getByTestId("active-dialogue-group-tab-1")).toBeVisible();
+  expect(within(dialog).getByRole("button", { name: /Solo chat/ })).toBeVisible();
+
+  await user.click(filterTrigger());
+  expect(screen.getByTestId("active-dialogues-filter-menu")).toBeVisible();
+  await user.keyboard("{Escape}");
+  expect(screen.queryByTestId("active-dialogues-filter-menu")).toBeNull();
+  expect(dialog).toBeVisible();
+
+  await chooseGroupBy(user, label("groupByProject"));
+  await user.click(within(dialog).getByRole("button", { name: /Atlas 2/ }));
+  const atlasMenu = screen.getByTestId("active-dialogue-dimension-menu-project:/atlas");
+  expect(within(atlasMenu).getByRole("button", { name: /Left pane/ })).toHaveAttribute("aria-current", "page");
+  expect(within(atlasMenu).getByRole("button", { name: /Right pane/ })).toHaveAttribute("data-pane-state", "visible");
+  await user.click(within(atlasMenu).getByRole("button", { name: /Right pane/ }));
+  expect(select).toHaveBeenCalledWith("p2");
 });
 
 it("moves with captured pointer or arrow keys, clamps to panel dimensions, and restores preferences", async () => {
