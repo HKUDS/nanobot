@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
 export type PanelPoint = { x: number; y: number };
-export type PanelPreferences = { pinned: boolean | null; position: PanelPoint | null };
+export type PanelPreferences = { pinned: boolean | null; position: PanelPoint | null; view: "list" | "project" };
 export const PINNED_PANEL_MIN_VIEWPORT_WIDTH = 1360;
 const key = "nanobot-webui.active-dialogues-panel";
 const margin = 8;
@@ -22,9 +22,13 @@ export function readPanelPreferences(): PanelPreferences {
   try {
     const saved = JSON.parse(localStorage.getItem(key) ?? "null");
     const p = saved?.position;
-    return { pinned: typeof saved?.pinned === "boolean" ? saved.pinned : null, position: Number.isFinite(p?.x) && Number.isFinite(p?.y) ? { x: p.x, y: p.y } : null };
+    return {
+      pinned: typeof saved?.pinned === "boolean" ? saved.pinned : null,
+      position: Number.isFinite(p?.x) && Number.isFinite(p?.y) ? { x: p.x, y: p.y } : null,
+      view: saved?.view === "project" ? "project" : "list",
+    };
   } catch {
-    return { pinned: null, position: null };
+    return { pinned: null, position: null, view: "list" };
   }
 }
 

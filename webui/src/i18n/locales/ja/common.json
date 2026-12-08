@@ -1785,6 +1785,10 @@
     "actions": "「{{title}}」のトピック操作",
     "newInProject": "「{{project}}」で新しいトピックを開始",
     "activePanel": {
+      "viewMode": "チャットの表示方法",
+      "byChat": "チャット別",
+      "byProject": "プロジェクト別",
+      "general": "プロジェクトなし",
       "title": "チャット",
       "count": "チャット：{{count}}件",
       "pin": "パネルを固定",

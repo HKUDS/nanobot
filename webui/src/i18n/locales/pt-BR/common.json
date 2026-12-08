@@ -1785,6 +1785,10 @@
     "actions": "Ações do tópico {{title}}",
     "newInProject": "Iniciar um novo tópico em {{project}}",
     "activePanel": {
+      "viewMode": "Visualização das conversas",
+      "byChat": "Por conversa",
+      "byProject": "Por projeto",
+      "general": "Sem projeto",
       "title": "Conversas",
       "count": "Conversas: {{count}}",
       "pin": "Fixar painel",

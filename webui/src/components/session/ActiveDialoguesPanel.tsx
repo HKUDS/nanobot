@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { Check, ChevronRight, Columns2, ErrorTaskIcon, GripVertical, Pin, PinOff, QueuedTaskIcon } from "@/icons";
+import { Check, ChevronRight, Columns2, ErrorTaskIcon, FolderOpen, GripVertical, Pin, PinOff, QueuedTaskIcon, WorkspaceIcon } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -13,9 +13,11 @@ import {
   floatingPanelTitleClassName,
 } from "@/components/ui/floating-surface";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { DisclosureContent } from "@/components/ui/disclosure";
 import { HoverHint } from "@/components/ui/hover-hint";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useHasOpenSidebarPanel } from "@/components/ui/sidebar-panel";
 import type { ActiveDialogue } from "@/hooks/use-active-dialogues";
 import { useLiquidGlass } from "@/lib/liquid-glass";
@@ -34,7 +36,28 @@ export interface ActiveDialoguesPanelProps {
 }
 
 type Actions = Pick<ActiveDialoguesPanelProps, "items" | "activeKey" | "visibleKeys" | "onSelectSession" | "onOpenOverview">;
+type ProjectView = {
+  view: PanelPreferences["view"];
+  setView(view: PanelPreferences["view"]): void;
+  open: ReadonlyMap<string, boolean>;
+  toggle(key: string, expanded: boolean): void;
+};
 const control = "host-no-drag inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-control text-muted-foreground hover:bg-foreground/[0.055] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring";
+
+function PanelViewSelector({ view, setView }: Pick<ProjectView, "view" | "setView">) {
+  const { t } = useTranslation();
+  return (
+    <div className="host-no-drag min-w-0" onPointerDown={event => event.stopPropagation()}>
+      <SegmentedControl mode="radio" ariaLabel={t("chat.activePanel.viewMode")} value={view} onChange={setView}
+        options={[
+          { value: "list", label: t("chat.activePanel.byChat") },
+          { value: "project", label: t("chat.activePanel.byProject") },
+        ]}
+        className="flex min-h-0 gap-0.5 p-0.5 text-xs"
+        itemClassName="px-2 py-1 leading-4 [@media(pointer:coarse)]:min-h-11" />
+    </div>
+  );
+}
 
 const panelRow =
   "group/row host-no-drag flex w-full items-center justify-between gap-2.5 rounded-control px-2.5 py-1.5 text-start transition-colors hover:bg-foreground/[0.045] focus-visible:bg-foreground/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -120,6 +143,18 @@ function groupActiveDialogues(items: readonly ActiveDialogue[]): PanelEntry[] {
   return entries;
 }
 
+/** Keep rows (including running status indicators) only while open or sliding closed. */
+function SessionRowsDisclosure({ id, open, className, children }: {
+  id: string; open: boolean; className?: string; children: () => ReactNode;
+}) {
+  const [retained, setRetained] = useState(open);
+  useEffect(() => { if (open) setRetained(true); }, [open]);
+  const release = useCallback(() => setRetained(false), []);
+  return <DisclosureContent id={id} open={open} className={className} onExitComplete={retained ? release : undefined}>
+    {(open || retained) && children()}
+  </DisclosureContent>;
+}
+
 function GroupCascadingRow({
   entry,
   activeKey,
@@ -137,6 +172,7 @@ function GroupCascadingRow({
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const panesId = useId();
   const submenuRef = useRef<HTMLDivElement>(null);
   useLiquidGlass(submenuRef, { rim: "diagonal", refract: true, enabled: !mobile && open });
   const closeTimer = useRef<number | null>(null);
@@ -218,6 +254,7 @@ function GroupCascadingRow({
           <button
             type="button"
             aria-expanded={open}
+            aria-controls={panesId}
             aria-label={t("workbench.panesInTab", { title: entry.title })}
             onClick={() => setOpen((current) => !current)}
             className="host-no-drag mr-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-control text-muted-foreground/75 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -225,11 +262,9 @@ function GroupCascadingRow({
             <ChevronRight className={cn("h-3.5 w-3.5 transition-transform duration-150 ease-out motion-reduce:transition-none", open && "rotate-90")} aria-hidden />
           </button>
         </div>
-        {open ? (
-          <div className="mt-0.5 mb-1 ml-3.5 space-y-0.5 pl-2">
-            {entry.items.map(renderChildButton)}
-          </div>
-        ) : null}
+        <SessionRowsDisclosure id={panesId} open={open} className="ms-3.5 space-y-0.5 ps-2 pb-1 pt-0.5">
+          {() => entry.items.map(renderChildButton)}
+        </SessionRowsDisclosure>
       </li>
     );
   }
@@ -315,12 +350,11 @@ function GroupCascadingRow({
   );
 }
 
-function PanelList({ items, activeKey, visibleKeys, onSelectSession, onOpenOverview, tabIndex, mobile = false }: Actions & { tabIndex?: 0; mobile?: boolean }) {
-  const { t } = useTranslation();
+type ListProps = Actions & { tabIndex?: 0; mobile?: boolean };
+
+function PanelEntries({ items, activeKey, visibleKeys, onSelectSession, tabIndex, mobile = false, grouped = false }: ListProps & { grouped?: boolean }) {
   const entries = useMemo(() => groupActiveDialogues(items), [items]);
-  return <>
-    <ul className={floatingPanelListClassName}>
-      {entries.map((entry) => {
+  return <>{entries.map((entry) => {
         if (entry.kind === "group") {
           return (
             <GroupCascadingRow
@@ -339,7 +373,7 @@ function PanelList({ items, activeKey, visibleKeys, onSelectSession, onOpenOverv
         const isActive = activeKey !== undefined
           ? key === activeKey
           : isVisible && visibleKeys?.size === 1;
-        const hasMeta = Boolean(projectName || handle);
+        const hasMeta = Boolean((!grouped && projectName) || handle);
         return <li key={key}>
           <button
             type="button"
@@ -363,7 +397,7 @@ function PanelList({ items, activeKey, visibleKeys, onSelectSession, onOpenOverv
               </span>
               {hasMeta && (
                 <span className={cn("flex min-w-0 items-center gap-2 text-[11.5px] leading-[1.3] text-muted-foreground/65", metaEmphasis)}>
-                  {projectName && <span className="min-w-0 truncate">{projectName}</span>}
+                  {!grouped && projectName && <span className="min-w-0 truncate">{projectName}</span>}
                   {handle && <span className="shrink-0">@{handle.name}</span>}
                 </span>
               )}
@@ -371,18 +405,86 @@ function PanelList({ items, activeKey, visibleKeys, onSelectSession, onOpenOverv
             <StatusGlyph reason={reason} />
           </button>
         </li>;
+      })}</>;
+}
+
+const projectIconMotion = "transition-[transform,opacity] duration-200 ease-in-out motion-reduce:transition-none";
+
+function ProjectGroup({ projectKey, expanded, onToggle, ...props }: ListProps & {
+  projectKey: string;
+  expanded: boolean;
+  onToggle(): void;
+}) {
+  const { t } = useTranslation();
+  const id = useId();
+  const name = props.items[0].projectName ?? t("chat.activePanel.general");
+
+  return <li>
+    <button type="button" tabIndex={props.tabIndex} aria-expanded={expanded} aria-controls={id} title={projectKey || undefined}
+      className={cn(floatingPanelRowClassName, "gap-1.5 font-medium")} onClick={onToggle}>
+      <ChevronRight aria-hidden className={cn("size-3 shrink-0 text-muted-foreground", projectIconMotion, expanded && "rotate-90")} />
+      <span aria-hidden className="grid size-3.5 shrink-0 text-muted-foreground [&>svg]:col-start-1 [&>svg]:row-start-1 [&>svg]:size-full">
+        <WorkspaceIcon className={cn(projectIconMotion, expanded && "opacity-0")} />
+        <FolderOpen className={cn("origin-bottom-left", projectIconMotion, !expanded && "scale-y-75 opacity-0")} />
+      </span>
+      <span className="min-w-0 truncate">{name}</span>
+      <span className="ms-auto shrink-0 text-xs font-normal tabular-nums text-muted-foreground">{props.items.length}</span>
+    </button>
+    <SessionRowsDisclosure id={id} open={expanded}>
+      {() => <ul aria-label={name} className="ms-8 space-y-0.5 pb-1">
+        <PanelEntries {...props} grouped />
+      </ul>}
+    </SessionRowsDisclosure>
+  </li>;
+}
+
+function PanelList({ projects, ...props }: ListProps & { projects: ProjectView }) {
+  const { t } = useTranslation();
+  const { items, activeKey, tabIndex, onOpenOverview } = props;
+  const listEnd = useRef<HTMLLIElement>(null);
+  const groups = useMemo(() => {
+    const map = new Map<string, ActiveDialogue[]>();
+    if (projects.view === "project") for (const item of items) {
+      const key = item.projectKey ?? "";
+      const group = map.get(key);
+      if (group) group.push(item);
+      else map.set(key, [item]);
+    }
+    return map;
+  }, [items, projects.view]);
+  const currentProject = (items.find(item => item.key === activeKey) ?? items[0])?.projectKey ?? "";
+  useEffect(() => {
+    const end = listEnd.current;
+    const list = end?.parentElement;
+    if (!end || !list) return;
+    const observer = new IntersectionObserver(entries => {
+      list.toggleAttribute("data-more-below", !entries[entries.length - 1].isIntersecting);
+    }, { root: list, rootMargin: "0px 0px 1px" });
+    observer.observe(end);
+    return () => observer.disconnect();
+  }, []);
+  return <>
+    <ul className={cn(floatingPanelListClassName, "max-h-[min(23rem,55dvh)]",
+      "data-[more-below]:[mask-image:linear-gradient(to_bottom,black_calc(100%-16px),transparent)]",
+      "forced-colors:![mask-image:none] forced-colors:[scrollbar-width:auto] forced-colors:[&::-webkit-scrollbar]:block")}>
+      {projects.view === "list" ? <PanelEntries {...props} /> : Array.from(groups, ([key, rows]) => {
+        const expanded = projects.open.get(key) ?? (key === currentProject);
+        return <ProjectGroup key={key} {...props} items={rows} projectKey={key} expanded={expanded}
+          onToggle={() => projects.toggle(key, !expanded)} />;
       })}
+      <li ref={listEnd} aria-hidden="true" className="!mt-0 h-px" />
     </ul>
     {!items.length && <p className={floatingPanelEmptyClassName}>{t("chat.activePanel.empty")}</p>}
     {onOpenOverview && (
-      <div className={floatingPanelFooterClassName}>
+      <div className={cn(floatingPanelFooterClassName, "border-0")}>
         <button type="button" tabIndex={tabIndex} className={floatingPanelRowClassName} onClick={onOpenOverview}>{t("common.viewAll")}</button>
       </div>
     )}
   </>;
 }
 
-function FloatingPanel({ position, onMove, onUnpin, gripRef, ...actions }: Actions & {
+function FloatingPanel({ position, onMove, onUnpin, gripRef, projects, ...actions }: Actions & {
+  projects: ProjectView;
   position: PanelPoint | null;
   onMove(point: PanelPoint): void;
   onUnpin(): void;
@@ -396,10 +498,10 @@ function FloatingPanel({ position, onMove, onUnpin, gripRef, ...actions }: Actio
       className={cn(
         "rounded-floating text-popover-foreground liquid-glass-panel",
         floatingPanelClassName,
-        "group/panel floating-panel-surface host-no-drag fixed z-40 max-h-[calc(100dvh-1rem)]",
+        "group/panel floating-panel-surface host-no-drag fixed z-40 w-[21.5rem] max-h-[calc(100dvh-1rem)]",
       )}>
       <header
-        className={cn(floatingPanelHeaderClassName, "touch-none cursor-grab select-none active:cursor-grabbing")}
+        className={cn(floatingPanelHeaderClassName, "border-0 touch-none cursor-grab select-none active:cursor-grabbing")}
         {...dragHandle}
       >
         <HoverHint content={t("chat.activePanel.move")}>
@@ -410,6 +512,7 @@ function FloatingPanel({ position, onMove, onUnpin, gripRef, ...actions }: Actio
           </button>
         </HoverHint>
         <span className={floatingPanelTitleClassName}>{t("chat.activePanel.title")}</span>
+        <PanelViewSelector {...projects} />
         <HoverHint content={t("chat.activePanel.unpin")}>
           <button type="button" className={control} onPointerDown={e => e.stopPropagation()} onClick={onUnpin}
             aria-label={t("chat.activePanel.unpin")}>
@@ -417,7 +520,7 @@ function FloatingPanel({ position, onMove, onUnpin, gripRef, ...actions }: Actio
           </button>
         </HoverHint>
       </header>
-      <PanelList {...actions} />
+      <PanelList {...actions} projects={projects} />
     </section>, document.body,
   );
 }
@@ -425,6 +528,7 @@ function FloatingPanel({ position, onMove, onUnpin, gripRef, ...actions }: Actio
 export function ActiveDialoguesPanel({ items, activeKey, visibleKeys, allowAutoPin = true, onSelectSession, onOpenOverview, onPinnedChange, mobile }: ActiveDialoguesPanelProps) {
   const { t } = useTranslation();
   const [prefs, setPrefs] = useState(readPanelPreferences);
+  const [openProjects, setOpenProjects] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const [{ open, preview }, setPanel] = useState({ open: false, preview: false });
   const fitsViewport = useCanFloatPanel();
   const hasRightDrawer = useHasOpenSidebarPanel();
@@ -444,11 +548,15 @@ export function ActiveDialoguesPanel({ items, activeKey, visibleKeys, allowAutoP
     if (open) focusPopover(); // A preview can still be mounted during its exit animation.
   }
   function save(value: PanelPreferences) { setPrefs(value); writePanelPreferences(value); }
+  const projects: ProjectView = {
+    view: prefs.view, setView: view => save({ ...prefs, view }), open: openProjects,
+    toggle: (key, expanded) => setOpenProjects(previous => new Map(previous).set(key, expanded)),
+  };
   function togglePin() {
     changingMode.current = true;
     setOpen(false);
     const rect = popoverRef.current?.getBoundingClientRect();
-    save({ pinned: !pinned, position: prefs.position ?? (rect ? { x: rect.left, y: rect.top } : null) });
+    save({ ...prefs, pinned: !pinned, position: prefs.position ?? (rect ? { x: rect.left, y: rect.top } : null) });
   }
   useLayoutEffect(() => {
     onPinnedChange?.(pinned);
@@ -465,7 +573,7 @@ export function ActiveDialoguesPanel({ items, activeKey, visibleKeys, allowAutoP
   const triggerVisible = !pinned && (items.length > 0 || open);
   useLiquidGlass(triggerRef, { rim: "along", refract: true, enabled: triggerVisible });
 
-  if (pinned) return <FloatingPanel position={prefs.position} onMove={position => save({ ...prefs, position })}
+  if (pinned) return <FloatingPanel projects={projects} position={prefs.position} onMove={position => save({ ...prefs, position })}
     onUnpin={togglePin} gripRef={gripRef} items={items} activeKey={activeKey} visibleKeys={visibleKeys} onSelectSession={onSelectSession} onOpenOverview={onOpenOverview} />;
   if (!items.length && !open) return null;
   const count = t("chat.activePanel.count", { count: items.length });
@@ -481,7 +589,7 @@ export function ActiveDialoguesPanel({ items, activeKey, visibleKeys, allowAutoP
   </button>;
 
   // Explicit tab stops keep the desktop popover's actions reachable in WebKit.
-  const list = <PanelList items={items} activeKey={activeKey} visibleKeys={visibleKeys} mobile={mobile} tabIndex={mobile ? undefined : 0}
+  const list = <PanelList projects={projects} items={items} activeKey={activeKey} visibleKeys={visibleKeys} mobile={mobile} tabIndex={mobile ? undefined : 0}
     onSelectSession={key => { setOpen(false); onSelectSession(key); }}
     onOpenOverview={onOpenOverview ? () => { setOpen(false); onOpenOverview(); } : undefined} />;
 
@@ -495,9 +603,12 @@ export function ActiveDialoguesPanel({ items, activeKey, visibleKeys, allowAutoP
           overlayClassName="bg-black/25 backdrop-blur-[8px]"
           className="gap-2 p-4 pt-5 pb-[max(1rem,env(safe-area-inset-bottom))] outline-none"
         >
-          <DialogTitle className="px-2 pb-1 text-sm font-medium text-muted-foreground">
-            {t("chat.activePanel.title")}
-          </DialogTitle>
+          <header className="flex items-center justify-between gap-2 px-2">
+            <DialogTitle className="text-sm font-medium text-muted-foreground">
+              {t("chat.activePanel.title")}
+            </DialogTitle>
+            <PanelViewSelector {...projects} />
+          </header>
           {list}
         </DialogContent>
       </Dialog>
@@ -529,11 +640,12 @@ export function ActiveDialoguesPanel({ items, activeKey, visibleKeys, allowAutoP
           if (event.target instanceof Node && triggerRef.current?.contains(event.target)) event.preventDefault();
         }}
         onFocusCapture={() => { if (open && preview) setOpen(true); }}
-        className={cn(floatingPanelClassName, "liquid-glass-panel group/panel relative max-h-[var(--radix-popover-content-available-height)] overflow-visible data-[state=closed]:pointer-events-none",
+        className={cn(floatingPanelClassName, "liquid-glass-panel group/panel relative w-80 max-h-[var(--radix-popover-content-available-height)] overflow-visible data-[state=closed]:pointer-events-none",
           // Keep the visual gap traversable even if the pointer stops halfway.
           "before:absolute before:inset-x-0 before:h-[8px] data-[side=bottom]:before:bottom-full data-[side=top]:before:top-full")}>
-        <header className={cn(floatingPanelHeaderClassName, "ps-2.5")}>
-          <span className={floatingPanelTitleClassName}>{t("chat.activePanel.title")}</span>
+        <header className={cn(floatingPanelHeaderClassName, "border-0 ps-2.5")}>
+          <span className={cn(floatingPanelTitleClassName, "lg:hidden")}>{t("chat.activePanel.title")}</span>
+          <PanelViewSelector {...projects} />
           <HoverHint content={t("chat.activePanel.pin")}>
             <button type="button" tabIndex={0} className={control} onClick={togglePin} aria-label={t("chat.activePanel.pin")}>
               <Pin size={13.5} aria-hidden />

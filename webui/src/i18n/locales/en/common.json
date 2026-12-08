@@ -1785,6 +1785,10 @@
     "actions": "Topic actions for {{title}}",
     "newInProject": "Start a new topic in {{project}}",
     "activePanel": {
+      "viewMode": "Chat view",
+      "byChat": "By chat",
+      "byProject": "By project",
+      "general": "No project",
       "title": "Chats",
       "count": "Chats: {{count}}",
       "pin": "Pin panel",
