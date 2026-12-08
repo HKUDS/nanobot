@@ -22,9 +22,10 @@ from nanobot.agent import model_presets as preset_helpers
 from nanobot.agent.autocompact import AutoCompact
 from nanobot.agent.automation_turns import AutomationTurnCoordinator, AutomationTurnError
 from nanobot.agent.context import ContextBuilder, PersistedPromptContextResolver, TranscriptInput
+from nanobot.agent.context_governance import ContextWindowExceededError
 from nanobot.agent.execution_policy import ExecutionControlError, ExecutionPolicy, ExecutionScope
 from nanobot.agent.hook import AgentHook, AgentTurnHookFactory
-from nanobot.agent.memory import Consolidator
+from nanobot.agent.memory import ArchiveError, Consolidator
 from nanobot.agent.model_runtime import ModelRuntimeResolver
 from nanobot.agent.pending_inputs import PendingInputs
 from nanobot.agent.runner import AgentCheckpoint, AgentRunner, AgentRunResult, AgentRunSpec
@@ -1035,12 +1036,34 @@ class AgentLoop:
             row[PENDING_FOLLOWUP_ID_KEY] = followup_id
         return row
 
-    async def _checkpoint_turn(self, session: Session, payload: AgentCheckpoint) -> None:
+    async def _checkpoint_turn(
+        self, session: Session, payload: AgentCheckpoint, *,
+        initial_message_count: int, input_persisted_early: bool,
+    ) -> None:
         public_payload: dict[str, Any] = dict(payload)
         preceding = Session(key=session.key, policy=session.policy)
-        await shield_and_drain(asyncio.to_thread(
-            self._save_turn, preceding, payload["preceding_messages"], skip=0,
-        ))
+
+        def project_preceding() -> None:
+            rows = payload["preceding_messages"]
+            summary = payload.get("summary_checkpoint")
+            if summary is not None:
+                # Translate the runner's raw boundary into persisted rows. An
+                # empty assistant or invalid tool result may be filtered out.
+                offset = summary.transcript_boundary - initial_message_count
+                if not -1 <= offset <= len(rows):
+                    raise ValueError("summary boundary outside checkpoint prefix")
+                split = max(0, offset)
+                self._save_turn(preceding, rows[:split], skip=0)
+                public_payload["summary_checkpoint"] = {
+                    "text": summary.summary,
+                    "preceding_offset": (
+                        -1 if offset == -1 and input_persisted_early else len(preceding.messages)
+                    ),
+                }
+                rows = rows[split:]
+            self._save_turn(preceding, rows, skip=0)
+
+        await shield_and_drain(asyncio.to_thread(project_preceding))
         public_payload["preceding_messages"] = preceding.messages
         public_payload["consumed_followup_ids"] = sorted(preceding.consumed_followup_ids)
         public_payload.pop("provider_state", None)
@@ -1073,6 +1096,7 @@ class AgentLoop:
         request_context: RequestContext | None = None,
         provider_state: ProviderConversationState | None = None,
         initial_message: InboundMessage | None = None,
+        input_persisted_early: bool = False,
         commit_session: bool = True,
     ) -> AgentRunResult:
         settings = self.settings_store.current
@@ -1219,8 +1243,11 @@ class AgentLoop:
                 session_key=session.key if session else None,
                 provider_retry_mode=settings.provider_retry_mode,
                 checkpoint_callback=(
-                    partial(self._checkpoint_turn, session)
-                    if session is not None and retain_session_state else None
+                    partial(
+                        self._checkpoint_turn, session,
+                        initial_message_count=transcript_input.message_count,
+                        input_persisted_early=input_persisted_early,
+                    ) if session is not None and retain_session_state else None
                 ),
                 consolidate_history=partial(
                     self.consolidator.summarize_transcript,
@@ -1835,7 +1862,17 @@ class AgentLoop:
             )
             with self.context.prompt_scope(scope.project_path):
                 await self._run_turn_stage(ctx, "build", partial(self._build_turn, scope=scope))
-                await self._run_turn_stage(ctx, "run", self._run_turn)
+                try:
+                    await self._run_turn_stage(ctx, "run", self._run_turn)
+                except (ArchiveError, ContextWindowExceededError):
+                    # A rejected context ends this run. Materialize its durable progress;
+                    # storage failures and shutdown retain their recovery checkpoints.
+                    if ctx.commit_session and not ctx.ephemeral:
+                        failed = await self.sessions.state.read(ctx.session_key)
+                        if failed is not None and failed.generation == ctx.require_session().generation:
+                            if restore_runtime_checkpoint(failed) or restore_pending_interruption(failed):
+                                await self.sessions.state.finish_turn(failed)
+                    raise
             await self._run_turn_stage(ctx, "save", self._persist_turn)
             await self._run_turn_stage(ctx, "respond", self._prepare_outbound)
             self._log_turn_completion(ctx)
@@ -2202,6 +2239,7 @@ class AgentLoop:
             request_context=ctx.request_context,
             provider_state=ctx.provider_state,
             initial_message=ctx.msg,
+            input_persisted_early=ctx.input_persisted_early,
             events=ctx.events,
             commit_session=ctx.commit_session,
         )

@@ -103,6 +103,7 @@ class AgentCheckpointState(TypedDict):
 
 class AgentCheckpoint(AgentCheckpointState):
     preceding_messages: list[dict[str, Any]]
+    summary_checkpoint: NotRequired[SessionSummaryCheckpoint]
 
 
 ContinuationCallback = Callable[[], Awaitable[str | None]]
@@ -526,8 +527,28 @@ class AgentRunner:
         reply_delivered = False
         pending_stream_content: str | None = None
 
-        async def checkpoint_compaction(state: ProviderConversationState) -> None:
-            await self._emit_checkpoint(spec, {
+        input_count = len(messages)
+        portable_checkpoint: SessionSummaryCheckpoint | None = None
+
+        async def emit_checkpoint(payload: AgentCheckpointState) -> None:
+            if spec.checkpoint_callback is None:
+                return
+            # Every replacement includes the entire run delta and the latest
+            # portable rewrite, not just the currently executing tool batch.
+            batch_size = (
+                0 if payload["phase"] == "model_input"
+                else 1 + len(payload["completed_tool_results"])
+            )
+            checkpoint: AgentCheckpoint = {
+                **payload,
+                "preceding_messages": messages[input_count:len(messages) - batch_size],
+            }
+            if portable_checkpoint is not None:
+                checkpoint["summary_checkpoint"] = portable_checkpoint
+            await spec.checkpoint_callback(checkpoint)
+
+        async def checkpoint_compaction(state: ProviderConversationState | None) -> None:
+            await emit_checkpoint({
                 "phase": "model_input",
                 "iteration": iteration,
                 "model": spec.runtime.model,
@@ -535,7 +556,12 @@ class AgentRunner:
                 "completed_tool_results": [],
                 "pending_tool_calls": [],
                 "provider_state": state,
-            }, messages)
+            })
+
+        async def checkpoint_summary(summary: SessionSummaryCheckpoint) -> None:
+            nonlocal portable_checkpoint
+            portable_checkpoint = summary
+            await checkpoint_compaction(None)
 
         conversation_state = ProviderConversationStateController(
             provider=spec.runtime.provider,
@@ -559,6 +585,7 @@ class AgentRunner:
             config=governance_config,
             conversation=conversation_state,
             compaction=compaction,
+            checkpoint_summary=checkpoint_summary if spec.checkpoint_callback is not None else None,
             events=spec.events,
         )
 
@@ -691,8 +718,7 @@ class AgentRunner:
                 )
                 assistant_message = self._with_response_inputs(response_input_ids, assistant_message)
                 messages.append(assistant_message)
-                await self._emit_checkpoint(
-                    spec,
+                await emit_checkpoint(
                     {
                         "phase": "awaiting_tools",
                         "iteration": iteration,
@@ -701,7 +727,6 @@ class AgentRunner:
                         "completed_tool_results": [],
                         "pending_tool_calls": [tc.to_openai_tool_call() for tc in response.tool_calls],
                     },
-                    messages,
                 )
 
                 await hook.before_execute_tools(context)
@@ -749,8 +774,7 @@ class AgentRunner:
                         if response.provider_state is not None and not interrupted
                         else None
                     )
-                    await self._emit_checkpoint(
-                        spec,
+                    await emit_checkpoint(
                         {
                             "phase": "tools_completed",
                             "iteration": iteration,
@@ -763,7 +787,6 @@ class AgentRunner:
                                 model_messages=checkpoint_model_messages,
                             ) if not interrupted else None,
                         },
-                        messages,
                     )
 
                 with capture_message_reply(spec.reply_target, response_input_ids) as receipt:
@@ -908,8 +931,7 @@ class AgentRunner:
                 )
                 assistant_message = self._with_response_inputs(response_input_ids, assistant_message)
                 messages.append(assistant_message)
-                await self._emit_checkpoint(
-                    spec,
+                await emit_checkpoint(
                     {
                         "phase": "final_response",
                         "iteration": iteration,
@@ -919,7 +941,6 @@ class AgentRunner:
                         "pending_tool_calls": [],
                         "provider_state": conversation_state.checkpoint(messages),
                     },
-                    messages,
                 )
 
             if response.finish_reason == "error":
@@ -1701,30 +1722,6 @@ class AgentRunner:
             input_tokens=max(0, prompt_tokens),
             output_tokens=max(0, completion_tokens),
         )
-
-    async def _emit_checkpoint(
-        self,
-        spec: AgentRunSpec,
-        payload: AgentCheckpointState,
-        messages: list[dict[str, Any]],
-    ) -> None:
-        callback = spec.checkpoint_callback
-        if callback is not None:
-            if spec.transcript_input is not None:
-                start = spec.transcript_input.message_count
-            else:
-                assert spec.initial_messages is not None
-                start = len(spec.initial_messages)
-            # Replacing the checkpoint must retain every earlier round of this
-            # run, including follow-ups consumed since the accepted input.
-            batch_size = (
-                0 if payload["phase"] == "model_input"
-                else 1 + len(payload["completed_tool_results"])
-            )
-            await callback({
-                **payload,
-                "preceding_messages": messages[start:len(messages) - batch_size],
-            })
 
     @staticmethod
     def _append_final_message(

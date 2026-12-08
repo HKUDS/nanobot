@@ -16,6 +16,7 @@ from agent.session_helpers import make_agent_loop
 from websockets.datastructures import Headers
 from websockets.http11 import Request
 
+from nanobot.agent.memory import ArchiveError
 from nanobot.bus.events import INBOUND_META_LOCAL_MEDIA, InboundMessage
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.websocket.runtime import WebSocketConfig
@@ -348,6 +349,24 @@ async def test_edit_codex_prefix_compaction_and_summary_invalidation(tmp_path: P
         assert "_last_summary" not in value.metadata
         assert value.provider_state is None
         assert "discarded summary" not in str(value.get_history())
+
+
+async def test_edit_after_archive_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    async with _editing(tmp_path) as (manager, host):
+        loop = make_agent_loop(
+            bus=MessageBus(), workspace=tmp_path, session_manager=manager, model="test-model",
+            provider=MagicMock(generation=GenerationSettings(), aclose=AsyncMock()),
+        )
+        failed_run = AsyncMock(side_effect=ArchiveError("archive input exceeds its budget"))
+        monkeypatch.setattr(loop, "_run_agent_loop", failed_run)
+        try:
+            await loop._dispatch_one(InboundMessage(
+                channel="websocket", chat_id="edit-chat", sender_id="user", content="continue",
+            ), asyncio.Queue())
+            failed_run.assert_awaited_once()
+            assert (await edit_webui_message(host, payload("user:old-31")))["accepted"]
+        finally:
+            await loop.aclose()
 
 
 async def test_edit_rejects_unsupported_metadata_control_syntax_and_mismatches(tmp_path: Path) -> None:

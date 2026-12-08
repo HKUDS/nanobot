@@ -3,6 +3,7 @@ import { LoadingRing } from "@/components/ui/loading-ring";
 import { Check, X } from "@/icons";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { useToastAttempt } from "@/hooks/useToastAttempt";
 import { HoverHint } from "@/components/ui/hover-hint";
 import { useClient } from "@/providers/ClientProvider";
 import { parseQuotedUserMessage } from "@/lib/user-message-quote";
@@ -14,22 +15,21 @@ interface EditDraft {
   text: string;
   turnId: string;
   submitting: boolean;
-  error: string | null;
+  fieldError: string | null;
+  sourceChanged: boolean;
 }
 
 interface EditActions {
   scope: string;
   message: UIMessage | null;
-  reason: (message: UIMessage) => string | null;
-  begin: (message: UIMessage) => void;
+  begin: (message: UIMessage) => boolean;
 }
 
 interface EditorContext {
   draft: EditDraft | null;
-  busy: boolean;
   change: (text: string) => void;
   cancel: () => void;
-  confirm?: () => void;
+  confirm?: (sourceMissing: boolean) => void;
 }
 
 // Typing updates only the editor, not the transcript or its memoized message rows.
@@ -60,6 +60,7 @@ export function MessageEditingProvider({ chatId, busy, enabled, onBegin, childre
   children: ReactNode;
 }) {
   const { client } = useClient();
+  const beginAttempt = useToastAttempt(chatId);
   const { t } = useTranslation();
   const [draft, setDraft] = useState<EditDraft | null>(null);
   const selected = draft?.message ?? null;
@@ -79,28 +80,42 @@ export function MessageEditingProvider({ chatId, busy, enabled, onBegin, childre
       const restriction = textRestriction(message.content);
       return restriction ? t(`message.editErrors.${restriction}`) : null;
     };
-    return { scope: `websocket:${chatId}`, message: selected, reason, begin(message) {
-      if (reason(message) || submitting.current) return;
+    return { scope: `websocket:${chatId}`, message: selected, begin(message) {
+      const attempt = beginAttempt();
+      const blocked = reason(message);
+      if (blocked) {
+        attempt.show?.({ tone: "error", message: blocked });
+        return false;
+      }
+      if (submitting.current) return false;
       const turnId = crypto.randomUUID();
       onBegin?.(message.id);
-      setDraft({ message, text: message.content, turnId, submitting: false, error: null });
+      setDraft({ message, text: message.content, turnId, submitting: false, fieldError: null, sourceChanged: false });
+      return true;
     } };
-  }, [busy, chatId, enabled, onBegin, selected, t]);
+  }, [beginAttempt, busy, chatId, enabled, onBegin, selected, t]);
   const cancel = () => {
     if (submitting.current) return;
+    beginAttempt();
     setDraft(null);
   };
-  const canConfirm = enabled && !busy && draft && !draft.submitting && hasEditContent(draft.message, draft.text) && draft.error !== "edit_source_changed";
-  const confirm = () => {
+  const canConfirm = enabled && draft && !draft.submitting && hasEditContent(draft.message, draft.text);
+  const confirm = (sourceMissing: boolean) => {
     const current = draft;
     if (!chatId || !current || submitting.current) return;
+    const attempt = beginAttempt();
+    if (sourceMissing || current.sourceChanged || busy) {
+      const message = sourceMissing || current.sourceChanged ? t("message.editErrors.edit_source_changed") : t("message.editErrors.edit_session_busy");
+      attempt.show?.({ tone: "error", message });
+      return;
+    }
     const restriction = textRestriction(current.text);
     if (restriction) {
-      setDraft({ ...current, error: restriction });
+      setDraft({ ...current, fieldError: restriction });
       return;
     }
     submitting.current = current.turnId;
-    setDraft({ ...current, submitting: true, error: null });
+    setDraft({ ...current, submitting: true, fieldError: null });
     void client.requestMutation<{ accepted: boolean }>("chat.edit", {
       chat_id: chatId, text: current.text, turn_id: current.turnId,
       source_id: editSourceId(current.message),
@@ -108,14 +123,19 @@ export function MessageEditingProvider({ chatId, busy, enabled, onBegin, childre
       if (submitting.current === current.turnId) setDraft((value) => value?.turnId === current.turnId ? null : value);
     }, (error: unknown) => {
       if (submitting.current !== current.turnId) return;
+      const code = error instanceof Error ? error.message : "edit_failed";
+      const fieldError = code === "edit_text_too_large" ? code : null;
+      if (!fieldError) attempt.show?.({ tone: "error",
+        message: t(`message.editErrors.${code}`, { defaultValue: t("message.editFailed") }),
+      });
       setDraft((value) => value?.turnId === current.turnId ? {
-        ...value, submitting: false, error: error instanceof Error ? error.message : "edit_failed",
+        ...value, submitting: false, fieldError, sourceChanged: code === "edit_source_changed",
       } : value);
     }).finally(() => { if (submitting.current === current.turnId) submitting.current = null; });
   };
-  return <Actions.Provider value={actions}><Editor.Provider value={{ draft, busy, confirm: canConfirm ? confirm : undefined, cancel,
+  return <Actions.Provider value={actions}><Editor.Provider value={{ draft, confirm: canConfirm ? confirm : undefined, cancel,
     change: (text) => setDraft((current) => current && !submitting.current
-      ? { ...current, text, error: current.error === "edit_source_changed" ? current.error : null }
+      ? { ...current, text, fieldError: null }
       : current),
   }}>{children}</Editor.Provider></Actions.Provider>;
 }
@@ -144,12 +164,12 @@ function EditInput({ sourceMissing }: { sourceMissing: boolean }) {
     el.setSelectionRange(end, end);
   }, [id]);
   if (!editing?.draft) return null;
-  const { draft, busy, change, cancel, confirm } = editing;
+  const { draft, change, cancel, confirm } = editing;
   return <div className="relative min-w-[1ch] [text-autospace:no-autospace]">
       {/* Let literal text size the bubble, including an empty trailing line. */}
       <div aria-hidden className="invisible">{draft.text + "\u200b"}</div>
       <textarea ref={input} aria-label={t("message.editMessage")} value={draft.text}
-        aria-describedby={`edit-feedback-${draft.turnId}`} aria-invalid={busy || sourceMissing || !!draft.error}
+        aria-describedby={`edit-feedback-${draft.turnId}`} aria-invalid={!!draft.fieldError}
         disabled={draft.submitting}
         onChange={(event) => change(event.target.value)}
         onKeyDown={(event) => {
@@ -163,7 +183,7 @@ function EditInput({ sourceMissing }: { sourceMissing: boolean }) {
           if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
             event.preventDefault();
             event.stopPropagation();
-            if (!sourceMissing) confirm?.();
+            confirm?.(sourceMissing);
           }
         }}
         className="absolute inset-0 block h-full w-full resize-none overflow-hidden whitespace-pre-wrap border-0 bg-transparent p-0 [font:inherit] text-inherit outline-none [overflow-wrap:anywhere]" />
@@ -180,9 +200,8 @@ function EditActionsRow({ sourceMissing }: { sourceMissing: boolean }) {
   const editing = useContext(Editor);
   const { t } = useTranslation();
   if (!editing?.draft) return null;
-  const { draft, busy, cancel, confirm } = editing;
-  const errorCode = sourceMissing ? "edit_source_changed" : draft.error ?? (busy ? "edit_session_busy" : null);
-  const error = errorCode && t(`message.editErrors.${errorCode}`, { defaultValue: t("message.editFailed") });
+  const { draft, cancel, confirm } = editing;
+  const error = draft.fieldError && t(`message.editErrors.${draft.fieldError}`);
   const pending = draft.submitting;
   const resend = t("message.confirmEditResend");
   const hint = t("message.editReplaceHint");
@@ -194,9 +213,9 @@ function EditActionsRow({ sourceMissing }: { sourceMissing: boolean }) {
         {actionWithShortcut(resend, isApplePlatform() ? "⌘ Enter" : "Ctrl+Enter")}
         <span className="text-muted-foreground">{hint}</span>
       </>}>
-        <Button type="button" variant="icon" size="icon" className="touch-target h-7 w-7" onClick={confirm}
+        <Button type="button" variant="icon" size="icon" className="touch-target h-7 w-7" onClick={() => confirm?.(sourceMissing)}
           aria-label={resend} aria-describedby={feedbackId} aria-busy={pending || undefined} aria-keyshortcuts="Control+Enter Meta+Enter"
-          disabled={sourceMissing || !confirm}>
+          disabled={!confirm}>
           {pending ? <LoadingRing className="h-4 w-4" /> : <Check className="h-4 w-4" aria-hidden />}
         </Button>
       </HoverHint>

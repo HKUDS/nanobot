@@ -279,6 +279,7 @@ class ModelRequestState:
     config: ContextGovernanceConfig
     conversation: ProviderConversationStateController
     compaction: ContextCompactionState
+    checkpoint_summary: Callable[[SessionSummaryCheckpoint], Awaitable[None]] | None = None
     usage: LLMUsage | None = None
     request_is_resumed: bool = False
     messages: list[dict[str, Any]] | None = None
@@ -692,6 +693,10 @@ class ContextGovernor:
                 summary=summary,
                 transcript_boundary=compaction.raw_accepted_boundary,
             )
+            # A successful rewrite must survive failure of the very next
+            # provider call. Settle its write before announcing success.
+            if state.checkpoint_summary is not None:
+                await shield_and_drain(state.checkpoint_summary(compaction.summary_checkpoint))
         except (Exception, asyncio.CancelledError) as exc:
             await state.events.emit(
                 ContextCompactionEvent(

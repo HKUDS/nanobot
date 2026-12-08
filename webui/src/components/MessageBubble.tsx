@@ -110,7 +110,6 @@ interface MessageBlockMenuActionsProps {
   isTurnStreaming?: boolean;
   onForkFromHere?: () => void;
   onEdit?: () => void;
-  editDisabledReason?: string | null;
   activity?: MessageBlockMenuActivity;
   sheet?: boolean;
 }
@@ -120,7 +119,6 @@ export function MessageBlockMenuActions({
   isTurnStreaming = false,
   onForkFromHere,
   onEdit,
-  editDisabledReason,
   activity,
   sheet = false,
 }: MessageBlockMenuActionsProps) {
@@ -178,22 +176,13 @@ export function MessageBlockMenuActions({
         {!sheet && hasText ? <MessageCopyButton message={message} className="shrink-0" /> : null}
         {!sheet && fallbackSources}
         {onEdit ? (
-          <HoverHint enabled={!sheet} content={editDisabledReason || t("message.editMessage")}>
-            <span
-              className={cn(sheet ? "w-full" : "inline-flex rounded-control",
-                !sheet && editDisabledReason && "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring")}
-              tabIndex={!sheet && editDisabledReason ? 0 : undefined}
-              aria-label={!sheet && editDisabledReason ? `${t("message.editMessage")}: ${editDisabledReason}` : undefined}
-            >
-              <button type="button" data-message-block-edit-action onClick={onEdit}
-                disabled={!!editDisabledReason} aria-label={t("message.editMessage")}
-                className={cn("icon-action relative inline-flex h-[var(--message-block-control-size)] w-[var(--message-block-action-width)] items-center justify-center rounded-control text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
-                  sheet && "w-full justify-start gap-2 px-2 text-sm hover:bg-muted/70 disabled:hover:bg-transparent")}>
-                <EditIcon className="h-3.5 w-3.5" aria-hidden />
-                {sheet ? t("message.editMessage") : null}
-              </button>
-              {sheet && editDisabledReason ? <span className="block px-2 pb-2 text-left text-xs text-muted-foreground">{editDisabledReason}</span> : null}
-            </span>
+          <HoverHint enabled={!sheet} content={t("message.editMessage")}>
+            <button type="button" data-message-block-edit-action onClick={onEdit} aria-label={t("message.editMessage")}
+              className={cn("icon-action relative inline-flex h-[var(--message-block-control-size)] w-[var(--message-block-action-width)] items-center justify-center rounded-control text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                sheet && "w-full justify-start gap-2 px-2 text-sm hover:bg-muted/70")}>
+              <EditIcon className="h-3.5 w-3.5" aria-hidden />
+              {sheet ? t("message.editMessage") : null}
+            </button>
           </HoverHint>
         ) : null}
         {showFork ? (

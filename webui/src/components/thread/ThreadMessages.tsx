@@ -515,8 +515,7 @@ interface MessageBlockMenuProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onForkFromHere?: () => void;
-  onEdit?: () => void;
-  editDisabledReason?: string | null;
+  onEdit?: () => boolean;
   activity?: {
     label: string;
     expanded: boolean;
@@ -534,7 +533,6 @@ function MessageBlockMenu({
   onOpenChange,
   onForkFromHere,
   onEdit,
-  editDisabledReason,
   activity,
 }: MessageBlockMenuProps) {
   const { t } = useTranslation();
@@ -547,11 +545,9 @@ function MessageBlockMenu({
     onForkFromHere={onForkFromHere ? () => { if (mobileActions) onOpenChange(false); onForkFromHere(); } : undefined}
     activity={activity}
     onEdit={onEdit && mobileActions ? () => {
-      editingRef.current = true;
+      editingRef.current = onEdit();
       onOpenChange(false);
-      onEdit();
     } : onEdit}
-    editDisabledReason={editDisabledReason}
     sheet={mobileActions}
   />;
   if (mobileActions) {
@@ -697,7 +693,6 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
       onOpenChange={(open) => onContextBlockMenuOpenChange(contextBlockKey, open)}
       onForkFromHere={onForkFromMessage && forkIndex !== undefined ? () => onForkFromMessage(forkIndex) : undefined}
       onEdit={userEditing ? () => userEditing.begin(unit.message) : undefined}
-      editDisabledReason={userEditing?.reason(unit.message)}
       activity={activityLabel ? {
         label: activityLabel,
         expanded: blockActivityExpanded,

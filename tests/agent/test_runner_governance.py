@@ -20,6 +20,7 @@ from nanobot.agent.context_governance import (
 )
 from nanobot.agent.hook import AgentHook, AgentHookContext
 from nanobot.agent.loop import AgentLoop
+from nanobot.agent.memory import ArchiveError
 from nanobot.agent.runner import AgentRunner, AgentRunSpec
 from nanobot.agent.tools.filesystem import ReadFileTool
 from nanobot.agent.tools.registry import ToolRegistry
@@ -39,7 +40,8 @@ from nanobot.providers.conversation_state import ProviderConversationStateContro
 from nanobot.providers.fallback_provider import FallbackProvider
 from nanobot.runtime_context import public_history_message
 from nanobot.session.manager import SessionManager
-from nanobot.session.summary import SUMMARY_CONTINUATION_TEXT
+from nanobot.session.recovery import restore_runtime_checkpoint, runtime_checkpoint_is_well_formed
+from nanobot.session.summary import SUMMARY_CONTINUATION_TEXT, is_summary_checkpoint
 
 _MAX_TOOL_RESULT_CHARS = AgentDefaults().max_tool_result_chars
 
@@ -873,6 +875,75 @@ async def test_file_reads_that_fit_each_round_are_not_omitted(tmp_path, monkeypa
                 request.kwargs["tools"] == tools.get_definitions()
                 for request in provider.chat_stream_with_retry.await_args_list
             ), ctx
+
+
+@pytest.mark.parametrize("stop", ["first_request", "mid_request", "later_response", "archive_error", "does_not_fit"])
+async def test_portable_compaction_survives_restart(tmp_path, monkeypatch, stop):
+    provider = MagicMock(spec=LLMProvider)
+    provider.generation = GenerationSettings(max_tokens=100)
+    later_failure = stop in {"archive_error", "does_not_fit"}
+    calls = [] if stop == "first_request" else ["A", "B", "C"] if later_failure else ["A", "B"]
+    provider.chat_stream_with_retry = AsyncMock(side_effect=[
+        *(LLMResponse(content=None, tool_calls=[ToolCallRequest(c, "read_file", {"path": c})]) for c in calls),
+        LLMResponse(content="done") if stop == "later_response" else RuntimeError("simulated crash"),
+    ])
+    consolidate = AsyncMock(side_effect=[
+        "portable summary", ArchiveError("archive unavailable") if stop == "archive_error" else "unusable summary",
+    ])
+
+    def estimate(_provider, _model, messages, _tools):
+        contents = [m.get("content") for m in messages]
+        pressure = stop == "first_request" or "result B" in contents
+        oversized = (pressure and "portable summary" not in contents[0]) or "result C" in contents
+        return (600 if oversized else 100), "counter"
+
+    monkeypatch.setattr("nanobot.agent.context_governance.estimate_prompt_tokens_chain", estimate)
+    loop = make_agent_loop(
+        workspace=tmp_path, bus=MessageBus(), provider=provider, model="test-model", context_window_tokens=1_624,
+    )
+    monkeypatch.setattr(loop.consolidator, "summarize_transcript", consolidate)
+    monkeypatch.setattr(loop.tools.get("read_file"), "execute", AsyncMock(side_effect=[f"result {c}" for c in calls]))
+    if stop == "later_response":  # Crash after the final-response checkpoint but before finish_turn.
+        monkeypatch.setattr(loop, "_persist_turn", AsyncMock(side_effect=RuntimeError("simulated crash")))
+    key = "test:compact-restart"
+    try:
+        session = await loop.sessions.state.get(key)
+        session.add_message("user", "old question")
+        session.add_message("assistant", "old answer")
+        await loop.sessions.state.finish_turn(session)
+        run = loop.process_direct("current task", session_key=key)
+        if later_failure:
+            with pytest.raises(ArchiveError if stop == "archive_error" else ContextWindowExceededError):
+                await run
+        else:
+            with pytest.raises(RuntimeError, match="simulated crash"):
+                await run
+    finally:
+        await loop.aclose()
+
+    reopened = SessionManager(tmp_path)
+    try:
+        saved = await reopened.state.get(key)
+        if not later_failure:
+            checkpoint = saved.metadata["runtime_checkpoint"]
+            assert checkpoint["phase"] == ("final_response" if stop == "later_response" else "model_input")
+            assert runtime_checkpoint_is_well_formed(checkpoint)
+            assert restore_runtime_checkpoint(saved)
+            await reopened.state.finish_turn(saved)
+        assert not restore_runtime_checkpoint(saved)
+        assert saved.metadata["_last_summary"]["text"] == "portable summary"
+        raw = [public_history_message(m) for m in saved.messages if not is_summary_checkpoint(m)]
+        assert [m["content"] for m in raw[:3]] == ["old question", "old answer", "current task"]
+        replay = saved.get_history(include_runtime_context=False)
+        if stop == "first_request":
+            assert [m["content"] for m in replay] == ["current task"]
+        else:
+            for view, expected in [(raw, calls), (replay, calls[1:])]:
+                assert [c["id"] for m in view for c in m.get("tool_calls", [])] == expected
+                assert [m["content"] for m in view if m["role"] == "tool"] == [f"result {c}" for c in expected]
+            assert replay[-1]["content"] == ("done" if stop == "later_response" else f"result {calls[-1]}")
+    finally:
+        await reopened.state.aclose()
 
 
 async def test_recovered_file_read_results_survive_session_replay(tmp_path):
