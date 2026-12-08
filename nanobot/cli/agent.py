@@ -4,7 +4,7 @@ import signal
 import sys
 from collections.abc import Awaitable, Callable
 from types import FrameType
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 import typer
 from rich.console import Console
@@ -51,6 +51,10 @@ def _classic_dependency(name: str) -> Any:
     return __getattr__(name)
 
 
+def _interactive_terminal() -> bool:
+    return sys.stdin.isatty() and sys.stdout.isatty()
+
+
 def agent(
     message: str | None = typer.Option(None, "--message", "-m", help="Message to send to the agent"),
     session_id: str | None = typer.Option(None, "--session", "-s", help="Session ID"),
@@ -77,19 +81,42 @@ def agent(
         "--theme",
         help="Terminal UI appearance: auto, dark, or light",
     ),
+    open_view: Annotated[
+        str | None,
+        typer.Option("--open", help="Open a native TUI view on startup (config)"),
+    ] = None,
 ):
     """Chat in the terminal or send one message non-interactively."""
-    config, workspace = resolve_launch_selectors(config, workspace)
-    runtime_config = _load_runtime_config(config, workspace)
     theme = theme.strip().lower()
     if theme not in {"auto", "dark", "light"}:
         raise typer.BadParameter("must be auto, dark, or light", param_hint="--theme")
+    initial_view: Literal["config"] | None = None
+    if open_view is not None:
+        normalized_open = open_view.strip().lower()
+        if normalized_open != "config":
+            raise typer.BadParameter("must be config", param_hint="--open")
+        initial_view = "config"
+        if message is not None or classic:
+            raise typer.BadParameter(
+                "--open requires the native TUI and cannot be combined with --message or --classic",
+                param_hint="--open",
+            )
     native_tui = message is None and not classic
     if native_tui:
-        from nanobot.cli.tui_launcher import TuiSessionError, TuiUnavailableError, launch_tui
-        from nanobot.config.loader import get_config_path
+        from contextlib import ExitStack
 
-        if not sys.stdin.isatty() or not sys.stdout.isatty():
+        from nanobot.cli.tui_launcher import TuiSessionError, TuiUnavailableError, launch_tui
+        from nanobot.cli.webui_support import (
+            _resolve_webui_config_path,
+            home_setup_lock,
+            prepare_local_gateway_profile,
+        )
+        from nanobot.config.home import get_selected_home_path
+        from nanobot.config.loader import get_config_path
+        from nanobot.gateway import GatewayInstance, GatewayRuntime
+        from nanobot.providers import langfuse
+
+        if not _interactive_terminal():
             raise typer.BadParameter(
                 "the native TUI requires an interactive terminal; use --message for "
                 "one-shot input or --classic for the legacy prompt",
@@ -99,14 +126,62 @@ def agent(
             raise typer.BadParameter("--no-markdown requires --classic", param_hint="--no-markdown")
         if logs:
             raise typer.BadParameter("--logs requires --classic", param_hint="--logs")
+
+        if config is None:
+            home = get_selected_home_path()
+            with ExitStack() as stack:
+                if home is not None:
+                    initial_instance = GatewayInstance.resolve(
+                        config_path=get_config_path(),
+                        workspace=workspace,
+                    )
+                    home_runtime = GatewayRuntime(paths=initial_instance.paths)
+                    stack.enter_context(home_setup_lock(home_runtime))
+                    status = home_runtime.status()
+                    live = (status.config_path, status.workspace) if status.running else None
+                    config, workspace = resolve_launch_selectors(config, workspace, live=live)
+                    target_config_path = _resolve_webui_config_path(config)
+                else:
+                    config, workspace = resolve_launch_selectors(config, workspace)
+                    target_config_path = get_config_path()
+
+                if not target_config_path.exists():
+                    prepared = prepare_local_gateway_profile(
+                        target_config_path,
+                        workspace=workspace,
+                        home=home,
+                        persist_workspace=False,
+                        yes=True,
+                        retry_subcommand="agent",
+                    )
+                    runtime_config = prepared.runtime_config
+                    langfuse.enabled = runtime_config.agents.defaults.langfuse_enabled
+                    if initial_view is None and prepared.created_config and session_id is None:
+                        initial_view = "config"
+                else:
+                    runtime_config = _load_runtime_config(config, workspace)
+        else:
+            config, workspace = resolve_launch_selectors(config, workspace)
+            runtime_config = _load_runtime_config(config, workspace)
+
         try:
-            exit_code = launch_tui(
-                runtime_config,
-                config_path=get_config_path().resolve(strict=False),
-                workspace_override=workspace,
-                session_id=session_id,
-                theme=theme,
-            )
+            if initial_view is not None:
+                exit_code = launch_tui(
+                    runtime_config,
+                    config_path=get_config_path().resolve(strict=False),
+                    workspace_override=workspace,
+                    session_id=session_id,
+                    theme=theme,
+                    initial_view=initial_view,
+                )
+            else:
+                exit_code = launch_tui(
+                    runtime_config,
+                    config_path=get_config_path().resolve(strict=False),
+                    workspace_override=workspace,
+                    session_id=session_id,
+                    theme=theme,
+                )
         except TuiSessionError as exc:
             raise typer.BadParameter(str(exc), param_hint="--session") from exc
         except TuiUnavailableError as exc:
@@ -117,6 +192,9 @@ def agent(
             if exit_code:
                 raise typer.Exit(exit_code)
             return
+
+    config, workspace = resolve_launch_selectors(config, workspace)
+    runtime_config = _load_runtime_config(config, workspace)
 
     from nanobot.config.home import get_home_path
     from nanobot.config.loader import get_config_path

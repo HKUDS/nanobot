@@ -331,6 +331,7 @@ def test_cli_agent_tui_dispatch_and_validation(monkeypatch: pytest.MonkeyPatch, 
     with monkeypatch.context() as mp:
         config = Config()
         config_path = tmp_path / "config.json"
+        config_path.write_text("{}", encoding="utf-8")
         launched: dict[str, object] = {}
 
         def launch(*args: object, **kwargs: object) -> int:
@@ -597,3 +598,161 @@ def test_ensure_gateway_reuse_degraded_and_ephemeral_lease(monkeypatch: pytest.M
         assert gw.lease is not None
         assert gw.lease.release() is True
         assert stopped is True
+
+
+def test_launch_tui_and_agent_open_config_view(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    captured_env: dict[str, str] = {}
+
+    class FakeProcess:
+        def wait(self) -> int:
+            return 0
+
+    def popen(command: list[str], *, env: dict[str, str]) -> FakeProcess:
+        assert command == ["nanobot-tui"]
+        captured_env.update(env)
+        return FakeProcess()
+
+    with monkeypatch.context() as mp:
+        mp.setenv("NANOBOT_TUI_OPEN", "stale")
+        mp.setattr("nanobot.cli.tui_launcher.resolve_tui_command", lambda: ["nanobot-tui"])
+        mp.setattr(
+            "nanobot.cli.tui_launcher._ensure_gateway",
+            lambda *_a, **_kw: SimpleNamespace(base_url="http://127.0.0.1:8765", lease=None, health_url=None),
+        )
+        mp.setattr("nanobot.cli.tui_launcher.subprocess.Popen", popen)
+
+        assert launch_tui(
+            Config(),
+            config_path=tmp_path / "config.json",
+            workspace_override=None,
+            session_id=None,
+            theme="auto",
+            initial_view="config",
+        ) == 0
+        assert captured_env["NANOBOT_TUI_OPEN"] == "config"
+
+        captured_env.clear()
+        assert launch_tui(
+            Config(),
+            config_path=tmp_path / "config.json",
+            workspace_override=None,
+            session_id=None,
+            theme="auto",
+        ) == 0
+        assert "NANOBOT_TUI_OPEN" not in captured_env
+
+    # Agent command forwards --open config and rejects invalid or non-TUI combinations.
+    calls: list[dict[str, object]] = []
+    with monkeypatch.context() as mp:
+        mp.setattr("nanobot.cli.agent._load_runtime_config", lambda *_a, **_kw: Config())
+        existing_cfg = tmp_path / "open_config.json"
+        existing_cfg.write_text("{}", encoding="utf-8")
+        mp.setattr("nanobot.config.loader.get_config_path", lambda: existing_cfg)
+        mp.setattr("nanobot.cli.agent.sys.stdin", SimpleNamespace(isatty=lambda: True))
+        mp.setattr("nanobot.cli.agent.sys.stdout", SimpleNamespace(isatty=lambda: True))
+        mp.setattr(
+            "nanobot.cli.tui_launcher.launch_tui",
+            lambda _cfg, **kwargs: (calls.append(kwargs), 0)[1],
+        )
+        agent(
+            message=None,
+            session_id=None,
+            workspace=None,
+            config=None,
+            markdown=True,
+            logs=False,
+            classic=False,
+            theme="auto",
+            open_view="config",
+        )
+        assert calls[0]["initial_view"] == "config"
+
+        with pytest.raises(typer.BadParameter, match="must be config"):
+            agent(
+                message=None, session_id=None, workspace=None, config=None,
+                markdown=True, logs=False, classic=False, theme="auto", open_view="other",
+            )
+        with pytest.raises(typer.BadParameter, match="cannot be combined"):
+            agent(
+                message="hi", session_id=None, workspace=None, config=None,
+                markdown=True, logs=False, classic=False, theme="auto", open_view="config",
+            )
+
+
+def test_cli_agent_bootstraps_fresh_home_and_opens_config(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    from typer.testing import CliRunner
+
+    from nanobot.cli.commands import app
+    from nanobot.config import home as instance_home
+    from nanobot.config import loader
+
+    monkeypatch.setattr(loader, "_current_config_path", None)
+    monkeypatch.setattr(instance_home, "_home_path", None)
+
+    runner = CliRunner()
+    fresh_home = tmp_path / "fresh-home"
+
+    # 1. Non-TTY fails cleanly BEFORE creating config or workspace files.
+    with monkeypatch.context() as mp:
+        mp.setattr("nanobot.cli.agent._interactive_terminal", lambda: False)
+        res_non_tty = runner.invoke(app, ["--home", str(fresh_home), "agent"])
+    assert res_non_tty.exit_code != 0
+    assert not fresh_home.exists()
+
+    # 2. Nested workspace inside home is rejected BEFORE writing config.json.
+    with monkeypatch.context() as mp:
+        mp.setattr("nanobot.cli.agent._interactive_terminal", lambda: True)
+        res_nested = runner.invoke(
+            app, ["--home", str(fresh_home), "agent", "--workspace", str(fresh_home)],
+        )
+    assert res_nested.exit_code == 1, res_nested.output
+    assert "chat history must be outside" in "".join(res_nested.output.splitlines())
+    assert not (fresh_home / "config.json").exists()
+
+    # 3. First interactive `nanobot --home <fresh> agent` creates config.json,
+    #    enables local WebSocket with tokenIssueSecret, syncs workspace templates,
+    #    and opens the TUI directly into Quick Start (`initial_view="config"`).
+    launched: list[tuple[Config, dict[str, object]]] = []
+
+    def fake_launch(cfg: Config, **kwargs: object) -> int:
+        launched.append((cfg, kwargs))
+        return 0
+
+    with monkeypatch.context() as mp:
+        mp.setattr("nanobot.cli.agent._interactive_terminal", lambda: True)
+        mp.setattr("nanobot.cli.tui_launcher.launch_tui", fake_launch)
+        res_first = runner.invoke(app, ["--home", str(fresh_home), "agent"])
+
+    assert res_first.exit_code == 0, res_first.output
+    assert (fresh_home / "config.json").is_file()
+    persisted = json.loads((fresh_home / "config.json").read_text(encoding="utf-8"))
+    assert persisted["tools"]["restrictToWorkspace"] is True
+    assert persisted["channels"]["websocket"]["enabled"] is True
+    assert persisted["channels"]["websocket"]["tokenIssueSecret"]
+    assert (fresh_home / "workspace" / "AGENTS.md").is_file()
+    assert len(launched) == 1
+    assert launched[0][1]["config_path"] == (fresh_home / "config.json").resolve(strict=False)
+    assert launched[0][1]["initial_view"] == "config"
+
+    # 4. Second launch against the initialized home goes straight to chat (no forced config view).
+    with monkeypatch.context() as mp:
+        mp.setattr("nanobot.cli.agent._interactive_terminal", lambda: True)
+        mp.setattr("nanobot.cli.tui_launcher.launch_tui", fake_launch)
+        res_second = runner.invoke(app, ["--home", str(fresh_home), "agent"])
+
+    assert res_second.exit_code == 0, res_second.output
+    assert len(launched) == 2
+    assert "initial_view" not in launched[1][1]
+
+    # 5. Explicit `--config <missing>` still fails cleanly without creating files.
+    missing_cfg = tmp_path / "does-not-exist" / "config.json"
+    with monkeypatch.context() as mp:
+        mp.setattr("nanobot.cli.agent._interactive_terminal", lambda: True)
+        res_missing = runner.invoke(app, ["agent", "--config", str(missing_cfg)])
+    assert res_missing.exit_code == 1
+    assert "Config file not found" in res_missing.output
+    assert not missing_cfg.exists()
+
+

@@ -10,7 +10,7 @@ Use this page when you know what you want to run and need the command shape. For
 | Update an ordinary Python venv | `nanobot update` | Latest stable PyPI release; use the [installation-specific route](./updating.md#installation-owners) for other methods |
 | Create or refresh config | `nanobot onboard` | Creates `~/.nanobot/config.json` and `~/.nanobot/workspace/` |
 | Refresh config non-interactively | `nanobot onboard --refresh` | Preserves existing values and adds missing default fields without prompting |
-| Use guided setup | `nanobot onboard --wizard` | Best when you prefer prompts over hand-editing JSON |
+| Use guided setup | `nanobot onboard --wizard` | Prepares config/workspace and opens guided setup & configuration in the Agent TUI |
 | Open the browser workbench | `nanobot webui` | Prepares local WebUI settings, starts the gateway, and opens the browser |
 | Check readiness without calling a model | `nanobot status` | Summarizes config/workspace and validates the active provider/model configuration |
 | Send one test message | `nanobot -m "Hello!"` | First proof that install, config, provider, model, and workspace all work |
@@ -115,7 +115,7 @@ Long-running commands keep working until you stop them. Press `Ctrl+C` in that t
 |---|---|
 | `nanobot onboard` | Initialize or refresh the default config and workspace |
 | `nanobot onboard --refresh` | Refresh an existing config without prompting, preserving existing values |
-| `nanobot onboard --wizard` | Use the interactive setup wizard |
+| `nanobot onboard --wizard` | Prepare config/workspace and launch guided setup & configuration in the Agent TUI |
 | `nanobot onboard --config <path> --workspace <path>` | Initialize or refresh a specific instance |
 
 Default paths:
@@ -146,10 +146,11 @@ Status does not send a model request. On success, run the printed `nanobot agent
 | `nanobot --config <path>` | Use a specific config file |
 | `nanobot --classic` | Use the classic Python prompt instead of the native terminal UI |
 | `nanobot --theme auto\|dark\|light` | Auto-detect the terminal appearance or force a TUI palette |
+| `nanobot agent --open config` | Launch the Agent TUI directly into the full-screen configuration view |
 | `nanobot --no-markdown` | Use the classic prompt and print plain text instead of Markdown |
 | `nanobot --logs` | Use the classic prompt and show runtime logs while chatting |
 
-Inside the native TUI, `/sessions` switches saved conversations, `/new-chat` starts another saved conversation, and `/context` explains the compacted summary and raw session suffix available to the next agent turn. `/branch` forks a saved conversation from a completed reply, and `/diff` opens the latest turn's file changes as a full-screen unified diff. `PageUp` loads older transcript pages when you reach the top. By default, each launch starts a new session using the launch directory as its workspace. `--session` selects a specific existing session, and `--workspace` overrides the launch directory. When the TUI exits, it prints a ready-to-run `nanobot agent --session ...` command for the current session.
+Inside the native TUI, `/config` opens full-screen configuration (guided setup, models & fallback call order, providers, channels, capabilities, and runtime/security settings with global `/` search), `/sessions` switches saved conversations, `/new-chat` starts another saved conversation, and `/context` explains the compacted summary and raw session suffix available to the next agent turn. `/branch` forks a saved conversation from a completed reply, and `/diff` opens the latest turn's file changes as a full-screen unified diff. `PageUp` loads older transcript pages when you reach the top. By default, each launch starts a new session using the launch directory as its workspace. `--session` selects a specific existing session, and `--workspace` overrides the launch directory. Launching `nanobot agent` on an uninitialized home automatically prepares default config/workspace and opens guided setup. When the TUI exits, it prints a ready-to-run `nanobot agent --session ...` command for the current session.
 
 ## Session Storage
 
