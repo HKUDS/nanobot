@@ -131,3 +131,28 @@ def test_aliases_share_installation_lock(isolated_installation, tmp_path):
         with pytest.raises(InstallationBusyError):
             with installation_access():
                 pytest.fail("Alias bypassed installation lease")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="NTFS security descriptors")
+def test_installation_lock_grants_account_access_independent_of_owner(isolated_installation, monkeypatch):
+    with installation_access():
+        pass
+    monkeypatch.setenv("NANOBOT_TEST_LOCK_DIR", str(installation_state_dir()))
+    # OWNER RIGHTS is not the account SID when an elevated process creates the directory.
+    result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", """
+        $ErrorActionPreference = 'Stop'
+        $user = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        $dir = $env:NANOBOT_TEST_LOCK_DIR
+        if (!(Get-Acl -LiteralPath $dir).AreAccessRulesProtected) { throw 'unprotected lock directory' }
+        foreach ($path in $dir, (Join-Path $dir 'runtime.lock')) {
+            $rules = (Get-Acl -LiteralPath $path).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
+            $allowed = @($rules | Where-Object AccessControlType -eq Allow | ForEach-Object { $_.IdentityReference.Value })
+            if ($user -notin $allowed) { throw "missing account ACE: $path" }
+            if ($allowed | Where-Object { $_ -notin @($user, 'S-1-5-18', 'S-1-5-32-544') }) { throw 'unexpected grant' }
+            $full = [Security.AccessControl.FileSystemRights]::FullControl
+            if (!($rules | Where-Object { $_.IdentityReference.Value -eq $user -and ($_.FileSystemRights -band $full) -eq $full })) {
+                throw "incomplete account access: $path"
+            }
+        }
+    """], capture_output=True, text=True, errors="replace", timeout=30)
+    assert result.returncode == 0, result.stderr

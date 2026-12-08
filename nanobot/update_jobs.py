@@ -199,7 +199,7 @@ def _worker_archive(path: Path) -> str:
     # handing off to its runtime. Keep only the copied stdlib helpers in this
     # private namespace; intentional application imports retain `nanobot`.
     modules = ("update_worker", "update_uv", "update_process", "update_backup", "update_fallback",
-               "update_restart", "data_access", "installation_lock", "utils.atomic_file")
+               "update_restart", "data_access", "installation_lock", "utils.atomic_file", "utils.windows_security")
     with ZipFile(path, "x") as bundle:
         files = {"__main__.py": b"from _nanobot_update.update_worker import main\nmain()\n",
                  "_nanobot_update/__init__.py": b"", "_nanobot_update/utils/__init__.py": b""}
