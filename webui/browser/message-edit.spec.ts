@@ -132,7 +132,7 @@ test("resend reports a busy rejection in the thread toast and keeps the draft fo
   const resend = page.getByRole("button", { name: "Resend" });
   await editor.fill("Summarize the decisions and list the next steps.");
   await resend.click();
-  const notice = page.locator('[data-toast-viewport="thread"]').getByText("Wait for this conversation to finish before editing.");
+  const notice = page.locator('[data-toast-viewport="thread"]').getByText("Changes weren’t sent. Try again.");
   await expect(notice).toBeVisible();
   await expect(editor).not.toHaveAttribute("aria-invalid", "true");
   await expect(editor).toHaveValue("Summarize the decisions and list the next steps.");

@@ -22,7 +22,7 @@ interface EditDraft {
 interface EditActions {
   scope: string;
   message: UIMessage | null;
-  begin: (message: UIMessage) => boolean;
+  begin?: (message: UIMessage) => boolean;
 }
 
 interface EditorContext {
@@ -71,8 +71,8 @@ export function MessageEditingProvider({ chatId, busy, enabled, onBegin, childre
   }, [chatId, client, enabled]);
   const actions = useMemo<EditActions | null>(() => {
     if (!chatId || !enabled) return null;
+    if (busy) return { scope: `websocket:${chatId}`, message: selected };
     const reason = (message: UIMessage): string | null => {
-      if (busy) return t("message.editErrors.edit_session_busy");
       if (selected) return t("message.editFinishCurrent");
       if (message.role !== "user" || message.source || message.sessionMessage) return t("message.editErrors.edit_special_message");
       if (message.cliApps?.length || message.mcpPresets?.length || message.sessionMentions?.length) return t("message.editErrors.edit_mentions_unsupported");
@@ -99,14 +99,13 @@ export function MessageEditingProvider({ chatId, busy, enabled, onBegin, childre
     beginAttempt();
     setDraft(null);
   };
-  const canConfirm = enabled && draft && !draft.submitting && hasEditContent(draft.message, draft.text);
+  const canConfirm = enabled && !busy && draft && !draft.submitting && hasEditContent(draft.message, draft.text);
   const confirm = (sourceMissing: boolean) => {
     const current = draft;
     if (!chatId || !current || submitting.current) return;
     const attempt = beginAttempt();
-    if (sourceMissing || current.sourceChanged || busy) {
-      const message = sourceMissing || current.sourceChanged ? t("message.editErrors.edit_source_changed") : t("message.editErrors.edit_session_busy");
-      attempt.show?.({ tone: "error", message });
+    if (sourceMissing || current.sourceChanged) {
+      attempt.show?.({ tone: "error", message: t("message.editErrors.edit_source_changed") });
       return;
     }
     const restriction = textRestriction(current.text);

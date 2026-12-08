@@ -628,7 +628,7 @@ describe("ThreadShell", () => {
     expect(screen.getByRole("textbox")).toHaveValue("Unsent follow-up");
   });
 
-  it("only reports a busy edit on attempt and keeps invalid text feedback at the field", async () => {
+  it("gates editing on the live turn without losing a draft and keeps field validation inline", async () => {
     const requestMutation = vi.fn().mockRejectedValueOnce(new Error("edit_text_too_large"));
     const client = Object.assign(makeClient(), { requestMutation });
     const chat_id = "busy-edit";
@@ -640,22 +640,15 @@ describe("ThreadShell", () => {
     act(() => client._emitChat(chat_id, { event: "user_message", chat_id, turn_id: "first", starts_turn: true, turn_seq: 1, text: "First question" }));
     start("first");
     const actions = await findSideActions("First question");
-    const edit = within(actions).getByRole("button", { name: "Edit message" });
-    const busyMessage = "Wait for this conversation to finish before editing.";
-    expect(screen.queryByText(busyMessage)).toBeNull();
-    fireEvent.click(edit);
-    expect(screen.getByText(busyMessage).closest('[data-toast-viewport="thread"]')).not.toBeNull();
-    expect(screen.queryByRole("textbox", { name: "Edit message" })).toBeNull();
-
+    expect(within(actions).queryByRole("button", { name: "Edit message" })).toBeNull();
     finish("first");
-    fireEvent.click(edit);
+    fireEvent.click(within(actions).getByRole("button", { name: "Edit message" }));
     const editor = screen.getByRole("textbox", { name: "Edit message" });
     const resend = screen.getByRole("button", { name: "Resend" });
     fireEvent.change(editor, { target: { value: "Preserve this edit" } });
     start("second");
-    expect(screen.queryByText(busyMessage)).toBeNull();
-    fireEvent.click(resend);
-    expect(screen.getByText(busyMessage).closest('[data-toast-viewport="thread"]')).not.toBeNull();
+    expect(resend).toBeDisabled();
+    fireEvent.keyDown(editor, { key: "Enter", ctrlKey: true });
     expect(editor).not.toHaveAttribute("aria-invalid", "true");
     expect(editor).toHaveValue("Preserve this edit");
     expect(requestMutation).not.toHaveBeenCalled();

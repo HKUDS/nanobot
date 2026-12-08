@@ -682,7 +682,7 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
     onBlockActivityExpandedChange,
     onContextBlockMenuOpenChange,
   ]);
-  const userEditing = unit.type === "message" && unit.message.role === "user" ? editing : null;
+  const beginEdit = unit.type === "message" && unit.message.role === "user" ? editing?.begin : undefined;
   const blockMenu = unit.type === "message" && contextBlockKey !== undefined && !isEditing ? (
     <MessageBlockMenu
       mobileActions={mobileActions}
@@ -692,7 +692,7 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
       open={contextBlockMenuOpen}
       onOpenChange={(open) => onContextBlockMenuOpenChange(contextBlockKey, open)}
       onForkFromHere={onForkFromMessage && forkIndex !== undefined ? () => onForkFromMessage(forkIndex) : undefined}
-      onEdit={userEditing ? () => userEditing.begin(unit.message) : undefined}
+      onEdit={beginEdit ? () => beginEdit(unit.message) : undefined}
       activity={activityLabel ? {
         label: activityLabel,
         expanded: blockActivityExpanded,
