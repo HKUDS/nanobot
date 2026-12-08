@@ -76,7 +76,7 @@ import { ThemeProvider, useTheme } from "@/hooks/useTheme";
 import { useReadingTypography } from "@/hooks/useReadingTypography";
 import { cn } from "@/lib/utils";
 import { hasAnyOverlayMounted } from "@/lib/dom-overlays";
-import { buildSessionIntelligence } from "@/lib/session-intelligence";
+import { buildSessionIntelligence, type OverviewScope } from "@/lib/session-intelligence";
 import { deriveTitle, displayTitle } from "@/lib/format";
 import { BrowserNotifications, useBrowserNotificationLifecycle } from "@/components/BrowserNotifications";
 import { switchModelPreset } from "@/lib/switch-model-preset";
@@ -520,8 +520,7 @@ function Shell({
   const [settingsFocus, setSettingsFocus] = useState<SettingsFocusTarget | undefined>(initialRouteRef.current.settingsFocus);
   const [topBarThreadActionsHost, setTopBarThreadActionsHost] = useState<HTMLDivElement | null>(null);
   const [topBarGoalHost, setTopBarGoalHost] = useState<HTMLDivElement | null>(null);
-  const [overviewTab, setOverviewTab] = useState<"open" | "done">("open");
-  const [overviewProjectId, setOverviewProjectId] = useState<string | null>(null);
+  const [overviewScope, setOverviewScope] = useState<OverviewScope>("all");
   const [sessionSearchOpen, setSessionSearchOpen] = useState(false);
   const [sessionSearchPresent, setSessionSearchPresent] = useState(false);
   const mobileWorkbench = useMediaQuery("(max-width: 767px)");
@@ -1433,14 +1432,13 @@ function Shell({
     void forward.then(saved => { if (saved) handle.update(notice); else handle.dismiss(); });
   }
 
-  const onOpenOverview = useCallback((projectId?: string | null, tab: "open" | "done" = "open") => {
+  const onOpenOverview = useCallback((scope?: OverviewScope) => {
     setSessionSearchOpen(false);
-    if (projectId == null && !sidebarStateLoading && topicSessions.length === 0 && temporarySessionList.length === 0) {
+    if ((scope === undefined || scope === "all") && !sidebarStateLoading && topicSessions.length === 0 && temporarySessionList.length === 0) {
       navigate({ view: "chat", activeKey: null, settingsSection: "overview" });
       return;
     }
-    if (projectId !== undefined) setOverviewProjectId(projectId);
-    setOverviewTab(tab);
+    if (scope !== undefined) setOverviewScope(scope);
     navigate(overviewShellRoute(activeKey));
   }, [activeKey, navigate, sidebarStateLoading, temporarySessionList.length, topicSessions.length]);
 
@@ -2177,7 +2175,7 @@ function Shell({
           theme={theme}
           hostChromeInset={showHostChrome}
           availableUpdate={availableUpdate}
-          onOpenOverview={(projectId) => onOpenOverview(projectId, "open")}
+          onOpenOverview={onOpenOverview}
           onBackToChat={managingConnections ? () => remoteConnections?.closeManagement() : onBackToChat}
           onSelectSession={onSelectChat}
           onDetachPane={onDetachActiveWorkbenchPane}
@@ -2244,9 +2242,8 @@ function Shell({
                     temporarySessions={sidebarStateLoading ? [] : temporarySessionList}
                     loading={sidebarStateLoading}
                     activeKey={activeKey}
-                    initialTab={overviewTab}
-                    selectedProjectId={overviewProjectId}
-                    onSelectedProjectChange={setOverviewProjectId}
+                    scope={overviewScope}
+                    onScopeChange={setOverviewScope}
                     onSelectSession={onSelectChat}
                     onCloseTemporaryChat={onCloseTemporaryChat}
                     onSelectWorkbenchGroup={onSelectSidebarTab}

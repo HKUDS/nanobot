@@ -15,6 +15,8 @@ const QUICK_CHAT_SPAN_MS = QUICK_CHAT_SPAN_MINUTES * 60 * 1000;
 
 const GENERAL_PROJECT_ID = "workspace:general";
 
+export type OverviewScope = "all" | "channels" | { projectId: string };
+
 export interface ProjectIdentity {
   id: string;
   key: string | null;
@@ -288,6 +290,8 @@ export function buildSessionIntelligence(
 
   const projectMap = new Map<string, ProjectWorkspaceGroup>();
   for (const item of all) {
+    // A channel uses the gateway workspace for tools, not for project membership.
+    if (item.session.kind === "channel") continue;
     let group = projectMap.get(item.project.id);
     if (!group) {
       group = {

@@ -47,6 +47,7 @@ import {
 import { HoverHint } from "@/components/ui/hover-hint";
 import {
   type EnrichedSession,
+  type OverviewScope,
   type SessionIntelligenceSnapshot,
 } from "@/lib/session-intelligence";
 import { deriveTemporaryChatTitle } from "@/lib/temporary-chat";
@@ -120,7 +121,7 @@ export interface WorkspaceTopBarProps {
     onRequestUpdate?: () => void;
     installationMethod?: UpdateMethod | null;
   };
-  onOpenOverview: (projectId?: string | null) => void;
+  onOpenOverview: (scope: OverviewScope) => void;
   onBackToChat?: () => void;
   onSelectSession: (key: string) => void;
   onDetachPane?: (key: string) => void;
@@ -316,8 +317,11 @@ export function WorkspaceTopBar({
     ? t("workspace.navigation.lightMode")
     : t("workspace.navigation.darkMode");
 
+  const channelChat = activeSession?.session.kind === "channel";
+  const activeScope: OverviewScope = channelChat ? "channels" : activeSession ? { projectId: activeSession.project.id } : "all";
   const currentProjectSessions = useMemo(() => {
     if (!activeSession) return intelligence.open;
+    if (activeSession.session.kind === "channel") return intelligence.open.filter(item => item.session.kind === "channel");
     const match = intelligence.projects.find((group) => group.project.id === activeSession.project.id);
     return match ? match.openSessions : intelligence.open;
   }, [activeSession, intelligence.open, intelligence.projects]);
@@ -407,13 +411,13 @@ export function WorkspaceTopBar({
       {rootMenuOpen && inChat && intelligence.projects
         .filter((group) => group.openSessions.length > 0 || group.project.id === activeSession?.project.id)
         .map((group) => {
-          const isCurrentProject = group.project.id === activeSession?.project.id;
+          const isCurrentProject = !channelChat && group.project.id === activeSession?.project.id;
           return (
             <DropdownMenuSub key={group.project.id}>
               <DropdownMenuSubTrigger
                 onClick={() => {
                   setRootMenuOpen(false);
-                  onOpenOverview(group.project.id);
+                  onOpenOverview({ projectId: group.project.id });
                 }}
                 className={cn(
                   "gap-2 rounded-[9px] py-1.5",
@@ -439,7 +443,7 @@ export function WorkspaceTopBar({
   const openChannels = onOpenChannels ?? onOpenApps;
   const surfaces = [
     ...(onBackToChat ? [{ id: "chat", label: t("settings.backToChat"), onClick: onBackToChat }] : []),
-    { id: "overview", label: homeHintLabel, onClick: () => onOpenOverview(null) },
+    { id: "overview", label: homeHintLabel, onClick: () => onOpenOverview("all") },
     { id: "apps", label: t("sidebar.apps"), onClick: onOpenApps },
     { id: "skills", label: t("settings.nav.skills"), onClick: openSkills },
     { id: "channels", label: t("settings.nav.channels"), onClick: openChannels },
@@ -561,7 +565,7 @@ export function WorkspaceTopBar({
             aria-label={homeHintLabel}
             aria-keyshortcuts={sidebarShortcutAria("overview")}
             aria-current={view === "overview" ? "page" : undefined}
-            onClick={() => onOpenOverview(null)}
+            onClick={() => onOpenOverview("all")}
             className="host-no-drag inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-transform duration-150 motion-reduce:transition-none motion-safe:active:scale-[0.96] focus-visible:outline-none md:h-7 md:w-7"
           >
             <img
@@ -579,7 +583,7 @@ export function WorkspaceTopBar({
             <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/45" />
             {mobile && editor ? editor : <button
               type="button"
-              onClick={() => onOpenOverview(activeSession?.project.id ?? null)}
+              onClick={() => onOpenOverview(activeScope)}
               className="host-no-drag inline-flex min-w-0 items-baseline gap-1.5 py-1 font-medium text-foreground/85 transition-colors hover:text-foreground"
             >
               <MutedHandleBadge handle={activeSession?.session.handle} />
@@ -678,10 +682,10 @@ export function WorkspaceTopBar({
               <>
                 <button
                   type="button"
-                  onClick={() => onOpenOverview(activeSession.project.id)}
+                  onClick={() => onOpenOverview(activeScope)}
                   className="host-no-drag inline-flex h-7 max-w-[8rem] shrink-0 items-center truncate px-0.5 text-muted-foreground/80 transition-colors hover:text-foreground focus-visible:outline-none xl:max-w-[11rem]"
                 >
-                  <span className="truncate">{activeSession.project.name}</span>
+                  <span className="truncate">{channelChat ? t("missionControl.channelChats") : activeSession.project.name}</span>
                 </button>
                 {projectsMenu}
 
@@ -754,7 +758,7 @@ export function WorkspaceTopBar({
           visibleKeys={inChat ? visibleSessionKeys : undefined}
           onSelectSession={onSelectSession}
           onPinnedChange={setActiveDialoguesPinned}
-          onOpenOverview={view === "overview" ? undefined : () => onOpenOverview(null)} />
+          onOpenOverview={view === "overview" ? undefined : () => onOpenOverview("all")} />
 
         <div
           ref={rightCapsuleRef}

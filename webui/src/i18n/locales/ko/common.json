@@ -1852,6 +1852,7 @@
     "stale": "7일간 활동 없음",
     "activeSessions": "활성 세션",
     "liveSessions": "진행 중",
+    "channelChats": "채널 채팅",
     "groups": "그룹",
     "noActiveSessions": "활성 세션이 없습니다",
     "filterArchived": "보관된 세션 필터링",

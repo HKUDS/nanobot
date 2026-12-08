@@ -1852,6 +1852,7 @@
     "stale": "7日間更新なし",
     "activeSessions": "未アーカイブ",
     "liveSessions": "進行中",
+    "channelChats": "チャンネルのチャット",
     "groups": "グループ",
     "noActiveSessions": "アクティブなセッションはありません",
     "filterArchived": "アーカイブ済みのセッションを絞り込む",

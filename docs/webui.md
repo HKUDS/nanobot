@@ -178,7 +178,7 @@ Choose **New topic → Temporary chat** when you want a throwaway conversation t
 
 ## Channel Chats
 
-Open a saved channel conversation from **Overview**, or use the toolbar search to find it by `@handle`. Recent conversations and those needing attention also appear in **Chats**. The title is the channel name (such as Telegram); the handle distinguishes individual chats and threads, including Telegram topics.
+In **Overview**, choose **Channel chats** to see saved channel conversations without project topics. They also appear in their own section under **All**. Open a conversation there, or find it by `@handle` in the toolbar search. Recent conversations and those needing attention also appear in **Chats**. The title is the channel name (such as Telegram); the handle distinguishes individual chats and threads, including Telegram topics.
 
 Nanobot shares the conversation history across the channel and WebUI, but each reply goes only to the place that started the turn. Replies to messages you send in WebUI stream in the browser. For messages sent from the channel, WebUI shows when the conversation is running and refreshes the history after the turn ends. **Stop** can stop work started from either place.
 

@@ -72,6 +72,17 @@ async function openChannel(name: string) {
   await userEvent.click(await overview.findByRole("button", { name }));
 }
 const historyPath = (key: string) => `/api/sessions/${encodeURIComponent(key)}/webui-thread`;
+const workspaceScope = { project_path: "/code/shared", project_name: "Shared", access_mode: "restricted", restrict_to_workspace: true };
+const nativeRow = { key: NATIVE_KEY, title: "Native topic", archived: false, created_at: timestamp, updated_at: timestamp, workspace_scope: workspaceScope };
+function makeCatalog() {
+  return [nativeRow, ...[CATS, DOGS, WORK].map((session, index) => ({
+    key: session.key, kind: "channel", chat_id: session.id, archived: false,
+    title: session === WORK ? "Discord" : "Telegram",
+    handle: { id: `handle_${String(index).padStart(32, "0")}`, name: session.handle },
+    created_at: timestamp, updated_at: timestamp, workspace_scope: workspaceScope,
+  }))];
+}
+let catalog: ReturnType<typeof makeCatalog>;
 let recorded: Map<string, ThreadProjectionEvent[]>;
 let historyReads: string[];
 
@@ -82,6 +93,7 @@ beforeEach(async () => {
   sessionStorage.clear();
   window.history.replaceState(null, "", `/#/chat/${encodeURIComponent(NATIVE_KEY)}`);
   vi.stubGlobal("WebSocket", TestSocket);
+  catalog = makeCatalog();
   historyReads = [];
   recorded = new Map([
     [NATIVE_KEY, [{ chat_id: NATIVE_ID, event: "message", text: "Native answer" }]],
@@ -94,16 +106,10 @@ beforeEach(async () => {
   ]);
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
     const path = String(input).split("?")[0];
-    if (path === "/api/sessions") return Response.json({ sessions: [
-      { key: NATIVE_KEY, title: "Native topic", created_at: timestamp, updated_at: timestamp },
-      ...[CATS, DOGS, WORK].map((session, index) => ({
-        key: session.key, kind: "channel", chat_id: session.id,
-        title: session === WORK ? "Discord" : "Telegram",
-        handle: { id: `handle_${String(index).padStart(32, "0")}`, name: session.handle },
-        created_at: timestamp, updated_at: timestamp,
-        workspace_scope: { project_path: "/workspace", access_mode: "restricted", restrict_to_workspace: true },
-      })),
-    ] });
+    if (path === "/api/sessions") {
+      const archived = new URL(String(input), window.location.origin).searchParams.get("archived");
+      return Response.json({ sessions: catalog.filter(row => archived === null || row.archived === (archived === "true")) });
+    }
     if (path === "/api/webui/sidebar-state") return Response.json({});
     for (const [key, events] of recorded) {
       if (path !== historyPath(key)) continue;
@@ -185,6 +191,69 @@ it("opens channel topics by canonical key, streams WebUI sends by alias, and rel
   expect(await screen.findByText("Reloaded Telegram answer")).toBeInTheDocument();
   await waitFor(() => expect(historyReads.slice(readsBeforeReload)).toContain(CATS.key));
   expect(window.location.hash).toBe(`#/chat/${encodeURIComponent(CATS.key)}`);
+});
+
+it("keeps running and idle channel chats in their own Overview section, separate from their native project", async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  await screen.findByText("Native answer");
+  act(() => TestSocket.current.open());
+  post({ event: "goal_status", chat_id: CATS.id, status: "running", started_at: Date.now() / 1000 });
+  const overview = await openOverview();
+  const channels = { name: "Channel chats" };
+  const project = { name: "Shared" };
+  const cats = { name: /^@cats Telegram/ };
+  const region = within(await overview.findByRole("region", channels));
+  expect(region.getByRole("button", cats)).toBeInTheDocument();
+  expect(region.getByRole("img", { name: "Agent running" })).toBeInTheDocument();
+  expect(region.getByRole("button", { name: "@work Discord" })).toBeInTheDocument();
+  expect(overview.getAllByRole("button", cats)).toHaveLength(1);
+  expect(within(overview.getByRole("region", project)).getByText("Native topic")).toBeInTheDocument();
+
+  await user.click(overview.getByRole("tab", channels));
+  expect(overview.getByRole("tab", { ...channels, selected: true })).toBeInTheDocument();
+  expect(within(overview.getByRole("region", channels)).getByRole("button", cats)).toBeInTheDocument();
+  expect(overview.queryByText("Native topic")).not.toBeInTheDocument();
+  expect(overview.queryByText("No active sessions")).not.toBeInTheDocument();
+
+  await user.click(overview.getByRole("tab", project));
+  expect(overview.getByText("Native topic")).toBeInTheDocument();
+  expect(overview.queryByRole("region", channels)).not.toBeInTheDocument();
+  expect(overview.queryByRole("button", { name: /^@(cats|dogs|work) / })).not.toBeInTheDocument();
+});
+
+it("keeps an archived-only channel filter across views and falls back to All when the last channel disappears", async () => {
+  const user = userEvent.setup();
+  const archivedNative = { ...nativeRow, key: "websocket:archived-native", title: "Archived native", archived: true };
+  catalog = [nativeRow, archivedNative, ...catalog.filter(row => row.key === CATS.key).map(row => ({ ...row, archived: true }))];
+  render(<App />);
+  await screen.findByText("Native answer");
+  act(() => TestSocket.current.open());
+  const overview = await openOverview();
+  const channels = { name: "Channel chats" };
+  expect(overview.queryByRole("region", channels)).not.toBeInTheDocument();
+  await user.click(await overview.findByRole("tab", channels));
+  expect(overview.getByText("No active sessions")).toBeInTheDocument();
+  expect(overview.queryByText("Native topic")).not.toBeInTheDocument();
+
+  await user.click(overview.getByRole("button", { name: "More actions" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Archived" }));
+  expect(overview.getByRole("tab", { ...channels, selected: true })).toBeInTheDocument();
+  expect(overview.getByRole("button", { name: /^@cats Telegram/ })).toBeInTheDocument();
+  expect(overview.queryByText("Archived native")).not.toBeInTheDocument();
+  await user.click(overview.getByRole("tab", { name: "Shared" }));
+  expect(overview.getByText("Archived native")).toBeInTheDocument();
+  expect(overview.queryByRole("button", { name: /^@cats Telegram/ })).not.toBeInTheDocument();
+  await user.click(overview.getByRole("tab", channels));
+  await user.click(overview.getByRole("button", { name: "Back" }));
+  expect(overview.getByRole("tab", { ...channels, selected: true })).toBeInTheDocument();
+  expect(overview.getByText("No active sessions")).toBeInTheDocument();
+
+  catalog = [nativeRow, archivedNative];
+  post({ event: "sessions_changed" });
+  await waitFor(() => expect(overview.queryByRole("tab", channels)).not.toBeInTheDocument());
+  expect(overview.getByRole("tab", { name: "All", selected: true })).toBeInTheDocument();
+  expect(overview.getByText("Native topic")).toBeInTheDocument();
 });
 
 it("offers Pin and Archive for a channel topic in Overview and excludes it from native bulk selection", async () => {

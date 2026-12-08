@@ -1852,6 +1852,7 @@
     "stale": "7 天未活動",
     "activeSessions": "目前對話",
     "liveSessions": "進行中",
+    "channelChats": "頻道聊天",
     "groups": "群組",
     "noActiveSessions": "沒有未封存的對話",
     "filterArchived": "篩選已封存的對話",

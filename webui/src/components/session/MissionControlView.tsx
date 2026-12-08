@@ -47,6 +47,7 @@ import {
   type DecoupledWorkbenchGroup,
   type EnrichedSession,
   type ProjectWorkspaceGroup,
+  type OverviewScope,
   type SessionIntelligenceSnapshot,
 } from "@/lib/session-intelligence";
 import { deriveTitle } from "@/lib/format";
@@ -71,8 +72,8 @@ export interface MissionControlViewProps {
   loading?: boolean;
   activeKey: string | null;
   initialTab?: "open" | "done";
-  selectedProjectId?: string | null;
-  onSelectedProjectChange?: (projectId: string | null) => void;
+  scope?: OverviewScope;
+  onScopeChange?: (scope: OverviewScope) => void;
   onSelectSession: (key: string) => void;
   onCloseTemporaryChat?: (key: string) => void;
   onSelectWorkbenchGroup: (tabKey: string) => void;
@@ -98,8 +99,8 @@ export function MissionControlView({
   loading = false,
   activeKey,
   initialTab = "open",
-  selectedProjectId = null,
-  onSelectedProjectChange,
+  scope: controlledScope,
+  onScopeChange,
   onSelectSession,
   onCloseTemporaryChat,
   onSelectWorkbenchGroup,
@@ -119,7 +120,10 @@ export function MissionControlView({
 }: MissionControlViewProps) {
   const { t, i18n } = useTranslation();
   const [tab, setTab] = useState<MissionControlTab>(initialTab);
-  const [localProjectFilter, setLocalProjectFilter] = useState<string | null>(selectedProjectId);
+  const [localScope, setLocalScope] = useState<OverviewScope>("all");
+  const scope = controlledScope ?? localScope;
+  const setScope = onScopeChange ?? setLocalScope;
+  const projectFilter = typeof scope === "object" ? scope.projectId : null;
   const [selection, setSelection] = useState<Selection>(() => new Map());
   const [recentlyGroupedKeys, setRecentlyGroupedKeys] = useState<Set<string>>(() => new Set());
   const [recentlyUpdatedGroupKey, setRecentlyUpdatedGroupKey] = useState<string | null>(null);
@@ -140,15 +144,8 @@ export function MissionControlView({
     setTab(initialTab);
   }, [initialTab]);
 
-  useEffect(() => {
-    setLocalProjectFilter(selectedProjectId);
-  }, [selectedProjectId]);
-
-  const projectFilter = onSelectedProjectChange ? selectedProjectId : localProjectFilter;
-  const setProjectFilter = useCallback((next: string | null) => {
-    setLocalProjectFilter(next);
-    onSelectedProjectChange?.(next);
-  }, [onSelectedProjectChange]);
+  const channelChats = useMemo(() => intelligence.open.filter(item => item.session.kind === "channel"), [intelligence.open]);
+  const hasChannelChats = channelChats.length > 0 || intelligence.archived.some(item => item.session.kind === "channel");
 
   const selectedProject = useMemo(
     () => (projectFilter ? intelligence.projects.find((group) => group.project.id === projectFilter) ?? null : null),
@@ -156,17 +153,17 @@ export function MissionControlView({
   );
 
   useEffect(() => {
-    if (projectFilter && !selectedProject) {
-      setProjectFilter(null);
+    if (!loading && ((projectFilter && !selectedProject) || (scope === "channels" && !hasChannelChats))) {
+      setScope("all");
     }
-  }, [projectFilter, selectedProject, setProjectFilter]);
+  }, [hasChannelChats, loading, projectFilter, scope, selectedProject, setScope]);
 
   // Live items (recovery + running) get the quiet top grid ONLY in "All projects" view.
   // They are excluded from the project list below so NO session ever renders twice!
   const liveNowItems = useMemo(() => {
-    if (projectFilter) return [];
-    return [...intelligence.recovery, ...intelligence.running];
-  }, [intelligence.recovery, intelligence.running, projectFilter]);
+    if (scope !== "all") return [];
+    return [...intelligence.recovery, ...intelligence.running].filter(item => item.session.kind !== "channel");
+  }, [intelligence.recovery, intelligence.running, scope]);
 
   const liveNowKeySet = useMemo(
     () => new Set(liveNowItems.map((item) => item.session.key)),
@@ -174,6 +171,7 @@ export function MissionControlView({
   );
 
   const visibleProjects = useMemo(() => {
+    if (scope === "channels") return [];
     const base = projectFilter
       ? intelligence.projects.filter((group) => group.project.id === projectFilter)
       : intelligence.projects;
@@ -185,24 +183,26 @@ export function MissionControlView({
           : group.openSessions.filter((item) => !liveNowKeySet.has(item.session.key)),
       }))
       .filter((group) => group.openSessions.length > 0);
-  }, [intelligence.projects, liveNowKeySet, projectFilter]);
+  }, [intelligence.projects, liveNowKeySet, projectFilter, scope]);
 
   const staleKeys = useMemo(() => new Set(intelligence.cleanupCandidates
-    .filter((item) => item.cleanupReason === "stale" && (!projectFilter || item.project.id === projectFilter))
-    .map((item) => item.session.key)), [intelligence.cleanupCandidates, projectFilter]);
+    .filter((item) => scope !== "channels" && item.cleanupReason === "stale" && (!projectFilter || item.project.id === projectFilter))
+    .map((item) => item.session.key)), [intelligence.cleanupCandidates, projectFilter, scope]);
   const selectStale = () => setSelection(new Map([...staleKeys].map((key) => [key, "stale"])));
 
   const filteredWorkbenchGroups = useMemo(() => {
+    if (scope === "channels") return [];
     if (!projectFilter) return intelligence.workbenchGroups;
     return intelligence.workbenchGroups.filter((group) =>
       group.panes.some((pane) => pane.project.id === projectFilter),
     );
-  }, [intelligence.workbenchGroups, projectFilter]);
+  }, [intelligence.workbenchGroups, projectFilter, scope]);
 
   const projectScopedArchived = useMemo(() => {
-    if (!projectFilter) return intelligence.archived;
-    return intelligence.archived.filter((item) => item.project.id === projectFilter);
-  }, [intelligence.archived, projectFilter]);
+    if (scope === "all") return intelligence.archived;
+    return intelligence.archived.filter(item => item.session.kind === "channel"
+      ? scope === "channels" : item.project.id === projectFilter);
+  }, [intelligence.archived, projectFilter, scope]);
 
   const archiveInput = useRef<HTMLInputElement>(null);
   const archiveSearch = useSettledSearch(doneFilter);
@@ -212,14 +212,13 @@ export function MissionControlView({
     if (!needle) return projectScopedArchived;
     return projectScopedArchived.filter((item) => (
       item.title.toLowerCase().includes(needle)
-      || item.project.name.toLowerCase().includes(needle)
+      || (item.session.kind !== "channel" && item.project.name.toLowerCase().includes(needle))
       || (item.session.handle?.name.toLowerCase().includes(needle) ?? false)
     ));
   }, [archiveSearch.query, projectScopedArchived]);
 
   const selectableSessions = useMemo(
-    () => [...liveNowItems, ...visibleProjects.flatMap((group) => group.openSessions)]
-      .filter((item) => item.session.kind !== "channel"),
+    () => [...liveNowItems, ...visibleProjects.flatMap((group) => group.openSessions)],
     [liveNowItems, visibleProjects],
   );
   const selectableKeySet = useMemo(
@@ -398,14 +397,14 @@ export function MissionControlView({
       rail.removeEventListener("wheel", onWheel);
       observer?.disconnect();
     };
-  }, [projectTabs.length]);
+  }, [projectTabs.length, hasChannelChats]);
 
   useEffect(() => {
     const rail = tabRailRef.current;
     if (!rail) return;
     const selected = rail.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
     if (selected) centerTabInRail(selected);
-  }, [projectFilter, centerTabInRail]);
+  }, [scope, centerTabInRail]);
 
   useEffect(() => () => {
     for (const timer of groupFeedbackTimersRef.current) {
@@ -515,6 +514,14 @@ export function MissionControlView({
     />
   );
 
+  const visibleChannels = projectFilter ? [] : channelChats;
+  const showTemporary = scope === "all" && temporarySessions.length > 0;
+  const empty = !visibleProjects.length && !liveNowItems.length && !visibleChannels.length && !showTemporary && !filteredWorkbenchGroups.length;
+  const scopeTabs: { key: string; label: string; scope: OverviewScope }[] = [
+    { key: "all", label: t("common.all"), scope: "all" },
+    ...(hasChannelChats ? [{ key: "channels", label: t("missionControl.channelChats"), scope: "channels" as const }] : []),
+    ...projectTabs.map(({ project }) => ({ key: project.id, label: project.name, scope: { projectId: project.id } })),
+  ];
   const handleEmptyNewChat = () => {
     if (selectedProject && !selectedProject.project.isGeneral && selectedProject.project.path) {
       onNewChatInProject(selectedProject.project.path, selectedProject.project.name);
@@ -549,33 +556,16 @@ export function MissionControlView({
               tabRailFade === "both" && "zen-scroll-fade-both pr-6",
             )}
           >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={projectFilter === null}
-              onClick={(event) => {
-                setProjectFilter(null);
-                centerTabInRail(event.currentTarget);
-              }}
-              className={cn(
-                "relative shrink-0 pb-2.5 transition-colors sm:pb-3",
-                projectFilter === null
-                  ? "font-medium text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-[1.5px] after:rounded-full after:bg-foreground"
-                  : "text-muted-foreground/65 hover:text-foreground",
-              )}
-            >
-              {t("common.all")}
-            </button>
-            {projectTabs.map((group) => {
-              const selected = projectFilter === group.project.id;
+            {scopeTabs.map((entry) => {
+              const selected = entry.key === (projectFilter ?? scope);
               return (
                 <button
-                  key={group.project.id}
+                  key={entry.key}
                   type="button"
                   role="tab"
                   aria-selected={selected}
                   onClick={(event) => {
-                    setProjectFilter(selected ? null : group.project.id);
+                    setScope(selected ? "all" : entry.scope);
                     centerTabInRail(event.currentTarget);
                   }}
                   className={cn(
@@ -585,7 +575,7 @@ export function MissionControlView({
                       : "text-muted-foreground/65 hover:text-foreground",
                   )}
                 >
-                  <span className="max-w-[9.5rem] truncate">{group.project.name}</span>
+                  <span className="max-w-[9.5rem] truncate">{entry.label}</span>
                 </button>
               );
             })}
@@ -674,7 +664,7 @@ export function MissionControlView({
             ) : null}
 
             {/* Temporary Chats (ephemeral, unpersisted) */}
-            {temporarySessions.length > 0 && projectFilter === null ? (
+            {showTemporary ? (
               <section
                 aria-label={t("temporaryChat.sectionTitle")}
                 className="space-y-2"
@@ -727,16 +717,16 @@ export function MissionControlView({
             ) : null}
 
             {/* Borderless Single-Line Project Lists (Zero duplication with Live tiles above!) */}
-            {loading && visibleProjects.length === 0 && liveNowItems.length === 0 && temporarySessions.length === 0 ? (
+            {empty && loading ? (
               <SkeletonStatus label={t("chat.loading")} className="w-full">
                 <OverviewRowsSkeleton />
               </SkeletonStatus>
-            ) : visibleProjects.length === 0 && liveNowItems.length === 0 && temporarySessions.length === 0 ? (
+            ) : empty ? (
               <div className="flex flex-col items-center justify-center gap-3 py-24 text-center">
                 <p className="text-[14px] text-muted-foreground/80">
                   {t("missionControl.noActiveSessions")}
                 </p>
-                <button
+                {scope !== "channels" && <button
                   type="button"
                   onClick={handleEmptyNewChat}
                   className="inline-flex h-8 items-center gap-1.5 rounded-full bg-foreground/[0.06] ps-3 pe-3.5 text-[12.5px] font-medium text-foreground transition-colors hover:bg-foreground/[0.1]"
@@ -747,7 +737,7 @@ export function MissionControlView({
                       ? t("chat.newInProject", { project: selectedProject.project.name })
                       : t("sidebar.newChat")}
                   </span>
-                </button>
+                </button>}
               </div>
             ) : (
               <div className="space-y-8">
@@ -758,7 +748,7 @@ export function MissionControlView({
                     isFilteredProject={projectFilter !== null}
                     renderSessions={renderSessions}
                     onOpenArchived={() => {
-                      setProjectFilter(group.project.id);
+                      setScope({ projectId: group.project.id });
                       setTab("done");
                     }}
                     onNewChatInProject={onNewChatInProject}
@@ -766,6 +756,14 @@ export function MissionControlView({
                     onRequestRenameProject={onRequestRenameProject}
                   />
                 ))}
+                {visibleChannels.length > 0 && (
+                  <section aria-label={t("missionControl.channelChats")} className="space-y-1">
+                    <h2 className="border-b border-border/30 pb-1.5 text-[12px] font-medium tracking-[0.02em] text-muted-foreground/80">
+                      {t("missionControl.channelChats")}
+                    </h2>
+                    {renderSessions(visibleChannels)}
+                  </section>
+                )}
               </div>
             )}
           </div>
@@ -831,7 +829,7 @@ export function MissionControlView({
                       <span className="min-w-0 flex-1 truncate text-[13.5px] text-foreground/75 transition-colors group-hover:text-foreground">
                         <SearchMark text={item.title} query={archiveSearch.query} />
                       </span>
-                      <span className="shrink-0 text-[12px] text-muted-foreground/50"><SearchMark text={item.project.name} query={archiveSearch.query} /></span>
+                      <span className="shrink-0 text-[12px] text-muted-foreground/50"><SearchMark text={item.session.kind === "channel" ? t("missionControl.channelChats") : item.project.name} query={archiveSearch.query} /></span>
                       {item.automationCount ? (
                         <span className="inline-flex shrink-0 self-center">
                           <AutomationProtectedBadge count={item.automationCount} />
