@@ -1326,6 +1326,7 @@ async def test_stream_and_run_streamed_event_sequences_and_result(tmp_path):
 
 @pytest.mark.asyncio
 async def test_run_streamed_runtime_options_and_model_override(tmp_path):
+    from nanobot.agent.tools.registry import ToolRegistry
     from nanobot.bus.events import OutboundMessage
     from nanobot.providers.factory import ProviderSnapshot
 
@@ -1335,8 +1336,10 @@ async def test_run_streamed_runtime_options_and_model_override(tmp_path):
     bot._loop.process_direct = AsyncMock(
         return_value=OutboundMessage(channel="sdk", chat_id="chat-a", content="ok"),
     )
+    turn_tools = ToolRegistry()
     run = await bot.run_streamed(
         "hi",
+        tools=turn_tools,
         session_key="sdk:chat-a",
         channel="sdk",
         chat_id="chat-a",
@@ -1359,6 +1362,7 @@ async def test_run_streamed_runtime_options_and_model_override(tmp_path):
     assert callable(kwargs["on_stream"])
     assert callable(kwargs["on_stream_end"])
     assert kwargs["hooks"]
+    assert kwargs["tools"] is turn_tools
     assert "runtime" not in kwargs
     assert callable(kwargs["on_runtime_admitted"])
 

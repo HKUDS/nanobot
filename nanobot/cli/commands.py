@@ -5,7 +5,7 @@ import os
 import sys
 from contextlib import suppress
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 if sys.platform == "win32":
     if sys.stdout.encoding != "utf-8":
@@ -161,6 +161,37 @@ def _retired_serve() -> None:
         err=True,
     )
     raise typer.Exit(2)
+
+
+@app.command()
+def acp(
+    workspace: str | None = typer.Option(None, "--workspace", "-w", help="Workspace directory"),
+    config: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
+    acp_version: Literal["auto", "1", "2"] = typer.Option("auto", help="Negotiate ACP or require a specific version"),
+    allow_client_mcp: bool = typer.Option(False, "--allow-client-mcp", help="Trust this client to supply MCP servers for its sessions"),
+) -> None:
+    """Let a local Agent Client Protocol client drive nanobot over stdio."""
+    from contextlib import redirect_stdout
+
+    with redirect_stdout(sys.stderr):
+        from nanobot.acp.server import serve
+        from nanobot.config.home import get_home_path
+        from nanobot.config.loader import get_config_path
+        from nanobot.config.paths import get_data_dir
+        from nanobot.data_access import data_access, profile_data_paths
+        from nanobot.nanobot import Nanobot
+
+        config, workspace = resolve_launch_selectors(config, workspace)
+        runtime_config = _load_runtime_config(config, workspace)
+        paths = profile_data_paths(home=get_home_path(), data_dir=get_data_dir(),
+                                   config=get_config_path(), workspace=runtime_config.workspace_path)
+    with data_access(paths):
+        with redirect_stdout(sys.stderr):
+            try:
+                bot = Nanobot.from_runtime_config(runtime_config)
+            except ValueError as exc:
+                raise typer.BadParameter(str(exc)) from exc
+        asyncio.run(serve(bot, version=acp_version, allow_client_mcp=allow_client_mcp))
 
 
 @app.command()

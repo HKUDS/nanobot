@@ -161,7 +161,7 @@ nanobot gateway status | logs | restart | stop
 ## Docs
 
 - **First time?** [Beginner Walkthrough](./docs/start-without-technical-background.md) · [Install & Quick Start](./docs/quick-start.md) · [Documentation Index](./docs/README.md)
-- **Interfaces:** [WebUI Guide](./docs/webui.md) · [CLI & TUI Reference](./docs/cli-reference.md) · [15+ Chat Apps](./docs/guides/chat-app-ai-agent.md) (Telegram, Discord, Slack, Feishu, WeChat, WhatsApp, Email, Mattermost, Linear)
+- **Interfaces:** [WebUI Guide](./docs/webui.md) · [CLI & TUI Reference](./docs/cli-reference.md) · [ACP Integration](./docs/cli-reference.md#use-nanobot-with-an-acp-client) · [15+ Chat Apps](./docs/guides/chat-app-ai-agent.md) (Telegram, Discord, Slack, Feishu, WeChat, WhatsApp, Email, Mattermost, Linear)
 - **Models & tools:** [Providers & Models](./docs/providers.md) · [MCP Presets & Apps](./docs/mcp-presets.md) · [Image Generation](./docs/image-generation.md)
 - **Memory & automation:** [Memory & Dream](./docs/memory.md) · [Scheduled Tasks & Triggers](./docs/automations.md)
 - **Self-hosting & internals:** [Deployment](./docs/deployment.md) · [Configuration](./docs/configuration.md) · [Python SDK](./docs/python-sdk.md) · [Architecture](./docs/architecture.md) · [Troubleshooting](./docs/troubleshooting.md)
