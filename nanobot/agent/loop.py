@@ -2228,7 +2228,12 @@ class AgentLoop:
             input_persisted_early=ctx.input_persisted_early,
         )
         if ctx.usage is not None and not ctx.ephemeral:
-            session.metadata["_last_usage"] = ctx.usage.to_dict()
+            usage = (
+                dataclasses.replace(ctx.usage, context_tokens=None)
+                if ctx.provider_compaction_applied and ctx.summary_checkpoint is not None
+                else ctx.usage
+            )
+            session.metadata["_last_usage"] = usage.to_dict()
         if ctx.kind is TurnKind.USER and not ctx.ephemeral:
             turn_continuation.record_iteration_limit(
                 session.metadata, ctx.stop_reason,

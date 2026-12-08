@@ -514,6 +514,7 @@ def test_fork_session_prefix_metadata_and_validation(tmp_path):
     source.metadata["title"] = "Old title"
     source.metadata["goal_state"] = {"status": "active", "objective": "do not inherit"}
     source.metadata["_sustained_goal_continuation_rounds"] = 7
+    source.metadata["_last_usage"] = {"context_tokens": 120_000}
     source.add_message("user", "round1")
     source.add_message("assistant", "answer1")
     source.add_message("user", "round2 fork me")
@@ -528,6 +529,9 @@ def test_fork_session_prefix_metadata_and_validation(tmp_path):
     assert "title" not in forked.metadata
     assert "goal_state" not in forked.metadata
     assert "_sustained_goal_continuation_rounds" not in forked.metadata
+    assert "_last_usage" not in forked.metadata
+    source.clear()
+    assert "_last_usage" not in source.metadata
     saved = manager.read_session_file("websocket:fork")
     assert [m["content"] for m in saved["messages"]] == ["round1", "answer1"]
 

@@ -659,6 +659,145 @@ class TestCompactIdleSession:
         mock_provider.chat_stream_with_retry.assert_awaited_once()
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("resume", [False, True])
+    async def test_idle_archive_uses_saved_context_count(self, tmp_path, mock_provider, runtime, resume):
+        from nanobot.providers.base import LLMUsage
+
+        rc, _ = _make_real_consolidator(tmp_path)
+        runtime = replace(runtime, context_window_tokens=4096)
+        session = rc.sessions.get_or_create("cli:idle")
+        session.add_message("user", " hello" * 6000)
+        session.add_message("assistant", "answered")
+        # A turn finishing near the normal turn budget (4096 - 100 - 1024 = 2972) still fits
+        # the archive window (4096 - 100 = 3996) once its reply and prompt delta are added.
+        call = LLMUsage.reported(input_tokens=2950, output_tokens=10)
+        session.metadata["_last_usage"] = (call + call).to_dict()
+        session.provider_state = _provider_state()
+        mock_provider.can_resume_conversation_state.return_value = resume
+        rc.sessions.save(session)
+        mock_provider.estimate_prompt_tokens.side_effect = lambda msgs, tools, model: (
+            (6000 if msgs[0]["role"] == "system" else 500), "test",
+        )
+        mock_provider.chat_stream_with_retry.return_value = LLMResponse(content="Checkpoint.")
+
+        assert await rc.compact_idle_session(session.key, runtime=runtime) == "Checkpoint."
+        req = mock_provider.chat_stream_with_retry.await_args.kwargs
+        assert req["messages"] == _build_test_messages(history=session.get_text_history(), current_message=_ARCHIVE_PROMPT)
+        assert mock_provider.estimate_prompt_tokens.call_args.args[0] == req["messages"][-2:]
+        if resume:
+            assert req["provider_context"].conversation_state.pending_messages == req["messages"][-1:]
+        else:
+            assert not req["provider_context"] or req["provider_context"].conversation_state is None
+        assert "_last_usage" not in (await rc.sessions.state.get(session.key)).metadata
+
+    @pytest.mark.asyncio
+    async def test_idle_archive_revokes_stale_usage_and_sizes_compacted_state(
+        self, tmp_path, loop_factory, mock_provider, runtime,
+    ):
+        from nanobot.providers.base import LLMUsage
+
+        runtime = replace(runtime, context_window_tokens=4096)
+        mock_provider.chat_stream_with_retry.return_value = LLMResponse(content="Checkpoint.")
+
+        # 1. Forking an early turn of a near-limit session must not inherit the tail's context count.
+        rc, _ = _make_real_consolidator(tmp_path / "fork")
+        try:
+            source = await rc.sessions.state.get("cli:source")
+            source.add_message("user", "short")
+            source.add_message("assistant", "ok")
+            source.add_message("user", "later huge turn")
+            source.add_message("assistant", "done")
+            source.metadata["_last_usage"] = LLMUsage.reported(input_tokens=3950, output_tokens=10).to_dict()
+            await rc.sessions.state.finish_turn(source)
+            await rc.sessions.state.fork("cli:source", "cli:forked", 1)
+            mock_provider.estimate_prompt_tokens.return_value = (200, "test")
+            assert await rc.compact_idle_session("cli:forked", runtime=runtime) == "Checkpoint."
+        finally:
+            await rc.sessions.state.aclose()
+
+        # 2. External deliveries and imports revoke saved provider_state and _last_usage.
+        for mode in ("delivery", "import"):
+            rc, _ = _make_real_consolidator(tmp_path / mode)
+            try:
+                mock_provider.can_resume_conversation_state.return_value = True
+                mock_provider.chat_stream_with_retry.reset_mock()
+                s = await rc.sessions.state.get(f"telegram:{mode}")
+                s.add_message("user", "initial")
+                s.add_message("assistant", "reply")
+                s.provider_state = _provider_state()
+                s.metadata["_last_usage"] = LLMUsage.reported(input_tokens=3950, output_tokens=10).to_dict()
+                await rc.sessions.state.finish_turn(s)
+                if mode == "delivery":
+                    header = await rc.sessions.state.get_header(s.key)
+                    await rc.sessions.state.record_delivery(
+                        s.key, "proactive alert", {"_channel_delivery": True},
+                        expected_generation=header.generation,
+                    )
+                else:
+                    await rc.sessions.state.import_messages(
+                        s.key, [{"role": "user", "content": "imported question"}],
+                    )
+                mock_provider.estimate_prompt_tokens.return_value = (300, "test")
+                assert await rc.compact_idle_session(s.key, runtime=runtime) == "Checkpoint."
+                req = mock_provider.chat_stream_with_retry.await_args.kwargs
+                assert not req["provider_context"] or req["provider_context"].conversation_state is None
+                expected_tail = "proactive alert" if mode == "delivery" else "imported question"
+                assert req["messages"][-2]["content"] == expected_tail
+            finally:
+                await rc.sessions.state.aclose()
+
+        # 3. A resumed native state with compacted context_tokens is not blocked by pre-compaction usage.
+        rc, _ = _make_real_consolidator(tmp_path / "compacted_state")
+        try:
+            mock_provider.can_resume_conversation_state.return_value = True
+            mock_provider.chat_stream_with_retry.reset_mock()
+            s = await rc.sessions.state.get("cli:compacted-state")
+            s.add_message("user", " hello" * 6000)
+            s.add_message("assistant", "compacted reply")
+            state = _provider_state()
+            state.payload["context_tokens"] = 400
+            s.provider_state = state
+            s.metadata["_last_usage"] = LLMUsage.reported(input_tokens=3950, output_tokens=10).to_dict()
+            await rc.sessions.state.finish_turn(s)
+            mock_provider.estimate_prompt_tokens.return_value = (150, "test")
+            assert await rc.compact_idle_session(s.key, runtime=runtime) == "Checkpoint."
+            req = mock_provider.chat_stream_with_retry.await_args.kwargs
+            assert req["provider_context"].conversation_state is not None
+        finally:
+            await rc.sessions.state.aclose()
+
+        # 4. In-request native compaction that commits a checkpoint clears stale context_tokens on _last_usage.
+        compacted_state = ProviderConversationState(
+            kind="openai_responses", provider="mock", model="test-model", version=1,
+            payload={"items": [{"type": "compaction", "encrypted_content": "opaque"}]},
+        )
+        mock_provider.can_resume_conversation_state.return_value = True
+        mock_provider.estimate_prompt_tokens.return_value = (200, "test")
+        mock_provider.chat_stream_with_retry = AsyncMock(side_effect=[
+            LLMResponse(
+                content="Final answer.",
+                usage=LLMUsage.reported(input_tokens=3950, output_tokens=20),
+                provider_state=compacted_state,
+                provider_compaction_applied=True,
+                provider_compaction_state=compacted_state,
+                provider_compaction_scope="current_request",
+            ),
+            LLMResponse(content="Native summary."),
+            LLMResponse(content="Idle summary."),
+        ])
+        loop = loop_factory(provider=mock_provider)
+        try:
+            loop.set_runtime_context_window(4096)
+            await loop.process_direct("trigger native compaction", session_key="cli:native-turn")
+            saved = await loop.sessions.state.get("cli:native-turn")
+            saved_usage = LLMUsage.from_dict(saved.metadata.get("_last_usage"))
+            assert saved_usage is not None
+            assert saved_usage.input_tokens == 3950 and saved_usage.context_tokens is None
+            assert await loop.consolidator.compact_idle_session("cli:native-turn", runtime=loop.llm_runtime()) == "Idle summary."
+        finally:
+            await loop.aclose()
+
+    @pytest.mark.asyncio
     async def test_idle_compaction_events_and_failure_preservation(
         self, tmp_path, mock_provider, runtime,
     ):
