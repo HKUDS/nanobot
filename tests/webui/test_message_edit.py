@@ -170,7 +170,7 @@ async def test_edit_prefix_idempotency_concurrency_pre_id_and_atomicity(
             assert [(msg.content, msg.metadata["webui_turn_id"]) for msg in pending_followups(after)] == [
                 ("replacement", "new-edit")
             ], case_id
-            assert pending_followups(after)[0].metadata["_webui_session_tools"] is True, case_id
+            assert pending_followups(after)[0].metadata["_webui_session_tools"] == ["edit-chat", KEY], case_id
 
             live = page(manager, limit=40)
             events = live["events"]

@@ -11,7 +11,6 @@ from nanobot.bus.queue import MessageBus
 from nanobot.session.manager import SessionManager
 from nanobot.session.recovery import request_origin_from_metadata
 from nanobot.session.sqlite_store import SessionConflictError
-from nanobot.webui.session_identity import is_webui_session_key
 from nanobot.webui.sidebar_state import has_webui_title_override
 from nanobot.webui.title_context import normalize_webui_title, webui_rename_allowed
 
@@ -31,11 +30,8 @@ async def set_webui_title(
         origin = request_origin_from_metadata(metadata)
         if origin is None or origin["turn_id"] != context.turn_id:
             raise SessionConflictError("title belongs to another turn")
-        if is_webui_session_key(key):
-            if metadata.get("webui") is not True:
-                raise SessionConflictError("session title is not managed by the WebUI agent")
-        elif not sessions.types.public_history(metadata):
-            raise SessionConflictError("channel session is not visible in WebUI")
+        if not sessions.types.public_history(metadata):
+            raise SessionConflictError("session is not visible in WebUI")
         if metadata.get("title") == normalized:
             raise SessionConflictError("session already has this title")
         metadata["title"] = normalized

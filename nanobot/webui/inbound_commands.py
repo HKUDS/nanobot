@@ -992,7 +992,7 @@ class WebUICommandRouter:
                 )
             if trusted_webui:
                 if temporary_policy is None and not system_command and not is_user_shell:
-                    metadata[WEBUI_SESSION_TOOLS_METADATA_KEY] = True
+                    metadata[WEBUI_SESSION_TOOLS_METADATA_KEY] = [chat_id, session_key]
                 context_blocks = self._message_context_blocks(
                     envelope, session_mentions, is_user_shell=is_user_shell,
                 )

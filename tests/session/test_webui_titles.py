@@ -24,7 +24,7 @@ async def turn(tmp_path):
     await sessions.state.prepare_input(draft)
     context = RequestContext(
         "websocket", "work", session_key=_KEY, session_generation=draft.generation,
-        metadata={"webui": True, WEBUI_SESSION_TOOLS_METADATA_KEY: True}, turn_id="turn-1",
+        metadata={"webui": True, WEBUI_SESSION_TOOLS_METADATA_KEY: ["work", _KEY]}, turn_id="turn-1",
     )
     try:
         yield sessions, MessageBus(), context, draft
