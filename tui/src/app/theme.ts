@@ -13,6 +13,7 @@ import type { QueuePreviewTheme } from "../composer/queue-preview"
 import type { CommandMenuTheme } from "../menus/command-menu"
 import type { TranscriptTheme } from "../rendering/transcript"
 import type { ContextPanelTheme } from "../views/context-panel"
+import type { ConfigEditorTheme } from "../views/config"
 import type { DiffViewerTheme } from "../views/diff-viewer"
 import type { FooterHintTheme } from "../views/footer-hints"
 import type { RecoveryNoticeTheme } from "../views/recovery-notice"
@@ -177,6 +178,20 @@ export function contextPanelTheme(palette: Palette): ContextPanelTheme {
     text: palette.text,
     border: palette.border,
     accent: palette.accent,
+  }
+}
+
+export function configEditorTheme(palette: Palette): ConfigEditorTheme {
+  return {
+    text: palette.text,
+    muted: palette.muted,
+    faint: palette.faint,
+    border: palette.border,
+    accent: palette.accent,
+    success: palette.success,
+    warning: palette.warning,
+    error: palette.error,
+    selectedBackground: palette.userBackground,
   }
 }
 

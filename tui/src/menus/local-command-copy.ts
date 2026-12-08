@@ -6,6 +6,7 @@ type MenuLabels = Record<TuiCommand["action"], Labels>
 // Gateway command labels belong to the shared command catalog. These actions exist only in the TUI.
 const labels: Record<string, MenuLabels> = {
   "zh-CN": {
+    config: ["配置", "配置模型、提供商、通道和系统设置"],
     sessions: ["切换对话", "查找并切换对话"],
     "new-chat": ["新建对话", "保留当前对话并另开一个对话"],
     context: ["助手上下文", "查看本次对话会向下一条提示提供什么内容"],
@@ -17,6 +18,7 @@ const labels: Record<string, MenuLabels> = {
     exit: ["退出", "关闭终端界面"],
   },
   "zh-TW": {
+    config: ["設定", "設定模型、供應商、頻道與系統選項"],
     sessions: ["切換對話", "尋找並切換對話"],
     "new-chat": ["新增對話", "保留目前對話並開始另一個對話"],
     context: ["助理上下文", "查看這段對話會為下一個提示提供哪些內容"],
@@ -28,6 +30,7 @@ const labels: Record<string, MenuLabels> = {
     exit: ["離開", "關閉終端介面"],
   },
   fr: {
+    config: ["Configuration", "Configurer les modèles, fournisseurs, canaux et paramètres"],
     sessions: ["Conversations", "Rechercher une conversation et y accéder"],
     "new-chat": ["Nouvelle conversation", "Conserver cette conversation et en commencer une autre"],
     context: ["Contexte de l’agent", "Voir ce que cette conversation apporte à la prochaine requête"],
@@ -39,6 +42,7 @@ const labels: Record<string, MenuLabels> = {
     exit: ["Quitter", "Fermer l’interface du terminal"],
   },
   ja: {
+    config: ["設定", "モデル、プロバイダー、チャネル、システム設定を構成する"],
     sessions: ["会話の切り替え", "会話を検索して切り替える"],
     "new-chat": ["新しい会話", "この会話を残して別の会話を始める"],
     context: ["エージェントのコンテキスト", "この会話から次のプロンプトに含まれる内容を確認する"],
@@ -50,6 +54,7 @@ const labels: Record<string, MenuLabels> = {
     exit: ["終了", "端末画面を閉じる"],
   },
   ko: {
+    config: ["설정", "모델, 제공자, 채널 및 시스템 설정을 구성합니다"],
     sessions: ["대화 전환", "대화를 찾아 전환합니다"],
     "new-chat": ["새 대화", "현재 대화를 보관하고 새 대화를 시작합니다"],
     context: ["에이전트 컨텍스트", "이 대화에서 다음 프롬프트에 포함되는 내용을 확인합니다"],
@@ -61,6 +66,7 @@ const labels: Record<string, MenuLabels> = {
     exit: ["종료", "터미널 화면을 닫습니다"],
   },
   es: {
+    config: ["Configuración", "Configura modelos, proveedores, canales y ajustes"],
     sessions: ["Conversaciones", "Busca y cambia de conversación"],
     "new-chat": ["Nueva conversación", "Conserva esta conversación y empieza otra"],
     context: ["Contexto del agente", "Consulta qué aporta esta conversación a la próxima solicitud"],
@@ -72,6 +78,7 @@ const labels: Record<string, MenuLabels> = {
     exit: ["Salir", "Cierra la interfaz de terminal"],
   },
   "pt-BR": {
+    config: ["Configuração", "Configure modelos, provedores, canais e ajustes"],
     sessions: ["Conversas", "Encontre uma conversa e alterne para ela"],
     "new-chat": ["Nova conversa", "Mantenha esta conversa e comece outra"],
     context: ["Contexto do agente", "Veja o que esta conversa inclui no próximo prompt"],
@@ -83,6 +90,7 @@ const labels: Record<string, MenuLabels> = {
     exit: ["Sair", "Feche a interface do terminal"],
   },
   vi: {
+    config: ["Cấu hình", "Cấu hình mô hình, nhà cung cấp, kênh và cài đặt"],
     sessions: ["Cuộc trò chuyện", "Tìm và chuyển cuộc trò chuyện"],
     "new-chat": ["Cuộc trò chuyện mới", "Giữ lại cuộc trò chuyện này và bắt đầu cuộc trò chuyện khác"],
     context: ["Ngữ cảnh tác tử", "Xem nội dung cuộc trò chuyện sẽ đưa vào lời nhắc tiếp theo"],
@@ -94,6 +102,7 @@ const labels: Record<string, MenuLabels> = {
     exit: ["Thoát", "Đóng giao diện dòng lệnh"],
   },
   id: {
+    config: ["Konfigurasi", "Atur model, penyedia, saluran, dan pengaturan"],
     sessions: ["Percakapan", "Cari dan beralih ke percakapan lain"],
     "new-chat": ["Percakapan baru", "Simpan percakapan ini dan mulai percakapan lain"],
     context: ["Konteks agen", "Lihat isi percakapan yang disertakan dalam prompt berikutnya"],

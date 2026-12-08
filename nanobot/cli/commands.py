@@ -194,11 +194,15 @@ def acp(
         asyncio.run(serve(bot, version=acp_version, allow_client_mcp=allow_client_mcp))
 
 
+def _interactive_terminal() -> bool:
+    return sys.stdin.isatty() and sys.stdout.isatty()
+
+
 @app.command()
 def onboard(
     workspace: str | None = typer.Option(None, "--workspace", "-w", help="Workspace directory"),
     config: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
-    wizard: bool = typer.Option(False, "--wizard", help="Use interactive wizard"),
+    wizard: bool = typer.Option(False, "--wizard", help="Open guided configuration in the Agent TUI"),
     non_interactive_refresh: bool = typer.Option(False, "--refresh", help="Refresh config, preserving existing settings without prompting"),
 ):
     """Initialize nanobot configuration and workspace."""
@@ -219,38 +223,71 @@ def onboard(
     else:
         config_path = get_config_path()
 
-    overwrite = False
-    if not wizard and not non_interactive_refresh and config_path.exists():
-        console.print(f"[yellow]Config already exists at {config_path}[/yellow]")
-        console.print("  [bold]y[/bold] = overwrite with defaults (existing values will be lost)")
-        console.print("  [bold]N[/bold] = refresh config, keeping existing values and adding new fields")
-        overwrite = typer.confirm("Overwrite?")
-
-    if overwrite:
-        loaded_config = Config.for_new_profile()
-        created = False
-    else:
-        loaded_config, created = load_config_for_setup(config_path)
-    if workspace:
-        loaded_config.agents.defaults.workspace = workspace
+    if wizard and not _interactive_terminal():
+        raise typer.BadParameter(
+            "the configuration wizard requires an interactive terminal; run `nanobot onboard` "
+            "for non-interactive setup or `nanobot webui` to configure from a browser",
+            param_hint="--wizard",
+        )
 
     if wizard:
-        from nanobot.cli.onboard import run_onboard
+        from contextlib import ExitStack
 
+        from nanobot.cli.tui_launcher import TuiSessionError, TuiUnavailableError, launch_tui
+        from nanobot.cli.webui_support import home_setup_lock, prepare_local_gateway_profile
+        from nanobot.gateway import GatewayInstance, GatewayRuntime
+
+        selected_home = get_selected_home_path()
+        with ExitStack() as stack:
+            if selected_home is not None:
+                instance = GatewayInstance.resolve(config_path=config_path, workspace=workspace)
+                stack.enter_context(home_setup_lock(GatewayRuntime(paths=instance.paths)))
+            prepare_local_gateway_profile(
+                config_path,
+                workspace=workspace,
+                home=selected_home,
+                persist_workspace=workspace is not None,
+                yes=True,
+                retry_subcommand="onboard",
+                sync_templates_silent=False,
+                sync_templates=sync_workspace_templates,
+                workspace_resolver=get_workspace_path,
+            )
+            _onboard_plugins(config_path)
+            loaded_config, _ = load_config_for_setup(config_path)
         try:
-            result = run_onboard(initial_config=loaded_config)
-            if not result.should_save:
-                console.print("[yellow]Configuration discarded. No changes were saved.[/yellow]")
-                return
-
-            loaded_config = result.config
-            save_config(loaded_config, config_path)
-            console.print(f"[green]✓[/green] Config saved at {config_path}")
-        except Exception as e:
-            console.print(f"[red]✗[/red] Error during configuration: {e}")
-            console.print("[yellow]Please run 'nanobot onboard' again to complete setup.[/yellow]")
-            raise typer.Exit(1)
+            exit_code = launch_tui(
+                loaded_config,
+                config_path=config_path.resolve(strict=False),
+                workspace_override=workspace,
+                session_id=None,
+                theme="auto",
+                initial_view="config",
+            )
+        except (TuiSessionError, TuiUnavailableError) as exc:
+            console.print(f"[red]Native TUI unavailable: {exc}[/red]")
+            console.print("[dim]Use `nanobot webui` to configure nanobot from a browser.[/dim]")
+            raise typer.Exit(1) from exc
+        if exit_code:
+            raise typer.Exit(exit_code)
+        loaded_config, _ = load_config_for_setup(config_path)
+        console.print(f"[green]✓[/green] Config saved at {config_path}")
     else:
+        overwrite = False
+        if not non_interactive_refresh and config_path.exists():
+            console.print(f"[yellow]Config already exists at {config_path}[/yellow]")
+            console.print("  [bold]y[/bold] = overwrite with defaults (existing values will be lost)")
+            console.print("  [bold]N[/bold] = refresh config, keeping existing values and adding new fields")
+            overwrite = typer.confirm("Overwrite?")
+
+        if overwrite:
+            loaded_config = Config.for_new_profile()
+            created = False
+        else:
+            loaded_config, created = load_config_for_setup(config_path)
+        if workspace:
+            loaded_config.agents.defaults.workspace = workspace
+
         save_config(loaded_config, config_path)
         if overwrite:
             console.print(f"[green]✓[/green] Config reset to defaults at {config_path}")
@@ -258,7 +295,7 @@ def onboard(
             console.print(f"[green]✓[/green] Created config at {config_path}")
         else:
             console.print(f"[green]✓[/green] Config refreshed at {config_path} (existing values preserved)")
-    _onboard_plugins(config_path)
+        _onboard_plugins(config_path)
 
     workspace_path = get_workspace_path(loaded_config.workspace_path)
     if not workspace_path.exists():
