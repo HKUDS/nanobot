@@ -11,6 +11,7 @@ import re
 import threading
 import weakref
 from contextlib import suppress
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Iterator, cast
@@ -711,8 +712,17 @@ class MemoryArchiver:
             )
             if current_session is None and (provider_context is None or provider_context.conversation_state is None):
                 raise ArchiveError("Cannot resume provider state for the archive request")
-        if input_token_budget is not None and (current_session is not None or provider_context is None):
+        resumed_state = provider_context.conversation_state if provider_context is not None else None
+        if input_token_budget is not None and (current_session is not None or resumed_state is None):
             def count_archive_input() -> tuple[int, str]:
+                def resumed_state_tokens() -> int | None:
+                    if resumed_state is None or state_controller is None:
+                        return None
+                    state_context = resumed_state.payload.get("context_tokens")
+                    if isinstance(state_context, bool) or not isinstance(state_context, int) or state_context <= 0:
+                        return None
+                    return state_controller.estimate_request_context_tokens(state_messages)
+
                 if current_session is not None:
                     usage = LLMUsage.from_dict(current_session.metadata.get("_last_usage"))
                     if usage and usage.context_tokens:
@@ -724,7 +734,15 @@ class MemoryArchiver:
                         added, _ = estimate_prompt_tokens_chain(
                             runtime.provider, runtime.model, request_messages[start:], None,
                         )
-                        return usage.context_tokens + added, "previous context plus archive delta"
+                        estimated_usage = usage.context_tokens + added
+                        if estimated_usage > input_token_budget:
+                            state_estimated = resumed_state_tokens()
+                            if state_estimated is not None and state_estimated < estimated_usage:
+                                return state_estimated, "resumed provider state plus archive delta"
+                        return estimated_usage, "previous context plus archive delta"
+                    state_estimated = resumed_state_tokens()
+                    if state_estimated is not None:
+                        return state_estimated, "resumed provider state plus archive delta"
                 if (
                     measured_prefix is not None and measured_prefix.provider is runtime.provider
                     and measured_prefix.model == runtime.model and measured_prefix.tools == call_tools
@@ -737,9 +755,17 @@ class MemoryArchiver:
 
             estimated, source = await asyncio.to_thread(count_archive_input)
             if input_token_budget <= 0 or estimated > input_token_budget:
-                raise ArchiveError(
-                    f"Archive request exceeds the input budget: {estimated}/{input_token_budget} via {source}"
-                )
+                if (
+                    input_token_budget > 0
+                    and provider_context is not None
+                    and resumed_state is not None
+                    and runtime.provider.supports_pre_request_compaction(runtime.model) is True
+                ):
+                    provider_context = replace(provider_context, compaction_input_budget=input_token_budget)
+                else:
+                    raise ArchiveError(
+                        f"Archive request exceeds the input budget: {estimated}/{input_token_budget} via {source}"
+                    )
 
         tool_recovery = False
         while True:
@@ -870,8 +896,6 @@ class MemoryArchiver:
 class Consolidator:
     """Coordinate session Memory checkpoints through ``MemoryArchiver``."""
 
-    _SAFETY_BUFFER = 1024  # extra headroom for tokenizer estimation drift
-
     def __init__(
         self,
         store: MemoryStore,
@@ -920,7 +944,7 @@ class Consolidator:
             return None
 
         max_output_tokens = max(0, runtime.generation.max_tokens)
-        input_token_budget = runtime.context_window_tokens - max_output_tokens
+        input_token_budget = self._input_token_budget(runtime)
         summary = await self.archiver.archive(
             source_messages,
             runtime=runtime,
@@ -986,11 +1010,7 @@ class Consolidator:
         )
 
     def _input_token_budget(self, runtime: LLMRuntime) -> int:
-        return (
-            runtime.context_window_tokens
-            - runtime.generation.max_tokens
-            - self._SAFETY_BUFFER
-        )
+        return runtime.context_window_tokens - max(0, runtime.generation.max_tokens)
 
     async def archive_session(
         self,
