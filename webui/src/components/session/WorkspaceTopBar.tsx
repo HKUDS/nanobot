@@ -47,7 +47,7 @@ import {
 import { HoverHint } from "@/components/ui/hover-hint";
 import {
   type EnrichedSession,
-  CHANNEL_WORKSPACE_ID,
+  isChannelWorkspace,
   type OverviewScope,
   type SessionIntelligenceSnapshot,
 } from "@/lib/session-intelligence";
@@ -321,7 +321,7 @@ export function WorkspaceTopBar({
     : t("workspace.navigation.darkMode");
 
   const channelChat = activeSession?.session.kind === "channel";
-  const inChannelWorkspace = (inChat && channelChat) || (view === "overview" && typeof overviewScope === "object" && overviewScope.projectId === CHANNEL_WORKSPACE_ID);
+  const inChannelWorkspace = (inChat && channelChat) || (view === "overview" && typeof overviewScope === "object" && isChannelWorkspace(overviewScope.projectId));
   const activeScope: OverviewScope = activeSession ? { projectId: activeSession.project.id } : "all";
   const currentProjectSessions = useMemo(() => {
     if (!activeSession) return intelligence.open;
@@ -364,7 +364,7 @@ export function WorkspaceTopBar({
     onNewChat();
   };
 
-  const newTopicMenuItem = (project: EnrichedSession["project"] | null) => project?.id === CHANNEL_WORKSPACE_ID ? null : (
+  const newTopicMenuItem = (project: EnrichedSession["project"] | null) => isChannelWorkspace(project?.id) ? null : (
     <DropdownMenuItem
       onSelect={() => startNewTopicInProject(project)}
       className="font-medium text-foreground/85 focus:text-foreground"

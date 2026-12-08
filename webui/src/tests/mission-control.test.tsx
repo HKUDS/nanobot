@@ -90,7 +90,7 @@ function buildFixture(extra: ChatSummary[] = [], options: Partial<SessionIntelli
     paneGroups: {},
     activeKey: null,
     defaultWorkspacePath: "/workspace",
-    generalLabel: "General", channelLabel: "Channels",
+    generalLabel: "General", channelLabel: platform => platform,
     fallbackTitle: "New chat",
     nowMs: NOW,
     ...options,
@@ -198,7 +198,7 @@ describe("MissionControlView & WorkspaceTopBar", () => {
       paneGroups: {},
       activeKey: null,
       defaultWorkspacePath: "/workspace",
-      generalLabel: "General", channelLabel: "Channels",
+      generalLabel: "General", channelLabel: platform => platform,
       fallbackTitle: "New chat",
       nowMs: NOW,
     });

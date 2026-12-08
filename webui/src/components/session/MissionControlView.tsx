@@ -46,7 +46,7 @@ import {
   type DecoupledWorkbenchGroup,
   type EnrichedSession,
   type ProjectWorkspaceGroup,
-  CHANNEL_WORKSPACE_ID,
+  isChannelWorkspace,
   type OverviewScope,
   type SessionIntelligenceSnapshot,
 } from "@/lib/session-intelligence";
@@ -304,7 +304,7 @@ export function MissionControlView({
 
   const projectTabs = useMemo(
     () => intelligence.projects.filter((group) => {
-      if (group.project.id === projectFilter || group.project.id === CHANNEL_WORKSPACE_ID) return true;
+      if (group.project.id === projectFilter || isChannelWorkspace(group.project.id)) return true;
       if (tab === "done") return group.archivedSessionCount > 0;
       return group.openSessions.length > 0;
     }),
@@ -718,7 +718,7 @@ export function MissionControlView({
                 <p className="text-[14px] text-muted-foreground/80">
                   {t("missionControl.noActiveSessions")}
                 </p>
-                {projectFilter !== CHANNEL_WORKSPACE_ID && <button
+                {!isChannelWorkspace(projectFilter) && <button
                   type="button"
                   onClick={handleEmptyNewChat}
                   className="inline-flex h-8 items-center gap-1.5 rounded-full bg-foreground/[0.06] ps-3 pe-3.5 text-[12.5px] font-medium text-foreground transition-colors hover:bg-foreground/[0.1]"
@@ -1111,7 +1111,7 @@ function ProjectSection({
               : "opacity-55 media-hover:opacity-0 media-hover:group-hover/section:opacity-100 media-hover:focus-within:opacity-100 media-hover:has-[[data-state=open]]:opacity-100",
           )}
         >
-          {project.id !== CHANNEL_WORKSPACE_ID && <button
+          {!isChannelWorkspace(project.id) && <button
             type="button"
             aria-label={t("chat.newInProject", { project: project.name })}
             onClick={() => {

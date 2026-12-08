@@ -1852,7 +1852,6 @@
     "stale": "Stale 7d",
     "activeSessions": "Active",
     "liveSessions": "Active",
-    "channelWorkspace": "Channels",
     "groups": "Groups",
     "noActiveSessions": "No active sessions",
     "filterArchived": "Filter archived",

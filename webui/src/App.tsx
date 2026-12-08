@@ -76,6 +76,7 @@ import { ThemeProvider, useTheme } from "@/hooks/useTheme";
 import { useReadingTypography } from "@/hooks/useReadingTypography";
 import { cn } from "@/lib/utils";
 import { hasAnyOverlayMounted } from "@/lib/dom-overlays";
+import { channelPlatformLabel } from "@/channel-plugins/registry";
 import { buildSessionIntelligence, type OverviewScope } from "@/lib/session-intelligence";
 import { deriveTitle, displayTitle } from "@/lib/format";
 import { BrowserNotifications, useBrowserNotificationLifecycle } from "@/components/BrowserNotifications";
@@ -2081,7 +2082,7 @@ function Shell({
       activeKey: chatVisible ? activeKey : null,
       defaultWorkspacePath: workspaces?.default_scope.project_path ?? null,
       generalLabel: t("chat.groups.all", { defaultValue: "Topics" }),
-      channelLabel: t("missionControl.channelWorkspace"),
+      channelLabel: platform => channelPlatformLabel(t, platform),
       fallbackTitle: t("chat.newChat"),
     }),
     [

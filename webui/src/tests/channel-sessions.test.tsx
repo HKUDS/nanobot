@@ -16,9 +16,12 @@ vi.mock("@/lib/bootstrap", async (importOriginal) => ({
 
 const NATIVE_ID = "123:topic:5"; // Deliberately shares the raw address suffix of the first topic.
 const NATIVE_KEY = `websocket:${NATIVE_ID}`;
-const CATS = { key: "telegram:123:topic:5", id: "channel.dGVsZWdyYW06MTIzOnRvcGljOjU", handle: "cats" };
-const DOGS = { key: "telegram:123:topic:6", id: "channel.dGVsZWdyYW06MTIzOnRvcGljOjY", handle: "dogs" };
-const WORK = { key: "discord:123", id: "channel.ZGlzY29yZDoxMjM", handle: "work" };
+const CATS = { key: "telegram:123:topic:5", id: "channel.dGVsZWdyYW06MTIzOnRvcGljOjU", handle: "cats", title: "Cat topic prompt" };
+const DOGS = { key: "telegram:123:topic:6", id: "channel.dGVsZWdyYW06MTIzOnRvcGljOjY", handle: "dogs", title: "Dog topic prompt" };
+const DM = { key: "telegram.secondary:456", id: "channel.dGVsZWdyYW0uc2Vjb25kYXJ5OjQ1Ng", handle: "note", title: "Direct message" };
+const WORK = { key: "discord:123", id: "channel.ZGlzY29yZDoxMjM", handle: "work", title: "Work prompt" };
+const telegram = { name: "Telegram" };
+const discord = { name: "Discord" };
 const timestamp = "2026-09-01T00:00:00Z";
 
 class TestSocket {
@@ -75,9 +78,8 @@ const historyPath = (key: string) => `/api/sessions/${encodeURIComponent(key)}/w
 const workspaceScope = { project_path: "/code/shared", project_name: "Shared", access_mode: "restricted", restrict_to_workspace: true };
 const nativeRow = { key: NATIVE_KEY, title: "Native topic", archived: false, created_at: timestamp, updated_at: timestamp, workspace_scope: workspaceScope };
 function makeCatalog() {
-  return [nativeRow, ...[CATS, DOGS, WORK].map((session, index) => ({
-    key: session.key, kind: "channel", chat_id: session.id, archived: false,
-    title: session === WORK ? "Work prompt" : session === CATS ? "Cat topic prompt" : "Dog topic prompt",
+  return [nativeRow, ...[CATS, DOGS, WORK, DM].map((session, index) => ({
+    key: session.key, kind: "channel", chat_id: session.id, archived: false, title: session.title,
     handle: { id: `handle_${String(index).padStart(32, "0")}`, name: session.handle },
     created_at: timestamp, updated_at: timestamp, workspace_scope: workspaceScope,
   }))];
@@ -103,6 +105,7 @@ beforeEach(async () => {
     ]],
     [DOGS.key, channelTurn(DOGS.id, "dogs-turn", "Dog topic prompt", "Dog topic answer", "Telegram")],
     [WORK.key, channelTurn(WORK.id, "work-turn", "Work prompt", "Work answer", "Discord")],
+    [DM.key, channelTurn(DM.id, "dm-turn", DM.title, "DM answer", "Telegram")],
   ]);
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
     const path = String(input).split("?")[0];
@@ -129,19 +132,23 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("opens channel topics by canonical key, streams WebUI sends by alias, and reloads channel-origin turns", async () => {
-  const app = render(<App />);
+it("opens existing topics and DMs by their full keys from the platform filter, switcher, and search", async () => {
+  render(<App />);
   await screen.findByText("Native answer");
   act(() => TestSocket.current.open());
   const overview = await openOverview();
-  expect(await overview.findByRole("button", { name: "Work prompt" })).toBeInTheDocument();
+  await userEvent.click(await overview.findByRole("tab", telegram));
   await userEvent.click(overview.getByRole("button", { name: "Dog topic prompt" }));
   expect(await thread().findByText("Dog topic answer")).toBeInTheDocument();
+  expect(window.location.hash).toBe(`#/chat/${encodeURIComponent(DOGS.key)}`);
   await userEvent.click(screen.getByTestId("topbar-session-switcher"));
   const menu = within(await screen.findByRole("menu"));
   expect(menu.queryByRole("menuitem", { name: "New topic" })).not.toBeInTheDocument();
   expect(menu.getByRole("menuitem", { name: /@cats Cat topic prompt/ })).toBeInTheDocument();
-  await userEvent.keyboard("{Escape}");
+  expect(menu.queryByRole("menuitem", { name: /Work prompt|Native topic/ })).not.toBeInTheDocument();
+  await userEvent.click(menu.getByRole("menuitem", { name: /@note Direct message/ }));
+  expect(await thread().findByText("DM answer")).toBeInTheDocument();
+  expect(window.location.hash).toBe(`#/chat/${encodeURIComponent(DM.key)}`);
   await userEvent.click(screen.getByTestId("topbar-search-button"));
   const results = within(await screen.findByTestId("session-search-scroll"));
   const search = screen.getByRole("textbox", { name: "Search" });
@@ -153,11 +160,17 @@ it("opens channel topics by canonical key, streams WebUI sends by alias, and rel
   expect(thread().getByText("An old, unlabeled answer")).toBeInTheDocument();
   expect(thread().queryByText("Telegram")).not.toBeInTheDocument();
   expect(window.location.hash).toBe(`#/chat/${encodeURIComponent(CATS.key)}`);
-  expect(historyReads).toEqual(expect.arrayContaining([NATIVE_KEY, CATS.key, DOGS.key]));
+  expect(historyReads).toEqual(expect.arrayContaining([NATIVE_KEY, CATS.key, DOGS.key, DM.key]));
   expect(TestSocket.current.sent).toEqual(expect.arrayContaining([
-    { type: "attach", chat_id: CATS.id }, { type: "attach", chat_id: DOGS.id },
+    { type: "attach", chat_id: CATS.id }, { type: "attach", chat_id: DOGS.id }, { type: "attach", chat_id: DM.id },
   ]));
+});
 
+it("streams WebUI sends by alias and reloads channel-origin turns under the canonical key", async () => {
+  window.history.replaceState(null, "", `/#/chat/${encodeURIComponent(CATS.key)}`);
+  const app = render(<App />);
+  await screen.findByText("Cat topic answer");
+  act(() => TestSocket.current.open());
   const text = "Compare @dogs with @cats";
   fireEvent.change(screen.getByRole("textbox", { name: "Message input" }), { target: { value: text } });
   await userEvent.click(screen.getByRole("button", { name: "Send message" }));
@@ -198,33 +211,42 @@ it("opens channel topics by canonical key, streams WebUI sends by alias, and rel
   expect(window.location.hash).toBe(`#/chat/${encodeURIComponent(CATS.key)}`);
 });
 
-it("keeps running and idle channel chats in their own Overview section, separate from their native project", async () => {
+it("groups channel chats by platform and preserves native project filters and creation", async () => {
   const user = userEvent.setup();
   render(<App />);
   await screen.findByText("Native answer");
   act(() => TestSocket.current.open());
   post({ event: "goal_status", chat_id: CATS.id, status: "running", started_at: Date.now() / 1000 });
   const overview = await openOverview();
-  const channels = { name: "Channels" };
   const project = { name: "Shared" };
   const cats = { name: /^Cat topic prompt/ };
-  const region = within(await overview.findByRole("region", channels));
+  const telegramRegion = within(await overview.findByRole("region", telegram));
+  const discordRegion = within(overview.getByRole("region", discord));
   const live = within(overview.getByRole("region", { name: "Active" }));
   expect(live.getByRole("button", cats)).toBeInTheDocument();
   expect(live.getByRole("img", { name: "Agent running" })).toBeInTheDocument();
-  expect(region.getByRole("button", { name: "Work prompt" })).toBeInTheDocument();
+  expect(telegramRegion.getByRole("button", { name: "Dog topic prompt" })).toBeInTheDocument();
+  expect(telegramRegion.getByRole("button", { name: DM.title })).toBeInTheDocument();
+  expect(discordRegion.getByRole("button", { name: "Work prompt" })).toBeInTheDocument();
+  for (const region of [telegramRegion, discordRegion]) {
+    expect(region.queryByRole("button", { name: /new topic/i })).not.toBeInTheDocument();
+  }
   expect(overview.getAllByRole("button", cats)).toHaveLength(1);
   expect(within(overview.getByRole("region", project)).getByText("Native topic")).toBeInTheDocument();
 
-  await user.click(overview.getByRole("tab", channels));
-  expect(overview.getByRole("tab", { ...channels, selected: true })).toBeInTheDocument();
-  expect(within(overview.getByRole("region", channels)).getByRole("button", cats)).toBeInTheDocument();
+  await user.click(overview.getByRole("tab", telegram));
+  expect(overview.getByRole("tab", { ...telegram, selected: true })).toBeInTheDocument();
+  expect(within(overview.getByRole("region", telegram)).getByRole("button", cats)).toBeInTheDocument();
+  expect(overview.queryByText("Work prompt")).not.toBeInTheDocument();
+  expect(screen.queryByTestId("topbar-new-chat-button")).not.toBeInTheDocument();
   expect(overview.queryByText("Native topic")).not.toBeInTheDocument();
   expect(overview.queryByText("No active sessions")).not.toBeInTheDocument();
 
   await user.click(overview.getByRole("tab", project));
   expect(overview.getByText("Native topic")).toBeInTheDocument();
-  expect(overview.queryByRole("region", channels)).not.toBeInTheDocument();
+  expect(overview.getByRole("button", { name: "Start a new topic in Shared" })).toBeInTheDocument();
+  expect(screen.getByTestId("topbar-new-chat-button")).toBeInTheDocument();
+  expect(overview.queryByRole("region", telegram)).not.toBeInTheDocument();
   expect(overview.queryByRole("button", { name: /^(Cat topic|Dog topic|Work) prompt/ })).not.toBeInTheDocument();
 });
 
@@ -236,28 +258,28 @@ it("keeps an archived-only channel filter across views and falls back to All whe
   await screen.findByText("Native answer");
   act(() => TestSocket.current.open());
   const overview = await openOverview();
-  const channels = { name: "Channels" };
-  expect(overview.queryByRole("region", channels)).not.toBeInTheDocument();
-  await user.click(await overview.findByRole("tab", channels));
+  expect(overview.queryByRole("region", telegram)).not.toBeInTheDocument();
+  await user.click(await overview.findByRole("tab", telegram));
   expect(overview.getByText("No active sessions")).toBeInTheDocument();
+  expect(overview.queryByRole("button", { name: /new topic/i })).not.toBeInTheDocument();
   expect(overview.queryByText("Native topic")).not.toBeInTheDocument();
 
   await user.click(overview.getByRole("button", { name: "More actions" }));
   await user.click(await screen.findByRole("menuitem", { name: "Archived" }));
-  expect(overview.getByRole("tab", { ...channels, selected: true })).toBeInTheDocument();
+  expect(overview.getByRole("tab", { ...telegram, selected: true })).toBeInTheDocument();
   expect(overview.getByRole("button", { name: /^Cat topic prompt/ })).toBeInTheDocument();
   expect(overview.queryByText("Archived native")).not.toBeInTheDocument();
   await user.click(overview.getByRole("tab", { name: "Shared" }));
   expect(overview.getByText("Archived native")).toBeInTheDocument();
   expect(overview.queryByRole("button", { name: /^Cat topic prompt/ })).not.toBeInTheDocument();
-  await user.click(overview.getByRole("tab", channels));
+  await user.click(overview.getByRole("tab", telegram));
   await user.click(overview.getByRole("button", { name: "Back" }));
-  expect(overview.getByRole("tab", { ...channels, selected: true })).toBeInTheDocument();
+  expect(overview.getByRole("tab", { ...telegram, selected: true })).toBeInTheDocument();
   expect(overview.getByText("No active sessions")).toBeInTheDocument();
 
   catalog = [nativeRow, archivedNative];
   post({ event: "sessions_changed" });
-  await waitFor(() => expect(overview.queryByRole("tab", channels)).not.toBeInTheDocument());
+  await waitFor(() => expect(overview.queryByRole("tab", telegram)).not.toBeInTheDocument());
   expect(overview.getByRole("tab", { name: "All", selected: true })).toBeInTheDocument();
   expect(overview.getByText("Native topic")).toBeInTheDocument();
 });

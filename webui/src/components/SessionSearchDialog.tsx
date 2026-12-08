@@ -1,6 +1,7 @@
 import { type KeyboardEvent, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { DialogSearchRow, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
 import { useTranslation } from "react-i18next";
+import { channelPlatformLabel } from "@/channel-plugins/registry";
 
 import {
   AutomationProtectedBadge,
@@ -174,7 +175,7 @@ export function SessionSearchDialog({
         projectNameOverrides,
         defaultWorkspacePath,
         generalLabel,
-        t("missionControl.channelWorkspace"),
+        platform => channelPlatformLabel(t, platform),
       );
       const attention: SessionAttentionState = recoverySet.has(session.chatId)
         ? "recovery"

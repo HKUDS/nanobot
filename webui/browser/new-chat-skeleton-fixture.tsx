@@ -15,7 +15,7 @@ const session: ChatSummary = { key: "websocket:skeleton", chatId: "skeleton", ch
 const intelligence = buildSessionIntelligence([session], {
   pinnedKeys: [], archivedKeys: [], runningChatIds: [], updatedChatIds: [], recoveryChatIds: [],
   titleOverrides: {}, projectNameOverrides: {}, automationCountsByKey: null, paneGroups: {}, activeKey: null,
-  generalLabel: "General", channelLabel: "Channels", fallbackTitle: "New topic",
+  generalLabel: "General", channelLabel: platform => platform, fallbackTitle: "New topic",
 });
 
 export function NewChatSkeletonFixture() {

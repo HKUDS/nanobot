@@ -16,7 +16,10 @@ const QUICK_CHAT_SPAN_MS = QUICK_CHAT_SPAN_MINUTES * 60 * 1000;
 const GENERAL_PROJECT_ID = "workspace:general";
 
 // A navigation workspace only; the gateway still owns the actual tool scope.
-export const CHANNEL_WORKSPACE_ID = "workspace:channels";
+const CHANNEL_WORKSPACE_PREFIX = "workspace:channel:";
+export function isChannelWorkspace(id: string | null | undefined): boolean {
+  return id?.startsWith(CHANNEL_WORKSPACE_PREFIX) ?? false;
+}
 export type OverviewScope = "all" | { projectId: string };
 
 export interface ProjectIdentity {
@@ -80,7 +83,7 @@ export interface SessionIntelligenceOptions {
   activeKey: string | null;
   defaultWorkspacePath?: string | null;
   generalLabel: string;
-  channelLabel: string;
+  channelLabel: (platform: string) => string;
   fallbackTitle: string;
   nowMs?: number;
 }
@@ -99,14 +102,16 @@ export interface SessionIntelligenceSnapshot {
 }
 
 export function resolveProjectIdentity(
-  session: Pick<ChatSummary, "workspaceScope" | "kind">,
+  session: Pick<ChatSummary, "workspaceScope" | "kind" | "channel">,
   projectNameOverrides: Record<string, string>,
   defaultWorkspacePath: string | null | undefined,
   generalLabel: string,
-  channelLabel: string,
+  channelLabel: SessionIntelligenceOptions["channelLabel"],
 ): ProjectIdentity {
   if (session.kind === "channel") {
-    return { id: CHANNEL_WORKSPACE_ID, key: null, path: null, name: channelLabel, isGeneral: false };
+    // Group runtime instances of a platform, never the addresses of their chats or threads.
+    const [platform] = session.channel.split(".", 1);
+    return { id: CHANNEL_WORKSPACE_PREFIX + platform, key: null, path: null, name: channelLabel(platform), isGeneral: false };
   }
   const scope = session.workspaceScope;
   const rawPath = scope?.project_path?.trim() || "";
