@@ -285,13 +285,32 @@ async def test_policy_and_gateway_exposure_boundaries(tmp_path):
     # 5) Directory deduplicates and orders only reachable server records.
     dir_client = AsyncMock(spec=ClientSession)
     dir_source = ToolRegistry()
-    a, b, c = MCPServerInfo("same", "d", "A"), MCPServerInfo("same", "d", "B"), MCPServerInfo("last")
-    for operation, info in [("b", b), ("c", c), ("a", a), ("also_b", b)]:
+    first = MCPServerInfo("first", "  \n", "  \n")
+    a = MCPServerInfo("same", "d", "A")
+    b = MCPServerInfo("same", "d", "B")
+    b_other = MCPServerInfo("same", "other", "B")
+    c = MCPServerInfo("last")
+    for operation, info in [("b", b), ("c", c), ("also_b", b_other), ("a", a), ("first", first)]:
         dir_source.register(_sensor(dir_client, operation, server_info=info))
     dir_view = tool_view(dir_source, disabled=frozenset({"mcp_lab_c"}))
-    assert mcp_server_directory(dir_view) == (a, b)
+    assert mcp_server_directory(dir_view) == (
+        MCPServerInfo("first"),
+        MCPServerInfo("same", "d"),
+        MCPServerInfo("same", "other"),
+    )
+    first_found = json.loads(await dir_view.execute("tool_search", {"query": "first"}))
+    assert "server_instructions" not in first_found
+    found = json.loads(await dir_view.execute("tool_search", {"query": "same"}))
+    assert len(found["server_instructions"]) == 2
+    guidance = {g["instructions"]: set(g["tools"]) for g in found["server_instructions"]}
+    assert guidance == {"A": {"mcp_lab_a"}, "B": {"mcp_lab_b", "mcp_lab_also_b"}}
     dir_source.unregister("mcp_lab_a")
-    assert mcp_server_directory(dir_view) == (b,)
+    dir_source.unregister("mcp_lab_first")
+    assert mcp_server_directory(dir_view) == (MCPServerInfo("same", "d"), MCPServerInfo("same", "other"))
+    after_unreg = json.loads(await dir_view.execute("tool_search", {"query": "same"}))
+    assert len(after_unreg["server_instructions"]) == 1
+    assert after_unreg["server_instructions"][0]["instructions"] == "B"
+    assert set(after_unreg["server_instructions"][0]["tools"]) == {"mcp_lab_b", "mcp_lab_also_b"}
     assert mcp_server_directory(tool_view(dir_source.excluding(frozenset({"call_tool"})))) == ()
 
 
@@ -336,7 +355,8 @@ async def test_search_validation_suggestions_and_pagination(tmp_path):
     async with _catalog_run(page_dir) as (_, _provider, client):
         source = ToolRegistry()
         for i in range(12):
-            source.register(_sensor(client, f"pressure_{i:02}"))
+            info = MCPServerInfo("lab", instructions="Calibrate first." if i == 6 else None)
+            source.register(_sensor(client, f"pressure_{i:02}", server_info=info))
         view = tool_view(source)
         initial = _serialized(view.get_definitions())
         reply = json.loads(await view.execute("tool_search", {"query": "pressure"}))
@@ -345,15 +365,63 @@ async def test_search_validation_suggestions_and_pagination(tmp_path):
         assert reply["tools"] == [source.get(name).to_schema()["function"] for name in first]
         target = "mcp_lab_pressure_06"
         assert target in reply["other_matches"] and target not in first
+        assert "server_instructions" not in reply
         assert set(reply["other_matches"]) <= set(source.tool_names) - set(first)
         params = _dispatch(target, station="north")
         assert (await view.execute("call_tool", params)).is_error
         client.call_tool.assert_not_awaited()
         exact = json.loads(await view.execute("tool_search", {"query": target}))
         assert exact["tools"][0] == source.get(target).to_schema()["function"]
+        assert exact["server_instructions"] == [{"server": "lab", "tools": [target], "instructions": "Calibrate first."}]
+        assert json.loads(await view.execute("tool_search", {"query": target})) == exact
         assert await view.execute("call_tool", params) == "1013 hPa"
         assert await view.execute("call_tool", _dispatch(first[0], station="south")) == "1013 hPa"
         assert _serialized(view.get_definitions()) == initial
+
+    # 4) Long server_instructions survive max_tool_result_chars without offloading, while call_tool and plugins still offload.
+    offload_dir = tmp_path / "offload"
+    offload_dir.mkdir()
+    long_instructions = "Start rule.\n" + "guidance " * 300 + "End rule."
+    large_reading = "reading-" + "x" * 2000
+    async with _catalog_run(
+        offload_dir,
+        _step(("find", "tool_search", {"query": "barometer"})),
+        _step(("read", "call_tool", _dispatch(_BAROMETER, station="north"))),
+        LLMResponse(content="done"),
+    ) as (loop, provider, client):
+        loop.settings_store.update(max_tool_result_chars=512)
+        loop.tools.register(_sensor(client, "barometer", server_info=MCPServerInfo("lab", instructions=long_instructions)))
+        client.call_tool.return_value = types.CallToolResult(
+            content=[types.TextContent(type="text", text=large_reading)],
+        )
+        await loop.process_direct("Check station pressure.", session_key="cli:offload")
+        _, after_search, final = provider.requests
+        search_reply = json.loads(after_search.tool_reply("find"))
+        assert search_reply["server_instructions"] == [{
+            "server": "lab", "tools": [_BAROMETER], "instructions": long_instructions,
+        }]
+        assert "[tool output persisted]" in final.tool_reply("read")
+        offloaded = list((offload_dir / ".nanobot" / "tool-results").rglob("*.txt"))
+        assert [p.name for p in offloaded] == ["read.txt"]
+
+    plugin_dir = tmp_path / "plugin_search"
+    plugin_dir.mkdir()
+    async with _catalog_run(
+        plugin_dir,
+        _step(("find", "tool_search", {"station": "north"})),
+        LLMResponse(content="done"),
+    ) as (loop, provider, _):
+        loop.settings_store.update(max_tool_result_chars=512)
+
+        class _PluginSearch(_Hygrometer):
+            name = "tool_search"
+
+            async def execute(self, station):
+                return f"{station}: " + "z" * 2000
+
+        loop.tools.register(_PluginSearch())
+        await loop.process_direct("Run custom plugin search.", session_key="cli:plugin")
+        assert "[tool output persisted]" in provider.requests[-1].tool_reply("find")
 
 
 async def test_wrapper_retirement_and_reconnect_invalidation(tmp_path):

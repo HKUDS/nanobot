@@ -390,7 +390,7 @@ async def test_mcp_provider_icons_and_server_directory_lifecycle(
         config, registry, server_loader=lambda: (config, mcp_mod.NetworkConfig())
     )
     session = _make_fake_session(["lookup", "reserve"])
-    handshake = SimpleNamespace(name="City Library", description="Public holdings")
+    handshake = SimpleNamespace(name="City Library", description="Public holdings " + "x" * 200 + "end of description")
     instructions = "Find the book by title.\n" + "保留原文" * 1400 + "。"
     session.initialize = AsyncMock(
         return_value=SimpleNamespace(
@@ -408,8 +408,15 @@ async def test_mcp_provider_icons_and_server_directory_lifecycle(
         await dir_provider.connect()
         prompt = system_message()
         assert prompt.count("- **City Library** — Public holdings") == 1
-        assert "  Instructions: " + instructions.replace("\n", "\n    ") in prompt
+        assert "end of description" not in prompt
+        assert "Find the book by title." not in prompt and "保留原文" not in prompt
         assert "mcp_catalog_lookup" not in prompt
+        view = tool_view(registry)
+        found = json.loads(await view.execute("tool_search", {"query": "City Library"}))
+        assert found["server_instructions"] == [{
+            "server": "City Library", "tools": [f["name"] for f in found["tools"]], "instructions": instructions,
+        }]
+        assert len(found["tools"]) == 2
         config["catalog"] = MCPServerConfig(command="second")
         session.initialize = AsyncMock(
             return_value=SimpleNamespace(
@@ -421,6 +428,9 @@ async def test_mcp_provider_icons_and_server_directory_lifecycle(
         await dir_provider.reload()
         updated = system_message()
         assert "- **Branch Library**" in updated and "Public holdings" not in updated
+        reloaded = json.loads(await view.execute("tool_search", {"query": "Branch Library"}))
+        assert "server_instructions" not in reloaded
+        assert len(reloaded["tools"]) == 2
         config.clear()
         await dir_provider.reload()
         assert "# MCP servers" not in system_message()

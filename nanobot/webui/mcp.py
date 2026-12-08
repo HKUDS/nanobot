@@ -25,7 +25,7 @@ from nanobot.webui.title_context import (
 if TYPE_CHECKING:
     from mcp.server import Server
 
-_SERVER_INSTRUCTIONS = "Operations on the current saved WebUI chat."
+_SERVER_DESCRIPTION = "Operations on the current saved WebUI chat."
 _RENAME_TOOL_NAME = "rename_session"
 _RENAME_DESCRIPTION = "Set a short sidebar title for the current saved WebUI chat."
 _RENAME_SCHEMA: dict[str, Any] = {
@@ -42,7 +42,7 @@ def create_nanobot_op_server(sessions: SessionManager, bus: MessageBus) -> Serve
     from mcp import types
     from mcp.server import Server
 
-    server = Server(NANOBOT_OP_SERVER, instructions=_SERVER_INSTRUCTIONS)
+    server = Server(NANOBOT_OP_SERVER)
     rename = types.Tool(
         name=_RENAME_TOOL_NAME,
         description=_RENAME_DESCRIPTION,
@@ -71,7 +71,7 @@ def create_nanobot_op_server(sessions: SessionManager, bus: MessageBus) -> Serve
 
 class _RenameSessionTool(MCPTool):
     def __init__(self, sessions: SessionManager, bus: MessageBus, provider: RuntimeContextProvider) -> None:
-        self.server_info = MCPServerInfo(NANOBOT_OP_SERVER, instructions=_SERVER_INSTRUCTIONS)
+        self.server_info = MCPServerInfo(NANOBOT_OP_SERVER, description=_SERVER_DESCRIPTION)
         self._sessions = sessions
         self._bus = bus
         self._server: Server | None = None
