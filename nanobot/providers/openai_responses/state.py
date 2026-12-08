@@ -178,32 +178,14 @@ def responses_state_before_input(
     Walk from both origins, including the target as a witness but not in the
     result. Never search forward to resynchronize: repeated turns are legal.
     """
-    if state is None or not 0 < boundary < len(messages) or messages[boundary].get("role") != "user":
+    if (
+        state is None or state.kind != RESPONSES_STATE_KIND
+        or state.version != RESPONSES_STATE_VERSION or state.pending_messages
+        or not 0 < boundary < len(messages) or messages[boundary].get("role") != "user"
+        or messages[0].get("role") != "user"
+    ):
         return None
     items = _state_items(state)
-    start = _matched_responses_boundary(state, items, messages, before=boundary)
-    if start is None or items is None:
-        return None
-    return ProviderConversationState(
-        kind=state.kind, version=state.version, provider=state.provider, model=state.model,
-        payload={_ITEMS_KEY: deepcopy(items[:start])},
-    )
-
-
-def responses_state_covers_history(
-    state: ProviderConversationState, messages: list[dict[str, Any]],
-) -> bool:
-    """An idle archive may resume only if both transcripts end at the same boundary."""
-    return _matched_responses_boundary(state, _state_items(state), messages, before=None) is not None
-
-
-def _matched_responses_boundary(
-    state: ProviderConversationState, items: list[dict[str, Any]] | None,
-    messages: list[dict[str, Any]], *, before: int | None,
-) -> int | None:
-    if (state.kind != RESPONSES_STATE_KIND or state.version != RESPONSES_STATE_VERSION
-            or state.pending_messages or not messages or messages[0].get("role") != "user"):
-        return None
     if not items or any(isinstance(kind := item.get("type"), str) and kind in _COMPACTION_ITEM_TYPES
                         for item in items):
         return None
@@ -224,7 +206,7 @@ def _matched_responses_boundary(
 
     seen: set[str] = set()
     pending: set[str] = set()
-    for index in range(len(messages) if before is None else before + 1):
+    for index in range(boundary + 1):
         message = messages[index]
         role, content = message.get("role"), message.get("content")
         if pending and role != "tool":
@@ -233,8 +215,11 @@ def _matched_responses_boundary(
             start = cursor
             if not _matches_text_item(take(), "user", content):
                 return None
-            if index == before:
-                return start
+            if index == boundary:
+                return ProviderConversationState(
+                    kind=state.kind, version=state.version, provider=state.provider, model=state.model,
+                    payload={_ITEMS_KEY: deepcopy(items[:start])},
+                )
         elif role == "assistant":
             calls = message.get("tool_calls", [])
             if not isinstance(calls, list) or (content in (None, "") and not calls):
@@ -257,7 +242,7 @@ def _matched_responses_boundary(
             pending.remove(full_id)
         else:
             return None
-    return cursor if not pending and cursor == len(items) else None
+    return None
 
 
 def _matches_text_item(item: dict[str, Any], role: str, text: Any) -> bool:

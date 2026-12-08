@@ -14,7 +14,6 @@ from loguru import logger
 from nanobot.providers.base import (
     LLMResponse,
     ProviderConversationState,
-    RequiredConversationStateError,
     resolve_stream_idle_timeout_s,
 )
 from nanobot.providers.images import prepare_inline_images
@@ -129,16 +128,11 @@ class ResponsesBackend:
         tools: list[dict[str, Any]] | None = None,
         tool_choice: str | dict[str, Any] | None = None,
         preserve_reasoning: bool = False,
-        requires_conversation_state: bool = False,
     ) -> PreparedResponsesRequest:
         instructions, items, replayed = prepare_responses_input(
             messages, state=state, provider=provider, model=model,
             preserve_reasoning=preserve_reasoning,
         )
-        if requires_conversation_state and not replayed:
-            raise RequiredConversationStateError(
-                "Responses request cannot resume the required conversation state."
-            )
         body: dict[str, Any] = {
             "model": model,
             "instructions": instructions or None,

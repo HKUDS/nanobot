@@ -11,7 +11,6 @@ from uuid import uuid4
 
 from loguru import logger
 
-from nanobot.agent.archive_receipt import ArchiveReceipt, make_archive_receipt
 from nanobot.agent.context import TranscriptInput
 from nanobot.agent.context_governance import (
     ContextCompactionState,
@@ -140,7 +139,6 @@ class AgentRunSpec:
     llm_usage_source: LLMUsageSource | None = None
     events: EventSink = NO_EVENTS
     reply_target: tuple[str, str] | None = None
-    capture_archive_receipt: bool = False
 
 
 @dataclass(slots=True)
@@ -166,7 +164,6 @@ class AgentRunResult:
     provider_state: ProviderConversationState | None = field(default=None, repr=False)
     summary_checkpoint: SessionSummaryCheckpoint | None = field(default=None, repr=False)
     provider_compaction_applied: bool = field(default=False, repr=False)
-    archive_receipt: ArchiveReceipt | None = field(default=None, repr=False)
 
 
 class AgentRunner:
@@ -400,7 +397,6 @@ class AgentRunner:
         had_injections = False
         reply_delivered = False
         pending_stream_content: str | None = None
-        archive_receipt = None
 
         async def checkpoint_compaction(state: ProviderConversationState) -> None:
             await self._emit_checkpoint(spec, {
@@ -876,12 +872,6 @@ class AgentRunner:
                 ).strip()
             else:
                 final_content = clean
-            if spec.capture_archive_receipt and normal_response:
-                prefix = request_state.measured_archive_prefix()
-                if prefix is not None:
-                    archive_receipt = await asyncio.to_thread(
-                        make_archive_receipt, spec.runtime, prefix.messages, prefix.tools, prefix.input_tokens,
-                    )
             context.final_content = final_content
             context.stop_reason = stop_reason
             await hook.after_iteration(context)
@@ -942,7 +932,6 @@ class AgentRunner:
             reply_delivered=reply_delivered and stop_reason == "completed",
             pending_stream_content=pending_stream_content,
             provider_state=conversation_state.finish(messages),
-            archive_receipt=archive_receipt,
             summary_checkpoint=request_state.compaction.summary_checkpoint,
             provider_compaction_applied=request_state.provider_compaction_applied,
         )

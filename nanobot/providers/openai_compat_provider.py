@@ -28,7 +28,6 @@ from nanobot.providers.base import (
     LLMUsage,
     ProviderCallContext,
     ProviderConversationState,
-    RequiredConversationStateError,
     ToolCallRequest,
     parse_tool_arguments,
     resolve_stream_idle_timeout_s,
@@ -1164,9 +1163,6 @@ class OpenAICompatProvider(LLMProvider):
             sanitized_messages, state=sanitized_state,
             provider=self._responses_state_provider(), model=model_name,
             tools=tools, tool_choice=tool_choice, preserve_reasoning=preserve_reasoning,
-            requires_conversation_state=bool(
-                provider_context and provider_context.requires_conversation_state
-            ),
         )
         body = prepared.body
         body["max_output_tokens"] = max(1, max_tokens)
@@ -1515,8 +1511,6 @@ class OpenAICompatProvider(LLMProvider):
                     )
                     self._record_responses_success(model, reasoning_effort)
                     return result
-                except RequiredConversationStateError:
-                    raise
                 except Exception as responses_error:
                     if self._responses_is_required(model, reasoning_effort):
                         raise
@@ -1524,10 +1518,6 @@ class OpenAICompatProvider(LLMProvider):
                         raise
                     self._record_responses_failure(model, reasoning_effort)
 
-            if provider_context and provider_context.requires_conversation_state:
-                raise RequiredConversationStateError(
-                    "Chat Completions cannot resume the required Responses state."
-                )
             kwargs = self._build_kwargs(
                 messages, tools, model, max_tokens, temperature,
                 reasoning_effort, tool_choice,
@@ -1539,8 +1529,6 @@ class OpenAICompatProvider(LLMProvider):
                 await client.chat.completions.create(**kwargs),
             )
             return self._parse(chat_raw)
-        except RequiredConversationStateError as e:
-            return LLMResponse(content=str(e), finish_reason="error", error_should_retry=False)
         except Exception as e:
             return self._handle_error(e, spec=self._spec, api_base=self.api_base)
 
@@ -1577,8 +1565,6 @@ class OpenAICompatProvider(LLMProvider):
                     )
                     self._record_responses_success(model, reasoning_effort)
                     return result
-                except RequiredConversationStateError:
-                    raise
                 except Exception as responses_error:
                     if self._responses_is_required(model, reasoning_effort):
                         raise
@@ -1586,10 +1572,6 @@ class OpenAICompatProvider(LLMProvider):
                         raise
                     self._record_responses_failure(model, reasoning_effort)
 
-            if provider_context and provider_context.requires_conversation_state:
-                raise RequiredConversationStateError(
-                    "Chat Completions cannot resume the required Responses state."
-                )
             kwargs = self._build_kwargs(
                 messages, tools, model, max_tokens, temperature,
                 reasoning_effort, tool_choice,
@@ -1700,8 +1682,6 @@ class OpenAICompatProvider(LLMProvider):
                 finish_reason="error",
                 error_kind="timeout",
             )
-        except RequiredConversationStateError as e:
-            return LLMResponse(content=str(e), finish_reason="error", error_should_retry=False)
         except Exception as e:
             return self._handle_error(e, spec=self._spec, api_base=self.api_base)
 

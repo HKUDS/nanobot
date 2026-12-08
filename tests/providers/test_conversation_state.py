@@ -370,30 +370,3 @@ def test_independent_request_exposes_session_id_without_token_budget() -> None:
     assert provider_context == ProviderCallContext(
         session_id="webui:cache-test",
     )
-
-
-@pytest.mark.asyncio
-async def test_stateless_provider_rejects_required_conversation_state() -> None:
-    from nanobot.providers.base import LLMProvider
-
-    class _StatelessProvider(LLMProvider):
-        def __init__(self) -> None:
-            super().__init__(provider_name="stateless-test")
-            self.calls = 0
-
-        def get_default_model(self) -> str:
-            return "stateless-model"
-
-        async def chat(self, **kwargs):
-            self.calls += 1
-            return LLMResponse(content="should not run")
-
-    provider = _StatelessProvider()
-    for call in (provider.chat_with_context, provider.chat_stream_with_context):
-        result = await call(
-            messages=[{"role": "user", "content": "summarize"}],
-            provider_context=ProviderCallContext(requires_conversation_state=True),
-        )
-        assert result.finish_reason == "error"
-        assert result.error_should_retry is False
-    assert provider.calls == 0

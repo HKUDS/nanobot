@@ -795,50 +795,6 @@ async def test_responses_api_fallback_and_circuit_breaker() -> None:
     mock_responses.assert_awaited_once()
     mock_chat.assert_awaited_once()
 
-    # A delta-only archive must never submit just the summary instruction to Responses or Chat.
-    from nanobot.providers.openai_responses.state import build_responses_state
-
-    valid_state = build_responses_state(
-        provider=provider._responses_state_provider(),
-        model="gpt-5-chat",
-        input_items=[{"role": "user", "content": [{"type": "input_text", "text": "hello"}]}],
-        output_items=[],
-    ).with_pending_messages([{"role": "user", "content": "summarize"}])
-    for call in (provider.chat, provider.chat_stream):
-        mock_responses.reset_mock()
-        mock_chat.reset_mock()
-        result = await call(
-            messages=[{"role": "user", "content": "summarize"}], model="gpt-5-chat",
-            provider_context=ProviderCallContext(requires_conversation_state=True),
-        )
-        assert result.finish_reason == "error" and result.error_should_retry is False
-        mock_responses.assert_not_awaited()
-        mock_chat.assert_not_awaited()
-
-        result = await call(
-            messages=[{"role": "user", "content": "summarize"}], model="gpt-5-chat",
-            provider_context=ProviderCallContext(
-                conversation_state=valid_state, requires_conversation_state=True,
-            ),
-        )
-        assert result.finish_reason == "error" and result.error_should_retry is False
-        mock_responses.assert_awaited_once()
-        mock_chat.assert_not_awaited()
-
-    # After 3 Responses failures (1 above + 2 here), open circuit still refuses delta-only Chat fallback.
-    for call in (provider.chat, provider.chat_stream):
-        mock_responses.reset_mock()
-        mock_chat.reset_mock()
-        result = await call(
-            messages=[{"role": "user", "content": "summarize"}], model="gpt-5-chat",
-            provider_context=ProviderCallContext(
-                conversation_state=valid_state, requires_conversation_state=True,
-            ),
-        )
-        assert result.finish_reason == "error" and result.error_should_retry is False
-        mock_responses.assert_not_awaited()
-        mock_chat.assert_not_awaited()
-
     # 429 rate limit does NOT fall back to Chat Completions
     mock_chat = AsyncMock(return_value=_fake_chat_response("from chat"))
     mock_responses = AsyncMock(side_effect=_FakeResponsesError(429, "rate limit"))

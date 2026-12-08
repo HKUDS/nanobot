@@ -19,7 +19,6 @@ from loguru import logger
 
 from nanobot.agent import context as agent_context
 from nanobot.agent import model_presets as preset_helpers
-from nanobot.agent.archive_receipt import ARCHIVE_RECEIPT_KEY, ArchiveReceipt
 from nanobot.agent.autocompact import AutoCompact
 from nanobot.agent.automation_turns import AutomationTurnCoordinator, AutomationTurnError
 from nanobot.agent.context import ContextBuilder, PersistedPromptContextResolver, TranscriptInput
@@ -189,7 +188,6 @@ class TurnContext:
     pending_summary: SessionSummary | None = None
     summary_checkpoint: SessionSummaryCheckpoint | None = None
     provider_compaction_applied: bool = False
-    archive_receipt: ArchiveReceipt | None = None
 
     ephemeral: bool = False
     # SDK temporary turns use an isolated draft; gateway temporary chats retain owner state.
@@ -1242,7 +1240,6 @@ class AgentLoop:
                     execution_scope.continuation_prompt if execution_scope is not None else None
                 ),
                 provider_state=provider_state,
-                capture_archive_receipt=retain_session_state and not ephemeral,
                 llm_usage_source=source_from_request(
                     active_session_key,
                     channel=request_ctx.channel,
@@ -2206,7 +2203,6 @@ class AgentLoop:
         ctx.final_content = result.final_content
         ctx.all_messages = result.messages
         ctx.summary_checkpoint = result.summary_checkpoint
-        ctx.archive_receipt = result.archive_receipt
         ctx.provider_compaction_applied = result.provider_compaction_applied
         ctx.stop_reason = result.stop_reason
         ctx.failure_error_kind = result.failure_error_kind
@@ -2255,8 +2251,6 @@ class AgentLoop:
         self._clear_pending_user_turn(session)
         self._clear_runtime_checkpoint(session)
         if ctx.commit_session:
-            if ctx.archive_receipt is not None and not ctx.ephemeral:
-                session.metadata[ARCHIVE_RECEIPT_KEY] = ctx.archive_receipt
             await self.sessions.state.finish_turn(session)
         if not ctx.ephemeral:
             await self.runtime_event_publisher.session_turn_persisted(

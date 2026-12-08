@@ -11,7 +11,6 @@ import re
 import threading
 import weakref
 from contextlib import suppress
-from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Iterator, cast
@@ -19,16 +18,11 @@ from uuid import uuid4
 
 from loguru import logger
 
-from nanobot.agent.archive_receipt import match_archive_prefix
 from nanobot.config.paths import DREAM_CURSOR_PATH, MEMORY_CURSOR_PATH, MEMORY_JOURNAL_PATH
 from nanobot.events import NO_EVENTS, CompactionReason, ContextCompactionEvent, EventSink
 from nanobot.llm_usage.context import llm_usage_source
-from nanobot.providers.base import ProviderConversationState, RetryBudget
+from nanobot.providers.base import LLMUsage, ProviderConversationState, RetryBudget
 from nanobot.providers.conversation_state import ProviderConversationStateController
-from nanobot.providers.openai_responses.state import (
-    responses_state_context_tokens,
-    responses_state_covers_history,
-)
 from nanobot.session.manager import Session, SessionManager
 from nanobot.session.summary import is_summary_checkpoint, session_summary_from_metadata
 from nanobot.utils.gitstore import MEMORY_CONTENT_PATHS, MEMORY_WIKI_PATH, GitStore
@@ -660,15 +654,6 @@ class MemoryArchiver:
         self._get_tool_definitions = get_tool_definitions
         self._resolve_prompt_context = resolve_prompt_context
 
-    @staticmethod
-    def _leading_instruction_messages(history: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        instructions: list[dict[str, Any]] = []
-        for message in history:
-            if message.get("role") not in {"system", "developer"}:
-                break
-            instructions.append(dict(message))
-        return instructions
-
     async def archive(
         self,
         source_messages: list[dict[str, Any]],
@@ -681,7 +666,7 @@ class MemoryArchiver:
         input_token_budget: int | None = None,
         measured_prefix: MeasuredArchivePrefix | None = None,
         provider_state: ProviderConversationState | None = None,
-        require_provider_state: bool = True,
+        current_session: Session | None = None,
         persist: bool = True,
     ) -> str | None:
         """Generate a replacement checkpoint and optionally persist it."""
@@ -694,14 +679,23 @@ class MemoryArchiver:
             archive_count=len(source_messages),
         )
         prompt_message = {"role": "user", "content": prompt}
-        request_messages = [
-            *[dict(message) for message in history],
-            prompt_message,
-        ]
         provider_context = None
         state_controller: ProviderConversationStateController | None = None
         state_messages: list[dict[str, Any]] = []
         call_tools = request_tools
+        if current_session is not None:
+            provider_state = current_session.provider_state
+        if provider_state is not None and current_session is None:
+            # An in-flight native compaction has no portable replay.
+            instruction_messages: list[dict[str, Any]] = []
+            for message in history:
+                if message.get("role") not in {"system", "developer"}:
+                    break
+                instruction_messages.append(dict(message))
+            request_messages = [*instruction_messages, prompt_message]
+            call_tools = []
+        else:
+            request_messages = [*history, prompt_message]
         if provider_state is not None:
             state_controller = ProviderConversationStateController(
                 provider=runtime.provider,
@@ -715,15 +709,22 @@ class MemoryArchiver:
                 state_messages,
                 context_window_tokens=runtime.context_window_tokens,
             )
-            if provider_context is None or provider_context.conversation_state is None:
+            if current_session is None and (provider_context is None or provider_context.conversation_state is None):
                 raise ArchiveError("Cannot resume provider state for the archive request")
-            if require_provider_state:
-                # Delta-only compaction summaries have no portable transcript; a fallback must not discard the state.
-                request_messages = [*self._leading_instruction_messages(history), prompt_message]
-                provider_context = replace(provider_context, requires_conversation_state=True)
-                call_tools = []
-        if input_token_budget is not None and provider_context is None:
+        if input_token_budget is not None and (current_session is not None or provider_context is None):
             def count_archive_input() -> tuple[int, str]:
+                if current_session is not None:
+                    usage = LLMUsage.from_dict(current_session.metadata.get("_last_usage"))
+                    if usage and usage.context_tokens:
+                        # The last input excludes its assistant reply and the new summary instruction.
+                        start = next(
+                            (i for i in reversed(range(len(history))) if history[i].get("role") == "assistant"),
+                            len(history),
+                        )
+                        added, _ = estimate_prompt_tokens_chain(
+                            runtime.provider, runtime.model, request_messages[start:], None,
+                        )
+                        return usage.context_tokens + added, "previous context plus archive delta"
                 if (
                     measured_prefix is not None and measured_prefix.provider is runtime.provider
                     and measured_prefix.model == runtime.model and measured_prefix.tools == call_tools
@@ -808,12 +809,8 @@ class MemoryArchiver:
                     state_messages,
                     context_window_tokens=runtime.context_window_tokens,
                 )
-                if provider_context is None or provider_context.conversation_state is None:
-                    if require_provider_state:
-                        raise ArchiveError("Cannot resume provider state for archive tool-call recovery")
-                    state_controller = None
-                elif require_provider_state:
-                    provider_context = replace(provider_context, requires_conversation_state=True)
+                if current_session is None and (provider_context is None or provider_context.conversation_state is None):
+                    raise ArchiveError("Cannot resume provider state for archive tool-call recovery")
         if persist and summary != "(nothing)":
             self.store.append_history(summary, session_key=session_key)
         return summary
@@ -839,10 +836,10 @@ class MemoryArchiver:
         )
         if input_token_budget <= 0:
             raise ArchiveError("No input budget for the archive request")
-        # Budget the actual archive request, not a locally truncated history. A fitted
-        # suffix must never stand in for the full range being checkpointed.
         prefix = Session(
-            key=session.key, messages=session.messages[:archive_end], last_consolidated=session.last_archived,
+            key=session.key,
+            messages=list(session.messages[:archive_end]),
+            last_consolidated=session.last_archived,
         )
         history = await asyncio.to_thread(prefix.get_text_history)
         if not history:
@@ -859,32 +856,6 @@ class MemoryArchiver:
             workspace=workspace,
         )
         tools = self._get_tool_definitions()
-        state = session.provider_state
-        if (state is not None and archive_end == len(session.messages)
-                and runtime.provider.can_resume_conversation_state(state, runtime.model)
-                and await asyncio.to_thread(responses_state_covers_history, state, messages)):
-            # Keep the original input budget. If the native state cannot be sized
-            # safely, try the fully budgeted portable request instead.
-            used = responses_state_context_tokens(state)
-            prompt = render_template("agent/consolidator_archive.md", strip=True, archive_count=len(messages))
-            added, _ = await asyncio.to_thread(
-                estimate_prompt_tokens_chain, runtime.provider, runtime.model,
-                [*self._leading_instruction_messages(history_messages), {"role": "user", "content": prompt}],
-                None,
-            )
-            if used > 0 and used + added <= input_token_budget:
-                return await self.archive(
-                    messages, runtime=runtime, session_key=session.key, history=history_messages,
-                    request_tools=tools, provider_state=state, require_provider_state=False,
-                    input_token_budget=input_token_budget,
-                )
-        measured_prefix = None
-        match = await asyncio.to_thread(match_archive_prefix, session.metadata, runtime, history_messages, tools)
-        if match is not None:
-            from nanobot.agent.context_governance import MeasuredArchivePrefix
-
-            count, tokens = match
-            measured_prefix = MeasuredArchivePrefix(runtime.provider, runtime.model, history_messages[:count], tools, tokens)
         return await self.archive(
             messages,
             runtime=runtime,
@@ -892,7 +863,7 @@ class MemoryArchiver:
             history=history_messages,
             request_tools=tools,
             input_token_budget=input_token_budget,
-            measured_prefix=measured_prefix,
+            current_session=session if archive_end == len(session.messages) else None,
         )
 
 

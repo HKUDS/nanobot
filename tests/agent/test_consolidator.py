@@ -659,253 +659,34 @@ class TestCompactIdleSession:
         mock_provider.chat_stream_with_retry.assert_awaited_once()
 
     @pytest.mark.asyncio
-    async def test_idle_chat_replays_full_history_but_budgets_only_a_verified_delta(
-        self, tmp_path, mock_provider, runtime,
-    ):
-        from nanobot.agent.archive_receipt import ARCHIVE_RECEIPT_KEY, make_archive_receipt
+    @pytest.mark.parametrize("resume", [False, True])
+    async def test_idle_archive_uses_saved_context_count(self, tmp_path, mock_provider, runtime, resume):
+        from nanobot.providers.base import LLMUsage
 
         rc, _ = _make_real_consolidator(tmp_path)
-        runtime = replace(runtime, snapshot_signature=("endpoint",), context_window_tokens=4096)
-        mock_provider.provider_name = "chat"
-        session = rc.sessions.get_or_create("cli:chat")
+        runtime = replace(runtime, context_window_tokens=4096)
+        session = rc.sessions.get_or_create("cli:idle")
         session.add_message("user", " hello" * 6000)
-        prefix = _build_test_messages(history=session.get_text_history(), current_message=None)
-        session.metadata[ARCHIVE_RECEIPT_KEY] = make_archive_receipt(runtime, prefix, [], 2400)
         session.add_message("assistant", "answered")
+        # A tool loop can spend more than a window in total; only the final input counts.
+        call = LLMUsage.reported(input_tokens=2000, output_tokens=10)
+        session.metadata["_last_usage"] = (call + call).to_dict()
+        session.provider_state = _provider_state()
+        mock_provider.can_resume_conversation_state.return_value = resume
         rc.sessions.save(session)
         mock_provider.estimate_prompt_tokens.side_effect = lambda msgs, tools, model: (
-            (6000 if msgs[0]["role"] == "system" else 100), "provider",
+            (6000 if msgs[0]["role"] == "system" else 100), "test",
         )
         mock_provider.chat_stream_with_retry.return_value = LLMResponse(content="Checkpoint.")
 
-        # A changed system instruction must not inherit the old input measurement.
-        session.metadata["_last_summary"] = {"text": "changed", "last_active": session.updated_at.isoformat()}
-        with pytest.raises(ArchiveError, match="6000/"):
-            await rc.archive_session(session, archive_end=2, runtime=runtime)
-        mock_provider.chat_stream_with_retry.assert_not_awaited()
         assert await rc.compact_idle_session(session.key, runtime=runtime) == "Checkpoint."
         req = mock_provider.chat_stream_with_retry.await_args.kwargs
-        assert req["provider_context"] is None and req["messages"][:-2] == prefix
-        counted = mock_provider.estimate_prompt_tokens.call_args.args[0]
-        assert counted == req["messages"][-2:]
-        assert counted[0] == {"role": "assistant", "content": "answered"}
-
-    @pytest.mark.asyncio
-    async def test_idle_uses_only_a_native_state_covering_the_selected_history(
-        self, tmp_path, mock_provider, runtime,
-    ):
-        from nanobot.providers.openai_responses.converters import convert_messages
-
-        rc, _ = _make_real_consolidator(tmp_path)
-        tools = [{"type": "function", "function": {"name": "inspect"}}]
-        rc.archiver._get_tool_definitions.return_value = tools
-        session = Session(key="cli:native")
-        session.add_message("user", "first")
-        session.add_message("assistant", "done")
-        _, items = convert_messages(session.get_text_history())
-        state = _provider_state()
-        state.payload.update(items=items, context_tokens=100)
-        session.provider_state = state
-        mock_provider.can_resume_conversation_state.return_value = True
-        mock_provider.chat_stream_with_retry.return_value = LLMResponse(content="Checkpoint.")
-
-        async def request(end):
-            await rc.archive_session(session, archive_end=end, runtime=runtime)
-            return mock_provider.chat_stream_with_retry.await_args.kwargs
-
-        req = await request(2)
-        resumed = req["provider_context"].conversation_state
-        assert resumed.payload == state.payload
-        assert resumed.pending_messages == [{"role": "user", "content": _ARCHIVE_PROMPT}]
-        assert req["provider_context"].requires_conversation_state is False
-        # Full portable history and tools stay attached so prompt caches and fallbacks work cleanly.
-        assert [m["role"] for m in req["messages"]] == ["system", "user", "assistant", "user"]
-        assert req["tools"] == tools
-        assert not state.pending_messages
-        # An oversized native replay must not bypass the archive input budget.
-        state.payload["context_tokens"] = runtime.context_window_tokens
-        assert (await request(2))["provider_context"] is None
-        state.payload["context_tokens"] = 100
-
-        # Never use the state for a partial archive, a different endpoint, or a stale suffix.
-        assert (await request(1))["provider_context"] is None
-        mock_provider.can_resume_conversation_state.return_value = False
-        assert (await request(2))["provider_context"] is None
-        mock_provider.can_resume_conversation_state.return_value = True
-        session.add_message("user", "not in the saved state")
-        req = await request(3)
-        assert req["provider_context"] is None
-        assert req["messages"][-2]["content"] == "not in the saved state"
-
-    @pytest.mark.asyncio
-    async def test_idle_native_archive_gracefully_falls_back_while_compaction_summary_requires_state(
-        self, tmp_path,
-    ):
-        from unittest.mock import patch
-
-        from openai.types.chat import ChatCompletionChunk
-
-        from nanobot.config.schema import ModelPresetConfig
-        from nanobot.providers.fallback_provider import FallbackProvider
-        from nanobot.providers.model_api import ModelAPICapabilities
-        from nanobot.providers.model_options import ModelOptions
-        from nanobot.providers.openai_compat_provider import OpenAICompatProvider
-        from nanobot.providers.openai_responses.converters import convert_messages
-        from nanobot.providers.openai_responses.state import build_responses_state
-        from nanobot.providers.registry import find_by_name
-
-        class _FakeStream:
-            def __init__(self, items_iter):
-                self._items = items_iter
-
-            async def __aenter__(self):
-                return self
-
-            async def __aexit__(self, *_exc):
-                return False
-
-            def __aiter__(self):
-                async def _gen():
-                    for item in self._items:
-                        yield item
-
-                return _gen()
-
-            async def close(self):
-                pass
-
-        def fake_chat_stream(text: str):
-            chunk = ChatCompletionChunk.model_validate({
-                "id": "chatcmpl-stream",
-                "object": "chat.completion.chunk",
-                "created": 0,
-                "model": "test-model",
-                "choices": [{"index": 0, "finish_reason": "stop", "delta": {"content": text}}],
-                "usage": None,
-            })
-            return _FakeStream([chunk])
-
-        def fake_responses_stream(text: str):
-            events = [
-                {"type": "response.output_text.delta", "delta": text},
-                {
-                    "type": "response.completed",
-                    "response": {
-                        "status": "completed",
-                        "output": [{
-                            "type": "message", "role": "assistant", "status": "completed",
-                            "content": [{"type": "output_text", "text": text}],
-                        }],
-                        "usage": {"input_tokens": 120, "output_tokens": 10, "total_tokens": 130},
-                    },
-                },
-            ]
-            return _FakeStream(events)
-
-        rc, _ = _make_real_consolidator(tmp_path)
-        openai_spec = find_by_name("openai")
-        session = Session(key="cli:compat-routing")
-        session.add_message("user", "first")
-        session.add_message("assistant", "done")
-        _, items = convert_messages(session.get_text_history())
-
-        # 1. Idle archive keeps the full portable transcript alongside provider_state, so
-        # chat-only config, open Responses circuits, and route_reasoning changes all fall back cleanly.
-        for case in ("chat_only", "circuit_open", "reasoning_off"):
-            model = "gpt-4o" if case == "reasoning_off" else "gpt-5-chat"
-            mock_chat = AsyncMock(return_value=fake_chat_stream("Portable checkpoint."))
-            mock_responses = AsyncMock(side_effect=AssertionError("unexpected Responses call"))
-            with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI") as mock_client_cls:
-                mock_client_cls.return_value.chat.completions.create = mock_chat
-                mock_client_cls.return_value.responses.create = mock_responses
-                provider = OpenAICompatProvider(
-                    api_key="sk-test", default_model=model, spec=openai_spec,
-                    model_api=(
-                        ModelAPICapabilities(("chat_completions",), "chat_completions")
-                        if case == "chat_only" else None
-                    ),
-                )
-                if case == "circuit_open":
-                    for _ in range(3):
-                        provider._record_responses_failure(model, None)
-                state = build_responses_state(
-                    provider=provider._responses_state_provider(), model=model,
-                    input_items=items, output_items=[],
-                )
-                state.payload["context_tokens"] = 100
-                session.provider_state = state
-                rt = LLMRuntime.capture(provider, model, context_window_tokens=16384)
-                if case == "reasoning_off":
-                    rt = rt.with_model_options(ModelOptions(reasoning_effort="none"))
-                assert await rc.archive_session(session, archive_end=2, runtime=rt) == "Portable checkpoint."
-            mock_responses.assert_not_awaited()
-            mock_chat.assert_awaited_once()
-            sent_roles = [m["role"] for m in mock_chat.await_args.kwargs["messages"]]
-            assert sent_roles == ["system", "user", "assistant", "user"], case
-
-        # 2. When Responses routing IS active, prepare_responses_input replays prior_items directly.
-        mock_chat = AsyncMock(side_effect=AssertionError("unexpected Chat call"))
-        mock_responses = AsyncMock(return_value=fake_responses_stream("Native checkpoint."))
-        with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI") as mock_client_cls:
-            mock_client_cls.return_value.chat.completions.create = mock_chat
-            mock_client_cls.return_value.responses.create = mock_responses
-            routed = OpenAICompatProvider(api_key="sk-test", default_model="gpt-4o", spec=openai_spec)
-            state = build_responses_state(
-                provider=routed._responses_state_provider(), model="gpt-4o",
-                input_items=items, output_items=[],
-            )
-            state.payload["context_tokens"] = 100
-            session.provider_state = state
-            rt = LLMRuntime.capture(routed, "gpt-4o", context_window_tokens=16384).with_model_options(
-                ModelOptions(reasoning_effort="high"),
-            )
-            assert await rc.archive_session(session, archive_end=2, runtime=rt) == "Native checkpoint."
-        mock_chat.assert_not_awaited()
-        mock_responses.assert_awaited_once()
-        wire_input = mock_responses.await_args.kwargs["input"]
-        assert len(wire_input) == len(items) + 1
-        assert wire_input[-1]["content"][0]["text"] == _ARCHIVE_PROMPT
-
-        # 3. FallbackProvider: idle archive fails over cleanly with full history, while delta-only
-        # summarize_provider_compaction skips incompatible fallbacks.
-        primary = MagicMock(aclose=AsyncMock())
-        primary.provider_name = "openai"
-        primary.get_default_model.return_value = "gpt-5"
-        primary.generation = GenerationSettings(max_tokens=100)
-        primary.supports_images = True
-        primary.can_resume_conversation_state.return_value = True
-        primary.supports_native_compaction.return_value = False
-        primary._image_input_error.return_value = None
-        primary.chat_stream_with_retry = AsyncMock(
-            return_value=LLMResponse(content="upstream 503", finish_reason="error", error_status_code=503),
-        )
-        fallback = MagicMock(aclose=AsyncMock())
-        fallback.can_resume_conversation_state.return_value = False
-        fallback.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="Fallback checkpoint."))
-        wrapper = FallbackProvider(
-            primary=primary,
-            fallback_presets=[ModelPresetConfig(model="claude-sonnet-4-6")],
-            provider_factory=lambda _preset: fallback,
-        )
-        rt = LLMRuntime.capture(wrapper, "gpt-5", context_window_tokens=4096)
-        assert await rc.archive_session(session, archive_end=2, runtime=rt) == "Fallback checkpoint."
-        fb_req = fallback.chat_stream_with_retry.await_args.kwargs
-        assert fb_req["provider_context"].conversation_state is None
-        assert [m["role"] for m in fb_req["messages"]] == ["system", "user", "assistant", "user"]
-
-        fallback.chat_stream_with_retry.reset_mock()
-        fallback.aclose.reset_mock()
-        with pytest.raises(ArchiveError):
-            await rc.summarize_provider_compaction(
-                state,
-                [{"role": "system", "content": "sys"}, {"role": "user", "content": "first"}],
-                None,
-                runtime=rt,
-                session_key=session.key,
-                tools=[],
-            )
-        fallback.chat_stream_with_retry.assert_not_awaited()
-        fallback.aclose.assert_awaited_once()
+        assert req["messages"] == _build_test_messages(history=session.get_text_history(), current_message=_ARCHIVE_PROMPT)
+        assert mock_provider.estimate_prompt_tokens.call_args.args[0] == req["messages"][-2:]
+        if resume:
+            assert req["provider_context"].conversation_state.pending_messages == req["messages"][-1:]
+        else:
+            assert not req["provider_context"] or req["provider_context"].conversation_state is None
 
     @pytest.mark.asyncio
     async def test_idle_compaction_events_and_failure_preservation(

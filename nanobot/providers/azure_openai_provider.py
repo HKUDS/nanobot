@@ -30,7 +30,6 @@ from nanobot.providers.base import (
     LLMResponse,
     ProviderCallContext,
     ProviderConversationState,
-    RequiredConversationStateError,
 )
 from nanobot.providers.openai_responses import ResponsesBackend, responses_state_matches
 
@@ -196,9 +195,6 @@ class AzureOpenAIProvider(LLMProvider):
             sanitized_messages, state=sanitized_state,
             provider=self._responses_state_provider(), model=deployment,
             tools=tools, tool_choice=tool_choice,
-            requires_conversation_state=bool(
-                provider_context and provider_context.requires_conversation_state
-            ),
         )
         body = prepared.body
         body["max_output_tokens"] = max(1, max_tokens)
@@ -240,17 +236,15 @@ class AzureOpenAIProvider(LLMProvider):
         tool_choice: str | dict[str, Any] | None = None,
         provider_context: ProviderCallContext | None = None,
     ) -> LLMResponse:
+        body = self._build_body(
+            messages, tools, model, max_tokens, temperature,
+            reasoning_effort, tool_choice,
+            provider_context,
+        )
         try:
-            body = self._build_body(
-                messages, tools, model, max_tokens, temperature,
-                reasoning_effort, tool_choice,
-                provider_context,
-            )
             return await self._responses.sdk_request(
                 self._client, body, provider=self._responses_state_provider(),
             )
-        except RequiredConversationStateError as e:
-            return LLMResponse(content=str(e), finish_reason="error", error_should_retry=False)
         except Exception as e:
             return self._handle_error(e)
 
@@ -268,20 +262,19 @@ class AzureOpenAIProvider(LLMProvider):
         on_tool_call_delta: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
         provider_context: ProviderCallContext | None = None,
     ) -> LLMResponse:
+        body = self._build_body(
+            messages, tools, model, max_tokens, temperature,
+            reasoning_effort, tool_choice,
+            provider_context,
+        )
+        body["stream"] = True
+
         try:
-            body = self._build_body(
-                messages, tools, model, max_tokens, temperature,
-                reasoning_effort, tool_choice,
-                provider_context,
-            )
-            body["stream"] = True
             return await self._responses.sdk_request(
                 self._client, body, provider=self._responses_state_provider(),
                 on_content_delta=on_content_delta, on_thinking_delta=on_thinking_delta,
                 on_tool_call_delta=on_tool_call_delta,
             )
-        except RequiredConversationStateError as e:
-            return LLMResponse(content=str(e), finish_reason="error", error_should_retry=False)
         except Exception as e:
             return self._handle_error(e)
 

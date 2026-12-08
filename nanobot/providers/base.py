@@ -300,8 +300,6 @@ class ProviderCallContext:
     model_options: ModelOptions = ModelOptions()
     # A pre-request compactor must fit this budget before sending the pending input.
     compaction_input_budget: int | None = None
-    # An archive prompt can be delta-only, with no portable transcript to fall back to.
-    requires_conversation_state: bool = False
     # Owned by one retry chain, shared only by its provider attempts.
     compaction: ProviderCompactionEvents | None = field(default=None, repr=False, compare=False)
     on_native_compaction: Callable[[ProviderConversationState], Awaitable[None]] | None = field(
@@ -392,10 +390,6 @@ class LLMResponse:
 
 
 SYNTHETIC_USER_CONTENT = "(conversation continued)"
-
-
-class RequiredConversationStateError(ValueError):
-    """Raised when a delta-only request cannot resume its required state."""
 
 
 class LLMProvider(ABC):
@@ -1129,12 +1123,6 @@ class LLMProvider(ABC):
         """Opt-in continuation hook; ordinary providers delegate to ``chat``."""
         if self._chat_accepts_provider_context:
             kwargs["provider_context"] = provider_context
-        elif provider_context.requires_conversation_state:
-            return LLMResponse(
-                content="Provider cannot resume the required conversation state.",
-                finish_reason="error",
-                error_should_retry=False,
-            )
         return await self.chat(**kwargs)
 
     async def chat_stream_with_context(
@@ -1146,12 +1134,6 @@ class LLMProvider(ABC):
         """Streaming continuation hook with a context-free default."""
         if self._chat_accepts_provider_context:
             kwargs["provider_context"] = provider_context
-        elif provider_context.requires_conversation_state:
-            return LLMResponse(
-                content="Provider cannot resume the required conversation state.",
-                finish_reason="error",
-                error_should_retry=False,
-            )
         return await self.chat_stream(**kwargs)
 
     async def _observed_chat_attempt(self, kwargs: dict[str, Any], *, stream: bool) -> LLMResponse:
