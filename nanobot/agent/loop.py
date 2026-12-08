@@ -1540,6 +1540,7 @@ class AgentLoop:
                         msg,
                         pending_queue=pending,
                         delivery=delivery,
+                        session=session,
                     )
                     failure = await delivery.complete(response, publish_completion=True)
                     if response is not None and delivery.after_command_reply:
@@ -1738,6 +1739,7 @@ class AgentLoop:
         on_runtime_admitted: Callable[[LLMRuntime], Awaitable[None]] | None = None,
         attributes: Mapping[str, Any] | None = None,
         session: Session | None = None,
+        commit_session: bool = True,
     ) -> OutboundMessage | None:
         kind = TurnKind.USER if msg.is_user_input else TurnKind.SYSTEM
         if kind is TurnKind.SYSTEM:
@@ -1749,7 +1751,6 @@ class AgentLoop:
             key = session_key or msg.session_key
         if not self.subagents.accepts_result(msg, key):
             return None
-        commit_session = session is None or session.policy.persist
         if session is None:
             session = (await self.sessions.state.read(key)
                        if msg.require_existing_session or msg.session_generation is not None
@@ -2550,6 +2551,7 @@ class AgentLoop:
                             disabled_tools=session.policy.disabled_tools | _session_policy.disabled_tools,
                         )
                         kwargs["session"] = session
+                        kwargs["commit_session"] = session.policy.persist
                     if _run_extra_hooks_for_ephemeral:
                         kwargs["run_extra_hooks_for_ephemeral"] = True
                     if hooks is not None:
