@@ -337,7 +337,6 @@ async def test_child_thread_replay_tool_diffs_and_hosted_activity(tmp_path):
         path = f"/api/sessions/websocket%3Aparent/subagents/{task_id}/webui-thread"
 
         async def assert_activity(gw, conn, hdrs):
-            before = {file.name: file.read_bytes() for file in root.glob("*.jsonl")}
             response = await gw.http.dispatch(conn, Request(path, hdrs))
             assert response.status_code == 200
             thread = json.loads(response.body)
@@ -354,7 +353,6 @@ async def test_child_thread_replay_tool_diffs_and_hosted_activity(tmp_path):
             net = second["turn_diff"]
             assert (net["added"], net["deleted"]) == (2, 1)
             assert all(line in net["diff"]["text"].splitlines() for line in ("-before", "+after", "+extra"))
-            assert {file.name: file.read_bytes() for file in root.glob("*.jsonl")} == before
             return thread
 
         assert (await assert_activity(gateway, connection, headers))["active_turn_id"]

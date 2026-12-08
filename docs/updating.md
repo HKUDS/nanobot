@@ -91,7 +91,7 @@ If packages were already partially changed, use [Standalone recovery](#standalon
 ## Version Migration Notes
 
 <details>
-<summary>Upgrading to 0.5 from JSONL history or per-feature proxy URLs</summary>
+<summary>Upgrading to 0.5.1 or later from JSONL history or per-feature proxy URLs</summary>
 
 If your conversations already open from SQLite and your proxy uses `network.proxy` with per-feature `useProxy`, upgrade directly. Otherwise use **0.5.0** as a bridge:
 
@@ -100,7 +100,7 @@ If your conversations already open from SQLite and your proxy uses `network.prox
 3. If you used per-feature proxy URLs, verify the shared proxy and each feature's opt-in on 0.5.0, then save the config (for example, `nanobot onboard --refresh`). If your launcher sets these fields, update its environment too; saving a file does not rewrite service environment variables.
 4. Restart 0.5.0 and verify the same chats and proxy settings before upgrading to 0.5.1 or later. Keep your backup until verification is complete.
 
-Starting in 0.5.1, nanobot does not read, move or delete old JSONL files. If you skipped the bridge and see an empty history, stop and run 0.5.0 against a **copy of your pre-upgrade backup**; do not run an older binary against a newer SQLite database. A remaining per-feature proxy URL stops startup with instructions instead of silently switching to a direct connection.
+Starting in 0.5.1, nanobot does not read, move or delete old JSONL files. If you skipped the bridge and see an empty history, stop and run 0.5.0 against a **copy of your pre-upgrade backup**; do not run an older binary against a newer SQLite database. Old per-feature proxy URLs no longer configure routing or trigger a warning. If you require a proxy, verify `network.proxy` and each feature’s `useProxy` setting before starting the new version; otherwise it can connect directly.
 
 </details>
 

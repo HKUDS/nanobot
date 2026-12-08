@@ -299,20 +299,12 @@ def test_webui_session_list_preview_filtering_sorting_and_fallback_times(tmp_pat
     assert [row["key"] for row in rows] == ["websocket:old", "websocket:newer"]
     assert rows[0]["updated_at"] == "2026-06-05T10:00:00"
 
-    for idx, (filename, key, reader) in enumerate((
-        ("websocket_missing-time.jsonl", "websocket:missing-time", list_webui_sessions),
-        ("websocket_missing-time2.jsonl", "websocket:missing-time2", lambda m: m.list_sessions()),
-    )):
-        case_dir = tmp_path / f"fallback_time_{idx}"
-        legacy = case_dir / "sessions"
-        legacy.mkdir(parents=True)
-        (legacy / filename).write_text(
-            f'{{"_type": "metadata", "key": "{key}"}}\n'
-            '{"_type": "message", "role": "user", "content": "hello"}\n',
-            encoding="utf-8",
-        )
-        fallback_manager = SessionManager(case_dir)
-        items = reader(fallback_manager)
+    fallback_manager = SessionManager(tmp_path / "fallback_time")
+    key = "websocket:missing-time"
+    session = fallback_manager.get_or_create(key)
+    session.messages = [{"role": "user", "content": "hello"}]
+    fallback_manager.save(session)
+    for items in (list_webui_sessions(fallback_manager), fallback_manager.list_sessions()):
         assert len(items) == 1, key
         assert items[0]["key"] == key
         assert items[0]["created_at"] is not None

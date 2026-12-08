@@ -813,7 +813,7 @@ jobs:
       - name: Check out the real previous release for retained-volume acceptance
         uses: actions/checkout@v4
         with:
-          ref: 55265dcede0f97d79f2c68ad61aaa6164d4fe9b3 # v0.5.0, the JSONL and proxy bridge
+          ref: 55265dcede0f97d79f2c68ad61aaa6164d4fe9b3 # v0.5.0
           path: .docker-baseline
           persist-credentials: false
 

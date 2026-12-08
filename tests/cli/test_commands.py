@@ -906,13 +906,6 @@ def test_provider_login_proxy_resolution_and_flows(tmp_path: Path, monkeypatch) 
         assert active_path["path"] == config_path.resolve()
         assert captured["proxy"] == proxy
 
-        config_path.write_text(json.dumps({"providers": {"openaiCodex": {"proxy": proxy}}}), encoding="utf-8")
-        captured.clear()
-        result = runner.invoke(app, ["provider", "login", "openai-codex", "--config", str(config_path)])
-        assert result.exit_code == 1
-        assert "0.5.0" in result.stdout and proxy not in result.stdout
-        assert not captured
-
     # OpenAI Codex resolves proxy environment variable references.
     with monkeypatch.context() as mp:
         mp.setenv("CODEX_PROXY_FOR_TEST", proxy)

@@ -3,37 +3,9 @@ import json
 import httpx
 import pytest
 
-from nanobot.config.loader import ConfigLoadError, load_config, resolve_config_env_vars, save_config
+from nanobot.config.loader import load_config, resolve_config_env_vars, save_config
 from nanobot.config.network import NetworkConfig
 from nanobot.config.schema import Config
-
-
-def test_explicit_retired_proxy_requires_a_bridge_without_disclosing_values(tmp_path, monkeypatch):
-    address = "http://private-credential@localhost:7890"
-    for source, settings in (
-        ("file", {"tools": {"web": {"proxy": address}}}),
-        ("file", {"channels": {"discord": {"proxy": address}}}),
-        ("env", {"providers": {"openai": {"proxy": address}}}),
-        ("env-only", {"providers": {"openai": {"proxy": address}}}),
-    ):
-        path = tmp_path / source / "config.json"
-        path.parent.mkdir(exist_ok=True)
-        original = json.dumps(settings if source == "file" else {})
-        if source != "env-only":
-            path.write_text(original)
-        with monkeypatch.context() as mp:
-            if source != "file":
-                mp.setenv("NANOBOT_PROVIDERS", json.dumps(settings["providers"]))
-            with pytest.raises(ConfigLoadError, match=r"0\.4\.2") as caught:
-                load_config(path)
-            assert "private-credential" not in str(caught.value)
-            assert (path.read_text() if path.exists() else None) == (None if source == "env-only" else original)
-
-    config = Config.model_validate({
-        "providers": {"openai": {"proxy": ""}},
-        "channels": {"custom": {"proxy": "plugin-defined"}},
-    })
-    assert config.channels.custom == {"proxy": "plugin-defined"}
 
 
 def test_shared_proxy_validation_and_env_resolution(tmp_path, monkeypatch):

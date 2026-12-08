@@ -74,10 +74,6 @@ Restart-capable packages include `nanobot/update_contract.json`: schema version 
 
 Before advertising protocol 1, run preparation, frozen-worker and actual-gateway restart tests against packaged code; verify the declaration is in both sdist and wheel. Retain an ID only while its entire contract is supported; incompatible request, startup or activation behavior needs a new ID. Older updaters may install a future package only if protocols overlap. Missing, malformed or non-overlapping declarations must be refused before shutdown and require the installation owner's external update route.
 
-### Legacy history and proxy compatibility window
-
-0.5.0 is the last migration release for pre-SQLite model history, WebUI JSONL/segments and old per-feature proxy URLs. From 0.5.1 onward, keep SQLite schema upgrades, but do not restore file importers, proxy conversion or startup directory scans. See the [user upgrade path](./updating.md#version-migration-notes).
-
 ### OpenAI API selector compatibility window
 
 v0.4.0 and v0.4.1 included automatic conversion of `providers.openai.apiType` / `api_type`. The first release without conversion must note in its release notes that users can save old configuration with v0.4.1 and must update launcher environment variables separately.
@@ -204,7 +200,7 @@ Require normal and consecutive upgrades, skipped Preview, import/startup failure
 
 Compare configuration, canonical SQLite records, WebUI transcripts and pending `delivery/outbox.sqlite3` records separately. Cover canonical-only, display-only and mixed history without inventing canonical records for display-only chats; SQLite checkpoint byte changes alone are not data loss. Retain the protocol-1 parked-gateway regression across old/new protected-store inventories: no outbox initialization, migration or writes outside the old grant before activation. See the [update protocol](./update-protocol.md) for scope and lease requirements.
 
-Default baselines are labelled target-derived fixtures, not historical compatibility evidence. For release acceptance, add `--baseline-wheel <previously-accepted-wheel>` and repeat with supported stable and older Preview packages, including skipped Preview. Baseline feed transport is instrumented; the healthy target is unchanged. Use a genuine 0.5.0 baseline with populated SQLite history for 0.5.1 acceptance. To verify a pre-SQLite installation, first upgrade a copy to 0.5.0, compare canonical messages separately from displayed history, and use the migrated data for the next hop. Packages without this updater need separately recorded installation-owner bootstrap acceptance.
+Default baselines are labelled target-derived fixtures, not historical compatibility evidence. For release acceptance, add `--baseline-wheel <previously-accepted-wheel>` and repeat with supported stable and older Preview packages, including skipped Preview. Baseline feed transport is instrumented; the healthy target is unchanged. For 0.5.1 acceptance, start from 0.5.0 with populated SQLite history and verify canonical messages and displayed conversations separately after upgrading. Packages without this updater need separately recorded installation-owner bootstrap acceptance.
 
 Exercise consecutive updates in the same disposable account with existing conversations through each applicable owner: official installer, uv tool, pipx, ordinary pip venv and source. Check recorded constraints/options before/after, execute the offered command, verify the restarted gateway, append a message and start again. Policy refusal must leave installation unchanged; custom owner-reviewed updates do not prove automatic recovery. Container replacement requires a real engine and retained data volumes, not a mocked marker.
 

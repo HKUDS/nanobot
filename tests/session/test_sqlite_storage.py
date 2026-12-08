@@ -7,22 +7,8 @@ import time
 
 import pytest
 
-from nanobot.session.location import SessionLocation
 from nanobot.session.manager import Session, SessionManager
 from nanobot.session.sqlite_store import SessionConflictError
-
-
-def test_opening_sqlite_leaves_old_session_files_alone(tmp_path):
-    workspace = tmp_path / "workspace"
-    location = SessionLocation(workspace, sessions_root=tmp_path / "private")
-    old_files = [workspace / "sessions" / "old.jsonl", location.sessions_dir / "old.jsonl"]
-    for path in old_files:
-        path.parent.mkdir(exist_ok=True)
-        path.write_bytes(b"untouched pre-0.4 backup\n")
-    for _ in range(2):
-        manager = SessionManager(workspace, sessions_root=tmp_path / "private")
-        assert manager.read_session_snapshot("websocket:old") is None
-        assert all(path.read_bytes() == b"untouched pre-0.4 backup\n" for path in old_files)
 
 
 def test_sync_store_conflicts_rollback_and_version_tokens(tmp_path, monkeypatch):

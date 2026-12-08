@@ -102,8 +102,6 @@ HTTP, HTTPS, SOCKS5, and SOCKS5H URLs are accepted; individual integrations reta
 
 </details>
 
-Starting in 0.5.1, use `network.proxy` and opt individual features in with `useProxy`. A nonempty old per-feature proxy URL is rejected rather than silently bypassed. To migrate automatically, [save and verify your settings with 0.5.0 first](./updating.md#version-migration-notes). To migrate manually, choose one shared URL, opt in the intended features and remove the old URLs from the file and any launcher environment. If Discord used separate credentials, combine them in the shared URL; credential references in it remain references on disk.
-
 ## Environment Variables for Secrets
 
 Instead of storing secrets directly in `config.json`, you can use `${VAR_NAME}` references that are resolved from environment variables at startup:

@@ -23,8 +23,7 @@ def test_session_storage_isolation_and_config_root(
     session.add_message("user", "hello")
     manager.save(session)
 
-    workspace_sessions = workspace / "sessions"
-    assert not workspace_sessions.exists() or not any(workspace_sessions.glob("*.jsonl"))
+    assert not (workspace / "sessions").exists()
     marker = manager.sessions_dir / ".workspace"
     assert marker.read_text(encoding="utf-8").strip() == str(workspace.resolve())
     workspace_id = (workspace / ".nanobot" / "workspace-id").read_text(encoding="utf-8").strip()

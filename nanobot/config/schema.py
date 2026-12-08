@@ -29,7 +29,7 @@ from nanobot.agent.tools.web_config import (
 )
 from nanobot.agent.tools.web_config import WebToolsConfig
 from nanobot.config.home import get_default_workspace, get_selected_home_path
-from nanobot.config.network import NetworkConfig, reject_retired_proxy_urls
+from nanobot.config.network import NetworkConfig
 from nanobot.config.timezone import detect_system_timezone
 from nanobot.config_base import Base
 from nanobot.cron.types import CronSchedule
@@ -538,7 +538,6 @@ class Config(BaseSettings):
         if not isinstance(value, dict):
             return value
         settings = cast(dict[str, Any], value)
-        reject_retired_proxy_urls(settings)
         if "api" in settings:
             # Old installations saved this block even if they never ran serve.
             return {key: item for key, item in settings.items() if key != "api"}

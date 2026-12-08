@@ -1,33 +1,12 @@
 import os
 import re
-from typing import cast
 from urllib.parse import quote, urlsplit
 
 from pydantic import Field, field_validator
-from pydantic_core import PydanticCustomError
 
 from nanobot.config_base import Base
 
 _ENV_REF_PATTERN = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
-
-
-def reject_retired_proxy_urls(settings: dict[str, object]) -> None:
-    """Do not silently switch an installation from a configured proxy to direct access."""
-    def section(value: object) -> dict[str, object]:
-        return cast(dict[str, object], value) if isinstance(value, dict) else {}
-
-    providers = section(settings.get("providers"))
-    web = section(settings.get("tools")).get("web")
-    channels = section(settings.get("channels"))
-    legacy_channels = ("telegram", "discord", "slack", "matrix", "whatsapp")
-    for feature in (*providers.values(), web, *(channels.get(name) for name in legacy_channels)):
-        url = section(feature).get("proxy")
-        if isinstance(url, str) and url.strip():
-            raise PydanticCustomError(
-                "retired_proxy",
-                "Per-feature proxy URLs are no longer supported. Migrate with nanobot 0.5.0, "
-                "or set network.proxy and useProxy and remove the old proxy URL from your settings.",
-            )
 
 
 class NetworkConfig(Base):
