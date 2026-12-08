@@ -13,6 +13,7 @@ from acp.stdio import spawn_stdio_connection
 
 from nanobot.acp.agent import NanobotAgent
 from nanobot.acp.server import _Handshake, run_protocol
+from nanobot.acp.v1 import V1Agent
 from nanobot.acp.v2 import V2Agent
 from nanobot.sdk.types import RunResult, StreamEvent
 
@@ -25,7 +26,7 @@ INFO = {"name": "editor", "version": "1"}
 ])
 async def test_negotiate(supported, requested, selected):
     agent = NanobotAgent(SimpleNamespace())
-    router = _Handshake(agent, V2Agent(agent), supported)
+    router = _Handshake(V1Agent(agent), V2Agent(agent), supported)
     local, peer = memory_transport_pair()
     async with Connection(router, local, listening=False) as conn:
         router.conn = conn
@@ -96,8 +97,10 @@ async def test_v2_stdio_lifecycle(tmp_path):
         assert (await update("state_update"))["state"] == "running"
         chunk = await update("agent_message_chunk")
         assert chunk["content"] == {"type": "text", "text": "checking"}
-        assert (await update("tool_call_update"))["status"] == "in_progress"
-        assert (await update("tool_call_update"))["status"] == "completed"
+        started = await update("tool_call_update")
+        finished = await update("tool_call_update")
+        assert (started["toolCallId"], started["title"], started["status"]) == ("tool", "inspect", "in_progress")
+        assert (finished["toolCallId"], finished["status"]) == (started["toolCallId"], "completed")
         end = await update("agent_message_chunk")
         assert end["content"]["text"] == "go\na: file:///a" and end["messageId"] != chunk["messageId"]
         assert (await update("state_update"))["stopReason"] == "end_turn"

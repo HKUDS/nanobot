@@ -1,65 +1,70 @@
-"""Shared session and turn driver, exposed directly through ACP v1."""
+"""Session lifetime and streamed nanobot turns, independent of the wire dialect."""
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from contextlib import aclosing
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, Protocol
 from uuid import uuid4
 
-from acp import PROTOCOL_VERSION, RequestError
-from acp.interfaces import Client
-from acp.schema import (
-    AgentCapabilities,
-    AgentMessageChunk,
-    CloseSessionResponse,
-    Implementation,
-    InitializeResponse,
-    McpCapabilities,
-    NewSessionResponse,
-    PromptResponse,
-    ResourceContentBlock,
-    ResumeSessionResponse,
-    SessionCapabilities,
-    SessionCloseCapabilities,
-    TextContentBlock,
-    ToolCallProgress,
-    ToolCallStart,
-)
+from acp import RequestError
 from loguru import logger
 
-from nanobot import __version__
 from nanobot.acp.session_mcp import SessionMCP
 from nanobot.nanobot import Nanobot
 from nanobot.utils.cancellation import task_is_cancelling
+
+
+@dataclass(frozen=True)
+class ToolUpdate:
+    id: str
+    status: Literal["in_progress", "completed", "failed"]
+    title: str | None = None
+
+
+Emit = Callable[[str, str | ToolUpdate], Awaitable[None]]
+StopReason = Literal["end_turn", "max_turn_requests", "cancelled"]
+
+
+class _Text(Protocol):
+    text: str
+
+
+class _Link(Protocol):
+    name: str
+
+    @property
+    def uri(self) -> object: ...
+
+
+def prompt_text(blocks: list[object], text_type: type[_Text], link_type: type[_Link]) -> str:
+    parts: list[str] = []
+    for block in blocks:
+        if isinstance(block, text_type):
+            parts.append(block.text)
+        elif isinstance(block, link_type):
+            parts.append(f"{block.name}: {block.uri}")
+        else:
+            raise RequestError.invalid_params({"reason": "Expected text or resource links"})
+    message = "\n".join(parts)
+    if not message.strip():
+        raise RequestError.invalid_params({"reason": "Prompt is empty"})
+    return message
 
 
 class NanobotAgent:
     def __init__(self, bot: Nanobot, allow_client_mcp: bool = False) -> None:
         self.bot = bot
         self.allow_client_mcp = allow_client_mcp
-        self.sessions: dict[str, asyncio.Task[PromptResponse] | None] = {}
+        self.sessions: dict[str, asyncio.Task[StopReason] | None] = {}
         self._mcp: dict[str, SessionMCP] = {}
         self._known_sessions: set[str] = set()
         self._setup = asyncio.Lock()
-        self.initialized = False
         self._closed = False
 
-    def on_connect(self, conn: Client) -> None:
-        self.client = conn
-
-    async def initialize(self, protocol_version: int, **_: Any) -> InitializeResponse:
-        self.initialized = protocol_version >= PROTOCOL_VERSION
-        return InitializeResponse(
-            protocol_version=PROTOCOL_VERSION,
-            agent_info=Implementation(name="nanobot", version=__version__),
-            agent_capabilities=AgentCapabilities(
-                mcp_capabilities=McpCapabilities(http=True, sse=True) if self.allow_client_mcp else McpCapabilities(),
-                session_capabilities=SessionCapabilities(close=SessionCloseCapabilities()),
-            ),
-        )
-
     def _session_setup(self, cwd: str, mcp_servers: list[object] | None, kwargs: dict[str, Any]) -> SessionMCP | None:
-        if self._closed or not self.initialized:
+        if self._closed:
             raise RequestError.invalid_request({"reason": "Initialize the ACP connection first"})
         if mcp_servers and not self.allow_client_mcp:
             raise RequestError.invalid_params({"reason": "Use --allow-client-mcp only with a trusted ACP client"})
@@ -72,17 +77,17 @@ class NanobotAgent:
             })
         return SessionMCP(self.bot, mcp_servers, path) if mcp_servers else None
 
-    async def new_session(self, cwd: str, mcp_servers: list[object] | None = None, **kwargs: Any) -> NewSessionResponse:
+    async def new_session(self, cwd: str, mcp_servers: list[object] | None = None, **kwargs: Any) -> str:
         mcp = self._session_setup(cwd, mcp_servers, kwargs)
         session_id = uuid4().hex
         if mcp:
             self._mcp[session_id] = mcp
         self.sessions[session_id] = None
         self._known_sessions.add(session_id)
-        return NewSessionResponse(session_id=session_id)
+        return session_id
 
     async def resume_session(self, session_id: str, cwd: str, mcp_servers: list[object] | None = None,
-                             **kwargs: Any) -> ResumeSessionResponse:
+                             **kwargs: Any) -> None:
         async with self._setup:
             if session_id not in self._known_sessions:
                 raise RequestError.resource_not_found(session_id)
@@ -97,7 +102,6 @@ class NanobotAgent:
                 if mcp:
                     self._mcp[session_id] = mcp
             self.sessions.setdefault(session_id, None)
-            return ResumeSessionResponse()
 
     async def _close_session(self, session_id: str) -> None:
         if turn := self.sessions.pop(session_id, None):
@@ -113,10 +117,9 @@ class NanobotAgent:
                 await cleanup
                 raise
 
-    async def close_session(self, session_id: str, **_: Any) -> CloseSessionResponse:
+    async def close_session(self, session_id: str) -> None:
         async with self._setup:
             await self._close_session(session_id)
-        return CloseSessionResponse()
 
     async def aclose(self) -> None:
         async with self._setup:
@@ -125,32 +128,20 @@ class NanobotAgent:
                 await self._close_session(session_id)
             self._known_sessions.clear()
 
-    async def prompt(self, session_id: str, prompt: list[object], **_: Any) -> PromptResponse:
+    async def prompt(self, session_id: str, message: str, emit: Emit) -> StopReason:
         if self._closed or session_id not in self.sessions:
             raise RequestError.resource_not_found(session_id)
         if self.sessions[session_id] is not None:
             raise RequestError.invalid_request({"reason": "Wait for the current prompt to finish"})
 
-        parts: list[str] = []
-        for block in prompt:
-            if isinstance(block, TextContentBlock):
-                parts.append(block.text)
-            elif isinstance(block, ResourceContentBlock):
-                parts.append(f"{block.name}: {block.uri}")
-            else:
-                raise RequestError.invalid_params({"reason": "Expected text or resource links"})
-        message = "\n".join(parts)
-        if not message.strip():
-            raise RequestError.invalid_params({"reason": "Prompt is empty"})
-
-        turn = asyncio.create_task(self._turn(session_id, message))
+        turn = asyncio.create_task(self._turn(session_id, message, emit))
         self.sessions[session_id] = turn
         try:
             return await turn
         except asyncio.CancelledError:
             if task_is_cancelling():
                 raise
-            return PromptResponse(stop_reason="cancelled")
+            return "cancelled"
         except RequestError:
             raise
         except Exception:
@@ -160,16 +151,11 @@ class NanobotAgent:
             if self.sessions.get(session_id) is turn:
                 self.sessions[session_id] = None
 
-    async def cancel(self, session_id: str, **_: Any) -> None:
+    async def cancel(self, session_id: str) -> None:
         if (turn := self.sessions.get(session_id)) and not turn.cancelling():
             turn.cancel()
 
-    async def _turn(self, session_id: str, message: str) -> PromptResponse:
-        async def send_text(text: str) -> None:
-            await self.client.session_update(
-                session_id=session_id, update=AgentMessageChunk(content=TextContentBlock(text=text)),
-            )
-
+    async def _turn(self, session_id: str, message: str, emit: Emit) -> StopReason:
         streamed = False
         mcp = self._mcp.get(session_id)
         run = await self.bot.run_streamed(
@@ -179,23 +165,18 @@ class NanobotAgent:
         async with aclosing(run):
             async for event in run.stream_events():
                 if event.type == "text.delta" and event.delta:
-                    await send_text(event.delta)
+                    await emit(session_id, event.delta)
                     streamed = True
                 elif event.type == "text.completed" and event.resuming:
                     streamed = False
                 elif event.type == "tool.started" and event.tool_call_id:
-                    await self.client.session_update(session_id=session_id, update=ToolCallStart(
-                        tool_call_id=event.tool_call_id, title=event.name or "Tool", status="in_progress",
-                    ))
+                    await emit(session_id, ToolUpdate(event.tool_call_id, "in_progress", event.name or "Tool"))
                 elif event.type in ("tool.completed", "tool.failed") and event.tool_call_id:
-                    await self.client.session_update(session_id=session_id, update=ToolCallProgress(
-                        tool_call_id=event.tool_call_id,
-                        status="completed" if event.type == "tool.completed" else "failed",
-                    ))
+                    await emit(session_id, ToolUpdate(event.tool_call_id, "completed" if event.type == "tool.completed" else "failed"))
                     streamed = False  # A later, non-streamed final answer still needs delivery.
             result = await run.wait()
         if result.error:
             raise RequestError.internal_error({"reason": result.failure_error_kind or "Model request failed"})
         if result.content and not streamed:
-            await send_text(result.content)
-        return PromptResponse(stop_reason="max_turn_requests" if result.stop_reason == "max_iterations" else "end_turn")
+            await emit(session_id, result.content)
+        return "max_turn_requests" if result.stop_reason == "max_iterations" else "end_turn"

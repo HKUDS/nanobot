@@ -7,12 +7,13 @@ from acp import RequestError
 from acp.schema import ImageContentBlock, ResourceContentBlock, TextContentBlock
 
 from nanobot.acp.agent import NanobotAgent
+from nanobot.acp.v1 import V1Agent
 from nanobot.sdk.types import RunResult, StreamEvent
 
 
 async def test_session_admission_and_prompt_validation(tmp_path):
     bot = SimpleNamespace(runtime=SimpleNamespace(workspace=tmp_path), run_streamed=AsyncMock())
-    agent = NanobotAgent(bot)
+    agent = V1Agent(NanobotAgent(bot))
     with pytest.raises(RequestError, match="Invalid request"):
         await agent.new_session(str(tmp_path))
     await agent.initialize(1)
@@ -37,7 +38,7 @@ async def test_tool_progress_and_nonstreamed_final_answer(tmp_path):
 
     run = SimpleNamespace(stream_events=events, wait=AsyncMock(return_value=RunResult("Done")), aclose=AsyncMock())
     bot = SimpleNamespace(runtime=SimpleNamespace(workspace=tmp_path), run_streamed=AsyncMock(return_value=run))
-    agent = NanobotAgent(bot)
+    agent = V1Agent(NanobotAgent(bot))
     client = AsyncMock()
     agent.on_connect(client)
     await agent.initialize(1)
@@ -58,7 +59,7 @@ async def test_close_cancels_busy_session_without_reopening_it(tmp_path):
         entered.set()
         await asyncio.Future()
 
-    agent = NanobotAgent(SimpleNamespace(runtime=SimpleNamespace(workspace=tmp_path), run_streamed=blocking_run))
+    agent = V1Agent(NanobotAgent(SimpleNamespace(runtime=SimpleNamespace(workspace=tmp_path), run_streamed=blocking_run)))
     await agent.initialize(1)
     session = (await agent.new_session(str(tmp_path))).session_id
     prompt = [TextContentBlock(text="hello")]

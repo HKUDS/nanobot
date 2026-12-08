@@ -12,6 +12,7 @@ from acp.experimental import v2
 from pydantic import ValidationError
 
 from nanobot.acp.agent import NanobotAgent
+from nanobot.acp.v1 import V1Agent
 from nanobot.acp.v2 import V2Agent, WirePrompt
 
 if TYPE_CHECKING:
@@ -26,8 +27,8 @@ async def serve(bot: Nanobot, *, version: str = "auto", allow_client_mcp: bool =
 class _Handshake:
     """SDK 1.1.0's experimental router predates -32022 and repeat initialization."""
 
-    def __init__(self, agent: NanobotAgent, v2_agent: V2Agent, supported: list[int]) -> None:
-        self.agent, self.v2, self.supported = agent, v2_agent, supported
+    def __init__(self, v1_agent: V1Agent, v2_agent: V2Agent, supported: list[int]) -> None:
+        self.v1, self.v2, self.supported = v1_agent, v2_agent, supported
         self.conn: Connection
         self.handler: MethodHandler | None = None
         self.selected = 0
@@ -96,7 +97,7 @@ class _Handshake:
             if requested > selected:
                 init = {"protocolVersion": 1}
             InitializeRequest.model_validate(init)
-            _, handler = AgentSideConnection.attach(cast(Agent, self.agent), self.conn)
+            _, handler = AgentSideConnection.attach(cast(Agent, self.v1), self.conn)
         result = await handler("initialize", init, False)
         self.selected, self.handler = selected, handler
         return result
@@ -107,7 +108,7 @@ async def run_protocol(agent: NanobotAgent, version: str = "auto") -> None:
     if version not in {"auto", "1", "2"}:
         raise ValueError("ACP version must be auto, 1, or 2")
     v2_agent = V2Agent(agent)
-    router = _Handshake(agent, v2_agent, [1, 2] if version == "auto" else [int(version)])
+    router = _Handshake(V1Agent(agent), v2_agent, [1, 2] if version == "auto" else [int(version)])
     try:
         reader, writer = await stdio_streams(limit=50 * 1024 * 1024)
         async with Connection(router, writer, reader, listening=False) as conn:

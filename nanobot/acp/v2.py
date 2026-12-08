@@ -6,21 +6,17 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any, cast
+from typing import Annotated, Any
 from uuid import uuid4
 
 from acp import RequestError
-from acp import schema as v1
 from acp.experimental import v2
 from acp.experimental.v2 import schema as s
-from acp.interfaces import Client
 from loguru import logger
 from pydantic import Field, TypeAdapter
 
 from nanobot import __version__
-
-if TYPE_CHECKING:
-    from nanobot.acp.agent import NanobotAgent
+from nanobot.acp.agent import NanobotAgent, ToolUpdate, prompt_text
 
 
 class WirePrompt(s.PromptRequest):
@@ -57,10 +53,8 @@ class V2Agent:
 
     def on_connect(self, conn: v2.AgentSideConnection) -> None:
         self.client = conn
-        self.agent.on_connect(cast(Client, self))
 
     async def initialize(self, **_: Any) -> s.InitializeResponse:
-        await self.agent.initialize(1)
         caps = s.SessionCapabilities()
         if self.agent.allow_client_mcp:
             caps.mcp = s.McpCapabilities(stdio=s.McpStdioCapabilities(), http=s.McpHttpCapabilities())
@@ -78,9 +72,9 @@ class V2Agent:
 
     async def new_session(self, cwd: str, mcp_servers: list[object] | None = None,
                           additional_directories: list[str] | None = None, **_: Any) -> s.NewSessionResponse:
-        new = await self.agent.new_session(cwd, mcp_servers=mcp_servers, additional_directories=additional_directories)
-        self.sessions[new.session_id] = _Session(s.SessionInfo(cwd=cwd, session_id=new.session_id))
-        return s.NewSessionResponse(session_id=new.session_id)
+        session_id = await self.agent.new_session(cwd, mcp_servers=mcp_servers, additional_directories=additional_directories)
+        self.sessions[session_id] = _Session(s.SessionInfo(cwd=cwd, session_id=session_id))
+        return s.NewSessionResponse(session_id=session_id)
 
     async def list_sessions(self, cwd: str | None = None, cursor: str | None = None, **_: Any) -> s.ListSessionsResponse:
         if cursor is not None or (cwd is not None and not Path(cwd).is_absolute()):
@@ -143,16 +137,7 @@ class V2Agent:
         rec = self.sessions.get(session_id)
         if rec is None or not rec.active:
             raise _unknown(session_id)
-        blocks: list[v1.TextContentBlock | v1.ResourceContentBlock] = []
-        for block in prompt:
-            if isinstance(block, s.TextContentBlock):
-                blocks.append(v1.TextContentBlock(text=block.text))
-            elif isinstance(block, s.ResourceContentBlock):
-                blocks.append(v1.ResourceContentBlock(name=block.name, uri=str(block.uri)))
-            else:
-                raise RequestError.invalid_params({"reason": "Expected text or resource links"})
-        if not any(isinstance(block, v1.ResourceContentBlock) or block.text.strip() for block in blocks):
-            raise RequestError.invalid_params({"reason": "Prompt is empty"})
+        message = prompt_text(prompt, s.TextContentBlock, s.ResourceContentBlock)
         generation = rec.generation
         async with rec.changed:
             token = rec.waiting_keys.setdefault(key, object()) if key else None
@@ -176,10 +161,10 @@ class V2Agent:
             user = s.UserMessageUpdate(message_id=message_id, content=prompt)
             rec.history.append(user)
             rec.assistant_id = uuid4().hex
-            rec.turn = asyncio.create_task(self._run(rec, blocks, user, generation))
+            rec.turn = asyncio.create_task(self._run(rec, message, user, generation))
             return s.PromptResponse(message_id=message_id)
 
-    async def _run(self, rec: _Session, blocks: list[Any], user: s.UserMessageUpdate, generation: int) -> None:
+    async def _run(self, rec: _Session, message: str, user: s.UserMessageUpdate, generation: int) -> None:
         session_id = rec.info.session_id
         code = -32603
         try:
@@ -189,7 +174,7 @@ class V2Agent:
             if generation != rec.generation:
                 reason = "cancelled"
             else:
-                reason = (await self.agent.prompt(session_id, blocks)).stop_reason
+                reason = await self.agent.prompt(session_id, message, self._send)
         except Exception as exc:
             logger.exception("ACP v2 foreground work failed")
             reason = "error"
@@ -209,19 +194,16 @@ class V2Agent:
                 rec.turn = None
                 rec.changed.notify_all()
 
-    async def session_update(self, session_id: str, update: Any, **_: Any) -> None:
-        """Translate only the updates emitted by the shared prompt driver."""
+    async def _send(self, session_id: str, event: str | ToolUpdate) -> None:
         rec = self.sessions[session_id]
         async with rec.changed:
-            if isinstance(update, v1.AgentMessageChunk):
-                out = s.AgentMessageChunk(message_id=rec.assistant_id, content=s.TextContentBlock(text=update.content.text))
-            elif isinstance(update, (v1.ToolCallStart, v1.ToolCallProgress)):
-                out = s.SessionToolCallUpdate(tool_call_id=update.tool_call_id, status=update.status)
-                if update.title:
-                    out.title = update.title
-                rec.assistant_id = uuid4().hex  # The next assistant message follows the tool in the timeline.
+            if isinstance(event, str):
+                out = s.AgentMessageChunk(message_id=rec.assistant_id, content=s.TextContentBlock(text=event))
             else:
-                raise ValueError(f"Unsupported shared ACP update: {type(update).__name__}")
+                out = s.SessionToolCallUpdate(tool_call_id=event.id, status=event.status)
+                if event.title:
+                    out.title = event.title
+                rec.assistant_id = uuid4().hex  # The next assistant message follows the tool in the timeline.
             rec.history.append(out)
             await self.client.session_update(session_id, out)
 

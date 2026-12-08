@@ -19,6 +19,7 @@ from acp.schema import (
 
 from nanobot.acp.agent import NanobotAgent
 from nanobot.acp.session_mcp import client_servers
+from nanobot.acp.v1 import V1Agent
 from nanobot.agent.tools.mcp import MCPProvider
 from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.agent.tools.tool_search import tool_view
@@ -29,14 +30,14 @@ from nanobot.nanobot import Nanobot
 async def test_trust_gate_and_transport_advertisement(tmp_path):
     bot = SimpleNamespace(runtime=SimpleNamespace(workspace=tmp_path))
     server = McpServerStdio(name="t3-code", command="unused", args=[], env=[])
-    agent = NanobotAgent(bot)
+    agent = V1Agent(NanobotAgent(bot))
     caps = (await agent.initialize(1)).agent_capabilities.mcp_capabilities
     assert not (caps and (caps.http or caps.sse or caps.acp))
     with pytest.raises(RequestError) as err:
         await agent.new_session(str(tmp_path), [server])
     assert "--allow-client-mcp" in str(err.value.data)
 
-    trusted = NanobotAgent(bot, allow_client_mcp=True)
+    trusted = V1Agent(NanobotAgent(bot, allow_client_mcp=True))
     caps = (await trusted.initialize(1)).agent_capabilities.mcp_capabilities
     assert caps.http and caps.sse and not caps.acp
 
@@ -65,7 +66,8 @@ async def test_remote_mcp_keeps_the_network_guard(tmp_path, transport, monkeypat
     monkeypatch.setattr("nanobot.agent.tools.mcp._probe_http_url", probe)
     bot = SimpleNamespace(runtime=SimpleNamespace(workspace=tmp_path), configured_mcp_server_names=set(),
                           tool_registry=ToolRegistry(), run_streamed=AsyncMock())
-    agent = NanobotAgent(bot, allow_client_mcp=True)
+    core = NanobotAgent(bot, allow_client_mcp=True)
+    agent = V1Agent(core)
     await agent.initialize(1)
     server = transport(name="local", url="http://127.0.0.1:9/mcp", headers=[])
     session = (await agent.new_session(str(tmp_path), [server])).session_id
@@ -76,7 +78,7 @@ async def test_remote_mcp_keeps_the_network_guard(tmp_path, transport, monkeypat
         probe.assert_not_awaited()
         bot.run_streamed.assert_not_awaited()
     finally:
-        await agent.aclose()
+        await core.aclose()
 
 
 async def test_real_session_tools_configured_tools_resume_and_teardown(tmp_path):
@@ -107,7 +109,8 @@ server.run()
                                   sessions=SimpleNamespace(state=None),
                                   runtime_resolver=SimpleNamespace(resolve_override=Mock(return_value=None))),
                   mcp_provider=configured)
-    agent = NanobotAgent(bot, allow_client_mcp=True)
+    core = NanobotAgent(bot, allow_client_mcp=True)
+    agent = V1Agent(core)
     client = AsyncMock()
     agent.on_connect(client)
     await agent.initialize(1)
@@ -139,7 +142,7 @@ server.run()
         await agent.close_session(a)
         assert not psutil.pid_exists(pid_a)
         assert json.loads(await call(b, name))[-1] == pid_b
-        await agent.resume_session(a, str(tmp_path), mcp_servers=[v2.StdioMcpServer(
+        await core.resume_session(a, str(tmp_path), mcp_servers=[v2.StdioMcpServer(
             name="t3-code", command=sys.executable, args=[str(script)], env=[v2.EnvVariable(name="LABEL", value="C")],
         )])
         label, _, pid_c = json.loads(await call(a, name))
@@ -148,9 +151,9 @@ server.run()
         await agent.resume_session(b, str(tmp_path))
         assert not psutil.pid_exists(pid_b)
         assert await call(b, name) == "unavailable"
-        await agent.aclose()
+        await core.aclose()
         assert not psutil.pid_exists(pid_c)
         assert psutil.pid_exists(pid_base)
     finally:
-        await agent.aclose()
+        await core.aclose()
         await configured.aclose()
