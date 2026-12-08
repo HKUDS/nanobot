@@ -158,6 +158,7 @@ export function usePromptHistory(key: string | null, version: number, messages: 
     if (recheck) {
       if (generation && generation === recheck.target.generation) recheck.open();
       else {
+        activeSearch.current = recheck;
         setOperation("search");
         setError(HISTORY_CHANGED);
       }
@@ -366,7 +367,10 @@ export function usePromptHistory(key: string | null, version: number, messages: 
       }
     };
     open();
-    return cancel;
+    return () => {
+      if (activeSearch.current?.target === searchTarget) cancel();
+      else setTarget(current => current?.search ? null : current);
+    };
   }, [key, client, searchTarget, cancel, publishPages]);
 
   const first = pages[0]?.body.page;
@@ -427,7 +431,7 @@ export function usePromptHistory(key: string | null, version: number, messages: 
   const resolvedTarget = currentScope ? target : null;
   const resolvedLoading = currentScope && loading;
   const resolvedOperation = currentScope && (loading || error) ? operation : null;
-  const resolvedError = currentScope ? error ?? indexError : null;
+  const resolvedError = currentScope ? error ?? (loading ? null : indexError) : null;
 
   return useMemo(() => ({
     prompts,

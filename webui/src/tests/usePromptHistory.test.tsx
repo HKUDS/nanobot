@@ -133,6 +133,35 @@ it("marks the folded bubble for a matching live answer slice without reading his
   expect(api.fetchWebuiThread).not.toHaveBeenCalled();
 });
 
+it("does not report a failed search while only the independent prompt directory has failed", async () => {
+  const hit = { messageId: "a10", cursor: "10" };
+  vi.mocked(api.fetchPromptIndex).mockRejectedValue(new Error("Directory offline"));
+  let finish!: (body: WebuiThreadPersistedPayload) => void;
+  vi.mocked(api.fetchWebuiThread).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const { result } = renderHook(() => usePromptHistory("a", 1, latest, undefined, hit), { wrapper: wrapper() });
+  await act(async () => {});
+  expect(result.current.operation).toBe("search");
+  expect(result.current.loading).toBe(true);
+  expect(result.current.error).toBeNull();
+  await act(async () => finish(page(10)));
+  expect(result.current.target?.id).toBe("a10");
+  expect(result.current.operation).toBeNull();
+  expect(result.current.error).toBe("Directory offline");
+});
+
+it("does not cancel a user's subsequent page read when the pane loses its search selection", async () => {
+  const initialProps: { selection?: api.SearchMessageTarget } = { selection: { messageId: "a10", cursor: "10" } };
+  const { result, rerender } = renderHook(({ selection }) => usePromptHistory("a", 1, latest, undefined, selection),
+    { initialProps, wrapper: wrapper(false) });
+  await waitFor(() => expect(result.current.target?.id).toBe("a10"));
+  let finish!: (body: WebuiThreadPersistedPayload) => void;
+  vi.mocked(api.fetchWebuiThread).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  act(() => result.current.older());
+  rerender({ selection: undefined });
+  await act(async () => finish(page(9)));
+  expect(result.current.window?.messages[0].id).toBe("u9");
+});
+
 it("asks for a new selection, not a retry, when the selected history no longer exists", async () => {
   vi.mocked(api.fetchWebuiThread).mockResolvedValueOnce(null);
   const hit = { messageId: "a10", generation: "original", cursor: "10" };

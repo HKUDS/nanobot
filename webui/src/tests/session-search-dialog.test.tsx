@@ -263,6 +263,21 @@ describe("SessionSearchDialog", () => {
     expect(select).toHaveBeenCalledWith(session(2).key, { messageId: hit.messageId, cursor: hit.cursor });
   });
 
+  it("keeps a slow history scan when catalog recency reorders the same conversations", async () => {
+    let finish!: (response: Response) => void;
+    const fetch = vi.fn<typeof globalThis.fetch>(() => new Promise<Response>(resolve => { finish = resolve; }));
+    vi.stubGlobal("fetch", fetch);
+    const props = { open: true, getToken: () => "test", activeKey: null, loading: false, onSelect: vi.fn(), onOpenChange: vi.fn() };
+    const view = render(<SessionSearchDialog {...props} sessions={[session(1), session(2)]} />);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "needle" } });
+    await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+    view.rerender(<SessionSearchDialog {...props} sessions={[session(1), { ...session(2), updatedAt: "2026-01-01" }]} />);
+    expect(fetch.mock.calls[0][1]?.signal?.aborted).toBe(false);
+    expect(fetch).toHaveBeenCalledOnce();
+    await act(async () => finish(Response.json({ matches: [{ chatId: "chat-1", messageId: "m", cursor: "c", preview: "needle" }] })));
+    expect(screen.getByText("Chat 1")).toBeVisible();
+  });
+
   it("keeps the keyboard-selected conversation when cold matches arrive ahead of it", async () => {
     let finish!: (response: Response) => void;
     const fetch = vi.fn(() => new Promise<Response>(resolve => { finish = resolve; }));
