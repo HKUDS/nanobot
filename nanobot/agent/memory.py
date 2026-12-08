@@ -634,12 +634,27 @@ _ARCHIVE_TOOL_RESULT = (
 )
 _ARCHIVE_LENGTH_CONTINUATION_PROMPT = (
     "Your previous checkpoint was cut off by the output token limit. "
-    "Continue immediately from where it stopped, finish only the remaining high-priority "
-    "`- [mark] fact` lines concisely, and do not repeat lines already written."
+    "Continue immediately from where it stopped (or cleanly rewrite the incomplete final line as a "
+    "`- [mark] fact`), finish only the remaining high-priority `- [mark] fact` lines concisely, "
+    "and do not repeat earlier complete lines."
 )
 _ARCHIVE_CONCISE_RETRY_NOTE = (
     "Keep reasoning brief and emit the concise `- [mark] fact` checkpoint immediately."
 )
+
+
+def _is_complete_checkpoint_line(line: str) -> bool:
+    """Return True when a truncated segment's final line looks structurally complete."""
+    stripped = line.strip()
+    if not stripped.startswith("- ["):
+        return False
+    if "]" not in stripped[3:]:
+        return False
+    if stripped.count("(") > stripped.count(")") or stripped.count("[") > stripped.count("]"):
+        return False
+    if stripped.count("`") % 2 != 0:
+        return False
+    return stripped[-1] in ".。!?!)`\"'"
 
 
 def _join_archive_segments(parts: list[str]) -> str:
@@ -658,7 +673,17 @@ def _join_archive_segments(parts: list[str]) -> str:
             and not chunk.startswith("\n")
             and chunk.lstrip().startswith("- [")
         ):
-            result += "\n" + chunk.lstrip()
+            next_bullet = chunk.lstrip()
+            if "\n" in result:
+                prefix, tail = result.rsplit("\n", 1)
+                if _is_complete_checkpoint_line(tail):
+                    result = f"{result}\n{next_bullet}"
+                else:
+                    result = f"{prefix}\n{next_bullet}"
+            elif _is_complete_checkpoint_line(result):
+                result = f"{result}\n{next_bullet}"
+            else:
+                result = next_bullet
         else:
             result += chunk
     return result

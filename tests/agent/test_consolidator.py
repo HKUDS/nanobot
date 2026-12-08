@@ -564,6 +564,27 @@ class TestConsolidatorArchiveErrorHandling:
         )
         assert store.read_unprocessed_history(since_cursor=0)[0]["content"] == salvaged
 
+        # 2b. Continuation that restarts with a fresh bullet replaces an orphan/incomplete tail line
+        restart_dir = tmp_path / "length_restart_bullet"
+        restart_dir.mkdir()
+        consolidator, _ = _make_consolidator(restart_dir)
+        mock_provider.chat_stream_with_retry.reset_mock()
+        mock_provider.chat_stream_with_retry.side_effect = [
+            LLMResponse(
+                content="- [permanent] Never execute samples locally.\n-",
+                finish_reason="length",
+            ),
+            LLMResponse(
+                content="- [permanent] Avoid speculative wording.\n- [durable] cut mid-line",
+                finish_reason="length",
+            ),
+        ]
+        restarted = await _archive(consolidator, sample_messages, high_effort_runtime)
+        assert restarted == (
+            "- [permanent] Never execute samples locally.\n"
+            "- [permanent] Avoid speculative wording."
+        )
+
         # 3. Continuation error (e.g. context_window_exceeded) still salvages complete lines from attempt 1
         err_salvage_dir = tmp_path / "length_err_salvage"
         err_salvage_dir.mkdir()
