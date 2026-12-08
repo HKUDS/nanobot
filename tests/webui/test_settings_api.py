@@ -1547,7 +1547,7 @@ def test_settings_payload_transcription_providers(
         assert payload["transcription"]["enabled"] is True
         assert payload["transcription"]["provider"] == "openai"
         assert payload["transcription"]["provider_configured"] is True
-        assert payload["transcription"]["model"] == "whisper-1"
+        assert payload["transcription"]["model"] == "gpt-transcribe"
         assert payload["transcription"]["language"] == "en"
 
     # OpenRouter, SiliconFlow, Xiaomi MIMO, and AssemblyAI transcription providers

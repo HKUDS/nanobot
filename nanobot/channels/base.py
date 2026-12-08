@@ -62,7 +62,7 @@ class BaseChannel(ABC):
         self._running = False
 
     async def transcribe_audio(self, file_path: str | Path) -> str:
-        """Transcribe an audio file via Whisper (OpenAI or Groq). Returns empty string on failure."""
+        """Transcribe an audio file with the configured provider. Returns empty string on failure."""
         try:
             from nanobot.audio.transcription import (
                 resolve_transcription_config,

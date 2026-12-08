@@ -1029,8 +1029,8 @@ async def test_transcription_providers_api_base_and_language_handling(tmp_path: 
     )
     assert custom_provider.api_url == "http://override/v1/audio/transcriptions"
 
-    for idx, (provider_cls, language) in enumerate(
-        [(_GroqProvider, "ko"), (_OpenAIProvider, "en")]
+    for idx, (provider_cls, language, field) in enumerate(
+        [(_GroqProvider, "ko", "language"), (_OpenAIProvider, "en", "languages[]")]
     ):
         case_dir = tmp_path / f"with_lang_{idx}"
         case_dir.mkdir()
@@ -1045,7 +1045,7 @@ async def test_transcription_providers_api_base_and_language_handling(tmp_path: 
             result = await provider_cls(api_key="k", language=language).transcribe(audio)
 
         assert result == "hello", f"{provider_cls.__name__} language={language}"
-        assert captured["files"]["language"] == (None, language)
+        assert captured["files"][field] == (None, language)
 
     for idx, provider_cls in enumerate([_GroqProvider, _OpenAIProvider]):
         case_dir = tmp_path / f"no_lang_{idx}"
@@ -1062,6 +1062,7 @@ async def test_transcription_providers_api_base_and_language_handling(tmp_path: 
 
         assert result == "hello", f"{provider_cls.__name__} without language"
         assert "language" not in captured["files"]
+        assert "languages[]" not in captured["files"]
 
 
 def test_cli_channels_login_and_status_with_custom_config(
