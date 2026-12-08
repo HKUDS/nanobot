@@ -1176,3 +1176,93 @@ async def test_restored_system_sources_next_turn_and_out_of_turn_compaction(
         replay_boundary = next(row for row in replay["events"] if row.get("event") == "context_compaction")
         assert replay_boundary["context_graph"] == boundary["context_graph"]
         assert replay_boundary["context_snapshot"] == boundary["context_snapshot"]
+
+
+@pytest.mark.parametrize("reason", ["manual", "idle"])
+async def test_out_of_turn_compaction_refreshes_context_estimate(
+    history, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reason: str,
+) -> None:
+    from agent.session_helpers import make_agent_loop, run_session
+
+    from nanobot.bus.events import InboundMessage
+    from nanobot.bus.outbound_events import ProgressEvent, TurnEndEvent
+    from nanobot.context_sources import PromptSource, PromptSourcesEvent, record_source
+    from nanobot.events import ModelRequestEvent
+    from nanobot.file_references import source_receipt
+    from nanobot.providers.base import GenerationSettings, LLMProvider, LLMResponse
+
+    chat, window = "compact-estimate", 128_000
+    key = f"websocket:{chat}"
+    channel = _channel(history.sessions)
+    provider = MagicMock(spec=LLMProvider, aclose=AsyncMock())
+    provider.generation = GenerationSettings(max_tokens=100)
+
+    async def summarize(**_kwargs):
+        record_source(tmp_path / "archive-only.md", "Not part of the system prompt.")
+        return LLMResponse(content="Summary.")
+
+    provider.chat_stream_with_retry = AsyncMock(side_effect=summarize)
+    memory = tmp_path / "memory" / "MEMORY.md"
+    memory.parent.mkdir()
+    old, new = "Old memory. " * 200, "Shorter memory."
+    memory.write_text(old, encoding="utf-8")
+    session = await history.sessions.state.get(key)
+    session.add_message("user", "Remember this.")
+    session.add_message("assistant", "Noted.")
+    await history.sessions.state.finish_turn(session)
+    metadata = await history.metadata(chat, {"webui_turn_id": "before-compact"})
+    for event in (
+        PromptSourcesEvent((), (PromptSource(memory, old),)),
+        ProgressEvent(tool_events=[{
+            "name": "read_file", "phase": "end", "call_id": "read",
+            "arguments": {"path": str(tmp_path / "notes.py")}, "result": "1| print('old')",
+        }]),
+        ModelRequestEvent("req", "run", 1, "completed", context_window_tokens=window),
+        TurnEndEvent(),
+    ):
+        await channel.send(OutboundMessage("websocket", chat, "", metadata=metadata, event=event))
+
+    memory.write_text(new, encoding="utf-8")
+    loop = make_agent_loop(
+        bus=channel.bus, provider=provider, workspace=tmp_path, model="test",
+        context_window_tokens=window, session_manager=history.sessions, session_ttl_minutes=1,
+    )
+    connection = _RecordingConnection()
+    channel._attach(cast(Any, connection), chat)
+    try:
+        if reason == "manual":
+            await run_session(loop, InboundMessage(
+                "websocket", "user", chat, "/compact",
+                metadata=await history.metadata(chat, {"webui_turn_id": "compact-turn"}),
+            ))
+        else:
+            # Exercise the idle route without a timer or a live user turn.
+            monkeypatch.setattr(loop.auto_compact, "_is_expired", lambda *_args: True)
+            await loop.auto_compact._archive(key, runtime=loop.llm_runtime())
+        while channel.bus.outbound_size:
+            msg = await channel.bus.consume_outbound()
+            if isinstance(msg.event, PromptSourcesEvent):
+                assert msg.event.sources == ()
+            assert not isinstance(msg.event, ModelRequestEvent)
+            await channel.send(msg)
+        while True:
+            boundary = json.loads(await asyncio.wait_for(connection.sent.get(), timeout=2))
+            if boundary.get("phase") == "succeeded":
+                break
+        assert boundary["event"] == "context_compaction" and boundary["reason"] == reason
+        provider.chat_stream_with_retry.assert_awaited_once()
+        assert new in provider.chat_stream_with_retry.call_args.kwargs["messages"][0]["content"]
+
+        snapshot = boundary["context_snapshot"]
+        nodes = {node["name"]: node for node in snapshot["graph"]["nodes"]}
+        assert nodes["MEMORY.md"]["tokens"] == source_receipt(memory, new)["tokens"]
+        assert "notes.py" not in nodes
+        assert snapshot["estimated_tokens"] == sum(
+            node["tokens"] for node in nodes.values() if node["state"] == "loaded"
+        )
+        assert snapshot["context_window_tokens"] == window
+        [replayed] = [event for event in history.build(key)["events"] if event.get("phase") == "succeeded"]
+        assert replayed["context_snapshot"] == snapshot
+    finally:
+        await channel._cleanup_connection(cast(Any, connection))
+        await loop.aclose()
