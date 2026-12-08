@@ -3,10 +3,10 @@
 import asyncio
 from contextlib import aclosing
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 from uuid import uuid4
 
-from acp import PROTOCOL_VERSION, Agent, RequestError, run_agent
+from acp import PROTOCOL_VERSION, RequestError
 from acp.interfaces import Client
 from acp.schema import (
     AgentCapabilities,
@@ -14,9 +14,11 @@ from acp.schema import (
     CloseSessionResponse,
     Implementation,
     InitializeResponse,
+    McpCapabilities,
     NewSessionResponse,
     PromptResponse,
     ResourceContentBlock,
+    ResumeSessionResponse,
     SessionCapabilities,
     SessionCloseCapabilities,
     TextContentBlock,
@@ -26,15 +28,21 @@ from acp.schema import (
 from loguru import logger
 
 from nanobot import __version__
+from nanobot.acp_mcp import SessionMCP
 from nanobot.nanobot import Nanobot
 from nanobot.utils.cancellation import task_is_cancelling
 
 
 class NanobotAgent:
-    def __init__(self, bot: Nanobot) -> None:
+    def __init__(self, bot: Nanobot, allow_client_mcp: bool = False) -> None:
         self.bot = bot
+        self.allow_client_mcp = allow_client_mcp
         self.sessions: dict[str, asyncio.Task[PromptResponse] | None] = {}
+        self._mcp: dict[str, SessionMCP] = {}
+        self._known_sessions: set[str] = set()
+        self._setup = asyncio.Lock()
         self.initialized = False
+        self._closed = False
 
     def on_connect(self, conn: Client) -> None:
         self.client = conn
@@ -45,15 +53,16 @@ class NanobotAgent:
             protocol_version=PROTOCOL_VERSION,
             agent_info=Implementation(name="nanobot", version=__version__),
             agent_capabilities=AgentCapabilities(
+                mcp_capabilities=McpCapabilities(http=True, sse=True) if self.allow_client_mcp else McpCapabilities(),
                 session_capabilities=SessionCapabilities(close=SessionCloseCapabilities()),
             ),
         )
 
-    async def new_session(self, cwd: str, mcp_servers: list[object] | None = None, **kwargs: Any) -> NewSessionResponse:
-        if not self.initialized:
+    def _session_setup(self, cwd: str, mcp_servers: list[object] | None, kwargs: dict[str, Any]) -> SessionMCP | None:
+        if self._closed or not self.initialized:
             raise RequestError.invalid_request({"reason": "Initialize the ACP connection first"})
-        if mcp_servers:
-            raise RequestError.invalid_params({"reason": "Configure MCP servers in nanobot, not the ACP client"})
+        if mcp_servers and not self.allow_client_mcp:
+            raise RequestError.invalid_params({"reason": "Use --allow-client-mcp only with a trusted ACP client"})
         if any(kwargs.get(key) for key in ("additional_directories", "system_prompt", "config_options")):
             raise RequestError.invalid_params({"reason": "Unsupported session options"})
         path = Path(cwd)
@@ -61,19 +70,63 @@ class NanobotAgent:
             raise RequestError.invalid_params({
                 "reason": "Open the nanobot workspace or start nanobot acp --workspace <project>",
             })
+        return SessionMCP(self.bot, mcp_servers, path) if mcp_servers else None
+
+    async def new_session(self, cwd: str, mcp_servers: list[object] | None = None, **kwargs: Any) -> NewSessionResponse:
+        mcp = self._session_setup(cwd, mcp_servers, kwargs)
         session_id = uuid4().hex
+        if mcp:
+            self._mcp[session_id] = mcp
         self.sessions[session_id] = None
+        self._known_sessions.add(session_id)
         return NewSessionResponse(session_id=session_id)
 
-    async def close_session(self, session_id: str, **_: Any) -> CloseSessionResponse:
+    async def resume_session(self, session_id: str, cwd: str, mcp_servers: list[object] | None = None,
+                             **kwargs: Any) -> ResumeSessionResponse:
+        async with self._setup:
+            if session_id not in self._known_sessions:
+                raise RequestError.resource_not_found(session_id)
+            mcp = self._session_setup(cwd, mcp_servers, kwargs)
+            old = self._mcp.get(session_id)
+            # Resume supplies the complete current list; an absent list revokes previous servers and credentials.
+            if (mcp.servers if mcp else {}) != (old.servers if old else {}):
+                if self.sessions.get(session_id) is not None:
+                    raise RequestError.invalid_request({"reason": "Wait for the current prompt to finish"})
+                # Stop admitting prompts until old connections have been torn down.
+                await self._close_session(session_id)
+                if mcp:
+                    self._mcp[session_id] = mcp
+            self.sessions.setdefault(session_id, None)
+            return ResumeSessionResponse()
+
+    async def _close_session(self, session_id: str) -> None:
         if turn := self.sessions.pop(session_id, None):
             if not turn.cancelling():
                 turn.cancel()
             await asyncio.gather(turn, return_exceptions=True)
+        if mcp := self._mcp.pop(session_id, None):
+            # EOF can cancel a session/close handler. Join the provider teardown before releasing ownership.
+            cleanup = asyncio.create_task(mcp.aclose())
+            try:
+                await asyncio.shield(cleanup)
+            except asyncio.CancelledError:
+                await cleanup
+                raise
+
+    async def close_session(self, session_id: str, **_: Any) -> CloseSessionResponse:
+        async with self._setup:
+            await self._close_session(session_id)
         return CloseSessionResponse()
 
+    async def aclose(self) -> None:
+        async with self._setup:
+            self._closed = True
+            for session_id in list(self._known_sessions):
+                await self._close_session(session_id)
+            self._known_sessions.clear()
+
     async def prompt(self, session_id: str, prompt: list[object], **_: Any) -> PromptResponse:
-        if session_id not in self.sessions:
+        if self._closed or session_id not in self.sessions:
             raise RequestError.resource_not_found(session_id)
         if self.sessions[session_id] is not None:
             raise RequestError.invalid_request({"reason": "Wait for the current prompt to finish"})
@@ -104,7 +157,7 @@ class NanobotAgent:
             logger.exception("ACP prompt failed")
             raise RequestError.internal_error({"reason": "nanobot could not complete the prompt; check stderr"}) from None
         finally:
-            if session_id in self.sessions:
+            if self.sessions.get(session_id) is turn:
                 self.sessions[session_id] = None
 
     async def cancel(self, session_id: str, **_: Any) -> None:
@@ -118,8 +171,10 @@ class NanobotAgent:
             )
 
         streamed = False
+        mcp = self._mcp.get(session_id)
         run = await self.bot.run_streamed(
             message, session_key=f"acp:{session_id}", channel="acp", chat_id=session_id,
+            tools=await mcp.ready() if mcp else None,
         )
         async with aclosing(run):
             async for event in run.stream_events():
@@ -146,7 +201,8 @@ class NanobotAgent:
         return PromptResponse(stop_reason="max_turn_requests" if result.stop_reason == "max_iterations" else "end_turn")
 
 
-async def serve(bot: Nanobot) -> None:
+async def serve(bot: Nanobot, *, version: str = "auto", allow_client_mcp: bool = False) -> None:
+    from nanobot.acp_protocol import run_protocol
+
     async with bot:
-        # Implement only supported routes; inheriting the SDK Protocol would register its empty stubs too.
-        await run_agent(cast(Agent, NanobotAgent(bot)))
+        await run_protocol(NanobotAgent(bot, allow_client_mcp=allow_client_mcp), version)

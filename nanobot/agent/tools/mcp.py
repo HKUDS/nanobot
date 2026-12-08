@@ -1808,6 +1808,12 @@ def _tool_prefix(server_name: str) -> str:
     return _sanitize_name(f"mcp_{server_name}_")
 
 
+def mcp_server_name_conflicts(name: str, existing: Iterable[str]) -> bool:
+    """Flattened tool names cannot distinguish 'a' + 'b_read' from 'a_b' + 'read'."""
+    prefix = _tool_prefix(name)
+    return any(prefix.startswith(other) or other.startswith(prefix) for other in map(_tool_prefix, existing))
+
+
 def _tool_belongs_to_server(tool: Tool | None, tool_name: str, server_name: str) -> bool:
     if isinstance(tool, _MCPWrapperBase):
         return getattr(tool, "_server_name", None) == server_name

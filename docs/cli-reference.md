@@ -73,9 +73,13 @@ For example, add this to Zed's `settings.json`, replace the path with your proje
 }
 ```
 
-Choose **nanobot** for a new agent thread. You can send text and resource links, see replies and tool status as they arrive, and cancel a turn. Each thread has its own conversation. Closing a thread does not delete its saved nanobot history; reopening saved threads through ACP is not supported yet.
+Choose **nanobot** for a new agent thread. You can send text and resource links, see replies and tool status as they arrive, and cancel a turn. Each thread has its own conversation. With v2, editors can list and resume threads created by the running ACP process. Closing a thread does not delete its saved nanobot history, but a new ACP process cannot reopen that history.
 
-The project must match the launched workspace. Omit `--workspace` to use the workspace from your nanobot configuration. If the editor cannot find `nanobot`, use the full executable path. Only connect trusted local clients: tools run under nanobot’s configured permissions, without editor approval prompts. Configure MCP servers in nanobot and turn off editor-provided MCP servers for this agent. Image, audio, and embedded file contents are not accepted.
+The project must match the launched workspace. Omit `--workspace` to use the workspace from your nanobot configuration. If the editor cannot find `nanobot`, use the full executable path. By default, the editor and nanobot negotiate ACP v1 or v2 Preview. To pin a version, add `--acp-version 1` or `--acp-version 2` to the agent arguments.
+
+MCP servers configured in nanobot remain available. To let a **trusted editor** add its own servers for a session, start nanobot with `--allow-client-mcp`. This grants the editor permission to launch MCP commands as your OS user; leave it off for clients you do not trust. Without it, turn off editor-provided MCP servers for this agent. Tools run under nanobot’s configured permissions without editor approval prompts.
+
+For **T3 Code**, choose **Settings → Providers → Add provider → Show more → Local ACP command**. Set the executable to `nanobot` and add `acp`, `--allow-client-mcp`, `--workspace`, and the absolute project path as four separate arguments. This lets T3 supply its own tools without changing your nanobot configuration.
 
 ### Updating
 

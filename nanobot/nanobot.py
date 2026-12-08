@@ -88,6 +88,16 @@ class Nanobot:
         self.memory = MemoryClient(loop)
         self.runtime = RuntimeClient(loop)
 
+    @property
+    def tool_registry(self) -> ToolRegistry:
+        """Live tools (including configured MCP) available to the default agent loop."""
+        return self._loop.tools
+
+    @property
+    def configured_mcp_server_names(self) -> set[str]:
+        """Reserved server names, including configured servers not yet connected."""
+        return self._mcp_provider.configured_server_names if self._mcp_provider is not None else set()
+
     @classmethod
     def from_config(
         cls,
@@ -228,8 +238,9 @@ class Nanobot:
         hooks: list[AgentHook] | None = None,
         model: str | None = None,
         model_preset: str | None = None,
+        tools: ToolRegistry | None = None,
     ) -> RunStream:
-        """Start a streamed run and return a handle for events and final result."""
+        """Start a streamed run, optionally with a tool registry scoped to this turn."""
         override_runtime = self._resolve_override(model, model_preset)
         queue: asyncio.Queue[StreamEvent | object] = asyncio.Queue(maxsize=256)
         emitter = SDKStreamEmitter(queue)
@@ -277,6 +288,8 @@ class Nanobot:
                 on_stream=_on_stream,
                 on_stream_end=_on_stream_end,
             )
+            if tools is not None:
+                kwargs["tools"] = tools
             kwargs["on_runtime_admitted"] = _emit_run_started
             try:
                 result = await self._execute_turn(message, kwargs, override_runtime, stream_hooks)
