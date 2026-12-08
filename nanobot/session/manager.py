@@ -119,16 +119,12 @@ class Session:
             self.metadata = {}
         if not isinstance(cast(object, self.provider_state), ProviderConversationState):
             self.provider_state = None
-        offset = cast(object, self._message_offset)
-        if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
-            self._message_offset = 0
-        total_messages = self._message_offset + len(self.messages)
         # An out-of-range offset (corrupt metadata) would hide all history; reset it.
         last_consolidated = cast(object, self.last_consolidated)
         if (
             isinstance(last_consolidated, bool)
             or not isinstance(last_consolidated, int)
-            or not self._message_offset <= last_consolidated <= total_messages
+            or not self._message_offset <= last_consolidated <= self.total_message_count
         ):
             self.last_consolidated = self._message_offset
 
@@ -186,6 +182,12 @@ class Session:
         }
         self.last_archived = boundary
 
+    def replay_messages(self, *, end: int | None = None) -> list[dict[str, Any]]:
+        """Raw unarchived records up to an optional global message boundary."""
+        start = self.last_archived - self._message_offset
+        stop = None if end is None else end - self._message_offset
+        return self.messages[start:stop]
+
     def get_history(
         self,
         max_messages: int = 0,
@@ -217,8 +219,7 @@ class Session:
         view: Literal["model", "text", "public"],
     ) -> list[dict[str, Any]]:
         include_runtime_context = view != "public"
-        replay_start = max(0, self.last_archived - self._message_offset)
-        replayable = self.messages[replay_start:]
+        replayable = self.replay_messages()
         if max_messages <= 0:
             start_idx = 0
         else:

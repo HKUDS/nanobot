@@ -2354,8 +2354,7 @@ class AgentLoop:
         input_persisted_early: bool = False,
         store_images: bool = True,
     ) -> None:
-        replay_start = max(0, session.last_archived - session.message_offset)
-        replay_messages = session.messages[replay_start:]
+        replay_messages = session.replay_messages()
         declared_tool_call_ids = {
             str(tc["id"])
             for m in replay_messages

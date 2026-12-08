@@ -295,7 +295,9 @@ async def test_turn_tool_selection_and_privacy_offload(tmp_path, monkeypatch) ->
                 await loop.sessions.state.register_transient(key)
             else:
                 await loop.sessions.state.get(key)
-                await loop.sessions.state.set_policy(key, SessionPolicy(log_content=privacy != "quiet"))
+                policy = SessionPolicy(log_content=privacy != "quiet")
+                await loop.sessions.state.set_policy(key, policy)
+                assert loop.sessions.state.peek_identity(key).policy == policy
             secret = "synthetic-private-query-测试"
             text = "synthetic-private-result-" * 1000
             image = {"type": "image_url", "image_url": {"url": "data:image/png;base64,c3ludGhldGlj"}}

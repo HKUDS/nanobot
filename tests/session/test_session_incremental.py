@@ -212,19 +212,14 @@ async def test_owner_reuses_worker_connections_and_closes_them_after_drain(tmp_p
     assert all(thread_id != threading.get_ident() for _, thread_id in closed)
 
 
-async def test_replay_window_lifecycle_conflicts_eviction_compaction_and_cold_blobs(
-    tmp_path, monkeypatch,
-):
+async def test_cold_turn_and_second_compaction_keep_compressed_prefix_untouched(tmp_path, monkeypatch):
     from datetime import datetime, timedelta
 
     from nanobot.session import sqlite_archive
-    from nanobot.session.manager import Session
 
-    # 1. Replay draft preserves preview/visible_updated_at, survives cache eviction and metadata
-    #    updates without reading archived rows, and never exposes partial views through peek().
-    manager = SessionManager(tmp_path / "lifecycle")
+    manager = SessionManager(tmp_path)
     key = "websocket:archived"
-    seeded = Session(key=key)
+    seeded = manager.get_or_create(key)
     for i in range(40):
         seeded.add_message("user" if i % 2 == 0 else "assistant", f"old {i} " + ("z" * 300))
     seeded.commit_summary_checkpoint("Summary 1")
@@ -247,7 +242,7 @@ async def test_replay_window_lifecycle_conflicts_eviction_compaction_and_cold_bl
         inflated.append(text)
         return text
 
-    reopened = SessionManager(tmp_path / "lifecycle")
+    reopened = SessionManager(tmp_path)
     state = reopened.state
     try:
         with monkeypatch.context() as mp:
@@ -271,16 +266,17 @@ async def test_replay_window_lifecycle_conflicts_eviction_compaction_and_cold_bl
             # Even after cache eviction with no external writes, next turn draft commits cleanly.
             draft2 = await state.read_replay(key)
             assert draft2 is not None
-            with state._cache_lock:
-                state._snapshots.clear()
+            reopened.invalidate(key)
             draft2.add_message("assistant", "next a")
             await state.finish_turn(draft2)
 
             # Second compaction advances last_archived without reading archived prefix.
             await state.commit_summary(draft2, "Summary 2", archive_end=draft2.total_message_count)
+            with pytest.raises(SessionConflictError):
+                await state.commit_summary(draft2, "obsolete summary", archive_end=draft2.total_message_count)
 
         # Archived rows 0..39 were never inflated during replay/save/delivery/compaction.
-        assert not any("old 0 " in text for text in inflated)
+        assert not any("old " in text for text in inflated)
 
         stored = reopened.read_session_snapshot(key)
         assert stored is not None
@@ -295,42 +291,36 @@ async def test_replay_window_lifecycle_conflicts_eviction_compaction_and_cold_bl
     finally:
         await state.aclose()
 
-    # 2. Version conflict: external edit to an archived row rejects an open replay draft.
-    conflict_dir = tmp_path / "external_conflict"
-    m1 = SessionManager(conflict_dir)
-    s1 = Session(key="chat:conflict")
-    for i in range(10):
-        s1.add_message("user", f"msg {i}")
-    s1.commit_summary_checkpoint("Summary")
-    s1.add_message("user", "tail")
-    m1.save(s1)
 
-    m2 = SessionManager(conflict_dir)
-    draft = await m2.state.read_replay("chat:conflict")
-    assert draft is not None and draft.message_offset == 10
-    ext = m1.get_or_create("chat:conflict")
-    ext.messages[0]["content"] = "externally edited archived row"
-    m1.save(ext)
-    await m2.state.update_metadata("chat:conflict", {"title": "after external"})
-    draft.add_message("assistant", "stale reply")
-    with pytest.raises(SessionConflictError):
-        await m2.state.finish_turn(draft)
-    assert (await m2.state.read("chat:conflict")).messages[0]["content"] == "externally edited archived row"
+@pytest.mark.parametrize("external", [False, True], ids=["same_owner", "other_owner"])
+async def test_archived_edit_rejects_open_replay_turn(tmp_path, external):
+    writer = SessionManager(tmp_path)
+    seed = writer.get_or_create("chat:conflict")
+    seed.add_message("user", "old")
+    seed.commit_summary_checkpoint("summary")
+    seed.add_message("user", "tail")
+    writer.save(seed)
+    state = SessionManager(tmp_path).state
+    try:
+        turn = await state.get_replay(seed.key)
+        edit = writer.get_or_create(seed.key) if external else await state.get(seed.key)
+        edit.messages[0]["content"] = "edited prefix"
+        if external:
+            writer.save(edit)
+        else:
+            await state.finish_turn(edit)
+        await state.update_metadata(seed.key, {"title": "after edit"})
+        turn.add_message("assistant", "stale reply")
+        with pytest.raises(SessionConflictError):
+            await state.finish_turn(turn)
+        assert (await state.get(seed.key)).messages == edit.messages
+    finally:
+        await state.aclose()
 
-    # 3. Version conflict: in-process full draft editing an archived row rejects open replay draft.
-    replay_draft = await m2.state.read_replay("chat:conflict")
-    full_draft = await m2.state.read("chat:conflict")
-    assert replay_draft is not None and full_draft is not None
-    full_draft.messages[0]["content"] = "in-process edited archived row"
-    await m2.state.finish_turn(full_draft)
-    replay_draft.add_message("assistant", "stale against full edit")
-    with pytest.raises(SessionConflictError):
-        await m2.state.finish_turn(replay_draft)
-    await m2.state.aclose()
 
-    # 4. Corrupt out-of-range last_archived falls back to full load and clamps to 0.
-    corrupt_mgr = SessionManager(tmp_path / "corrupt")
-    corrupt = Session(key="chat:corrupt")
+async def test_invalid_archive_boundary_keeps_history_on_cold_and_cached_reads(tmp_path):
+    corrupt_mgr = SessionManager(tmp_path)
+    corrupt = corrupt_mgr.get_or_create("chat:corrupt")
     corrupt.add_message("user", "keep me")
     corrupt_mgr.save(corrupt)
     with sqlite3.connect(corrupt_mgr._store.path) as db:
@@ -340,4 +330,25 @@ async def test_replay_window_lifecycle_conflicts_eviction_compaction_and_cold_bl
     assert reloaded.message_offset == 0
     assert reloaded.last_archived == 0
     assert [m["content"] for m in reloaded.messages] == ["keep me"]
+    warm = await corrupt_mgr.state.get_replay(corrupt.key)
+    assert warm.message_offset == 0
+    assert warm.messages == reloaded.messages
     await corrupt_mgr.state.aclose()
+
+
+async def test_open_replay_turn_merges_deliveries_without_a_revision_limit(tmp_path):
+    manager = SessionManager(tmp_path)
+    seed = manager.get_or_create("chat:archived")
+    seed.add_message("user", "archived")
+    seed.commit_summary_checkpoint("summary")
+    manager.save(seed)
+    state = manager.state
+    try:
+        turn = await state.get_replay(seed.key)
+        for index in range(65):
+            await state.record_delivery(seed.key, str(index), {}, expected_generation=seed.generation)
+        turn.add_message("assistant", "turn reply")
+        await state.finish_turn(turn)
+        assert [m["content"] for m in turn.messages[1:]] == [*map(str, range(65)), "turn reply"]
+    finally:
+        await state.aclose()

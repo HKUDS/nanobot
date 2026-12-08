@@ -7,9 +7,10 @@ import threading
 from collections.abc import Callable, Generator, Iterator, Sequence
 from concurrent.futures import CancelledError
 from contextlib import closing, contextmanager, suppress
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Literal, TypeVar, cast
+from typing import Any, TypeVar, cast
 from uuid import uuid4
 
 from nanobot.providers.base import ProviderConversationState
@@ -331,58 +332,14 @@ class SqliteSessionStore:
                 metadata[kind] = values
         return metadata
 
-    def load(
-        self,
-        key: str,
-        *,
-        history: bool | Literal["replay"] = True,
-        start_position: int | None = None,
-    ) -> Session | None:
+    def load(self, key: str, *, history: bool = True) -> Session | None:
         with self.transaction(write=False) as db:
             row = db.execute("SELECT * FROM sessions WHERE key=?", (key,)).fetchone()
             if row is None:
                 return None
             last_archived = int(row["last_archived"])
-            message_offset = 0
-            messages: list[dict[str, Any]] = []
-            if not history:
-                pass
-            elif history == "replay":
-                target_offset = (
-                    last_archived
-                    if start_position is None
-                    else min(last_archived, max(0, start_position))
-                )
-                loaded_suffix = False
-                if target_offset > 0:
-                    has_prefix = bool(db.execute(
-                        """SELECT EXISTS(SELECT 1 FROM messages WHERE session_key=? AND position=0)
-                              AND EXISTS(SELECT 1 FROM messages WHERE session_key=? AND position=?)""",
-                        (key, key, target_offset - 1),
-                    ).fetchone()[0])
-                    if has_prefix:
-                        suffix_rows = db.execute(
-                            "SELECT position, record FROM messages WHERE session_key=? AND position>=? ORDER BY position",
-                            (key, target_offset),
-                        ).fetchall()
-                        if (
-                            all(int(item[0]) == target_offset + idx for idx, item in enumerate(suffix_rows))
-                            and last_archived <= target_offset + len(suffix_rows)
-                        ):
-                            message_offset = target_offset
-                            messages = [_object(item[1]) for item in suffix_rows]
-                            loaded_suffix = True
-                if not loaded_suffix:
-                    messages = [_object(item[0]) for item in db.execute(
-                        "SELECT record FROM messages WHERE session_key=? ORDER BY position", (key,),
-                    )]
-            else:
-                messages = [_object(item[0]) for item in db.execute(
-                    "SELECT record FROM messages WHERE session_key=? ORDER BY position", (key,),
-                )]
             session = Session(
                 key=key,
-                messages=messages,
                 created_at=datetime.fromisoformat(row["created_at"]),
                 updated_at=datetime.fromisoformat(row["updated_at"]),
                 metadata=self._metadata(db, key, row["metadata"]),
@@ -391,12 +348,35 @@ class SqliteSessionStore:
                     _object(row["provider_state"])
                 ) if row["provider_state"] is not None else None,
                 revision=row["revision"], generation=row["generation"], persisted=True,
-                _message_offset=message_offset,
             )
-            if not history:
-                # A header carries the real offset even though history was not requested.
-                session.last_archived = last_archived
-            return session
+            # Headers have no messages against which to validate the archive boundary.
+            session.last_archived = last_archived
+            return self.load_message_window(session, 0) if history else session
+
+    def load_message_window(self, header: Session, offset: int) -> Session:
+        """Attach messages from the same read transaction as the header."""
+        key = header.key
+        with self.transaction(write=False) as db:
+            if offset > 0 and db.execute(
+                """SELECT EXISTS(SELECT 1 FROM messages WHERE session_key=? AND position=0)
+                      AND EXISTS(SELECT 1 FROM messages WHERE session_key=? AND position=?)""",
+                (key, key, offset - 1),
+            ).fetchone()[0]:
+                messages: list[dict[str, Any]] = []
+                for position, record in db.execute(
+                    "SELECT position, record FROM messages WHERE session_key=? AND position>=? ORDER BY position",
+                    (key, offset),
+                ):
+                    if position != offset + len(messages):
+                        break
+                    messages.append(_object(record))
+                else:
+                    if header.last_archived <= offset + len(messages):
+                        return replace(header, messages=messages, _message_offset=offset)
+            # A missing anchor or inconsistent suffix must not hide valid history.
+            return replace(header, messages=[_object(row[0]) for row in db.execute(
+                "SELECT record FROM messages WHERE session_key=? ORDER BY position", (key,),
+            )])
 
     def has_unarchived_messages(self, key: str) -> bool:
         """Check the indexed suffix without loading the archived transcript."""
@@ -479,7 +459,6 @@ class SqliteSessionStore:
             raise ValueError("invalid message suffix boundary")
         records = [_encode(message) for message in session.messages[message_start - offset:]]
         provider = _encode(session.provider_state.to_private_record()) if session.provider_state else None
-        full_summary = None if offset else self._message_list_summary(session)
         with self.transaction() as db:
             row = db.execute(
                 "SELECT revision, generation, preview, visible_updated_at FROM sessions WHERE key=?",
@@ -496,20 +475,11 @@ class SqliteSessionStore:
                 ) VALUES (?, ?, ?, '{}', NULL, 0, 0, ?, '', '', NULL)""", (
                     session.key, session.created_at.isoformat(), session.updated_at.isoformat(), session.generation,
                 ))
-                existing_preview, existing_visible = "", None
-            elif row[0] != session.revision or row[1] != session.generation:
+            elif row["revision"] != session.revision or row["generation"] != session.generation:
                 raise SessionConflictError("session history changed")
-            else:
-                existing_preview = str(row[2] or "")
-                existing_visible = cast(str | None, row[3])
-            preview, last_visible = (
-                full_summary
-                if full_summary is not None
-                else self._message_list_summary(
-                    session,
-                    existing_preview=existing_preview,
-                    existing_visible=existing_visible,
-                )
+            preview, last_visible = self._message_list_summary(
+                session, existing_preview=row["preview"] if row and offset else "",
+                existing_visible=row["visible_updated_at"] if row and offset else None,
             )
             db.execute("UPDATE sessions SET updated_at=?, provider_state=?, last_archived=?, revision=revision+1, preview=?, visible_updated_at=? WHERE key=?", (
                 session.updated_at.isoformat(), provider, session.last_archived,

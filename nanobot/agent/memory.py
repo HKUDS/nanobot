@@ -1075,13 +1075,11 @@ class MemoryArchiver:
         input_token_budget: int,
     ) -> str | None:
         """Archive a captured session prefix without mutating the session."""
-        offset = session.message_offset
-        local_start = session.last_archived - offset
-        local_end = archive_end - offset
-        if not 0 <= local_start <= local_end <= len(session.messages):
+        if not session.message_offset <= session.last_archived <= archive_end <= session.total_message_count:
             raise ArchiveError("Archive range is outside the loaded message window")
+        records = session.replay_messages(end=archive_end)
         messages = [
-            message for message in session.messages[local_start:local_end]
+            message for message in records
             if not message.get("_command") and not is_summary_checkpoint(message)
         ]
         if not messages:
@@ -1094,7 +1092,7 @@ class MemoryArchiver:
             raise ArchiveError("No input budget for the archive request")
         prefix = Session(
             key=session.key,
-            messages=list(session.messages[local_start:local_end]),
+            messages=records,
             last_consolidated=0,
         )
         history = await asyncio.to_thread(prefix.get_text_history)
@@ -1272,8 +1270,7 @@ class Consolidator:
             await self.sessions.state.discard(session_key)
             session = await self.sessions.state.get_replay(session_key)
 
-            archive_start = session.last_archived
-            messages_to_archive = list(session.messages[archive_start - session.message_offset:])
+            messages_to_archive = session.replay_messages()
             has_new_messages = any(
                 not message.get("_command") and not is_summary_checkpoint(message)
                 for message in messages_to_archive
@@ -1285,7 +1282,7 @@ class Consolidator:
             await events.emit(
                 ContextCompactionEvent(compaction_id=compaction_id, phase="started", notify=notify, reason=reason),
             )
-            archive_end = archive_start + len(messages_to_archive)
+            archive_end = session.total_message_count
             try:
                 source_scope = (
                     capture_sources() if events.accepts(PromptSourcesEvent) else nullcontext()

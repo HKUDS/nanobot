@@ -1604,7 +1604,7 @@ def test_heartbeat_empty_response_is_not_evaluated(monkeypatch, tmp_path: Path) 
             def state(self):
                 state = super().state
                 state.list_sessions.return_value = [{"key": "telegram:u1"}]
-                state.read = AsyncMock(return_value=SimpleNamespace(generation="generation"))
+                state.read_header = AsyncMock(return_value=SimpleNamespace(generation="generation"))
                 return state
 
         class _TestCron(CronService):
