@@ -218,8 +218,8 @@ test("reduced motion fades shared-composer chat surfaces together across widths 
             paint: string[];
             footer: string;
             topBar: string;
-            gradient: string | undefined;
-          } = { paint: [], footer: "", topBar: "", gradient: undefined };
+            gradientStops: string[];
+          } = { paint: [], footer: "", topBar: "", gradientStops: [] };
           const observer = new MutationObserver(() => {
             observer.disconnect();
             // Capture at the class commit, before a protocol round-trip can outlive the fade.
@@ -232,7 +232,7 @@ test("reduced motion fades shared-composer chat surfaces together across widths 
             sample.paint = targets.map(selector => style(selector).backgroundColor);
             sample.footer = style(".workbench-composer-footer").backgroundColor;
             sample.topBar = style("[data-workspace-topbar]").backgroundColor;
-            sample.gradient = style(".thread-history-status").backgroundImage.match(/rgba?\([^)]+\)/)?.[0];
+            sample.gradientStops = style(".thread-history-status").backgroundImage.match(/rgba?\([^)]+\)/g) ?? [];
             for (const transition of transitions) transition.finish();
           });
           observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
@@ -249,7 +249,8 @@ test("reduced motion fades shared-composer chat surfaces together across widths 
         }
         expect(middle.footer).toBe("rgba(0, 0, 0, 0)");
         expect(middle.topBar).toBe("rgba(0, 0, 0, 0)");
-        expect(middle.gradient).toBe(middle.paint[0]);
+        const transparent = "rgba(0, 0, 0, 0)";
+        expect(middle.gradientStops).toEqual([transparent, middle.paint[0], middle.paint[0], transparent]);
         await expect(input).toHaveValue("Keep this draft while changing theme");
         expect(await input.boundingBox()).toEqual(inputBox);
       } finally {
