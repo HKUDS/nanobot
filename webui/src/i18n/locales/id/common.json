@@ -1786,6 +1786,10 @@
     "actions": "Aksi topik untuk {{title}}",
     "newInProject": "Mulai topik baru di {{project}}",
     "activePanel": {
+      "viewMode": "Tampilan obrolan",
+      "byChat": "Per obrolan",
+      "byProject": "Per proyek",
+      "general": "Tanpa proyek",
       "title": "Obrolan",
       "count": "Obrolan: {{count}}",
       "pin": "Sematkan panel",

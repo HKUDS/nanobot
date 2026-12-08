@@ -1786,6 +1786,10 @@
     "actions": "Tác vụ cho chủ đề {{title}}",
     "newInProject": "Bắt đầu chủ đề mới trong {{project}}",
     "activePanel": {
+      "viewMode": "Cách hiển thị hội thoại",
+      "byChat": "Theo hội thoại",
+      "byProject": "Theo dự án",
+      "general": "Không có dự án",
       "title": "Trò chuyện",
       "count": "Trò chuyện: {{count}}",
       "pin": "Ghim bảng",

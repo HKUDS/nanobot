@@ -8,6 +8,7 @@ export interface ActiveDialogue {
   key: string;
   title: string;
   handle?: EnrichedSession["session"]["handle"];
+  projectKey?: string;
   projectName?: string;
   reason: "running" | "queued" | "recovery" | "updated" | "recent" | "viewed";
   workbenchTabKey?: string | null;
@@ -178,6 +179,7 @@ export function useActiveDialogues(client: DialogueClient, { catalog, temporary,
         key: row.key,
         title: info?.title ?? row.key,
         handle: info?.session.handle,
+        projectKey: info?.project.key ?? undefined,
         projectName: info && !info.project.isGeneral ? info.project.name : undefined,
         reason,
         workbenchTabKey: info?.workbenchTabKey ?? null,

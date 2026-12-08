@@ -1786,6 +1786,10 @@
     "actions": "Actions du sujet {{title}}",
     "newInProject": "Démarrer un nouveau sujet dans {{project}}",
     "activePanel": {
+      "viewMode": "Affichage des discussions",
+      "byChat": "Par discussion",
+      "byProject": "Par projet",
+      "general": "Sans projet",
       "title": "Discussions",
       "count": "Discussions : {{count}}",
       "pin": "Épingler le panneau",

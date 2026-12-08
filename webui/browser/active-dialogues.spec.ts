@@ -7,10 +7,11 @@ test.use({ serviceWorkers: "block" });
 const titles = ["Review release notes", "Check browser layout", "Update the guide"];
 
 // Use the application shell, not a panel fixture: a visible running topic must count too.
-async function openChats(page: Page, width = 1440) {
+async function openChats(page: Page, width = 1440, sessionTitles = titles) {
   await page.setViewportSize({ width, height: 800 });
   await page.addInitScript(() => localStorage.setItem("nanobot.locale", "en"));
-  const sessions = titles.map((title, i) => ({ key: `websocket:topic-${i}`, title,
+  const sessions = sessionTitles.map((title, i) => ({ key: `websocket:topic-${i}`, title,
+    workspace_scope: i === 2 ? { project_path: "/demo/docs", project_name: "Docs" } : undefined,
     handle: i < 2 ? { id: `handle_${String(i + 1).padStart(32, "0")}`, name: ["notes", "layout"][i] } : null,
     created_at: "2025-01-02T10:00:00Z", updated_at: "2025-01-02T10:05:00Z", preview: title }));
   await page.route("**/webui/bootstrap*", route => route.fulfill({ json: {
@@ -88,10 +89,19 @@ test("keeps a movable desktop list while switching conversations; mobile uses a 
   await expect(popover).toBeHidden();
   await expect(trigger(2)).toBeFocused();
   await trigger(2).click();
+  const triggerLabel = trigger(2).getByText("Chats: 2", { exact: true });
+  const popoverTitle = popover.getByText("Chats", { exact: true });
+  await expect(triggerLabel).toBeVisible();
+  await expect(popoverTitle).toBeHidden();
+  await page.setViewportSize({ width: 1023, height: 800 });
+  await expect(triggerLabel).toBeHidden();
+  await expect(popoverTitle).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 800 });
   const pin = page.getByRole("button", { name: "Pin panel" });
   await pin.hover();
   await expect(page.getByRole("tooltip", { name: "Pin panel" })).toBeVisible();
   await pin.click();
+  await expect(page.getByRole("region", { name: "Chats" }).getByText("Chats", { exact: true })).toBeVisible();
   const grip = page.getByRole("button", { name: "Move panel" });
   await expect(grip).toBeFocused();
   await expect(page.getByRole("tooltip", { name: "Move panel" })).toBeVisible();
@@ -125,6 +135,7 @@ test("keeps a movable desktop list while switching conversations; mobile uses a 
   await trigger(3).click();
   const mobileSheet = page.getByRole("dialog", { name: "Chats" });
   await expect(mobileSheet).toBeVisible();
+  await expect(mobileSheet.getByRole("heading", { name: "Chats" })).toBeVisible();
   await expect.poll(async () => {
     const bounds = await mobileSheet.boundingBox();
     return bounds ? bounds.y + bounds.height : 0;
@@ -186,6 +197,80 @@ test("yields automatic pinning on constrained views, narrow desktop, and open Co
   await expect(floatingPanel).toBeVisible();
 });
 
+test("fades the bottom edge only while more chats are below it", async ({ page }) => {
+  const names = [...titles, ...Array.from({ length: 12 }, (_, i) => `Chat ${i + 4}`)];
+  const start = await openChats(page, 1280, names);
+  await page.getByRole("button", { name: "Chats: 2" }).click();
+  const panel = page.getByRole("dialog", { name: "Chats" });
+  const list = panel.getByRole("list").first();
+  const footer = panel.getByRole("button", { name: "View all" });
+  await expect(list).toHaveCSS("mask-image", "none");
+
+  for (let i = 2; i < names.length; i++) start(i);
+  await expect(list.getByRole("button")).toHaveCount(names.length);
+  await expect(list).toHaveCSS("mask-image", /linear-gradient/);
+  await panel.evaluate(node => Promise.all(node.getAnimations().map(a => a.finished)).then(() => {}));
+  const footerTop = (await footer.boundingBox())!.y;
+  await list.hover();
+  await page.mouse.wheel(0, 100);
+  await expect.poll(() => list.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  await expect(list).toHaveCSS("mask-image", /linear-gradient/);
+  await expect(footer.locator("..")).toHaveCSS("border-top-width", "0px");
+  await list.getByRole("button").last().focus();
+  await expect(list).toHaveCSS("mask-image", "none");
+  expect((await footer.boundingBox())!.y).toBeCloseTo(footerTop, 0);
+
+  await panel.getByRole("radio", { name: "By project" }).click();
+  const group = panel.getByRole("button", { name: /^No project / });
+  await group.click(); // All remaining groups fit without scrolling.
+  await expect(list).toHaveCSS("mask-image", "none");
+  await group.click();
+  await expect(list).toHaveCSS("mask-image", /linear-gradient/);
+});
+
+test("project rows, their disclosure icons, and the next project move together in both directions", async ({ page }) => {
+  const start = await openChats(page);
+  start(2);
+  const panel = page.getByRole("region", { name: "Chats" });
+  await panel.getByRole("radio", { name: "By project" }).click();
+  const group = panel.getByRole("button", { name: "No project 2" });
+  await expect(panel.getByRole("button", { name: "Docs 1" })).toBeVisible();
+  const sample = () => group.evaluate(async button => {
+    const row = button.parentElement!;
+    const read = () => {
+      const transform = getComputedStyle(button.querySelector('[data-icon="chevron-right"]')!).transform;
+      return {
+        next: row.nextElementSibling!.getBoundingClientRect().top,
+        arrow: transform === "none" ? 0 : new DOMMatrixReadOnly(transform).b,
+        folder: Number(getComputedStyle(button.querySelector('[data-icon="folder-open"]')!).opacity),
+      };
+    };
+    const before = read();
+    (button as HTMLButtonElement).click();
+    await new Promise(requestAnimationFrame);
+    // Seek only this disclosure's transitions, never the running chat indicators.
+    const transitions = row.getAnimations({ subtree: true }).filter(a => a instanceof CSSTransition);
+    for (const a of transitions) { a.pause(); a.currentTime = Number(a.effect!.getTiming().duration) / 2; }
+    const middle = read();
+    for (const a of transitions) a.finish();
+    const after = read();
+    return { before, middle, after };
+  });
+  for (const direction of ["close", "open"]) {
+    const { before, middle, after } = await sample();
+    for (const key of ["next", "arrow", "folder"] as const) {
+      const [low, high] = direction === "close" ? [after[key], before[key]] : [before[key], after[key]];
+      expect(middle[key], `${direction}: ${key}`).toBeGreaterThan(low);
+      expect(middle[key], `${direction}: ${key}`).toBeLessThan(high);
+    }
+  }
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const { middle, after } = await sample();
+  expect(middle).toEqual(after);
+  await expect(group).toHaveAttribute("aria-expanded", "false");
+  await expect(panel.getByRole("button", { name: /^Review release notes/ })).toHaveCount(0);
+});
+
 test("only an explicitly opened chat list takes keyboard focus", async ({ page }) => {
   await openChats(page, 1280);
   const trigger = page.getByRole("button", { name: "Chats: 2" });
@@ -208,6 +293,8 @@ test("only an explicitly opened chat list takes keyboard focus", async ({ page }
   await expect(list).toBeVisible();
   await trigger.click();
   await expect(list).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(list.getByRole("radio", { name: "By chat" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(list.getByRole("button", { name: "Pin panel" })).toBeFocused();
   await page.keyboard.press("Tab");

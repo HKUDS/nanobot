@@ -1786,6 +1786,10 @@
     "actions": "{{title}} 주제 작업",
     "newInProject": "{{project}}에서 새 주제 시작",
     "activePanel": {
+      "viewMode": "대화 보기 방식",
+      "byChat": "대화별",
+      "byProject": "프로젝트별",
+      "general": "프로젝트 없음",
       "title": "대화",
       "count": "대화 {{count}}개",
       "pin": "패널 고정",

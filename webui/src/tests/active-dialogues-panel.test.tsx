@@ -85,6 +85,61 @@ it("keeps pinned rows and scroll position stable as activity changes, and surviv
   expect(panel()).toBeVisible();
 });
 
+it("uses the latest bottom-edge visibility when the browser delivers changes together", () => {
+  let notify!: (...visibility: boolean[]) => void;
+  vi.stubGlobal("IntersectionObserver", class {
+    constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+      notify = (...visibility) => callback(visibility.map(isIntersecting => ({ isIntersecting })));
+    }
+    observe() {}
+    disconnect() {}
+  });
+  setViewport(1440);
+  render(<ActiveDialoguesPanel {...props()} />);
+  const list = within(panel()).getByRole("list");
+  notify(true, false);
+  expect(list).toHaveAttribute("data-more-below");
+  notify(false, true);
+  expect(list).not.toHaveAttribute("data-more-below");
+});
+
+it("switches the same feed between list and project views without confusing identically titled chats", async () => {
+  const user = userEvent.setup();
+  const select = vi.fn();
+  const items = [
+    { key: "core", title: "Release checks", projectKey: "/core", projectName: "Core", reason: "running" },
+    { key: "desk", title: "Release checks", projectKey: "/desktop", projectName: "Desktop", reason: "recent" },
+    { key: "note", title: "A note", reason: "recent" },
+  ] as const;
+  preferPopover();
+  const picker = <ActiveDialoguesPanel items={items} activeKey="core" onSelectSession={select} mobile={false} />;
+  const mounted = render(picker);
+  await user.click(trigger());
+  const dialog = screen.getByRole("dialog", { name: label("title") });
+  const view = within(dialog);
+  const choices = within(view.getByRole("radiogroup", { name: label("viewMode") }));
+  const chats = choices.getByRole("radio", { name: label("byChat"), checked: true });
+  const projects = choices.getByRole("radio", { name: label("byProject"), checked: false });
+  await user.click(projects);
+  await user.click(projects);
+  expect(projects).toBeChecked();
+  expect(view.queryByRole("textbox")).not.toBeInTheDocument();
+  expect(view.getByRole("button", { name: /Core 1/ })).toHaveAttribute("aria-expanded", "true");
+  const desktop = view.getByRole("button", { name: /Desktop 1/ });
+  await user.click(desktop);
+  await user.click(chats);
+  expect(view.queryByRole("button", { name: /Desktop 1/ })).not.toBeInTheDocument();
+  expect(chats).toHaveFocus();
+  await user.keyboard("{ArrowRight}");
+  expect(projects).toHaveFocus();
+  await user.click(within(view.getByRole("list", { name: "Desktop" })).getByRole("button", { name: "Release checks" }));
+  expect(select).toHaveBeenCalledWith("desk");
+  mounted.unmount();
+  render(picker);
+  await user.click(trigger());
+  expect(screen.getByRole("radio", { name: label("byProject"), checked: true })).toBeVisible();
+});
+
 it("moves with captured pointer or arrow keys, clamps to panel dimensions, and restores preferences", async () => {
   const user = userEvent.setup();
   const p = props();

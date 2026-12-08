@@ -1786,6 +1786,10 @@
     "actions": "“{{title}}” 的话题操作",
     "newInProject": "在 {{project}} 中开始新话题",
     "activePanel": {
+      "viewMode": "显示方式",
+      "byChat": "按对话",
+      "byProject": "按项目",
+      "general": "通用对话",
       "title": "活跃对话",
       "count": "活跃对话 {{count}}",
       "pin": "固定面板",
