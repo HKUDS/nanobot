@@ -422,6 +422,7 @@
     "newChat": "Novo tópico",
     "searchAria": "Buscar",
     "searchPlaceholder": "Buscar no conteúdo carregado",
+    "searchLimit": "O texto corresponde a {{count}} conversas. Refine a pesquisa.",
     "noSearchResults": "Nenhum tópico encontrado",
     "settings": "Configurações",
     "language": {

@@ -422,6 +422,7 @@
     "newChat": "新增話題",
     "searchAria": "搜尋",
     "searchPlaceholder": "搜尋已載入內容",
+    "searchLimit": "內文已符合 {{count}} 個對話，請縮小搜尋範圍。",
     "noSearchResults": "沒有符合的話題",
     "settings": "設定",
     "language": {

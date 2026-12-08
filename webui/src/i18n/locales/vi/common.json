@@ -422,6 +422,7 @@
     "newChat": "Chủ đề mới",
     "searchAria": "Tìm kiếm",
     "searchPlaceholder": "Tìm trong nội dung đã tải",
+    "searchLimit": "Nội dung khớp với {{count}} cuộc trò chuyện. Hãy thu hẹp tìm kiếm.",
     "noSearchResults": "Không có chủ đề phù hợp",
     "settings": "Cài đặt",
     "language": {

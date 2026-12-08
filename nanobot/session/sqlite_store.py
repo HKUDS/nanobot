@@ -302,6 +302,8 @@ class SqliteSessionStore:
                 db.execute(f"PRAGMA user_version = {target}")
             # Idempotent read-performance indexes; safe on all v7 databases without bumping user_version.
             sqlite_catalog.ensure_indexes(db)
+            db.execute("""CREATE INDEX IF NOT EXISTS history_message_bodies ON history_entries
+                       (session_key,turn_ordinal,position) WHERE kind IN ('input','answer','answer_segment')""")
             db.execute(
                 """CREATE INDEX IF NOT EXISTS sessions_parent_session_key ON sessions (
                     json_extract(metadata, '$.parent_session_key')

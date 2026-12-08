@@ -14,7 +14,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { deriveTitle, visibleSessionPreview } from "@/lib/format";
-import { findLoadedMessagePreview } from "@/lib/loaded-message-search";
+import { findLoadedMessage } from "@/lib/loaded-message-search";
+import { HISTORY_SEARCH_LIMIT, type SearchMessageTarget } from "@/lib/api";
+import { useHistorySearch } from "@/hooks/useHistorySearch";
+import { PersistentToast } from "@/components/ui/toast";
 import {
   formatCompactRelativeTime,
   resolveProjectIdentity,
@@ -87,13 +90,15 @@ interface SessionSearchDialogProps {
   messageCache?: ThreadMessageCache;
   onOpenChange: (open: boolean) => void;
   onPresenceChange?: (present: boolean) => void;
-  onSelect: (key: string) => void;
+  getToken?: () => string;
+  onSelect: (key: string, target?: SearchMessageTarget) => void;
 }
 
 interface SessionSearchResult {
   session: ChatSummary;
   title: string;
   preview?: string;
+  target?: SearchMessageTarget;
   attention: SessionAttentionState;
   archived: boolean;
   projectName: string;
@@ -126,6 +131,7 @@ export function SessionSearchDialog({
   automationCountsByKey,
   defaultWorkspacePath = null,
   messageCache,
+  getToken,
   onOpenChange,
   onPresenceChange,
   onSelect,
@@ -138,16 +144,17 @@ export function SessionSearchDialog({
   const [scrollTop, setScrollTop] = useState(0);
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [query, setQuery] = useState("");
-  const [highlightedIndex, setHighlightedIndex] = useState(0);
+  const [highlightedKey, setHighlightedKey] = useState<string | null>(null);
 
   const messageRevision = useSyncExternalStore(
     open && messageCache ? messageCache.subscribe : noSubscription,
     messageCache?.getRevision ?? noRevision,
   );
   const normalizedQuery = query.trim().toLowerCase();
-  const search = useSettledSearch(normalizedQuery);
+  const search = useSettledSearch(normalizedQuery, 120);
   const searchQuery = search.query;
-  const highlightTerms = useMemo(() => parseSessionSearchQuery(searchQuery).terms, [searchQuery]);
+  const parsed = useMemo(() => parseSessionSearchQuery(searchQuery), [searchQuery]);
+  const highlightTerms = parsed.terms;
   const searchRevision = useDeferredValue(messageRevision);
   const searchPending = search.pending || searchQuery !== normalizedQuery || searchRevision !== messageRevision;
 
@@ -178,7 +185,6 @@ export function SessionSearchDialog({
       const updatedMs = Date.parse(session.updatedAt ?? session.createdAt ?? "") || 0;
       const text = [
         title,
-        visibleSessionPreview(session.preview),
         project.name,
         project.path ?? undefined,
         session.handle ? `@${session.handle.name}` : undefined,
@@ -195,6 +201,7 @@ export function SessionSearchDialog({
         automationCount: automationCountsByKey?.get(session.key) ?? 0,
         updatedMs,
         text,
+        summaryText: `${text} ${visibleSessionPreview(session.preview).toLowerCase()}`,
       };
     });
   }, [
@@ -211,9 +218,8 @@ export function SessionSearchDialog({
     updatedSet,
   ]);
 
-  const sessionResults = useMemo<SessionSearchResult[]>(() => {
-    const parsed = parseSessionSearchQuery(searchQuery);
-    const results: SessionSearchResult[] = [];
+  const candidates = useMemo(() => {
+    const candidates = [];
     for (const entry of enrichedSessions) {
       if (parsed.status === "live" && entry.attention === "idle") continue;
       if (parsed.status === "running" && entry.attention !== "running") continue;
@@ -224,24 +230,30 @@ export function SessionSearchDialog({
         if (!parsed.projects.every((needle) => projectHaystack.includes(needle))) continue;
       }
 
-      let matchPreview: string | undefined;
-      if (parsed.terms.length > 0) {
-        const directMatch = parsed.terms.every((term) => entry.text.includes(term));
-        if (!directMatch) {
-          matchPreview = messageCache
-            ? findLoadedMessagePreview(
-                messageCache.readLoadedMessages(entry.session.chatId),
-                parsed.textQuery,
-              )
-            : undefined;
-          if (matchPreview === undefined) continue;
-        }
-      }
+      const title = entry.title.toLowerCase();
+      const rank = !parsed.textQuery || title === parsed.textQuery ? 0
+        : parsed.terms.every(term => title.includes(term)) ? 1
+        : parsed.terms.every(term => entry.text.includes(term)) ? 2 : 3;
+      candidates.push({ entry, rank });
+    }
+    return candidates.sort((a, b) => a.rank - b.rank || b.entry.updatedMs - a.entry.updatedMs);
+  }, [enrichedSessions, parsed]);
 
+  const chatIds = useMemo(() => candidates.filter(c => c.rank === 3 && c.entry.session.channel === "websocket")
+    .map(c => c.entry.session.chatId), [candidates]);
+  const history = useHistorySearch(open && !search.pending ? getToken : undefined, parsed.textQuery, chatIds);
+
+  const sessionResults = useMemo<SessionSearchResult[]>(() => {
+    const results: SessionSearchResult[] = [];
+    for (const { entry, rank } of candidates) {
+      const hit: ({ preview: string } & SearchMessageTarget) | undefined = rank === 3 ? history.matches?.get(entry.session.chatId) ?? (messageCache
+        && findLoadedMessage(messageCache.readLoadedMessages(entry.session.chatId), parsed.textQuery)) : undefined;
+      if (rank === 3 && !hit && (history.pending || !parsed.terms.every(term => entry.summaryText.includes(term)))) continue;
       results.push({
         session: entry.session,
         title: entry.title,
-        preview: matchPreview,
+        preview: hit?.preview,
+        target: hit && { messageId: hit.messageId, cursor: hit.cursor, generation: hit.generation },
         attention: entry.attention,
         archived: entry.archived,
         projectName: entry.project.name,
@@ -251,12 +263,16 @@ export function SessionSearchDialog({
     }
     return results;
   }, [
-    enrichedSessions,
+    candidates,
+    history.pending,
+    history.matches,
     messageCache,
-    searchQuery,
+    parsed,
     searchRevision,
   ]);
 
+  // Cold matches may be inserted ahead of the row the user already chose.
+  const highlightedIndex = highlightedKey === null ? 0 : sessionResults.findIndex(row => row.session.key === highlightedKey);
   const itemCount = sessionResults.length;
   const rowHeight = 62;
   const windowStart = Math.max(0, Math.min(itemCount - 1, Math.floor(scrollTop / rowHeight) - 4));
@@ -265,27 +281,21 @@ export function SessionSearchDialog({
   useEffect(() => {
     if (!open) return;
     setQuery("");
-    setHighlightedIndex(0);
+    setHighlightedKey(null);
   }, [open]);
 
   useEffect(() => {
-    setHighlightedIndex(0);
+    setHighlightedKey(null);
     setScrollTop(0);
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
   }, [normalizedQuery]);
-
-  useEffect(() => {
-    setHighlightedIndex((index) =>
-      itemCount === 0 ? 0 : Math.min(index, itemCount - 1),
-    );
-  }, [itemCount]);
 
   useEffect(() => {
     itemRefs.current = itemRefs.current.slice(0, itemCount);
   }, [itemCount]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || highlightedIndex < 0) return;
     const scroller = scrollRef.current;
     if (scroller) {
       const top = highlightedIndex * rowHeight;
@@ -300,11 +310,12 @@ export function SessionSearchDialog({
     });
   }, [highlightedIndex, open]);
 
-  const handleSelect = (key: string) => {
+  const handleSelect = ({ session, target }: SessionSearchResult) => {
     if (searchPending) return;
     returnFocus.current = null; // Navigation owns focus after a selection.
     onOpenChange(false);
-    onSelect(key);
+    if (target) onSelect(session.key, target);
+    else onSelect(session.key);
   };
 
   const clearSearch = (focusInput: boolean) => {
@@ -321,7 +332,10 @@ export function SessionSearchDialog({
       const step = event.key === "ArrowDown" ? 1 : -1;
       // Once navigating by arrow, keep Enter and typing with the search field.
       inputRef.current?.focus({ preventScroll: true });
-      setHighlightedIndex(itemCount === 0 ? 0 : (index + step + itemCount) % itemCount);
+      if (itemCount) {
+        const next = index < 0 ? (step > 0 ? 0 : itemCount - 1) : (index + step + itemCount) % itemCount;
+        setHighlightedKey(sessionResults[next].session.key);
+      }
       return;
     }
     if (event.key === "Enter" && event.target === inputRef.current) {
@@ -329,11 +343,11 @@ export function SessionSearchDialog({
       if (searchPending) return;
       const highlighted = sessionResults[highlightedIndex];
       if (!highlighted) return;
-      handleSelect(highlighted.session.key);
+      handleSelect(highlighted);
     }
   };
 
-  const emptyLabel = searchQuery
+  const emptyLabel = history.pending ? t("message.agentActivity.searchingPlain") : searchQuery
     ? t("sidebar.noSearchResults")
     : t("chat.noSessions");
 
@@ -368,17 +382,20 @@ export function SessionSearchDialog({
         </DialogDescription>
 
         {/* Search Input */}
-        <DialogSearchRow label={t("sidebar.searchAria")} inputRef={inputRef} placeholder={placeholderText}
+        <DialogSearchRow label={t("sidebar.searchAria")} inputRef={inputRef} placeholder={placeholderText} maxLength={256}
           value={query} onChange={event => setQuery(event.target.value)} {...search.inputProps}
           hasResults={itemCount > 0} onClear={event => clearSearch(event.detail === 0 || !isCoarsePointer())} />
-        <SearchSummary query={searchQuery} pending={searchPending || loading} count={itemCount} />
+        <SearchSummary query={searchQuery} pending={searchPending || history.pending || history.error !== undefined || loading} count={itemCount} />
+
+        {history.error !== undefined && <PersistentToast tone="error" message={t("message.agentActivity.searchFailedPlain")}
+          detail={history.error} action={{ label: t("common.retry"), run: () => { inputRef.current?.focus(); history.retry(); } }} />}
 
         {/* Virtualized Results */}
         <div
           ref={scrollRef}
           onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
           data-testid="session-search-scroll"
-          aria-busy={searchPending}
+          aria-busy={searchPending || history.pending}
           className={cn(
             "zen-no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2.5 pt-2",
             itemCount > 6 && "[mask-image:linear-gradient(to_bottom,black_calc(100%-16px),transparent)]",
@@ -390,7 +407,7 @@ export function SessionSearchDialog({
                 {t("chat.loading")}
               </div>
             ) : sessionResults.length === 0 ? (
-              <p className="px-2 py-7 text-center text-ui text-muted-foreground">{emptyLabel}</p>
+              history.error === undefined && <p className="px-2 py-7 text-center text-ui text-muted-foreground">{emptyLabel}</p>
             ) : (
               <ul className={cn(itemCount > 6 && "pb-3")}>
                 <li aria-hidden style={{ height: windowStart * rowHeight }} />
@@ -412,9 +429,9 @@ export function SessionSearchDialog({
                         }}
                         type="button"
                         disabled={searchPending}
-                        onFocus={() => setHighlightedIndex(index)}
-                        onMouseEnter={() => setHighlightedIndex(index)}
-                        onClick={() => handleSelect(session.key)}
+                        onFocus={() => setHighlightedKey(session.key)}
+                        onMouseEnter={() => setHighlightedKey(session.key)}
+                        onClick={() => handleSelect(result)}
                         aria-current={active ? "page" : undefined}
                         className={cn(
                           "group flex h-full w-full min-w-0 flex-col justify-center rounded-xl px-2 text-left transition-colors focus-visible:outline-none",
@@ -474,6 +491,9 @@ export function SessionSearchDialog({
             )}
           </section>
         </div>
+        {history.matches?.size === HISTORY_SEARCH_LIMIT && (
+          <p className="px-4 pb-2 text-caption text-muted-foreground">{t("sidebar.searchLimit", { count: HISTORY_SEARCH_LIMIT })}</p>
+        )}
       </DialogContent>
     </Dialog>
   );

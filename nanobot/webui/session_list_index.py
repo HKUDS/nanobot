@@ -24,6 +24,10 @@ def conversation_activity_ms(row: dict[str, Any]) -> int:
     return max(int(_timestamp(row["visible_updated_at"]) * 1000), row["history_updated_at_ms"] or 0)
 
 
+def is_listed_webui_session(manager: SessionManager, metadata: dict[str, Any]) -> bool:
+    return not metadata.get(WEBUI_PRESET_DRAFT_KEY) and manager.types.public_history(metadata)
+
+
 def list_webui_sessions(
     session_manager: SessionManager,
     stored_sessions: list[dict[str, Any]] | None = None,
@@ -33,7 +37,7 @@ def list_webui_sessions(
     rows: list[dict[str, Any]] = []
     for row in stored:
         metadata = row["metadata"]
-        if metadata.get(WEBUI_PRESET_DRAFT_KEY) or not session_manager.types.public_history(metadata):
+        if not is_listed_webui_session(session_manager, metadata):
             continue
         millis = row["history_updated_at_ms"]
         activity = datetime.fromtimestamp(millis / 1000).isoformat() if millis else None

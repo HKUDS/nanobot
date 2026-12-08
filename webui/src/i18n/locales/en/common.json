@@ -422,6 +422,7 @@
     "newChat": "New topic",
     "searchAria": "Search",
     "searchPlaceholder": "Search loaded content",
+    "searchLimit": "Message text matched {{count}} conversations. Narrow your search for more specific results.",
     "noSearchResults": "No matching topics",
     "settings": "Settings",
     "language": {

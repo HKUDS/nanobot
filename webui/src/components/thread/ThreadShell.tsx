@@ -63,6 +63,7 @@ import {
   fetchWorkspaces,
   fetchWorkspaceDirectories,
   listSlashCommands,
+  type SearchMessageTarget,
 } from "@/lib/api";
 import {
   CLI_APPS_CHANGED_EVENT,
@@ -209,6 +210,7 @@ const EMPTY_TITLE_OVERRIDES: Record<string, string> = {};
 interface ThreadShellProps {
   session: ChatSummary | null;
   openingHistoryKey?: string | null;
+  searchTarget?: SearchMessageTarget;
   sessions?: ChatSummary[];
   titleOverrides?: Record<string, string>;
   title: string;
@@ -365,6 +367,7 @@ export function ThreadShell(props: ThreadShellProps) {
 function ThreadShellContent({
   session,
   openingHistoryKey = null,
+  searchTarget,
   sessions = [],
   titleOverrides = EMPTY_TITLE_OVERRIDES,
   title,
@@ -635,7 +638,8 @@ function ThreadShellContent({
   const initialHistoryLoading = loading || (waitingForSession && !historyError && !displayMessages.length);
   const showTemporaryChatControl =
     !hideHeader && !session && !loading && !!onTemporaryChatEnabledChange;
-  const promptNavigation = usePromptHistory(historyKey, historyVersion, displayMessages, historyGeneration);
+  const promptNavigation = usePromptHistory(historyKey, historyVersion, displayMessages, historyGeneration,
+    messagesReady && !initialHistoryLoading ? searchTarget : undefined);
   const sessionCommands = useMemo(
     () => messagesReady ? execSessionCommands(execSourceMessages ?? [], promptNavigation.window?.messages ?? []) : new Map<string, string>(),
     [execSourceMessages, messagesReady, promptNavigation.window?.messages],
@@ -1312,7 +1316,7 @@ function ThreadShellContent({
         draftStore={draftStore}
         persistDraft={persistDraft}
         onSend={session ? handleThreadSend : handleWelcomeSend}
-        autoFocus={!session || (composerActive && !openingHistoryKey)}
+        autoFocus={!searchTarget && (!session || (composerActive && !openingHistoryKey))}
         onNavigationFocus={onNavigationFocus}
         imageInputBlocked={imageInputBlocked}
         onInspectImagePreset={inspectImagePreset}
@@ -1539,6 +1543,11 @@ function ThreadShellContent({
           <ThreadViewport
             ref={viewportRef}
             toastViewport={<ThreadToastViewport>
+              {promptNavigation.operation === "search" && promptNavigation.error && (
+                <PersistentToast tone="error" message={promptNavigation.error}
+                  action={promptNavigation.searchRetryable ? { label: t("common.retry"), run: promptNavigation.retry } : undefined}
+                  secondaryAction={{ label: t("recovery.dismiss"), run: promptNavigation.cancel }} />
+              )}
               {session && messagesReady && (recoveryNeedsDecision && recoveryState ? (
                 <RecoveryNotice key={chatId} state={recoveryState} onContinue={continueRecovery} onDismiss={dismissRecovery}
                   onOpenSettings={onOpenModelSettings} onInspectImagePreset={inspectImagePreset} imageInputBlocked={imageInputBlocked}

@@ -98,7 +98,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { HoverHint } from "@/components/ui/hover-hint";
-import { fetchSettings, fetchWorkbenchKeys, fetchWorkspaces } from "@/lib/api";
+import { fetchSettings, fetchWorkbenchKeys, fetchWorkspaces, type SearchMessageTarget } from "@/lib/api";
 import { isManagedDesktopWindow, isNativeRuntime } from "@/lib/runtime";
 import { projectNameFromPath, scopeWithAccessMode } from "@/lib/workspace";
 import {
@@ -126,6 +126,14 @@ const LanguageSwitcher = lazy(async () => {
   const module = await import("@/components/LanguageSwitcher");
   return { default: module.LanguageSwitcher };
 });
+interface NavigationOptions {
+  replace?: boolean;
+  animate?: boolean;
+  viewed?: boolean;
+  focusComposer?: boolean;
+  searchTarget?: SearchMessageTarget;
+}
+
 const SessionSearchDialog = lazy(async () => {
   const module = await import("@/components/SessionSearchDialog");
   return { default: module.SessionSearchDialog };
@@ -648,9 +656,11 @@ function Shell({
       recordView(route.activeKey, Boolean(route.temporary || temporarySessionsRef.current[route.activeKey]));
     }
   }, [archivedPaneKeys, recordView]);
+  const [searchDestination, setSearchDestination] = useState<{ key: string; target: SearchMessageTarget } | null>(null);
   const [composerFocusTarget, setComposerFocusTarget] = useState<string | null>();
   const consumeComposerFocus = useCallback(() => setComposerFocusTarget(undefined), []);
-  const commitNavigation = useCallback((route: ShellRoute, options?: { replace?: boolean; viewed?: boolean; focusComposer?: boolean }) => {
+  const commitNavigation = useCallback((route: ShellRoute, options?: NavigationOptions) => {
+    setSearchDestination(options?.searchTarget && route.activeKey ? { key: route.activeKey, target: { ...options.searchTarget } } : null);
     setComposerFocusTarget(options?.focusComposer ? route.activeKey : undefined);
     creationNavigation.current++;
     if (options?.viewed) recordRouteView(route);
@@ -683,7 +693,7 @@ function Shell({
     return "switch-view";
   }, [changesVisibleSession]);
   const navigate = useCallback(
-    (route: ShellRoute, options?: { replace?: boolean; animate?: boolean; viewed?: boolean; focusComposer?: boolean }) => {
+    (route: ShellRoute, options?: NavigationOptions) => {
       creationNavigation.current++;
       setPendingLanding(false);
       const current = currentShellRouteRef.current;
@@ -702,6 +712,7 @@ function Shell({
 
   useEffect(() => {
     const applyRoute = () => {
+      setSearchDestination(null);
       creationNavigation.current++;
       const route = readShellRoute();
       setPendingLanding(Boolean(route.landing));
@@ -1245,7 +1256,7 @@ function Shell({
   }, [activeKey, view]);
 
   const onSelectChat = useCallback(
-    (key: string) => {
+    (key: string, searchTarget?: SearchMessageTarget) => {
       if (deletingKeys.has(key)) return;
       const selectedTemporary = temporarySessionsRef.current[key];
       const selected = selectedTemporary
@@ -1264,7 +1275,7 @@ function Shell({
         activeKey: key,
         settingsSection: "overview",
         ...(selectedTemporary ? { temporary: true } : {}),
-      }, { animate: !visibleInCurrentTab, viewed: true, focusComposer: true });
+      }, { animate: !visibleInCurrentTab, viewed: true, focusComposer: !searchTarget, searchTarget });
     },
     [activeTabState, deletingKeys, mobileWorkbench, navigate, sessions, view],
   );
@@ -1525,9 +1536,9 @@ function Shell({
   }, [activeKey, activeTabKey, activeTabState, navigate, sessionsByKey, updateWorkbenchState]);
 
   const onSelectSearchResult = useCallback(
-    (key: string) => {
+    (key: string, target?: SearchMessageTarget) => {
       setSessionSearchOpen(false);
-      onSelectChat(key);
+      onSelectChat(key, target);
     },
     [onSelectChat],
   );
@@ -2175,6 +2186,7 @@ function Shell({
           {sessionSearchOpen || sessionSearchPresent ? (
             <Suspense fallback={null}>
               <SessionSearchDialog
+                getToken={getToken}
                 open={sessionSearchOpen}
                 onPresenceChange={setSessionSearchPresent}
                 onOpenChange={setSessionSearchOpen}
@@ -2302,6 +2314,7 @@ function Shell({
                           return (
                             <ThreadShell
                               session={activeSession}
+                              searchTarget={chatVisible && searchDestination && searchDestination.key === activeSession?.key ? searchDestination.target : undefined}
                               openingHistoryKey={openingHistoryKey}
                               onNavigationFocus={chatVisible && composerFocusTarget === activeKey ? consumeComposerFocus : undefined}
                               sessions={topicSessions}
@@ -2363,6 +2376,7 @@ function Shell({
                         return (
                           <ThreadShell
                             session={paneSession}
+                            searchTarget={chatVisible && context.active && searchDestination?.key === paneSession.key ? searchDestination.target : undefined}
                             openingHistoryKey={pane.key === openingHistoryKey ? openingHistoryKey : null}
                             sessions={topicSessions}
                             titleOverrides={sidebarState.title_overrides}

@@ -105,6 +105,11 @@ interface HistoryScrollAnchor {
 
 const THREAD_DISPLAY_UNIT_SELECTOR = "[data-thread-display-unit]";
 
+function findNavigationElement(scroller: HTMLElement, id: string): HTMLElement | null {
+  const hit = scroller.querySelector<HTMLElement>("[data-search-hit-id]");
+  return hit?.dataset.searchHitId === id ? hit : findPromptElement(scroller, id);
+}
+
 function promptTopInset(scroller: HTMLElement): number {
   const padding = Number.parseFloat(getComputedStyle(scroller).scrollPaddingTop);
   return Number.isFinite(padding) ? padding : PROMPT_TOP_INSET_PX;
@@ -457,7 +462,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
         if (promptSpaceRef.current) {
           promptSpaceRef.current.style.height = submittedTop === null ? "" : `calc(100% + ${submittedTop}px)`;
         }
-        const prompt = !submitted && promptId ? findPromptElement(scrollEl, promptId) : null;
+        const prompt = !submitted && promptId ? findNavigationElement(scrollEl, promptId) : null;
         const targetTop = submitted ? submittedTop : prompt && promptTop(scrollEl, prompt) - promptTopInset(scrollEl);
         const scrollHeight = scrollEl.scrollHeight;
         const clientHeight = scrollEl.clientHeight;
@@ -699,7 +704,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
 
   const navigateToVisiblePrompt = useCallback((promptId: string) => {
     const scrollEl = scrollRef.current;
-    const prompt = scrollEl ? findPromptElement(scrollEl, promptId) : null;
+    const prompt = scrollEl ? findNavigationElement(scrollEl, promptId) : null;
     if (!scrollEl || !prompt) return false;
     historyScrollAnchorRef.current = null;
     resetHistoryHeader();
@@ -731,10 +736,19 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     historyScrollAnchorRef.current = null;
     restoreScrollAfterPrependRef.current = null;
     pendingConversationScrollRef.current = false;
-    pendingPromptJumpRef.current = navigation.target.id;
+    const { id } = navigation.target;
+    pendingPromptJumpRef.current = id;
     threadMotionRef.current?.takeUserControl();
-    const index = messages.findIndex((message) => message.id === navigation.target!.id);
-    setVisibleMessageCount(Math.max(INITIAL_HISTORY_WINDOW, messages.length - Math.max(0, index)));
+    let start = messages.findIndex((message) => message.id === id);
+    if (navigation.target.search && messages[start]?.role === "assistant") {
+      // Folded answers are projected *after* windowing. Keep the selected turn
+      // intact rather than starting its bubble halfway through an answer.
+      const turn = messages[start].turnId;
+      while (start > 0 && messages[start - 1].role !== "user"
+        && !(turn && messages[start - 1].turnId && messages[start - 1].turnId !== turn)) start--;
+    }
+    setVisibleMessageCount(Math.max(INITIAL_HISTORY_WINDOW, messages.length - Math.max(0, start)));
+    return () => { if (pendingPromptJumpRef.current === id) pendingPromptJumpRef.current = null; };
   }, [navigation?.target]);
 
   useEffect(() => {
@@ -895,7 +909,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
   useLayoutEffect(() => {
     const promptId = pendingPromptJumpRef.current;
     const scrollEl = scrollRef.current;
-    if (!promptId || !scrollEl || !findPromptElement(scrollEl, promptId)) return;
+    if (!promptId || !scrollEl || !findNavigationElement(scrollEl, promptId)) return;
     const frame = window.requestAnimationFrame(() => {
       if (pendingPromptJumpRef.current === promptId && navigateToVisiblePrompt(promptId)) {
         pendingPromptJumpRef.current = null;
@@ -1286,7 +1300,8 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     };
   }, [hasMessages]);
 
-  const navigationStatus = navigation?.operation !== "older" && Boolean(navigation?.loading || navigation?.error);
+  const navigationStatus = navigation?.operation !== "older"
+    && Boolean(navigation?.loading || (navigation?.operation !== "search" && navigation?.error));
   const showInitialHistoryStatus = !navigationStatus && historyUnknown && hasMessages && conversationReady
     && atHistoryTop && Boolean(initialLoading || initialError);
   const showHistoryStatus = !historyUnknown && !historySlotCompleted && !navigationStatus && messages.length > 0 && conversationReady
@@ -1354,6 +1369,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
                   editScope={messagesKey}
                   historyComplete={historyExhausted && !historyWindow?.hasMoreAfter}
                   historyRows={historyRows}
+                  searchHitId={navigation?.target?.search ? navigation.target.id : undefined}
                   key={messagesKey}
                   messages={visibleMessages}
                   topInset={PROMPT_TOP_INSET_PX}

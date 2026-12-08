@@ -422,6 +422,7 @@
     "newChat": "נושא חדש",
     "searchAria": "חיפוש",
     "searchPlaceholder": "חיפוש בתוכן שנטען",
+    "searchLimit": "הטקסט נמצא ב־{{count}} שיחות. כדאי לצמצם את החיפוש.",
     "noSearchResults": "לא נמצאו נושאים תואמים",
     "settings": "הגדרות",
     "language": {

@@ -159,6 +159,8 @@ async def test_edit_prefix_idempotency_concurrency_pre_id_and_atomicity(
             before = await manager.state.read(KEY)
             await edit_webui_message(host, payload(f"user:old-{index}"))
             after = await manager.state.read(KEY)
+            # Search and paging locators must not resolve to reused record positions after an edit.
+            assert after.generation != before.generation
             assert len(await manager.state.list_sessions()) == 1, case_id
             assert after.key == before.key and after.created_at == before.created_at, case_id
             assert after.revision > before.revision, case_id

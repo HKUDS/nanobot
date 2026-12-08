@@ -1,0 +1,249 @@
+import asyncio
+import json
+import threading
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+from aiohttp.test_utils import make_mocked_request
+
+from nanobot.bus.queue import MessageBus
+from nanobot.channels.websocket.runtime import WebSocketConfig
+from nanobot.session.display_history import HistoryReader
+from nanobot.session.manager import SessionManager
+from nanobot.webui.gateway_services import build_gateway_services
+from nanobot.webui.history import fact_from_record
+from nanobot.webui.metadata import WEBUI_PRESET_DRAFT_KEY
+from nanobot.webui.session_search import MessageBodyIndex
+from nanobot.webui.transcript import build_webui_thread_response
+
+
+@pytest.fixture
+async def search_api(tmp_path, monkeypatch):
+    monkeypatch.setattr('nanobot.config.paths.get_data_dir', lambda: tmp_path / 'data')
+    workspace = tmp_path / 'workspace'
+    manager = SessionManager(workspace)
+    gateway = build_gateway_services(config=WebSocketConfig(), bus=MessageBus(), session_manager=manager,
+                                     static_dist_path=None, workspace_path=workspace, default_restrict_to_workspace=True,
+                                     runtime_model_name=None, runtime_surface='gateway', runtime_capabilities_overrides=None)
+    token = gateway.tokens.issue_api_token(120)
+
+    async def post(query, ids, *, auth=True, transport=None):
+        body = json.dumps({'query': query, 'chatIds': ids}).encode()
+        headers = {'Content-Type': 'application/json', 'Content-Length': str(len(body))}
+        if auth:
+            headers['Authorization'] = f'Bearer {token}'
+        payload = AsyncMock()
+        payload.readexactly.return_value = body
+        transport = transport or Mock(is_closing=lambda: False)
+        request = make_mocked_request('POST', '/api/session-search', headers=headers, payload=payload, transport=transport)
+        response = await gateway.handle_body_request(request)
+        return response.status, json.loads(response.body)
+
+    try:
+        yield manager, post
+    finally:
+        await manager.state.aclose()
+
+
+async def test_cold_visible_body_and_fragment_locator(search_api, monkeypatch):
+    manager, post = search_api
+    key = 'websocket:cold'
+    rows = [
+        {'event': 'user', 'text': 'Starting prompt', 'input_id': 'original'},
+        *[{'event': 'message', 'kind': 'tool_hint', 'text': 'private trace'} for _ in range(80)],
+        {'event': 'stream_end', 'text': 'Multilingual old 匹配 body.'}, {'event': 'turn_end'},
+        {'event': 'user', 'text': 'new unrelated prompt'},
+        {'event': 'message', 'text': 'private command', 'turn_id': 'webui-system:test'},
+        {'event': 'message', 'text': '[Subagent X]\nTask: private assignment\nResult:\nPublic output\nSummarize this naturally'},
+    ]
+    manager.append_history(key, [fact_from_record(row) for row in rows])
+    assert (await post('private', ['cold'])) == (200, {'matches': []})
+    monkeypatch.setattr('nanobot.webui.transcript._MAX_TRANSCRIPT_PAGE_RECORDS', 3)
+    for query, excerpt in [('匹配', 'Multilingual old 匹配 body.'), ('PUBLIC', '[Subagent X] Public output'),
+                           ('starting', 'Starting prompt')]:
+        status, data = await post(query, ['cold'])
+        assert status == 200
+        match, = data['matches']
+        assert match['chatId'] == 'cold' and match['preview'] == excerpt
+        page = manager.project_history(key, lambda history: build_webui_thread_response(
+            key, history=history, after=match['cursor'], limit=24))
+        assert any(row['projection_id'] == match['messageId'] for row in page['events'])
+        assert page['page']['history_generation'] == match['generation']
+
+
+async def test_recovered_turn_does_not_return_a_withdrawn_answer(search_api, monkeypatch):
+    manager, post = search_api
+    key = 'websocket:recovered'
+    rows = [
+        {'event': 'user', 'text': 'original visible needle'}, {'event': 'turn_end'},
+        {'event': 'user', 'text': 'unique question'},
+        {'event': 'stream_end', 'text': 'withdrawn needle'},
+        {'event': 'turn_end', 'transcript_incomplete': True},
+    ]
+    messages = [{'role': 'user', 'content': 'unique question'},
+                {'role': 'assistant', 'content': 'canonical replacement'}]
+    session = manager.get_or_create(key)
+    for message in messages:
+        session.add_message(message['role'], message['content'])
+    manager.save(session)
+    for session_key in (key, 'websocket:display-only'):
+        manager.append_history(session_key, [fact_from_record(row) for row in rows])
+    monkeypatch.setattr('nanobot.webui.transcript._MAX_TRANSCRIPT_PAGE_RECORDS', 3)
+    page = manager.project_history(key, lambda history: build_webui_thread_response(
+        key, history=history, session_messages=messages, limit=24))
+    assert [event['text'] for event in page['events'] if event['event'] == 'message'] == ['canonical replacement']
+    match, = (await post('needle', ['recovered']))[1]['matches']
+    assert match['preview'] == 'original visible needle'
+    assert (await post('canonical replacement', ['recovered'])) == (200, {'matches': []})
+    assert (await post('unique question', ['recovered']))[1]['matches'][0]['preview'] == 'unique question'
+
+    # With no canonical history replay must retain the partial display answer.
+    match, = (await post('needle', ['display-only']))[1]['matches']
+    assert match['preview'] == 'withdrawn needle'
+
+
+async def test_search_requires_auth_checks_catalog_scope_before_body_reads(search_api, monkeypatch):
+    manager, post = search_api
+    for key, metadata in [('websocket:shown', {}), ('websocket:other', {}), ('websocket:private', {'session_type': 'unknown'}),
+                          ('websocket:draft', {WEBUI_PRESET_DRAFT_KEY: True}), ('slack:foreign', {})]:
+        session = manager.get_or_create(key)
+        session.metadata.update(metadata)
+        session.add_message('assistant', 'not a persisted display body')
+        manager.save(session)
+        manager.append_history(key, [fact_from_record({'event': 'user', 'text': 'first needle'}),
+                                     fact_from_record({'event': 'message', 'text': 'second needle'})])
+    scope = ['private', 'slack:foreign', 'draft', 'missing', 'shown', 'shown']
+    reads = []
+    original = HistoryReader.message_bodies
+
+    def record(self, *args):
+        reads.append(self.key)
+        return original(self, *args)
+
+    monkeypatch.setattr(HistoryReader, 'message_bodies', record)
+    assert (await post('needle', scope, auth=False))[0] == 401
+    assert (await post('needle', ['shown'] * 4097))[0] == 400
+    assert (await post('x' * 257, scope))[0] == 400
+    assert (await post('', scope))[0] == 400
+    assert (await post('needle', ['../foreign']))[0] == 400
+    assert (await post('needle', []))[1] == {'matches': []}
+    assert not reads
+    match, = (await post('needle', scope))[1]['matches']
+    assert (match['preview'], match['chatId']) == ('second needle', 'shown')
+    assert (await post('persisted display', scope))[1] == {'matches': []}
+    assert reads == ['websocket:shown']
+
+
+async def test_search_order_result_bound_and_early_exit(search_api, monkeypatch):
+    manager, post = search_api
+    ids = [f'scope-{i}' for i in range(111)]
+    for chat in reversed(ids):
+        manager.append_history('websocket:' + chat, [fact_from_record({'event': 'user', 'text': 'x' * 800 + 'NEEDLE' + 'z' * 800})])
+    original = HistoryReader.message_bodies
+
+    def bounded(self, *args):
+        assert self.key != 'websocket:scope-100', 'continued searching after result limit'
+        yield from original(self, *args)
+
+    monkeypatch.setattr(HistoryReader, 'message_bodies', bounded)
+    status, data = await post('needle', ids)
+    assert status == 200
+    assert [match['chatId'] for match in data['matches']] == ids[:100]
+    assert all('NEEDLE' in match['preview'] and len(match['preview']) <= 162 for match in data['matches'])
+    phrase = 'NEEDLE' + 'z' * 194
+    match, = (await post(phrase, ids[:1]))[1]['matches']
+    assert phrase in match['preview']  # The dialog must be able to highlight the whole search term.
+
+
+async def test_invalidate_on_append_reset_and_delete(search_api):
+    manager, post = search_api
+    key = 'websocket:history'
+    fact = fact_from_record({'event': 'message', 'text': 'first version'})
+    manager.append_history(key, [fact])
+    first, = (await post('version', ['history']))[1]['matches']
+    await manager.state.append_history(key, [fact_from_record({'event': 'message', 'text': 'second version'})], expected_generation=None)
+    second, = (await post('version', ['history']))[1]['matches']
+    assert second['preview'] == 'second version' and second['generation'] == first['generation']
+    await manager.state.reset(key)
+    assert (await post('version', ['history']))[1]['matches'] == []
+    await manager.state.append_history(key, [fact_from_record({'event': 'message', 'text': 'replacement'})], expected_generation=None)
+    replacement, = (await post('replacement', ['history']))[1]['matches']
+    assert replacement['messageId'] == first['messageId'] and replacement['generation'] != first['generation']
+    await manager.state.delete(key)
+    assert (await post('replacement', ['history']))[1]['matches'] == []
+
+
+@pytest.mark.parametrize('stop', ['cancel', 'disconnect', 'timeout'])
+async def test_stop_worker_before_releasing_admission(search_api, monkeypatch, stop):
+    manager, post = search_api
+    manager.append_history('websocket:slow', [fact_from_record({'event': 'user', 'text': 'hello'})])
+    started, drained = threading.Event(), threading.Event()
+    transport = Mock()
+    transport.is_closing.return_value = False
+
+    def find(self, query, stopped, histories):
+        started.set()
+        assert stopped.wait(3), 'orphaned search worker'
+        drained.set()
+        return []
+
+    monkeypatch.setattr(MessageBodyIndex, 'find', find)
+    if stop == 'timeout':
+        monkeypatch.setattr('nanobot.webui.session_search._SEARCH_SECONDS', .15)
+    task = asyncio.create_task(post('hello', ['slow'], transport=transport))
+    assert await asyncio.to_thread(started.wait, 2)
+    if stop == 'cancel':
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    else:
+        transport.is_closing.return_value = stop == 'disconnect'
+        assert (await task)[0] == 503
+    assert drained.is_set()
+
+
+async def test_over_capacity_filters_reject_without_skipping_new_or_unicode_bodies(search_api, monkeypatch):
+    manager, post = search_api
+    ids = [f'filter-{i}' for i in range(8)]
+    for chat in ids:
+        manager.append_history('websocket:' + chat, [fact_from_record({'event': 'user', 'text': '旧匹配 İSTANBUL v1'})])
+    monkeypatch.setattr('nanobot.webui.session_search._CACHE_BYTES', 2048)
+    assert (await post('first miss', ids))[1]['matches'] == []
+    assert (await post('second miss', ids))[1]['matches'] == []
+    original = HistoryReader.message_bodies
+
+    def no_decodes(*args):
+        pytest.fail('A definite trigram miss must not read history bodies')
+
+    with monkeypatch.context() as mp:
+        mp.setattr(HistoryReader, 'message_bodies', no_decodes)
+        assert (await post('xyz unseen query', ids))[1]['matches'] == []
+    for query in ['旧匹配', 'i\u0307s', 'v1']:
+        assert [hit['chatId'] for hit in (await post(query, ids))[1]['matches']] == ids
+    assert HistoryReader.message_bodies is original
+    await manager.state.append_history('websocket:' + ids[2], [fact_from_record({'event': 'user', 'text': 'xyz unseen query'})], expected_generation=None)
+    assert [hit['chatId'] for hit in (await post('xyz unseen query', ids))[1]['matches']] == [ids[2]]
+
+
+async def test_refining_search_does_not_reread_evicted_newer_pages(search_api, monkeypatch):
+    manager, post = search_api
+    ids = ['long']
+    rows = [{'event': 'user', 'text': text} for text in
+            ['目标完整', '目标旧', 'different at the top', 'latest']]
+    manager.append_history('websocket:long', [fact_from_record(row) for row in rows])
+    monkeypatch.setattr('nanobot.webui.session_search._PAGE_ROWS', 1)
+    monkeypatch.setattr('nanobot.webui.session_search._CACHE_BYTES', 1024)
+    assert (await post('目', ids))[1]['matches'][0]['preview'] == '目标旧'
+    reads = []
+    original = HistoryReader.message_bodies
+
+    def record(self, before, limit):
+        reads.append(before)
+        return original(self, before, limit)
+
+    monkeypatch.setattr(HistoryReader, 'message_bodies', record)
+    assert (await post('目标完整', ids))[1]['matches'][0]['preview'] == '目标完整'
+    assert len(reads) <= 2  # The two newer, unrelated pages need not be decoded again.
+    assert not (await post('目标完整无', ids))[1]['matches']
+    # The suffix-only scan above is not a complete trigram filter for this chat.
+    assert (await post('different', ids))[1]['matches'][0]['preview'] == 'different at the top'

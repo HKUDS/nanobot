@@ -20,6 +20,7 @@ from nanobot.webui.ingress_policy import DEFAULT_WEBUI_INGRESS_POLICY, WebUIIngr
 from nanobot.webui.link_preview import LINK_PREVIEW_PATH, LinkPreviewHTTP
 from nanobot.webui.media_gateway import WebUIMediaGateway
 from nanobot.webui.session_projection import WebUISessionProjection
+from nanobot.webui.session_search import SESSION_SEARCH_PATH, SessionSearchHTTP
 from nanobot.webui.settings_services import WebUISettingsServices
 from nanobot.webui.temporary_chats import WebUITemporaryChats
 from nanobot.webui.transcript import WebUITranscriptRecorder
@@ -52,6 +53,7 @@ class GatewayServices:
     media: WebUIMediaGateway
     uploads: AttachmentHTTP
     link_previews: LinkPreviewHTTP
+    session_search: SessionSearchHTTP
     ingress: WebUIIngressPolicy
     transcripts: WebUITranscriptRecorder
     workspaces: WebUIWorkspaceController
@@ -65,6 +67,8 @@ class GatewayServices:
     enqueue_if_idle: EnqueueIfIdle | None = None
 
     async def handle_body_request(self, request: web.BaseRequest) -> web.StreamResponse:
+        if request.raw_path == SESSION_SEARCH_PATH:
+            return await self.session_search.handle(request)
         if request.raw_path == LINK_PREVIEW_PATH:
             return await self.link_previews.handle(request)
         return await self.uploads.handle(request)
@@ -195,6 +199,7 @@ def build_gateway_services(
         media=media,
         uploads=uploads,
         link_previews=LinkPreviewHTTP(tokens, config, resolve_link_preview_proxy),
+        session_search=SessionSearchHTTP(tokens, config, session_manager),
         ingress=ingress,
         transcripts=transcripts,
         workspaces=workspaces,

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import email.utils
 import gzip
 import hmac
@@ -12,6 +13,7 @@ from dataclasses import dataclass
 from typing import Any, cast
 from urllib.parse import parse_qs, urlparse
 
+from aiohttp import web
 from websockets.datastructures import Headers
 from websockets.http11 import Response
 
@@ -30,6 +32,17 @@ class JSONResponseMetrics:
     uncompressed_bytes: int = 0
     response_bytes: int = 0
     gzip_enabled: bool = False
+
+
+async def read_bounded_json_body(request: web.BaseRequest, max_bytes: int) -> bytes:
+    if request.content_type != "application/json":
+        raise web.HTTPUnsupportedMediaType()
+    size = request.content_length
+    if (size is None or not 0 < size <= max_bytes or request.headers.get("Content-Encoding")
+            or request.headers.get("Transfer-Encoding") or request.headers.get("Expect")):
+        raise web.HTTPBadRequest(text="Invalid JSON request framing")
+    async with asyncio.timeout(4):
+        return await request.content.readexactly(size)
 
 
 def strip_trailing_slash(path: str) -> str:

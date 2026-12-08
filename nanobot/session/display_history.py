@@ -326,6 +326,25 @@ class HistoryReader:
         ):
             yield ordinal, position, HistoryFact.decode(record)
 
+    def answers_may_be_recovered(self, ordinal: int) -> bool:
+        """A replay of this incomplete turn may withdraw every stored answer."""
+        return self._db.execute(
+            """SELECT 1 FROM history_turns AS t JOIN history_entries AS e
+               ON e.session_key=t.session_key AND e.turn_ordinal=t.ordinal AND e.position=t.record_count-1
+               WHERE t.session_key=? AND t.ordinal=? AND t.user_count<=1 AND e.kind='completion'
+               AND json_type(e.record, '$.content.transcript_incomplete')='true'
+               AND EXISTS (SELECT 1 FROM messages WHERE session_key=t.session_key)""", (self.key, ordinal),
+        ).fetchone() is not None
+
+    def message_bodies(self, before: tuple[int, int], limit: int) -> Iterator[tuple[int, int, HistoryFact]]:
+        """Seek past trace records without decoding them (including compressed archives)."""
+        for ordinal, position, record in self._db.execute(
+            """SELECT turn_ordinal, position, record FROM decoded_history_entries WHERE session_key=?
+               AND kind IN ('input','answer','answer_segment') AND (turn_ordinal,position)<(?,?)
+               ORDER BY turn_ordinal DESC, position DESC LIMIT ?""", (self.key, *before, limit),
+        ):
+            yield ordinal, position, HistoryFact.decode(record)
+
     def navigation(self) -> Iterator[tuple[int, int, HistoryFact]]:
         """Read input/answer records only, never file diffs or tool result bodies."""
         kinds = (HistoryKind.INPUT, HistoryKind.ANSWER, HistoryKind.ANSWER_SEGMENT,

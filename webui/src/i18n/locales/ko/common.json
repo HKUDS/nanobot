@@ -422,6 +422,7 @@
     "newChat": "새 주제",
     "searchAria": "검색",
     "searchPlaceholder": "불러온 내용 검색",
+    "searchLimit": "대화 {{count}}개의 본문에서 일치하는 내용을 찾았습니다. 검색 범위를 좁혀 보세요.",
     "noSearchResults": "일치하는 주제가 없습니다",
     "settings": "설정",
     "language": {

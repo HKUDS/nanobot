@@ -14,6 +14,8 @@ export type TurnUnit =
   | {
       type: "message";
       message: UIMessage;
+      /** Projected message ids sharing this bubble when answer slices were folded. */
+      answerIds?: string[];
       /** Number of raw UI messages represented by this display unit. */
       sourceMessageCount: number;
     };
@@ -238,6 +240,7 @@ function projectOrderedTurn(
     units.push({
       type: "message",
       message: mergeAssistantAnswers(answers),
+      ...(answers.length > 1 && { answerIds: answers.map((answer) => answer.id) }),
       sourceMessageCount: answerSourceMessageCount,
     });
     answers = [];
