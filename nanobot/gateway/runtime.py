@@ -34,6 +34,7 @@ from nanobot.process_runtime import (
     process_is_running,
 )
 from nanobot.utils.atomic_file import read_atomic_bytes, replace_atomic
+from nanobot.utils.network_address import local_connect_host
 
 
 @dataclass(frozen=True)
@@ -60,8 +61,7 @@ class GatewayHealthIdentity:
 def _gateway_health_ready(host: str, port: int, *, timeout_s: float = 0.4,
                           expected: GatewayHealthIdentity | None = None,
                           maintenance: bool | None = None) -> bool:
-    connect_host = "127.0.0.1" if host in {"", "0.0.0.0"} else "::1" if host == "::" else host
-    connection = http.client.HTTPConnection(connect_host, port, timeout=timeout_s)
+    connection = http.client.HTTPConnection(local_connect_host(host), port, timeout=timeout_s)
     try:
         connection.request("GET", "/health")
         response = connection.getresponse()

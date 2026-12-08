@@ -23,6 +23,7 @@ from nanobot.cli.runtime_config import (
 from nanobot.config.schema import Config
 from nanobot.config.selectors import require_home_selectors
 from nanobot.security.network import is_loopback_host
+from nanobot.utils.network_address import local_connect_host, local_url_authority
 from nanobot.webui.build import (
     BuildMode,
     WebUIBuildError,
@@ -41,7 +42,6 @@ __all__ = [
     "_gateway_health_ready",
     "_gateway_health_url",
     "_gateway_instance_command",
-    "_host_for_local_browser",
     "_launch_browser",
     "_local_http_url",
     "_open_webui_browser",
@@ -329,16 +329,6 @@ def _prepare_webui_bundle_for_gateway(
         raise typer.Exit(1) from exc
 
 
-def _host_for_local_browser(host: str) -> str:
-    if host in {"0.0.0.0", ""}:
-        return "127.0.0.1"
-    if host == "::":
-        return "[::1]"
-    if ":" in host and not host.startswith("["):
-        return f"[{host}]"
-    return host
-
-
 def _ready_home_webui(runtime: "GatewayRuntime", instance: "GatewayInstance") -> "GatewayWebUI | None":
     """Check the verified owner's selectors again; the gateway may have changed during startup."""
     assert instance.home is not None
@@ -350,7 +340,7 @@ def _ready_home_webui(runtime: "GatewayRuntime", instance: "GatewayInstance") ->
 
 
 def _local_http_url(host: str, port: int) -> str:
-    return f"http://{_host_for_local_browser(host)}:{port}"
+    return f"http://{local_url_authority(host, port)}"
 
 
 def _gateway_health_url(host: str, port: int) -> str:
@@ -456,7 +446,7 @@ def _tcp_endpoint_reachable(host: str, port: int, *, timeout_s: float = 0.25) ->
     import socket
 
     try:
-        with socket.create_connection((host, port), timeout=timeout_s):
+        with socket.create_connection((local_connect_host(host), port), timeout=timeout_s):
             return True
     except OSError:
         return False
@@ -473,8 +463,7 @@ def _gateway_health_ready(
     import json
     from typing import cast
 
-    connect_host = _host_for_local_browser(host).strip("[]")
-    connection = http.client.HTTPConnection(connect_host, port, timeout=timeout_s)
+    connection = http.client.HTTPConnection(local_connect_host(host), port, timeout=timeout_s)
     try:
         connection.request("GET", "/health")
         response = connection.getresponse()

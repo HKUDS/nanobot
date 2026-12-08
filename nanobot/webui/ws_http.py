@@ -41,6 +41,7 @@ from nanobot.session.session_handles import (
     SessionHandle,
     SessionHandleResolver,
 )
+from nanobot.utils.network_address import local_url_authority
 from nanobot.webui.automation_routes import WebUIAutomationRoutes
 from nanobot.webui.file_preview import (
     WebUIFilePreviewError,
@@ -58,9 +59,6 @@ from nanobot.webui.http_utils import (
     combined_list_header as _combined_list_header,
 )
 from nanobot.webui.http_utils import etag_matches as _etag_matches
-from nanobot.webui.http_utils import (
-    host_for_url as _host_for_url,
-)
 from nanobot.webui.http_utils import (
     http_error as _http_error,
 )
@@ -813,7 +811,7 @@ class GatewayHTTPHandler:
             return self.config.public_ws_url
         host = _safe_host_header(_case_insensitive_header(headers, "Host"))
         if not host:
-            host = _host_for_url(self.config.host, self.config.port)
+            host = local_url_authority(self.config.host, self.config.port)
         proto = _case_insensitive_header(headers, "X-Forwarded-Proto")
         proto = proto.split(",", 1)[0].strip().lower()
         secure = proto in {"https", "wss"} or bool(self.config.ssl_certfile.strip())

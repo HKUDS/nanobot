@@ -21,7 +21,6 @@ from nanobot.cli.webui_support import (
     _confirm_webui_action,
     _ensure_local_webui_channel,
     _gateway_health_ready,
-    _host_for_local_browser,
     _open_webui_browser,
     _prepare_webui_bundle_for_gateway,
     _print_foreground_port_conflict,
@@ -301,7 +300,7 @@ def webui(
         ).hexdigest()
         with ThreadPoolExecutor(max_workers=1) as pool:
             gateway_probe = pool.submit(
-                _tcp_endpoint_reachable, _host_for_local_browser(runtime_config.gateway.host), effective_gateway_port,
+                _tcp_endpoint_reachable, runtime_config.gateway.host, effective_gateway_port,
             )
             webui_ready = _webui_endpoint_reachable(webui_url)
             gateway_port_taken = gateway_probe.result()
