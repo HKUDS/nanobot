@@ -71,7 +71,7 @@ def test_resolver_provider_configs_precedence_and_defaults() -> None:
     legacy.providers.openai.api_base = "https://proxy.example/v1"
     resolved = resolve_transcription_config(legacy)
     assert resolved.provider == "openai"
-    assert resolved.model == "whisper-1"
+    assert resolved.model == "gpt-transcribe"
     assert resolved.language == "en"
     assert resolved.api_key == "sk-test"
     assert resolved.api_base == "https://proxy.example/v1"
@@ -346,9 +346,9 @@ async def test_openai_returns_empty_on_malformed_or_non_dict_json(audio_file: Pa
 async def test_multipart_providers_payload_defaults_language_model_and_mime(
     audio_file: Path, tmp_path: Path
 ) -> None:
-    for provider_cls, default_model, language, custom_model in (
-        (OpenAITranscriptionProvider, "whisper-1", "en", "my-stt-model"),
-        (GroqTranscriptionProvider, "whisper-large-v3", "ko", "whisper-large-v3-turbo"),
+    for provider_cls, default_model, language, language_field, custom_model in (
+        (OpenAITranscriptionProvider, "gpt-transcribe", "en", "languages[]", "whisper-1"),
+        (GroqTranscriptionProvider, "whisper-large-v3", "ko", "language", "whisper-large-v3-turbo"),
     ):
         # Defaults & constructor override.
         assert provider_cls(api_key="k").model == default_model
@@ -359,20 +359,26 @@ async def test_multipart_providers_payload_defaults_language_model_and_mime(
         with patch("httpx.AsyncClient.post", post), patch("asyncio.sleep", AsyncMock()):
             assert await provider_cls(api_key="k", language=language).transcribe(audio_file) == "ok"
         assert post.await_count == 1
-        assert post.await_args_list[0].kwargs["files"]["language"] == (None, language)
+        files = post.await_args_list[0].kwargs["files"]
+        assert files["model"] == (None, default_model)
+        assert files[language_field] == (None, language)
+        assert set(files) == {"file", "model", language_field}
 
         # Omits language when unset.
         post = AsyncMock(return_value=_response(200, {"text": "ok"}))
         with patch("httpx.AsyncClient.post", post), patch("asyncio.sleep", AsyncMock()):
             assert await provider_cls(api_key="k").transcribe(audio_file) == "ok"
         assert post.await_count == 1
-        assert "language" not in post.await_args_list[0].kwargs["files"]
+        assert set(post.await_args_list[0].kwargs["files"]) == {"file", "model"}
 
         # Sends configured custom model.
         post = AsyncMock(return_value=_response(200, {"text": "ok"}))
         with patch("httpx.AsyncClient.post", post), patch("asyncio.sleep", AsyncMock()):
-            assert await provider_cls(api_key="k", model=custom_model).transcribe(audio_file) == "ok"
-        assert post.await_args_list[0].kwargs["files"]["model"] == (None, custom_model)
+            provider = provider_cls(api_key="k", model=custom_model, language=language)
+            assert await provider.transcribe(audio_file) == "ok"
+        files = post.await_args_list[0].kwargs["files"]
+        assert files["model"] == (None, custom_model)
+        assert files["language"] == (None, language)
 
     # Forwards inferred MIME type for non-ogg audio files.
     webm_audio = tmp_path / "voice.webm"
