@@ -176,7 +176,7 @@ Self-host: [Docker&nbsp;Compose](./docs/deployment.md#docker-compose) · [Linux&
 
 ## Releases
 
-**Latest release:** [v0.4.2 release notes](https://github.com/HKUDS/nanobot/releases/tag/v0.4.2) · [Update guide](./docs/updating.md) · [Release archive](./docs/release-archive.md)
+**Latest release:** [v0.5.0 release notes](https://github.com/HKUDS/nanobot/releases/tag/v0.5.0) · [Update guide](./docs/updating.md) · [Release archive](./docs/release-archive.md)
 
 ## Open Source Partners
 
