@@ -29,7 +29,9 @@ Every channel registration has a preview. Channels with shared configuration for
 
 Channel fixture fields, defaults, and requirements come from the Python channel setup contracts. Regenerate `src/dev/gallery/channel-fixtures.ts` with `python webui/src/dev/gallery/generate_channel_fixtures.py` from the repository root after changing those contracts; add `--check` to verify the snapshot. This developer command loads channel descriptors without starting a gateway. Running the gallery uses the committed snapshot and requires no Python process.
 
-Bundled channel marks in `public/brand/channels/` use the SVG paths and brand colors from [Simple Icons v16.38.0](https://github.com/simple-icons/simple-icons/tree/16.38.0) ([CC0](https://github.com/simple-icons/simple-icons/blob/16.38.0/LICENSE.md); trademarks belong to their respective owners). Channel packages select a bundled mark or keep their built-in icon or initials. Channel branding does not fetch remote favicons; account avatars supplied by a connected service are separate.
+In `public/brand/channels/`, the Signal mark is the unmodified `Signal-Logo-Ultramarine.svg` from the [Signal Brand Assets](https://signal.org/brand/) logo bundle. Simple Icons v16.38.0 does not contain `tencentqq.svg`. The path data in the bundled `qq.svg` matches [`tencentqq.svg` in Simple Icons v13.21.0](https://github.com/simple-icons/simple-icons/blob/13.21.0/icons/tencentqq.svg); this comparison does not establish the download source or permission to use the mark. The remaining bundled channel marks match paths in [Simple Icons v16.38.0](https://github.com/simple-icons/simple-icons/tree/16.38.0) ([project license](https://github.com/simple-icons/simple-icons/blob/16.38.0/LICENSE.md)). Trademarks belong to their respective owners.
+
+Channel packages select a bundled mark or keep their built-in icon or initials. Channel branding does not fetch remote favicons; account avatars supplied by a connected service are separate.
 
 ## Where components belong
 

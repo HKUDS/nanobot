@@ -20,8 +20,8 @@ function feature(name: string): NanobotFeatureInfo {
   };
 }
 
-function expectFootprint(icon: Element) {
-  expect(icon).toHaveClass("h-8", "w-8", "shrink-0", "overflow-hidden", "rounded-[9px]");
+function expectFootprint(icon: Element, size = "h-8 w-8") {
+  expect(icon).toHaveClass(size, "shrink-0", "overflow-hidden", "rounded-[9px]");
   expect(icon).toHaveAttribute("aria-hidden", "true");
   expect(icon.className.split(/\s+/).some((value) => value.startsWith("border"))).toBe(false);
 }
@@ -47,8 +47,9 @@ describe("channel logos", () => {
       const image = icon.querySelector("img")!;
       const fallback = icon.querySelector("span")!;
       const presentation = channelUiPresentation(channel)!;
+      const tileSize = channel === "signal" ? "size-[56px]" : "h-8 w-8";
 
-      expectFootprint(icon);
+      expectFootprint(icon, tileSize);
       expect(icon).toHaveClass("bg-muted");
       expect(fallback).toHaveClass("opacity-100");
       expect(presentation.logoUrl, `bundled mark ${channel}`).toMatch(/^\/brand\//);
@@ -59,14 +60,14 @@ describe("channel logos", () => {
 
       fireEvent.load(image);
 
-      expectFootprint(icon);
+      expectFootprint(icon, tileSize);
       expect(fallback).toHaveClass("opacity-0");
       expect(image).toHaveClass("opacity-100");
       for (const className of ["invert", "grayscale", "object-cover"]) {
         expect(image).not.toHaveClass(className);
       }
       expect(icon).toHaveClass("bg-white");
-      expect(image).toHaveClass("h-6", "w-6");
+      expect(image).toHaveClass(channel === "signal" ? "size-[28px]" : "h-6 w-6");
     }
 
     for (const channel of ["dingtalk", "feishu", "lark", "mochat", "msteams", "napcat", "slack", "wecom"]) {

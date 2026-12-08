@@ -1,5 +1,12 @@
 import type { ComponentType } from "react";
 
+// The official Signal glyph needs at least 26px and half its width in clear space on each side.
+export const SIGNAL_BRAND_MARK = {
+  url: "/brand/channels/signal.svg",
+  frameSizeClassName: "size-[56px]",
+  imageSizeClassName: "size-[28px]",
+} as const;
+
 export type ChannelPresentation = {
   displayName: string;
   initials: string;

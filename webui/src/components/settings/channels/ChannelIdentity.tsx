@@ -11,10 +11,11 @@ import {
   channelUiOwner,
   channelUiPresentation,
 } from "@/channel-plugins/registry";
-import type {
-  ChannelConfigField,
-  ChannelFieldPresentation,
-  ChannelSetupPresentation,
+import {
+  SIGNAL_BRAND_MARK,
+  type ChannelConfigField,
+  type ChannelFieldPresentation,
+  type ChannelSetupPresentation,
 } from "@/channel-plugins/catalog";
 import { channelValidationMessage } from "@/components/settings/channels/validationMessages";
 import { useLogoFallback } from "@/hooks/useLogoFallback";
@@ -154,6 +155,7 @@ export function ChannelLogo({
   const initials = presentation?.initials ?? feature.display_name.slice(0, 2).toUpperCase();
   const Icon = presentation?.icon;
   const brandLogoUrl = presentation?.logoUrl;
+  const signalMark = showBrandLogos && brandLogoUrl === SIGNAL_BRAND_MARK.url;
   const { logoUrl, logoLoaded, onLogoError, onLogoLoad } = useLogoFallback(brandLogoUrl ? [brandLogoUrl] : undefined);
   const showLogo = showBrandLogos && Boolean(logoUrl);
   const showLoadedLogo = showLogo && logoLoaded;
@@ -162,7 +164,8 @@ export function ChannelLogo({
     <span
       data-testid={`channel-logo-${feature.name}`}
       className={cn(
-        "relative grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded-[9px] text-[11px] font-semibold text-muted-foreground",
+        "relative grid shrink-0 place-items-center overflow-hidden rounded-[9px] text-[11px] font-semibold text-muted-foreground",
+        signalMark ? SIGNAL_BRAND_MARK.frameSizeClassName : "h-8 w-8",
         showLoadedLogo ? "bg-white" : "bg-muted",
       )}
       aria-hidden
@@ -181,7 +184,8 @@ export function ChannelLogo({
         referrerPolicy="no-referrer"
         draggable={false}
         className={cn(
-          "absolute h-6 w-6 object-contain transition-opacity duration-150 motion-reduce:transition-none",
+          "absolute object-contain transition-opacity duration-150 motion-reduce:transition-none",
+          signalMark ? SIGNAL_BRAND_MARK.imageSizeClassName : "h-6 w-6",
           logoLoaded ? "opacity-100" : "opacity-0",
         )}
         onLoad={onLogoLoad}

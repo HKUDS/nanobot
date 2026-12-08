@@ -1,9 +1,9 @@
 import type { ChannelUiContribution } from "@/channel-plugins/types";
-import { chatAppGuideUrl } from "@/channel-plugins/catalog";
+import { SIGNAL_BRAND_MARK, chatAppGuideUrl } from "@/channel-plugins/catalog";
 
 export default {
   presentation: {
-    logoUrl: "/brand/channels/signal.svg",
+    logoUrl: SIGNAL_BRAND_MARK.url,
     displayName: "Signal",
     initials: "SG",
     color: "#3A76F0",

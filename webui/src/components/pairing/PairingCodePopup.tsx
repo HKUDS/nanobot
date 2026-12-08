@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ShieldCheck, X } from "@/icons";
 import { useTranslation } from "react-i18next";
 
+import { SIGNAL_BRAND_MARK } from "@/channel-plugins/catalog";
 import { channelTranslator } from "@/channel-plugins/i18n";
 import { channelUiPresentation } from "@/channel-plugins/registry";
 import { Button } from "@/components/ui/button";
@@ -224,12 +225,16 @@ function PairingChannelBadge({ channel }: { channel: string }) {
   const initials = presentation.initials;
   const color = presentation.color;
   const brandLogoUrl = presentation.logoUrl;
+  const signalMark = brandLogoUrl === SIGNAL_BRAND_MARK.url;
   const { logoUrl, onLogoError, onLogoLoad } = useLogoFallback(brandLogoUrl ? [brandLogoUrl] : undefined);
 
   return (
     <div
-      className="mt-0.5 grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-2xl border bg-background shadow-sm"
-      style={{
+      className={cn(
+        "mt-0.5 grid shrink-0 place-items-center overflow-hidden rounded-2xl",
+        signalMark ? [SIGNAL_BRAND_MARK.frameSizeClassName, "bg-white"] : "h-10 w-10 border bg-background shadow-sm",
+      )}
+      style={signalMark ? undefined : {
         borderColor: `${color}30`,
         boxShadow: `inset 0 0 0 1px ${color}14, 0 1px 2px rgba(15,23,42,0.06)`,
       }}
@@ -241,7 +246,7 @@ function PairingChannelBadge({ channel }: { channel: string }) {
           alt=""
           decoding="async"
           loading="lazy"
-          className="h-6 w-6 object-contain"
+          className={cn("object-contain", signalMark ? SIGNAL_BRAND_MARK.imageSizeClassName : "h-6 w-6")}
           onLoad={onLogoLoad}
           onError={onLogoError}
         />
