@@ -132,6 +132,27 @@ describe("ThreadTranscript admission", () => {
     }
   });
 
+  it("keeps one stop after partial output through redelivery, refresh and the next reply", () => {
+    const thread = new ThreadTranscript();
+    const first: ThreadProjectionEvent[] = [input("one", "Start"),
+      { ...at("one", 2), event: "stream_end", text: "Partial reply" }];
+    const stop: ThreadProjectionEvent = { ...at("one", 3), event: "turn_end", outcome: "cancelled" };
+    receive(thread, ...first, input("two", "Continue"), stop, stop);
+    expect(thread.messages.map((row) => row.content || row.kind)).toEqual(["Start", "Partial reply", "turn_stopped", "Continue"]);
+    expect(thread.messages[2].announceStop).toBe(true);
+    expect(new ThreadTranscript([], thread.save()).messages[2].announceStop).toBeUndefined();
+    const page = history([...first, stop, input("two", "Continue"),
+      { ...at("two", 2), event: "stream_end", text: "Done" },
+      { ...at("two", 3), event: "turn_end", outcome: "completed" }]);
+    for (const target of [thread, new ThreadTranscript()]) {
+      expect(target.accept(page, target.begin("latest"))).toBe(true);
+      expect(target.messages.map((row) => row.content || row.kind)).toEqual([
+        "Start", "Partial reply", "turn_stopped", "Continue", "Done",
+      ]);
+      expect(target.messages[2].announceStop).toBeUndefined();
+    }
+  });
+
   it("reconciles idle compaction phases across live updates and preserves distinct native and idle compactions", () => {
     for (const phase of ["succeeded", "failed", "cancelled"] as const) {
       nextId = 0;

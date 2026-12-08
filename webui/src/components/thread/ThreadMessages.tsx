@@ -68,10 +68,9 @@ export function assistantForkFlags(units: DisplayUnit[]): boolean[] {
     }
     if (
       unit.type === "message"
-      && unit.message.role === "assistant"
-      && unit.message.kind === "compaction"
+      && (unit.message.kind === "compaction" || unit.message.kind === "turn_stopped")
     ) {
-      // Compaction notices are session lifecycle markers, not assistant answers.
+      // Lifecycle notices are not assistant answers.
       // They must neither expose nor displace the answer-level fork action.
       flags[i] = false;
       continue;

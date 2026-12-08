@@ -1883,6 +1883,7 @@
       "completed": "Selesai: {{count}}",
       "needsReview": "Perlu diperiksa: {{count}}"
     },
+    "responseStopped": "Respons dihentikan",
     "compaction": {
       "reasons": {
         "idle": {

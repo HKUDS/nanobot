@@ -1883,6 +1883,7 @@
       "completed": "Réussies : {{count}}",
       "needsReview": "À vérifier : {{count}}"
     },
+    "responseStopped": "Réponse arrêtée",
     "compaction": {
       "reasons": {
         "idle": {

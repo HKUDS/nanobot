@@ -888,7 +888,7 @@ with Path(config).with_name('gateway-stacks.log').open('w') as stacks:
                 await ws.send(json.dumps({"type": "message", "chat_id": chat_id,
                                           "content": "/stop", "webui": True, "turn_id": "stop-e2e"}))
                 end = await receive_until(lambda event: event.get("event") == "turn_end")
-                assert end.get("outcome") == "cancelled"
+                assert end["outcome"] == "cancelled" and end["turn_id"] == "goal-e2e"
                 assert end["goal_state"]["status"] == "active"
                 await receive_until(lambda event: event.get("event") == "goal_status" and event.get("status") == "idle")
                 assert len(requests) == 16
@@ -905,6 +905,15 @@ with Path(config).with_name('gateway-stacks.log').open('w') as stacks:
                 assert followup.get("turn_id") == "follow-up"
                 assert len(requests) == 17
                 assert not any(event.get("event") == "message" and event.get("turn_id") == "stop-e2e" for event in events)
+                # A reloaded client needs only turn_end, not model telemetry or a stop receipt.
+                history_url = f"http://127.0.0.1:{ws_port}/api/sessions/{quote('websocket:' + chat_id, safe='')}/webui-thread"
+                async with httpx.AsyncClient(trust_env=False) as client:
+                    history = await client.get(history_url, headers={"Authorization": f"Bearer {bootstrap['api_token']}"})
+                    history.raise_for_status()
+                replay = history.json()["events"]
+                assert not any(event.get("turn_id") == "stop-e2e" for event in replay)
+                assert [(event["turn_id"], event.get("outcome", "completed")) for event in replay
+                        if event["event"] == "turn_end"] == [("goal-e2e", "cancelled"), ("follow-up", "completed")]
             else:
                 await asyncio.wait_for(closing_request.wait(), 20)
                 waiting = await receive_until(lambda event: (

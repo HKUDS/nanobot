@@ -1883,6 +1883,7 @@
       "completed": "{{count}} 項已完成",
       "needsReview": "{{count}} 項需檢查"
     },
+    "responseStopped": "回覆已停止",
     "compaction": {
       "reasons": {
         "idle": {

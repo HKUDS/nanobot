@@ -1886,6 +1886,7 @@
       "completed": "הושלמו: {{count}}",
       "needsReview": "לבדיקה: {{count}}"
     },
+    "responseStopped": "התגובה נעצרה",
     "compaction": {
       "reasons": {
         "idle": {
