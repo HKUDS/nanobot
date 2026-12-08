@@ -11,9 +11,9 @@ from acp._transport import memory_transport_pair
 from acp.connection import Connection
 from acp.stdio import spawn_stdio_connection
 
-from nanobot.acp_agent import NanobotAgent
-from nanobot.acp_protocol import _Handshake, run_protocol
-from nanobot.acp_v2 import V2Agent
+from nanobot.acp.agent import NanobotAgent
+from nanobot.acp.server import _Handshake, run_protocol
+from nanobot.acp.v2 import V2Agent
 from nanobot.sdk.types import RunResult, StreamEvent
 
 INFO = {"name": "editor", "version": "1"}
@@ -48,7 +48,7 @@ async def test_v2_stdio_lifecycle(tmp_path):
         assert notification and method == "session/update"
         await updates.put(params)
 
-    root = Path(__file__).resolve().parents[1]
+    root = Path(__file__).resolve().parents[2]
     async with asyncio.timeout(50), spawn_stdio_connection(
         receive, sys.executable, str(Path(__file__).resolve()), str(tmp_path), env={"PYTHONPATH": str(root)}, cwd=root,
     ) as (conn, child):

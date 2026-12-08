@@ -20,7 +20,7 @@ from pydantic import Field, TypeAdapter
 from nanobot import __version__
 
 if TYPE_CHECKING:
-    from nanobot.acp_agent import NanobotAgent
+    from nanobot.acp.agent import NanobotAgent
 
 
 class WirePrompt(s.PromptRequest):

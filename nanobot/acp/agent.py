@@ -1,4 +1,4 @@
-"""Local ACP v1 adapter for nanobot's streaming SDK."""
+"""Shared session and turn driver, exposed directly through ACP v1."""
 
 import asyncio
 from contextlib import aclosing
@@ -28,7 +28,7 @@ from acp.schema import (
 from loguru import logger
 
 from nanobot import __version__
-from nanobot.acp_mcp import SessionMCP
+from nanobot.acp.session_mcp import SessionMCP
 from nanobot.nanobot import Nanobot
 from nanobot.utils.cancellation import task_is_cancelling
 
@@ -199,10 +199,3 @@ class NanobotAgent:
         if result.content and not streamed:
             await send_text(result.content)
         return PromptResponse(stop_reason="max_turn_requests" if result.stop_reason == "max_iterations" else "end_turn")
-
-
-async def serve(bot: Nanobot, *, version: str = "auto", allow_client_mcp: bool = False) -> None:
-    from nanobot.acp_protocol import run_protocol
-
-    async with bot:
-        await run_protocol(NanobotAgent(bot, allow_client_mcp=allow_client_mcp), version)

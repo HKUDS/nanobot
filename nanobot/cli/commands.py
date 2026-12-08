@@ -174,7 +174,7 @@ def acp(
     from contextlib import redirect_stdout
 
     with redirect_stdout(sys.stderr):
-        from nanobot.acp_agent import serve
+        from nanobot.acp.server import serve
         from nanobot.config.home import get_home_path
         from nanobot.config.loader import get_config_path
         from nanobot.config.paths import get_data_dir

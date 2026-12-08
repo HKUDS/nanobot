@@ -6,7 +6,7 @@ import pytest
 from acp import RequestError
 from acp.schema import ImageContentBlock, ResourceContentBlock, TextContentBlock
 
-from nanobot.acp_agent import NanobotAgent
+from nanobot.acp.agent import NanobotAgent
 from nanobot.sdk.types import RunResult, StreamEvent
 
 

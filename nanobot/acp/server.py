@@ -11,10 +11,16 @@ from acp.connection import Connection, MethodHandler
 from acp.experimental import v2
 from pydantic import ValidationError
 
-from nanobot.acp_v2 import V2Agent, WirePrompt
+from nanobot.acp.agent import NanobotAgent
+from nanobot.acp.v2 import V2Agent, WirePrompt
 
 if TYPE_CHECKING:
-    from nanobot.acp_agent import NanobotAgent
+    from nanobot.nanobot import Nanobot
+
+
+async def serve(bot: Nanobot, *, version: str = "auto", allow_client_mcp: bool = False) -> None:
+    async with bot:
+        await run_protocol(NanobotAgent(bot, allow_client_mcp=allow_client_mcp), version)
 
 
 class _Handshake:

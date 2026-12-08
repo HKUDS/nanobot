@@ -17,8 +17,8 @@ from acp.schema import (
     TextContentBlock,
 )
 
-from nanobot.acp_agent import NanobotAgent
-from nanobot.acp_mcp import client_servers
+from nanobot.acp.agent import NanobotAgent
+from nanobot.acp.session_mcp import client_servers
 from nanobot.agent.tools.mcp import MCPProvider
 from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.agent.tools.tool_search import tool_view
