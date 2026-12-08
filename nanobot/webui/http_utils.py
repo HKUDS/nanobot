@@ -90,15 +90,6 @@ def safe_host_header(value: str) -> str:
     return ""
 
 
-def host_for_url(host: str, port: int) -> str:
-    host = host.strip()
-    if host in ("0.0.0.0", "::"):
-        host = "127.0.0.1"
-    if ":" in host and not host.startswith("["):
-        host = f"[{host}]"
-    return f"{host}:{port}"
-
-
 def etag_matches(value: str, etag: str) -> bool:
     target = etag.strip().removeprefix("W/")
     return any(

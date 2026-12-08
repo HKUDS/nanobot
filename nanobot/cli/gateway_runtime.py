@@ -32,7 +32,6 @@ from nanobot.cli.webui_support import (
     _gateway_health_bind_note,
     _gateway_health_ready,
     _gateway_health_url,
-    _host_for_local_browser,
     _launch_browser,
     _prepare_webui_bundle_for_gateway,
     _print_foreground_port_conflict,
@@ -525,7 +524,7 @@ def _run_claimed_gateway(
                     str(ws_cfg.get("host") or "127.0.0.1"),
                     int(ws_cfg.get("port") or 8765),
                 )
-    if endpoints is None and health_server_enabled and _tcp_endpoint_reachable(_host_for_local_browser(health_host), port):
+    if endpoints is None and health_server_enabled and _tcp_endpoint_reachable(health_host, port):
         webui_port_taken = _webui_channel_enabled(config) and _webui_endpoint_reachable(webui_url)
         _print_foreground_port_conflict(
             webui_url=webui_url,

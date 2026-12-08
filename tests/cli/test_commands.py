@@ -2352,7 +2352,7 @@ def test_webui_foreground_port_conflicts_and_foreign_instance_isolation(
         case_dir.mkdir()
         config_file = case_dir / "config.json"
         config_file.write_text(
-            '{"channels":{"websocket":{"tokenIssueSecret":"do-not-leak"}}}',
+            '{"gateway":{"host":"::"},"channels":{"websocket":{"tokenIssueSecret":"do-not-leak"}}}',
             encoding="utf-8",
         )
         _patch_webui_provider_ready(mp)
@@ -2360,9 +2360,12 @@ def test_webui_foreground_port_conflicts_and_foreign_instance_isolation(
         mp.setattr("nanobot.cli.webui._gateway_health_ready", lambda *_args, **_kwargs: True)
         mp.setattr("nanobot.cli.webui_support._gateway_health_ready", lambda *_args, **_kwargs: True)
         mp.setattr("nanobot.cli.webui._webui_endpoint_reachable", lambda *_args, **_kwargs: False)
-        mp.setattr(cli_webui, "_tcp_endpoint_reachable", lambda *_args: True)
+
+        connect = MagicMock(return_value=nullcontext())
+        mp.setattr("socket.create_connection", connect)
 
         result = runner.invoke(app, ["webui", "--config", str(config_file), "--yes"])
+        assert connect.call_args.args == (("::1", 18790),)
         assert result.exit_code == 1
         assert "address is already in use" in result.stdout
         assert "http://127.0.0.1:8765" in result.stdout

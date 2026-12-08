@@ -374,7 +374,9 @@ async def test_bootstrap_auth_enforcement_urls_and_wildcard_hosts(bus: MagicMock
     assert _ch(bus, host="0.0.0.0", **_trusted_proxy_config()).config.host == "0.0.0.0"
 
     ch_v6 = _ch(bus, host="::", tokenIssueSecret="s3cret")
-    assert (await ch_v6.gateway.http._handle_bootstrap(_REMOTE, _FakeReq({"X-Nanobot-Auth": "s3cret"}))).status_code == 200
+    r_v6 = await ch_v6.gateway.http._handle_bootstrap(_REMOTE, _FakeReq({"X-Nanobot-Auth": "s3cret"}))
+    assert r_v6.status_code == 200
+    assert json.loads(r_v6.body)["ws_url"] == f"ws://[::1]:{ch_v6.config.port}/"
 
     # WS URL derivation: forwarded https host, configured publicWsUrl, and path mismatch validation
     ch_fwd = _ch(bus, host="127.0.0.1", port=29931, tokenIssueSecret="s3cret")
