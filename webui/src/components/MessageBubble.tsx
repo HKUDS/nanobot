@@ -304,10 +304,6 @@ function UserDeliveryStatus({
   );
 }
 
-function EntryChannelLabel({ label }: { label: string }) {
-  return <span className="text-xs text-muted-foreground">{label}</span>;
-}
-
 export function MessageBubble({
   message,
   temporary = false,
@@ -414,7 +410,6 @@ export function MessageBubble({
       <div className="group relative ml-auto flex w-fit max-w-[min(85%,36rem)] flex-col items-end gap-1.5">
         {!showTextBubble ? contextMenu : null}
         {!showTextBubble ? sendingIndicator : null}
-        {message.entryChannel ? <EntryChannelLabel label={message.entryChannel} /> : null}
         {userMedia ? (
           !showTextBubble ? (
             <div className={cn("transition-opacity duration-200 ease-out motion-reduce:transition-none", isSending && "opacity-65")}>
@@ -484,7 +479,6 @@ export function MessageBubble({
       className="group/assistant relative w-full text-reading"
     >
       {contextMenu}
-      {message.entryChannel ? <EntryChannelLabel label={message.entryChannel} /> : null}
       {hasReasoning ? (
         <ReasoningBubble
           text={reasoning}

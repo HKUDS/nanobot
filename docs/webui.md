@@ -178,13 +178,13 @@ Choose **New topic → Temporary chat** when you want a throwaway conversation t
 
 ## Channel Chats
 
-In **Overview**, choose **Channel chats** to see saved channel conversations without project topics. They also appear in their own section under **All**. Open a conversation there, or find it by `@handle` in the toolbar search. Recent conversations and those needing attention also appear in **Chats**. The title is the channel name (such as Telegram); the handle distinguishes individual chats and threads, including Telegram topics.
+In **Overview**, open the **Channels** workspace to see conversations saved by your chat apps. Each conversation, including each Telegram topic, has its own title and `@handle`. If there’s no saved title, WebUI uses a preview of the conversation, or the channel name when there’s no usable preview. You can also find a conversation by `@handle` in the toolbar search.
 
 Nanobot shares the conversation history across the channel and WebUI, but each reply goes only to the place that started the turn. Replies to messages you send in WebUI stream in the browser. For messages sent from the channel, WebUI shows when the conversation is running and refreshes the history after the turn ends. **Stop** can stop work started from either place.
 
-To see which tools ran, open the reply’s message actions and select **Worked**. If there’s no reply, expand **Worked** directly in the thread. Channel history shows tool names, not arguments or raw results. Older messages may not have source labels.
+To see which tools ran, open the reply’s message actions and select **Worked**. If there’s no reply, expand **Worked** directly in the thread. Channel history shows tool names, not arguments or raw results.
 
-Only give trusted people access to this WebUI: channel history can include group messages. Channel chats use the gateway's workspace and cannot be renamed, cleared, or deleted from WebUI.
+Only give trusted people access to this WebUI: channel history can include group messages. Channel chats use the gateway's workspace. Start a new channel conversation in the chat app; WebUI can open an existing one but cannot create, rename, clear, or delete it.
 
 ## Channels
 

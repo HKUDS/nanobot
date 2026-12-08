@@ -106,7 +106,7 @@ async def test_list_keeps_native_rows_and_exposes_only_public_channel_sessions(g
         assert native["workspace_scope"]["access_mode"] == "full"
         assert external["kind"] == "channel"
         assert external["chat_id"] == alias and alias.startswith("channel.")
-        assert external["title"] == "Telegram"
+        assert external["title"] == "Stored title"
         assert external["preview"] == "hello"
         assert external["project_locked"] is True
         assert external["workspace_scope"]["project_path"] == str(workspace)
@@ -117,6 +117,25 @@ async def test_list_keeps_native_rows_and_exposes_only_public_channel_sessions(g
         assert handle is not None and handle.session_key == external_key
     finally:
         clear_websocket_turns(alias)
+
+
+async def test_channel_catalog_titles_use_public_topic_text_before_channel_name(gateway):
+    sessions, _, get = gateway
+    key = "telegram:-1001234:topic:19"
+    session = sessions.get_or_create(key)
+    session.metadata["title"] = key  # A transport address is not a conversation title.
+    session.add_message("user", "internal notice", **{HIDDEN_HISTORY_META: True})
+    session.add_message("user", "<think>private</think>Plan the garden")
+    sessions.save(session)
+    other = sessions.get_or_create("telegram:-1001234:topic:20")
+    other.add_message("user", "[Subagent 'private']\n\nTask: secret\n\nResult: private\nSummarize this naturally")
+    sessions.save(other)
+
+    rows = {row["key"]: row for row in json.loads((await get("/api/sessions")).body)["sessions"]}
+    assert rows[key]["title"] == rows[key]["preview"] == "Plan the garden"
+    assert rows[other.key]["preview"] == ""
+    assert rows[other.key]["title"] == "Telegram"
+    assert rows[key]["chat_id"] != rows[other.key]["chat_id"]
 
 
 @pytest.mark.parametrize("key", [
@@ -184,16 +203,15 @@ async def test_projection_filters_internal_history_and_preserves_trusted_attribu
     response = await get(_session_path(key, include_model_requests=1))
     assert response.status_code == 200
     body = json.loads(response.body)
-    old_user, old_reply, telegram, telegram_reply, web, web_reply = body["events"]
+    _, _, telegram, telegram_reply, web, web_reply = body["events"]
     assert [event["text"] for event in body["events"]] == [
         "old prompt", "old reply", "hello from Telegram", "telegram reply", "hello from WebUI", "web answer",
     ]
-    assert "entry_channel" not in old_user and "entry_channel" not in old_reply
-    assert telegram["entry_channel"] == "Telegram"
+    assert all("entry_channel" not in event for event in body["events"])
+    assert telegram["input_id"] == input_id
     assert telegram_reply["response_input_ids"] == [input_id]
-    assert web["entry_channel"] == "WebUI" and web["input_id"] == "user:web-1"
+    assert web["input_id"] == "user:web-1"
     assert web["turn_id"] == web_reply["turn_id"] == "web-1"
-    assert web_reply["entry_channel"] == "WebUI"
     assert body["completed_turn_ids"] == ["web-1"]
     assert body["active_turn_id"] is None
 

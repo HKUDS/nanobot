@@ -1225,9 +1225,9 @@ function Shell({
   }, [navigate, workspaces?.default_scope.access_mode]);
 
   const onNewChat = useCallback(() => {
-    const source = view === "chat" && !temporaryChatActive ? sessionWorkspaceScope : null;
+    const source = view === "chat" && !temporaryChatActive && activeSession?.kind !== "channel" ? sessionWorkspaceScope : null;
     onNewChatInProject(source?.project_path, source?.project_name);
-  }, [onNewChatInProject, sessionWorkspaceScope, temporaryChatActive, view]);
+  }, [activeSession?.kind, onNewChatInProject, sessionWorkspaceScope, temporaryChatActive, view]);
 
   const undoNotice = useCallback((message: string, undo: () => void, onExpire?: () => void): ToastNotice => ({
     message, tone: "success", action: { label: t("toast.undo"), run: undo }, onExpire,
@@ -2081,6 +2081,7 @@ function Shell({
       activeKey: chatVisible ? activeKey : null,
       defaultWorkspacePath: workspaces?.default_scope.project_path ?? null,
       generalLabel: t("chat.groups.all", { defaultValue: "Topics" }),
+      channelLabel: t("missionControl.channelWorkspace"),
       fallbackTitle: t("chat.newChat"),
     }),
     [
@@ -2176,6 +2177,7 @@ function Shell({
           hostChromeInset={showHostChrome}
           availableUpdate={availableUpdate}
           onOpenOverview={onOpenOverview}
+          overviewScope={overviewScope}
           onBackToChat={managingConnections ? () => remoteConnections?.closeManagement() : onBackToChat}
           onSelectSession={onSelectChat}
           onDetachPane={onDetachActiveWorkbenchPane}

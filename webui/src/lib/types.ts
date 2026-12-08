@@ -180,8 +180,6 @@ export interface UIMessage {
   contextWindowTokens?: number;
   /** Lightweight provenance for proactive assistant messages. */
   source?: UIMessageSource;
-  /** Gateway-supplied source label in a shared channel session. */
-  entryChannel?: string;
   /** Structured provenance for a message delivered by another session. */
   sessionMessage?: UISessionMessage;
   /** Stable protocol metadata for grouping all activity emitted by one user turn. */

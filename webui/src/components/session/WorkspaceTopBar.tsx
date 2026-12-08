@@ -47,6 +47,7 @@ import {
 import { HoverHint } from "@/components/ui/hover-hint";
 import {
   type EnrichedSession,
+  CHANNEL_WORKSPACE_ID,
   type OverviewScope,
   type SessionIntelligenceSnapshot,
 } from "@/lib/session-intelligence";
@@ -127,6 +128,7 @@ export interface WorkspaceTopBarProps {
   onDetachPane?: (key: string) => void;
   onCloseTemporaryChat?: (key: string) => void;
   onRequestRename: (key: string, title: string) => Promise<void>;
+  overviewScope?: OverviewScope;
   onNewChat: () => void;
   onNewChatInProject?: (projectPath?: string, projectName?: string) => void;
   onArchiveSession: (key: string, archive: boolean) => void;
@@ -165,6 +167,7 @@ export function WorkspaceTopBar({
   onDetachPane,
   onCloseTemporaryChat,
   onRequestRename,
+  overviewScope,
   onNewChat,
   onNewChatInProject,
   onArchiveSession,
@@ -318,16 +321,16 @@ export function WorkspaceTopBar({
     : t("workspace.navigation.darkMode");
 
   const channelChat = activeSession?.session.kind === "channel";
-  const activeScope: OverviewScope = channelChat ? "channels" : activeSession ? { projectId: activeSession.project.id } : "all";
+  const inChannelWorkspace = (inChat && channelChat) || (view === "overview" && typeof overviewScope === "object" && overviewScope.projectId === CHANNEL_WORKSPACE_ID);
+  const activeScope: OverviewScope = activeSession ? { projectId: activeSession.project.id } : "all";
   const currentProjectSessions = useMemo(() => {
     if (!activeSession) return intelligence.open;
-    if (activeSession.session.kind === "channel") return intelligence.open.filter(item => item.session.kind === "channel");
     const match = intelligence.projects.find((group) => group.project.id === activeSession.project.id);
     return match ? match.openSessions : intelligence.open;
   }, [activeSession, intelligence.open, intelligence.projects]);
 
   const otherSessions = currentProjectSessions.filter(item => item.session.key !== activeKey).slice(0, 20);
-  const otherTemporarySessions = temporarySessions.filter(item => item.key !== activeTemporaryKey);
+  const otherTemporarySessions = channelChat ? [] : temporarySessions.filter(item => item.key !== activeTemporaryKey);
   const hasSwitchTarget = otherSessions.length > 0 || otherTemporarySessions.length > 0;
   if (switcherOpen && !hasSwitchTarget) setSwitcherOpen(false);
 
@@ -361,7 +364,7 @@ export function WorkspaceTopBar({
     onNewChat();
   };
 
-  const newTopicMenuItem = (project: EnrichedSession["project"] | null) => (
+  const newTopicMenuItem = (project: EnrichedSession["project"] | null) => project?.id === CHANNEL_WORKSPACE_ID ? null : (
     <DropdownMenuItem
       onSelect={() => startNewTopicInProject(project)}
       className="font-medium text-foreground/85 focus:text-foreground"
@@ -411,7 +414,7 @@ export function WorkspaceTopBar({
       {rootMenuOpen && inChat && intelligence.projects
         .filter((group) => group.openSessions.length > 0 || group.project.id === activeSession?.project.id)
         .map((group) => {
-          const isCurrentProject = !channelChat && group.project.id === activeSession?.project.id;
+          const isCurrentProject = group.project.id === activeSession?.project.id;
           return (
             <DropdownMenuSub key={group.project.id}>
               <DropdownMenuSubTrigger
@@ -685,7 +688,7 @@ export function WorkspaceTopBar({
                   onClick={() => onOpenOverview(activeScope)}
                   className="host-no-drag inline-flex h-7 max-w-[8rem] shrink-0 items-center truncate px-0.5 text-muted-foreground/80 transition-colors hover:text-foreground focus-visible:outline-none xl:max-w-[11rem]"
                 >
-                  <span className="truncate">{channelChat ? t("missionControl.channelChats") : activeSession.project.name}</span>
+                  <span className="truncate">{activeSession.project.name}</span>
                 </button>
                 {projectsMenu}
 
@@ -799,7 +802,7 @@ export function WorkspaceTopBar({
             inChat && "media-hover:opacity-75 hover:opacity-100 focus-within:opacity-100 group-hover/topbar:opacity-100",
           )}
         >
-          <HoverHint
+          {!inChannelWorkspace && <HoverHint
             side="bottom"
             content={
               <span className="flex items-center gap-3">
@@ -825,7 +828,7 @@ export function WorkspaceTopBar({
             >
               <ComposeIcon className="h-4 w-4" />
             </Button>
-          </HoverHint>
+          </HoverHint>}
 
           <HoverHint
             side="bottom"
@@ -904,10 +907,10 @@ export function WorkspaceTopBar({
             }}>
               {mobile && inChat ? (
                 <>
-                  <DropdownMenuItem onSelect={onNewChat}>
+                  {!inChannelWorkspace && <DropdownMenuItem onSelect={onNewChat}>
                     <ComposeIcon className="h-3.5 w-3.5" />
                     {t("sidebar.newChat")}
-                  </DropdownMenuItem>
+                  </DropdownMenuItem>}
                   {hasPromptNavigator ? (
                     <DropdownMenuItem onSelect={() => requestAnimationFrame(() => window.dispatchEvent(new CustomEvent("nanobot:open-prompt-navigator")))}>
                       <PromptNavigationIcon className="h-3.5 w-3.5" />

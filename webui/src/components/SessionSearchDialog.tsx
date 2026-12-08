@@ -174,6 +174,7 @@ export function SessionSearchDialog({
         projectNameOverrides,
         defaultWorkspacePath,
         generalLabel,
+        t("missionControl.channelWorkspace"),
       );
       const attention: SessionAttentionState = recoverySet.has(session.chatId)
         ? "recovery"

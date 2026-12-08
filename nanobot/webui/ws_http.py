@@ -42,7 +42,6 @@ from nanobot.session.session_handles import (
     SessionHandleResolver,
 )
 from nanobot.utils.cancellation import shield_and_drain
-from nanobot.utils.helpers import strip_think
 from nanobot.utils.network_address import local_url_authority
 from nanobot.webui.automation_routes import WebUIAutomationRoutes
 from nanobot.webui.channel_history import (
@@ -50,6 +49,7 @@ from nanobot.webui.channel_history import (
     ChannelHistoryPage,
     build_channel_prompt_index,
     build_channel_thread,
+    channel_catalog_text,
     external_session_title,
     has_public_channel_history,
     read_channel_history,
@@ -142,6 +142,7 @@ from nanobot.webui.skills_marketplace import (
     trending_marketplace_skills,
 )
 from nanobot.webui.star_prompt import update_star_prompt
+from nanobot.webui.title_context import WEBUI_TITLE_MAX_CHARS, normalize_webui_title
 from nanobot.webui.transcript import (
     TranscriptReplayStats,
     build_session_thread_response,
@@ -1091,10 +1092,18 @@ class GatewayHTTPHandler:
                 assert chat_id is not None
                 row["kind"] = "channel"
                 row["chat_id"] = chat_id
+                preview = channel_catalog_text(canonical_previews[key], key, chat_id)
+                row["preview"] = preview
+                title = channel_catalog_text(row["title"], key, chat_id)
                 row["title"] = channel_title
-                # Old raw subagent injections can lack today's hidden marker.
-                preview = strip_think(canonical_previews[key])
-                row["preview"] = "" if preview.startswith("[Subagent '") else preview
+                for label in (title, preview):
+                    if not label or label == channel_title:
+                        continue
+                    if len(label) > WEBUI_TITLE_MAX_CHARS:
+                        label = label[: WEBUI_TITLE_MAX_CHARS - 1].rstrip() + "…"
+                    if safe_title := normalize_webui_title(label):
+                        row["title"] = safe_title
+                        break
                 row.pop("recovery_state", None)
                 if channel_scope is None:
                     channel_scope = self.workspaces.gateway_default_scope()

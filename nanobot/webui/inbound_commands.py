@@ -78,6 +78,7 @@ from nanobot.webui.session_access import (
 )
 from nanobot.webui.session_identity import (
     channel_session_key,
+    is_channel_chat_reference,
     is_valid_webui_chat_id,
     webui_session_key,
 )
@@ -307,8 +308,6 @@ class WebUICommandRouter:
             body["input_id"] = f"user:{turn_id}"
         if waiting_for_model:
             body["waiting_for_model"] = True
-        if channel_session_key(chat_id) is not None:
-            body["entry_channel"] = "WebUI"
         if media:
             body["media_urls"] = media
         if cli_apps:
@@ -401,6 +400,12 @@ class WebUICommandRouter:
             request_id = raw_request_id
         request_fields = {"request_id": request_id} if request_id is not None else {}
         if command_type == "new_chat":
+            chat_id = envelope.get("chat_id")
+            if is_channel_chat_reference(chat_id):
+                await self._transport.webui_send_event(
+                    connection, "error", detail="command_unavailable", chat_id=chat_id, **request_fields,
+                )
+                return
             new_id = str(uuid.uuid4())
             scope = await self.workspace_scope_or_error(
                 connection,

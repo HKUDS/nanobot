@@ -21,7 +21,7 @@ from nanobot.session.message_content import message_text
 from nanobot.utils.helpers import strip_think
 from nanobot.webui.file_preview import WebUIFilePreviewError, resolve_file_path
 from nanobot.webui.media_gateway import WebUIMediaGateway
-from nanobot.webui.session_identity import channel_session_title, entry_channel_title
+from nanobot.webui.session_identity import channel_session_title
 from nanobot.webui.transcript import (
     WEBUI_TRANSCRIPT_SCHEMA_VERSION,
     PromptSummary,
@@ -55,6 +55,16 @@ _MessageStream = Iterator[tuple[int, dict[str, Any]]]
 
 def external_session_title(key: str) -> str | None:
     return None if is_internal_session(key) else channel_session_title(key)
+
+
+def channel_catalog_text(value: str, key: str, chat_id: str) -> str:
+    """Skip transport identifiers and legacy model-only text in indexed display fields."""
+    text = _assistant_text(value)
+    address = key.partition(":")[2]
+    if (text in {key, address, chat_id} or text.startswith("[Subagent '")
+            or _IMAGE_BREADCRUMB_RE.fullmatch(text)):
+        return ""
+    return " ".join(text.split())
 
 
 def has_public_channel_history(sessions: SessionManager, key: str) -> bool:
@@ -203,8 +213,6 @@ def _annotate_assistant(row: dict[str, Any], message: dict[str, Any]) -> None:
         web_turns = [turn for ref in input_ids if (turn := _web_turn(ref)) is not None]
         if len(web_turns) == 1:
             row.update(turn_id=web_turns[0], turn_phase="activity" if row.get("kind") == "tool_hint" else "answer")
-        if web_turns and len(web_turns) == len(input_ids):
-            row["entry_channel"] = "WebUI"
     if isinstance(timestamp := message.get("timestamp"), str):
         try:
             row["created_at_ms"] = int(datetime.fromisoformat(timestamp).timestamp() * 1000)
@@ -228,16 +236,12 @@ def _channel_text_record(key: str, role: str, message: dict[str, Any]) -> dict[s
         return _session_assistant_event(key, fields)
 
     input_id = _history_id(public.get("input_id"))
-    title = entry_channel_title(public.get("entry_channel"))
     if input_id is not None:
         fields["input_id"] = input_id
         turn_id = _web_turn(input_id)
-        if title == "WebUI" and turn_id is not None and turn_id == public.get(INBOUND_META_TURN_ID):
+        if public.get("entry_channel") == "webui" and turn_id is not None and turn_id == public.get(INBOUND_META_TURN_ID):
             fields[INBOUND_META_TURN_ID] = turn_id
-    row = _session_user_event(key, fields)
-    if row is not None and title is not None:
-        row["entry_channel"] = title
-    return row
+    return _session_user_event(key, fields)
 
 
 def _channel_record(
@@ -325,8 +329,6 @@ def build_channel_thread(
             augment_assistant_text=media.assistant_text,
         )
         assert event is not None  # Only input, tool activity, and final assistant records are selected.
-        if title := row.get("entry_channel"):
-            event["entry_channel"] = title
         if event["event"] == "message" and "kind" not in event:
             for ref in event.get("response_input_ids", ()):
                 if (turn := _web_turn(ref)) is not None and turn != active_turn_id:

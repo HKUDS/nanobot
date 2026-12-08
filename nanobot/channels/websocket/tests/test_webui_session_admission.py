@@ -477,6 +477,27 @@ async def channel_runtime(tmp_path: Path) -> AsyncIterator[_Runtime]:
             yield runtime
 
 
+@pytest.mark.parametrize(("kind", "fields", "detail"), [
+    ("attach", {}, "session_unavailable"),
+    ("message", {"content": "hello", "webui": True}, "session_unavailable"),
+    ("new_chat", {"request_id": "create"}, "command_unavailable"),
+])
+async def test_webui_cannot_create_unknown_channel(
+    channel_runtime: _Runtime, kind: str, fields: dict[str, Any], detail: str,
+) -> None:
+    runtime = channel_runtime
+    alias = channel_session_chat_id(_TOPIC)
+    assert alias is not None
+    await runtime.frame(kind, alias, **fields)
+    assert runtime.connection.sent == [{
+        "event": "error", "chat_id": alias, "detail": detail,
+        **({"request_id": "create"} if kind == "new_chat" else {}),
+    }]
+    assert not runtime.channel._subs
+    assert runtime.bus.inbound_size == 0
+    assert await runtime.sessions.state.read(_TOPIC) is None
+
+
 @pytest.mark.parametrize("first_origin", ["telegram", "websocket"])
 async def test_shared_channel_turns_share_context_but_keep_reply_routes(
     channel_runtime: _Runtime, monkeypatch: pytest.MonkeyPatch, first_origin: str,
@@ -597,10 +618,14 @@ async def test_shared_channel_web_stop_cancels_external_turn_without_reset(
         assert non_webui.sent[-1]["detail"] == "session_unavailable"
     finally:
         await runtime.channel._cleanup_connection(non_webui)
-    await runtime.frame("message", alias, content="/new@bot", webui=True)
-    assert runtime.connection.sent[-1]["detail"] == "command_unavailable"
+    header = await runtime.sessions.state.read_header(_TOPIC)
+    assert header is not None
+    for command in ("/new", "/new@bot"):
+        await runtime.frame("message", alias, content=command, webui=True)
+        assert runtime.connection.sent[-1]["detail"] == "command_unavailable"
+        assert runtime.bus.inbound_size == 0
     await asyncio.wait_for(runtime.loop._dispatch_inbound(await runtime.message(alias, "/stop")), timeout=5)
     assert cancelled.is_set()
     snapshot = await runtime.sessions.state.read(_TOPIC)
-    assert snapshot is not None
+    assert snapshot is not None and snapshot.generation == header.generation
     assert "Keep this input" in public_history_message(snapshot.messages[0])["content"]

@@ -48,7 +48,7 @@ import type {
 } from "@/lib/types";
 
 type PendingStreamEvent =
-  | { kind: "delta"; text: string; turn: UIMessageTurnFields; streamId?: string; entryChannel?: string; source?: UIMessage["source"]; responseSources?: UIMessage["responseSources"]; responseInputIds?: string[] }
+  | { kind: "delta"; text: string; turn: UIMessageTurnFields; streamId?: string; source?: UIMessage["source"]; responseSources?: UIMessage["responseSources"]; responseInputIds?: string[] }
   | { kind: "reasoning"; text: string; turn: UIMessageTurnFields; streamId?: string };
 
 const EMPTY_INITIAL_MESSAGES: UIMessage[] = [];
@@ -285,7 +285,6 @@ export function useNanobotStream(
             || nextEvent.streamId !== event.streamId
             || (nextEvent.kind === "delta" && event.kind === "delta"
               && (nextEvent.source !== event.source
-                || nextEvent.entryChannel !== event.entryChannel
                 || JSON.stringify(nextEvent.responseSources) !== JSON.stringify(event.responseSources)
                 || JSON.stringify(nextEvent.responseInputIds) !== JSON.stringify(event.responseInputIds)))) break;
           chunks.push(nextEvent.text);
@@ -303,7 +302,6 @@ export function useNanobotStream(
               turn_id: turn.turnId,
               turn_phase: turn.turnPhase,
               turn_seq: turn.turnSeq,
-              entry_channel: event.entryChannel,
               source: event.source,
               response_sources: event.responseSources,
               response_input_ids: event.responseInputIds,
@@ -815,7 +813,6 @@ export function useNanobotStream(
           text: chunk,
           turn: turnFieldsFromEvent(ev, "answer"),
           streamId: ev.stream_id,
-          entryChannel: ev.entry_channel,
           source: ev.source,
           responseSources: ev.response_sources,
           responseInputIds: ev.response_input_ids,

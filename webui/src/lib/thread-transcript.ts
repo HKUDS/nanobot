@@ -386,7 +386,7 @@ export class ThreadTranscript {
       return this.messages;
     }
     const updatesInput = event.event === "user_message" && !event.provenance?.session_message
-      && !!event.turn_id && (event.media_urls?.length || event.entry_channel)
+      && !!event.turn_id && event.media_urls?.length
       && this.messages.some((message) => message.role === "user" && message.turnId === event.turn_id);
     if (!options.persisted && !updatesInput && this.represented(event)) return this.messages;
     if (!event.projection_id && (!event.turn_id || event.turn_seq === undefined)) {

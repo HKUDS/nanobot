@@ -3,7 +3,6 @@ from nanobot.webui.session_identity import (
     channel_session_chat_id,
     channel_session_key,
     channel_session_title,
-    entry_channel_title,
     is_valid_webui_chat_id,
     is_webui_session_key,
     webui_chat_id,
@@ -43,6 +42,5 @@ def test_channel_alias_preserves_distinct_topics_and_named_instances() -> None:
         assert alias is not None and not is_valid_webui_chat_id(alias)
         assert channel_session_key(alias) == key
     assert channel_session_title(keys[-2]) == channel_session_title(keys[-1]) == "Feishu"
-    assert entry_channel_title("feishu.bot-2") == "Feishu"
     assert channel_session_chat_id("websocket:default") is None
     assert channel_session_chat_id("telegram.unknown:-100123") is None

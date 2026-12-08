@@ -1852,7 +1852,7 @@
     "stale": "7 天未活跃",
     "activeSessions": "当前会话",
     "liveSessions": "进行中",
-    "channelChats": "渠道聊天",
+    "channelWorkspace": "渠道",
     "groups": "分组",
     "noActiveSessions": "暂无活跃会话",
     "filterArchived": "筛选已归档会话",

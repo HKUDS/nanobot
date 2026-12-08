@@ -326,7 +326,6 @@ function hasValidProjectionMetadata(value: Record<string, unknown>): boolean {
   return (
     (value.projection_id === undefined || typeof value.projection_id === "string")
     && (value.created_at_ms === undefined || typeof value.created_at_ms === "number")
-    && (value.entry_channel === undefined || typeof value.entry_channel === "string")
     && (value.turn_id === undefined || typeof value.turn_id === "string")
     && (value.turn_phase === undefined || [
       "user", "reasoning", "activity", "answer", "complete",

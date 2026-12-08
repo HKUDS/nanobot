@@ -15,7 +15,9 @@ const QUICK_CHAT_SPAN_MS = QUICK_CHAT_SPAN_MINUTES * 60 * 1000;
 
 const GENERAL_PROJECT_ID = "workspace:general";
 
-export type OverviewScope = "all" | "channels" | { projectId: string };
+// A navigation workspace only; the gateway still owns the actual tool scope.
+export const CHANNEL_WORKSPACE_ID = "workspace:channels";
+export type OverviewScope = "all" | { projectId: string };
 
 export interface ProjectIdentity {
   id: string;
@@ -78,6 +80,7 @@ export interface SessionIntelligenceOptions {
   activeKey: string | null;
   defaultWorkspacePath?: string | null;
   generalLabel: string;
+  channelLabel: string;
   fallbackTitle: string;
   nowMs?: number;
 }
@@ -96,11 +99,15 @@ export interface SessionIntelligenceSnapshot {
 }
 
 export function resolveProjectIdentity(
-  session: Pick<ChatSummary, "workspaceScope">,
+  session: Pick<ChatSummary, "workspaceScope" | "kind">,
   projectNameOverrides: Record<string, string>,
   defaultWorkspacePath: string | null | undefined,
   generalLabel: string,
+  channelLabel: string,
 ): ProjectIdentity {
+  if (session.kind === "channel") {
+    return { id: CHANNEL_WORKSPACE_ID, key: null, path: null, name: channelLabel, isGeneral: false };
+  }
   const scope = session.workspaceScope;
   const rawPath = scope?.project_path?.trim() || "";
   if (!rawPath || sameWorkspacePath(rawPath, defaultWorkspacePath)) {
@@ -255,6 +262,7 @@ export function buildSessionIntelligence(
       options.projectNameOverrides,
       options.defaultWorkspacePath,
       options.generalLabel,
+      options.channelLabel,
     );
     const wb = workbenchMembership.get(session.key);
     const enriched: EnrichedSession = {
@@ -290,8 +298,6 @@ export function buildSessionIntelligence(
 
   const projectMap = new Map<string, ProjectWorkspaceGroup>();
   for (const item of all) {
-    // A channel uses the gateway workspace for tools, not for project membership.
-    if (item.session.kind === "channel") continue;
     let group = projectMap.get(item.project.id);
     if (!group) {
       group = {

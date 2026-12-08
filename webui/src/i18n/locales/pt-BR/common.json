@@ -1852,7 +1852,7 @@
     "stale": "Sem atividade há 7 dias",
     "activeSessions": "Ativas",
     "liveSessions": "Em andamento",
-    "channelChats": "Conversas dos canais",
+    "channelWorkspace": "Canais",
     "groups": "Grupos",
     "noActiveSessions": "Nenhuma sessão ativa",
     "filterArchived": "Filtrar sessões arquivadas",

@@ -517,8 +517,6 @@ class WebUIOutboundDelivery:
         if notification_id is not None:
             # This is the entire notification turn; no turn_end will retire a counter.
             event.update(turn_id=notification_id, turn_phase=phase, turn_seq=1)
-        if include_source and channel_session_key(chat_id) is not None and (metadata or {}).get("webui") is True:
-            event["entry_channel"] = "WebUI"
         if (
             (metadata or {}).get(WEBUI_RESTART_CONTROL_METADATA_KEY) is True
             or (metadata or {}).get(INBOUND_META_MODEL_CONTROL) is True
@@ -568,8 +566,6 @@ class WebUIOutboundDelivery:
         phase: str,
         include_source: bool = False,
     ) -> bool:
-        if include_source and channel_session_key(chat_id) is not None and (metadata or {}).get("webui") is True:
-            event["entry_channel"] = "WebUI"
         if not self._persists_transcript(chat_id):
             self._transcripts.prepare_event(
                 chat_id, event, metadata=metadata, phase=phase, include_source=include_source,

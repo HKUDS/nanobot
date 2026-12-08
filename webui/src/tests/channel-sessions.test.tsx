@@ -77,7 +77,7 @@ const nativeRow = { key: NATIVE_KEY, title: "Native topic", archived: false, cre
 function makeCatalog() {
   return [nativeRow, ...[CATS, DOGS, WORK].map((session, index) => ({
     key: session.key, kind: "channel", chat_id: session.id, archived: false,
-    title: session === WORK ? "Discord" : "Telegram",
+    title: session === WORK ? "Work prompt" : session === CATS ? "Cat topic prompt" : "Dog topic prompt",
     handle: { id: `handle_${String(index).padStart(32, "0")}`, name: session.handle },
     created_at: timestamp, updated_at: timestamp, workspace_scope: workspaceScope,
   }))];
@@ -134,9 +134,14 @@ it("opens channel topics by canonical key, streams WebUI sends by alias, and rel
   await screen.findByText("Native answer");
   act(() => TestSocket.current.open());
   const overview = await openOverview();
-  expect(await overview.findByRole("button", { name: "@work Discord" })).toBeInTheDocument();
-  await userEvent.click(overview.getByRole("button", { name: "@dogs Telegram" }));
+  expect(await overview.findByRole("button", { name: "Work prompt" })).toBeInTheDocument();
+  await userEvent.click(overview.getByRole("button", { name: "Dog topic prompt" }));
   expect(await thread().findByText("Dog topic answer")).toBeInTheDocument();
+  await userEvent.click(screen.getByTestId("topbar-session-switcher"));
+  const menu = within(await screen.findByRole("menu"));
+  expect(menu.queryByRole("menuitem", { name: "New topic" })).not.toBeInTheDocument();
+  expect(menu.getByRole("menuitem", { name: /@cats Cat topic prompt/ })).toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
   await userEvent.click(screen.getByTestId("topbar-search-button"));
   const results = within(await screen.findByTestId("session-search-scroll"));
   const search = screen.getByRole("textbox", { name: "Search" });
@@ -144,9 +149,9 @@ it("opens channel topics by canonical key, streams WebUI sends by alias, and rel
   await waitFor(() => expect(results.getAllByRole("button")).toHaveLength(1));
   await userEvent.keyboard("{Enter}");
   expect(await thread().findByText("Cat topic answer")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Rename: Telegram" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Rename: Cat topic prompt" })).not.toBeInTheDocument();
   expect(thread().getByText("An old, unlabeled answer")).toBeInTheDocument();
-  expect(thread().getAllByText("Telegram")).toHaveLength(2);
+  expect(thread().queryByText("Telegram")).not.toBeInTheDocument();
   expect(window.location.hash).toBe(`#/chat/${encodeURIComponent(CATS.key)}`);
   expect(historyReads).toEqual(expect.arrayContaining([NATIVE_KEY, CATS.key, DOGS.key]));
   expect(TestSocket.current.sent).toEqual(expect.arrayContaining([
@@ -158,7 +163,7 @@ it("opens channel topics by canonical key, streams WebUI sends by alias, and rel
   await userEvent.click(screen.getByRole("button", { name: "Send message" }));
   const sent = TestSocket.current.sent.find((frame) => frame.type === "message" && frame.content === text);
   expect(sent).toMatchObject({ type: "message", chat_id: CATS.id, content: text,
-    session_mentions: [{ session_key: DOGS.key, title: "Telegram", name: "dogs" }] });
+    session_mentions: [{ session_key: DOGS.key, title: "Dog topic prompt", name: "dogs" }] });
   expect(sent).not.toHaveProperty("workspace_scope");
   if (sent?.type !== "message" || !sent.turn_id) throw new Error("Missing WebUI turn");
   const web = { chat_id: CATS.id, turn_id: sent.turn_id };
@@ -167,7 +172,7 @@ it("opens channel topics by canonical key, streams WebUI sends by alias, and rel
     { ...web, event: "delta", text: "Live WebUI answer", entry_channel: "WebUI", turn_seq: 1 },
   );
   expect(await thread().findByText("Live WebUI answer")).toBeInTheDocument();
-  expect(thread().getAllByText("WebUI")).toHaveLength(2);
+  expect(thread().queryByText("WebUI")).not.toBeInTheDocument();
   post({ ...web, event: "turn_end", turn_seq: 2 });
   recorded.get(CATS.key)!.push(...channelTurn(CATS.id, sent.turn_id, text, "Live WebUI answer", "WebUI"));
 
@@ -200,13 +205,14 @@ it("keeps running and idle channel chats in their own Overview section, separate
   act(() => TestSocket.current.open());
   post({ event: "goal_status", chat_id: CATS.id, status: "running", started_at: Date.now() / 1000 });
   const overview = await openOverview();
-  const channels = { name: "Channel chats" };
+  const channels = { name: "Channels" };
   const project = { name: "Shared" };
-  const cats = { name: /^@cats Telegram/ };
+  const cats = { name: /^Cat topic prompt/ };
   const region = within(await overview.findByRole("region", channels));
-  expect(region.getByRole("button", cats)).toBeInTheDocument();
-  expect(region.getByRole("img", { name: "Agent running" })).toBeInTheDocument();
-  expect(region.getByRole("button", { name: "@work Discord" })).toBeInTheDocument();
+  const live = within(overview.getByRole("region", { name: "Active" }));
+  expect(live.getByRole("button", cats)).toBeInTheDocument();
+  expect(live.getByRole("img", { name: "Agent running" })).toBeInTheDocument();
+  expect(region.getByRole("button", { name: "Work prompt" })).toBeInTheDocument();
   expect(overview.getAllByRole("button", cats)).toHaveLength(1);
   expect(within(overview.getByRole("region", project)).getByText("Native topic")).toBeInTheDocument();
 
@@ -219,7 +225,7 @@ it("keeps running and idle channel chats in their own Overview section, separate
   await user.click(overview.getByRole("tab", project));
   expect(overview.getByText("Native topic")).toBeInTheDocument();
   expect(overview.queryByRole("region", channels)).not.toBeInTheDocument();
-  expect(overview.queryByRole("button", { name: /^@(cats|dogs|work) / })).not.toBeInTheDocument();
+  expect(overview.queryByRole("button", { name: /^(Cat topic|Dog topic|Work) prompt/ })).not.toBeInTheDocument();
 });
 
 it("keeps an archived-only channel filter across views and falls back to All when the last channel disappears", async () => {
@@ -230,7 +236,7 @@ it("keeps an archived-only channel filter across views and falls back to All whe
   await screen.findByText("Native answer");
   act(() => TestSocket.current.open());
   const overview = await openOverview();
-  const channels = { name: "Channel chats" };
+  const channels = { name: "Channels" };
   expect(overview.queryByRole("region", channels)).not.toBeInTheDocument();
   await user.click(await overview.findByRole("tab", channels));
   expect(overview.getByText("No active sessions")).toBeInTheDocument();
@@ -239,11 +245,11 @@ it("keeps an archived-only channel filter across views and falls back to All whe
   await user.click(overview.getByRole("button", { name: "More actions" }));
   await user.click(await screen.findByRole("menuitem", { name: "Archived" }));
   expect(overview.getByRole("tab", { ...channels, selected: true })).toBeInTheDocument();
-  expect(overview.getByRole("button", { name: /^@cats Telegram/ })).toBeInTheDocument();
+  expect(overview.getByRole("button", { name: /^Cat topic prompt/ })).toBeInTheDocument();
   expect(overview.queryByText("Archived native")).not.toBeInTheDocument();
   await user.click(overview.getByRole("tab", { name: "Shared" }));
   expect(overview.getByText("Archived native")).toBeInTheDocument();
-  expect(overview.queryByRole("button", { name: /^@cats Telegram/ })).not.toBeInTheDocument();
+  expect(overview.queryByRole("button", { name: /^Cat topic prompt/ })).not.toBeInTheDocument();
   await user.click(overview.getByRole("tab", channels));
   await user.click(overview.getByRole("button", { name: "Back" }));
   expect(overview.getByRole("tab", { ...channels, selected: true })).toBeInTheDocument();
@@ -256,31 +262,35 @@ it("keeps an archived-only channel filter across views and falls back to All whe
   expect(overview.getByText("Native topic")).toBeInTheDocument();
 });
 
-it("offers Pin and Archive for a channel topic in Overview and excludes it from native bulk selection", async () => {
+it("selects channel and native topics together for archiving, without deleting the original channel chat", async () => {
   const user = userEvent.setup();
   render(<App />);
   await screen.findByText("Native answer");
   const overview = await openOverview();
-  const cats = await overview.findByRole("button", { name: "@cats Telegram" });
+  const cats = await overview.findByRole("button", { name: "Cat topic prompt" });
   const catRow = cats.closest("li")!;
-  await user.click(within(catRow).getByRole("button", { name: "Topic actions for Telegram" }));
+  await user.click(within(catRow).getByRole("button", { name: "Topic actions for Cat topic prompt" }));
   expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent)).toEqual(["Pin", "Archive"]);
   await user.keyboard("{Escape}");
   const nativeSelection = overview.getByRole("button", { name: "Select: Native topic" });
   await user.click(nativeSelection);
   expect(nativeSelection).toHaveAttribute("aria-pressed", "true");
-  expect(cats).toBeDisabled();
+  await user.click(cats);
+  expect(within(catRow).getByRole("button", { name: "Select: Cat topic prompt" })).toHaveAttribute("aria-pressed", "true");
+  const batch = within(screen.getByTestId("mission-control-batch-bar"));
+  expect(batch.getByRole("button", { name: "Archive" })).toBeEnabled();
+  expect(batch.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
 });
 
 it("reattaches an inactive channel by alias and reconciles its missed history under the canonical key", async () => {
   render(<App />);
   await screen.findByText("Native answer");
   act(() => TestSocket.current.open());
-  await openChannel("@cats Telegram");
+  await openChannel("Cat topic prompt");
   await screen.findByText("Cat topic answer");
   post({ event: "goal_status", chat_id: CATS.id, status: "running", started_at: Date.now() / 1000 });
   await screen.findByRole("button", { name: "Stop response" });
-  await openChannel("@dogs Telegram");
+  await openChannel("Dog topic prompt");
   await screen.findByText("Dog topic answer");
 
   const disconnected = TestSocket.current;
@@ -292,7 +302,7 @@ it("reattaches an inactive channel by alias and reconciles its missed history un
   expect(TestSocket.current.sent).toContainEqual({ type: "attach", chat_id: CATS.id });
   await waitFor(() => expect(historyReads.slice(readsBeforeReconnect)).toContain(CATS.key));
   expect(thread().getByText("Dog topic answer")).toBeInTheDocument();
-  await openChannel("@cats Telegram");
+  await openChannel("Cat topic prompt");
   expect(await thread().findByText("Outage answer")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Stop response" })).not.toBeInTheDocument();
 });

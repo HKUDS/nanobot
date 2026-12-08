@@ -106,9 +106,9 @@ export function historyContentSnapshot(messages: UIMessage[], forkBoundaryMessag
     messages: filterThreadDisplayUnits(projectActivityTimeline(projectWebuiThreadMessages(messages)))
     .flatMap((unit) => unit.type === "message" ? [unit.message] : unit.messages)
     .map(({ role, kind, renderAs, sideChannel, activityKind, content, reasoning, images, media, traces,
-      toolEvents, fileEdits, traceDetail, compaction, cliApps, mcpPresets, sessionMentions, sessionMessage, entryChannel }) =>
+      toolEvents, fileEdits, traceDetail, compaction, cliApps, mcpPresets, sessionMentions, sessionMessage }) =>
       ({ role, kind, renderAs, sideChannel, activityKind, content, reasoning, images, media, traces,
-        toolEvents, fileEdits, traceDetail, compaction, cliApps, mcpPresets, sessionMentions, sessionMessage, entryChannel })) };
+        toolEvents, fileEdits, traceDetail, compaction, cliApps, mcpPresets, sessionMentions, sessionMessage })) };
 }
 
 // Display payloads are JSON values. Shared tool results and media need no byte-by-byte serialization.

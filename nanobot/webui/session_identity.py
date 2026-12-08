@@ -75,12 +75,6 @@ def channel_session_title(session_key: str) -> str | None:
     return _runtime_channel_title(channel)
 
 
-def entry_channel_title(channel: object) -> str | None:
-    if channel == "webui":
-        return "WebUI"
-    return _runtime_channel_title(channel) if isinstance(channel, str) else None
-
-
 def channel_session_chat_id(session_key: str) -> str | None:
     if channel_session_title(session_key) is None:
         return None
@@ -88,9 +82,13 @@ def channel_session_chat_id(session_key: str) -> str | None:
     return _CHANNEL_CHAT_PREFIX + encoded
 
 
+def is_channel_chat_reference(chat_id: object) -> TypeGuard[str]:
+    return isinstance(chat_id, str) and chat_id.startswith(_CHANNEL_CHAT_PREFIX)
+
+
 def channel_session_key(chat_id: object) -> str | None:
     """Decode the reference, not authorization to open or execute the session."""
-    if not isinstance(chat_id, str) or not chat_id.startswith(_CHANNEL_CHAT_PREFIX):
+    if not is_channel_chat_reference(chat_id):
         return None
     token = chat_id[len(_CHANNEL_CHAT_PREFIX):]
     if _CHANNEL_TOKEN_RE.fullmatch(token) is None:
