@@ -71,9 +71,8 @@ export interface MissionControlViewProps {
   temporarySessions?: ChatSummary[];
   loading?: boolean;
   activeKey: string | null;
-  initialTab?: "open" | "done";
-  scope?: OverviewScope;
-  onScopeChange?: (scope: OverviewScope) => void;
+  scope: OverviewScope;
+  onScopeChange: (scope: OverviewScope) => void;
   onSelectSession: (key: string) => void;
   onCloseTemporaryChat?: (key: string) => void;
   onSelectWorkbenchGroup: (tabKey: string) => void;
@@ -98,8 +97,7 @@ export function MissionControlView({
   temporarySessions = [],
   loading = false,
   activeKey,
-  initialTab = "open",
-  scope: controlledScope,
+  scope,
   onScopeChange,
   onSelectSession,
   onCloseTemporaryChat,
@@ -119,10 +117,7 @@ export function MissionControlView({
   onDissolveTab,
 }: MissionControlViewProps) {
   const { t, i18n } = useTranslation();
-  const [tab, setTab] = useState<MissionControlTab>(initialTab);
-  const [localScope, setLocalScope] = useState<OverviewScope>("all");
-  const scope = controlledScope ?? localScope;
-  const setScope = onScopeChange ?? setLocalScope;
+  const [tab, setTab] = useState<MissionControlTab>("open");
   const projectFilter = typeof scope === "object" ? scope.projectId : null;
   const [selection, setSelection] = useState<Selection>(() => new Map());
   const [recentlyGroupedKeys, setRecentlyGroupedKeys] = useState<Set<string>>(() => new Set());
@@ -140,10 +135,6 @@ export function MissionControlView({
     onArchiveMany(keys, true);
   }, [captureArchiveRows, onArchiveMany]);
 
-  useEffect(() => {
-    setTab(initialTab);
-  }, [initialTab]);
-
   const selectedProject = useMemo(
     () => (projectFilter ? intelligence.projects.find((group) => group.project.id === projectFilter) ?? null : null),
     [intelligence.projects, projectFilter],
@@ -151,9 +142,9 @@ export function MissionControlView({
 
   useEffect(() => {
     if (!loading && projectFilter && !selectedProject) {
-      setScope("all");
+      onScopeChange("all");
     }
-  }, [loading, projectFilter, selectedProject, setScope]);
+  }, [loading, projectFilter, selectedProject, onScopeChange]);
 
   // Live items (recovery + running) get the quiet top grid ONLY in "All projects" view.
   // They are excluded from the project list below so NO session ever renders twice!
@@ -557,7 +548,7 @@ export function MissionControlView({
                   role="tab"
                   aria-selected={selected}
                   onClick={(event) => {
-                    setScope(entry.scope);
+                    onScopeChange(entry.scope);
                     centerTabInRail(event.currentTarget);
                   }}
                   className={cn(
@@ -740,7 +731,7 @@ export function MissionControlView({
                     isFilteredProject={projectFilter !== null}
                     renderSessions={renderSessions}
                     onOpenArchived={() => {
-                      setScope({ projectId: group.project.id });
+                      onScopeChange({ projectId: group.project.id });
                       setTab("done");
                     }}
                     onNewChatInProject={onNewChatInProject}

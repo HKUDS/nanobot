@@ -47,15 +47,14 @@ class TestSocket {
   }
 }
 
-function channelTurn(chatId: string, id: string, input: string, answer: string, entryChannel?: string): ThreadProjectionEvent[] {
+function channelTurn(chatId: string, id: string, input: string, answer: string, withTurnMetadata = false): ThreadProjectionEvent[] {
   // Channel history is built from stored input/output records, not live deltas.
-  const web = entryChannel === "WebUI";
   const inputId = `user:${id}`;
   return [
     { chat_id: chatId, event: "user_message", text: input, starts_turn: true, input_id: inputId,
-      projection_id: `${id}:input`, ...(web ? { turn_id: id, turn_phase: "user" } : {}), entry_channel: entryChannel },
+      projection_id: `${id}:input`, ...(withTurnMetadata ? { turn_id: id, turn_phase: "user" } : {}) },
     { chat_id: chatId, event: "message", text: answer, response_input_ids: [inputId],
-      projection_id: `${id}:answer`, ...(web ? { turn_id: id, turn_phase: "answer" } : {}), entry_channel: entryChannel },
+      projection_id: `${id}:answer`, ...(withTurnMetadata ? { turn_id: id, turn_phase: "answer" } : {}) },
   ];
 }
 
@@ -102,11 +101,11 @@ beforeEach(async () => {
     [NATIVE_KEY, [{ chat_id: NATIVE_ID, event: "message", text: "Native answer" }]],
     [CATS.key, [
       ...channelTurn(CATS.id, "legacy-turn", "An old prompt", "An old, unlabeled answer"),
-      ...channelTurn(CATS.id, "cats-turn", "Cat topic prompt", "Cat topic answer", "Telegram"),
+      ...channelTurn(CATS.id, "cats-turn", "Cat topic prompt", "Cat topic answer"),
     ]],
-    [DOGS.key, channelTurn(DOGS.id, "dogs-turn", "Dog topic prompt", "Dog topic answer", "Telegram")],
-    [WORK.key, channelTurn(WORK.id, "work-turn", "Work prompt", "Work answer", "Discord")],
-    [DM.key, channelTurn(DM.id, "dm-turn", DM.title, "DM answer", "Telegram")],
+    [DOGS.key, channelTurn(DOGS.id, "dogs-turn", "Dog topic prompt", "Dog topic answer")],
+    [WORK.key, channelTurn(WORK.id, "work-turn", "Work prompt", "Work answer")],
+    [DM.key, channelTurn(DM.id, "dm-turn", DM.title, "DM answer")],
   ]);
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
     const path = String(input).split("?")[0];
@@ -182,17 +181,17 @@ it("streams WebUI sends by alias and reloads channel-origin turns under the cano
   if (sent?.type !== "message" || !sent.turn_id) throw new Error("Missing WebUI turn");
   const web = { chat_id: CATS.id, turn_id: sent.turn_id };
   post(
-    { ...web, event: "user_message", starts_turn: true, text, entry_channel: "WebUI", turn_seq: 0, input_id: `user:${sent.turn_id}` },
-    { ...web, event: "delta", text: "Live WebUI answer", entry_channel: "WebUI", turn_seq: 1 },
+    { ...web, event: "user_message", starts_turn: true, text, turn_seq: 0, input_id: `user:${sent.turn_id}` },
+    { ...web, event: "delta", text: "Live WebUI answer", turn_seq: 1 },
   );
   expect(await thread().findByText("Live WebUI answer")).toBeInTheDocument();
   expect(thread().queryByText("WebUI")).not.toBeInTheDocument();
   post({ ...web, event: "turn_end", turn_seq: 2 });
-  recorded.get(CATS.key)!.push(...channelTurn(CATS.id, sent.turn_id, text, "Live WebUI answer", "WebUI"));
+  recorded.get(CATS.key)!.push(...channelTurn(CATS.id, sent.turn_id, text, "Live WebUI answer", true));
 
   post({ event: "goal_status", chat_id: CATS.id, status: "running", started_at: Date.now() / 1000 });
   expect(await screen.findByRole("button", { name: "Stop response" })).toBeEnabled();
-  recorded.get(CATS.key)!.push(...channelTurn(CATS.id, "from-telegram", "From Telegram", "Reloaded Telegram answer", "Telegram"));
+  recorded.get(CATS.key)!.push(...channelTurn(CATS.id, "from-telegram", "From Telegram", "Reloaded Telegram answer"));
   post(
     { event: "goal_status", chat_id: CATS.id, status: "idle" },
     { event: "session_updated", chat_id: CATS.id, scope: "thread" },
@@ -329,7 +328,7 @@ it("reattaches an inactive channel by alias and reconciles its missed history un
 
   const disconnected = TestSocket.current;
   act(() => disconnected.close());
-  recorded.get(CATS.key)!.push(...channelTurn(CATS.id, "during-outage", "Outage prompt", "Outage answer", "Telegram"));
+  recorded.get(CATS.key)!.push(...channelTurn(CATS.id, "during-outage", "Outage prompt", "Outage answer"));
   const readsBeforeReconnect = historyReads.length;
   await waitFor(() => expect(TestSocket.current).not.toBe(disconnected));
   act(() => TestSocket.current.open());

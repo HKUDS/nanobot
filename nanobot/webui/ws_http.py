@@ -1073,7 +1073,6 @@ class GatewayHTTPHandler:
         default_scope: WorkspaceScope | None = None
         channel_scope: WorkspaceScope | None = None
         scopes: dict[str, WorkspaceScope] = {}
-        canonical_previews = {row["key"]: row["preview"] for row in stored_sessions}
         for s in sessions:
             key = s.get("key")
             if not isinstance(key, str):
@@ -1092,7 +1091,7 @@ class GatewayHTTPHandler:
                 assert chat_id is not None
                 row["kind"] = "channel"
                 row["chat_id"] = chat_id
-                preview = channel_catalog_text(canonical_previews[key], key, chat_id)
+                preview = channel_catalog_text(row["preview"], key, chat_id)
                 row["preview"] = preview
                 title = channel_catalog_text(row["title"], key, chat_id)
                 row["title"] = channel_title
@@ -1104,13 +1103,10 @@ class GatewayHTTPHandler:
                     if safe_title := normalize_webui_title(label):
                         row["title"] = safe_title
                         break
-                row.pop("recovery_state", None)
                 if channel_scope is None:
                     channel_scope = self.workspaces.gateway_default_scope()
                 scope = channel_scope
             else:
-                if row.get("recovery_state") is None:
-                    row.pop("recovery_state", None)
                 chat_id = key.split(":", 1)[1]
                 if default_scope is None:
                     default_scope = self.workspaces.default_scope()

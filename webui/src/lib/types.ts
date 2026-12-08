@@ -1583,7 +1583,6 @@ interface InboundTurnMetadata {
   turn_id?: string;
   turn_phase?: UITurnPhase;
   turn_seq?: number;
-  entry_channel?: string;
 }
 
 export type InboundEvent =

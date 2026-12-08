@@ -21,7 +21,7 @@ const minsAgo = (mins: number) => new Date(NOW - mins * 60_000).toISOString();
 
 function missionProps(): MissionControlViewProps {
   return {
-    intelligence: buildFixture(), activeKey: null,
+    intelligence: buildFixture(), activeKey: null, scope: "all", onScopeChange: vi.fn(),
     refreshAutomationCounts: vi.fn(async () => new Map()),
     onSelectSession: vi.fn(), onSelectWorkbenchGroup: vi.fn(), onNewChat: vi.fn(),
     onNewChatInProject: vi.fn(), onTogglePin: vi.fn(), onArchiveMany: vi.fn(),
@@ -203,14 +203,20 @@ describe("MissionControlView & WorkspaceTopBar", () => {
       nowMs: NOW,
     });
 
-    render(<MissionControlView {...missionProps()} intelligence={scopedIntelligence} />);
+    const scopedProps = { ...missionProps(), intelligence: scopedIntelligence };
+    const { rerender } = render(<MissionControlView {...scopedProps} />);
     await user.click(screen.getByRole("button", { name: "More actions" }));
     await user.click(screen.getByRole("menuitem", { name: "Archived" }));
     expect(screen.getByText("Beta archived thread")).toBeInTheDocument();
 
     // Filtering to alpha keeps the selected alpha tab visible and scopes Archived to alpha
     await user.click(screen.getByRole("button", { name: "Back" }));
-    await user.click(screen.getByRole("tab", { name: "alpha" }));
+    const alphaTab = screen.getByRole("tab", { name: "alpha" });
+    const alphaScope = { projectId: "project:/code/alpha" };
+    await user.click(alphaTab);
+    expect(scopedProps.onScopeChange).toHaveBeenCalledWith(alphaScope);
+    expect(alphaTab).toHaveAttribute("aria-selected", "false");
+    rerender(<MissionControlView {...scopedProps} scope={alphaScope} />);
     await user.click(screen.getByRole("button", { name: "More actions" }));
     await user.click(screen.getByRole("menuitem", { name: "Archived" }));
     expect(screen.getByRole("tab", { name: "alpha" })).toHaveAttribute("aria-selected", "true");

@@ -9,6 +9,7 @@ from nanobot.session.manager import SessionManager
 from nanobot.session.model_selection import SessionModelPreset
 from nanobot.session.recovery import recovery_state_from_metadata
 from nanobot.webui.metadata import WEBUI_PRESET_DRAFT_KEY
+from nanobot.webui.session_identity import is_webui_session_key
 
 _WORKSPACE_SCOPE_PRESENT_FIELD = "_workspace_scope_present"
 _WORKSPACE_SCOPE_VALUE_FIELD = "_workspace_scope_value"
@@ -42,16 +43,21 @@ def list_webui_sessions(
         millis = row["history_updated_at_ms"]
         activity = datetime.fromtimestamp(millis / 1000).isoformat() if millis else None
         selection = SessionModelPreset.from_metadata(metadata)
-        rows.append({
+        item = {
             "key": row["key"], "created_at": row["created_at"], "archived": bool(row["archived"]),
             "updated_at": _latest_updated_at(row["visible_updated_at"], activity) or row["updated_at"],
             "conversation_activity_ms": conversation_activity_ms(row) or None,
-            "title": row["title"], "preview": row["preview"] or row["history_preview"],
+            "title": row["title"], "preview": row["preview"],
             "model_preset": selection.base_preset,
             "model_options": selection.overrides.to_dict(),
-            "recovery_state": recovery_state_from_metadata(metadata),
-            **_indexed_workspace_scope_fields(metadata), "path": row["path"],
-        })
+            "path": row["path"],
+        }
+        if is_webui_session_key(row["key"]):
+            item["preview"] = row["preview"] or row["history_preview"]
+            item.update(_indexed_workspace_scope_fields(metadata))
+            if (recovery := recovery_state_from_metadata(metadata)) is not None:
+                item["recovery_state"] = recovery
+        rows.append(item)
     return sorted(rows, key=lambda row: row.get("updated_at", ""), reverse=True)
 
 

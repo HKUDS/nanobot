@@ -1015,12 +1015,7 @@ class WebUICommandRouter:
                 if len(self._accepted_messages) > 1024:
                     del self._accepted_messages[next(iter(self._accepted_messages))]
         except BaseException:
-            if channel_key is None:
-                await self._workspaces.rollback_scope_admission(
-                    chat_id,
-                    session_generation,
-                    created=session_created,
-                )
+            await self._workspaces.rollback_scope_admission(chat_id, session_generation, created=session_created)
             raise
         finally:
             if not accepted and queued_owner is not None:

@@ -534,7 +534,7 @@ async def test_sessions_list_auth_filtering_gzip_and_sidebar_state(
         sessions = listing2.json()["sessions"]
         assert {s["key"] for s in sessions} == {"websocket:alpha", "websocket:beta", "slack:C123"}
         rows = {row["key"]: row for row in sessions}
-        assert rows["slack:C123"]["title"] == "Slack"
+        assert rows["slack:C123"]["title"] == "hi from slack:C123"
         assert rows["slack:C123"]["chat_id"].startswith("channel.")
         handles = {h.session_key: h for h in await SessionHandleResolver(sm2).alist_all()}
         assert rows["websocket:alpha"]["handle"] == handles["websocket:alpha"].public_payload()
