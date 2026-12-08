@@ -150,6 +150,9 @@ async def test_search_order_result_bound_and_early_exit(search_api, monkeypatch)
     assert status == 200
     assert [match['chatId'] for match in data['matches']] == ids[:100]
     assert all('NEEDLE' in match['preview'] and len(match['preview']) <= 162 for match in data['matches'])
+    phrase = 'NEEDLE' + 'z' * 194
+    match, = (await post(phrase, ids[:1]))[1]['matches']
+    assert phrase in match['preview']  # The dialog must be able to highlight the whole search term.
 
 
 async def test_invalidate_on_append_reset_and_delete(search_api):
@@ -220,3 +223,27 @@ async def test_over_capacity_filters_reject_without_skipping_new_or_unicode_bodi
     assert HistoryReader.message_bodies is original
     await manager.state.append_history('websocket:' + ids[2], [fact_from_record({'event': 'user', 'text': 'xyz unseen query'})], expected_generation=None)
     assert [hit['chatId'] for hit in (await post('xyz unseen query', ids))[1]['matches']] == [ids[2]]
+
+
+async def test_refining_search_does_not_reread_evicted_newer_pages(search_api, monkeypatch):
+    manager, post = search_api
+    ids = ['long']
+    rows = [{'event': 'user', 'text': text} for text in
+            ['目标完整', '目标旧', 'different at the top', 'latest']]
+    manager.append_history('websocket:long', [fact_from_record(row) for row in rows])
+    monkeypatch.setattr('nanobot.webui.session_search._PAGE_ROWS', 1)
+    monkeypatch.setattr('nanobot.webui.session_search._CACHE_BYTES', 1024)
+    assert (await post('目', ids))[1]['matches'][0]['preview'] == '目标旧'
+    reads = []
+    original = HistoryReader.message_bodies
+
+    def record(self, before, limit):
+        reads.append(before)
+        return original(self, before, limit)
+
+    monkeypatch.setattr(HistoryReader, 'message_bodies', record)
+    assert (await post('目标完整', ids))[1]['matches'][0]['preview'] == '目标完整'
+    assert len(reads) <= 2  # The two newer, unrelated pages need not be decoded again.
+    assert not (await post('目标完整无', ids))[1]['matches']
+    # The suffix-only scan above is not a complete trigram filter for this chat.
+    assert (await post('different', ids))[1]['matches'][0]['preview'] == 'different at the top'

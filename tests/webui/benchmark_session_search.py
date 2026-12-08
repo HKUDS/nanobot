@@ -41,6 +41,8 @@ async def test_session_search_latency(search_api, turns):  # noqa: F811
     cold = await measure('archive-marker', 8)
     warm = [await measure('archive-marker', 8) for _ in range(10)]
     miss = [await measure(f'no-such-term-{i}', 0) for i in range(10)]
+    refined = [await measure('archive-marker'[:n], 8) for _ in range(5) for n in range(9, 15)]
     print(f'160 chats / {turns * 160:,} turns / {turns * 640:,} facts: cold {cold:.1f} ms; '
           f'warm median {median(warm):.1f} ms (max {max(warm):.1f}); '
-          f'distinct no-match median {median(miss):.1f} ms (max {max(miss):.1f})')
+          f'distinct no-match median {median(miss):.1f} ms (max {max(miss):.1f}); '
+          f'refined hit median {median(refined):.1f} ms (max {max(refined):.1f})')

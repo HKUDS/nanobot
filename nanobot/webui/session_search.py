@@ -88,7 +88,7 @@ def _read_page(history: HistoryReader, before: _Position, stopped: threading.Eve
     return _Page(bodies, None, weight)
 
 
-def _match(chat_id: str, body: _Body, offset: int) -> dict[str, str]:
+def _match(chat_id: str, body: _Body, offset: int, query_length: int) -> dict[str, str]:
     text = body.text
     if len(text) != len(body.folded):
         # Lowercasing may expand codepoints before a match (e.g. dotted capital I).
@@ -99,7 +99,7 @@ def _match(chat_id: str, body: _Body, offset: int) -> dict[str, str]:
                 offset = index
                 break
     start = max(0, offset - 48)
-    end = min(len(text), start + 160)
+    end = min(len(text), max(start + 160, offset + query_length))
     preview = ('…' if start else '') + ' '.join(text[start:end].split()) + ('…' if end < len(text) else '')
     turn, pos = body.position
     message_id = projection_event_id({WEBUI_REPLAY_IDENTITY_KEY: f'turn:{turn}:record:{pos}',
@@ -144,6 +144,8 @@ class MessageBodyIndex:
     def __init__(self) -> None:
         self.pages: OrderedDict[_PageKey, _Page] = OrderedDict()
         self.filters: OrderedDict[tuple[str, tuple[str, int]], bytes] = OrderedDict()
+        # Per chat, remember where its latest literal first occurred, even if its pages are evicted.
+        self.starts: OrderedDict[str, tuple[tuple[str, int], str, _Position | None]] = OrderedDict()
         self.under_pressure = False
         self.weight = 0
         self.lock = threading.Lock()
@@ -179,25 +181,32 @@ class MessageBodyIndex:
                 bloom = self.filters.get(filter_key)
                 if bloom is not None:
                     self.filters.move_to_end(filter_key)
-                build = self.under_pressure and bloom is None
+                start = self.starts.get(history.key)
+                before = start[2] if start and start[0] == revision and start[1] in query else _NEWEST
+                # Only a scan from the beginning can build a complete rejection filter.
+                build = self.under_pressure and bloom is None and before == _NEWEST
+            if before is None:
+                continue
             if bloom is not None and any(not (bloom[bit // 8] & (1 << (bit % 8))) for bit in bits):
                 continue
             builder = _TrigramBuilder() if build else None
             skipped_turn: int | None = None
-            before: _Position | None = _NEWEST
+            first_raw_match: _Position | None = None
             while before is not None:
                 if stopped.is_set():
                     raise TimeoutError
                 page = self._page(history, revision, before, stopped)
                 for body in page.bodies:
                     if (offset := body.folded.find(query)) >= 0:
+                        if first_raw_match is None:
+                            first_raw_match = before  # Recovery eligibility can change without a body edit.
                         # Replay can replace all answers of an incomplete turn from canonical
                         # history. Don't search model transcripts to guess which ones survive.
                         turn = body.position[0]
                         if not body.is_input and (turn == skipped_turn or history.answers_may_be_recovered(turn)):
                             skipped_turn = turn
                             continue
-                        matches.append({**_match(chat_id, body, offset), 'generation': revision[0]})
+                        matches.append({**_match(chat_id, body, offset, len(query)), 'generation': revision[0]})
                         break
                 else:
                     if builder is not None and not builder.add(page):
@@ -212,6 +221,11 @@ class MessageBodyIndex:
                         self.filters[filter_key] = bloom
                         if len(self.filters) > _MAX_FILTERS:
                             self.filters.popitem(last=False)
+            with self.lock:
+                self.starts[history.key] = revision, query, first_raw_match
+                self.starts.move_to_end(history.key)
+                if len(self.starts) > _MAX_CHATS:
+                    self.starts.popitem(last=False)
             if len(matches) == _MAX_MATCHES:
                 break
         return matches
