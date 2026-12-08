@@ -627,10 +627,99 @@ class MemoryStore:
 
 
 _HISTORY_ENTRY_HARD_CAP = 64_000
+_MAX_ARCHIVE_LENGTH_CONTINUATIONS = 1
 _ARCHIVE_TOOL_RESULT = (
     "Session archival does not execute tools. Use only the supplied conversation and "
     "return the requested compact checkpoint now; do not call another tool."
 )
+_ARCHIVE_LENGTH_CONTINUATION_PROMPT = (
+    "Your previous checkpoint was cut off by the output token limit. "
+    "Continue immediately from where it stopped (or cleanly rewrite the incomplete final line as a "
+    "`- [mark] fact`), finish only the remaining high-priority `- [mark] fact` lines concisely, "
+    "and do not repeat earlier complete lines."
+)
+_ARCHIVE_CONCISE_RETRY_NOTE = (
+    "Keep reasoning brief and emit the concise `- [mark] fact` checkpoint immediately."
+)
+
+
+def _is_complete_checkpoint_line(line: str) -> bool:
+    """Return True when a truncated segment's final line looks structurally complete."""
+    stripped = line.strip()
+    if not stripped.startswith("- ["):
+        return False
+    if "]" not in stripped[3:]:
+        return False
+    if stripped.count("(") > stripped.count(")") or stripped.count("[") > stripped.count("]"):
+        return False
+    if stripped.count("`") % 2 != 0:
+        return False
+    return stripped[-1] in ".。!?!)`\"'"
+
+
+def _join_archive_segments(parts: list[str]) -> str:
+    """Stitch continuation chunks of a line-oriented checkpoint."""
+    result = ""
+    for part in parts:
+        cleaned = strip_think(part)
+        if not cleaned:
+            continue
+        chunk = part if "<" not in part else cleaned
+        if not result:
+            result = chunk
+            continue
+        if (
+            not result.endswith("\n")
+            and not chunk.startswith("\n")
+            and chunk.lstrip().startswith("- [")
+        ):
+            next_bullet = chunk.lstrip()
+            if "\n" in result:
+                prefix, tail = result.rsplit("\n", 1)
+                if _is_complete_checkpoint_line(tail):
+                    result = f"{result}\n{next_bullet}"
+                else:
+                    result = f"{prefix}\n{next_bullet}"
+            elif _is_complete_checkpoint_line(result):
+                result = f"{result}\n{next_bullet}"
+            else:
+                result = next_bullet
+        else:
+            result += chunk
+    return result
+
+
+def _salvage_truncated_checkpoint(raw: str) -> str | None:
+    """Salvage complete lines from a length-truncated checkpoint.
+
+    Drops the trailing incomplete line after the final newline so a mid-token
+    cutoff never persists corrupted identifiers or syntax. Returns None when
+    no complete line precedes the cutoff.
+    """
+    if not raw:
+        return None
+    visible = strip_think(raw)
+    if not visible:
+        return None
+    if raw.rstrip(" \t\r").endswith("\n") and "<" not in raw:
+        return visible
+    if "\n" not in visible:
+        return None
+    complete = visible.rsplit("\n", 1)[0].rstrip()
+    return complete or None
+
+
+def _lower_archive_reasoning_effort(effort: str | None) -> str | None:
+    """Step down reasoning effort without disabling thinking outright.
+
+    Uses ``"low"`` rather than ``"none"`` so always-thinking models (e.g.
+    GLM-5.3, Kimi-K3, DeepSeek-Reasoner) remain valid and preserved-thinking
+    Anthropic models do not strip historical ``thinking_blocks``.
+    """
+    normalized = effort.strip().lower() if isinstance(effort, str) else ""
+    if normalized in {"none", "minimal", "minimum", "low"}:
+        return effort
+    return "low"
 
 
 class ArchiveError(RuntimeError):
@@ -770,6 +859,19 @@ class MemoryArchiver:
                     )
 
         tool_recovery = False
+        length_continuations = 0
+        reduced_reasoning_recovery = False
+        length_parts: list[str] = []
+        call_reasoning_effort = runtime.generation.reasoning_effort
+
+        def _salvage_collected() -> str | None:
+            if not length_parts:
+                return None
+            salvaged = _salvage_truncated_checkpoint(_join_archive_segments(length_parts))
+            if not salvaged:
+                return None
+            return self.store._normalize_history_entry(salvaged) or None
+
         while True:
             try:
                 with llm_usage_source("dream"):
@@ -779,22 +881,143 @@ class MemoryArchiver:
                         tools=call_tools,
                         temperature=runtime.generation.temperature,
                         max_tokens=runtime.generation.max_tokens,
-                        reasoning_effort=runtime.generation.reasoning_effort,
+                        reasoning_effort=call_reasoning_effort,
                         provider_context=provider_context,
                         retry_mode=retry_budget or "standard",
                     )
             except Exception as exc:
+                salvaged = _salvage_collected()
+                if salvaged:
+                    logger.warning(
+                        "Memory archive continuation failed for {}; salvaging complete checkpoint lines",
+                        session_key,
+                    )
+                    summary = salvaged
+                    break
                 raise ArchiveError("Archive provider request failed") from exc
-            if response.finish_reason in {"error", "length"}:
+            if response.finish_reason == "error":
+                salvaged = _salvage_collected()
+                if salvaged:
+                    logger.warning(
+                        "Memory archive continuation returned error for {}; salvaging complete checkpoint lines",
+                        session_key,
+                    )
+                    summary = salvaged
+                    break
+                raise ArchiveError(f"Archive provider did not complete ({response.finish_reason})")
+            if response.finish_reason == "length":
+                raw_segment = response.content or ""
+                visible_segment = strip_think(raw_segment) if response.has_tool_calls is not True else ""
+                if visible_segment:
+                    length_parts.append(raw_segment)
+                    if (
+                        length_continuations < _MAX_ARCHIVE_LENGTH_CONTINUATIONS
+                        and (retry_budget is None or retry_budget.take())
+                    ):
+                        length_continuations += 1
+                        logger.info(
+                            "Memory archive truncated on output length for {} ({}/{}); continuing",
+                            session_key,
+                            length_continuations,
+                            _MAX_ARCHIVE_LENGTH_CONTINUATIONS,
+                        )
+                        assistant_message = build_assistant_message(
+                            visible_segment,
+                            reasoning_content=response.reasoning_content,
+                            thinking_blocks=response.thinking_blocks,
+                        )
+                        continuation_message = {
+                            "role": "user",
+                            "content": _ARCHIVE_LENGTH_CONTINUATION_PROMPT,
+                        }
+                        request_messages = [
+                            *request_messages,
+                            assistant_message,
+                            continuation_message,
+                        ]
+                        if state_controller is not None:
+                            state_messages.extend([
+                                dict(assistant_message),
+                                dict(continuation_message),
+                            ])
+                            provider_context = state_controller.prepare_request(
+                                state_messages,
+                                context_window_tokens=runtime.context_window_tokens,
+                            )
+                            if current_session is None and (
+                                provider_context is None or provider_context.conversation_state is None
+                            ):
+                                salvaged = _salvage_collected()
+                                if salvaged:
+                                    summary = salvaged
+                                    break
+                                raise ArchiveError("Cannot resume provider state for archive length recovery")
+                        continue
+                salvaged = _salvage_collected()
+                if salvaged:
+                    logger.warning(
+                        "Memory archive truncated on output length for {}; salvaging complete checkpoint lines",
+                        session_key,
+                    )
+                    summary = salvaged
+                    break
+                if (
+                    response.has_tool_calls is not True
+                    and not length_parts
+                    and not reduced_reasoning_recovery
+                    and (retry_budget is None or retry_budget.take())
+                ):
+                    reduced_reasoning_recovery = True
+                    next_effort = _lower_archive_reasoning_effort(call_reasoning_effort)
+                    logger.info(
+                        "Memory archive exhausted output length without visible content for {}; "
+                        "retrying with reasoning_effort={}",
+                        session_key,
+                        next_effort,
+                    )
+                    call_reasoning_effort = next_effort
+                    concise_prompt = {
+                        "role": "user",
+                        "content": f"{prompt}\n\n{_ARCHIVE_CONCISE_RETRY_NOTE}",
+                    }
+                    request_messages = [*request_messages[:-1], concise_prompt]
+                    if state_controller is not None:
+                        state_messages[-1] = dict(concise_prompt)
+                        provider_context = state_controller.prepare_request(
+                            state_messages,
+                            context_window_tokens=runtime.context_window_tokens,
+                        )
+                        if current_session is None and (
+                            provider_context is None or provider_context.conversation_state is None
+                        ):
+                            raise ArchiveError("Cannot resume provider state for archive reasoning recovery")
+                    continue
                 raise ArchiveError(f"Archive provider did not complete ({response.finish_reason})")
             if response.has_tool_calls is not True:
-                summary = self.store._normalize_history_entry(response.content or "")
+                raw_content = response.content or ""
+                if length_parts:
+                    if strip_think(raw_content):
+                        summary = self.store._normalize_history_entry(
+                            _join_archive_segments([*length_parts, raw_content])
+                        )
+                    else:
+                        summary = _salvage_collected() or ""
+                else:
+                    summary = self.store._normalize_history_entry(raw_content)
                 if summary:
                     break
                 if retry_budget and retry_budget.take():
                     continue
                 raise ArchiveError("Archive provider returned no usable checkpoint")
             if response.should_execute_tools is not True or tool_recovery or (retry_budget and not retry_budget.take()):
+                salvaged = _salvage_collected()
+                if salvaged:
+                    logger.warning(
+                        "Memory archive continuation returned tool calls for {}; salvaging complete checkpoint lines",
+                        session_key,
+                    )
+                    summary = salvaged
+                    break
                 raise ArchiveError("Archive provider returned tool calls instead of a checkpoint")
             tool_recovery = True
             logger.info(
