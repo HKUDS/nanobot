@@ -1,5 +1,25 @@
 import { expect, test } from "@playwright/test";
 
+test("IME confirmation Enter commits to the draft; the next Enter sends", async ({ page }) => {
+  await page.goto("/browser/fixture.html?case=composer-action&paths");
+  const draft = page.getByRole("textbox");
+  await draft.focus();
+  await draft.dispatchEvent("compositionstart");
+  await page.keyboard.insertText("asdasd");
+  await draft.dispatchEvent("compositionend", { data: "asdasd" });
+  // WebKit can deliver the IME's Enter after compositionend, with only keyCode 229 left.
+  const allowed = await draft.evaluate(el => el.dispatchEvent(new KeyboardEvent("keydown", {
+    key: "Enter", code: "Enter", keyCode: 229, isComposing: false, bubbles: true, cancelable: true,
+  })));
+  await expect(page.getByLabel("Execution status")).toHaveText("Idle");
+  expect(allowed).toBe(true);
+  await expect(draft).toHaveValue("asdasd");
+
+  await draft.press("Enter");
+  await expect(page.getByText("asdasd", { exact: true })).toBeVisible();
+  await expect(draft).toHaveValue("");
+});
+
 test("missing model setup keeps draft, animates setup feedback across motion modes, and handles missing microphone", async ({ context }) => {
   {
     const page = await context.newPage();

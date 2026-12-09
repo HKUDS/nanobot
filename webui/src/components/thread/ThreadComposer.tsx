@@ -1711,8 +1711,10 @@ export function ThreadComposer({
   ]);
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+    // WebKit can clear isComposing before dispatching the IME's confirmation Enter.
+    if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229 || mentionInput.isComposing) return;
     mentionInput.onKeyDown(e);
-    if (e.defaultPrevented || e.nativeEvent.isComposing || mentionInput.isComposing) return;
+    if (e.defaultPrevented) return;
     if (showAnyPalette) {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
