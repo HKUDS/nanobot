@@ -187,6 +187,63 @@ it("groups by project or status via cascading submenus, preserves identical titl
   }
 });
 
+it("highlights project group folder icons with solid orange fill when any session needs human attention", async () => {
+  const user = userEvent.setup();
+  const items: readonly ActiveDialogue[] = [
+    { key: "u1", title: "Finished task", projectKey: "/nanobot", projectName: "nanobot", reason: "updated" },
+    { key: "u2", title: "Still running", projectKey: "/nanobot", projectName: "nanobot", reason: "running" },
+    { key: "r1", title: "Stuck task", projectKey: "/recovery-proj", projectName: "recovery-proj", reason: "recovery" },
+    { key: "i1", title: "Busy only", projectKey: "/busy", projectName: "busy", reason: "running" },
+    { key: "i2", title: "Queued only", projectKey: "/busy", projectName: "busy", reason: "queued" },
+    { key: "i3", title: "Read already", projectKey: "/quiet", projectName: "quiet", reason: "recent" },
+    { key: "g1", title: "General reply", reason: "updated" },
+  ];
+  setViewport(1440);
+  const view = render(<ActiveDialoguesPanel items={items} onSelectSession={vi.fn()} mobile={false} />);
+  await chooseGroupBy(user, label("groupByProject"));
+
+  const folderOf = (row: HTMLElement) => row.querySelector<SVGSVGElement>('svg[data-icon="folder"]')!;
+  const nanobotRow = screen.getByTestId("active-dialogue-dimension-group-project:/nanobot");
+  const recoveryRow = screen.getByTestId("active-dialogue-dimension-group-project:/recovery-proj");
+  const busyRow = screen.getByTestId("active-dialogue-dimension-group-project:/busy");
+  const quietRow = screen.getByTestId("active-dialogue-dimension-group-project:/quiet");
+  const generalRow = screen.getByTestId("active-dialogue-dimension-group-project:");
+
+  for (const row of [nanobotRow, recoveryRow, generalRow]) {
+    expect(row).toHaveAttribute("data-needs-attention", "true");
+    expect(within(row).getByRole("img", { name: label("recovery") })).toBeVisible();
+    expect(folderOf(row)).toHaveAttribute("fill", "currentColor");
+    expect(folderOf(row)).toHaveClass("text-[#d97742]");
+    expect(folderOf(row)).not.toHaveClass("opacity-55");
+  }
+  for (const row of [busyRow, quietRow]) {
+    expect(row).not.toHaveAttribute("data-needs-attention");
+    expect(within(row).queryByRole("img")).toBeNull();
+    expect(folderOf(row)).toHaveAttribute("fill", "none");
+    expect(folderOf(row)).toHaveClass("text-muted-foreground");
+  }
+
+  // Clearing unread / recovery removes the solid fill and restores General's muted opacity.
+  view.rerender(
+    <ActiveDialoguesPanel
+      items={[
+        { key: "u1", title: "Finished task", projectKey: "/nanobot", projectName: "nanobot", reason: "viewed" },
+        { key: "u2", title: "Still running", projectKey: "/nanobot", projectName: "nanobot", reason: "running" },
+        { key: "g1", title: "General reply", reason: "recent" },
+      ]}
+      onSelectSession={vi.fn()}
+      mobile={false}
+    />,
+  );
+  const updatedNanobot = screen.getByTestId("active-dialogue-dimension-group-project:/nanobot");
+  const updatedGeneral = screen.getByTestId("active-dialogue-dimension-group-project:");
+  expect(updatedNanobot).not.toHaveAttribute("data-needs-attention");
+  expect(folderOf(updatedNanobot)).toHaveAttribute("fill", "none");
+  expect(updatedGeneral).not.toHaveAttribute("data-needs-attention");
+  expect(folderOf(updatedGeneral)).toHaveAttribute("fill", "none");
+  expect(folderOf(updatedGeneral)).toHaveClass("opacity-55");
+});
+
 it("filters independently with same-dimension union, cross-dimension intersection, and overlays on both grouping directions", async () => {
   const user = userEvent.setup();
   const items: readonly ActiveDialogue[] = [

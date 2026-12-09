@@ -110,11 +110,32 @@ function StatusGlyph({ reason }: { reason: ActiveDialogue["reason"] }) {
 }
 
 function GroupIcon({ group }: { group: ActiveDialogueGroup }) {
+  const { t } = useTranslation();
+  if (group.kind === "status") {
+    return (
+      <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center" aria-hidden>
+        <StatusSymbol reason={group.status} />
+      </span>
+    );
+  }
+  const attentionLabel = group.needsAttention ? t("chat.activePanel.recovery") : undefined;
   return (
-    <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center" aria-hidden>
-      {group.kind === "status"
-        ? <StatusSymbol reason={group.status} />
-        : <WorkspaceIcon className={cn("h-3.5 w-3.5 text-muted-foreground", group.isGeneral && "opacity-55")} aria-hidden />}
+    <span
+      role={attentionLabel ? "img" : undefined}
+      aria-label={attentionLabel}
+      aria-hidden={attentionLabel ? undefined : true}
+      className="inline-flex h-4 w-4 shrink-0 items-center justify-center"
+    >
+      <WorkspaceIcon
+        fill={group.needsAttention ? "currentColor" : "none"}
+        className={cn(
+          "h-3.5 w-3.5 transition-colors",
+          group.needsAttention
+            ? "text-[#d97742] dark:text-[#ea8c55]"
+            : cn("text-muted-foreground", group.isGeneral && "opacity-55"),
+        )}
+        aria-hidden
+      />
     </span>
   );
 }
@@ -753,6 +774,7 @@ function DimensionGroupCascadingRow({
           <button ref={triggerBtnRef} type="button" tabIndex={tabIndex} aria-haspopup="menu" aria-expanded={open}
             data-testid={`active-dialogue-dimension-group-${group.id}`}
             data-pane-state={hasActive ? "active" : hasVisible ? "visible" : undefined}
+            data-needs-attention={group.kind === "project" && group.needsAttention ? "true" : undefined}
             className={cn(
               floatingPanelRowClassName, alignedToGrip ? "gap-2 px-1" : "gap-2 px-0 ps-2.5 pe-1",
               hasActive ? "bg-foreground/[0.06] font-medium text-foreground" : "text-foreground/85 hover:text-foreground",
@@ -836,6 +858,7 @@ function PanelList({ controls, mobileGroupId, onSelectMobileGroup, alignedToGrip
             <li key={group.id}>
               <button type="button" data-testid={`active-dialogue-mobile-group-${group.id}`}
                 data-pane-state={hasActive ? "active" : hasVisible ? "visible" : undefined}
+                data-needs-attention={group.kind === "project" && group.needsAttention ? "true" : undefined}
                 onClick={() => onSelectMobileGroup?.(group.id)}
                 className={cn(floatingPanelRowClassName, "min-h-11 gap-2",
                   hasActive ? "bg-foreground/[0.06] font-medium text-foreground" : "text-foreground/85 hover:text-foreground")}>
