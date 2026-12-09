@@ -123,6 +123,7 @@ def _make_bot_class(channel: QQChannel) -> type[Any]:
             # Disable botpy's file log — nanobot uses loguru; default "botpy.log" fails on read-only fs
             super().__init__(  # pyright: ignore[reportUnknownMemberType]
                 intents=intents,
+                timeout=120,  # File uploads use botpy's HTTP client, not the download session.
                 ext_handlers=False,
             )
             self._ws_backoff: dict[int, int] = {}
