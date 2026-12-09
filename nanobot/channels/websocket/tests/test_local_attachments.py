@@ -1,11 +1,14 @@
 from unittest.mock import Mock
+from urllib.parse import urlsplit
 
 import pytest
+from PIL import Image
 from websockets.datastructures import Headers
 from websockets.http11 import Request
 
 from nanobot.channels.websocket.attachment_policy import AttachmentIngressLimits
 from nanobot.security.workspace_access import default_workspace_scope
+from nanobot.utils.image_dimensions import record_image_dimensions
 from nanobot.webui.attachments import inspect_local_attachment
 from nanobot.webui.file_preview import WebUIFilePreviewError
 from nanobot.webui.media_gateway import WebUIMediaGateway
@@ -120,8 +123,11 @@ async def test_mixed_media_replay_keeps_uploaded_cache_and_borrowed_freshness(tm
     media.mkdir()
     uploaded = media / "upload.png"
     borrowed = media / "borrowed.png"
-    uploaded.write_bytes(b"upload")
-    borrowed.write_bytes(b"original")
+    Image.new("RGB", (7, 5)).save(uploaded)
+    Image.new("RGB", (3, 6)).save(borrowed)
+    # Even a file in media storage with known dimensions is mutable when borrowed.
+    for image in (uploaded, borrowed):
+        record_image_dimensions(image)
     paths = [str(uploaded), str(borrowed)]
     metadata = {"local_media_paths": [str(borrowed)]}
     gateway = WebUIMediaGateway(workspace_path=tmp_path, logger=Mock(), media_dir=lambda _: media)
@@ -140,9 +146,10 @@ async def test_mixed_media_replay_keeps_uploaded_cache_and_borrowed_freshness(tm
         response = history.build("websocket:cache", session_messages=[], augment_user_media=augment)
     urls = response["events"][0]["media_urls"]
     scope = default_workspace_scope(tmp_path, True)
+    assert [urlsplit(item["url"]).fragment for item in urls] == ["nb-size=7x5", ""]
     borrowed.write_bytes(b"updated")
-    for attachment, expected, cache in zip(urls, [b"upload", b"updated"], ["private, max-age=31536000, immutable", "no-store"], strict=True):
-        sig, payload = attachment["url"].split("/")[-2:]
+    for attachment, expected, cache in zip(urls, [uploaded.read_bytes(), b"updated"], ["private, max-age=31536000, immutable", "no-store"], strict=True):
+        sig, payload = urlsplit(attachment["url"]).path.split("/")[-2:]
         served = gateway.serve_signed_media(sig, payload, scope_for_session=lambda _: scope)
         assert bytes(served.body) == expected
         assert served.headers["Cache-Control"] == cache

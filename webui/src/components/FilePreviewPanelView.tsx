@@ -1,9 +1,8 @@
-import { surfaceFocusProps } from "@/lib/surface-focus";
 import { useContext, useState } from "react";
 import { createPortal } from "react-dom";
 import { SidebarPanelActionsContext } from "@/components/ui/sidebar-panel";
 import { useTranslation } from "react-i18next";
-import { AlertCircle } from "lucide-react";
+import { AlertCircle } from "@/icons";
 
 import { CodeBlock } from "@/components/CodeBlock";
 import { MarkdownText } from "@/components/MarkdownText";
@@ -51,8 +50,7 @@ export function FilePreviewPanelView({ path, state, imageOpen, onImageOpenChange
     <section aria-label={t("filePreview.aria")} data-testid="file-preview-panel" className="flex min-h-0 flex-1 flex-col">
           {markdown && (actionsHost ? createPortal(modeControl, actionsHost) : <div className="flex shrink-0 justify-end px-4 py-2">{modeControl}</div>)}
           <div key={mode} data-file-preview-scroll tabIndex={0}
-            {...surfaceFocusProps}
-            className="min-h-0 flex-1 overflow-auto outline-none data-[keyboard-focus]:ring-2 data-[keyboard-focus]:ring-inset data-[keyboard-focus]:ring-ring/60">
+            className="min-h-0 flex-1 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60">
             {state.status === "loading" ? (
               <div role="status" aria-label={t("filePreview.loading", { defaultValue: "Loading preview..." })}
                 className="h-full" aria-busy="true">
@@ -107,11 +105,11 @@ export function FilePreviewPanelView({ path, state, imageOpen, onImageOpenChange
             ) : (
               <div className="min-h-full">
                 {state.payload.truncated ? (
-                  <div className="mx-4 mt-3 rounded-md border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-200">
+                  <p className="px-5 pt-3 text-xs text-muted-foreground sm:px-6">
                     {t("filePreview.truncated", {
                       defaultValue: "Preview is truncated because this file is large.",
                     })}
-                  </div>
+                  </p>
                 ) : null}
                 {markdown && mode === "preview" ? (
                   <MarkdownText documentPath={state.payload.path} onOpenFilePreview={onOpenFilePreview}

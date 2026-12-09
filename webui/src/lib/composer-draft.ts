@@ -1,10 +1,13 @@
+import { isSessionKey } from "./session-identity";
 import type { SessionMention } from "./types";
+import { readAnchors, type AttachmentAnchor } from "./inline-attachments";
 import { isLocalAttachment, type LocalAttachment } from "../../../packages/client-events/attachments";
 
 /** Ordered attachments retain browser Files in memory and persist local references. */
 export interface ComposerDraft {
   text: string;
   attachments: Array<File | LocalAttachment>;
+  anchors?: AttachmentAnchor[];
   sessionMentions: SessionMention[];
   quotedContext: string | null;
 }
@@ -25,7 +28,7 @@ function readDraft(raw: string): ComposerDraft | undefined {
   const sessionMentions = value.sessionMentions.flatMap((item: unknown): SessionMention[] => {
     if (!isRecord(item) || typeof item.name !== "string"
       || !/^[\p{L}\p{N}_-]{1,80}$/u.test(item.name)
-      || typeof item.session_key !== "string" || !item.session_key.startsWith("websocket:")
+      || typeof item.session_key !== "string" || !isSessionKey(item.session_key)
       || item.session_key.length > 512 || typeof item.title !== "string") return [];
     return [{
       name: item.name,
@@ -37,7 +40,8 @@ function readDraft(raw: string): ComposerDraft | undefined {
   });
   const rawAttachments = Array.isArray(value.attachments) ? value.attachments : value.localAttachments;
   const attachments = Array.isArray(rawAttachments) ? rawAttachments.filter(isLocalAttachment) : [];
-  return { text: value.text, quotedContext: value.quotedContext, sessionMentions, attachments };
+  const anchors = readAnchors(value.anchors);
+  return { text: value.text, quotedContext: value.quotedContext, sessionMentions, attachments, ...(anchors.length ? { anchors } : {}) };
 }
 
 function removeStoredDraft(key: string): void {
@@ -71,6 +75,7 @@ export class ComposerDraftStore extends Map<string, ComposerDraft> {
     const previous = super.get(key);
     const unchanged = previous
       && previous.text === draft.text
+      && previous.anchors === draft.anchors
       && previous.quotedContext === draft.quotedContext
       && previous.attachments.length === draft.attachments.length
       && previous.attachments.every((attachment, index) => attachment === draft.attachments[index])
@@ -78,7 +83,7 @@ export class ComposerDraftStore extends Map<string, ComposerDraft> {
       && previous.sessionMentions.every((mention, index) => mention === draft.sessionMentions[index]);
     // Restoring a composer is not an edit. Pending sends retain this identity across mounts.
     super.set(key, unchanged ? previous : draft);
-    if (!persist) return this;
+    if (!persist || unchanged) return this;
     if (!draft.text && !draft.quotedContext && !draft.attachments.some(isLocalAttachment)) {
       removeStoredDraft(key);
       return this;
@@ -89,6 +94,7 @@ export class ComposerDraftStore extends Map<string, ComposerDraft> {
         quotedContext: draft.quotedContext,
         sessionMentions: draft.sessionMentions,
         attachments: draft.attachments.filter(isLocalAttachment),
+        anchors: draft.anchors,
       });
       if (raw.length <= MAX_STORED_CHARS) localStorage.setItem(STORAGE_PREFIX + key, raw);
       else removeStoredDraft(key);

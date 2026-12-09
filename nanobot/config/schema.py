@@ -28,8 +28,8 @@ from nanobot.agent.tools.web_config import (
     WebSearchConfig as WebSearchConfig,
 )
 from nanobot.agent.tools.web_config import WebToolsConfig
-from nanobot.config.home import get_default_workspace
-from nanobot.config.network import NetworkConfig, migrate_legacy_proxy_config
+from nanobot.config.home import get_default_workspace, get_selected_home_path
+from nanobot.config.network import NetworkConfig
 from nanobot.config.timezone import detect_system_timezone
 from nanobot.config_base import Base
 from nanobot.cron.types import CronSchedule
@@ -149,6 +149,24 @@ class InlineFallbackConfig(RequestOverrides):
     reasoning_effort: str | None = None
     api: ModelAPIConfig | None = None
 
+    def to_preset(self, primary: ModelPresetConfig) -> ModelPresetConfig:
+        """Inherit only the omitted generation limits and temperature from the primary."""
+        return ModelPresetConfig(
+            model=self.model,
+            provider=self.provider,
+            supports_images=self.supports_images,
+            max_tokens=self.max_tokens if self.max_tokens is not None else primary.max_tokens,
+            context_window_tokens=(
+                self.context_window_tokens if self.context_window_tokens is not None else primary.context_window_tokens
+            ),
+            temperature=self.temperature if self.temperature is not None else primary.temperature,
+            reasoning_effort=self.reasoning_effort,
+            api=self.api,
+            extra_headers=self.extra_headers,
+            extra_query=self.extra_query,
+            extra_body=self.extra_body,
+        )
+
 
 FallbackCandidate = str | InlineFallbackConfig
 
@@ -191,6 +209,7 @@ class AgentDefaults(Base):
     max_tool_iterations: int = 200
     max_concurrent_subagents: int = Field(default=4, ge=1)
     max_tool_result_chars: int = 16_000
+    langfuse_enabled: bool = True  # Allow tracing with the service's environment credentials.
     provider_retry_mode: Literal["standard", "persistent"] = "standard"
     tool_hint_max_length: int = Field(
         default=40,
@@ -360,6 +379,7 @@ class ProvidersConfig(Base):
     aihubmix: ProviderConfig = Field(default_factory=ProviderConfig)
     siliconflow: ProviderConfig = Field(default_factory=ProviderConfig)
     edenai: ProviderConfig = Field(default_factory=ProviderConfig)
+    aimlapi_gateway: ProviderConfig = Field(default_factory=ProviderConfig)
     novita: ProviderConfig = Field(default_factory=ProviderConfig)
     volcengine: ProviderConfig = Field(default_factory=ProviderConfig)
     volcengine_coding_plan: ProviderConfig = Field(default_factory=ProviderConfig)
@@ -497,7 +517,7 @@ class _ExecRuntimeConfigSource(PydanticBaseSettingsSource):
 class Config(BaseSettings):
     """Root configuration for nanobot."""
 
-    _source_path: Path | None = PrivateAttr(default=None)
+    _runtime_data_dir: Path | None = PrivateAttr(default_factory=get_selected_home_path)
 
     agents: AgentsConfig = Field(default_factory=AgentsConfig)
     channels: ChannelsConfig = Field(default_factory=ChannelsConfig)
@@ -515,11 +535,13 @@ class Config(BaseSettings):
     @model_validator(mode="before")
     @classmethod
     def _migrate_legacy_config(cls, value: Any) -> Any:
-        if isinstance(value, dict) and "api" in value:
+        if not isinstance(value, dict):
+            return value
+        settings = cast(dict[str, Any], value)
+        if "api" in settings:
             # Old installations saved this block even if they never ran serve.
-            legacy = cast(dict[object, object], value)
-            value = {key: item for key, item in legacy.items() if key != "api"}
-        return migrate_legacy_proxy_config(value)
+            return {key: item for key, item in settings.items() if key != "api"}
+        return settings
 
     @classmethod
     def settings_customise_sources(
@@ -534,14 +556,24 @@ class Config(BaseSettings):
             init_settings, env_settings, dotenv_settings, file_secret_settings,
         ))
 
+    @classmethod
+    def for_new_profile(cls, settings: dict[str, Any] | None = None) -> Config:
+        """Start in the workspace unless setup or the environment explicitly chose otherwise."""
+        config = cls(**(settings or {}))
+        if "restrict_to_workspace" not in config.tools.model_fields_set:
+            config.tools.restrict_to_workspace = True
+        return config
+
     def bind_source_path(self, path: Path) -> None:
-        """Record the config file that owns instance-level runtime data."""
-        self._source_path = path.expanduser().resolve(strict=False)
+        """Bind runtime data to this invocation even if the CLI later switches home."""
+        from nanobot.config.paths import resolve_data_dir
+
+        self._runtime_data_dir = resolve_data_dir(path.expanduser().resolve(strict=False))
 
     @property
     def runtime_data_dir(self) -> Path | None:
-        """Return the active instance data directory when loaded from a config path."""
-        return self._source_path.parent if self._source_path is not None else None
+        """Return the selected home or the legacy source config directory."""
+        return self._runtime_data_dir
 
     @model_validator(mode="after")
     def _validate_model_preset(self) -> "Config":
@@ -635,15 +667,12 @@ class Config(BaseSettings):
             return kw in model_lower or kw.replace("-", "_") in model_normalized
 
         # Explicit provider prefix wins — prevents `github-copilot/...codex` matching openai_codex.
-        for spec in PROVIDERS:
-            if spec.is_transcription_only:
-                continue
+        if prefixed_provider and prefixed_provider.name == normalized_prefix and not prefixed_provider.is_transcription_only:
+            spec = prefixed_provider
             p = getattr(self.providers, spec.name, None)
-            if p and model_prefix and normalized_prefix == spec.name:
-                if spec.is_oauth or spec.is_local or spec.is_direct or p.api_key or spec.name in legacy_connections:
-                    return p, spec.name
+            if p and (spec.is_oauth or spec.is_local or spec.is_direct or p.api_key or spec.name in legacy_connections):
+                return p, spec.name
 
-        # Check for custom provider by prefix (e.g., "companyProxy/gpt-4").
         # Return the matching provider even when apiBase is missing, so a
         # malformed explicit prefix fails instead of falling through to a
         # different custom provider.
@@ -652,56 +681,32 @@ class Config(BaseSettings):
             if custom is not None:
                 return custom
 
+        # A keyword match always beats a fallback, even one found earlier in registry order.
+        # For an unqualified model, prefer a local endpoint with its expected base over
+        # another configured local endpoint, then a keyed non-OAuth connection.
+        detected_local = first_local = first_keyed = None
         for spec in PROVIDERS:
+            p = getattr(self.providers, spec.name, None)
+            if not p:
+                continue
+            if spec.is_local and p.api_base and prefixed_provider is None:
+                if first_local is None:
+                    first_local = (p, spec.name)
+                if detected_local is None and spec.detect_by_base_keyword and spec.detect_by_base_keyword in p.api_base:
+                    detected_local = (p, spec.name)
             if spec.is_transcription_only or spec.name in legacy_connections:
                 continue
-            p = getattr(self.providers, spec.name, None)
-            if p and any(_kw_matches(kw) for kw in spec.keywords):
-                # Local providers (Ollama, vLLM, …) keep model-family keywords
-                # like "nemotron" or "llama" to enable bare-model auto-routing,
-                # but those keywords collide with cloud-hosted variants of the
-                # same family (e.g. `nvidia/nemotron-...` via OpenRouter). Only
-                # honor a local keyword match when the user has actually
-                # configured that local endpoint via `api_base` — mirrors the
-                # gate already used by the local-fallback loop below.
-                if spec.is_local:
-                    # A qualified model belongs to its explicit provider or a
-                    # gateway fallback, never to a different local provider
-                    # whose model-family keyword happens to match.
-                    foreign_prefix = bool(
-                        prefixed_provider is not None and prefixed_provider.name != spec.name
-                    )
-                    if not p.api_base or foreign_prefix:
-                        continue
-                if spec.is_oauth or spec.is_local or spec.is_direct or p.api_key:
-                    return p, spec.name
-
-        # Fallback: configured local providers can route models without
-        # provider-specific keywords (for example plain "llama3.2" on Ollama).
-        # Prefer providers whose detect_by_base_keyword matches the configured api_base
-        # (e.g. Ollama's "11434" in "http://localhost:11434") over plain registry order.
-        local_fallback: tuple[ProviderConfig, str] | None = None
-        if prefixed_provider is None:
-            for spec in PROVIDERS:
-                if not spec.is_local:
-                    continue
-                p = getattr(self.providers, spec.name, None)
-                if not (p and p.api_base):
-                    continue
-                if spec.detect_by_base_keyword and spec.detect_by_base_keyword in p.api_base:
-                    return p, spec.name
-                if local_fallback is None:
-                    local_fallback = (p, spec.name)
-        if local_fallback:
-            return local_fallback
-
-        # OAuth providers are NOT valid fallbacks — they require explicit model selection
-        for spec in PROVIDERS:
-            if spec.is_oauth or spec.is_transcription_only or spec.name in legacy_connections:
+            if first_keyed is None and not spec.is_oauth and p.api_key:
+                first_keyed = (p, spec.name)
+            # Local model-family keywords must not capture another provider's qualified model.
+            if spec.is_local and (not p.api_base or (prefixed_provider and prefixed_provider.name != spec.name)):
                 continue
-            p = getattr(self.providers, spec.name, None)
-            if p and p.api_key:
-                return p, spec.name
+            if spec.is_oauth or spec.is_local or spec.is_direct or p.api_key:
+                if any(_kw_matches(kw) for kw in spec.keywords):
+                    return p, spec.name
+
+        if fallback := detected_local or first_local or first_keyed:
+            return fallback
 
         for attr_name, p in (self.providers.model_extra or {}).items():
             if isinstance(p, ProviderConfig) and p.api_base:

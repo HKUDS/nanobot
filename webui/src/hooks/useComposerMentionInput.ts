@@ -2,23 +2,28 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { ChangeEvent, ClipboardEvent, KeyboardEvent, RefObject } from "react";
 
 import { composerCompositionSegments, composerMentionText, editComposerMentionText, mentionTextOffset, type CapabilityMentionSegment } from "@/lib/composer-mention-text";
+import { replaceRange, type AnchoredDraft, type AttachmentAnchor } from "@/lib/inline-attachments";
 
-type Snapshot = { value: string; start: number; end: number };
+type Snapshot = AnchoredDraft & { start: number; end: number };
+export type ComposerInputEdit = AnchoredDraft & { cursor: number };
 const HISTORY_LIMIT = 100;
 
 export function useComposerMentionInput({
   segments,
+  anchors,
   inputRef,
   onEdit,
   resetKey,
 }: {
   segments: CapabilityMentionSegment[];
+  anchors: AttachmentAnchor[];
   inputRef: RefObject<HTMLTextAreaElement>;
-  onEdit: (value: string, cursor: number) => void;
+  onEdit: (edit: ComposerInputEdit, fromHistory?: boolean) => void;
   resetKey?: string | null;
 }) {
   const text = useMemo(() => composerMentionText(segments), [segments]);
   const textRef = useRef(text);
+  const anchorsRef = useRef(anchors);
   const pendingSelection = useRef<{ start: number; end: number; preserveFocus?: boolean } | null>(null);
   const history = useRef<{ undo: Snapshot[]; redo: Snapshot[] }>({ undo: [], redo: [] });
   const lastEdit = useRef({ type: "", at: 0, cursor: -1 });
@@ -66,13 +71,14 @@ export function useComposerMentionInput({
     if (text.raw !== textRef.current.raw && !pendingSelection.current) {
       if (!text.raw) history.current = { undo: [], redo: [] };
       else {
-        history.current.undo.push({ value: textRef.current.raw, ...lastSelection.current });
+        history.current.undo.push({ value: textRef.current.raw, anchors: anchorsRef.current, ...lastSelection.current });
         if (history.current.undo.length > HISTORY_LIMIT) history.current.undo.shift();
         history.current.redo = [];
       }
       lastEdit.current.type = "";
     }
     textRef.current = text;
+    anchorsRef.current = anchors;
     if (!composing.current && pendingSelection.current) {
       const { start, end, preserveFocus } = pendingSelection.current;
       selectRaw(start, end, preserveFocus);
@@ -80,25 +86,26 @@ export function useComposerMentionInput({
     }
   });
 
-  const apply = useCallback((value: string, cursor: number, type = "", selection = rawSelection(), preserveFocus = false) => {
+  const apply = useCallback((edit: ComposerInputEdit, type = "", selection = rawSelection(), preserveFocus = false) => {
+    const { value, cursor } = edit;
     const previous = textRef.current;
-    if (value !== previous.raw) {
+    if (value !== previous.raw || edit.anchors !== anchorsRef.current) {
       const now = Date.now();
       const coalesce = type && type === lastEdit.current.type && now - lastEdit.current.at < 750
         && selection.start === selection.end && selection.start === lastEdit.current.cursor;
       if (!coalesce) {
-        history.current.undo.push({ value: previous.raw, ...selection });
+        history.current.undo.push({ value: previous.raw, anchors: anchorsRef.current, ...selection });
         if (history.current.undo.length > HISTORY_LIMIT) history.current.undo.shift();
       }
       history.current.redo = [];
       lastEdit.current = { type, at: now, cursor };
     }
     pendingSelection.current = value === previous.raw ? null : { start: cursor, end: cursor, preserveFocus };
-    onEdit(value, cursor);
+    onEdit(edit);
   }, [onEdit, rawSelection]);
 
-  const replace = useCallback((value: string, cursor: number, { preserveFocus = false } = {}) => {
-    apply(value, cursor, "", undefined, preserveFocus);
+  const replace = useCallback((edit: ComposerInputEdit, { preserveFocus = false } = {}) => {
+    apply(edit, "", undefined, preserveFocus);
   }, [apply]);
 
   const beforeSelection = useRef<{ start: number; end: number; raw: { start: number; end: number } } | null>(null);
@@ -117,8 +124,8 @@ export function useComposerMentionInput({
     }
     setCompositionValue(null);
     const edited = editComposerMentionText(textRef.current, event.target.value, event.target.selectionStart,
-      beforeSelection.current ?? undefined);
-    apply(edited.value, edited.cursor, (event.nativeEvent as InputEvent).inputType,
+      beforeSelection.current ?? undefined, anchorsRef.current);
+    apply(edited, (event.nativeEvent as InputEvent).inputType,
       beforeSelection.current?.raw);
     beforeSelection.current = null;
   };
@@ -128,10 +135,10 @@ export function useComposerMentionInput({
     const to = redo ? history.current.undo : history.current.redo;
     const snapshot = from.pop();
     if (!snapshot) return;
-    to.push({ value: textRef.current.raw, ...rawSelection() });
+    to.push({ value: textRef.current.raw, anchors: anchorsRef.current, ...rawSelection() });
     pendingSelection.current = snapshot;
     lastEdit.current.type = "";
-    onEdit(snapshot.value, snapshot.start);
+    onEdit({ value: snapshot.value, anchors: snapshot.anchors, cursor: snapshot.start }, true);
   }, [onEdit, rawSelection]);
 
   useEffect(() => {
@@ -164,7 +171,7 @@ export function useComposerMentionInput({
     if (selection.start === selection.end) return;
     event.preventDefault();
     event.clipboardData.setData("text/plain", textRef.current.raw.slice(selection.start, selection.end));
-    if (cut) apply(textRef.current.raw.slice(0, selection.start) + textRef.current.raw.slice(selection.end), selection.start);
+    if (cut) apply(replaceRange({ value: textRef.current.raw, anchors: anchorsRef.current }, selection, ""));
   };
 
   return {
@@ -193,8 +200,7 @@ export function useComposerMentionInput({
       composing.current = false;
       setCompositionValue(null);
       if (!el) return;
-      const edited = editComposerMentionText(compositionStart.current, el.value, el.selectionStart, compositionSelection.current);
-      apply(edited.value, edited.cursor);
+      apply(editComposerMentionText(compositionStart.current, el.value, el.selectionStart, compositionSelection.current, anchorsRef.current));
       beforeSelection.current = null;
     },
   };

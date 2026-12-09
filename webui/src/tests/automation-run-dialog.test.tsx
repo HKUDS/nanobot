@@ -45,7 +45,7 @@ describe("Automation run response", () => {
     let complete!: (value: { response: string }) => void;
     fetchResult.mockReturnValue(new Promise((resolve) => { complete = resolve; }));
     render(<AutomationRunDialog {...props} />);
-    expect(screen.getByRole("status")).toHaveTextContent("Loading response…");
+    expect(screen.getByRole("status")).toHaveTextContent("Loading response");
     expect(screen.queryByText("This record doesn’t include the response text.")).not.toBeInTheDocument();
     expect(fetchResult).toHaveBeenCalledWith("test-token", "reminder", 1000, "cron", expect.any(AbortSignal));
     await act(async () => complete({ response: "**Drink water**" }));
@@ -78,7 +78,7 @@ describe("Automation run response", () => {
     expect(firstSignal.aborted).toBe(true);
     await act(async () => first({ response: "Wrong run" }));
     expect(screen.queryByText("Wrong run")).not.toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("Loading response…");
+    expect(screen.getByRole("status")).toHaveTextContent("Loading response");
     await act(async () => second({ response: "Selected run" }));
     expect(await screen.findByText("Selected run")).toBeVisible();
     const secondSignal = fetchResult.mock.calls[1][4]!;

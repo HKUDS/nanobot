@@ -1,4 +1,4 @@
-import { Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { Input } from "@/components/ui/input";
@@ -233,7 +233,7 @@ export function CredentialForm({
                 aria-invalid={Boolean(error)}
                 aria-describedby={describedBy}
                 type={inputType}
-                autoComplete={field.secret ? "off" : undefined}
+                autoComplete={field.secret ? "new-password" : undefined}
                 inputMode={field.inputType === "number" ? "numeric" : undefined}
                 placeholder={
                   savedSecret

@@ -20,7 +20,7 @@ from nanobot.webui.transcript import normalize_session_mentions_metadata
 
 def _save_session(manager: SessionManager, key: str, title: str) -> None:
     session = manager.get_or_create(key)
-    session.metadata.update({"title": title, "title_user_edited": True})
+    session.metadata["title"] = title
     session.add_message("user", "hello")
     manager.save(session)
 
@@ -116,9 +116,7 @@ def test_session_mention_context_treats_titles_as_data() -> None:
 
 
 @pytest.mark.asyncio
-async def test_session_mentions_do_not_isolate_workspaces(tmp_path, monkeypatch) -> None:
-    webui_dir = tmp_path / "webui"
-    monkeypatch.setattr("nanobot.webui.history.get_webui_dir", lambda: webui_dir)
+async def test_session_mentions_do_not_isolate_workspaces(tmp_path) -> None:
     manager = SessionManager(tmp_path)
     project_b = tmp_path / "b"
     project_b.mkdir()
@@ -168,3 +166,11 @@ def test_persisted_session_mentions_validate_fields() -> None:
         "session_key": "telegram:valid",
         "title": "",
     }]
+
+
+def test_persisted_session_mentions_keep_all_nine_targets() -> None:
+    mentions = [
+        {"name": f"chat{i}", "session_key": f"websocket:chat{i}", "title": f"Chat {i}"}
+        for i in range(9)
+    ]
+    assert normalize_session_mentions_metadata(mentions) == mentions

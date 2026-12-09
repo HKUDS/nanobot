@@ -48,6 +48,13 @@ it("bounds reasoning text without repainting a truncated label and keeps the com
   expect(line.textContent).toBe(text.slice(0, 512) + "…");
 });
 
+it("only spins the streaming reasoning marker when motion is allowed", () => {
+  render(<ReasoningRow text="Working" streaming />);
+  const marker = screen.getByTestId("activity-reasoning-marker");
+  expect(marker).toHaveClass("motion-safe:animate-spin");
+  expect(marker).not.toHaveClass("animate-spin");
+});
+
 it("keeps the existing text animation for short active reasoning", () => {
   const { container } = render(<ReasoningRow text="Short active reasoning" streaming />);
   expect(container.querySelector("[data-sheen-text]")).toHaveAttribute("data-sheen-text", "Short active reasoning");

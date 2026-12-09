@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { useTranslation } from "react-i18next";
 
 import { MarkdownText } from "@/components/MarkdownText";
-import { ErrorTaskIcon, StopIcon } from "@/components/icons/product-icons";
+import { ErrorTaskIcon, StopIcon } from "@/icons";
 import { SubagentTaskButton, useSubagentTasks } from "@/components/thread/SubagentTasks";
 import { Button } from "@/components/ui/button";
 import { HoverHint } from "@/components/ui/hover-hint";
@@ -12,6 +12,13 @@ import { useSubagentActivity } from "@/components/thread/useSubagentActivity";
 
 function needsReview(task: ObservedSubagentTask) {
   return task.state === "error" || task.state === "incomplete" || task.state === "interrupted";
+}
+
+// Match the initial height slope to the drag. Keeping the Bézier control point
+// inside the measured panel bounds also keeps fast reversals inside those bounds.
+function releaseEasing(from: number, to: number, maxHeight: number, velocity: number) {
+  const controlHeight = Math.max(0, Math.min(maxHeight, from + velocity * 200 / 3));
+  return `cubic-bezier(${1 / 3}, ${(controlHeight - from) / (to - from)}, ${2 / 3}, 1)`;
 }
 
 export function SubagentTaskDock({ inputKey = null }: { inputKey?: string | null }) {
@@ -28,15 +35,19 @@ function TaskDock({ allTasks, inputKey }: { allTasks: ObservedSubagentTask[]; in
   const root = useRef<HTMLDivElement>(null);
   const ownedPointerDown = useRef<PointerEvent | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const panel = useRef<HTMLDivElement>(null);
+  const surface = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
-  const gesture = useRef<{ pointerId: number; x: number; y: number; height: number; wasOpen: boolean; dragged: boolean } | null>(null);
+  const gesture = useRef<{
+    pointerId: number; x: number; y: number; height: number; wasOpen: boolean; dragged: boolean;
+    lastHeight: number; lastTime: number; velocity: number;
+  } | null>(null);
   const suppressClick = useRef(false);
   const [focused, setFocused] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [treeMounted, setTreeMounted] = useState(false);
   const [listMaxHeight, setListMaxHeight] = useState(400);
   const [expandedHeight, setExpandedHeight] = useState(0);
+  const [release, setRelease] = useState<{ target: number; easing: string } | null>(null);
   const [dragHeight, setDragHeight] = useState<number | null>(null);
   const { open, setOpen, tasks } = useSubagentActivity(allTasks, inputKey, context.detailOpen || focused || hovered || dragHeight !== null);
   const visible = tasks.length > 0;
@@ -44,6 +55,7 @@ function TaskDock({ allTasks, inputKey }: { allTasks: ObservedSubagentTask[]; in
   const composerInput = () => root.current?.closest(".thread-composer-stack")?.querySelector("textarea");
   const changeOpen = (next: boolean, returnFocus = false, preserveFeedback = false) => {
     if (next === open) return;
+    setRelease(null);
     if (next) setTreeMounted(true);
     setOpen(next, { preserveFeedback });
     if (!next && returnFocus) (running ? trigger.current : composerInput())?.focus({ preventScroll: true });
@@ -108,7 +120,7 @@ function TaskDock({ allTasks, inputKey }: { allTasks: ObservedSubagentTask[]; in
 
   useEffect(() => {
     if (open || dragHeight !== null || !treeMounted) return;
-    const animations = panel.current?.getAnimations?.() ?? [];
+    const animations = surface.current?.getAnimations?.() ?? [];
     if (!animations.length) { finishExit(); return; }
     let cancelled = false;
     void Promise.allSettled(animations.map(animation => animation.finished)).then(() => {
@@ -150,11 +162,16 @@ function TaskDock({ allTasks, inputKey }: { allTasks: ObservedSubagentTask[]; in
       : t("thread.subagents.finished", { count: tasks.length });
   const title = t("thread.subagents.workTitle");
 
+  const reveal = dragHeight === null ? open ? expandedHeight : 0 : Math.min(dragHeight, expandedHeight);
   if (!visible) return null;
-  return <div ref={root} data-testid="subagent-task-dock" className="subagent-task-dock relative mx-auto h-11 sm:h-7"
-    onPointerDownCapture={event => { ownedPointerDown.current = event.nativeEvent; }}>
-    <div className="absolute inset-x-0 bottom-0 z-30 overflow-hidden rounded-t-2xl border border-b-0 border-border/70 bg-card shadow-[0_-4px_20px_rgba(15,23,42,0.06)] dark:shadow-[0_-4px_20px_rgba(0,0,0,0.24)]">
-      <HoverHint enabled={!open && dragHeight === null} content={`${title} · ${summary}`}>
+  const drawer = (
+    <div ref={surface} className="subagent-task-dock-surface pointer-events-auto relative -top-px overflow-hidden rounded-t-2xl border border-b-0 transition-transform duration-200 ease-out motion-reduce:transition-none"
+      style={{ transform: `translateY(${-reveal}px)`, transitionProperty: dragHeight === null ? undefined : "none",
+        transitionTimingFunction: release?.target === (open ? expandedHeight : 0) ? release.easing : undefined }}
+      onTransitionEnd={event => {
+        if (event.target === event.currentTarget && event.propertyName === "transform") setRelease(null);
+      }}>
+      <HoverHint enabled={!open && dragHeight === null} content={`${title}: ${summary}`}>
         <button ref={trigger} type="button" data-testid="subagent-task-dock-trigger"
           aria-expanded={open} aria-controls={panelId}
           onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
@@ -162,8 +179,11 @@ function TaskDock({ allTasks, inputKey }: { allTasks: ObservedSubagentTask[]; in
           onPointerDown={event => {
             if (event.button !== 0 || !event.isPrimary || gesture.current) return;
             event.currentTarget.setPointerCapture(event.pointerId);
-            const height = panel.current?.getBoundingClientRect().height ?? 0;
-            gesture.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, height, wasOpen: open, dragged: false };
+            // Capture the rendered reveal so a drag can interrupt a settling drawer.
+            const height = root.current!.getBoundingClientRect().bottom - event.currentTarget.getBoundingClientRect().bottom;
+            gesture.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, height, wasOpen: open, dragged: false,
+              lastHeight: height, lastTime: event.timeStamp, velocity: 0 };
+            setRelease(null);
             suppressClick.current = false;
             setTreeMounted(true);
             setDragHeight(height);
@@ -177,6 +197,10 @@ function TaskDock({ allTasks, inputKey }: { allTasks: ObservedSubagentTask[]; in
             if (!start.dragged && (Math.abs(dy) <= 6 || Math.abs(dy) <= dx)) return;
             start.dragged = true;
             const height = Math.max(0, Math.min(content.current!.getBoundingClientRect().height, start.height - dy));
+            const elapsed = event.timeStamp - start.lastTime;
+            if (elapsed > 0) start.velocity = (height - start.lastHeight) / elapsed;
+            start.lastHeight = height;
+            start.lastTime = event.timeStamp;
             if (height > 0) changeOpen(true);
             setDragHeight(height);
           }}
@@ -191,6 +215,12 @@ function TaskDock({ allTasks, inputKey }: { allTasks: ObservedSubagentTask[]; in
             setDragHeight(null);
             const next = start.dragged && Math.abs(dy) >= 24 ? dy < 0 : start.wasOpen;
             changeOpen(next, start.dragged && !next, !start.wasOpen && !next);
+            const target = next ? expandedHeight : 0;
+            if (start.dragged && target !== start.lastHeight) {
+              // Holding still before lifting is a release from rest, not a flick.
+              const freshness = Math.max(0, 1 - (event.timeStamp - start.lastTime) / 80);
+              setRelease({ target, easing: releaseEasing(start.lastHeight, target, expandedHeight, start.velocity * freshness) });
+            }
           }}
           onPointerCancel={event => { if (gesture.current?.pointerId === event.pointerId) cancelGesture(); }}
           onLostPointerCapture={event => { if (gesture.current?.pointerId === event.pointerId) cancelGesture(); }}
@@ -198,21 +228,24 @@ function TaskDock({ allTasks, inputKey }: { allTasks: ObservedSubagentTask[]; in
             if (suppressClick.current && event.detail !== 0) { suppressClick.current = false; return; }
             changeOpen(!open, open);
           }}
-          className="group flex h-11 w-full touch-none select-none items-center justify-center text-muted-foreground outline-none transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:cursor-grabbing motion-reduce:transition-none sm:h-7 sm:cursor-grab">
+          className="group relative flex h-6 w-full touch-none select-none items-center justify-center text-muted-foreground outline-none transition-colors before:absolute before:inset-x-0 before:-top-2.5 before:bottom-0 hover:bg-muted/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:cursor-grabbing motion-reduce:transition-none sm:h-7 sm:cursor-grab sm:before:hidden">
           <span aria-hidden className="h-1 w-8 rounded-full bg-current opacity-30 transition-opacity group-hover:opacity-60 motion-reduce:transition-none" />
-          <span className="sr-only">{title} · {summary}
-            {attention ? ` · ${t("thread.subagents.needsReview", { count: attention })}` : ""}
+          <span className="sr-only">{title}: {summary}
+            {attention ? `, ${t("thread.subagents.needsReview", { count: attention })}` : ""}
           </span>
         </button>
       </HoverHint>
-      <div ref={panel} id={panelId} role="region" aria-label={title} aria-describedby={progressId}
+      <div id={panelId} role="region" aria-label={title} aria-describedby={progressId}
         hidden={!treeMounted} aria-hidden={open ? undefined : true} {...(!open ? { inert: "" } : {})}
-        className="overflow-hidden transition-[height] duration-200 ease-out motion-reduce:transition-none"
-        style={{ height: dragHeight === null ? open ? expandedHeight : 0 : Math.min(dragHeight, expandedHeight), transition: dragHeight === null ? undefined : "none" }}>
+        className="overflow-hidden">
         <p id={progressId} className="sr-only">{progress}</p>
         <div ref={content}>{treeMounted ? <TaskTree tasks={tasks} maxHeight={listMaxHeight} /> : null}</div>
       </div>
     </div>
+  );
+  return <div ref={root} data-testid="subagent-task-dock" className="subagent-task-dock relative z-30 mx-auto h-6 sm:h-7"
+    onPointerDownCapture={event => { ownedPointerDown.current = event.nativeEvent; }}>
+    <div className="subagent-task-dock-viewport">{drawer}</div>
   </div>;
 }
 

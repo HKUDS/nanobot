@@ -43,7 +43,6 @@ it("replays short histories at five steps per second and can restart", async () 
 
 it("speeds up longer histories without dropping unpainted snapshots", async () => {
   await start(400);
-  // A delayed first paint does not skip intermediate request states.
   act(() => vi.advanceTimersByTime(350));
   expect(progress()).toBe("1");
   paint();
@@ -80,7 +79,7 @@ it("keeps replay usage frame-local and restores the latest measurement when play
   act(() => vi.advanceTimersByTime(200));
   expect(progress()).toBeNull();
   fireEvent.pointerEnter(screen.getByRole("progressbar").parentElement!.parentElement!);
-  expect(screen.getByText("— / 20k")).toBeVisible();
+  expect(screen.getByText("- / 20k")).toBeVisible();
   expect(screen.queryByText("50%")).not.toBeInTheDocument();
   paint();
   act(() => vi.advanceTimersByTime(200));

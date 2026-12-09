@@ -8,7 +8,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, TypedDict, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Callable, Literal, TypedDict, TypeVar, cast
 from uuid import uuid4
 
 from nanobot.providers.base import ProviderConversationState
@@ -18,11 +18,12 @@ from nanobot.runtime_context import (
 )
 from nanobot.session.display_history import HistoryFact, HistoryReader
 from nanobot.session.history_visibility import HIDDEN_HISTORY_META, is_hidden_history_message
+from nanobot.session.image_attachments import replay_user_image_blocks
 from nanobot.session.location import SessionLocation
+from nanobot.session.message_content import message_text, text_history_blocks
 from nanobot.session.summary import SUMMARY_CONTINUATION_TEXT, is_summary_checkpoint
 from nanobot.session.types import PARENT_SESSION_KEY, SESSION_TYPE_KEY, SessionTypes
 from nanobot.utils.helpers import (
-    content_with_media_breadcrumbs,
     estimate_message_tokens,
     find_legal_message_start,
     recent_message_start_index,
@@ -35,58 +36,19 @@ if TYPE_CHECKING:
 
 _T = TypeVar("_T")
 SESSION_CACHE_MAX_SIZE = 128
-_MESSAGE_TIME_PREFIX_RE = re.compile(r"^\[Message Time: [^\]]+\]\n?")
-_LOCAL_IMAGE_BREADCRUMB_RE = re.compile(r"^\[image: (?:/|~)[^\]]+\]\s*$")
-_TOOL_CALL_ECHO_RE = re.compile(r'^\s*(?:generate_image|message)\([^)]*\)\s*$')
 _SESSION_PREVIEW_MAX_CHARS = 120
-_FORK_VOLATILE_METADATA_KEYS = {
-    "_stopped_at_iteration_limit",
-    PARENT_SESSION_KEY,
-    SESSION_TYPE_KEY,
-    "pending_user_turn",
-    "pending_user_followups",
-    "runtime_checkpoint",
-    "session_handle",
-    "webui_recovery",
-    "title",
-    "title_user_edited",
+EDIT_RECEIPT_KEY = "history_edit_receipt"
+GENERATION_HISTORY_KEYS = frozenset({
+    "_last_usage", "_stopped_at_iteration_limit", "webui_recovery",
+    "pending_user_turn", "pending_user_followups", "runtime_checkpoint", EDIT_RECEIPT_KEY,
+})
+_FORK_IDENTITY_KEYS = {
+    PARENT_SESSION_KEY, SESSION_TYPE_KEY, "session_handle", "title", "_compaction_route",
 }
 
 
-def _sanitize_assistant_replay_text(content: str) -> str:
-    """Remove internal replay artifacts that the model may have copied before.
-
-    These strings are useful as runtime/session metadata, but when they appear
-    in assistant examples they become demonstrations for the model to repeat.
-    """
-    content = _MESSAGE_TIME_PREFIX_RE.sub("", content, count=1)
-    lines = [
-        line
-        for line in content.splitlines()
-        if not _LOCAL_IMAGE_BREADCRUMB_RE.match(line)
-        and not _TOOL_CALL_ECHO_RE.match(line)
-    ]
-    return "\n".join(lines).strip()
-
-
 def _text_preview(content: object) -> str:
-    if isinstance(content, str):
-        text = content
-    elif isinstance(content, list):
-        parts: list[str] = []
-        for block in cast(list[object], content):
-            if isinstance(block, dict):
-                block_data = cast(dict[object, object], block)
-                if block_data.get("type") != "text":
-                    continue
-                value = block_data.get("text")
-                if isinstance(value, str):
-                    parts.append(value)
-        text = " ".join(parts)
-    else:
-        return ""
-    text = _sanitize_assistant_replay_text(text)
-    text = re.sub(r"\s+", " ", text).strip()
+    text = re.sub(r"\s+", " ", message_text(content)).strip()
     if len(text) > _SESSION_PREVIEW_MAX_CHARS:
         text = text[: _SESSION_PREVIEW_MAX_CHARS - 1].rstrip() + "…"
     return text
@@ -108,8 +70,6 @@ def metadata_title(metadata: object) -> str:
     title = metadata_data.get("title")
     if not isinstance(title, str):
         return ""
-    if metadata_data.get("title_user_edited") is True:
-        return title
     return strip_think(title)
 
 
@@ -146,6 +106,8 @@ class Session:
 
     # Owner-private committed snapshot. Never mutate or expose its records as draft data.
     _baseline: Session | None = field(default=None, repr=False, compare=False)
+    # Number of archived prefix messages omitted when loaded as a replay-only window.
+    _message_offset: int = field(default=0, repr=False, compare=False)
     # Explicit draft command, committed with history against the latest owner journal.
     consumed_followup_ids: frozenset[str] = field(default_factory=frozenset, repr=False, compare=False)
     persisted: bool = field(default=False, repr=False, compare=False)
@@ -162,9 +124,19 @@ class Session:
         if (
             isinstance(last_consolidated, bool)
             or not isinstance(last_consolidated, int)
-            or not 0 <= last_consolidated <= len(self.messages)
+            or not self._message_offset <= last_consolidated <= self.total_message_count
         ):
-            self.last_consolidated = 0
+            self.last_consolidated = self._message_offset
+
+    @property
+    def message_offset(self) -> int:
+        """Number of archived prefix messages omitted from ``self.messages``."""
+        return self._message_offset
+
+    @property
+    def total_message_count(self) -> int:
+        """Total message count, including any omitted archived prefix."""
+        return self._message_offset + len(self.messages)
 
     @property
     def last_archived(self) -> int:
@@ -175,7 +147,7 @@ class Session:
     def last_archived(self, value: int) -> None:
         self.last_consolidated = value
 
-    def add_message(self, role: str, content: str, **kwargs: Any) -> None:
+    def add_message(self, role: str, content: str | list[_T], **kwargs: Any) -> None:
         """Add a message to the session."""
         msg = {
             "role": role,
@@ -194,8 +166,11 @@ class Session:
         last_active: datetime | None = None,
     ) -> None:
         """Replace replay before a hidden boundary while preserving the transcript."""
-        boundary = len(self.messages) if insert_at is None else insert_at
-        self.messages.insert(boundary, {
+        boundary = self.total_message_count if insert_at is None else insert_at
+        local_boundary = boundary - self._message_offset
+        if not 0 <= local_boundary <= len(self.messages):
+            raise ValueError("summary checkpoint boundary is outside the loaded message window")
+        self.messages.insert(local_boundary, {
             "role": "user",
             "content": SUMMARY_CONTINUATION_TEXT,
             HIDDEN_HISTORY_META: True,
@@ -206,6 +181,12 @@ class Session:
             "last_active": (last_active or self.updated_at).isoformat(),
         }
         self.last_archived = boundary
+
+    def replay_messages(self, *, end: int | None = None) -> list[dict[str, Any]]:
+        """Raw unarchived records up to an optional global message boundary."""
+        start = self.last_archived - self._message_offset
+        stop = None if end is None else end - self._message_offset
+        return self.messages[start:stop]
 
     def get_history(
         self,
@@ -222,7 +203,23 @@ class Session:
         is not a user request and must not resume an old task on the next turn.
         A positive ``max_messages`` applies an additional caller-owned count limit.
         """
-        replayable = self.messages[self.last_archived:]
+        return self._history(
+            max_messages, max_tokens=max_tokens, extend_to_user=extend_to_user,
+            view="model" if include_runtime_context else "public",
+        )
+
+    def get_text_history(
+        self, *, max_tokens: int = 0, include_runtime_context: bool = True,
+    ) -> list[dict[str, Any]]:
+        """Return the replayable context for archives and estimates without loading images."""
+        return self._history(max_tokens=max_tokens, view="text" if include_runtime_context else "public")
+
+    def _history(
+        self, max_messages: int = 0, *, max_tokens: int = 0, extend_to_user: bool = False,
+        view: Literal["model", "text", "public"],
+    ) -> list[dict[str, Any]]:
+        include_runtime_context = view != "public"
+        replayable = self.replay_messages()
         if max_messages <= 0:
             start_idx = 0
         else:
@@ -236,7 +233,8 @@ class Session:
         # Avoid starting mid-turn when possible, except for proactive
         # assistant deliveries that the user may be replying to.
         for i, message in enumerate(sliced):
-            if message.get("role") == "user":
+            # A checkpoint anchors its unsummarized suffix; a shortcut does not.
+            if message.get("role") == "user" and not message.get("_command"):
                 start = i
                 if i > 0 and sliced[i - 1].get("_channel_delivery"):
                     start = i - 1
@@ -259,18 +257,8 @@ class Session:
                 message = public_history_message(message)
             content = message.get("content", "")
             role = message.get("role")
-            if role == "assistant" and isinstance(content, str):
-                content = _sanitize_assistant_replay_text(content)
-            # Synthesize an ``[image: path]`` breadcrumb from the persisted
-            # ``media`` kwarg so LLM replay still sees *something* where the
-            # image used to be. Without this, an image-only user turn
-            # replays as an empty user message — the assistant's reply then
-            # looks like it's responding to nothing.
-            content = content_with_media_breadcrumbs(
-                role,
-                content,
-                message.get("media"),
-            )
+            if role == "user" and view != "model" and isinstance(content, list):
+                content = text_history_blocks(cast(list[object], content))
             cli_apps = cast(object, message.get("cli_apps"))
             if (
                 include_runtime_context
@@ -344,16 +332,23 @@ class Session:
             if start:
                 kept = kept[start:]
             out = kept
+        if view == "model":
+            for entry in out:
+                content = entry["content"]
+                if entry["role"] == "user" and isinstance(content, list):
+                    entry["content"] = replay_user_image_blocks(cast(list[object], content))
         return out
 
     def clear(self) -> None:
         """Clear all messages and reset session to initial state."""
         self.messages = []
+        self._message_offset = 0
         self.last_archived = 0
         self.provider_state = None
         self.updated_at = datetime.now()
         self.metadata.pop("_last_summary", None)
         self.metadata.pop("_stopped_at_iteration_limit", None)
+        self.metadata.pop("_last_usage", None)
 
 class SessionPayload(TypedDict):
     key: str
@@ -383,47 +378,40 @@ class SessionInfo(TypedDict):
     path: str
 
 
+def history_prefix_boundary(source: Session, before_user_index: int) -> int | None:
+    """Locate a global visible-user boundary, shared by new forks and replacement."""
+    if source.message_offset:
+        raise ValueError("history_prefix_boundary requires full session history")
+    if before_user_index < 0:
+        return None
+    user_index = 0
+    for position, message in enumerate(source.messages):
+        if message.get("role") == "user" and not is_hidden_history_message(message):
+            if user_index == before_user_index:
+                return position
+            user_index += 1
+    return len(source.messages) if user_index == before_user_index else None
+
+
 def fork_session(
     source: Session, target_key: str, before_user_index: int,
     *, exclude_metadata: frozenset[str] = frozenset(),
 ) -> Session | None:
     """Build a portable fork ending before the requested visible user message."""
-    if before_user_index < 0:
+    boundary = history_prefix_boundary(source, before_user_index)
+    if boundary is None:
         return None
-    copied: list[dict[str, Any]] = []
-    user_index = 0
-    found_target = False
-    for message in source.messages:
-        if message.get("role") == "user" and not is_hidden_history_message(message):
-            if user_index == before_user_index:
-                found_target = True
-                break
-            user_index += 1
-        copied.append(public_history_message(message))
-    if user_index == before_user_index:
-        found_target = True
-    if not found_target:
-        return None
-
-    metadata = deepcopy(source.metadata)
-    for key in _FORK_VOLATILE_METADATA_KEYS | exclude_metadata:
-        metadata.pop(key, None)
-
-    last_consolidated = min(source.last_archived, len(copied))
-    if source.last_archived > len(copied):
-        metadata.pop("_last_summary", None)
-        last_consolidated = 0
-
+    excluded = GENERATION_HISTORY_KEYS | _FORK_IDENTITY_KEYS | exclude_metadata
+    archived = source.last_archived
+    if archived > boundary:
+        archived = 0
+        excluded |= {"_last_summary"}
     now = datetime.now()
-    target = Session(
-        key=target_key,
-        messages=copied,
-        created_at=now,
-        updated_at=now,
-        metadata=metadata,
-        last_consolidated=last_consolidated,
+    return Session(
+        key=target_key, created_at=now, updated_at=now, last_consolidated=archived,
+        messages=[public_history_message(message) for message in source.messages[:boundary]],
+        metadata=deepcopy({k: v for k, v in source.metadata.items() if k not in excluded}),
     )
-    return target
 
 
 class SessionManager:
@@ -441,7 +429,7 @@ class SessionManager:
         self.location = SessionLocation(workspace, sessions_root=sessions_root)
         self.sessions_dir = self.location.sessions_dir
         self._store = SqliteSessionStore(self.sessions_dir)
-        self._store.initialize(workspace)
+        self._store.initialize()
         self._delete_observer: Callable[[str], None] | None = None
         self.types = SessionTypes()
         self._generation_exclusions: set[str] = set()
@@ -477,21 +465,6 @@ class SessionManager:
     def set_delete_observer(self, observer: Callable[[str], None]) -> None:
         """Observe explicit session deletion for process-local state cleanup."""
         self._delete_observer = observer
-
-    @staticmethod
-    def safe_key(key: str) -> str:
-        """Public helper used by HTTP handlers to map an arbitrary key to a stable filename stem."""
-        return SessionLocation.safe_key(key)
-
-    @staticmethod
-    def _decode_storage_key(stem: str) -> str | None:
-        """Decode a base64url (no-padding) stem back to the original key."""
-        return SessionLocation.decode_storage_key(stem)
-
-    @staticmethod
-    def decode_storage_key(stem: str) -> str | None:
-        """Public decoder for components that inspect canonical session filenames."""
-        return SessionManager._decode_storage_key(stem)
 
     def _require_offline_mutation(self) -> None:
         if self._state is not None and self._state.is_bound:
@@ -642,6 +615,9 @@ class SessionManager:
         """
         return self._store.project_session_messages(key, project)
 
+    def list_handle_metadata(self) -> list[dict[str, Any]]:
+        return self._store.list_handle_metadata()
+
     def project_session_handle_names(
         self, project: Callable[[Iterator[tuple[str, object]]], _T],
     ) -> _T:
@@ -674,7 +650,7 @@ class SessionManager:
         self._require_offline_mutation()
 
         def ensure() -> dict[str, str]:
-            names, updates = allocate_session_handles(self._store.list_metadata(), self.types)
+            names, updates = allocate_session_handles(self.list_handle_metadata(), self.types)
             for key, name in updates.items():
                 self._store.update_metadata(key, {SESSION_HANDLE_METADATA_KEY: name})
             return names

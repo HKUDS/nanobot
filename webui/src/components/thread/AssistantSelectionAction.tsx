@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { MessageCircleMore } from "lucide-react";
+import { MessageCircleMore } from "@/icons";
 import { useTranslation } from "react-i18next";
 
-import { floatingSurfaceElevationClassName } from "@/components/ui/floating-surface";
+import { useLiquidGlass } from "@/lib/liquid-glass";
 import { cn } from "@/lib/utils";
 
 const MAX_QUOTED_CONTEXT_CHARS = 4_000;
@@ -13,6 +13,7 @@ interface SelectionActionState {
   left: number;
   top: number;
   above: boolean;
+  ink: ReturnType<typeof selectionInk>;
 }
 
 interface AssistantSelectionActionProps {
@@ -32,6 +33,34 @@ function selectedRangeRect(range: Range): DOMRect | null {
   return range.getClientRects()[0] ?? null;
 }
 
+function selectionInk(range: Range, selectable: HTMLElement) {
+  const node = range.commonAncestorContainer;
+  const block = (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>(
+    "p, h1, h2, h3, h4, h5, h6, li, .whitespace-pre-wrap",
+  );
+  if (!block || !selectable.contains(block) || block.closest("pre, table") ||
+      block.querySelector("pre, ul, ol, p, img, svg:not(.selection-ink), .katex")) return null;
+
+  const bounds = block.getBoundingClientRect();
+  const fragments = Array.from(range.getClientRects()).filter(r => r.width && r.height)
+    .sort((a, b) => a.top - b.top || a.left - b.left);
+  const lines: DOMRect[] = [];
+  for (const r of fragments) {
+    const last = lines.at(-1);
+    // Adjacent inline elements can contribute overlapping boxes on the same line.
+    if (last && r.top < last.bottom - Math.min(r.height, last.height) / 2 &&
+        r.left <= last.right + 1 && r.right >= last.left - 1) {
+      const left = Math.min(last.left, r.left);
+      last.width = Math.max(last.right, r.right) - left;
+      last.x = left;
+      last.height = Math.max(last.bottom, r.bottom) - last.top;
+    } else {
+      lines.push(new DOMRect(r.left, r.top, r.width, r.height));
+    }
+  }
+  return lines.length ? { block, bounds, lines } : null;
+}
+
 function normalizedSelectionText(selection: Selection): string {
   return selection
     .toString()
@@ -49,6 +78,7 @@ export function AssistantSelectionAction({
   const [action, setAction] = useState<SelectionActionState | null>(null);
   const frameRef = useRef<number | null>(null);
   const actionRef = useRef<HTMLButtonElement>(null);
+  useLiquidGlass(actionRef, { rim: "along", refract: true, enabled: action !== null });
 
   useLayoutEffect(() => {
     const element = actionRef.current;
@@ -71,6 +101,18 @@ export function AssistantSelectionAction({
         ? viewportBottom - padding - rect.bottom
         : 0;
     element.style.translate = `${shiftX}px ${shiftY}px`;
+    const ink = action.ink;
+    if (!ink) return;
+    ink.block.dataset.selectionInkHost = "";
+    const observer = new ResizeObserver(() => {
+      const { width, height } = ink.block.getBoundingClientRect();
+      if (width !== ink.bounds.width || height !== ink.bounds.height) setAction(null);
+    });
+    observer.observe(ink.block);
+    return () => {
+      observer.disconnect();
+      delete ink.block.dataset.selectionInkHost;
+    };
   }, [action]);
 
   useEffect(() => {
@@ -105,6 +147,7 @@ export function AssistantSelectionAction({
           left: rect.left + rect.width / 2,
           top: above ? rect.top - 8 : rect.bottom + 8,
           above,
+          ink: selection.rangeCount === 1 ? selectionInk(range, start) : null,
         });
       });
     };
@@ -140,14 +183,21 @@ export function AssistantSelectionAction({
 
   if (!action || typeof document === "undefined") return null;
 
-  return createPortal(
+  const { ink } = action;
+  return createPortal(<>
+    {ink && createPortal(
+      <svg aria-hidden="true" className="selection-ink pointer-events-none absolute inset-0 h-full w-full select-none fill-primary opacity-[0.15]">
+        {ink.lines.map((r, i) => <rect key={i} x={r.left - ink.bounds.left} y={r.top - ink.bounds.top}
+          width={r.width} height={r.height} rx={4} />)}
+      </svg>, ink.block,
+    )}
     <button
       ref={actionRef}
       type="button"
       data-selection-follow-up="true"
       className={cn(
-        floatingSurfaceElevationClassName,
-        "fixed z-[80] inline-flex h-9 max-w-[calc(100vw-24px)] items-center gap-1.5 rounded-full px-3 text-[13px] font-medium transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "liquid-glass-capsule text-popover-foreground",
+        "fixed z-[80] inline-flex h-9 max-w-[calc(100vw-24px)] items-center gap-1.5 rounded-full ps-3 pe-4 text-[13px] font-medium leading-[1.25] transition-transform duration-150 motion-reduce:transition-none motion-safe:active:scale-[0.98]",
       )}
       style={{
         left: action.left,
@@ -163,7 +213,7 @@ export function AssistantSelectionAction({
     >
       <MessageCircleMore className="h-3.5 w-3.5" aria-hidden />
       <span className="truncate">{t("message.askAboutSelection")}</span>
-    </button>,
-    document.body,
+    </button>
+  </>, document.body,
   );
 }

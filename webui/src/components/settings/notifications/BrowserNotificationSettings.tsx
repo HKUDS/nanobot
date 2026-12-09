@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { LoadingRing } from "@/components/ui/loading-ring";
 import { useTranslation } from "react-i18next";
-import { BellRing, Loader2 } from "lucide-react";
+import { BellRing } from "@/icons";
 import { SettingsRow } from "@/components/settings/shared/SettingsControls";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { Button } from "@/components/ui/button";
@@ -59,8 +60,8 @@ export function BrowserNotificationSettings({ localPrefs, onChangeLocalPrefs }: 
   const enabled = localPrefs.browserNotifications && granted;
   const revoked = feedback === "revoked" && typeof Notification !== "undefined" && !granted;
   const detail = revoked ? "revoked" : problem || (feedback === "revoked" ? null : feedback) || workerProblem;
-  const message = busy || checking ? t("settings.notifications.waiting")
-    : detail && detail !== "skipped" ? t(`settings.notifications.${detail}`) : null;
+  const message = !busy && !checking && detail && detail !== "skipped"
+    ? t(`settings.notifications.${detail}`) : null;
   const canRetry = !!(problem || workerProblem || revoked || feedback === "workerUnavailable");
 
   async function toggle(value: boolean) {
@@ -100,7 +101,7 @@ export function BrowserNotificationSettings({ localPrefs, onChangeLocalPrefs }: 
           <Button type="button" variant="ghost" size="icon" aria-label={t("settings.notifications.test")}
             className="-my-1 me-3 h-11 w-11 shrink-0 text-muted-foreground sm:my-0 sm:h-9 sm:w-9"
             disabled={busy || checking || !!problem || !!workerProblem} onClick={() => void test()}>
-            {busy ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden /> : <BellRing className="h-4 w-4" aria-hidden />}
+            {busy ? <LoadingRing className="h-4 w-4" /> : <BellRing className="h-4 w-4" aria-hidden />}
           </Button>
         </HoverHint>}
         <ToggleButton checked={enabled} disabled={busy || (!!problem && !localPrefs.browserNotifications)}
@@ -112,8 +113,19 @@ export function BrowserNotificationSettings({ localPrefs, onChangeLocalPrefs }: 
     <div className={message || canRetry ? "settings-list-inset pb-3 text-[12px] leading-5 text-muted-foreground" : undefined}>
       <p id={hintId} role="status" aria-live="polite" aria-atomic="true">{message}</p>
       {canRetry && <Button type="button" variant="ghost" size="sm" disabled={busy || checking}
-        className="-ms-2 mt-1 h-8 rounded-full px-2 text-[12px] text-muted-foreground"
+        className="-ms-3 mt-1 h-8 rounded-full px-3 text-[12px] text-muted-foreground"
         onClick={() => { setFeedback(null); refreshRef.current(); }}>{t("settings.notifications.retry")}</Button>}
     </div>
+    {enabled && <>
+      <div className="settings-list-inset" aria-hidden="true">
+        <div className="border-t border-border/40" />
+      </div>
+      <SettingsRow title={t("settings.rows.notificationReplyPreview")} description={t("settings.help.notificationReplyPreview")}>
+        <ToggleButton checked={localPrefs.notificationReplyPreview}
+          onChange={(notificationReplyPreview) => onChangeLocalPrefs((previous) => ({ ...previous, notificationReplyPreview }))}
+          ariaLabel={t("settings.rows.notificationReplyPreview")}
+          label={t(localPrefs.notificationReplyPreview ? "settings.values.on" : "settings.values.off")} />
+      </SettingsRow>
+    </>}
   </div>;
 }

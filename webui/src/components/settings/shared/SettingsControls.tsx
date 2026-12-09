@@ -1,5 +1,6 @@
-import { useState, type ReactNode } from "react";
-import { CircleAlert, Loader2, RotateCcw, X } from "lucide-react";
+import { createContext, useContext, useId, useState, type ComponentProps, type ReactNode } from "react";
+import { LoadingRing } from "@/components/ui/loading-ring";
+import { CircleAlert, RotateCcw } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
@@ -12,6 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { SettingsSaveButton } from "@/components/settings/shared/SettingsSaveButton";
 import { SettingsHint } from "@/components/settings/shared/SettingsHint";
 import { isNativeRuntime } from "@/lib/runtime";
 import type { NanobotFeatureInfo } from "@/lib/types";
@@ -32,7 +34,7 @@ export function CapabilityInstallNotice({
   return (
     <div className="flex items-start gap-3 rounded-control border border-border/55 bg-muted/22 px-3.5 py-3">
       {installing ? (
-        <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-muted-foreground" aria-hidden />
+        <LoadingRing className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
       ) : (
         <CircleAlert className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
       )}
@@ -84,6 +86,18 @@ export function NanobotFeatureInstallDialog({
                 { name },
               )}
           </DialogDescription>
+          {feature?.dependencies?.length ? (
+            <div className="mt-3 flex flex-wrap justify-center gap-1.5">
+              {feature.dependencies.map((pkg) => (
+                <code
+                  key={pkg}
+                  className="select-text rounded-md border border-border/60 bg-muted/50 px-2 py-0.5 font-mono text-[11.5px] text-foreground"
+                >
+                  {pkg}
+                </code>
+              ))}
+            </div>
+          ) : null}
         </DialogHeader>
         <DialogFooter className="mt-7 !grid grid-cols-1 gap-2 sm:grid-cols-2">
           <Button
@@ -101,7 +115,7 @@ export function NanobotFeatureInstallDialog({
             disabled={!feature || installing}
             className="h-11 w-full min-w-0 !whitespace-normal px-5 text-center text-[15px] font-semibold"
           >
-            {installing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden /> : null}
+            {installing ? <LoadingRing className="mr-2 h-4 w-4" /> : null}
             {installOnly
               ? tx("settings.nanobotFeatures.installOnlyConfirmAction", "Install support")
               : tx("settings.nanobotFeatures.installConfirmAction", "Install and enable")}
@@ -109,47 +123,6 @@ export function NanobotFeatureInstallDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  );
-}
-
-export function DismissibleStatusMessage({
-  message,
-  isError,
-  onDismiss,
-}: {
-  message: string;
-  isError: boolean;
-  onDismiss: () => void;
-}) {
-  const { t } = useTranslation();
-  const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
-  return (
-    <div
-      role={isError ? "alert" : "status"}
-      aria-atomic="true"
-      className={cn(
-        "flex items-center justify-between gap-3 rounded-control border py-2.5 pl-4 pr-2 text-[13px]",
-        isError
-          ? "border-destructive/20 bg-destructive/5 text-destructive"
-          : "border-border/55 bg-muted/35 text-muted-foreground",
-      )}
-    >
-      <span className="min-w-0">{message}</span>
-      <button
-        type="button"
-        aria-label={tx("settings.actions.dismiss", "Dismiss")}
-        title={tx("settings.actions.dismiss", "Dismiss")}
-        onClick={onDismiss}
-        className={cn(
-          "flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors",
-          isError
-            ? "text-destructive/70 hover:text-destructive"
-            : "text-muted-foreground/70 hover:text-foreground",
-        )}
-      >
-        <X className="h-3.5 w-3.5" aria-hidden />
-      </button>
-    </div>
   );
 }
 
@@ -173,10 +146,10 @@ export function RestartRequiredNotice({
           variant="ghost"
           onClick={onRestart}
           disabled={isRestarting}
-          className="h-8 rounded-full px-2 text-[12px] font-medium text-muted-foreground hover:text-foreground"
+          className="h-8 rounded-full px-3 text-[12px] font-medium text-muted-foreground hover:text-foreground"
         >
           {isRestarting ? (
-            <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden />
+            <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
           ) : (
             <RotateCcw className="mr-1.5 h-3.5 w-3.5" aria-hidden />
           )}
@@ -197,10 +170,22 @@ export function SettingsSectionTitle({ children }: { children: ReactNode }) {
 
 export function SettingsGroup({ children }: { children: ReactNode }) {
   return (
-    <div className="overflow-hidden rounded-panel bg-settings-surface">
+    <div className="settings-group overflow-hidden rounded-panel">
       {children}
     </div>
   );
+}
+
+const RowFieldContext = createContext<{ titleId?: string; description?: string }>({});
+
+/** Single-field rows use their visible title, even when it also opens a help tip. */
+export function SettingsInput(props: ComponentProps<typeof Input>) {
+  const { titleId, description } = useContext(RowFieldContext);
+  const helpId = useId();
+  return <>
+    <Input aria-labelledby={titleId} aria-describedby={description ? helpId : undefined} {...props} />
+    {description && <span id={helpId} hidden>{description}</span>}
+  </>;
 }
 
 export function SettingsRow({
@@ -212,14 +197,17 @@ export function SettingsRow({
   description?: string;
   children?: ReactNode;
 }) {
+  const titleId = useId();
   return (
-    <div className="settings-row rounded-xl transition-colors settings-hover focus-within:bg-sidebar-accent/60">
+    <div className="settings-row">
       <div className="min-w-0">
-        <div className="select-none text-control-label text-foreground">
+        <div id={titleId} className="select-none text-control-label text-foreground">
           {description ? <SettingsHint description={description}>{title}</SettingsHint> : title}
         </div>
       </div>
-      {children ? <div className="settings-control">{children}</div> : null}
+      {children ? <RowFieldContext.Provider value={{ titleId, description }}>
+        <div className="settings-control">{children}</div>
+      </RowFieldContext.Provider> : null}
     </div>
   );
 }
@@ -251,8 +239,6 @@ export function RestartSettingsFooter({
   pendingRestart,
   disabled = false,
   message,
-  dirtyMessage,
-  pendingMessage,
   onSave,
   onRestart,
   onReset,
@@ -266,8 +252,6 @@ export function RestartSettingsFooter({
   pendingRestart: boolean;
   disabled?: boolean;
   message?: string;
-  dirtyMessage?: string;
-  pendingMessage?: string;
   onSave: () => void;
   onRestart?: () => void;
   onReset?: () => void;
@@ -285,11 +269,11 @@ export function RestartSettingsFooter({
   const statusMessage =
     (saving ? t("settings.actions.saving") : undefined) ?? message ??
     (pendingRestart && !dirty
-      ? pendingMessage ?? tx("settings.status.savedRestartApply", "Saved. Restart to apply changes.")
+      ? tx("settings.status.savedRestartApply", "Changes take effect after restart")
       : dirty
         ? autoSave
           ? error ? undefined : t("settings.actions.saving")
-          : dirtyMessage ?? t("settings.status.unsaved")
+          : t("settings.status.unsaved")
         : undefined);
   const statusTone = error || disabled ? "danger" : dirty || pendingRestart ? "accent" : undefined;
 
@@ -300,7 +284,7 @@ export function RestartSettingsFooter({
       <div role={error ? "alert" : "status"} className="min-w-0 text-[13px] leading-5 text-muted-foreground">
         <SettingsStatusMessage tone={statusTone}>{statusMessage}</SettingsStatusMessage>
       </div>
-      <div className="flex w-full shrink-0 flex-wrap justify-end gap-2 sm:w-auto">
+      <div className="flex w-full shrink-0 flex-wrap items-center justify-end gap-2 sm:w-auto">
         {pendingRestart && !dirty && onRestart ? (
           <Button
             type="button"
@@ -311,7 +295,7 @@ export function RestartSettingsFooter({
             className="rounded-full"
           >
             {isRestarting ? (
-              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden />
+              <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
             ) : (
               <RotateCcw className="mr-1.5 h-3.5 w-3.5" aria-hidden />
             )}
@@ -331,16 +315,16 @@ export function RestartSettingsFooter({
             {t("settings.actions.cancel")}
           </Button>
         ) : null}
-        {!autoSave ? <Button
-            type="button"
+        {!autoSave ? <SettingsSaveButton
+          type="button"
           size="sm"
           variant="outline"
-          onClick={onSave}
-          disabled={!dirty || disabled || saving}
+          onSave={onSave} disabled={saving || isRestarting}
+          reason={!dirty ? t("common.noChanges", "No changes to save.") : disabled && (message || t("common.checkFields", "Check the settings before saving."))}
           className="rounded-full"
         >
           {saving ? t("settings.actions.saving") : saveLabel ?? t("settings.actions.save")}
-        </Button> : null}
+        </SettingsSaveButton> : null}
       </div>
     </div>
   );
@@ -388,7 +372,7 @@ export function StatusPill({
   return (
     <span
       className={cn(
-        "inline-flex max-w-[260px] select-none items-center rounded-full px-2.5 py-1 text-[12px] font-medium",
+        "inline-flex max-w-[260px] select-none items-center rounded-full px-3 py-1 text-[12px] font-medium",
         tone === "success" && "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
         tone === "warning" && "bg-amber-500/10 text-amber-700 dark:text-amber-300",
         tone === "neutral" && "bg-muted text-muted-foreground",
@@ -415,7 +399,7 @@ export function NumberInput({
   const [draft, setDraft] = useState<{ text: string; value: number } | null>(null);
   return (
     <div className="relative w-full">
-      <Input
+      <SettingsInput
         type="number"
         min={min}
         max={max}

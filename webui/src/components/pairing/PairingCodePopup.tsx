@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ShieldCheck, X } from "lucide-react";
+import { ShieldCheck, X } from "@/icons";
 import { useTranslation } from "react-i18next";
 
+import { channelTranslator } from "@/channel-plugins/i18n";
 import { channelUiPresentation } from "@/channel-plugins/registry";
 import { Button } from "@/components/ui/button";
 import { floatingSurfaceElevationClassName } from "@/components/ui/floating-surface";
+import { HoverHint } from "@/components/ui/hover-hint";
 import { useLogoFallback } from "@/hooks/useLogoFallback";
+import { useOverlaySurfaceRef } from "@/lib/dom-overlays";
 import type { PairingRequestInfo } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -15,6 +18,7 @@ export function PairingCodePopup({
   busyCode,
   error,
   onApprove,
+  onDeny,
   onDismiss,
 }: {
   requests: PairingRequestInfo[];
@@ -22,11 +26,13 @@ export function PairingCodePopup({
   busyCode: string | null;
   error: string | null;
   onApprove: (code: string) => void;
+  onDeny?: (code: string) => void;
   onDismiss: (request: PairingRequestInfo) => void;
 }) {
   const { t } = useTranslation();
   const [value, setValue] = useState("");
   const attemptedCode = useRef<string | null>(null);
+  const surfaceRef = useOverlaySurfaceRef<HTMLDivElement>("dialog");
   const normalizedCode = normalizePairingCode(value);
   const matchedRequest = useMemo(
     () => requests.find((request) => request.code === normalizedCode) ?? null,
@@ -58,6 +64,10 @@ export function PairingCodePopup({
 
   if (!firstRequest) return null;
 
+  const senderId = displayRequest.sender_id?.trim();
+  const displayChannelName = localizedPairingChannelLabel(displayRequest.channel, t);
+  const snoozeLabel = t("app.pairing.snooze", { defaultValue: "Handle later" });
+
   const codeInput = (
     <PairingCodeSlots
       value={value}
@@ -74,15 +84,16 @@ export function PairingCodePopup({
 
   return (
     <div
+      ref={surfaceRef}
       role="dialog"
       aria-live="polite"
       aria-label={t("app.pairing.title", { defaultValue: "Pair a chat user" })}
       className={cn(
-        "fixed right-4 top-[calc(0.75rem+env(safe-area-inset-top))] z-[70]",
+        "fixed right-4 top-[calc(3.75rem+env(safe-area-inset-top))] z-[70]",
         "w-[min(calc(100vw-2rem),24rem)] rounded-modal",
         floatingSurfaceElevationClassName,
         "p-4",
-        "animate-in fade-in-0 slide-in-from-top-2 duration-200",
+        "motion-safe:animate-in fade-in-0 slide-in-from-top-2 duration-200",
       )}
     >
       <div className="flex items-start gap-3">
@@ -93,6 +104,11 @@ export function PairingCodePopup({
               <p className="text-[15px] font-semibold tracking-[-0.01em]">
                 {t("app.pairing.title", { defaultValue: "Pair a chat user" })}
               </p>
+              {senderId ? (
+                <p className="mt-0.5 truncate select-text text-[12px] leading-4 text-muted-foreground">
+                  {`${displayChannelName}: ${senderId}`}
+                </p>
+              ) : null}
               <p
                 className="mt-1 text-pretty text-[13px] leading-5 text-muted-foreground"
                 role={displayRequest.delivery_status === "failed" ? "alert" : undefined}
@@ -106,14 +122,16 @@ export function PairingCodePopup({
                 })}
               </p>
             </div>
-            <button
-              type="button"
-              aria-label={t("common.close", { defaultValue: "Close" })}
-              onClick={() => onDismiss(displayRequest)}
-              className="rounded-full p-1 text-muted-foreground transition hover:bg-muted hover:text-foreground"
-            >
-              <X className="h-4 w-4" aria-hidden />
-            </button>
+            <HoverHint content={snoozeLabel} side="bottom">
+              <button
+                type="button"
+                aria-label={snoozeLabel}
+                onClick={() => onDismiss(displayRequest)}
+                className="rounded-full p-1 text-muted-foreground transition hover:bg-muted hover:text-foreground"
+              >
+                <X className="h-4 w-4" aria-hidden />
+              </button>
+            </HoverHint>
           </div>
 
           {deliveryBlocked ? (
@@ -132,26 +150,42 @@ export function PairingCodePopup({
             </>
           )}
 
-          {!deliveryBlocked || total > 1 ? (
+          {!deliveryBlocked || total > 1 || onDeny ? (
             <div className="mt-3 flex items-center justify-between gap-3 text-[12.5px] text-muted-foreground">
-              <span>
-                {matchedRequest && busyCode === matchedRequest.code
-                  ? t("app.pairing.matched", {
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+                {matchedRequest && busyCode === matchedRequest.code ? (
+                  <span>
+                    {t("app.pairing.matched", {
                       defaultValue: "Matched {{channel}}. Connecting...",
-                      channel: channelLabel(matchedRequest.channel),
-                    })
-                  : deliveryBlocked ? null : t("app.pairing.expiresInline", {
+                      channel: localizedPairingChannelLabel(matchedRequest.channel, t),
+                    })}
+                  </span>
+                ) : !deliveryBlocked ? (
+                  <span>
+                    {t("app.pairing.expiresInline", {
                       defaultValue: "Code expires {{expires}}.",
                       expires,
                     })}
-              </span>
-              {total > 1 ? (
-                <span className="shrink-0">
-                  {t("app.pairing.queueCount", {
-                    defaultValue: "{{count}} pending",
-                    count: total,
-                  })}
-                </span>
+                  </span>
+                ) : null}
+                {total > 1 ? (
+                  <span className="shrink-0">
+                    {t("app.pairing.queueCount", {
+                      defaultValue: "{{count}} pending",
+                      count: total,
+                    })}
+                  </span>
+                ) : null}
+              </div>
+              {onDeny ? (
+                <button
+                  type="button"
+                  disabled={Boolean(busyCode)}
+                  onClick={() => onDeny(displayRequest.code)}
+                  className="shrink-0 rounded px-1.5 py-0.5 text-[12.5px] font-medium text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+                >
+                  {t("app.pairing.deny", { defaultValue: "Deny" })}
+                </button>
               ) : null}
             </div>
           ) : null}
@@ -321,8 +355,13 @@ function pairingChannelKey(channel: string): string {
   return raw.split(/[.:]/)[0] ?? raw;
 }
 
-function channelLabel(channel: string): string {
-  return pairingChannelPresentation(channel).label;
+function localizedPairingChannelLabel(
+  channel: string,
+  t: ReturnType<typeof useTranslation>["t"],
+): string {
+  const key = pairingChannelKey(channel);
+  const fallback = pairingChannelPresentation(channel).label;
+  return key ? channelTranslator(t, key)("displayName", fallback) : fallback;
 }
 
 function pairingChannelPresentation(channel: string) {

@@ -57,6 +57,7 @@ const HOST_WS_CLOSED = 3;
 declare global {
   interface Window {
     nanobotHost?: NanobotHostApi;
+    webkit?: { messageHandlers?: { nanobotTitlebarDrag?: { postMessage(value: null): void } } };
   }
 }
 
@@ -102,6 +103,12 @@ export function getRuntimeHost(
 
 export function isNativeRuntime(surface?: string | null): boolean {
   return getHostApi() !== null || toRuntimeSurface(surface) === "native";
+}
+
+/** A presentation hint for the local window, not the gateway's authentication policy. */
+export function isManagedDesktopWindow(): boolean {
+  if (typeof window === "undefined" || window.top !== window) return false;
+  return getHostApi() !== null || window.navigator.userAgent.split(" ").some(token => token.startsWith("nanobot-window/"));
 }
 
 export function createHostWebSocket(url: string): WebSocket {

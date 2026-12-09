@@ -1,8 +1,11 @@
 import ReactDOM from "react-dom/client";
 
 import App from "./App";
+import { TooltipProvider } from "./components/ui/tooltip-primitives";
 import "./globals.css";
 import { initializeI18n } from "./i18n";
+import { prefetchInitialBootstrap } from "./lib/bootstrap-prefetch";
+import { installFocusModality } from "./lib/focus-modality";
 import { initializePairReturn } from "./lib/remote-pair-return";
 
 // `crypto.randomUUID` is only defined in secure contexts (HTTPS or localhost).
@@ -24,10 +27,12 @@ if (typeof globalThis.crypto !== "undefined" && !("randomUUID" in globalThis.cry
 const root = document.getElementById("root");
 if (!root) throw new Error("root element missing");
 
+installFocusModality();
 initializePairReturn();
 window.addEventListener("hashchange", initializePairReturn);
 
 async function renderWebui(container: HTMLElement) {
+  prefetchInitialBootstrap();
   // The critical skeleton paints immediately; React must wait for the full stylesheet.
   const styles = [...document.querySelectorAll<HTMLLinkElement>("link[data-app-stylesheet]")]
     .map((link) => new Promise<void>((resolve, reject) => {
@@ -40,7 +45,7 @@ async function renderWebui(container: HTMLElement) {
     }));
   await Promise.all([initializeI18n(), ...styles]);
   /* StrictMode disabled: dev double-invokes state updaters; delta accumulation must stay pure — see useNanobotStream. */
-  ReactDOM.createRoot(container).render(<App />);
+  ReactDOM.createRoot(container).render(<TooltipProvider><App /></TooltipProvider>);
 }
 
 void renderWebui(root);

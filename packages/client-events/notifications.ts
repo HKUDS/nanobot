@@ -7,6 +7,9 @@ export interface RecoveryState {
   attempts?: number
   can_continue?: boolean
   failure_error_kind?: string
+  failure_provider?: string
+  failure_model?: string
+  failure_detail?: string
   reply_preserved?: boolean
 }
 
@@ -26,7 +29,15 @@ export interface RetryStatus {
   retry_after_s?: number
 }
 
+export type TurnFailureNotice = {
+  event: "turn_failure_notice"
+  chat_id: string
+  failure_kind: "model" | "internal" | "tool"
+  failure_error_kind?: string
+}
+
 export type NotificationEvent =
+  | TurnFailureNotice
   | ({ event: "retry_status"; chat_id: string; turn_id?: string } & RetryStatus)
   | ({ event: "recovery_state"; chat_id: string; turn_id?: string } & RecoveryState)
   | {
@@ -63,14 +74,21 @@ export function isRecoveryState(value: unknown): value is RecoveryState {
     && optional(value.attempts, "number")
     && optional(value.can_continue, "boolean")
     && optional(value.failure_error_kind, "string")
+    && optional(value.failure_provider, "string")
+    && optional(value.failure_model, "string")
+    && optional(value.failure_detail, "string")
     && optional(value.reply_preserved, "boolean")
 }
 
 /** Undefined means another protocol family; null means a malformed notification. */
 export function decodeNotification(value: unknown): NotificationEvent | null | undefined {
   if (!isRecord(value)) return undefined
-  if (!["recovery_state", "context_compaction", "retry_status"].includes(String(value.event))) return undefined
+  if (!["turn_failure_notice", "recovery_state", "context_compaction", "retry_status"].includes(String(value.event))) return undefined
   if (typeof value.chat_id !== "string" || !optional(value.turn_id, "string")) return null
+  if (value.event === "turn_failure_notice") {
+    return (value.failure_kind === "model" || value.failure_kind === "internal" || value.failure_kind === "tool")
+      && optional(value.failure_error_kind, "string") ? value as TurnFailureNotice : null
+  }
   if (value.event === "retry_status") {
     return isRetryStatus(value) ? value as unknown as NotificationEvent : null
   }

@@ -3,6 +3,7 @@
     "guide": {
       "entry": "Actualizar mediante {{method}}",
       "methods": {
+        "application": "aplicación de escritorio",
         "managed": "el instalador de nanobot",
         "uv": "uv",
         "pipx": "pipx",
@@ -12,45 +13,35 @@
         "system": "el gestor del sistema"
       },
       "host": "Gateway: {{host}}",
-      "where": "Usa un terminal de este equipo con la cuenta que hizo la instalación. Para un gateway remoto, usa SSH o su consola, no el equipo del navegador. Los comandos solo se copian; esta página no los ejecuta.",
-      "containerHost": "Este nombre y ruta pertenecen al contenedor, no al host de despliegue. Usa el servidor o panel que lo administra; no actualices dentro del contenedor en ejecución.",
-      "beforeTitle": "Preparar y detener",
-      "before": "Termina las tareas y respalda configuración, chats y espacios de trabajo. Detén todos los gateways de esta instalación con su lanzador o gestor de servicios original. Conserva las rutas de perfil y los parámetros de inicio.",
-      "installTitle": "Actualizar en {{shell}}",
-      "inspectCommand": "Inspeccionar esta instalación",
       "updateCommand": "Comando de actualización",
-      "versionCommand": "Versión instalada",
       "reasons": {
-        "restart": "El paquete objetivo ya está instalado. No lo reinstales. Detén el gateway antiguo, inicia con el lanzador y perfil originales y comprueba la versión activa.",
-        "registry": "Mantén el registro y las credenciales originales. El gestor conserva extras y restricciones, por lo que puede elegir otra versión estable permitida distinta del aviso. Revisa la salida; no fuerces una actualización fallida.",
-        "preview": "Las Preview se distribuyen en GitHub, no necesariamente en tu índice. Elige el wheel de esta versión para el Python y la plataforma del gateway, verifica su checksum e instálalo con el gestor y extras originales. Un upgrade genérico no garantiza esta Preview.",
-        "policy": "Hay una versión fijada, archivo de bloqueo, origen fijo, restricción u opciones desconocidas. Inspecciona y sigue el proceso original, conservando extras y paquetes inyectados. No elimines las restricciones.",
-        "extras": "Este entorno pip no registra los extras originales. Inspecciona el paquete y reutiliza el comando pip original con --upgrade y la versión deseada, manteniendo extras y opciones del índice. No se ofrece un comando supuesto.",
-        "manager": "No se pudo confirmar el gestor o la estructura del entorno. Usa la cuenta y configuración originales para apuntar a la ruta indicada; no uses otro pip o nanobot del PATH.",
-        "source": "Inspecciona el repositorio, conserva los cambios locales y confirma la rama o revisión. Sigue el flujo del repositorio para actualizar código, dependencias y builds WebUI/TUI. No sustituyas una instalación editable por PyPI.",
-        "container": "En el proyecto Compose o panel original, elige la etiqueta o digest, descarga o construye la imagen y recrea solo el servicio nanobot con sus montajes, secretos y puertos existentes. Respalda los volúmenes; nunca los elimines.",
-        "system": "Usa el gestor de paquetes del sistema o contacta al administrador. No uses sudo pip ni eludas la gestión del Python del sistema.",
-        "review": "La instalación o revisión cambió. Cierra y vuelve a comprobar antes de copiar un comando."
+        "application": "Esta página comprueba la versión del núcleo de nanobot. Para buscar actualizaciones de la aplicación de escritorio, abre su menú en el equipo donde se ejecuta nanobot.",
+        "restart": "La nueva versión ya está instalada. Reinicia nanobot para aplicarla.",
+        "registry": "Ejecuta el comando de abajo en una terminal y reinicia nanobot.",
+        "preview": "Instala el paquete preliminar desde GitHub Releases y reinicia nanobot.",
+        "policy": "Este entorno tiene restricciones de versión. Actualízalo con tu herramienta original y reinicia.",
+        "extras": "Ejecuta tu comando pip install original con --upgrade y reinicia nanobot.",
+        "manager": "Actualiza este entorno con su gestor de paquetes original y reinicia nanobot.",
+        "source": "Obtén el código más reciente, actualiza las dependencias y reinicia desde tu repositorio.",
+        "container": "Descarga la nueva imagen y recrea el contenedor de nanobot en el host conservando los volúmenes.",
+        "system": "Actualiza nanobot con el gestor de paquetes del sistema y reinicia.",
+        "review": "El entorno cambió. Cierra este diálogo y comprueba actualizaciones de nuevo."
       },
-      "verifyTitle": "Reiniciar y verificar",
-      "verify": "Inicia con el mismo lanzador y perfil. El comando solo comprueba archivos instalados. Reconecta al mismo gateway, compara su versión activa con v{{version}} y verifica que sigan tus chats y ajustes.",
-      "check": "Comprobar gateway en ejecución",
-      "verified": "Confirmado: este gateway ejecuta v{{version}}.",
-      "observed": "El gateway informa v{{version}}, no v{{target}}. Revisa la salida y reinicia la misma instalación; actualizar archivos no actualiza un proceso en ejecución.",
-      "checkFailed": "No se pudo leer la versión activa. Reconecta al mismo gateway e inténtalo de nuevo; no se ha confirmado el éxito."
+      "verifyTitle": "Reinicia para completar la actualización",
+      "check": "Comprobar versión",
+      "verified": "Ejecutando v{{version}}.",
+      "observed": "Sigue ejecutando v{{version}} (se esperaba v{{target}}). Reinicia y comprueba de nuevo.",
+      "checkFailed": "No se pudo comprobar la versión. Asegúrate de que el gateway esté activo e inténtalo de nuevo."
     },
     "automaticRecovery": "Si la actualización falla, nanobot intentará recuperar el servicio con el programa anterior cuando sea seguro. Los datos de los chats no se revertirán.",
     "restored": "Versión anterior restaurada",
     "restoredDescription": "La actualización no se completó. v{{version}} vuelve a funcionar. No se han restaurado copias anteriores de tu configuración ni de tus chats.",
     "recoveryBeforeInstall": "La actualización se detuvo antes de instalar. No se modificaron archivos del paquete. Recupera la actualización guardada para continuar.",
     "channel": {
-      "settings": "Ajustes de actualización",
       "receivePreview": "Recibir versiones preliminares",
       "previewWarning": "Esta versión preliminar puede tener errores.",
-      "preview": "Preliminar",
       "hint": "Prueba las novedades antes.",
-      "saving": "Guardando…",
-      "saved": "Preferencia de actualización guardada",
+      "saving": "Guardando",
       "ahead": "Esta versión es más reciente que la del canal seleccionado. No se instalará una versión anterior.",
       "waiting_stable": "Las actualizaciones preliminares están desactivadas. Usa esta versión hasta que haya una versión estable más reciente.",
       "withdrawn": "Esta versión preliminar fue retirada. Actualiza cuando haya una versión más reciente; no instales una anterior sobre tus datos actuales.",
@@ -62,19 +53,19 @@
     "reviewAgain": "Revisar actualización",
     "reviewAgainDescription": "No se modificaron archivos del paquete. Revisa la actualización antes de confirmar la instalación y el reinicio.",
     "settleFailed": "No se pudo cerrar la actualización anterior de forma segura. Vuelve a comprobar su estado o sigue las instrucciones de recuperación.",
-    "ownerGuide": "Instrucciones de actualización según tu instalación",
+    "ownerGuide": "Guía de actualización",
     "recoveryTitle": "Recuperar en el equipo del gateway",
     "recoveryDescription": "Ejecuta este comando en el terminal del equipo que ejecuta nanobot. Muestra la actualización guardada antes de pedir confirmación para repararla. Conserva la copia original.",
     "confirm": "¿Actualizar nanobot ahora?",
-    "reviewingTitle": "Comprobando actualización…",
-    "preparing": "Descargando actualización…",
-    "installing": "Instalando actualización…",
-    "working": "Actualizando nanobot…",
-    "reconnecting": "Reconectando…",
+    "reviewingTitle": "Comprobando actualización",
+    "preparing": "Descargando actualización",
+    "installing": "Instalando actualización",
+    "working": "Actualizando nanobot",
+    "reconnecting": "Reconectando",
     "done": "Actualización completada",
     "failed": "La actualización no terminó",
     "confirmDescription": "Actualizar a v{{version}} reiniciará nanobot en {{host}}. Finaliza las tareas activas antes de continuar.",
-    "reviewing": "Comprobando la instalación y la versión exacta. No se modifican archivos.",
+    "reviewing": "Comprobando entorno y versión objetivo",
     "workingDescription": "Preparando y verificando archivos; después se hará una copia y se reiniciará el gateway seleccionado.",
     "reconnectingDescription": "Esperando la reconexión del gateway actualizado. No inicies otra actualización.",
     "delayed": "La reconexión está tardando. El progreso está guardado; puedes cerrar y comprobar más tarde.",
@@ -89,7 +80,6 @@
     "close": "Cerrar",
     "hide": "Ocultar",
     "return": "Listo",
-    "wait": "Espera",
     "checkAgain": "Comprobar de nuevo",
     "apply": "Actualizar y reiniciar",
     "blocked": {
@@ -145,7 +135,7 @@
     "activeForgetWarning": "Se desconectarán todas las pestañas que usen esta conexión. El trabajo sin guardar puede perderse.",
     "saved": "Guardado",
     "pair": {
-      "waitingForLocal": "Conectando con nanobot en este equipo…",
+      "waitingForLocal": "Conectando con nanobot en este equipo",
       "expiringDevice": "La autorización vence el {{date}}.",
       "expiredDevice": "La autorización ha vencido. Vuelve a emparejar este servidor antes de reconectar.",
       "introHint": "Ejecuta un comando en tu servidor para acceder a nanobot desde este ordenador.",
@@ -155,13 +145,9 @@
       "otherWays": "Otras opciones",
       "helpTitle": "Requisitos y ayuda",
       "validityHint": "Los comandos caducan en 10 minutos. Revisa los permisos antes de autorizar.",
-      "linkDescription": "Ejecuta el comando en tu servidor y abre el enlace de vuelta.",
-      "preparing": "Preparando la conexión…",
-      "linkRunHint": "Pega el comando en el terminal de la nube y autoriza este equipo. Es válido durante 10 minutos.",
+      "preparing": "Preparando la conexión",
       "showCommand": "Ver comando",
-      "checkingLink": "Comprobando el enlace…",
-      "returnTitle": "2. Volver a nanobot",
-      "returnHint": "Tras autorizar, abre el enlace del terminal en este equipo. Completaremos los datos de conexión.",
+      "checkingLink": "Comprobando el enlace",
       "pasteInstead": "Código de conexión",
       "confirmLinkDescription": "Confirma que el enlace o código procede del terminal de tu servidor de confianza.",
       "route": "Ruta de red",
@@ -169,17 +155,8 @@
       "savedRoute": "Ruta guardada",
       "routeDescription": "Para VPN o rutas SSH personalizadas.",
       "routeHint": "Reutiliza una ruta de red SSH guardada.\n\nReutiliza la ruta de red de una conexión SSH guardada al mismo servidor, sin copiar sus claves ni credenciales.",
-      "title": "Vincular servidor",
-      "description": "Ejecuta el comando en tu servidor y pega aquí el código de conexión.",
-      "steps": {
-        "run": "Copia el comando de emparejamiento en el terminal del servidor.",
-        "paste": "Pega el código que genera el servidor.",
-        "connect": "Confirma el servidor y abre nanobot."
-      },
       "requirements": "Requiere Linux y nanobot.\n\nPara servidores Linux con nanobot instalado. SSH debe ser accesible; no hace falta un intermediario ni una WebUI pública.",
       "useSSH": "Conexión SSH",
-      "start": "Obtener comando",
-      "runTitle": "1. Ejecutar en el servidor",
       "runHint": "Pega el comando en la terminal de la nube y sigue las instrucciones. Si se solicita, confirma el acceso de administrador para continuar. El servidor necesita esta versión de nanobot.",
       "command": "Comando de emparejamiento",
       "copy": "Copiar comando",
@@ -191,7 +168,6 @@
       "restart": "Generar otro comando",
       "review": "Revisar conexión",
       "confirmTitle": "¿Abrir este nanobot?",
-      "confirmDescription": "Continúa solo con un código copiado de tu propio terminal de servidor de confianza.",
       "access": "Este ordenador tendrá acceso completo a los chats, ajustes y herramientas habilitadas de este nanobot.",
       "expiry": "La autorización caduca el {{date}}. No cambia la exposición configurada de los puertos SSH y nanobot.",
       "security": "Gestionar acceso",
@@ -216,32 +192,29 @@
       "keyHint": "Ruta de la clave SSH privada en este equipo, no su contenido ni una clave de API. El acceso SSH solo con contraseña aún no es compatible.",
       "locationHint": "Ruta y cuenta del servidor. No se instalará nada ni se cambiarán permisos.",
       "sshSettings": "Ajustes de acceso SSH",
-      "checking": "Iniciando sesión y buscando nanobot…",
-      "opening": "Abriendo el nanobot existente…",
+      "checking": "Iniciando sesión y buscando nanobot",
+      "opening": "Abriendo el nanobot existente",
       "openNanobot": "Abrir nanobot",
       "chooseFile": "Elegir archivo: {{field}}",
-      "pickingFile": "Elige un archivo en el diálogo del sistema…"
+      "pickingFile": "Elige un archivo en el diálogo del sistema"
     },
-    "searchHosts": "Buscar servidores…",
+    "searchHosts": "Buscar servidores",
     "noMatchingHosts": "No hay servidores coincidentes",
     "commandHint": "Escribe usuario@servidor o elige un host SSH. Iniciaremos sesión con tus ajustes existentes y buscaremos nanobot.",
     "commandImported": "Opciones SSH completadas. Puedes revisarlas en Opciones de conexión.",
     "hostPlaceholder": "Host alias or user@server",
     "addressHint": "Your existing SSH username, key and port are used automatically.",
-    "manualAddress": "No matching alias. You can connect with the address above.",
     "connectionOptions": "Connection options",
     "editDescription": "Guarda la conexión y conéctate cuando quieras.",
     "save": "Save changes",
-    "saving": "Saving…",
+    "saving": "Saving",
     "connect": "Connect",
     "localShort": "Local",
     "disconnectTitle": "Disconnect from {{name}}?",
     "disconnectDescription": "Desconecta la conexión compartida; nanobot sigue funcionando.\n\nThis closes the server view and shared SSH connection. Unsaved work may be lost, and other tabs using this connection will disconnect. nanobot keeps running on the server.",
-    "hostBar": "Current connection",
     "switchHost": "Switch host",
     "manageConnections": "Gestionar conexiones",
-    "ready": "Ready",
-    "preparing": "Connecting to {{name}}…",
+    "preparing": "Connecting to {{name}}",
     "cancelSwitch": "Cancel switch",
     "sshHosts": "From your SSH config",
     "refreshHosts": "Refresh SSH hosts",
@@ -249,7 +222,7 @@
     "partialHosts": "Some entries couldn't be listed. You can still enter an alias or address manually.",
     "discoveryError": "Couldn't read SSH hosts. Retry or enter an address manually.",
     "portPlaceholder": "From SSH config",
-    "loading": "Loading connections…",
+    "loading": "Loading connections",
     "retry": "Retry",
     "unavailable": "Open this page from a locally running nanobot to connect to servers over SSH.",
     "back": "Back",
@@ -259,10 +232,8 @@
     "verifyHint": "Continue only if it matches. Only this server's public key is saved; your system SSH config is unchanged.",
     "verifyConnect": "Connect to verified host",
     "title": "Remote connections",
-    "description": "Conecta con nanobot remoto; chats y ajustes quedan en el servidor.",
     "local": "Local nanobot",
     "current": "Currently using",
-    "remote": "Remote",
     "returnLocal": "Volver al local",
     "add": "Conectar con nanobot remoto",
     "addTitle": "Añadir conexión",
@@ -275,8 +246,8 @@
     "identity_file": "Ruta de clave privada",
     "config_path": "Ruta de configuración",
     "runtime_user": "Cuenta de servicio",
-    "connecting": "Connecting…",
-    "opening": "Opening your server…",
+    "connecting": "Connecting",
+    "opening": "Opening your server",
     "frameTitle": "nanobot on {{name}}",
     "offline": "Server connection lost",
     "noFallback": "You're still using remote nanobot. Nothing is sent to local nanobot.",
@@ -314,6 +285,7 @@
       "ssh_config_invalid": "OpenSSH no pudo leer la configuración de conexión. Revisa la configuración SSH seleccionada en tu terminal.",
       "ssh_forwarding_denied": "SSH inició sesión, pero el servidor bloqueó el reenvío de puertos. Pide al administrador que permita reenviar al puerto de bucle local de nanobot.",
       "probe_failed": "SSH inició sesión, pero no pudo comprobar nanobot. Verifica que esta cuenta pueda ejecutar comandos Python no interactivos.",
+      "location_required": "Selecciona una ubicación de nanobot o introduce la ruta de su configuración.",
       "invalid_ssh_command": "Usa un alias, usuario@servidor o ssh con -p, -i, -F y -l. Pon entre comillas las rutas con espacios. Guarda otras opciones en la configuración SSH; no se admiten comandos remotos.",
       "view_limit": "Three server views are already kept open. Disconnect one in Manage connections before opening another.",
       "view_load_failed": "The server view is taking too long to load. Retry; your current view is unchanged.",
@@ -370,9 +342,9 @@
   "app": {
     "brand": "nanobot",
     "loading": {
-      "connecting": "Conectando con nanobot…",
-      "boot": "Cargando nanobot…",
-      "failed": "No se pudo cargar esta vista. Vuelve atrás o recarga la página para intentarlo de nuevo."
+      "boot": "Cargando nanobot",
+      "failed": "No se pudo cargar esta página.",
+      "reloadPage": "Recargar página"
     },
     "error": {
       "title": "No se pudo conectar con nanobot",
@@ -382,28 +354,29 @@
       "title": "Conectar con nanobot",
       "label": "Contraseña de WebUI",
       "helpTitle": "¿Dónde encuentro la contraseña?",
-      "helpConfig": "En el dispositivo que ejecuta nanobot, abre el archivo de configuración, normalmente ubicado en:",
-      "helpSecret": "Copia el valor de este campo como contraseña:",
+      "helpConfig": "O abre <code>~/.nanobot/config.json</code> y copia este campo (igual que <code>bootstrapSecret</code>):",
       "helpFallback": "Si ese valor está vacío, usa <code>channels.websocket.token</code>.",
       "showPassword": "Mostrar contraseña",
       "hidePassword": "Ocultar contraseña",
       "submit": "Conectar",
       "required": "Introduce la contraseña",
-      "invalid": "Contraseña incorrecta"
+      "invalid": "Contraseña incorrecta",
+      "helpLoginLink": "Ejecuta esto en tu terminal para obtener un enlace de acceso y pégalo en esta pestaña:"
     },
     "account": {
-      "section": "Cuenta",
-      "logoutHint": "Desconecta este navegador de la puerta de enlace.",
       "logout": "Cerrar sesión"
     },
     "system": {
-      "section": "Sistema",
-      "restartHint": "Reinicia nanobot para aplicar los cambios de ejecución.",
+      "stopInstance": "Apagar nanobot",
+      "stopConfirmTitle": "¿Apagar nanobot?",
+      "stopConfirmDescription": "Tú y las demás personas que estén usando este nanobot perderéis la conexión.",
+      "stopAccepted": "Apagando nanobot…",
+      "stopUnconfirmed": "No se pudo confirmar si nanobot se apagó.",
       "restartAction": "Reiniciar",
       "restart": "Reiniciar nanobot",
-      "restarting": "Reiniciando...",
+      "restarting": "Reiniciando",
       "restartEngine": "Reiniciar motor",
-      "restartingEngine": "Reiniciando motor..."
+      "restartingEngine": "Reiniciando motor"
     },
     "restart": {
       "completed": "Reinicio completado en {{seconds}} s."
@@ -422,10 +395,13 @@
       "title": "Vincular cuenta",
       "description": "Introduce el código de vinculación recibido en el chat.",
       "code": "Código de vinculación",
-      "matched": "Coincidencia: {{channel}}. Conectando...",
+      "matched": "Coincidencia: {{channel}}. Conectando",
       "expiresInline": "El código caduca {{expires}}.",
       "queueCount": "{{count}} pendientes",
-      "noMatch": "No hay ninguna solicitud pendiente que coincida con este código."
+      "noMatch": "No hay ninguna solicitud pendiente que coincida con este código.",
+      "deny": "Rechazar",
+      "snooze": "Atender más tarde",
+      "pendingBadge": "Emparejamiento pendiente ({{count}})"
     }
   },
   "temporaryChat": {
@@ -433,40 +409,37 @@
     "retention": "No se guarda en el historial ni en la memoria.",
     "expiration": "Termina al recargar, cerrar o desconectarse.",
     "externalEffects": "Las solicitudes llegan al proveedor; las herramientas pueden dejar cambios.",
-    "clear": "Vaciar chat",
     "sectionTitle": "Chats temporales",
-    "closeAction": "Cerrar chat temporal: {{title}}"
+    "closeAction": "Cerrar chat temporal: {{title}}",
+    "disconnectedToast": "Conexión interrumpida. El chat temporal se mantiene en modo de solo lectura para que puedas copiar el contenido.",
+    "disconnectedPlaceholder": "Conexión interrumpida. Copia el contenido que necesites o cierra este chat temporal."
   },
   "sidebar": {
     "resize": "Cambiar el ancho de la barra lateral",
-    "navigation": "Navegación de la barra lateral",
-    "collapse": "Contraer barra lateral",
     "newChat": "Nuevo tema",
     "searchAria": "Buscar",
     "searchPlaceholder": "Buscar en el contenido cargado",
-    "searchResults": "Resultados",
-    "noSearchResults": "No hay temas coincidentes.",
-    "recent": "Temas recientes",
+    "searchLimit": "El texto coincide con {{count}} conversaciones. Acota la búsqueda.",
+    "noSearchResults": "No hay temas coincidentes",
     "settings": "Configuración",
     "language": {
-      "label": "Idioma",
       "ariaLabel": "Cambiar idioma"
     },
     "apps": "Aplicaciones",
     "automations": "Automatizaciones"
   },
   "settings": {
-    "timezoneNoMatches": "No hay zonas horarias que coincidan.",
+    "timezoneNoMatches": "No hay zonas horarias que coincidan",
     "configure": "Configurar",
     "exit": {
-      "title": "¿Reiniciar nanobot antes de salir de los ajustes?",
-      "description": "Los cambios están guardados. Reinicia para aplicarlos.",
-      "later": "Reiniciar más tarde"
+      "unsavedTitle": "Cambios sin guardar",
+      "unsavedDescription": "Guarda o descarta los ajustes sin guardar antes de salir."
     },
     "network": {
       "useProxy": "Usar proxy",
       "useProxyHelp": "Usa el proxy compartido de los ajustes avanzados.",
       "configureProxy": "Configurar proxy",
+      "addressRequired": "Introduce una dirección de proxy.",
       "sharedProxyScope": "Se comparte entre las funciones con el proxy activado.",
       "authentication": "Autenticación (opcional)",
       "username": "Usuario",
@@ -479,7 +452,7 @@
       "off": "Sin aislamiento",
       "status": "Configuración guardada",
       "check": "Comprobar sandbox",
-      "checking": "Comprobando…",
+      "checking": "Comprobando",
       "scope": "Solo prueba el lanzador guardado con archivos temporales. No es una auditoría de seguridad completa. Reinicia la puerta de enlace para aplicar los cambios a los comandos.",
       "path": "Ruta del lanzador de confianza",
       "launcher": "lanzador del entorno aislado",
@@ -507,7 +480,7 @@
         "unchecked": "Sin comprobar",
         "unavailable": "No disponible",
         "passed": "Prueba básica superada",
-        "checking": "Comprobando…"
+        "checking": "Comprobando"
       },
       "help": {
         "disabled": "Activa los comandos para usar un sandbox.",
@@ -517,7 +490,7 @@
         "unsaved": "Guarda los cambios y comprueba el sandbox.",
         "unavailable": "El sandbox no puede iniciarse. No se ejecutarán comandos en él.",
         "passed": "El lanzador arrancó, se pudo escribir en el espacio de trabajo temporal y se bloqueó el archivo externo de prueba.",
-        "checking": "Ejecutando una prueba con tiempo limitado…"
+        "checking": "Ejecutando una prueba con tiempo limitado"
       },
       "reasons": {
         "launcher_missing": "La pasarela no encuentra {{launcher}}. Si está instalado, indica su ruta completa abajo. Si no, contacta al responsable del paquete o al administrador.",
@@ -541,68 +514,242 @@
         "rangeError": "Introduce un número entero de segundos entre 1 y {{max}}, o elige Sin límite de tiempo."
       },
       "fields": {
-        "agents_defaults_timezone_mode": {"label": "Zona del sistema", "help": "Desactívalo para elegir una zona horaria.\n\nDesactiva esta opción para elegir la zona horaria manualmente."},
-        "agents_defaults_timezone": {"label": "Zona horaria", "help": "Los desfases UTC usan la fecha actual.\n\nElige una zona horaria. La diferencia con UTC corresponde a la fecha actual."},
-        "agents_defaults_dream_enabled": {"label": "Consolidación de memoria", "help": "Organiza la memoria automáticamente; al desactivar, conserva los recuerdos.\n\nOrganiza la información útil de las conversaciones. La memoria existente sigue disponible al desactivarla."},
-        "gateway_heartbeat_enabled": {"label": "Comprobación periódica", "help": "Revisa periódicamente las tareas de HEARTBEAT.md.\n\nBusca tareas periódicamente en HEARTBEAT.md."},
-        "gateway_heartbeat_interval_s": {"label": "Intervalo de revisión", "help": "Segundos entre revisiones del heartbeat.\n\nLa gateway programa las comprobaciones al iniciarse."},
-        "agents_defaults_max_tool_iterations": {"label": "Rondas de herramientas", "help": "Máximo de rondas de herramientas por respuesta.\n\nMáximo de intercambios entre el modelo y las herramientas en un turno."},
-        "agents_defaults_max_concurrent_subagents": {"label": "Subagentes simultáneos", "help": "Máximo de subagentes ejecutándose a la vez.\n\nMáximo de subagentes que pueden ejecutarse a la vez."},
-        "agents_defaults_max_tool_result_chars": {"label": "Longitud del resultado", "help": "Límite de caracteres por resultado de herramienta enviado al modelo.\n\nLimita la salida de las herramientas incluida en el contexto del modelo."},
-        "agents_defaults_provider_retry_mode": {"label": "Seguir reintentando", "help": "Reintenta errores recuperables; desactívalo para usar reintentos estándar.\n\nVuelve a intentar las solicitudes al modelo tras un error temporal. Desactiva esta opción para limitar el número de reintentos."},
-        "agents_defaults_tool_hint_max_length": {"label": "Longitud del resumen", "help": "Límite de caracteres de los resúmenes de herramientas.\n\nLongitud máxima de las indicaciones breves de actividad."},
-        "tools_max_session_messages_per_minute": {"label": "Frecuencia de mensajes", "help": "Máximo de mensajes de herramientas a una sesión por minuto.\n\nLimita la frecuencia de los mensajes que envían las herramientas a una conversación."},
-        "tools_exec_enable": {"label": "Herramienta de shell", "help": "Permite al agente ejecutar comandos Shell.\n\nPermite al agente ejecutar comandos de shell."},
-        "tools_file_enable": {"label": "Herramientas de archivos", "help": "Permite las herramientas integradas de lectura y edición de archivos."},
-        "tools_web_enable": {"label": "Acceso web", "help": "Permite buscar y leer páginas web.\n\nPermite buscar en la web y obtener páginas."},
-        "tools_cli_apps_enable": {"label": "Apps CLI", "help": "Permite instalar, gestionar y ejecutar apps CLI.\n\nPermite al agente gestionar y ejecutar aplicaciones de línea de comandos."},
-        "tools_my_enable": {"label": "Ver configuración", "help": "Permite al agente consultar su configuración."},
-        "tools_my_allow_set": {"label": "Editar configuración", "help": "Permite al agente cambiar su configuración.\n\nPermite que la herramienta de autogestión modifique la configuración."},
-        "tools_exec_timeout": {"label": "Duración de los comandos", "help": "Límite de duración predeterminado para los comandos de shell.\n\nLa salida y la espera no amplían este límite. Elige Sin límite de tiempo para eliminar el límite de duración."},
-        "tools_exec_path_prepend": {"label": "Prioridad de PATH", "help": "Busca primero en estos directorios.\n\nDirectorios que se añaden al inicio de PATH. Sepáralos con punto y coma en Windows o con dos puntos en macOS y Linux."},
-        "tools_exec_path_append": {"label": "Añadidos a PATH", "help": "Busca al final en estos directorios.\n\nDirectorios que se añaden al final de PATH. Sepáralos con punto y coma en Windows o con dos puntos en macOS y Linux."},
-        "tools_exec_sandbox": {"label": "Sandbox de comandos", "help": "Aísla los procesos de comandos; requiere soporte del sistema.\n\nUsa bwrap en Linux o Seatbelt en macOS. Las comprobaciones del espacio de trabajo por sí solas no aíslan los procesos."},
-        "tools_exec_sandbox_ro_binds": {"label": "Rutas de solo lectura", "help": "Rutas adicionales de solo lectura, una por línea.\n\nMontajes adicionales de solo lectura, uno por línea."},
-        "tools_exec_sandbox_rw_binds": {"label": "Rutas con escritura", "help": "Rutas adicionales con escritura, una por línea.\n\nMontajes adicionales con permiso de escritura, uno por línea."},
-        "tools_exec_allowed_env_keys": {"label": "Variables de entorno", "help": "Variables adicionales para los comandos, un nombre por línea.\n\nVariables adicionales que se pasan a los comandos, una por línea. Las variables básicas necesarias siguen disponibles."},
-        "tools_exec_allow_patterns": {"label": "Comandos permitidos", "help": "Ejecuta solo comandos que coincidan por completo con las reglas permitidas.\n\nUna expresión regular por línea. Si añades reglas, cada segmento del comando debe coincidir por completo con alguna de ellas. Los comandos permitidos omiten las reglas de bloqueo integradas y personalizadas, pero mantienen las restricciones de red y del espacio de trabajo."},
-        "tools_exec_deny_patterns": {"label": "Comandos bloqueados", "help": "Bloquea los comandos que coincidan con estas reglas.\n\nExpresiones regulares de bloqueo adicionales, una por línea. Las reglas de permiso explícitas tienen prioridad sobre las reglas de bloqueo integradas y personalizadas."},
-        "network_proxy": {"label": "Proxy compartido", "help": "Dirección usada por las funciones con el proxy activado. 127.0.0.1 es el equipo que ejecuta nanobot."},
-        "tools_web_use_proxy": {"label": "Usar proxy", "help": "Usa el proxy compartido para buscar en la web y leer páginas."},
-        "tools_web_user_agent": {"label": "Cabecera User-Agent", "help": "User-Agent para solicitudes web; en blanco usa el predeterminado.\n\nCabecera User-Agent personalizada. Déjalo vacío para usar el valor predeterminado."},
-        "tools_restrict_to_workspace": {"label": "Restricción del espacio", "help": "Límites globales del espacio; los permisos de chats WebUI se ajustan aparte.\n\nPolítica global de herramientas. Los permisos de cada conversación WebUI se configuran por separado."},
-        "tools_ssrf_whitelist": {"label": "IP permitidas", "help": "IP o rangos CIDR permitidos, uno por línea.\n\nDirecciones IP o rangos CIDR exentos de la protección de solicitudes salientes, uno por línea."},
-        "tools_webui_allow_remote_package_install": {"label": "Instalación remota", "help": "Permite instalar paquetes y habilidades a distancia; ajústalo en el equipo de la puerta de enlace.\n\nPermite instalar paquetes y habilidades desde una WebUI remota. Este ajuste debe modificarse en el equipo que ejecuta la pasarela."},
-        "tools_cli_apps_install_timeout": {"label": "Tiempo límite de instalación", "help": "Segundos máximos para instalar una app CLI.\n\nDuración máxima de instalación de aplicaciones CLI."},
-        "tools_cli_apps_run_timeout": {"label": "Tiempo límite de ejecución", "help": "Segundos máximos para un comando CLI.\n\nDuración máxima de los comandos de aplicaciones CLI."},
-        "tools_cli_apps_catalog_ttl_seconds": {"label": "Duración de caché", "help": "Segundos de caché de la lista de apps CLI.\n\nTiempo que se conserva en caché el catálogo de aplicaciones CLI."},
-        "gateway_host": {"label": "Dirección de la puerta de enlace", "help": "Dirección de la puerta de enlace; configura el listener WebUI aparte.\n\nDirección de escucha de la pasarela. Las direcciones de WebSocket y WebUI se configuran en Canales → WebSocket."},
-        "gateway_port": {"label": "Puerto de la pasarela", "help": "Puerto de la puerta de enlace; los argumentos de inicio tienen prioridad.\n\nPuerto guardado. Los argumentos de línea de comandos tienen prioridad."},
-        "gateway_restart_mode": {"label": "Modo de reinicio", "help": "Elige cómo reiniciar; Automático se adapta al entorno.\n\nMétodo de reinicio del proceso. El modo automático depende del entorno del host."},
-        "tools_image_generation_save_dir": {"label": "Directorio de guardado", "help": "Ruta relativa dentro del directorio multimedia; las imágenes existentes no se mueven.\n\nRuta relativa dentro de la carpeta multimedia de nanobot. Las imágenes existentes no se mueven."}
+        "agents_defaults_timezone_mode": {
+          "label": "Zona del sistema",
+          "help": "Desactívalo para elegir una zona horaria.\n\nDesactiva esta opción para elegir la zona horaria manualmente."
+        },
+        "agents_defaults_timezone": {
+          "label": "Zona horaria",
+          "help": "Los desfases UTC usan la fecha actual.\n\nElige una zona horaria. La diferencia con UTC corresponde a la fecha actual."
+        },
+        "agents_defaults_dream_enabled": {
+          "label": "Consolidación de memoria",
+          "help": "Organiza la memoria automáticamente; al desactivar, conserva los recuerdos.\n\nOrganiza la información útil de las conversaciones. La memoria existente sigue disponible al desactivarla."
+        },
+        "gateway_heartbeat_enabled": {
+          "label": "Comprobación periódica",
+          "help": "Revisa periódicamente las tareas de HEARTBEAT.md.\n\nBusca tareas periódicamente en HEARTBEAT.md."
+        },
+        "gateway_heartbeat_interval_s": {
+          "label": "Intervalo de revisión",
+          "help": "Segundos entre revisiones del heartbeat.\n\nLa gateway programa las comprobaciones al iniciarse."
+        },
+        "agents_defaults_max_tool_iterations": {
+          "label": "Rondas de herramientas",
+          "help": "Máximo de rondas de herramientas por respuesta.\n\nMáximo de intercambios entre el modelo y las herramientas en un turno."
+        },
+        "agents_defaults_max_concurrent_subagents": {
+          "label": "Subagentes simultáneos",
+          "help": "Máximo de subagentes ejecutándose a la vez.\n\nMáximo de subagentes que pueden ejecutarse a la vez."
+        },
+        "agents_defaults_max_tool_result_chars": {
+          "label": "Longitud del resultado",
+          "help": "Límite de caracteres por resultado de herramienta enviado al modelo.\n\nLimita la salida de las herramientas incluida en el contexto del modelo."
+        },
+        "agents_defaults_provider_retry_mode": {
+          "label": "Seguir reintentando",
+          "help": "Reintenta errores recuperables; desactívalo para usar reintentos estándar.\n\nVuelve a intentar las solicitudes al modelo tras un error temporal. Desactiva esta opción para limitar el número de reintentos."
+        },
+        "agents_defaults_tool_hint_max_length": {
+          "label": "Longitud del resumen",
+          "help": "Límite de caracteres de los resúmenes de herramientas.\n\nLongitud máxima de las indicaciones breves de actividad."
+        },
+        "tools_max_session_messages_per_minute": {
+          "label": "Frecuencia de mensajes",
+          "help": "Máximo de mensajes de herramientas a una sesión por minuto.\n\nLimita la frecuencia de los mensajes que envían las herramientas a una conversación."
+        },
+        "tools_exec_enable": {
+          "label": "Herramienta de shell",
+          "help": "Permite al agente ejecutar comandos Shell.\n\nPermite al agente ejecutar comandos de shell."
+        },
+        "tools_file_enable": {
+          "label": "Herramientas de archivos",
+          "help": "Permite las herramientas integradas de lectura y edición de archivos."
+        },
+        "tools_web_enable": {
+          "label": "Acceso web",
+          "help": "Permite buscar y leer páginas web.\n\nPermite buscar en la web y obtener páginas."
+        },
+        "tools_cli_apps_enable": {
+          "label": "Apps CLI",
+          "help": "Permite instalar, gestionar y ejecutar apps CLI.\n\nPermite al agente gestionar y ejecutar aplicaciones de línea de comandos."
+        },
+        "tools_my_enable": {
+          "label": "Ver configuración",
+          "help": "Permite al agente consultar su configuración."
+        },
+        "tools_my_allow_set": {
+          "label": "Editar configuración",
+          "help": "Permite al agente cambiar su configuración.\n\nPermite que la herramienta de autogestión modifique la configuración."
+        },
+        "tools_exec_timeout": {
+          "label": "Duración de los comandos",
+          "help": "Límite de duración predeterminado para los comandos de shell.\n\nLa salida y la espera no amplían este límite. Elige Sin límite de tiempo para eliminar el límite de duración."
+        },
+        "tools_exec_path_prepend": {
+          "label": "Prioridad de PATH",
+          "help": "Busca primero en estos directorios.\n\nDirectorios que se añaden al inicio de PATH. Sepáralos con punto y coma en Windows o con dos puntos en macOS y Linux."
+        },
+        "tools_exec_path_append": {
+          "label": "Añadidos a PATH",
+          "help": "Busca al final en estos directorios.\n\nDirectorios que se añaden al final de PATH. Sepáralos con punto y coma en Windows o con dos puntos en macOS y Linux."
+        },
+        "tools_exec_sandbox": {
+          "label": "Sandbox de comandos",
+          "help": "Aísla los procesos de comandos; requiere soporte del sistema.\n\nUsa bwrap en Linux o Seatbelt en macOS. Las comprobaciones del espacio de trabajo por sí solas no aíslan los procesos."
+        },
+        "tools_exec_sandbox_ro_binds": {
+          "label": "Rutas de solo lectura",
+          "help": "Rutas adicionales de solo lectura, una por línea.\n\nMontajes adicionales de solo lectura, uno por línea."
+        },
+        "tools_exec_sandbox_rw_binds": {
+          "label": "Rutas con escritura",
+          "help": "Rutas adicionales con escritura, una por línea.\n\nMontajes adicionales con permiso de escritura, uno por línea."
+        },
+        "tools_exec_allowed_env_keys": {
+          "label": "Variables de entorno",
+          "help": "Variables adicionales para los comandos, un nombre por línea.\n\nVariables adicionales que se pasan a los comandos, una por línea. Las variables básicas necesarias siguen disponibles."
+        },
+        "tools_exec_allow_patterns": {
+          "label": "Comandos permitidos",
+          "help": "Ejecuta solo comandos que coincidan por completo con las reglas permitidas.\n\nUna expresión regular por línea. Si añades reglas, cada segmento del comando debe coincidir por completo con alguna de ellas. Los comandos permitidos omiten las reglas de bloqueo integradas y personalizadas, pero mantienen las restricciones de red y del espacio de trabajo."
+        },
+        "tools_exec_deny_patterns": {
+          "label": "Comandos bloqueados",
+          "help": "Bloquea los comandos que coincidan con estas reglas.\n\nExpresiones regulares de bloqueo adicionales, una por línea. Las reglas de permiso explícitas tienen prioridad sobre las reglas de bloqueo integradas y personalizadas."
+        },
+        "network_proxy": {
+          "label": "Proxy compartido",
+          "help": "Dirección usada por las funciones con el proxy activado. 127.0.0.1 es el equipo que ejecuta nanobot."
+        },
+        "tools_web_use_proxy": {
+          "label": "Usar proxy",
+          "help": "Usa el proxy compartido para buscar en la web y leer páginas."
+        },
+        "tools_web_user_agent": {
+          "label": "Cabecera User-Agent",
+          "help": "User-Agent para solicitudes web; en blanco usa el predeterminado.\n\nCabecera User-Agent personalizada. Déjalo vacío para usar el valor predeterminado."
+        },
+        "tools_restrict_to_workspace": {
+          "label": "Restricción del espacio",
+          "help": "Límites globales del espacio; los permisos de chats WebUI se ajustan aparte.\n\nPolítica global de herramientas. Los permisos de cada conversación WebUI se configuran por separado."
+        },
+        "tools_ssrf_whitelist": {
+          "label": "IP permitidas",
+          "help": "IP o rangos CIDR permitidos, uno por línea.\n\nDirecciones IP o rangos CIDR exentos de la protección de solicitudes salientes, uno por línea."
+        },
+        "tools_webui_allow_remote_package_install": {
+          "label": "Instalación remota",
+          "help": "Permite instalar paquetes y habilidades a distancia; ajústalo en el equipo de la puerta de enlace.\n\nPermite instalar paquetes y habilidades desde una WebUI remota. Este ajuste debe modificarse en el equipo que ejecuta la pasarela."
+        },
+        "tools_cli_apps_install_timeout": {
+          "label": "Tiempo límite de instalación",
+          "help": "Segundos máximos para instalar una app CLI.\n\nDuración máxima de instalación de aplicaciones CLI."
+        },
+        "tools_cli_apps_run_timeout": {
+          "label": "Tiempo límite de ejecución",
+          "help": "Segundos máximos para un comando CLI.\n\nDuración máxima de los comandos de aplicaciones CLI."
+        },
+        "tools_cli_apps_catalog_ttl_seconds": {
+          "label": "Duración de caché",
+          "help": "Segundos de caché de la lista de apps CLI.\n\nTiempo que se conserva en caché el catálogo de aplicaciones CLI."
+        },
+        "gateway_host": {
+          "label": "Dirección de la puerta de enlace",
+          "help": "Dirección de la puerta de enlace; configura el listener WebUI aparte.\n\nDirección de escucha de la pasarela. Las direcciones de WebSocket y WebUI se configuran en Canales → WebSocket."
+        },
+        "gateway_port": {
+          "label": "Puerto de la pasarela",
+          "help": "Puerto de la puerta de enlace; los argumentos de inicio tienen prioridad.\n\nPuerto guardado. Los argumentos de línea de comandos tienen prioridad."
+        },
+        "gateway_restart_mode": {
+          "label": "Modo de reinicio",
+          "help": "Elige cómo reiniciar; Automático se adapta al entorno.\n\nMétodo de reinicio del proceso. El modo automático depende del entorno del host."
+        },
+        "tools_image_generation_save_dir": {
+          "label": "Directorio de guardado",
+          "help": "Ruta relativa dentro del directorio multimedia; las imágenes existentes no se mueven.\n\nRuta relativa dentro de la carpeta multimedia de nanobot. Las imágenes existentes no se mueven."
+        }
       },
       "groups": {
-        "chat": {"title": "Permisos WebUI", "help": "Configura el acceso a servicios locales y los permisos predeterminados del chat.\n\nAcceso a servicios locales y permisos predeterminados de chat."},
-        "identity": {"title": "Zona horaria", "help": "Elige la zona horaria de las tareas programadas."},
-        "memory": {"title": "Memoria", "help": "Activa o desactiva la organización automática de memoria."},
-        "heartbeat": {"title": "Comprobaciones periódicas", "help": "Configura revisiones periódicas de tareas."},
-        "execution": {"title": "Límites de ejecución", "help": "Configura los límites de herramientas y los reintentos."},
-        "sessions": {"title": "Conversaciones", "help": "Configura chats compartidos entre plataformas."},
-        "tools": {"title": "Herramientas integradas", "help": "Elige las herramientas que puede usar el agente."},
-        "shell": {"title": "Shell y entorno aislado", "help": "Configura los tiempos límite, el entorno y las reglas de acceso."},
-        "proxy": {"title": "Proxy compartido", "help": "Define una dirección para las funciones que usan proxy."},
-        "network": {"title": "Conexiones web", "help": "Configura el uso de proxy y el User-Agent de las solicitudes web."},
-        "safety": {"title": "Permisos globales", "help": "Configura límites del espacio, excepciones de red e instalaciones remotas.\n\nRestricciones del espacio de trabajo, redes privadas e instalaciones remotas."},
-        "cli": {"title": "Límites CLI", "help": "Configura tiempos límite de instalación y ejecución y la duración de caché.\n\nTiempos de instalación, ejecución y caché del catálogo."},
-        "gateway": {"title": "Puerta de enlace", "help": "Configura el despliegue y el reinicio."},
-        "storage": {"title": "Almacenamiento de imágenes", "help": "Elige dónde guardar las imágenes generadas."},
-        "maintenance": {"title": "Organización de memoria", "help": ""},
-        "web": {"title": "Acceso web", "help": ""},
-        "applications": {"title": "Apps CLI", "help": ""}
+        "chat": {
+          "title": "Permisos WebUI",
+          "help": "Configura el acceso a servicios locales y los permisos predeterminados del chat.\n\nAcceso a servicios locales y permisos predeterminados de chat."
+        },
+        "identity": {
+          "title": "Zona horaria",
+          "help": "Elige la zona horaria de las tareas programadas."
+        },
+        "memory": {
+          "title": "Memoria",
+          "help": "Activa o desactiva la organización automática de memoria."
+        },
+        "heartbeat": {
+          "title": "Comprobaciones periódicas",
+          "help": "Configura revisiones periódicas de tareas."
+        },
+        "execution": {
+          "title": "Límites de ejecución",
+          "help": "Configura los límites de herramientas y los reintentos."
+        },
+        "sessions": {
+          "title": "Conversaciones",
+          "help": "Configura chats compartidos entre plataformas."
+        },
+        "tools": {
+          "title": "Herramientas integradas",
+          "help": "Elige las herramientas que puede usar el agente."
+        },
+        "shell": {
+          "title": "Shell y entorno aislado",
+          "help": "Configura los tiempos límite, el entorno y las reglas de acceso."
+        },
+        "proxy": {
+          "title": "Proxy compartido",
+          "help": "Define una dirección para las funciones que usan proxy."
+        },
+        "network": {
+          "title": "Conexiones web",
+          "help": "Configura el uso de proxy y el User-Agent de las solicitudes web."
+        },
+        "safety": {
+          "title": "Permisos globales",
+          "help": "Configura límites del espacio, excepciones de red e instalaciones remotas.\n\nRestricciones del espacio de trabajo, redes privadas e instalaciones remotas."
+        },
+        "cli": {
+          "title": "Límites CLI",
+          "help": "Configura tiempos límite de instalación y ejecución y la duración de caché.\n\nTiempos de instalación, ejecución y caché del catálogo."
+        },
+        "gateway": {
+          "title": "Puerta de enlace",
+          "help": "Configura el despliegue y el reinicio."
+        },
+        "storage": {
+          "title": "Almacenamiento de imágenes",
+          "help": "Elige dónde guardar las imágenes generadas."
+        },
+        "maintenance": {
+          "title": "Organización de memoria",
+          "help": ""
+        },
+        "web": {
+          "title": "Acceso web",
+          "help": ""
+        },
+        "applications": {
+          "title": "Apps CLI",
+          "help": ""
+        }
       },
-      "save": "Guardar cambios", "saving": "Guardando…", "discard": "Descartar cambios", "saved": "Guardado.",
-      "restart": "Reiniciar nanobot", "restartHelp": "Reinicia para aplicar los cambios. Los argumentos de línea de comandos y las variables de entorno pueden tener prioridad.",
-      "search": "Buscar un ajuste avanzado", "noResults": "No hay ajustes que coincidan.", "pending": "Cambios sin guardar",
+      "save": "Guardar cambios",
+      "saving": "Guardando",
+      "discard": "Descartar cambios",
+      "saved": "Guardado.",
+      "restart": "Reiniciar nanobot",
+      "restartHelp": "Reinicia para aplicar los cambios. Los argumentos de línea de comandos y las variables de entorno pueden tener prioridad.",
+      "search": "Buscar un ajuste avanzado",
+      "noResults": "No hay ajustes que coincidan",
+      "pending": "Cambios sin guardar",
       "idleCompaction": {
         "label": "Compactación automática por inactividad",
         "help": "Compacta el contexto automáticamente al alcanzar el límite de inactividad para reducir el uso de tokens en solicitudes posteriores.",
@@ -610,9 +757,15 @@
         "minutes": "minutos",
         "numberError": "Introduce un número entero de minutos mayor o igual que cero."
       },
-      "numberError": "Introduce un número válido dentro del rango permitido.", "activeModel": "Usar el modelo activo", "none": "Ninguno",
-      "auto": "Automático", "manual": "Manual", "standard": "Estándar", "persistent": "Continuo",
-      "unavailable": "Actualiza la pasarela para editar estos ajustes.", "advancedOptions": "Opciones avanzadas"
+      "numberError": "Introduce un número válido dentro del rango permitido.",
+      "activeModel": "Usar el modelo activo",
+      "none": "Ninguno",
+      "auto": "Automático",
+      "manual": "Manual",
+      "standard": "Estándar",
+      "persistent": "Continuo",
+      "unavailable": "Actualiza la pasarela para editar estos ajustes.",
+      "advancedOptions": "Opciones avanzadas"
     },
     "backToChat": "Volver al chat",
     "sidebar": {
@@ -646,20 +799,10 @@
       "interface": "Interfaz",
       "ai": "IA",
       "system": "Sistema",
-      "about": "Acerca de",
-      "status": "Estado",
-      "localPreferences": "Preferencias de interfaz",
-      "presets": "Preajustes",
       "imageGeneration": "Generación de imágenes",
-      "imageDefaults": "Imágenes predeterminadas",
       "webSearch": "Búsqueda web",
-      "webBehavior": "Acceso web",
-      "regional": "Región y zona horaria",
       "webuiSafety": "Seguridad de WebUI",
       "capabilities": "Funciones",
-      "cliApps": "Apps CLI",
-      "mcp": "Servicios MCP",
-      "apps": "Aplicaciones",
       "nativeHost": "Aplicación de escritorio",
       "hostSafety": "Seguridad de la app",
       "voiceInput": "Transcripción"
@@ -667,7 +810,6 @@
     "notifications": {
       "scope": "Este navegador",
       "intro": "Elige cómo recibir avisos cuando termine una tarea.",
-      "pageRequired": "No recibirás nuevos avisos si esta página está cerrada, suspendida o desconectada.",
       "revoked": "Se ha revocado el permiso de notificaciones y se han desactivado los avisos. Permite las notificaciones en los ajustes de este sitio en el navegador y luego actívalas aquí.",
       "retry": "Volver a comprobar",
       "statusOff": "Desactivadas",
@@ -677,11 +819,10 @@
       "statusRevoked": "Permiso revocado",
       "statusUnavailable": "No disponibles",
       "statusWorker": "Aún no está listo",
-      "statusBusy": "Comprobando…",
+      "statusBusy": "Comprobando",
       "statusError": "No se pudo enviar",
       "test": "Probar notificaciones",
       "testBody": "Esta es una notificación de prueba.",
-      "waiting": "Esperando al navegador…",
       "insecure": "Abre nanobot por HTTPS o en localhost para usar las notificaciones.",
       "unsupported": "Este navegador no admite notificaciones. Prueba otro; en iPhone o iPad, abre nanobot desde la pantalla de inicio.",
       "denied": "Las notificaciones están bloqueadas. Permítelas en los ajustes de este sitio en el navegador y luego actívalas aquí.",
@@ -711,9 +852,6 @@
       "customSize": "Tamaño de texto personalizado",
       "customRange": "Introduce un número entero entre {{min}} y {{max}} px.\nEl código se escala con el texto; el campo de entrada mantiene un mínimo de 16px.",
       "customInvalid": "Usa un número entero entre {{min}} y {{max}} px.\nEl texto sigue en {{size}} px.",
-      "small": "Pequeño",
-      "standard": "Estándar",
-      "large": "Grande",
       "previewText": "Palabras claras, lectura cómoda. Haz tuyo este espacio.",
       "previewPlaceholder": "¿Por dónde empezamos?",
       "process": "Visualización de actividad",
@@ -736,12 +874,7 @@
       "model": "Modelo",
       "restart": "Reiniciar nanobot",
       "configPath": "Ruta de configuración",
-      "activePreset": "Preajuste activo",
       "gateway": "Pasarela",
-      "restartState": "Estado de reinicio",
-      "pendingChanges": "Cambios pendientes",
-      "selectedPreset": "Preajuste seleccionado",
-      "presetModel": "Modelo del preajuste",
       "readingTextSize": "Tamaño del texto de lectura",
       "activityMode": "Detalles de actividad",
       "fileEditDisplay": "Vista previa de cambios",
@@ -762,12 +895,10 @@
       "workspacePath": "Directorio de trabajo",
       "localServiceAccess": "Servicios locales",
       "webuiDefaultAccess": "Acceso predeterminado",
-      "currentModel": "Configuración actual",
       "brandLogos": "Logos de marca",
       "browserNotifications": "Notificaciones del navegador",
+      "notificationReplyPreview": "Mostrar vista previa de las respuestas",
       "notificationSound": "Sonido al finalizar",
-      "cliAppsCatalog": "Catálogo",
-      "cliAppsFilter": "Filtro",
       "engine": "Motor",
       "logs": "Registros",
       "diagnostics": "Diagnóstico",
@@ -777,48 +908,21 @@
       "transcriptionProviderStatus": "Estado de configuración",
       "transcriptionModel": "Modelo",
       "transcriptionLanguage": "Idioma",
-      "voiceLimits": "Límites"
+      "voiceDuration": "Duración máxima (segundos)",
+      "voiceUpload": "Tamaño máximo de carga (MB)"
     },
     "help": {
-      "theme": "Cambia entre apariencia clara y oscura.",
-      "language": "Elige el idioma de la interfaz.",
-      "provider": "Elige el proveedor para nuevas solicitudes.",
-      "model": "Elige el modelo de este preajuste.",
-      "configPath": "El archivo de configuración de la puerta de enlace actual.",
-      "selectedPreset": "Edita los preajustes guardados en Modelos.",
-      "presetModel": "Cambia el modelo y proveedor en Modelos.",
-      "activityMode": "Elige cómo mostrar la actividad por defecto.",
-      "fileEditDisplay": "Muestra por defecto el número de líneas o los cambios completos.",
       "codeWrap": "Ajusta las líneas largas de código para facilitar la lectura.",
-      "maxResults": "Máximo de resultados por búsqueda.",
-      "timeout": "Espera máxima por búsqueda, en segundos.",
       "jinaReader": "Prioriza Jina Reader para leer páginas.\n\nUsa Jina Reader para leer páginas web cuando esté disponible.",
-      "imageGeneration": "Configura un proveedor para generar imágenes en el chat.\n\nPermite que el agente genere imágenes en el chat cuando hay un proveedor configurado.",
-      "imageProvider": "Elige el proveedor de imágenes.",
       "imageProviderStatus": "Usa las credenciales guardadas en Proveedores.",
-      "imageModel": "Elige un modelo de imagen compatible con el proveedor.",
-      "defaultAspectRatio": "Se usa si no se indica una proporción.",
-      "defaultImageSize": "Tamaño de imagen predeterminado, si es compatible.\n\nTamaño de imagen que se solicita a los proveedores compatibles.",
-      "maxImagesPerTurn": "Máximo de imágenes por solicitud.",
-      "timezone": "Se usa para horarios y respuestas sobre fechas y horas.",
       "localServiceAccess": "Los comandos Shell con acceso completo pueden conectar a servicios locales.\n\nPermite que los comandos shell con acceso completo alcancen servicios locales.",
       "webuiDefaultAccess": "Se usa cuando el proyecto no tiene permisos propios.\n\nUsado por chats web sin permiso específico de proyecto.",
-      "securityManagedControls": "Las redes locales y privadas se bloquean por defecto.\n\nLas herramientas web bloquean el acceso a servicios locales, redes privadas y servicios de metadatos, salvo que se permita de forma explícita. Los demás ajustes de seguridad de los canales se gestionan en config.json.",
-      "currentModel": "Se usa para nuevas respuestas.",
-      "selectedModelProvider": "Definido por el modelo seleccionado.",
-      "selectedModelValue": "Definido por el modelo seleccionado.",
-      "brandLogos": "Muestra los logos de proveedores y apps en Ajustes.\n\nMuestra logos de proveedores de terceros y CLI en Ajustes.",
       "browserNotifications": "Recibe avisos del estado de las tareas con esta página en segundo plano.",
+      "notificationReplyPreview": "El texto de las respuestas puede aparecer en la pantalla de bloqueo.",
       "notificationSound": "Reproduce un sonido al terminar una respuesta, incluso en segundo plano.",
-      "cliAppsCatalog": "Instala herramientas CLI para nanobot; las apps de escritorio no cambian.\n\nInstala las herramientas de línea de comandos que nanobot puede usar en este equipo. Las aplicaciones de escritorio no se modifican.",
-      "cliAppsFilter": "Busca por nombre, categoría o función.",
-      "logs": "Abre la carpeta de registros del motor de la app de escritorio.",
-      "diagnostics": "Exporta un informe para diagnosticar problemas.",
       "localServiceAccessNative": "Los comandos Shell con acceso completo pueden conectar a servicios de este Mac.\n\nPermite que los comandos shell con acceso completo alcancen servicios en este Mac.",
       "webuiDefaultAccessNative": "Valor predeterminado para chats de escritorio sin permisos de proyecto.\n\nUsado por chats nativos sin permiso específico de proyecto.",
-      "contextWindow": "Presupuesto de tokens de contexto para este modelo.",
       "transcription": "Transcribe primero el audio; las plataformas de chat comparten estos ajustes.\n\nTranscribe la entrada del micrófono antes de enviarla. Los mensajes de voz de los canales usan la misma configuración.",
-      "transcriptionProvider": "Usa las credenciales guardadas en Proveedores.",
       "transcriptionProviderStatus": "Las claves API se guardan en Proveedores.\n\nLas claves API permanecen en los proveedores, no en la configuración de transcripción.",
       "transcriptionModel": "Usa el predeterminado o introduce el ID de modelo requerido.\n\nUsa el modelo predeterminado, salvo que el proveedor requiera un ID de modelo específico.",
       "transcriptionLanguage": "Código de idioma, como zh o en.\n\nCódigo de idioma ISO-639 opcional, como en, zh, ja o ko. Déjalo vacío para detectar el idioma automáticamente."
@@ -829,11 +933,7 @@
       "notAvailable": "No disponible",
       "enabled": "Activado",
       "disabled": "Desactivado",
-      "restartPending": "Reinicio pendiente",
       "ready": "Listo",
-      "privateEngine": "Motor privado",
-      "unixSocket": "Socket Unix",
-      "defaultWorkspace": "Espacio predeterminado",
       "auto": "Automático",
       "collapsed": "Contraído",
       "expanded": "Expandido",
@@ -849,21 +949,15 @@
       "notConfigured": "Sin configurar",
       "pending": "Pendiente",
       "restartingEngine": "Reiniciando",
-      "checking": "Comprobando",
-      "running": "En ejecución",
       "needsSetup": "Requiere configuración"
     },
     "status": {
-      "loading": "Cargando ajustes...",
+      "loading": "Cargando ajustes",
       "loadError": "No se pudieron cargar los ajustes",
       "unsaved": "Cambios sin guardar.",
-      "upToDate": "Actualizado.",
-      "savedRestart": "Guardado. Reinicia nanobot para aplicar los cambios.",
       "restartAfterSaving": "Guarda los cambios y reinicia cuando puedas.",
-      "savedRestartApply": "Guardado. Reinicia nanobot para aplicar los cambios.",
-      "imageProviderRestart": "Proveedor de imágenes guardado. Reinicia nanobot para aplicar los cambios.",
-      "hostRestartAfterSaving": "Al guardar, nanobot reiniciará su motor.",
-      "hostRestartPending": "Guardado. El motor se reiniciará cuando esté listo.",
+      "savedRestartApply": "Los cambios surtirán efecto tras reiniciar",
+      "restartLater": "Más tarde",
       "hostApiUnavailable": "Estas acciones solo están disponibles en la aplicación de escritorio.",
       "logsOpened": "Carpeta de registros abierta.",
       "logsOpenFailed": "No se pudo abrir la carpeta de registros.",
@@ -873,26 +967,17 @@
     "actions": {
       "save": "Guardar",
       "saving": "Guardando",
-      "saveOrder": "Guardar orden",
       "savePreset": "Guardar",
       "delete": "Eliminar",
-      "deleting": "Eliminando...",
+      "deleting": "Eliminando",
       "edit": "Editar",
       "cancel": "Cancelar",
-      "dismiss": "Descartar",
       "open": "Abrir",
       "export": "Exportar",
-      "opening": "Abriendo...",
-      "exporting": "Exportando..."
+      "opening": "Abriendo",
+      "exporting": "Exportando"
     },
     "byok": {
-      "description": "Añade credenciales del proveedor para los preajustes.",
-      "configured": "Configurado",
-      "notConfigured": "Sin configurar",
-      "configuredSection": "Configurados",
-      "notConfiguredSection": "Sin configurar",
-      "showMore": "Mostrar {{count}} más",
-      "showLess": "Mostrar menos",
       "apiKey": "Clave API",
       "apiBase": "URL de API",
       "apiKeyPlaceholder": "Introduce la clave API",
@@ -903,39 +988,24 @@
       "showApiKey": "Mostrar clave API",
       "hideApiKey": "Ocultar clave API",
       "noConfiguredProviders": "No hay proveedores configurados",
-      "configureFirst": "Configura primero un proveedor en la sección Proveedores.",
-      "openByok": "Configurar proveedor",
-      "tabs": {
-        "ariaLabel": "Tipo de credencial BYOK",
-        "llm": "LLM",
-        "webSearch": "Búsqueda web"
-      },
       "webSearch": {
         "provider": "Proveedor de búsqueda",
-        "providerHelp": "Elige un servicio de búsqueda web.",
         "selectProvider": "Seleccionar proveedor",
         "credentials": "Credenciales",
         "noCredentialRequired": "No requiere clave",
-        "noCredentialHelp": "DuckDuckGo funciona sin una clave API.",
         "apiKeyHelp": "Se guarda en la configuración y se oculta después de guardar.",
         "baseUrl": "URL base",
         "baseUrlHelp": "Introduce la URL de tu instancia SearXNG.",
         "baseUrlPlaceholder": "https://search.example.com",
-        "apiKeyRequired": "Este proveedor de búsqueda requiere una clave API.",
-        "baseUrlRequired": "SearXNG requiere una URL base.",
         "missingCredential": "Añade la credencial requerida antes de guardar.",
         "saveHint": "Los cambios se aplican a nuevas solicitudes de búsqueda web."
       }
     },
     "overview": {
       "model": "Modelo actual",
-      "providers": "Proveedores",
-      "configuredCount": "{{count}} configurados",
-      "totalProviders": "{{count}} disponibles",
       "webSearch": "Búsqueda web",
       "imageGeneration": "Generación de imágenes",
-      "voiceInput": "Transcripción",
-      "workspace": "Directorio de trabajo"
+      "voiceInput": "Transcripción"
     },
     "usage": {
       "shortTitle": "Uso de tokens",
@@ -972,8 +1042,7 @@
     },
     "providers": {
       "manageProviders": "Gestionar proveedores",
-      "configureProvider": "Configurar {{provider}}…",
-      "sharedProviderHelp": "Los cambios afectan a todos los preajustes que usan este proveedor.",
+      "configureProvider": "Configurar {{provider}}",
       "parameterCount": "{{count}} entradas",
       "useProviderSettings": "Usar ajustes del proveedor",
       "applyToDraft": "Añadir al preajuste",
@@ -984,13 +1053,14 @@
       "providerGroupOAuth": "OAuth",
       "providerGroupApiKey": "API Key",
       "providerGroupLocal": "Local",
-      "title": "Proveedores",
       "searchPlaceholder": "Buscar proveedores",
-      "noMatches": "Ningún proveedor coincide con esta búsqueda.",
-      "addOwnProvider": "Añadir proveedor",
+      "noMatches": "Ningún proveedor coincide con esta búsqueda",
       "addProvider": "Añadir proveedor",
       "backToProviders": "Volver a los proveedores",
       "customProvider": "Personalizado",
+      "enterApiKey": "Introduce una clave de API.",
+      "enterApiUrl": "Introduce la URL de la API del proveedor.",
+      "enterConfiguration": "Introduce una credencial o configura una opción del proveedor.",
       "customProviderName": "Nombre",
       "customProviderNamePlaceholder": "Mi proveedor de modelos",
       "saveProvider": "Guardar proveedor",
@@ -1000,7 +1070,6 @@
       "supportedAPIsDescription": "Selecciona las API que admite el servicio. Los preajustes solo pueden usar estas API; consulta la documentación del servicio si tienes dudas.",
       "defaultAPI": "API predeterminada",
       "defaultAPIDescription": "Los preajustes configurados en Auto usan esta API. Cada preajuste puede elegir otra API de la lista de API compatibles.",
-      "declareAPIs": "Configurar API compatibles",
       "openaiDefaultAPIDescription": "Define la API predeterminada para los preajustes que usan Auto. Aquí, Auto sigue las reglas conocidas del modelo. Cada preajuste puede cambiar esta elección.",
       "thinkingStyle": "Formato de razonamiento",
       "region": "Región",
@@ -1013,7 +1082,13 @@
       "capabilityXSearch": "Búsqueda en X",
       "capabilityXSearchHelp": "Los modelos Grok compatibles pueden buscar en X.\n\nPermite que los modelos Grok compatibles usen X Search alojado por xAI. La actividad de búsqueda aparece en el chat.",
       "capabilityOpenAISearch": "Búsqueda web de OpenAI",
-      "capabilityOpenAISearchHelp": "Los modelos compatibles pueden buscar en la web.\n\nPermite que los modelos compatibles con Responses API busquen en la web. La actividad de búsqueda aparece en el chat."
+      "capabilityOpenAISearchHelp": "Los modelos compatibles pueden buscar en la web.\n\nPermite que los modelos compatibles con Responses API busquen en la web. La actividad de búsqueda aparece en el chat.",
+      "optional": "Opcional",
+      "testConnection": "Probar conexión",
+      "testingConnection": "Probando...",
+      "connectionSucceeded": "Conectado",
+      "connectionSucceededModels": "Conectado ({{count}} modelos disponibles)",
+      "connectionFailed": "Error de conexión"
     },
     "image": {
       "imagesApiHint": "Usa OpenAI Images API en la URL de esta conexión. Compruebe que admite imágenes.",
@@ -1032,7 +1107,7 @@
       "providerInstallOnSave": "Las dependencias necesarias se instalarán automáticamente al guardar este proveedor.",
       "searchSupport": "Dependencias del servicio de búsqueda",
       "searchInstallOnSave": "Las dependencias de Olostep se instalarán automáticamente al guardar.",
-      "installing": "Instalando dependencias…"
+      "installing": "Instalando dependencias"
     },
     "models": {
       "requestOverridesHint": "Deja los campos vacíos para usar los ajustes del proveedor. Cambiar de proveedor borra estos valores.",
@@ -1067,34 +1142,35 @@
       "maxTokens": "Máx. tokens de salida",
       "temperature": "Temperatura",
       "imageInput": "Entrada de imágenes",
-      "imageInputHelp": "Al desactivarla, las solicitudes con imágenes omiten este preajuste.",
+      "imageInputHelp": "Actívala solo si el modelo admite imágenes. Al desactivarla, las solicitudes con imágenes omiten este preajuste.",
+      "viewPreset": "Ver preajuste",
       "reasoningEffort": "Esfuerzo de razonamiento",
       "convertTitle": "Convertir ajustes",
       "convertHelp": "Convierte los modelos principal y de respaldo en preajustes.",
-      "converting": "Convirtiendo...",
+      "converting": "Convirtiendo",
       "convertAction": "Convertir en preajustes",
       "dragToReorder": "Arrastrar para reordenar",
       "removeFromOrder": "Desactivar preajuste",
       "disabled": "Desactivado",
-      "noPresets": "Aún no hay preajustes de modelo",
       "removeBeforeDelete": "No se puede eliminar el modelo principal",
+      "checkPresetFields": "Revisa el nombre del preajuste, el proveedor, el modelo, los límites de tokens y la temperatura.",
       "providerSetupRequired": "El proveedor requiere configuración",
       "deletePresetTitle": "¿Eliminar el preajuste de modelo?",
       "deletePresetHelp": "Se eliminará el preajuste «{{name}}» y se quitará del orden de llamada. Las credenciales del proveedor se conservarán.",
       "searchModels": "Elegir modelo",
       "useCustomModel": "Usar",
-      "loadingModels": "Cargando modelos...",
+      "loadingModels": "Cargando modelos",
       "searchCatalog": "Busca un modelo en el catálogo del proveedor.",
       "availableCount": "Modelos disponibles: {{count}}",
-      "noModelResults": "No hay modelos coincidentes.",
+      "noModelResults": "No hay modelos coincidentes",
       "unsupportedModelList": "Escribe un ID de modelo manualmente.",
       "providerNotConfigured": "Configura este proveedor antes de cargar modelos.",
-      "autoProviderCustomOnly": "Introduce un ID de modelo para usar la selección automática del proveedor."
+      "autoProviderCustomOnly": "Introduce un ID de modelo para usar la selección automática del proveedor.",
+      "catalogAuthError": "Error de autenticación. Revisa tu clave API.",
+      "presetCreated": "Preajuste guardado"
     },
     "timezone": {
-      "select": "Seleccionar zona horaria",
-      "search": "Buscar zona horaria",
-      "empty": "No hay zonas horarias coincidentes."
+      "select": "Seleccionar zona horaria"
     },
     "cliApps": {
       "statusInstalled": "Instalada",
@@ -1120,22 +1196,14 @@
       "sourceCode": "Código fuente",
       "reportIssue": "Informar de un problema",
       "version": "Versión y actualizaciones",
-      "checking": "Buscando actualizaciones...",
+      "checking": "Buscando actualizaciones",
       "checkForUpdates": "Buscar actualizaciones",
       "upToDate": "Estás al día",
       "updateAvailable": "Actualización disponible v{{version}}"
     },
     "mcp": {
-      "allCategories": "Todas las categorías",
-      "summary": "{{installed}} de {{total}} preajustes habilitados",
-      "filterAll": "Todos",
-      "filterInstalled": "Habilitados",
-      "filterNotInstalled": "No habilitados",
-      "searchPlaceholder": "Buscar preajustes MCP",
       "moreOptions": "Añadir MCP",
       "moreOptionsSubtitle": "Conecta un MCP personalizado o importa su configuración.",
-      "customTitle": "MCP personalizado",
-      "customSubtitle": "Compatible con stdio, HTTP y SSE.",
       "customAction": "Personalizado",
       "importAction": "Importar",
       "serverName": "Nombre del servidor",
@@ -1153,45 +1221,35 @@
       "timeout": "Tiempo límite de llamada (segundos)",
       "advancedOptions": "Opciones avanzadas",
       "hideAdvanced": "Ocultar opciones avanzadas",
+      "enterUrl": "Introduce la URL del servidor.",
+      "enterCommand": "Introduce el comando del servidor.",
+      "enterImportConfig": "Introduce una configuración JSON con al menos un servidor MCP.",
       "saveCustom": "Guardar servidor",
       "configImport": "Importar mcp.json",
       "importConfig": "Importar",
-      "restartRequired": "Reinicia nanobot para conectar las herramientas MCP actualizadas.",
-      "toolsFound_one": "{{count}} herramienta",
-      "toolsFound_other": "{{count}} herramientas",
-      "toolsFound": "{{count}} herramientas",
-      "loading": "Cargando preajustes MCP...",
-      "empty": "Ningún preajuste MCP coincide con este filtro.",
       "openDocs": "Abrir documentación",
       "test": "Probar",
       "remove": "Eliminar",
       "enable": "Habilitar",
-      "enabled": "Habilitado",
       "setup": "Conectar",
       "configure": "Conectar",
       "reconnect": "Reconectar",
       "connectTitle": "Conectar {{name}}",
-      "reconnectTitle": "Reconectar {{name}}",
-      "actionsTitle": "Acciones de {{name}}",
-      "connectHint": "Introduce la clave del servicio y guarda para activarlo.",
-      "saveAndEnable": "Activar servicio",
-      "updateSetup": "Actualizar configuración",
       "configured": "configurado",
       "keepExisting": "Déjalo en blanco para conservar el valor actual",
       "statusConfigured": "Configurado",
       "statusMissingCredentials": "Necesita clave",
-      "connectingAccount": "Conectando {{name}}",
-      "connectingLabel": "Conectando…",
+      "connectingLabel": "Conectando",
       "continueSignIn": "Continuar inicio de sesión",
-      "preparingSignIn": "Preparando un inicio de sesión seguro…",
+      "preparingSignIn": "Preparando un inicio de sesión seguro",
       "openSignInToContinue": "Abre la página de inicio de sesión para continuar.",
       "finishSignInInBrowser": "Termina de iniciar sesión en la ventana del navegador.",
       "manualCallbackRequired": "Termina de iniciar sesión y pega la URL de devolución en nanobot.",
       "manualCallbackHelp": "Después de aprobar el acceso, la página de localhost no se cargará. Copia la URL completa de la barra de direcciones y pégala aquí.",
-      "finishingConnection": "Finalizando la conexión…",
-      "activatingTools": "Activando herramientas…",
+      "finishingConnection": "Finalizando la conexión",
+      "activatingTools": "Activando herramientas",
       "connected": "Conectado.",
-      "connectionFailed": "Error de conexión.",
+      "connectionFailed": "Error de conexión",
       "connectionCancelled": "Conexión cancelada.",
       "reloadFailed": "Has iniciado sesión, pero nanobot no pudo conectar las herramientas. Prueba a reiniciar nanobot.",
       "oauthFailed": "No se pudo conectar. Intenta iniciar sesión de nuevo.",
@@ -1211,12 +1269,13 @@
       "endpointLabel": "URL",
       "toolPreview": "Herramientas",
       "noToolsAvailable": "No hay herramientas disponibles",
-      "loadingTools": "Cargando herramientas…",
+      "loadingTools": "Cargando herramientas",
       "searchTools": "Buscar herramientas",
       "searchToolsPlaceholder": "Buscar herramientas",
       "selectedCount": "{{count}} activadas",
       "noMatchingTools": "No hay herramientas coincidentes",
       "applyChanges": "Guardar cambios",
+      "requestTimeout": "Se agotó el tiempo de espera de la solicitud",
       "connectionDetails": "Detalles de conexión",
       "credentials": "Credenciales",
       "none": "Ninguna",
@@ -1245,8 +1304,11 @@
       }
     },
     "observability": {
-      "title": "Trazas de ejecución", "configured": "Las credenciales de trazas están disponibles para nanobot.",
-      "environment": "Configura LANGFUSE_SECRET_KEY y LANGFUSE_PUBLIC_KEY y reinicia nanobot.", "enable": "Activar trazas"
+      "title": "Trazas de ejecución",
+      "configured": "Las credenciales de trazas están disponibles para nanobot.",
+      "environment": "Configura LANGFUSE_SECRET_KEY y LANGFUSE_PUBLIC_KEY y reinicia nanobot.",
+      "allow": "Permitir trazas de Langfuse",
+      "install": "Instalar soporte para trazas"
     },
     "legal": {
       "thirdPartyBrands": "Los nombres, logotipos y marcas de productos pertenecen a sus respectivos propietarios. Su uso es solo identificativo y no implica respaldo."
@@ -1255,25 +1317,20 @@
       "allTypes": "Todos",
       "typeFilter": "Tipo de herramienta",
       "statusFilter": "Estado",
-      "description": "Gestiona aplicaciones CLI, Agent Plugins y herramientas MCP.",
       "cliLabel": "CLI App",
       "mcpLabel": "MCP",
-      "channelLabel": "Canal",
-      "featureLabel": "Función",
       "readyOnly": "Solo disponibles",
       "filterPlugins": "Agent Plugins",
       "filterCli": "CLI Apps",
       "filterMcp": "MCP",
-      "enabledSummary": "{{count}} disponibles",
       "searchPlaceholder": "Buscar aplicaciones",
       "featured": "Herramientas",
       "mcpTools": "Herramientas MCP",
-      "loading": "Cargando aplicaciones...",
+      "loading": "Cargando aplicaciones",
       "empty": "Ninguna herramienta coincide con tu búsqueda",
       "emptyApps": "No hay herramientas disponibles",
       "emptyIntegrations": "No hay herramientas MCP disponibles",
       "emptyReady": "Todavía no hay herramientas listas",
-      "clearSearch": "Borrar búsqueda",
       "emptyIntegrationsHint": "Añade un servidor MCP personalizado abajo",
       "restartRequired": "Reinicia nanobot para aplicar las aplicaciones y herramientas MCP actualizadas.",
       "emptyPlugins": "No hay Agent Plugins instalados",
@@ -1285,42 +1342,23 @@
       "pluginDisabled": "Agent Plugin desactivado"
     },
     "channels": {
-      "description": "Conecta apps de chat, correo y WebUI.",
-      "searchPlaceholder": "Buscar canales",
-      "backToChannels": "Todos los canales",
-      "catalog": "Canales",
       "help": "Ayuda",
-      "loading": "Cargando canales...",
-      "empty": "Ningún canal coincide con este filtro.",
+      "loading": "Cargando canales",
+      "empty": "Ningún canal coincide con este filtro",
       "restartRequired": "Reinicia nanobot para aplicar el soporte de canales actualizado.",
       "restartBeforeInstall": "Reinicia nanobot antes de instalar otro canal.",
-      "requires": "Requiere: {{requirements}}",
-      "setUp": "Configurar",
-      "setupGuide": "Guía de configuración",
-      "configKeys": "Claves de configuración",
       "enable": "Activar canal",
-      "disable": "Desactivar canal",
       "needsConfig": "Necesita configuración",
       "connect": "Conectar",
-      "reconnect": "Reconectar",
       "advanced": "Avanzado",
-      "checkAndEnable": "Activar canal",
       "checkConnection": "Comprobar conexión",
-      "connectionChecks": "Comprobaciones de conexión",
       "open": "Abrir",
       "checkedAndEnabled": "Comprobado y activado.",
-      "checking": "Comprobando...",
-      "checkOnly": "Solo comprobar",
+      "checking": "Comprobando",
       "commandCopied": "Comando copiado.",
       "commandCopyFailed": "No se pudo copiar el comando.",
-      "configuredInstances_one": "{{count}} instancia configurada",
-      "configuredInstances_other": "{{count}} instancias configuradas",
-      "configuredInstances": "{{count}} instancias configuradas",
       "connectPreview": "El siguiente paso es la conexión en el navegador. Por ahora, ejecuta el comando siguiente.",
-      "copyCommand": "Copiar comando",
       "enabledOnly": "Solo activados",
-      "filterOff": "Detenidos",
-      "filterOn": "En ejecución",
       "helperCopied": "{{name}} copiado.",
       "helperCopyFailed": "No se pudo copiar {{name}}.",
       "hideSecret": "Ocultar secreto",
@@ -1333,7 +1371,6 @@
       "optional": "Opcional",
       "providerPreset": "Proveedor",
       "requiredSetup": "Configuración requerida",
-      "savedSecret": "Guardado",
       "savedSecretPlaceholder": "Secreto guardado",
       "savedSettings": "Configuración guardada.",
       "saveSettings": "Guardar configuración",
@@ -1342,7 +1379,6 @@
       "toggleChannel": "Activar {{name}}",
       "toggleInstance": "Activar la instancia {{name}}",
       "validationFailed": "Comprueba la configuración requerida antes de activar.",
-      "completeSetupToEnable": "Completa la configuración requerida para activar este canal.",
       "chooseCredentialMethod": "Método de credenciales",
       "or": "o",
       "fieldRequired": "Obligatorio para completar la configuración.",
@@ -1380,23 +1416,24 @@
       "install": "Instalar",
       "installChannel": "Instalar {{name}}",
       "noInstallNeeded": "No requiere instalación",
-      "installNeeded": "Requiere dependencias"
+      "installNeeded": "Requiere dependencias",
+      "installDependencies": "Instalar dependencias",
+      "requiredPackages": "Paquetes a instalar",
+      "installDependenciesHint": "Instala las dependencias necesarias para configurar y conectar {{name}}.",
+      "restartAfterInstall": "Dependencias del canal instaladas. Reinicia nanobot para continuar la configuración.",
+      "restartShort": "Reiniciar"
     },
     "nanobotFeatures": {
       "enabled": "Activado",
       "enable": "Activar",
       "disable": "Desactivar",
       "ready": "Listo",
-      "missingDependency": "Faltan dependencias",
       "installSupport": "Instalar dependencias",
       "installConfirmTitle": "¿Instalar las dependencias de {{name}}?",
       "installConfirmDescription": "Instala dependencias y activa {{name}}.",
       "installOnlyConfirmDescription": "Instala los paquetes necesarios y luego conecta.\n\nnanobot instalará lo que {{name}} necesita. Podrás conectarlo después de la instalación.",
       "installConfirmAction": "Instalar y activar",
-      "installOnlyConfirmAction": "Instalar soporte",
-      "websocketRequired": "Requerido para WebUI",
-      "channelDisabled": "El canal está desactivado",
-      "notEnabled": "No activado"
+      "installOnlyConfirmAction": "Instalar soporte"
     },
     "automations": {
       "chat": {
@@ -1423,12 +1460,12 @@
         "failed": "No se pudo confirmar el cambio. Se conserva el borrador.",
         "retry": "Volver a cargar chats",
         "confirm": "Confirmar cambio",
-        "saving": "Cambiando…",
+        "saving": "Cambiando",
         "available": "Primero envía un mensaje a nanobot en el chat de destino. Solo se muestran chats conectados con el mismo espacio de trabajo y modo de acceso."
       },
       "taskInfo": "Información de la tarea",
       "runDetails": {
-        "loading": "Cargando respuesta…",
+        "loading": "Cargando respuesta",
         "loadError": "No se pudo cargar la respuesta.",
         "retry": "Reintentar",
         "emptyOutput": "No se generó ninguna respuesta.",
@@ -1449,11 +1486,8 @@
         "planned": "Planificado",
         "recorded": "Registrado",
         "more": "+{{count}} más",
-        "less": "Mostrar menos",
         "noEntries": "No hay ejecuciones este mes."
       },
-      "yourTasks": "Mis tareas",
-      "systemTasks": "Tareas del sistema",
       "views": {
         "label": "Vista de tareas",
         "tasks": "Tareas",
@@ -1462,9 +1496,6 @@
       "filter": "Filtrar",
       "filteredBy": "Filtro: {{status}}",
       "commandCondition": "Activación por comando",
-      "instructions": "Instrucciones de tarea",
-      "done": "Listo",
-      "moreDetails": "Más detalles",
       "moreActions": "Más acciones",
       "neverRun": "Aún no se ha ejecutado",
       "skipped": "Omitido",
@@ -1478,23 +1509,15 @@
       },
       "sort": {
         "next": "Próxima ejecución",
-        "last": "Última ejecución",
-        "updated": "Actualizada",
-        "name": "Nombre"
+        "last": "Última ejecución"
       },
-      "queue": "Cola",
-      "loading": "Cargando automatizaciones...",
+      "loading": "Cargando automatizaciones",
       "noMatches": "No hay automatizaciones que coincidan con esta vista.",
       "empty": "Aún no hay automatizaciones.",
-      "emptyHint": "Dile a nanobot qué hacer de forma periódica.",
       "emptyAction": "Abrir un chat",
-      "clearFilters": "Borrar filtros",
       "oneShot": "Una vez",
-      "systemTask": "Automatización administrada por el sistema",
-      "localTrigger": "Activador CLI",
       "labels": {
         "schedule": "Programación",
-        "next": "Siguiente",
         "origin": "Chat vinculado",
         "created": "Creada",
         "updated": "Actualizada"
@@ -1504,7 +1527,6 @@
       "resume": "Activar",
       "edit": "Editar",
       "delete": "Eliminar",
-      "protected": "Protegida",
       "editTitle": "Editar tarea",
       "save": "Guardar",
       "commandCopied": "Copiado",
@@ -1513,17 +1535,10 @@
       "deleteDescription": "Elimina la tarea; conserva el historial del chat.\n\nSe eliminará la automatización «{{name}}». Los mensajes anteriores se conservarán en el chat.",
       "cancel": "Cancelar",
       "status": {
-        "system": "Sistema",
         "running": "Ejecutándose ahora",
         "paused": "Desactivada",
         "failed": "Fallida",
-        "completed": "Completada",
-        "noSchedule": "Sin programación",
-        "active": "Activa"
-      },
-      "origin": {
-        "system": "Sistema",
-        "unknown": "Sin chat vinculado"
+        "completed": "Completada"
       },
       "channels": {
         "api": "API",
@@ -1533,15 +1548,11 @@
         "weeklyAt": "Cada {{day}} a las {{time}}",
         "at": "A las {{time}}",
         "every": "Cada {{duration}}",
-        "cron": "Cron {{expr}}",
-        "cronWithTz": "Cron {{expr}} ({{tz}})",
-        "withTz": "{{summary}} ({{tz}})",
         "dailyAt": "Todos los días a las {{time}}",
         "monthlyAt": "El día {{day}} de cada mes a las {{time}}",
         "weekdaysAt": "De lunes a viernes a las {{time}}",
         "hourlyAt": "Cada hora, en el minuto {{minute}}",
         "hourlyWindow": "Cada hora de {{start}} a {{end}}, en el minuto {{minute}}",
-        "local": "Activador local",
         "custom": "Programación personalizada"
       },
       "next": {
@@ -1551,8 +1562,12 @@
         "none": "Sin próxima ejecución"
       },
       "message": {
-        "showMore": "Mostrar mensaje completo",
+        "showMore": "Mostrar más",
         "showLess": "Mostrar menos"
+      },
+      "trigger": {
+        "latestMessage": "Último mensaje",
+        "noMessageYet": "Aún no se ha recibido ningún mensaje"
       },
       "fields": {
         "name": "Nombre",
@@ -1591,21 +1606,19 @@
     "oauth": {
       "deviceCode": "Código de dispositivo",
       "deviceCodeHelp": "Copia este código e introdúcelo en GitHub. Esta ventana se actualizará automáticamente tras la autorización.",
-      "waitingForDeviceApproval": "Esperando la autorización de GitHub…",
+      "waitingForDeviceApproval": "Esperando la autorización de GitHub",
       "openGitHub": "Abrir GitHub",
       "authentication": "Inicio de sesión OAuth",
       "signIn": "Iniciar sesión",
-      "signingIn": "Iniciando sesión...",
+      "signingIn": "Iniciando sesión",
       "signInAgain": "Iniciar sesión de nuevo",
       "signOut": "Cerrar sesión",
-      "signedInAs": "Sesión iniciada como {{account}}",
       "signInHelp": "Inicia sesión desde este dispositivo. No se guarda ninguna clave API en la configuración.",
       "remoteSignInHelp": "Selecciona Iniciar sesión para abrir xAI en tu computadora y luego pega el código de autorización que se muestra tras iniciar sesión.",
       "codexRemoteSignInHelp": "Inicia sesión en este navegador y pega en nanobot la URL completa de devolución de localhost.",
       "signInRequired": "Inicio de sesión requerido",
       "signInBeforeSaving": "Inicia sesión en este proveedor antes de guardar el preajuste.",
       "signedIn": "Sesión iniciada",
-      "notSignedIn": "Sin sesión",
       "localCodeHelp": "Completa el inicio de sesión en el navegador. nanobot suele finalizar automáticamente; si no lo hace, pega el código de autorización abajo.",
       "remoteCodeHelp": "Selecciona Iniciar sesión para abrir xAI en tu computadora. Después de iniciar sesión, pega abajo el código de autorización que muestra xAI.",
       "localCallbackHelp": "Completa el inicio de sesión en el navegador. Si nanobot no se conecta automáticamente, copia la URL completa de la barra de direcciones de la página localhost, aunque no cargue, pégala abajo y selecciona «Completar inicio de sesión».",
@@ -1615,11 +1628,10 @@
       "callbackUrlPlaceholder": "Pega aquí la URL de callback completa",
       "openChatGPT": "Abrir ChatGPT",
       "pasteCallbackToContinue": "Pega la URL de devolución para continuar.",
-      "waitingForCallback": "Esperando a que se complete el inicio de sesión…",
+      "waitingForCallback": "Esperando a que se complete el inicio de sesión",
       "finishSignIn": "Completar inicio de sesión"
     },
     "skills": {
-      "description": "Elige las habilidades disponibles en el chat.",
       "views": "Vistas de habilidades",
       "installedTab": "Instaladas",
       "discoverTab": "Mercado de habilidades",
@@ -1630,8 +1642,8 @@
       "filterAll": "Todas",
       "filterEnabled": "Activadas",
       "filterDisabled": "Desactivadas",
-      "noMatching": "No hay habilidades coincidentes.",
-      "loading": "Cargando habilidades…",
+      "noMatching": "No hay habilidades coincidentes",
+      "loading": "Cargando habilidades",
       "catalogLoadFailed": "No se pudieron cargar las habilidades.",
       "retry": "Reintentar",
       "statusDisabled": "Desactivada",
@@ -1640,7 +1652,6 @@
       "showLess": "Mostrar menos",
       "showMore": "Mostrar más",
       "enabledControl": "Usar habilidad",
-      "enabledDescription": "Permite usarla cuando se cumplan los requisitos.",
       "enableSkill": "Activar {{name}}",
       "disableSkill": "Desactivar {{name}}",
       "updateFailed": "No se pudo actualizar esta habilidad.",
@@ -1648,6 +1659,7 @@
       "deleteDescription": "Elimina esta habilidad del espacio de trabajo actual.",
       "deleteAction": "Eliminar",
       "deleteFailed": "No se pudo eliminar esta habilidad.",
+      "deleteConfirmName": "Escribe {{name}} para confirmar la eliminación.",
       "deleteConfirmTitle": "¿Eliminar {{name}}?",
       "deleteConfirmDescription": "Elimina los archivos de la habilidad del espacio. No se puede deshacer.",
       "deleteConfirmAction": "Eliminar habilidad",
@@ -1663,7 +1675,6 @@
       "marketplaceProviderFilter": "Origen de la habilidad",
       "marketplaceProviderAll": "Todos",
       "marketplaceTrendingTitle": "Habilidades populares",
-      "marketplaceTrendingDescription": "Cada mercado usa sus propias métricas de ranking e instalaciones.",
       "marketplaceViewAll": "Ver todos",
       "marketplaceTrendingUnavailable": "Las habilidades populares no están disponibles temporalmente.",
       "marketplaceEmpty": "No se encontraron habilidades para “{{query}}”.",
@@ -1685,26 +1696,14 @@
       "marketplaceNoTrend": "Sin tendencia todavía",
       "marketplaceTrendLabel": "Tendencia de instalaciones de 8 semanas",
       "featured": "Habilidades",
-      "empty": "No hay habilidades disponibles.",
+      "empty": "No hay habilidades disponibles",
       "sourceWorkspace": "Personalizada",
       "sourceBuiltin": "Integrada",
-      "statusAvailable": "Disponible",
-      "statusUnavailable": "No disponible",
-      "unavailableReason": "Falta: {{reason}}",
       "openDetails": "Abrir detalles de {{name}}",
-      "loadingDetail": "Cargando detalles de la habilidad...",
+      "loadingDetail": "Cargando detalles de la habilidad",
       "loadFailed": "No se pudieron cargar los detalles.",
-      "descriptionTitle": "Detalles",
-      "source": "Origen",
-      "status": "Estado",
-      "requirements": "Requisitos",
-      "noRequirements": "Sin requisitos explícitos.",
-      "commands": "Comandos",
-      "environment": "Variables de entorno",
       "missingCommands": "Herramientas faltantes",
       "missingEnvironment": "Faltan variables de entorno",
-      "unavailableReasonLabel": "Qué falta",
-      "rawInstructions": "Contenido de SKILL.md",
       "rawInstructionsEmpty": "No hay instrucciones disponibles.",
       "detailDescription": "Detalles de {{name}}."
     },
@@ -1715,24 +1714,52 @@
     }
   },
   "chat": {
-    "fallbackTitle": "Tema {{id}}",
     "forkTitle": "Bifurcación: {{title}}",
-    "loading": "Cargando…",
-    "noSessions": "Todavía no hay sesiones.",
+    "loading": "Cargando",
+    "noSessions": "Todavía no hay sesiones",
     "showMore": "Mostrar {{count}} más",
-    "collapsed": "{{count}} temas ocultos",
-    "showLess": "Mostrar menos",
     "actions": "Acciones del tema {{title}}",
     "newInProject": "Iniciar un tema nuevo en {{project}}",
+    "activePanel": {
+      "title": "Chats",
+      "count": "Chats: {{count}}",
+      "pin": "Fijar panel",
+      "unpin": "Desfijar panel",
+      "move": "Mover panel",
+      "empty": "No hay chats para mostrar",
+      "running": "En curso",
+      "queued": "En cola",
+      "recovery": "Requiere atención",
+      "updated": "Nueva respuesta",
+      "recent": "Activos recientemente",
+      "viewed": "Vistos recientemente",
+      "general": "Sin proyecto",
+      "groupBy": "Agrupar por",
+      "groupByActive": "Agrupar por: {{dimension}}",
+      "groupNone": "Sin agrupar",
+      "groupByStatus": "Estado",
+      "groupByProject": "Proyecto",
+      "filter": "Filtrar",
+      "filterActive": "Filtrar ({{count}})",
+      "status": "Estado",
+      "project": "Proyecto",
+      "clearFilters": "Limpiar filtros",
+      "filteredEmpty": "No hay chats que coincidan",
+      "backToGroups": "Volver a los grupos"
+    },
     "activity": {
+      "waiting": "En espera",
+      "viewing": "En pantalla",
+      "linkedAutomations_one": "{{count}} automatización vinculada",
+      "linkedAutomations_other": "{{count}} automatizaciones vinculadas",
       "running": "Agente en ejecución",
-      "complete": "Agente terminado",
       "updated": "Nueva actividad",
       "recovery": "Esta conversación requiere tu atención"
     },
     "pin": "Fijar",
     "unpin": "Desfijar",
     "rename": "Renombrar",
+    "doubleClickRename": "Haz doble clic para cambiar el nombre",
     "renamePlaceholder": "Nombre del tema",
     "renameProjectTitle": "Renombrar proyecto",
     "renameProjectDescription": "Cambia solo el nombre del proyecto en la barra lateral WebUI.",
@@ -1741,61 +1768,45 @@
     "renameFailed": "No se pudo guardar el nombre. Inténtalo de nuevo.",
     "archive": "Archivar",
     "unarchive": "Desarchivar",
-    "showArchived": "Mostrar archivados",
-    "hideArchived": "Ocultar archivados",
-    "select": "Seleccionar",
     "selectedCount": "{{count}} seleccionados",
     "delete": "Eliminar",
     "newChat": "Nuevo tema",
     "groups": {
-      "pinned": "Fijados",
       "all": "Temas",
       "projects": "Proyectos",
-      "today": "Hoy",
-      "yesterday": "Ayer",
-      "earlier": "Anteriores",
       "archived": "Archivados"
     }
   },
-  "archiveConfirm": {
-    "title": "¿Archivar este tema?",
-    "titleMany": "¿Archivar {{count}} temas?",
-    "unarchiveTitle": "¿Desarchivar este tema?",
-    "unarchiveTitleMany": "¿Desarchivar {{count}} temas?",
-    "description": "Las conversaciones se conservan. Puedes desarchivarlas en cualquier momento.",
-    "unarchiveDescription": "Estos temas volverán a la barra lateral."
-  },
-  "deleteConfirm": {
-    "title": "¿Eliminar este chat?",
-    "titleMany": "¿Eliminar {{count}} conversaciones?",
-    "cancel": "Cancelar",
-    "confirm": "Eliminar",
-    "automationsDescription": "Eliminar este tema también elimina sus tareas automáticas vinculadas.",
-    "automationsDescriptionMany": "También se eliminarán las automatizaciones vinculadas.",
-    "moreAutomations": "+ {{count}} más",
-    "confirmWithAutomations": "Eliminar",
-    "schedule": {
-      "at": "{{time}}",
-      "every": "Cada {{duration}}",
-      "cron": "Cron {{expr}}",
-      "cronWithTz": "Cron {{expr}} ({{tz}})",
-      "local": "Activador local",
-      "unknown": "Programación personalizada"
-    },
-    "next": {
-      "label": "Siguiente: {{time}}",
-      "disabled": "Pausada",
-      "local": "Esperando activador",
-      "none": "Sin próxima ejecución"
-    }
+  "missionControl": {
+    "selectStale": "Seleccionar sesiones inactivas desde hace 7 días",
+    "stale": "Sin actividad en 7 días",
+    "activeSessions": "Activas",
+    "liveSessions": "En curso",
+    "groups": "Grupos",
+    "noActiveSessions": "No hay sesiones activas",
+    "channelEmptyHint": "Inicia una conversación nueva en la app de chat para continuarla aquí.",
+    "filterArchived": "Filtrar sesiones archivadas",
+    "restoreAll": "Restaurar todo",
+    "noArchivedSessions": "No hay sesiones archivadas",
+    "restoreNamed": "Restaurar: {{title}}",
+    "addToGroup": "Añadir al grupo",
+    "selectNamed": "Seleccionar: {{title}}",
+    "archiveNamed": "Archivar: {{title}}",
+    "removeFromGroup": "Quitar del grupo",
+    "removeFromGroupNamed": "Quitar del grupo: {{title}}",
+    "group": "Agrupar",
+    "groupNamed": "Agrupar: {{title}}"
   },
   "connection": {
     "idle": "Inactivo",
-    "connecting": "Conectando…",
+    "connecting": "Conectando",
     "open": "Conectado",
-    "reconnecting": "Reconectando…",
+    "reconnecting": "Reconectando",
     "closed": "Desconectado",
-    "error": "Error de conexión"
+    "error": "Error de conexión",
+    "offlineBannerTitle": "Gateway local desconectado. Reconectando…",
+    "offlineBannerHint": "Si cerraste la terminal, ejecuta <code>nanobot webui</code> de nuevo.",
+    "retryNow": "Reintentar ahora"
   },
   "thread": {
     "subagents": {
@@ -1811,7 +1822,6 @@
         "cancelled": "Cancelada",
         "interrupted": "Interrumpida"
       },
-      "interruptedHelp": "El servidor se reinició antes de terminar esta tarea. No se ha vuelto a ejecutar automáticamente.",
       "workTitle": "Subtareas",
       "progress": "{{completed}} de {{total}} completadas",
       "running": "En curso: {{count}}",
@@ -1819,6 +1829,7 @@
       "completed": "Completadas: {{count}}",
       "needsReview": "Revisar: {{count}}"
     },
+    "responseStopped": "Respuesta detenida",
     "compaction": {
       "reasons": {
         "idle": {
@@ -1847,89 +1858,23 @@
         }
       },
       "cancelled": "Compresión de contexto cancelada",
-      "empty": "No hay contexto que comprimir.",
       "started": "Comprimiendo el contexto",
       "failed": "La compresión del contexto falló",
       "succeeded": "Contexto comprimido"
     },
-    "loadingConversation": "Cargando conversación…",
-    "empty": {
-      "quickActions": {
-        "plan": {
-          "title": "Crear un plan",
-          "prompt": "Crea un plan de proyecto conciso para lo que debería construir después."
-        },
-        "analyze": {
-          "title": "Analizar datos",
-          "prompt": "Ayúdame a analizar estos datos y destaca los patrones más importantes."
-        },
-        "brainstorm": {
-          "title": "Explorar ideas",
-          "prompt": "Propón algunas ideas prácticas y sus compensaciones para este problema."
-        },
-        "code": {
-          "title": "Escribir código",
-          "prompt": "Ayúdame a escribir el código para esta tarea, empezando por el cambio útil más pequeño."
-        },
-        "summarize": {
-          "title": "Resumir un documento",
-          "prompt": "Resume este documento y enumera las conclusiones clave."
-        },
-        "more": {
-          "title": "Más",
-          "prompt": "Muéstrame algunas formas útiles en las que puedes ayudar en este espacio de trabajo."
-        }
-      },
-      "imageQuickActions": {
-        "icon": {
-          "title": "Diseñar un icono",
-          "prompt": "Genera un icono de aplicación 1:1 limpio para nanobot: robot amigable, estilo vectorial simple, paleta suave azul y blanca, sin texto."
-        },
-        "sticker": {
-          "title": "Crear una pegatina",
-          "prompt": "Genera una imagen estilo pegatina de un pequeño asistente robot, con fondo de apariencia transparente, expresivo y divertido."
-        },
-        "poster": {
-          "title": "Crear un cartel",
-          "prompt": "Genera un concepto de póster pulido para un asistente personal de IA, composición moderna, jerarquía visual fuerte, apto para una página de destino."
-        },
-        "product": {
-          "title": "Maqueta de producto",
-          "prompt": "Genera una imagen limpia de maqueta de producto para una aplicación web de IA conversacional, interfaz mínima, iluminación premium, marco de dispositivo realista."
-        },
-        "portrait": {
-          "title": "Crear un retrato",
-          "prompt": "Genera un retrato estilizado de un compañero de IA amigable, luz suave, detallado pero cercano, estilo de ilustración moderna."
-        },
-        "edit": {
-          "title": "Editar una imagen",
-          "prompt": "Ayúdame a editar una imagen. Primero pídeme que suba o indique la imagen, y luego genera el resultado editado."
-        }
-      }
-    },
+    "loadingConversation": "Cargando conversación",
     "header": {
       "toggleSidebar": "Mostrar u ocultar la barra lateral",
-      "newChat": "Iniciar un tema nuevo",
       "toggleTheme": "Cambiar tema desde el encabezado",
-      "settings": "Abrir configuración",
-      "sessionInfo": "Detalles de la sesión"
+      "sessionInfo": "Automatizaciones de este chat"
     },
     "sessionInfo": {
       "automations": "Automatizaciones",
       "count": "{{count}}",
-      "loading": "Cargando automatizaciones...",
+      "loading": "Cargando automatizaciones",
       "loadFailed": "No se pudieron cargar las automatizaciones.",
       "empty": "Esta sesión aún no tiene automatizaciones.",
       "openCalendar": "Ver todo en el calendario",
-      "disabled": "Desactivado",
-      "schedule": {
-        "at": "A las {{time}}",
-        "every": "Cada {{duration}}",
-        "cron": "Cron {{expr}}",
-        "cronWithTz": "Cron {{expr}} ({{tz}})",
-        "local": "Activador local",
-        "unknown": "Programación personalizada"
-      },
       "next": {
         "label": "Siguiente {{time}}",
         "pending": "Se ejecutará pronto",
@@ -1940,8 +1885,8 @@
     },
     "composer": {
       "placeholder": "Escribe / para ver comandos, @ para mencionar conversaciones o aplicaciones y $ para elegir habilidades",
-      "placeholderCompact": "Escribe un mensaje…",
-      "placeholderOpening": "Abriendo un nuevo tema…",
+      "placeholderCompact": "Escribe un mensaje",
+      "placeholderOpening": "Abriendo un nuevo tema",
       "inputAria": "Entrada de mensaje",
       "goalStateStrip": "Objetivo: {{label}}",
       "goalStateFallback": "Objetivo",
@@ -1951,21 +1896,20 @@
       "cancelGoal": "Cancelar objetivo",
       "cancelGoalFailed": "No se pudo cancelar. Inténtalo de nuevo.",
       "cancelGoalOffline": "Vuelve a conectarte para cancelar el objetivo.",
+      "expandDraft": "Ampliar el área de escritura",
+      "collapseDraft": "Reducir el área de escritura",
       "send": "Enviar mensaje",
       "stop": "Detener respuesta",
+      "stopSharedTurn": "Detiene la respuesta actual, incluso si empezó en la app de chat.",
       "quotedContext": "Contexto citado",
       "removeQuotedContext": "Quitar cita",
-      "modelNotConfigured": "Modelo no configurado",
       "configureModel": "Configurar modelo",
+      "setupBeforeSending": "Configura un modelo antes de enviar el mensaje.",
       "shell": {
         "run": "Ejecutar comando de Shell",
         "removeContext": "Elimina los archivos adjuntos y el texto citado antes de ejecutar un comando."
       },
-      "chooseAI": "Elegir modelo",
       "modelOptions": {
-        "title": "Para este chat",
-        "on": "Activado",
-        "off": "Desactivado",
         "codexFast": "Fast",
         "ultrafast": "Ultrarrápido"
       },
@@ -1977,15 +1921,15 @@
       "reauthFallback": "Un modelo alternativo respondió esta vez.",
       "reauthSettings": "Abrir ajustes del modelo",
       "context": {
-          "loaded": "Cargado",
-          "unloaded": "Sin cargar",
-          "expand": "Ampliar contexto",
-          "collapse": "Reducir contexto",
-          "noFiles": "Aún no hay contexto registrado",
-          "estimatedNodeTokens": "Unos {{value}} tokens",
-          "openFile": "Abrir archivo",
-          "history": "Historial de contexto",
-          "playHistory": "Reproducir historial del contexto",
+        "loaded": "Cargado",
+        "unloaded": "Sin cargar",
+        "expand": "Ampliar contexto",
+        "collapse": "Reducir contexto",
+        "noFiles": "Aún no hay contexto registrado",
+        "estimatedNodeTokens": "Unos {{value}} tokens",
+        "openFile": "Abrir archivo",
+        "history": "Historial de contexto",
+        "playHistory": "Reproducir historial del contexto",
         "tooltip": "Contexto {{percent}}%",
         "detailsLabel": "Abrir uso del contexto",
         "panelTitle": "Uso del contexto",
@@ -1998,35 +1942,16 @@
         "label": "Pendiente de envío",
         "guide": "Enviar ahora",
         "delete": "Eliminar mensaje",
-        "edit": "Editar mensaje",
-        "tooManyMentions": "Un mensaje puede mencionar hasta {{max}} conversaciones"
+        "edit": "Editar mensaje"
       },
       "attachImage": "Adjuntar archivos",
-      "imageMode": {
-        "label": "Generar imagen",
-        "toggle": "Modo de imagen",
-        "placeholder": "Describe o edita una imagen…",
-        "aspectAria": "Relación de aspecto de imagen",
-        "aspectLabel": "Formato de imagen",
-        "aspect": {
-          "auto": "Automático",
-          "1_1": "Cuadrado 1:1",
-          "3_4": "Vertical 3:4",
-          "9_16": "Historia 9:16",
-          "4_3": "Horizontal 4:3",
-          "16_9": "Panorámico 16:9"
-        }
-      },
       "tools": {
-        "search": "Buscar",
-        "reason": "Pensamiento",
-        "deepResearch": "Investigación profunda",
         "voice": "Entrada de voz"
       },
       "voice": {
         "hint": "Selecciona para dictar o mantén pulsado para grabar.",
         "stop": "Detener grabación",
-        "transcribing": "Transcribiendo...",
+        "transcribing": "Transcribiendo",
         "recordingStatus": "Grabando {{time}}"
       },
       "voiceErrors": {
@@ -2036,78 +1961,14 @@
         "notConfigured": "Configura primero un proveedor de transcripción.",
         "tooLong": "La grabación es demasiado larga.",
         "tooShort": "Mantén pulsado un poco más para grabar voz.",
-        "noInput": "No se detectó entrada del micrófono.",
         "noDevice": "Conecta un micrófono para grabar.",
         "failed": "No se pudo transcribir el audio."
       },
       "slash": {
         "ariaLabel": "Comandos slash",
-        "label": "comandos",
         "navigateHint": "↑↓ Navegar",
         "selectHint": "Enter/Tab Insertar",
         "closeHint": "Esc Cerrar",
-        "commands": {
-          "new": {
-            "title": "Nuevo chat",
-            "description": "Reinicia este tema y empieza otro."
-          },
-          "compact": {
-            "title": "Compactar contexto",
-            "description": "Compacta el contexto y sigue conversando."
-          },
-          "stop": {
-            "title": "Detener tarea",
-            "description": "Detén la tarea activa de este chat."
-          },
-          "restart": {
-            "title": "Reiniciar nanobot",
-            "description": "Reinicia el proceso nanobot."
-          },
-          "status": {
-            "title": "Mostrar estado",
-            "description": "Consulta el estado de ejecución, proveedores y canales."
-          },
-          "model": {
-            "title": "Modelo",
-            "description": "Consulta o cambia el preajuste de modelo actual."
-          },
-          "dream": {
-            "title": "Ejecutar Dream",
-            "description": "Organiza la memoria ahora."
-          },
-          "dream_log": {
-            "title": "Registro Dream",
-            "description": "Consulta los cambios de la última ejecución de Dream."
-          },
-          "dream_restore": {
-            "title": "Restaurar memoria",
-            "description": "Restaura una instantánea anterior de memoria de Dream."
-          },
-          "dream_prompt": {
-            "title": "Ajustes Dream",
-            "description": "Define cómo organiza Dream la memoria de este espacio."
-          },
-          "goal": {
-            "title": "Objetivo a largo plazo",
-            "description": "Haz que el asistente siga trabajando en este objetivo."
-          },
-          "cancel_goal": {
-            "title": "Cancelar objetivo",
-            "description": "Cancela el objetivo activo o bloqueado de este chat."
-          },
-          "trigger": {
-            "title": "Activador CLI",
-            "description": "Crea un activador CLI para este chat."
-          },
-          "help": {
-            "title": "Mostrar ayuda",
-            "description": "Muestra los comandos de barra disponibles."
-          },
-          "pairing": {
-            "title": "Emparejamiento",
-            "description": "Gestiona las solicitudes de vinculación."
-          }
-        },
         "badges": {
           "current": "Actual",
           "recent": "Reciente"
@@ -2118,16 +1979,15 @@
           "stopRunning": "En ejecución"
         }
       },
-      "encoding": "Procesando…",
+      "encoding": "Procesando",
       "remove": "Quitar adjunto",
-    "normalizedSizeHint": "{{orig}} → {{current}} (automático)",
+      "normalizedSizeHint": "{{orig}} → {{current}} (automático)",
       "textTooLarge": "El texto del mensaje es demasiado grande (máximo {{max}})",
       "imageRejected": {
         "unsupported_type": "Tipo de archivo no compatible",
         "empty_file": "No se pueden adjuntar archivos vacíos",
         "too_many_attachments": "Máximo {{max}} adjuntos por mensaje",
         "too_many_videos": "Máximo 1 vídeo por mensaje",
-        "too_many_images": "Máximo {{max}} imágenes por mensaje",
         "magic_mismatch": "El archivo no parece una imagen real",
         "decode_failed": "No se pudo decodificar esta imagen",
         "too_large": "El archivo ({{size}}) supera el límite de carga de {{max}}",
@@ -2136,7 +1996,6 @@
       },
       "mentions": {
         "ariaLabel": "Aplicaciones",
-        "label": "Aplicaciones",
         "cliGroup": "Aplicaciones CLI",
         "mcpGroup": "Servicios MCP",
         "sessionGroup": "Conversaciones de Nanobot",
@@ -2152,18 +2011,18 @@
       "workspace": {
         "accessAria": "Modo de acceso al espacio de trabajo",
         "projectAria": "Elegir proyecto",
-        "default": "Permiso predeterminado",
-        "defaultShort": "Predeterm.",
+        "default": "Solo este directorio",
         "full": "Acceso completo",
-        "fullShort": "Completo",
-        "defaultDescription": "Lee y edita archivos y ejecuta comandos solo en el directorio de trabajo.",
-        "fullDescription": "Permite acceder a archivos y ejecutar comandos fuera del directorio de trabajo."
-      }
+        "defaultDescription": "Lee y edita solo este directorio; habilidades y memoria quedan en solo lectura.",
+        "fullDescription": "Accede a cualquier directorio y ejecuta comandos en este equipo."
+      },
+      "waitingForConnection": "Esperando a que se restablezca la conexión…",
+      "offlineBeforeSending": "Gateway desconectado. Esperando reconexión…",
+      "pasteOutsideWorkspace": "La ruta está fuera del directorio de trabajo actual; se mantuvo como texto plano."
     },
     "scrollToBottom": "Desplazarse al final",
-    "loadEarlier": "Cargar mensajes anteriores",
     "history": {
-      "loading": "Cargando mensajes anteriores…",
+      "loading": "Cargando mensajes anteriores",
       "exhausted": "No hay mensajes anteriores",
       "retryLabel": "Error al cargar. Reintentar"
     },
@@ -2172,43 +2031,59 @@
       "open": "Navegación de mensajes",
       "title": "Mis mensajes",
       "search": "Buscar mensajes",
-      "noResults": "No hay mensajes coincidentes.",
+      "noResults": "No hay mensajes coincidentes",
       "jumpTo": "Ir al mensaje: {{label}}",
       "railAria": "Navegación de mis mensajes"
     }
   },
   "message": {
     "actions": "Acciones del mensaje",
-    "streaming": "transmitiendo",
     "delivery": {
+      "waiting": "Pendiente de procesar",
       "sending": "Enviando",
       "failed": "No enviado"
     },
     "assistantTyping": "El asistente está escribiendo",
     "toolSingle": "Usando una herramienta",
     "toolMany": "Se usaron {{count}} herramientas",
-    "toolSummary": "{{count}} herramienta",
-    "toolSummaryMany": "{{count}} herramientas",
     "reasoning": "Razonamiento",
-    "reasoningStreaming": "Pensando…",
-    "reasoningSummary": "Pensamiento",
-    "agentActivityToolsOnly": "{{tools}} llamadas a herramientas",
+    "reasoningStreaming": "Pensando",
     "imageAttachment": "Imagen adjunta",
     "videoAttachment": "Archivo de vídeo",
     "fileAttachment": "Archivo adjunto",
     "downloadAttachment": "Descargar {{name}}",
     "attachmentUnavailable": "Adjunto no disponible",
     "dataTable": "Tabla de datos",
-    "fileEditPreparing": "Preparando la edición del archivo…",
+    "fileEditPreparing": "Preparando la edición del archivo",
     "openLink": "Abrir enlace: {{label}}",
-    "openAttachment": "Abrir {{name}}",
-    "skill": "Habilidad: {{name}}",
     "askAboutSelection": "Preguntar sobre selección",
     "forkFromHere": "Nuevo chat desde aquí",
     "fallbackResponse": "Esta respuesta usa un modelo de respaldo: {{preset}}.",
+    "editMessage": "Editar mensaje",
+    "confirmEditResend": "Reenviar",
+    "editReplaceHint": "Reemplaza la conversación desde aquí.",
+    "editFailed": "No se ha confirmado el reenvío. Comprueba la conexión e inténtalo de nuevo.",
+    "editFinishCurrent": "Termina o cancela la edición actual primero.",
+    "editErrors": {
+      "edit_session_busy": "Actualizando la conversación…",
+      "edit_history_changed": "La conversación ha cambiado. Revisa los últimos mensajes antes de reenviar.",
+      "edit_source_changed": "El mensaje original ya no está disponible. Puedes copiar tu borrador antes de cancelar.",
+      "edit_special_message": "No se pueden editar mensajes enviados por automatizaciones u otras conversaciones.",
+      "edit_attachments_unavailable": "Un archivo adjunto del mensaje original no está disponible. Puedes copiar tu borrador antes de cancelar.",
+      "edit_mentions_unsupported": "Aún no se pueden editar menciones de conversaciones, App o MCP.",
+      "edit_context_unsupported": "Aún no se pueden editar mensajes con contenido citado.",
+      "edit_commands_unsupported": "Los comandos no se pueden editar ni reenviar aquí.",
+      "edit_plain_text_only": "Solo se pueden editar mensajes ya enviados que contengan texto o archivos adjuntos.",
+      "edit_invalid_request": "La posición de edición no es válida. Cancela y vuelve a abrir el mensaje.",
+      "edit_request_conflict": "Esta edición ya se envió con otro texto. Cancela y vuelve a abrir el mensaje para editarlo de nuevo.",
+      "edit_text_too_large": "El mensaje editado supera el límite de texto."
+    },
     "copyReply": "Copiar",
     "copiedReply": "Copiado",
-    "turnLatencyTitle": "Tiempo de respuesta (extremo a extremo)",
+    "expandUserMessage": "Mostrar más",
+    "collapseUserMessage": "Mostrar menos",
+    "fileEditDiffUnavailable": "Diferencia combinada no disponible",
+    "fileEditNoNetChanges": "Sin cambios netos",
     "fileEditViewDiff": "Ver cambios",
     "fileEditViewLargeDiff": "Expandir cambios",
     "fileEditUnchangedLinesHidden": "{{count}} líneas sin cambios ocultas",
@@ -2216,13 +2091,6 @@
     "fileEditShowFewerLines": "Mostrar menos líneas",
     "fileEditOpenFile": "Abrir archivo",
     "fileEditDiffTruncated": "Diferencias truncadas. Abre el archivo para ver el cambio completo.",
-    "usage": {
-      "context": "Contexto más reciente: {{tokens}}{{capacity}} tokens",
-      "requests": "{{count}} solicitudes al modelo"
-    },
-    "activityThinkingFor": "Pensando durante {{duration}}",
-    "activityThought": "Pensamiento completado",
-    "activityThoughtFor": "Pensó durante {{duration}}",
     "activityWorkingFor": "Trabajando durante {{duration}}",
     "activityWorked": "Trabajo completado",
     "activityWorkedFor": "Trabajó durante {{duration}}",
@@ -2402,9 +2270,6 @@
       "editedFileShort": "Editado"
     },
     "collapseActivity": "Contraer detalles de actividad",
-    "activityShow": "Ver actividad",
-    "activityShowFor": "Ver actividad {{duration}}",
-    "activityHide": "Ocultar actividad",
     "traceDetailsLoadFailed": "No se pudieron cargar los detalles completos de la actividad.",
     "retryTraceDetails": "Reintentar",
     "retryConnection": "Error de conexión",
@@ -2418,27 +2283,25 @@
     "cliActivityRunningOne": "Usando {{name}}",
     "cliActivityRanOne": "Usó {{name}}",
     "cliActivityFailedOne": "No se pudo usar {{name}}",
-    "cliActivityRunningMany": "Usando {{count}} aplicaciones CLI",
-    "cliActivityRanMany": "Usó {{count}} aplicaciones CLI",
-    "cliActivityFailedMany": "Fallaron {{count}} aplicaciones CLI",
-    "cliRunRunning": "Usando",
-    "cliRunRan": "Usado",
-    "cliRunFailed": "Falló",
     "automationSourceFallback": "Automatización",
     "automationTriggered": "Activada automáticamente"
   },
   "recovery": {
-    "actionFailed": "La recuperación falló. Inténtalo de nuevo.",
+    "details": "Detalles",
+    "restart": "La puerta de enlace se reinició antes de terminar la tarea",
+    "uncertainTool": "Es posible que ya se haya ejecutado una herramienta",
+    "interruptedAgain": "La tarea se interrumpió de nuevo",
+    "actionFailed": "Vuelve a intentar la recuperación",
     "interrupted": "Tarea interrumpida",
-    "completed": "Tarea completada",
     "failed": "La recuperación de la tarea falló",
     "failedHelp": "La tarea guardada no se pudo restaurar de forma segura. Revísala antes de continuar.",
-    "resuming": "Restaurando la tarea interrumpida…",
     "review": "Revisa la tarea antes de continuar. Las herramientas no se repetirán automáticamente.",
     "replyPreserved": "La respuesta está guardada. Puedes continuar.",
-    "safeResume": "Continuando desde el contexto guardado de la conversación.",
     "dismiss": "Descartar",
-    "continue": "Continuar"
+    "continue": "Continuar",
+    "providerLabel": "Proveedor",
+    "modelLabel": "Modelo",
+    "errorSummaryLabel": "Error"
   },
   "diagram": {
     "graph": "Diagrama",
@@ -2473,24 +2336,19 @@
   "fileActions": {
     "menu": "Acciones de archivo para {{name}}",
     "title": "Acciones de archivo",
-    "preview": "Vista previa",
     "copyAbsolute": "Copiar ruta absoluta",
     "copyRelative": "Copiar ruta relativa",
     "copyReference": "Copiar referencia",
     "copied": "Copiado",
     "failed": "No se pudo copiar. Inténtalo de nuevo.",
     "unavailable": "No se pudo resolver el archivo. Puedes copiar la referencia original.",
-    "loading": "Resolviendo archivo…",
-    "gatewayPath": "Las rutas pertenecen al equipo del gateway."
+    "loading": "Resolviendo archivo"
   },
   "filePreview": {
-    "displayMode": "Modo de visualización",
     "preview": "Vista previa",
     "source": "Código fuente",
     "aria": "Vista previa de archivo",
-    "breadcrumb": "Ruta del archivo",
-    "close": "Cerrar vista previa de archivo",
-    "loading": "Cargando vista previa...",
+    "loading": "Cargando vista previa",
     "failed": "No se pudo previsualizar este archivo.",
     "routeMissing": "La vista previa necesita el gateway más reciente. Reinicia nanobot gateway e inténtalo de nuevo.",
     "resize": "Cambiar el tamaño de la vista previa",
@@ -2503,15 +2361,12 @@
     "copied": "Copiado"
   },
   "workbench": {
+    "paneCount_one": "{{count}} panel",
+    "paneCount_other": "{{count}} paneles",
+    "splitNamed": "Vista dividida: {{title}}",
     "aria": "Espacio de trabajo",
-    "panes": "Paneles",
-    "tabAria": "Grupo: {{title}}",
     "panesInTab": "Paneles de {{title}}",
-    "collapseTabGroup": "Contraer los paneles de {{title}}",
-    "expandTabGroup": "Expandir los paneles de {{title}}",
-    "dropPane": "Mover {{pane}} a {{tab}}",
     "createGroup": "Crear grupo",
-    "moveTo": "Mover a",
     "renameGroupTitle": "Renombrar grupo",
     "renameGroupDescription": "Ponle un nombre a este grupo.",
     "renameGroupPlaceholder": "Nombre del grupo",
@@ -2519,13 +2374,17 @@
     "layout": "Diseño",
     "addPane": "Añadir panel",
     "paneLimit": "Máximo {{count}} paneles",
-    "deleteConversations": "Eliminar todos los chats",
     "movePane": "Mover panel {{title}}",
     "movePaneHint": "Arrastra para mover. También puedes usar las flechas",
     "resizePaneBoundary": "Redimensionar límite de panel {{index}}",
-    "promotePane": "Convertir {{title}} en el panel principal",
-    "paneActions": "Acciones del panel {{title}}",
     "detachPane": "Quitar",
+    "detachPaneHint": "Quitar del panel dividido (mantiene el tema)",
+    "detachPaneNamed": "Quitar {{title}} del panel dividido",
+    "openInSplit": "Abrir en panel dividido",
+    "newBlankPane": "Nuevo panel vacío",
+    "attachExisting": "Añadir tema existente",
+    "switchSendTarget": "Cambiar panel de destino: {{title}}",
+    "switchPane": "Cambiar panel dividido ({{current}} de {{total}})",
     "composerAria": "Mensaje para {{title}}",
     "layouts": {
       "columns": "Columnas",
@@ -2542,18 +2401,39 @@
     "archiveFailed": "No se pudo cambiar el estado de archivado.",
     "unarchivedSingle": "Conversación desarchivada",
     "deleteFailedSingle": "No se pudo eliminar la conversación",
-    "deleteWindow": "Tienes {{seconds}} segundos para deshacer la acción.",
     "pendingDelete": "Se eliminarán {{count}} conversaciones",
     "archived": "{{count}} conversaciones archivadas",
     "unarchived": "{{count}} conversaciones desarchivadas",
-    "deleteFailed": "No se pudieron eliminar {{count}} conversaciones"
+    "confirmDeleteAutomationsSingle": "¿Eliminar la conversación y sus automatizaciones?",
+    "automationCountSingle": "1 automatización",
+    "automationCount": "{{count}} automatizaciones",
+    "excludeSession": "Conservar",
+    "excludeSessionAria": "Quitar {{title}} de esta eliminación",
+    "triggerCreated": "Activador creado: {{name}}"
   },
   "common": {
+    "copyCommand": "Copiar comando",
+    "nameRequired": "Introduce un nombre.",
+    "noChanges": "No hay cambios que guardar.",
+    "enterField": "Completa el campo «{{field}}».",
+    "checkFields": "Revisa la configuración antes de guardar.",
+    "all": "Todos",
+    "moreActions": "Más acciones",
+    "back": "Atrás",
+    "clearFilter": "Borrar filtro",
+    "searchResultCount": "Resultados: {{count}}",
+    "clearSearch": "Borrar búsqueda",
+    "noMatches": "Sin coincidencias",
+    "clear": "Borrar",
+    "selectAll": "Seleccionar todo",
+    "clearSelection": "Borrar selección",
+    "viewAll": "Ver todo",
+    "more": "Más",
     "retry": "Reintentar",
     "dismiss": "Cerrar",
     "close": "Cerrar",
-    "current": "Actual",
-    "cancel": "Cancelar"
+    "cancel": "Cancelar",
+    "refresh": "Actualizar"
   },
   "errors": {
     "messageTooBig": {
@@ -2565,6 +2445,7 @@
       "body": "El gateway rechazó este proyecto o modo de acceso. Elige un proyecto existente u otro modo de acceso e inténtalo de nuevo."
     },
     "turnRejected": {
+      "temporaryCommand": "En los chats temporales solo puedes usar /model y /stop. Para otros comandos, usa un chat normal.",
       "title": "El mensaje no se envió",
       "body": "El gateway rechazó este mensaje. Revisa el texto o los archivos adjuntos e inténtalo de nuevo."
     },
@@ -2577,25 +2458,48 @@
       "timeoutTitle": "La solicitud al proveedor del modelo agotó el tiempo de espera",
       "rateLimitTitle": "Se alcanzó el límite de solicitudes del proveedor del modelo",
       "serverTitle": "Error del servicio del proveedor del modelo",
+      "imageInputTitle": "La entrada de imágenes está desactivada en este preajuste",
+      "imageRequestRejectedTitle": "El modelo rechazó la solicitud con imagen",
+      "imageInputBody": "Esta solicitud incluye imágenes. Revisa este preajuste o usa uno compatible con imágenes.",
+      "emptyFinalResponseLength": "El modelo alcanzó el límite de salida antes de responder",
+      "emptyFinalResponse": "El modelo no dio una respuesta final",
       "unknownTitle": "La solicitud al proveedor del modelo falló",
       "bodyWithAttempt": "Se detuvo tras {{attempts}} intentos. Inténtalo más tarde o elige otro modelo.",
       "body": "Inténtalo más tarde o elige otro modelo."
     }
   },
   "workspace": {
+    "navigation": {
+      "home": "Inicio",
+      "lightMode": "Cambiar al modo claro",
+      "darkMode": "Cambiar al modo oscuro",
+      "breadcrumb": "Ruta de navegación",
+      "switchView": "Cambiar de vista",
+      "switchProject": "Cambiar de proyecto",
+      "switchSession": "Cambiar de sesión",
+      "archiveSession": "Archivar sesión"
+    },
     "dialog": {
       "manual": "Pegar ruta",
       "absolutePathRequired": "Introduce una ruta absoluta de carpeta en esta máquina."
     },
     "picker": {
+      "desktop": "Escritorio",
+      "home": "Carpeta personal",
+      "homeDirectory": "Carpeta personal",
+      "thisPc": "Este equipo",
+      "drives": "Dispositivos y unidades",
+      "localDisk": "Disco local",
+      "drive": "Unidad",
+      "noDrives": "No se encontraron unidades",
+      "suggestions": "Carpetas sugeridas",
       "favorites": "Favoritos",
       "recent": "Proyectos recientes",
       "pin": "Fijar {{name}}",
       "unpin": "Desfijar {{name}}",
       "description": "Elige una carpeta de este equipo y confirma para aplicar.",
-      "shortcuts": "Ubicaciones guardadas",
-      "favoriteHint": "Pulsa la estrella de una carpeta para añadirla aquí.",
-      "loading": "Cargando carpetas…",
+      "shortcuts": "Ubicaciones",
+      "loading": "Cargando carpetas",
       "truncated": "Se muestran 500 carpetas. Sigue escribiendo la ruta para reducir la lista.",
       "hidden": "Mostrar ocultos",
       "select": "Confirmar",
@@ -2608,7 +2512,7 @@
       "filter": "Filtrar carpetas",
       "pathNotFound": "No hay carpetas coincidentes. Comprueba la ruta.",
       "empty": "Sin subcarpetas",
-      "noMatches": "No hay carpetas coincidentes.",
+      "noMatches": "No hay carpetas coincidentes",
       "retry": "Reintentar",
       "cancel": "Cancelar",
       "switchDirectory": "Cambiar directorio"

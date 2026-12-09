@@ -14,6 +14,8 @@ export type TurnUnit =
   | {
       type: "message";
       message: UIMessage;
+      /** Projected message ids sharing this bubble when answer slices were folded. */
+      answerIds?: string[];
       /** Number of raw UI messages represented by this display unit. */
       sourceMessageCount: number;
     };
@@ -29,7 +31,7 @@ export function isReasoningOnlyAssistant(message: UIMessage): boolean {
   return !!(message.reasoning?.trim() || message.reasoningStreaming);
 }
 
-export function isAgentActivityMember(message: UIMessage): boolean {
+function isAgentActivityMember(message: UIMessage): boolean {
   return isReasoningOnlyAssistant(message) || message.kind === "trace" || message.activityKind === "model";
 }
 
@@ -65,6 +67,16 @@ export function hasPendingAgentActivity(messages: UIMessage[]): boolean {
     || previous.turnId !== lastTurnId;
 }
 
+interface TimelineCacheEntry {
+  messages: UIMessage[];
+  units: TurnUnit[];
+  userBoundaries: Array<{ msgIndex: number; unitIndex: number }>;
+}
+
+const TIMELINE_CACHE_LIMIT = 4;
+const timelineCache: TimelineCacheEntry[] = [];
+const singleAnswerCache = new WeakMap<UIMessage, UIMessage>();
+
 /** Project gateway rows without changing their causal order.
  *
  * Messages use their first contributing sequence (legacy rows use ``turnSeq``)
@@ -77,7 +89,48 @@ export function hasPendingAgentActivity(messages: UIMessage[]): boolean {
 export function normalizeActivityTimeline(
   messages: UIMessage[],
 ): TurnUnit[] {
-  const units: TurnUnit[] = [];
+  let bestEntry: TimelineCacheEntry | null = null;
+  let bestMatchLen = 0;
+
+  for (let c = timelineCache.length - 1; c >= 0; c -= 1) {
+    const entry = timelineCache[c];
+    if (entry.messages === messages) return entry.units;
+    const limit = Math.min(entry.messages.length, messages.length);
+    if (limit === 0 || entry.messages[0] !== messages[0]) continue;
+    let matched = 1;
+    while (matched < limit && entry.messages[matched] === messages[matched]) {
+      matched += 1;
+    }
+    if (matched === messages.length && messages.length === entry.messages.length) {
+      return entry.units;
+    }
+    if (matched > bestMatchLen) {
+      bestMatchLen = matched;
+      bestEntry = entry;
+    }
+  }
+
+  let startMsgIndex = 0;
+  let units: TurnUnit[] = [];
+  let userBoundaries: Array<{ msgIndex: number; unitIndex: number }> = [];
+
+  if (bestEntry && bestMatchLen > 0) {
+    const boundaries = bestEntry.userBoundaries;
+    let chosenIdx = -1;
+    for (let b = boundaries.length - 1; b >= 0; b -= 1) {
+      if (boundaries[b].msgIndex <= bestMatchLen) {
+        chosenIdx = b;
+        break;
+      }
+    }
+    if (chosenIdx >= 0) {
+      const boundary = boundaries[chosenIdx];
+      startMsgIndex = boundary.msgIndex;
+      units = bestEntry.units.slice(0, boundary.unitIndex);
+      userBoundaries = boundaries.slice(0, chosenIdx);
+    }
+  }
+
   let turnMessages: UIMessage[] = [];
   let activeTurnId: string | undefined;
   let activeTurnStartedAtMs: number | undefined;
@@ -117,9 +170,13 @@ export function normalizeActivityTimeline(
     activeTurnStartedAtMs = undefined;
   };
 
-  for (const message of messages) {
+  for (let index = startMsgIndex; index < messages.length; index += 1) {
+    const message = messages[index];
     if (message.role === "user") {
       flushTurn();
+      if (leadingNoopSourceMessageCount === 0) {
+        userBoundaries.push({ msgIndex: index, unitIndex: units.length });
+      }
       units.push({ type: "message", message, sourceMessageCount: 1 + leadingNoopSourceMessageCount });
       leadingNoopSourceMessageCount = 0;
       activeTurnId = message.turnId;
@@ -132,6 +189,20 @@ export function normalizeActivityTimeline(
   }
 
   flushTurn();
+
+  const snapshot: TimelineCacheEntry = {
+    messages: messages.slice(),
+    units,
+    userBoundaries,
+  };
+  if (bestEntry) {
+    const idx = timelineCache.indexOf(bestEntry);
+    if (idx >= 0) timelineCache.splice(idx, 1);
+  } else if (timelineCache.length >= TIMELINE_CACHE_LIMIT) {
+    timelineCache.shift();
+  }
+  timelineCache.push(snapshot);
+
   return units;
 }
 
@@ -169,6 +240,7 @@ function projectOrderedTurn(
     units.push({
       type: "message",
       message: mergeAssistantAnswers(answers),
+      ...(answers.length > 1 && { answerIds: answers.map((answer) => answer.id) }),
       sourceMessageCount: answerSourceMessageCount,
     });
     answers = [];
@@ -200,8 +272,12 @@ function projectOrderedTurn(
     }
   };
 
-  for (const message of messages) {
-    if (message.kind === "compaction" || message.renderAs === "text") {
+  for (const message of anchorTurnFileEdits(messages)) {
+    if (!message) {
+      absorbDisplayNoop();
+      continue;
+    }
+    if (message.kind === "compaction" || message.kind === "turn_stopped" || message.renderAs === "text" || message.sideChannel) {
       flushActivity();
       flushAnswers();
       units.push({
@@ -215,7 +291,7 @@ function projectOrderedTurn(
       absorbDisplayNoop();
       continue;
     }
-    if (isRawActivity(message)) {
+    if (isAgentActivityMember(message)) {
       appendActivity(message, 1);
       continue;
     }
@@ -255,8 +331,32 @@ function projectOrderedTurn(
   return units;
 }
 
-function isRawActivity(message: UIMessage): boolean {
-  return isAgentActivityMember(message);
+/** File rows span activity surfaces; answers, non-file traces and source counts
+ * stay in sequence. Never mutate cached transcript messages or their arrays. */
+function anchorTurnFileEdits(messages: UIMessage[]): (UIMessage | null)[] {
+  const anchors = new Map<string, number>();
+  const editsByIndex = new Map<number, NonNullable<UIMessage["fileEdits"]>>();
+  const changed = new Set<number>();
+  for (const [index, message] of messages.entries()) {
+    if (message.kind !== "trace" || !message.fileEdits?.length) continue;
+    editsByIndex.set(index, []);
+    for (const edit of message.fileEdits) {
+      const path = edit.absolute_path || edit.path;
+      const anchor = anchors.get(path) ?? index;
+      if (path) anchors.set(path, anchor);
+      editsByIndex.get(anchor)!.push(edit);
+      if (anchor !== index) { changed.add(anchor); changed.add(index); }
+    }
+  }
+  if (!changed.size) return messages;
+  return messages.map((message, index) => {
+    if (!changed.has(index)) return message;
+    const fileEdits = editsByIndex.get(index)!;
+    if (fileEdits.length || message.content || message.traces?.length || message.toolEvents?.length || message.media?.length) {
+      return { ...message, fileEdits };
+    }
+    return null;
+  });
 }
 
 /** A transport placeholder carries ordering/accounting metadata but no
@@ -306,6 +406,33 @@ function orderMessagesByTurnSeq(messages: UIMessage[]): UIMessage[] {
 }
 
 function mergeAssistantAnswers(answers: UIMessage[]): UIMessage {
+  if (answers.length === 1) {
+    const only = answers[0];
+    const cached = singleAnswerCache.get(only);
+    if (cached) return cached;
+    const trimmedContent = only.content.trim();
+    const isStreaming = Boolean(only.isStreaming);
+    const hasEmptyMedia = only.media !== undefined && only.media.length === 0;
+    const hasEmptyImages = only.images !== undefined && only.images.length === 0;
+    if (
+      only.content === trimmedContent
+      && only.isStreaming === isStreaming
+      && !hasEmptyMedia
+      && !hasEmptyImages
+    ) {
+      singleAnswerCache.set(only, only);
+      return only;
+    }
+    const merged: UIMessage = {
+      ...only,
+      content: trimmedContent,
+      isStreaming,
+    };
+    if (hasEmptyMedia) delete merged.media;
+    if (hasEmptyImages) delete merged.images;
+    singleAnswerCache.set(only, merged);
+    return merged;
+  }
   const first = answers[0];
   const last = answers.at(-1)!;
   const media = answers.flatMap((message) => message.media ?? []);
@@ -344,6 +471,9 @@ function reasoningOnlyMessageFromAnswer(message: UIMessage): UIMessage {
 }
 
 function stripInlineReasoning(message: UIMessage): UIMessage {
+  if (message.reasoning === undefined && message.reasoningStreaming === undefined) {
+    return message;
+  }
   const next = { ...message };
   delete next.reasoning;
   delete next.reasoningStreaming;

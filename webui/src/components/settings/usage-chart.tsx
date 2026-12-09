@@ -36,7 +36,7 @@ export function UsageAxis({ ticks, format, gridlineAttribute }: {
     <div className="pointer-events-none absolute inset-y-0 -left-11 right-0" aria-hidden>
       {ticks.map(tick => (
         <div key={tick.gridline} className="absolute inset-x-0 flex items-center gap-2" style={{ top: `${tick.top}%` }}>
-          {tick.value > 0 && <span className="absolute top-0 w-9 -translate-y-1/2 whitespace-nowrap text-right text-[10px] tabular-nums text-muted-foreground">{format(tick.value)}</span>}
+          {tick.value > 0 && <span className="absolute top-0 w-9 -translate-y-1/2 whitespace-nowrap text-right text-ui-label tabular-nums text-muted-foreground">{format(tick.value)}</span>}
           <span className="ml-11 flex-1 border-t border-border/40" {...{ [gridlineAttribute]: tick.gridline }} />
         </div>
       ))}
@@ -58,7 +58,7 @@ export function UsageDateAxis({ start, peak, end, peakCenter, format }: {
       ? { left: "100%", transform: "translateX(-100%)" }
       : { left: `${peakCenter}%`, transform: "translateX(-50%)" };
   return (
-    <div className="relative mt-2 h-4 text-[10px] tabular-nums text-muted-foreground" aria-hidden>
+    <div className="relative mt-2 h-4 text-ui-label tabular-nums text-muted-foreground" aria-hidden>
       {peakCenter > 20 && <span className="absolute left-0 top-0">{format(start)}</span>}
       {peakCenter < 80 && <span className="absolute right-0 top-0">{format(end)}</span>}
       <span className="absolute top-0 whitespace-nowrap text-orange-500 dark:text-orange-400" style={peakStyle}>{format(peak)}</span>

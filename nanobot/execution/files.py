@@ -152,9 +152,6 @@ class WritableFile:
     def exists(self) -> bool:
         return self.path.exists()
 
-    def size(self) -> int:
-        return self.path.stat().st_size
-
     def read_bytes(self) -> bytes:
         with _open_regular_file(self.path) as (stream, _):
             return stream.read()
@@ -497,7 +494,7 @@ class WorkspaceFiles:
         extra_read_allowed_files: Iterable[Path] | None = None,
         *,
         builtin_skills: Path,
-        plugin_skill_roots: Callable[[Path, Path], Iterable[Path]],
+        skill_read_roots: Callable[[Path, Path], Iterable[Path]],
     ) -> None:
         self._workspace = workspace
         self._allowed_dir = allowed_dir
@@ -510,7 +507,7 @@ class WorkspaceFiles:
         )
         self._sandbox_restricted = sandbox_restricts_workspace
         self._builtin_skills = builtin_skills
-        self._plugin_skill_roots = plugin_skill_roots
+        self._skill_read_roots = skill_read_roots
 
     @property
     def display_workspace(self) -> Path | None:
@@ -541,7 +538,7 @@ class WorkspaceFiles:
             extra_roots = [get_media_dir(), *self._read_dirs]
             if self._workspace is not None:
                 try:
-                    extra_roots.extend(self._plugin_skill_roots(self._workspace, resolve_path(path, workspace)))
+                    extra_roots.extend(self._skill_read_roots(self._workspace, resolve_path(path, workspace)))
                 except (OSError, RuntimeError):
                     pass
         target = resolve_allowed_path(
@@ -631,14 +628,6 @@ class WorkspaceFiles:
         # Scan all entries for the exact total, but retain only the requested prefix.
         entries = nsmallest(max(1, limit), walk(), key=itemgetter(0))
         return DirectoryListing(entries if limit > 0 else [], total)
-
-    def sibling_files(self, target: WritableFile) -> list[str]:
-        """Suggest names only when the caller can read the directory itself."""
-        try:
-            parent = self._read_path(target.path.parent)
-        except PermissionError:
-            return []
-        return [item.name for item in parent.iterdir() if item.is_file()] if parent.is_dir() else []
 
     def search_tree(self, path: str) -> FileSearch:
         target = self._read_path(path)

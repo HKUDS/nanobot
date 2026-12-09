@@ -1,6 +1,6 @@
 [project]
 name = "nanobot-ai"
-version = "0.4.1"
+version = "0.5.0"
 description = "A lightweight personal AI assistant framework"
 readme = { file = "README.md", content-type = "text/markdown" }
 requires-python = ">=3.11"
@@ -48,6 +48,7 @@ dependencies = [
     "setproctitle>=1.3.7,<2.0.0; sys_platform != 'win32'",
     "questionary>=2.1.1,<3.0.0",
     "mcp>=1.26.0,<2.0.0",
+    "agent-client-protocol>=1.1.0,<2.0.0",
     # 4.21 fixes recursive enum equality for booleans versus 0/1.
     "jsonschema>=4.21.0,<5.0.0",
     "referencing>=0.30.0,<1.0.0",
@@ -63,6 +64,7 @@ dependencies = [
     "filelock>=3.25.2",
     "watchfiles>=1.1.1,<2.0.0",
     "packaging>=24.0",
+    "platformdirs>=4.3,<5",
     "tzdata>=2025.2",
     "tzlocal>=5.3.1,<6.0.0",
     "defusedxml>=0.7.1,<1.0.0",
@@ -129,7 +131,7 @@ nanobot = "nanobot.cli.entry:main"
 nanobot-desktop-tui = "nanobot.cli.desktop_tui:main"
 
 [build-system]
-requires = ["hatchling", "filelock>=3.25.2"]
+requires = ["hatchling", "filelock>=3.25.2", "loguru>=0.7.3,<1.0.0"]
 build-backend = "hatchling.build"
 
 [tool.hatch.metadata]
@@ -193,6 +195,7 @@ pythonVersion = "3.11"
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests", "nanobot/channels"]
+pythonpath = ["tests"]
 
 [tool.coverage.run]
 source = ["nanobot"]

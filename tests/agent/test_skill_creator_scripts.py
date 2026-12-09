@@ -3,6 +3,8 @@ import sys
 import zipfile
 from pathlib import Path
 
+import pytest
+
 SCRIPT_DIR = Path("nanobot/skills/skill-creator/scripts").resolve()
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
@@ -27,10 +29,9 @@ def test_init_skill_creates_expected_files(tmp_path: Path) -> None:
     assert (skill_dir / "assets" / "example_asset.txt").exists()
 
 
-def test_validate_skill_accepts_existing_skill_creator() -> None:
-    valid, message = quick_validate.validate_skill(
-        Path("nanobot/skills/skill-creator").resolve()
-    )
+@pytest.mark.parametrize("skill", sorted(Path("nanobot/skills").glob("*/SKILL.md")), ids=lambda p: p.parent.name)
+def test_shipped_skills_can_be_validated_for_packaging(skill: Path) -> None:
+    valid, message = quick_validate.validate_skill(skill.parent)
 
     assert valid, message
 

@@ -1,7 +1,4 @@
-import {
-  WebSearchIcon,
-} from "@/components/icons/product-icons";
-import { AlertCircle } from "lucide-react";
+import { AlertCircle, WebSearchIcon } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { ActivityStep } from "@/components/thread/activity/ActivityStep";

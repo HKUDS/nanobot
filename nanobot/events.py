@@ -25,6 +25,8 @@ class ModelRequestEvent(AgentEvent):
     round_usages: tuple[LLMUsage, ...] = ()
     context_window_tokens: int | None = None
     request_usage: LLMUsage | None = None
+    # Only set on started: inputs this request is answering, not its full history.
+    response_input_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -91,6 +93,9 @@ class RecoveryStateEvent(AgentEvent):
     attempts: int = 0
     can_continue: bool | None = None
     failure_error_kind: str | None = None
+    failure_provider: str | None = None
+    failure_model: str | None = None
+    failure_detail: str | None = None
     reply_preserved: bool | None = None
 
 

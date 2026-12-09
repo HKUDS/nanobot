@@ -550,6 +550,11 @@ class SlackChannel(BaseChannel):
                 },
                 session_key=session_key,
             )
+            if (
+                self.config.include_thread_context and not is_slash and thread_ts
+                and event_ts == thread_ts and self._accepts_unmentioned(chat_id)
+            ):
+                self._mark_thread_context_attempted(f"{chat_id}:{thread_ts}")
         except Exception:
             self.logger.exception("Error handling message from {}", sender_id)
 
@@ -653,6 +658,11 @@ class SlackChannel(BaseChannel):
         except Exception:
             self.logger.exception("Error handling button click from {}", sender_id)
 
+    def _mark_thread_context_attempted(self, key: str) -> None:
+        if len(self._thread_context_attempted) >= self._THREAD_CONTEXT_CACHE_LIMIT:
+            self._thread_context_attempted.clear()
+        self._thread_context_attempted.add(key)
+
     async def _with_thread_context(
         self,
         text: str,
@@ -674,9 +684,7 @@ class SlackChannel(BaseChannel):
         key = f"{chat_id}:{thread_ts}"
         if key in self._thread_context_attempted:
             return text
-        if len(self._thread_context_attempted) >= self._THREAD_CONTEXT_CACHE_LIMIT:
-            self._thread_context_attempted.clear()
-        self._thread_context_attempted.add(key)
+        self._mark_thread_context_attempted(key)
 
         try:
             web_api = self._require_web_api()
@@ -778,18 +786,19 @@ class SlackChannel(BaseChannel):
             return True
         return self._bot_user_id is not None and f"<@{self._bot_user_id}>" in text
 
+    def _accepts_unmentioned(self, chat_id: str) -> bool:
+        return self.config.group_policy == "open" or (
+            self.config.group_policy == "allowlist" and chat_id in self.config.group_allow_from
+            and not self.config.group_require_mention
+        )
+
     def _should_respond_in_channel(self, event_type: str, text: str, chat_id: str) -> bool:
-        if self.config.group_policy == "open":
+        if self._accepts_unmentioned(chat_id):
             return True
-        if self.config.group_policy == "mention":
-            return self._is_mention(event_type, text)
-        if self.config.group_policy == "allowlist":
-            if chat_id not in self.config.group_allow_from:
-                return False
-            if self.config.group_require_mention:
-                return self._is_mention(event_type, text)
-            return True
-        return False
+        return self._is_mention(event_type, text) and (
+            self.config.group_policy == "mention"
+            or (self.config.group_policy == "allowlist" and chat_id in self.config.group_allow_from)
+        )
 
     def is_allowed(self, sender_id: str) -> bool:
         # Slack needs channel-aware policy checks, so _on_socket_request and

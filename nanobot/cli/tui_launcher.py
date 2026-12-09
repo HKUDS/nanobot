@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import os
 import platform
 import shutil
@@ -11,7 +12,7 @@ import urllib.request
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from nanobot import __version__
 from nanobot.bun import BunUnavailableError, bun_environment, ensure_bun
@@ -20,7 +21,8 @@ from nanobot.cli.runtime_config import _model_display
 from nanobot.cli.webui_support import (
     _gateway_health_url,
     _gateway_instance_command,
-    _host_for_local_browser,
+    _local_http_url,
+    _ready_home_webui,
     _webui_endpoint_reachable,
 )
 from nanobot.config.paths import get_data_dir
@@ -68,6 +70,7 @@ _TUI_DETACH_EXIT_CODE = 90
 class _GatewayHandle:
     base_url: str
     lease: GatewayClientLease | None = None
+    health_url: str | None = None
 
 
 def launch_tui(
@@ -77,24 +80,45 @@ def launch_tui(
     workspace_override: str | None,
     session_id: str | None,
     theme: str,
+    initial_view: Literal["config"] | None = None,
 ) -> int:
     """Run the native TUI against the shared local gateway."""
     chat_id = _initial_tui_chat_id(session_id)
     tui_workspace = _initial_tui_workspace(workspace_override)
+    # Only the interactive client may report to this pane, not build helpers or the shared gateway.
+    resume_token = os.environ.pop("OSC7577_TOKEN", None)
     command = resolve_tui_command()
     base_url, bootstrap_secret = _tui_gateway_connection(config)
     gateway: _GatewayHandle | None = None
     process: subprocess.Popen[Any] | None = None
     try:
+        from nanobot.config.home import get_home_path, get_selected_home_path
+
+        home = get_selected_home_path()
+        if home is not None:
+            # A named home's addresses are not known until its gateway owns the sockets.
+            gateway = _ensure_gateway(config, config_path=config_path, workspace_override=workspace_override)
+            base_url = gateway.base_url
         env = os.environ.copy()
+        if resume_token:
+            args = ["--home", str(home), "agent"] if home is not None else ["agent"]
+            if config_path != get_home_path() / "config.json":
+                args.extend(["--config", str(config_path)])
+            if workspace_override:
+                args.extend(["--workspace", str(tui_workspace)])
+            if theme != "auto":
+                args.extend(["--theme", theme])
+            env["NANOBOT_TUI_RESUME_ARGS"] = json.dumps(args)
+            env["OSC7577_TOKEN"] = resume_token
         env.pop("NANOBOT_TUI_WS_URL", None)
         env.pop("NANOBOT_TUI_API_TOKEN", None)
         env.pop("NANOBOT_TUI_DESKTOP_RESOLVER", None)
         env.pop("NANOBOT_TUI_DESKTOP_TARGET", None)
+        env.pop("NANOBOT_TUI_OPEN", None)
         env.update(
             {
                 "NANOBOT_TUI_BOOTSTRAP_URL": f"{base_url}/webui/bootstrap",
-                "NANOBOT_TUI_HEALTH_URL": _gateway_health_url(
+                "NANOBOT_TUI_HEALTH_URL": (gateway.health_url if gateway else None) or _gateway_health_url(
                     config.gateway.host,
                     config.gateway.port,
                 ),
@@ -122,15 +146,14 @@ def launch_tui(
             env["NANOBOT_TUI_CHAT_ID"] = chat_id
         else:
             env.pop("NANOBOT_TUI_CHAT_ID", None)
+        if initial_view:
+            env["NANOBOT_TUI_OPEN"] = initial_view
         try:
             process = subprocess.Popen(command, env=env)
         except OSError as exc:
             raise TuiUnavailableError(f"could not start the native TUI: {exc}") from exc
-        gateway = _ensure_gateway(
-            config,
-            config_path=config_path,
-            workspace_override=workspace_override,
-        )
+        if gateway is None:
+            gateway = _ensure_gateway(config, config_path=config_path, workspace_override=workspace_override)
         exit_code = process.wait()
         if exit_code == _TUI_DETACH_EXIT_CODE:
             lease = gateway.lease
@@ -182,7 +205,7 @@ def resolve_tui_command(*, data_dir: Path | None = None) -> list[str]:
     source_dir = _source_checkout_tui_dir()
     if source_dir is not None:
         try:
-            bun = ensure_bun()
+            bun = ensure_bun(source_tui=True)
         except BunUnavailableError as exc:
             available = shutil.which("bun")
             hint = f" (Bun found at {available!r} but could not be used)" if available else ""
@@ -412,7 +435,6 @@ def _ensure_gateway(
         GatewayRuntime,
     )
 
-    base_url, _bootstrap_secret = _tui_gateway_connection(config)
     instance = GatewayInstance.resolve(
         config_path=config_path,
         workspace=workspace_override,
@@ -421,6 +443,20 @@ def _ensure_gateway(
     lease = GatewayClientLease(runtime, kind="tui")
     lease.acquire()
     try:
+        if instance.home is not None:
+            result = lease.ensure_on_demand_gateway(instance.start_options(port=config.gateway.port, auto_gateway_port=True))
+            if not result.ok and result.message != "gateway_already_running":
+                raise TuiUnavailableError(f"could not start this home's gateway: {result.message}")
+            try:
+                endpoint = _ready_home_webui(runtime, instance)
+            except ValueError as exc:
+                raise TuiUnavailableError(str(exc)) from exc
+            if endpoint is None:
+                raise TuiUnavailableError(f"this home's gateway did not become ready; logs: {runtime.paths.log_path}")
+            return _GatewayHandle(_local_http_url(endpoint.host, endpoint.port), lease,
+                                  _gateway_health_url(endpoint.health_host, endpoint.health_port))
+
+        base_url, _ = _tui_gateway_connection(config)
         status = runtime.status()
         if status.running:
             if status.port not in {None, config.gateway.port}:
@@ -461,7 +497,7 @@ def _ensure_gateway(
 def _tui_gateway_connection(config: Config) -> tuple[str, str]:
     raw: object = getattr(config.channels, "websocket", None)
     settings = cast(dict[str, Any], raw) if isinstance(raw, dict) else {}
-    host = _host_for_local_browser(str(settings.get("host") or "127.0.0.1"))
+    host = str(settings.get("host") or "127.0.0.1")
     try:
         port = int(settings.get("port") or 8765)
     except (TypeError, ValueError):
@@ -472,7 +508,7 @@ def _tui_gateway_connection(config: Config) -> tuple[str, str]:
         or settings.get("token")
         or ""
     ).strip()
-    return f"http://{host}:{port}", secret
+    return _local_http_url(host, port), secret
 
 
 def _websocket_chat_id(session_id: str) -> str | None:

@@ -14,15 +14,6 @@
     "options": "Pemanggil menyediakan dialogTitle, description, dan placeholder. title menentukan nilai awal; onConfirm menerima judul tanpa spasi di kedua ujung. Judul kosong tidak dapat disimpan.",
     "hint": "Menyimpan akan memperbarui judul di atas."
   },
-  "delete": {
-    "title": "DeleteConfirm · Konfirmasi penghapusan",
-    "description": "Bandingkan penghapusan satu percakapan, beberapa percakapan, atau percakapan dengan otomatisasi.",
-    "options": "count mengatur teks penghapusan massal. automations menampilkan tugas terkait, jadwal, dan waktu eksekusi berikutnya. Konfirmasi memanggil onConfirm.",
-    "scenario": "Skenario penghapusan",
-    "open": "Buka konfirmasi penghapusan",
-    "confirmed": "Penghapusan contoh dikonfirmasi.",
-    "hint": "Pilih satu percakapan, beberapa percakapan, atau percakapan dengan otomatisasi."
-  },
   "inlineTokens": {
     "title": "Inline tokens · Perintah dan pengenal sesi",
     "description": "Edit perintah dan pengenal untuk melihat sorotan serta warna sesi yang konsisten.",
@@ -315,15 +306,6 @@
     "manage": "Pengelolaan koneksi dibuka.",
     "cancelled": "Peralihan host contoh dibatalkan.",
     "selected": "Host pratinjau: {{name}}"
-  },
-  "chats": {
-    "title": "ChatList · Daftar percakapan",
-    "description": "Pilih percakapan dan coba sematkan, arsipkan, atau hapus melalui menunya.",
-    "options": "Pemanggil menyediakan sessions, activeKey, serta kunci yang disematkan atau diarsipkan. Callback tindakan memperbarui daftar contoh.",
-    "state": "Status daftar percakapan",
-    "renamed": "Nama diubah: {{name}}",
-    "selected": "Percakapan terpilih: {{name}}",
-    "none": "Tidak ada"
   },
   "sidebarResize": {
     "title": "SidebarResizeHandle · Ukuran bilah samping",

@@ -8,7 +8,14 @@ import { cn } from "@/lib/utils";
 import { UsageAxis, UsageDateAxis, usageAxisTicks, usagePeakCenter } from "@/components/settings/usage-chart";
 
 type Usage = NonNullable<SettingsPayload["usage"]>;
-const COLORS = ["bg-orange-600 dark:bg-orange-500", "bg-amber-300 dark:bg-amber-300", "bg-stone-700 dark:bg-stone-300", "bg-orange-300 dark:bg-orange-200", "bg-zinc-500 dark:bg-neutral-500", "bg-neutral-400 dark:bg-neutral-600"];
+const COLORS = [
+  "bg-[var(--usage-series-first)]",
+  "bg-[var(--usage-series-second)]",
+  "bg-stone-700 dark:bg-stone-300",
+  "bg-orange-300 dark:bg-orange-200",
+  "bg-zinc-500 dark:bg-neutral-500",
+  "bg-neutral-400 dark:bg-neutral-600",
+];
 
 export function TokenUsageModelTrend({ days, modelDays, models }: {
   days: { date: string; usage?: Usage["days"][number] }[];
@@ -18,8 +25,6 @@ export function TokenUsageModelTrend({ days, modelDays, models }: {
   const { t, i18n } = useTranslation();
   const { display, exact, compact, percent, seconds, date: formatDay } = usageFormats(i18n.language);
   const total = days.reduce((sum, day) => sum + (day.usage?.total_tokens ?? 0), 0);
-  // Group by provider and normalized model, so one model is never split across
-  // `openai-codex/…` and bare ids.
   const modelKey = (provider: string, model: string) => JSON.stringify([provider, normalizeUsageModel(provider, model)]);
   const modelUsage = new Map<string, { cache_read_tokens: number; cache_read_observed_input_tokens: number }>();
   for (const model of models ?? []) {
@@ -81,9 +86,9 @@ export function TokenUsageModelTrend({ days, modelDays, models }: {
   // Missing telemetry reads as `—`; 0 tok/s would look like a stall. Value and
   // unit stay in separate columns so both line up down the tooltip.
   const speed = (value: number | null): [string, string] =>
-    value == null ? ["—", ""] : [display(Math.round(value)), "tok/s"];
+    value == null ? ["-", ""] : [display(Math.round(value)), "tok/s"];
   const firstToken = (value: number | null): [string, string] =>
-    value == null ? ["—", ""] : [seconds(value), "s"];
+    value == null ? ["-", ""] : [seconds(value), "s"];
   const spoken = (stats: { speed: number | null; ttft: number | null; hit: number | null }) =>
     `${stats.speed == null ? "" : `, ${Math.round(stats.speed)} tok/s`}${stats.ttft == null ? "" : `, ${seconds(stats.ttft)}s to first token`}${stats.hit == null ? "" : `, ${percent(stats.hit)} cache hit`}`;
   return <section className="mt-2">
@@ -102,7 +107,7 @@ export function TokenUsageModelTrend({ days, modelDays, models }: {
                 </span>
               </span>
             </TooltipTrigger>
-            <TooltipContent className="w-[27rem] max-w-[90vw] p-3">
+            <TooltipContent className="w-[27rem] max-w-[90vw] select-none p-3">
               <dl className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto_auto_auto_auto] items-baseline gap-x-2 gap-y-2 text-xs">
                 <dt className="whitespace-nowrap text-xs font-medium">{column.date}</dt>
                 <dd />
@@ -116,7 +121,7 @@ export function TokenUsageModelTrend({ days, modelDays, models }: {
                   const [ttftValue, ttftUnit] = firstToken(column.stats[index].ttft);
                   const hit = column.stats[index].hit;
                   return <Fragment key={index}>
-                    <dt className="flex min-w-0 items-start gap-2"><span aria-hidden className={cn("mt-0.5 h-3 w-1 shrink-0 rounded-full", color(index))} /><span className="break-words">{labels[index]}</span></dt><dd className="text-right tabular-nums">{speedValue}</dd><dd className="w-8 tabular-nums">{speedUnit}</dd><dd className="text-right tabular-nums">{ttftValue}</dd><dd className="w-2 tabular-nums">{ttftUnit}</dd><dd className="text-right tabular-nums">{hit == null ? "—" : percent(hit)}</dd><dd className="text-right tabular-nums">{display(value)}</dd>
+                    <dt className="flex min-w-0 items-start gap-2"><span aria-hidden className={cn("mt-0.5 h-3 w-1 shrink-0 rounded-full", color(index))} /><span className="break-words">{labels[index]}</span></dt><dd className="text-right tabular-nums">{speedValue}</dd><dd className="w-8 tabular-nums">{speedUnit}</dd><dd className="text-right tabular-nums">{ttftValue}</dd><dd className="w-2 tabular-nums">{ttftUnit}</dd><dd className="text-right tabular-nums">{hit == null ? "-" : percent(hit)}</dd><dd className="text-right tabular-nums">{display(value)}</dd>
                   </Fragment>;
                 })}
                 <dt className="col-span-6 border-t border-border/50 pt-2 font-medium">{t("settings.usage.totalTokens", { defaultValue: "Total tokens" })}</dt><dd className="border-t border-border/50 pt-2 text-right font-medium tabular-nums">{display(column.total)}</dd>
@@ -135,7 +140,7 @@ export function TokenUsageModelTrend({ days, modelDays, models }: {
           if (index === series.length && !hasOther) return null;
           const model = index < series.length ? modelUsage.get(series[index][0]) : undefined;
           const tokens = columns.reduce((sum, column) => sum + column.values[index], 0);
-          const rate = model?.cache_read_observed_input_tokens ? percent(model.cache_read_tokens / model.cache_read_observed_input_tokens) : "—";
+          const rate = model?.cache_read_observed_input_tokens ? percent(model.cache_read_tokens / model.cache_read_observed_input_tokens) : "-";
           const parts = [
             [t("settings.usage.totalTokens"), `${display(tokens)} (${percent(tokens / total)})`],
             [t("settings.usage.cacheHitRate"), rate],
@@ -146,7 +151,7 @@ export function TokenUsageModelTrend({ days, modelDays, models }: {
                 <span aria-hidden className={cn("size-2 shrink-0 rounded-sm", color(index))} /><span className="truncate">{label}</span>
               </span>
             </TooltipTrigger>
-            <TooltipContent className="max-w-[85vw] p-3">
+            <TooltipContent className="max-w-[85vw] select-none p-3">
               <p className="mb-2 break-all text-xs font-medium">{label}</p>
               <dl className="space-y-2">{parts.map(([name, value]) => <div key={name} className="flex justify-between gap-6 text-xs"><dt className="text-muted-foreground">{name}</dt><dd className="tabular-nums">{value}</dd></div>)}</dl>
             </TooltipContent>

@@ -2,7 +2,7 @@ import { Profiler, useCallback, useState } from "react";
 import { ThreadViewport } from "@/components/thread/ThreadViewport";
 import { SubagentTasksProvider } from "@/components/thread/SubagentTasks";
 import { useClient } from "@/providers/ClientProvider";
-import { useSessionHistory } from "@/hooks/useSessions";
+import { useSessionHistory } from "@/hooks/useSessionHistory";
 import { usePromptHistory } from "@/hooks/usePromptHistory";
 import type { UIMessage } from "@/lib/types";
 

@@ -176,3 +176,30 @@ def test_encode_recovery_state_reports_reply_preservation(preserved: bool) -> No
     assert payload["reply_preserved"] is preserved
     assert payload["status"] == "awaiting_user"
     assert payload["failure_error_kind"] == "connection"
+
+
+def test_encode_recovery_state_includes_failure_context_when_present() -> None:
+    payload = encode_recovery_state(
+        "chat-1",
+        RecoveryStateEvent(
+            status="awaiting_user",
+            recovery_id="recovery-1",
+            reason="model_request_failed",
+            failure_error_kind="authentication",
+            failure_provider="openai",
+            failure_model="openai/gpt-4o",
+            failure_detail="401 Incorrect API key provided",
+        ),
+    )
+    assert payload == {
+        "event": "recovery_state",
+        "chat_id": "chat-1",
+        "status": "awaiting_user",
+        "recovery_id": "recovery-1",
+        "attempts": 0,
+        "reason": "model_request_failed",
+        "failure_error_kind": "authentication",
+        "failure_provider": "openai",
+        "failure_model": "openai/gpt-4o",
+        "failure_detail": "401 Incorrect API key provided",
+    }

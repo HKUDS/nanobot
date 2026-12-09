@@ -41,13 +41,15 @@ describe("UI shape system", () => {
     render(
       <>
         <Button>Continue</Button>
+        <Button size="sm" className="rounded-full">Save</Button>
         <Input aria-label="Name" />
         <Textarea aria-label="Description" />
       </>,
     );
 
     expect(screen.getByRole("button", { name: "Continue" })).toHaveClass("rounded-control");
-    expect(screen.getByRole("textbox", { name: "Name" })).toHaveClass("rounded-full");
+    expect(screen.getByRole("button", { name: "Save" })).toHaveClass("rounded-full", "px-4");
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveClass("rounded-full", "px-4");
     expect(screen.getByRole("textbox", { name: "Description" })).toHaveClass(
       "rounded-control",
     );

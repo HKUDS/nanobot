@@ -1,5 +1,16 @@
 import { useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
-import { AlertCircle, Check, ChevronDown, ExternalLink, Info, Loader2, MoreHorizontal, Plus, RefreshCw, Unplug } from "lucide-react";
+import {
+  AlertCircle,
+  Check,
+  ChevronDown,
+  ExternalLink,
+  Info,
+  Loader2,
+  MoreHorizontal,
+  Plus,
+  RefreshCw,
+  Unplug,
+} from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { channelTranslator } from "@/channel-plugins/i18n";

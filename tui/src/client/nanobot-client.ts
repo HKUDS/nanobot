@@ -1,3 +1,4 @@
+import { terminalLocale } from "../platform/locale"
 import { uploadAttachments, uploadCapability, isLocalAttachment, type AttachmentReference, type UploadCapability } from "../../../packages/client-events/attachments"
 import { DeliveryReceipts } from "../../../packages/client-events/delivery"
 import { isRecoveryState } from "../../../packages/client-events/notifications"
@@ -196,6 +197,7 @@ export class NanobotClient {
       content,
       turn_id: turnId,
       webui: true,
+      ...(content.trimStart().startsWith("/") ? { locale: terminalLocale() } : {}),
       ...(this.workspaceScope ? { workspace_scope: this.workspaceScope } : {}),
       ...(options.userShell ? { user_shell: true } : {}),
       ...(references?.length ? { media: references } : {}),
@@ -234,6 +236,16 @@ export class NanobotClient {
     this.write({ type: "set_workspace_scope", chat_id: this.chatId, workspace_scope: scope })
   }
 
+  async editMessage(sourceId: string, text: string, turnId: string): Promise<void> {
+    if (!this.chatId) throw new Error("chat is not ready")
+    const result = await this.requestMutation<unknown>("chat.edit", {
+      chat_id: this.chatId, source_id: sourceId, text, turn_id: turnId,
+    })
+    if (!isRecord(result) || result.accepted !== true || result.turn_id !== turnId) {
+      throw new Error("gateway returned an invalid edit receipt")
+    }
+  }
+
   updateRecovery(
     action: "continue" | "dismiss",
     chatId: string,
@@ -259,7 +271,7 @@ export class NanobotClient {
     })
   }
 
-  private requestMutation<T>(
+  requestMutation<T>(
     action: string,
     payload: Record<string, unknown> = {},
     timeoutMs = 20_000,
@@ -270,7 +282,7 @@ export class NanobotClient {
     if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
       return Promise.reject(new Error("gateway connection is not open"))
     }
-    const requestId = crypto.randomUUID()
+    const requestId = `tui-${crypto.randomUUID()}`
     const frame = JSON.stringify({
       type: "webui_request",
       request_id: requestId,
@@ -337,7 +349,13 @@ export class NanobotClient {
       clearTimeout(pending.timer)
       this.pendingMutations.delete(response.request_id)
       if (response.ok) pending.resolve(response.result)
-      else pending.reject(new Error(response.error?.message || "gateway request failed"))
+      else {
+        const message = response.error?.message || "gateway request failed"
+        const status = response.error?.status
+        const err = new Error(typeof status === "number" ? `HTTP ${status}: ${message}` : message)
+        if (typeof status === "number") (err as Error & { status?: number }).status = status
+        pending.reject(err)
+      }
       return
     }
     const event = decodeInboundEvent(value)

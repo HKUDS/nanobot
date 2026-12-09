@@ -62,6 +62,7 @@ export interface ThreadPaging {
   completedTurnIds: string[];
   completionIdsProvided: boolean;
   activeTurnId: string | null;
+  historyGeneration: string | null;
 }
 export interface ThreadRead {
   kind: "initial" | "latest" | "older";
@@ -80,7 +81,6 @@ export interface ThreadTranscriptSnapshot extends ThreadCheckpoint {
   revision: number;
   fragments: WebuiThreadPersistedPayload[];
   live: LiveContribution[];
-  historyGeneration: string | null;
   pendingFragmentGap: PendingFragmentGap | null;
   withdrawnSources: Set<string>;
 }
@@ -142,11 +142,11 @@ function emptyPaging(): ThreadPaging {
   return { loading: false, loadingOlder: false, error: null, olderError: null,
     beforeCursor: null, hasMoreBefore: null, userMessageOffset: 0,
     forkBoundaryMessageCount: null, truncated: false, version: 0, lineage: 0,
-    hasPendingToolCalls: false, completedTurnIds: [], completionIdsProvided: false, activeTurnId: null };
+    hasPendingToolCalls: false, completedTurnIds: [], completionIdsProvided: false, activeTurnId: null, historyGeneration: null };
 }
 function textKey(text: TextSource): string {
-  return JSON.stringify([text.turn, text.phase, text.stream,
-    text.phase === "answer" && text.stream ? "wire" : text.after]);
+  const afterKey = text.phase === "answer" && text.stream ? "w" : (text.after === null ? "n" : String(text.after));
+  return `${text.turn}\0${text.phase}\0${text.stream}\0${afterKey}`;
 }
 function sameWire(a: TextSource, b: TextSource): boolean {
   return a.turn === b.turn && a.phase === b.phase && a.stream === b.stream;
@@ -241,7 +241,6 @@ export class ThreadTranscript {
   private knownTurns = new Set<string>();
   private fragments: WebuiThreadPersistedPayload[] = [];
   private live: LiveContribution[] = [];
-  private historyGeneration: string | null = null;
   private pendingFragmentGap: PendingFragmentGap | null = null;
   private withdrawnSources = new Set<string>();
   fragmentCompletedTurnIds: string[] = [];
@@ -256,13 +255,13 @@ export class ThreadTranscript {
     this.projection = checkpoint.projection;
     this.sideChannelTurnIds = checkpoint.sideChannelTurnIds;
     if (saved) {
+      this.projection.messages = this.messages.map((row) => row.announceStop ? { ...row, announceStop: undefined } : row);
       this.installed = copyMembers(saved.installed);
       this.textCoverage = saved.textCoverage.map(copyText);
       this.boundaries = new Map(saved.boundaries);
       this.knownTurns = new Set(saved.knownTurns);
       this.fragments = [...saved.fragments];
       this.live = this.recordLiveContributions ? [...saved.live] : [];
-      this.historyGeneration = saved.historyGeneration;
       this.pendingFragmentGap = saved.pendingFragmentGap ? { ...saved.pendingFragmentGap } : null;
       this.withdrawnSources = new Set(saved.withdrawnSources);
       this.paging = { ...saved.paging, loading: false, loadingOlder: false };
@@ -275,6 +274,15 @@ export class ThreadTranscript {
   }
 
   get messages(): UIMessage[] { return this.projection.messages; }
+  get liveRevision(): number { return this.revision; }
+
+  replayLiveAfter(revision: number, target: ThreadTranscript): void {
+    for (const entry of this.live) {
+      if (entry.revision <= revision) continue;
+      target.project(entry.event, { createId: () => crypto.randomUUID(), now: entry.now,
+        startSeq: entry.startSeq, sideChannel: entry.sideChannel });
+    }
+  }
   get modelRequests() { return this.projection.modelRequests; }
   get hasPendingFragmentGap(): boolean { return this.pendingFragmentGap !== null; }
 
@@ -332,7 +340,7 @@ export class ThreadTranscript {
       || event.event === "reasoning_delta" || event.event === "reasoning_end")) {
       const phase = event.event.startsWith("reasoning") ? "reasoning" : "answer";
       const stream = event.stream_id ?? "";
-      const boundaryKey = JSON.stringify([turn, phase, stream]);
+      const boundaryKey = `${turn}\0${phase}\0${stream}`;
       let after = "text_from_seq" in event && event.text_from_seq !== undefined ? event.text_from_seq - 1
         : phase === "answer" && stream ? 0
         : this.boundaries.get(boundaryKey) ?? (this.knownTurns.has(turn) ? 0 : null);
@@ -360,6 +368,7 @@ export class ThreadTranscript {
 
   represented(event: ThreadProjectionEvent): boolean {
     if (event.turn_id && event.turn_seq !== undefined && contains(this.installed.get(event.turn_id), event.turn_seq)) return true;
+    if (this.textCoverage.length === 0) return false;
     const { text } = this.describe(event);
     return text !== null && this.textCoverage.some((certificate) => coversText(certificate, text));
   }
@@ -376,10 +385,10 @@ export class ThreadTranscript {
       this.projection = projectThreadEvent(this.projection, event, options);
       return this.messages;
     }
-    const updatesInputMedia = event.event === "user_message" && !event.provenance?.session_message
-      && !!event.turn_id && !!event.media_urls?.length
+    const updatesInput = event.event === "user_message" && !event.provenance?.session_message
+      && !!event.turn_id && event.media_urls?.length
       && this.messages.some((message) => message.role === "user" && message.turnId === event.turn_id);
-    if (!options.persisted && !updatesInputMedia && this.represented(event)) return this.messages;
+    if (!options.persisted && !updatesInput && this.represented(event)) return this.messages;
     if (!event.projection_id && (!event.turn_id || event.turn_seq === undefined)) {
       event = { ...event, projection_id: options.createId() };
     }
@@ -479,7 +488,7 @@ export class ThreadTranscript {
     this.installUnit(unit);
     if (event.event === "user_message" && event.turn_id) this.knownTurns.add(event.turn_id);
     if (text?.end !== null && text?.end !== undefined) {
-      const key = JSON.stringify([text.turn, text.phase, text.stream]);
+      const key = `${text.turn}\0${text.phase}\0${text.stream}`;
       this.boundaries.set(key, Math.max(text.end, this.boundaries.get(key) ?? 0));
     }
     if (!options.persisted && this.recordLiveContributions) for (const contribution of options.contributions ?? [event]) {
@@ -519,8 +528,8 @@ export class ThreadTranscript {
     // The visible projection is retained until admission, including across cache restore.
     for (const event of joined.withdrawn) this.withdrawnSources.add(this.describe(event).source);
     this.pendingFragmentGap = gap;
-    this.historyGeneration = page.history_generation ?? this.historyGeneration;
     this.paging = { ...this.paging, loading: false, loadingOlder: false, error: null, olderError: null,
+      historyGeneration: page.history_generation ?? this.paging.historyGeneration,
       beforeCursor: page.before_cursor ?? null, hasMoreBefore: page.has_more_before === true, truncated: true,
       version: this.paging.version + (read.kind === "older" ? 0 : 1),
       lineage: this.paging.lineage + (read.kind === "older" ? 0 : 1) };
@@ -567,8 +576,8 @@ export class ThreadTranscript {
       return false;
     }
     const generation = body?.page?.history_generation ?? null;
-    const replacedHistory = generation !== null && this.historyGeneration !== null
-      && generation !== this.historyGeneration;
+    const replacedHistory = generation !== null && this.paging.historyGeneration !== null
+      && generation !== this.paging.historyGeneration;
     if (replacedHistory && (read.kind === "older" || this.live.length > 0 || this.revision > read.revision)) {
       this.finishRead(read, "History changed during loading");
       return false;
@@ -676,12 +685,71 @@ export class ThreadTranscript {
       return unit ? [unit] : [];
     }));
     const matches = matchUnits(candidate.units, this.units);
+    const channelAnswers = new Map<string, Unit>();
+    const channelActivity = new Map<string, Set<Unit>>();
+    const replacedChannelUnits = new Set<Unit>();
+    if (body?.sessionKey && !body.sessionKey.startsWith("websocket:")) {
+      // Channel history stores final replies and recorded tool names rather than
+      // live streamed records. A completed turn's canonical answer replaces its
+      // streamed answer and retires live activity/reasoning rows for that turn.
+      for (const event of body.events) {
+        if (event.event !== "message" || event.turn_seq !== undefined) continue;
+        const unit = candidate.bySource.get(candidate.describe(event).source);
+        if (!unit) continue;
+        const turns = new Set<string>();
+        if (event.turn_id && completed.has(event.turn_id)) turns.add(event.turn_id);
+        for (const input of event.response_input_ids ?? []) {
+          if (!input.startsWith("user:")) continue;
+          const turn = input.slice("user:".length);
+          if (completed.has(turn)) turns.add(turn);
+        }
+        if (!turns.size) continue;
+        if (!event.kind) {
+          for (const turn of turns) channelAnswers.set(turn, unit);
+        } else if (event.kind === "tool_hint") {
+          for (const turn of turns) {
+            const set = channelActivity.get(turn) ?? new Set<Unit>();
+            set.add(unit);
+            channelActivity.set(turn, set);
+          }
+        }
+      }
+      if (channelAnswers.size) for (const row of this.messages) {
+        if (!row.turnId) continue;
+        const answer = channelAnswers.get(row.turnId);
+        const old = this.byRow.get(row.id);
+        if (!answer || !old) continue;
+        if (row.role === "assistant" && !row.kind && row.turnPhase === "answer") {
+          if (old.rows.size !== 1) continue;
+          replacedChannelUnits.add(old);
+          matches.byOld.set(old, new Set([answer]));
+          const previous = matches.byNew.get(answer) ?? new Set<Unit>();
+          previous.add(old);
+          matches.byNew.set(answer, previous);
+        } else if (
+          (row.role === "tool" && row.kind === "trace")
+          || (row.role === "assistant" && !row.kind && row.turnPhase === "reasoning")
+        ) {
+          replacedChannelUnits.add(old);
+          const targets = channelActivity.get(row.turnId) ?? new Set([answer]);
+          const oldMatches = matches.byOld.get(old) ?? new Set<Unit>();
+          for (const target of targets) {
+            oldMatches.add(target);
+            const previous = matches.byNew.get(target) ?? new Set<Unit>();
+            previous.add(old);
+            matches.byNew.set(target, previous);
+          }
+          matches.byOld.set(old, oldMatches);
+        }
+      }
+    }
+    const isCovered = (unit: Unit) => replacedChannelUnits.has(unit) || this.unitCovered(unit, candidate);
     const overlaps = new Set([...withdrawn, ...matches.byOld.keys()]);
     const firstOverlap = this.messages.findIndex((row) => overlaps.has(this.byRow.get(row.id)!));
     const windowRows = new Set(this.messages.slice(Math.max(0, firstOverlap)).map((row) => row.id));
     const received = replacedHistory ? [] : Array.from(this.units).filter((unit) => unit.received > 0
       && Array.from(unit.rows).some((id) => windowRows.has(id)));
-    const protectedUnits = received.filter((unit) => !this.unitCovered(unit, candidate));
+    const protectedUnits = received.filter((unit) => !isCovered(unit));
     const newTail = read.empty && protectedUnits.length > 0
       && protectedUnits.every((unit) => unit.received > read.revision);
     const appendedInputs = this.messages.filter((row) => row.role === "user" && row.turnId
@@ -741,7 +809,7 @@ export class ThreadTranscript {
     const replaced = new Set<Unit>();
     for (const old of this.units) if ((reset && !protectedUnits.includes(old))
       || ((withdrawn.has(old) || Array.from(matches.byOld.get(old) ?? []).some((unit) => admitted.has(unit)))
-        && (old.received === 0 || this.unitCovered(old, candidate)))) replaced.add(old);
+        && (old.received === 0 || isCovered(old)))) replaced.add(old);
     const previousCount = this.messages.length;
     const firstReplaced = this.messages.findIndex((row) => replaced.has(this.byRow.get(row.id)!));
     const prefix = read.kind !== "older" && !reset && firstReplaced > 0
@@ -781,8 +849,9 @@ export class ThreadTranscript {
     for (const [turn, snapshot] of candidate.modelRequests) {
       modelRequests.set(turn, reconcileModelRequest(modelRequests.get(turn), snapshot));
     }
-    const oldActive = this.projection.activeAssistantId;
-    const activeReplaced = !!joined && !!oldActive && replaced.has(this.byRow.get(oldActive)!);
+    const activeUnit = this.byRow.get(this.projection.activeAssistantId ?? "");
+    const activeReplaced = !!activeUnit && replaced.has(activeUnit)
+      && (!!joined || replacedChannelUnits.has(activeUnit));
     const adoptProjection = (fullyAdopt || replacedHistory) && read.kind !== "older";
     this.projection = adoptProjection
       ? { ...candidate.projection, messages: nextMessages, modelRequests,
@@ -837,9 +906,16 @@ export class ThreadTranscript {
       if (event.input_id) confirmedInputs.add(`id:${event.input_id}`);
       if (event.provenance?.session_message?.message_id) confirmedInputs.add(`message:${event.provenance.session_message.message_id}`);
     }
+    const admittedChannelTurns = new Set(Array.from(channelAnswers)
+      .filter(([, unit]) => admitted.has(unit)).map(([turn]) => turn));
     this.live = this.live.filter(({ event }) => !(event.event === "user_message"
       && ((event.input_id && confirmedInputs.has(`id:${event.input_id}`))
         || (event.provenance?.session_message?.message_id && confirmedInputs.has(`message:${event.provenance.session_message.message_id}`))))
+      && !(event.turn_id && admittedChannelTurns.has(event.turn_id)
+        && (event.event === "delta" || event.event === "stream_end"
+          || event.event === "reasoning_delta" || event.event === "reasoning_end"
+          || event.event === "file_edit"
+          || (event.event === "message" && (!event.kind || event.kind === "tool_hint" || event.kind === "reasoning"))))
       && !this.represented(event));
     if (adoptProjection) {
       this.boundaries = new Map(candidate.boundaries);
@@ -847,7 +923,7 @@ export class ThreadTranscript {
     }
     for (const row of nextMessages) if (row.role === "user" && row.turnId) this.knownTurns.add(row.turnId);
     for (const unit of admitted) for (const text of unit.text) {
-      const key = JSON.stringify([text.turn, text.phase, text.stream]);
+      const key = `${text.turn}\0${text.phase}\0${text.stream}`;
       const end = candidate.boundaries.get(key);
       if (end !== undefined && contains(unit.members.get(text.turn), end)) {
         this.boundaries.set(key, Math.max(end, this.boundaries.get(key) ?? 0));
@@ -892,7 +968,7 @@ export class ThreadTranscript {
     }
     const retainedRows = new Set(nextMessages.map((row) => row.id));
     const retainedBoundaries = new Set(Array.from(this.units).flatMap((unit) => unit.text
-      .map((text) => JSON.stringify([text.turn, text.phase, text.stream]))));
+      .map((text) => `${text.turn}\0${text.phase}\0${text.stream}`)));
     this.knownTurns = new Set(Array.from(this.knownTurns).filter((turn) => retainedTurns.has(turn)));
     this.boundaries = new Map(Array.from(this.boundaries).filter(([key]) => retainedBoundaries.has(key)));
     this.sideChannelTurnIds = new Set(Array.from(this.sideChannelTurnIds).filter((turn) => retainedTurns.has(turn)));
@@ -910,8 +986,8 @@ export class ThreadTranscript {
     if (reset) this.fragments = [];
     if (joined) this.fragments = joined.pages;
     if (pending && !hasGap) this.pendingFragmentGap = null;
-    if (generation !== null) this.historyGeneration = generation;
     this.paging = { ...this.paging, loading: false, loadingOlder: false, error: null,
+      historyGeneration: generation ?? this.paging.historyGeneration,
       olderError: read.kind !== "older" && !reset
         && (preserveFrontier || this.paging.beforeCursor === page?.before_cursor) ? this.paging.olderError : null,
       beforeCursor: preserveFrontier ? this.paging.beforeCursor : page?.before_cursor ?? null,
@@ -964,7 +1040,6 @@ export class ThreadTranscript {
       installed: copyMembers(this.installed), textCoverage: this.textCoverage.map(copyText),
       boundaries: new Map(this.boundaries), knownTurns: new Set(this.knownTurns),
       paging: { ...this.paging }, revision: this.revision, fragments: [...this.fragments], live: [...this.live],
-      historyGeneration: this.historyGeneration,
       pendingFragmentGap: this.pendingFragmentGap ? { ...this.pendingFragmentGap } : null,
       withdrawnSources: new Set(this.withdrawnSources) };
   }

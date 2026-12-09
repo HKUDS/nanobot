@@ -17,8 +17,9 @@ const PARAMETER_FIELDS = [
 
 export type RequestParameterDraft = Pick<ProviderForm, "extraHeaders" | "extraQuery" | "extraBody">;
 
-function parameterSummary(value: string, inherit: boolean, t: TFunction): string {
-  const parsed = parseProviderObject(value);
+const SECRET_MASK = "••••••••";
+
+function parameterSummary(parsed: ReturnType<typeof parseProviderObject>, inherit: boolean, t: TFunction): string {
   if (parsed && !Object.keys(parsed).length) {
     return t(inherit ? "settings.providers.useProviderSettings" : "settings.values.notConfigured");
   }
@@ -44,9 +45,11 @@ export function ProviderParameterFields({ fields, form, onChange, onSave, inheri
     <div className="min-w-0 overflow-hidden rounded-floating border border-border/60 md:col-span-2">
       {visible.map((item) => {
         const title = t(item.titleKey);
+        const parsedValue = parseProviderObject(form[item.formKey]);
         return (
           <SettingsTextEditor key={item.field} title={title}
             disabled={disabled}
+            saveUnchanged={!!onSave && item.field !== "extra_body" && Object.values(parsedValue ?? {}).includes(SECRET_MASK)}
             saveLabel={draft ? t("settings.providers.applyToDraft") : undefined}
             description={draft ? t("settings.providers.draftHint") : undefined}
             value={form[item.formKey]} placeholder={item.placeholder}
@@ -63,7 +66,7 @@ export function ProviderParameterFields({ fields, form, onChange, onSave, inheri
               } catch (error) {
                 // The gateway alone can tell whether a mask has a saved value to retain.
                 if (item.field !== "extra_body" && error instanceof ApiError && error.status === 400
-                  && Object.entries(parsed).some(([key, entry]) => entry === "••••••••"
+                  && Object.entries(parsed).some(([key, entry]) => entry === SECRET_MASK
                     && error.message === `${item.field}.${key}: Input should be a valid string`)) {
                   throw new Error(t("settings.providers.maskedSecretMissing"), { cause: error });
                 }
@@ -73,7 +76,7 @@ export function ProviderParameterFields({ fields, form, onChange, onSave, inheri
             trigger={
               <button type="button" className="settings-hover flex min-h-12 w-full items-center gap-3 border-b border-border/60 px-3 py-3 text-left text-[13px] leading-5 last:border-b-0">
                 <span className="min-w-0 flex-1 font-medium">{title}</span>
-                <span className="min-w-0 text-right text-muted-foreground">{parameterSummary(form[item.formKey], inherit, t)}</span>
+                <span className="min-w-0 text-right text-muted-foreground">{parameterSummary(parsedValue, inherit, t)}</span>
                 <span className="shrink-0 text-muted-foreground">{t("settings.actions.edit")}</span>
               </button>
             }

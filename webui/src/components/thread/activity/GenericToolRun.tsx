@@ -1,18 +1,20 @@
 import {
+  AlertCircle,
+  AutomationsIcon,
+  ConversationIcon,
   DelegationIcon,
+  FileListIcon,
+  FileReadIcon,
+  FileSearch,
+  GoalIcon,
+  ImageGenerationIcon,
+  MemoryIcon,
+  StopIcon,
   TaskInspectIcon,
   TaskMessageIcon,
-  StopIcon,
-  ImageGenerationIcon,
-  ConversationIcon,
-  AutomationsIcon,
-  GoalIcon,
-  FileReadIcon,
-  FileListIcon,
-  MemoryIcon,
   ToolRunIcon,
-} from "@/components/icons/product-icons";
-import { AlertCircle, FileSearch, type LucideIcon } from "lucide-react";
+  type IconComponent,
+} from "@/icons";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -30,7 +32,7 @@ interface GenericToolRunModel {
   label: string;
   detail: string;
   aside: string;
-  icon: LucideIcon;
+  icon: IconComponent;
 }
 
 export function GenericToolRun({ items }: { items: GenericToolRunItem[] }) {
@@ -58,7 +60,7 @@ function buildModel(items: GenericToolRunItem[], t: ReturnType<typeof useTransla
   };
 }
 
-function activityIcon(family: ToolFamily, item: GenericToolRunItem | undefined): LucideIcon {
+function activityIcon(family: ToolFamily, item: GenericToolRunItem | undefined): IconComponent {
   const name = item?.trace.name;
   const action = item?.trace.fields.find((field) => field.key === "action")?.value.toLowerCase();
   if (name === "spawn") return DelegationIcon;

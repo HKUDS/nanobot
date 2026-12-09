@@ -26,6 +26,7 @@ _BLOCKED_NETWORKS = [
 ]
 
 _URL_RE = re.compile(r"https?://[^\s\"'`;|<>]+", re.IGNORECASE)
+_URL_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _allowed_networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
 
 
@@ -95,6 +96,10 @@ def resolve_url_target(
     resolved_ips contains the public IPs that were validated for this URL, or
     is empty when an unresolved hostname is delegated to a trusted proxy.
     """
+    # urlparse silently strips some control characters.
+    if _URL_CONTROL_RE.search(url):
+        return False, "Invalid URL: control characters are not allowed", ()
+
     try:
         p = urlparse(url)
     except Exception as e:
@@ -108,6 +113,8 @@ def resolve_url_target(
     hostname = p.hostname
     if not hostname:
         return False, "Missing hostname", ()
+    if any(char.isspace() for char in hostname):
+        return False, "Invalid hostname: whitespace is not allowed", ()
 
     try:
         infos = socket.getaddrinfo(hostname, None, socket.AF_UNSPEC, socket.SOCK_STREAM)
@@ -143,9 +150,9 @@ def resolve_url_target(
     return True, "", tuple(dict.fromkeys(str(_normalize_addr(addr)) for addr in addrs))
 
 
-def validate_url_target(url: str, *, allow_loopback: bool = False) -> tuple[bool, str]:
+def validate_url_target(url: str, *, allow_loopback: bool = False, trust_remote_dns: bool = False) -> tuple[bool, str]:
     """Validate a URL is safe to fetch: scheme, hostname, and resolved IPs."""
-    ok, error, _ = resolve_url_target(url, allow_loopback=allow_loopback)
+    ok, error, _ = resolve_url_target(url, allow_loopback=allow_loopback, trust_remote_dns=trust_remote_dns)
     return ok, error
 
 
@@ -260,6 +267,43 @@ class UnsafeURLRequestError(httpx.RequestError):
     """Raised when an outgoing request is rejected by URL safety validation."""
 
 
+def _is_public_unicast(ip: str) -> bool:
+    addr = _normalize_addr(ipaddress.ip_address(ip))
+    if isinstance(addr, ipaddress.IPv6Address):
+        # Only native global unicast, not translated/tunneled IPv4 targets.
+        if addr.packed[0] >> 5 != 1 or addr.sixtofour or addr.teredo:
+            return False
+    return addr.is_global and not addr.is_multicast and not addr.is_reserved
+
+
+async def _require_public_ips(request: httpx.Request) -> tuple[str, ...]:
+    ok, error, ips = await asyncio.to_thread(resolve_url_target, str(request.url))
+    if not ok:
+        raise UnsafeURLRequestError(error, request=request)
+    # A tool whitelist is not authorization for public-only callers. Reject
+    # mixed answers and require a local DNS answer even for proxied requests.
+    if not ips or not all(_is_public_unicast(ip) for ip in ips):
+        raise UnsafeURLRequestError("Public addresses required", request=request)
+    return ips
+
+
+class PublicProxyTransport(httpx.AsyncHTTPTransport):
+    """Public targets via an explicit trusted proxy (which owns final DNS/egress)."""
+
+    def __init__(self, proxy: str) -> None:
+        try:
+            super().__init__(proxy=httpx.Proxy(proxy), trust_env=False)
+        except ImportError as exc:
+            raise ValueError("Configured proxy transport is unavailable") from exc
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        await _require_public_ips(request)
+        # Keep the original authority for HTTP forwarding, CONNECT, SOCKS,
+        # Host and TLS certificate verification. Local pinning cannot constrain
+        # a proxy's resolver; it must enforce public-only egress on its side.
+        return await super().handle_async_request(request)
+
+
 class PinnedDNSAsyncTransport(httpx.AsyncBaseTransport):
     """HTTPX transport that pins each request to the IPs validated for its URL."""
 
@@ -270,15 +314,20 @@ class PinnedDNSAsyncTransport(httpx.AsyncBaseTransport):
         *,
         allow_loopback: bool = False,
         inner: httpx.AsyncBaseTransport | None = None,
+        public_only: bool = False,
     ) -> None:
+        self._public_only = public_only
         self._allow_loopback = allow_loopback
         self._inner = inner or httpx.AsyncHTTPTransport()
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         url = str(request.url)
-        ok, error, resolved_ips = resolve_url_target(url, allow_loopback=self._allow_loopback)
-        if not ok:
-            raise UnsafeURLRequestError(error, request=request)
+        if self._public_only:
+            resolved_ips = await _require_public_ips(request)
+        else:
+            ok, error, resolved_ips = await asyncio.to_thread(resolve_url_target, url, allow_loopback=self._allow_loopback)
+            if not ok:
+                raise UnsafeURLRequestError(error, request=request)
         async with self._resolver_lock:
             with pin_resolved_url_dns(url, resolved_ips):
                 return await self._inner.handle_async_request(request)

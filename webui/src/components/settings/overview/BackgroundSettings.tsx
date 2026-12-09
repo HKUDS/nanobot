@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type CSSProperties } from "react";
-import { ImagePlus } from "lucide-react";
+import { ImagePlus, ImagePlusLargeIcon } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
@@ -81,7 +81,7 @@ export function BackgroundSettings() {
             <ImagePlus className="h-3.5 w-3.5" aria-hidden />
             {t("settings.appearance.backgroundReplace")}
           </span> : <span className="background-settings-empty">
-            <ImagePlus className="h-6 w-6" aria-hidden />
+            <ImagePlusLargeIcon className="h-6 w-6" aria-hidden />
             <span>{t("settings.appearance.backgroundChoose")}</span>
           </span>}
         </button>

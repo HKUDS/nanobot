@@ -1,5 +1,6 @@
 import type { OutboundMedia } from "../client"
-import type { LocalAttachment } from "../../../packages/client-events/attachments"
+import { attachmentLabelRanges, attachmentReferences, type LocalAttachment } from "../../../packages/client-events/attachments"
+import { replaceTextRange, snapshotEditRange } from "../../../packages/client-events/text-edit"
 
 const LARGE_PASTE_CHARS = 1_000
 const LARGE_PASTE_LINES = 10
@@ -28,11 +29,12 @@ interface DraftImage {
   dataUrl: string
   mimeType: keyof typeof IMAGE_EXTENSIONS
 }
+type DraftMedia = OutboundMedia & { kind: LocalAttachment["kind"]; uses: number }
 
 /** Keeps large pasted text and image payloads out of the editable composer surface. */
 export class ComposerDraft {
   private readonly pastes = new Map<string, string>()
-  private readonly images = new Map<string, OutboundMedia & { kind: LocalAttachment["kind"] }>()
+  private images = new Map<string, DraftMedia>()
 
   get imageCount(): number {
     return this.images.size
@@ -63,7 +65,8 @@ export class ComposerDraft {
 
   private nextImageIndex(visible: string): number {
     let index = 1
-    while (this.imageLabelInUse(`[Image #${index}]`, visible)) index += 1
+    while (this.imageLabelInUse(`[Image #${index}]`, visible)
+      || [...this.images.keys()].some(label => label.startsWith(`[Image #${index}:`))) index += 1
     return index
   }
 
@@ -72,7 +75,7 @@ export class ComposerDraft {
     const index = this.nextImageIndex(visible)
     const label = `[Image #${index}]`
     this.images.set(label, {
-      kind: "image",
+      kind: "image", uses: 1,
       data_url: image.dataUrl,
       name: `clipboard-image-${index}.${IMAGE_EXTENSIONS[image.mimeType]}`,
     })
@@ -80,16 +83,19 @@ export class ComposerDraft {
   }
 
   localFile(file: LocalAttachment, visible = ""): PasteInsertion | null {
+    for (const [label, item] of this.images) {
+      if (item.path !== file.path) continue
+      item.uses += 1
+      return { text: label, compacted: true, description: label.slice(1, -1) }
+    }
     const current = [...this.images.values()]
     if (file.kind === "video"
       ? current.some((item) => item.kind === "video")
       : current.filter((item) => item.kind !== "video").length >= MAX_DRAFT_IMAGES) return null
-    const prefix = file.kind === "video" ? "Video" : file.kind === "image" ? "Image" : "File"
-    let index = 1
-    let label = `[${prefix} #${index}: ${file.name}]`
-    while (this.imageLabelInUse(label, visible)) label = `[${prefix} #${++index}: ${file.name}]`
-    this.images.set(label, { kind: file.kind, path: file.path, name: file.name })
-    return { text: `${label} `, compacted: true, description: label.slice(1, -1) }
+    const label = attachmentReferences([...current, file]).at(-1)!.label
+    if (this.imageLabelInUse(label, visible)) throw new Error("Attachment label already appears in the draft. Edit the text and paste the path again.")
+    this.images.set(label, { kind: file.kind, path: file.path, name: file.name, uses: 1 })
+    return { text: label, compacted: true, description: label.slice(1, -1) }
   }
 
   private expandPastes(visible: string): string {
@@ -98,20 +104,19 @@ export class ComposerDraft {
     return expanded
   }
 
-  private labelOccurrences(content: string, label: string): number {
-    return content.split(label).length - 1
+  imagePlaceholderRanges(visible: string) {
+    return [...attachmentLabelRanges(visible, [...this.images.keys()])]
   }
 
-  imagePlaceholderRanges(visible: string): Array<{ start: number; end: number }> {
-    const ranges: Array<{ start: number; end: number }> = []
-    for (const label of this.images.keys()) {
-      let start = visible.indexOf(label)
-      while (start >= 0) {
-        ranges.push({ start, end: start + label.length })
-        start = visible.indexOf(label, start + label.length)
-      }
+  private labelSlots(text: string) {
+    const slots = new Map<DraftMedia, { start: number; end: number; count: number }>()
+    for (const { label, start, end } of this.imagePlaceholderRanges(text)) {
+      const item = this.images.get(label)!
+      const slot = slots.get(item)
+      if (slot) slot.count++
+      else slots.set(item, { start, end, count: 1 })
     }
-    return ranges.sort((left, right) => left.start - right.start)
+    return slots
   }
 
   snapImageCursor(visible: string, cursor: number, previousCursor: number): number {
@@ -133,78 +138,71 @@ export class ComposerDraft {
     return direction < 0 ? range.start : range.end
   }
 
-  reconcileImageEdit(
-    previous: string,
-    value: string,
-    cursor: number,
-  ): DraftEditReconciliation {
-    let oldStart = 0
-    const sharedLength = Math.min(previous.length, value.length)
-    while (oldStart < sharedLength && previous[oldStart] === value[oldStart]) oldStart += 1
-
-    let oldEnd = previous.length
-    let newEnd = value.length
-    while (
-      oldEnd > oldStart
-      && newEnd > oldStart
-      && previous[oldEnd - 1] === value[newEnd - 1]
-    ) {
-      oldEnd -= 1
-      newEnd -= 1
+  reconcileImageEdit(previous: string, value: string, cursor: number): DraftEditReconciliation {
+    if (!this.images.size) return { value, cursor, removedImages: this.prune(value) }
+    const change = snapshotEditRange(previous, value, cursor)
+    const ranges = this.imagePlaceholderRanges(previous).filter(r => change.start < r.end && change.end > r.start)
+    let edit = { value, cursor }
+    if (ranges.length) {
+      const start = Math.min(change.start, ranges[0]!.start)
+      const end = Math.max(change.end, ranges.at(-1)!.end)
+      edit = replaceTextRange(previous, { start, end }, value.slice(change.start, change.nextEnd))
     }
-
-    const ranges = this.imagePlaceholderRanges(previous).filter(({ start, end }) => (
-      oldStart === oldEnd
-        ? oldStart > start && oldStart < end
-        : oldStart < end && oldEnd > start
-    ))
-    if (!ranges.length) return { value, cursor, removedImages: [] }
-
-    const replaceStart = Math.min(oldStart, ...ranges.map((range) => range.start))
-    const replaceEnd = Math.max(oldEnd, ...ranges.map((range) => range.end))
-    const inserted = value.slice(oldStart, newEnd)
-    const reconciled = previous.slice(0, replaceStart) + inserted + previous.slice(replaceEnd)
-    const missing = [...this.images.keys()].filter((label) => !reconciled.includes(label))
-    for (const label of missing) this.images.delete(label)
-    return {
-      value: reconciled,
-      cursor: replaceStart + inserted.length,
-      removedImages: missing.map((label) => label.slice(1, -1)),
+    const removedImages = this.prune(edit.value)
+    if ((removedImages.length || [...this.images.keys()].some(label => !previous.includes(label)))
+      && [...this.images.values()].some(item => item.path)) {
+      // The editor, not Send, updates slot numbers when an attachment is removed.
+      const slots = attachmentReferences([...this.images.values()])
+      const changes = new Map<string, string>()
+      const entries = [...this.images].map(([label, item], i): [string, DraftMedia] => {
+        const slot = slots[i]!
+        const bare = `[Image #${slot.number}]`
+        // A clipboard label may have skipped a number that the user typed literally.
+        const next = item.path || (!this.images.has(bare) && this.imageLabelInUse(bare, edit.value)) ? slot.label : bare
+        if (next !== label) changes.set(label, next)
+        return [next, item]
+      })
+      if (changes.size) {
+        for (const range of this.imagePlaceholderRanges(edit.value).reverse()) {
+          const next = changes.get(range.label)
+          if (next) edit = replaceTextRange(edit.value, range, next, edit.cursor)
+        }
+        this.images = new Map(entries)
+      }
     }
+    return { ...edit, removedImages }
   }
 
-  hasImageLabelConflict(visible: string): boolean {
-    const expanded = this.expandPastes(visible)
-    return [...this.images.keys()]
-      .some((label) => this.labelOccurrences(expanded, label) !== 1)
-  }
-
-  expand(visible: string): string {
-    let expanded = this.expandPastes(visible)
-    for (const label of this.images.keys()) {
-      if (this.labelOccurrences(expanded, label) === 1) expanded = expanded.replace(label, "")
+  project(visible: string) {
+    const displayContent = this.expandPastes(visible)
+    const slots = this.labelSlots(displayContent)
+    const labelConflict = [...this.images.values()].some(item => slots.get(item)?.count !== item.uses)
+    const mentioned = [...slots.keys()]
+    // Local-file numbers follow attachment order; clipboard-only messages follow text order.
+    const ordered = mentioned.some(item => item.path) ? [...this.images.values()].filter(item => slots.has(item)) : mentioned
+    const media = ordered.map(({ kind: _kind, uses: _uses, ...item }) => item)
+    let content = displayContent
+    for (const [item, { start, end, count }] of [...slots].reverse()) {
+      if (count === 1 && !item.path) content = content.slice(0, start) + content.slice(end)
     }
-    return expanded
+    return { content, displayContent, media, labelConflict }
   }
 
-  display(visible: string): string {
-    return this.expandPastes(visible)
-  }
-
-  media(visible: string): OutboundMedia[] {
-    return [...this.images]
-      .filter(([label]) => visible.includes(label))
-      .sort(([left], [right]) => visible.indexOf(left) - visible.indexOf(right))
-      .map(([, { kind: _kind, ...media }]) => media)
-  }
-
-  prune(visible: string): void {
+  prune(visible: string): string[] {
     for (const label of this.pastes.keys()) {
       if (!visible.includes(label)) this.pastes.delete(label)
     }
-    for (const label of this.images.keys()) {
-      if (!visible.includes(label)) this.images.delete(label)
+    const removed: string[] = []
+    const slots = this.labelSlots(visible)
+    for (const [label, item] of this.images) {
+      const count = slots.get(item)?.count
+      if (count) item.uses = Math.min(item.uses, count)
+      else {
+        this.images.delete(label)
+        removed.push(label.slice(1, -1))
+      }
     }
+    return removed
   }
 
   clear(): void {

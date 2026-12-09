@@ -4,8 +4,10 @@ import time
 from contextlib import closing
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+from urllib.parse import urlsplit
 
 import pytest
+from PIL import Image
 from websockets.datastructures import Headers
 from websockets.http11 import Request
 
@@ -57,8 +59,29 @@ def _stored_records(sessions):
 
 
 @pytest.mark.asyncio
+async def test_inline_image_and_attachment_share_a_sized_url_live_and_in_history(history, tmp_path, monkeypatch):
+    source = tmp_path / "plot.png"
+    Image.new("RGB", (13, 7)).save(source)
+    gateway, channel = _gateway(history, tmp_path, monkeypatch)
+    ws = AsyncMock()
+    channel._attach(ws, "images")
+    metadata = await history.metadata("images", {WEBUI_TURN_METADATA_KEY: "turn-one"})
+    await gateway.transcripts.append_user_message("images", "draw it", metadata=metadata)
+    await channel.send(OutboundMessage(
+        channel="websocket", chat_id="images", content="![plot](plot.png)", media=[str(source)], metadata=metadata,
+    ))
+
+    live = next(event for event in _frames(ws) if event["event"] == "message")
+    replay = next(event for event in (await _http_thread(gateway, "images"))["events"] if event["event"] == "message")
+    url = live["media_urls"][0]["url"]
+    assert urlsplit(url).fragment == "nb-size=13x7"
+    assert replay["media_urls"][0]["url"] == url
+    assert live["text"] == replay["text"] == f"![plot]({url})"
+
+
+@pytest.mark.asyncio
 async def test_signed_snapshots_survive_http_pagination_and_restart_without_rewriting_history(history, tmp_path, monkeypatch):
-    (tmp_path / "diagram.png").write_bytes(b"\x89PNG\r\n\x1a\nimage")
+    Image.new("RGB", (18, 5)).save(tmp_path / "diagram.png")
     gateway, channel = _gateway(history, tmp_path, monkeypatch)
     ws = AsyncMock()
     channel._attach(ws, "snapshots")
@@ -103,7 +126,9 @@ async def test_signed_snapshots_survive_http_pagination_and_restart_without_rewr
         (row["stream_id"], row["turn_seq"], row["text"]) for row in ends
     ]
     signed_url = first["text"].split("(", 1)[1].split(")", 1)[0]
-    _, _, _, signature, signed_payload = signed_url.split("/")
+    parsed = urlsplit(signed_url)
+    assert parsed.fragment == "nb-size=18x5"
+    _, _, _, signature, signed_payload = parsed.path.split("/")
     assert gateway.media.serve_signed_media(signature, signed_payload).status_code == 200
 
     monkeypatch.setattr(transcript, "_MAX_TRANSCRIPT_PAGE_RECORDS", 2)

@@ -199,7 +199,7 @@ def _worker_archive(path: Path) -> str:
     # handing off to its runtime. Keep only the copied stdlib helpers in this
     # private namespace; intentional application imports retain `nanobot`.
     modules = ("update_worker", "update_uv", "update_process", "update_backup", "update_fallback",
-               "update_restart", "data_access", "installation_lock", "utils.atomic_file")
+               "update_restart", "data_access", "installation_lock", "utils.atomic_file", "utils.windows_security")
     with ZipFile(path, "x") as bundle:
         files = {"__main__.py": b"from _nanobot_update.update_worker import main\nmain()\n",
                  "_nanobot_update/__init__.py": b"", "_nanobot_update/utils/__init__.py": b""}
@@ -591,7 +591,9 @@ def _spawn_worker(directory: Path, spec: WorkerSpec, *, handoff: bool = False,
     else:
         command.extend(["--handoff", str(directory)] if handoff else [str(directory)])
     if os.name == "nt":
+        # Give descendants a windowless console to inherit. DETACHED_PROCESS leaves
+        # the worker without a console, so Windows opens one for its first console child.
         return subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                cwd=directory, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS)
+                                cwd=directory, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW)
     return subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                             cwd=directory, start_new_session=True)

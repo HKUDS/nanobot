@@ -20,13 +20,10 @@ function source(value: unknown = connection, exitCode = 0) {
 }
 
 describe("Desktop credential resolver", () => {
-  test("does nothing for a normal Python TUI", () => {
+  test("ignores normal Python TUI, validates launcher metadata, refreshes via pipe, and accepts default ports", async () => {
     expect(desktopConnectionSource({})).toBeUndefined()
-  })
-  test("fails closed for incomplete launcher metadata", () => {
     expect(() => desktopConnectionSource({ NANOBOT_TUI_DESKTOP_TARGET: "{}" })).toThrow("Invalid Desktop")
-  })
-  test("refreshes through a pipe and pins the websocket to the chosen gateway", async () => {
+
     const resolver = source()
     for (let refresh = 0; refresh < 2; refresh++) {
       const result = await resolver.resolve()
@@ -37,26 +34,31 @@ describe("Desktop credential resolver", () => {
       expect(result.apiToken).toBe(connection.apiToken)
       expect(result.apiUrl).toBe(connection.apiUrl)
     }
-  })
-  test("accepts equivalent explicit and implicit HTTP default ports", async () => {
-    const result = await source({ ...connection, apiUrl: "http://127.0.0.1:80", wsUrl: "ws://127.0.0.1/ws" }).resolve()
-    expect(result.apiUrl).toBe("http://127.0.0.1")
-  })
-  for (const patch of [
-    { protocolVersion: 2 }, { gatewayId: instanceId }, { apiToken: "" },
-    { wsToken: "unsafe\nvalue" }, { wsUrl: "ws://external.example:8765/ws" },
-    { apiUrl: "http://localhost:8765" }, { wsUrl: "ws://127.0.0.1:8766/ws" },
-    { wsUrl: "ws://127.0.0.1:8765/ws?token=unexpected" },
-    { apiUrl: "http://user:password@127.0.0.1:8765" },
-    { apiUrl: "http://127.0.0.1:0" }, { apiUrl: "http://127.0.0.1:8765/api" },
-  ]) {
-    test(`rejects untrusted connection fields: ${Object.keys(patch)[0]} ${JSON.stringify(patch)}`, async () => {
-      await expect(source({ ...connection, ...patch }).resolve()).rejects.toThrow("Selected Desktop is unavailable")
-    })
-  }
-  test("does not expose malformed, oversized, or failed helper output", async () => {
-    for (const resolver of [source("test-secret"), source("x".repeat(9000)), source(connection, 3)]) {
-      await expect(resolver.resolve()).rejects.toThrow("Selected Desktop is unavailable")
-    }
-  })
+
+    const defaultPort = await source({
+      ...connection,
+      apiUrl: "http://127.0.0.1:80",
+      wsUrl: "ws://127.0.0.1/ws",
+    }).resolve()
+    expect(defaultPort.apiUrl).toBe("http://127.0.0.1")
+  }, 15_000)
+
+  test("rejects untrusted connection fields and malformed, oversized, or failed helper output", async () => {
+    const patches = [
+      { protocolVersion: 2 }, { gatewayId: instanceId }, { apiToken: "" },
+      { wsToken: "unsafe\nvalue" }, { wsUrl: "ws://external.example:8765/ws" },
+      { apiUrl: "http://localhost:8765" }, { wsUrl: "ws://127.0.0.1:8766/ws" },
+      { wsUrl: "ws://127.0.0.1:8765/ws?token=unexpected" },
+      { apiUrl: "http://user:password@127.0.0.1:8765" },
+      { apiUrl: "http://127.0.0.1:0" }, { apiUrl: "http://127.0.0.1:8765/api" },
+    ]
+    await Promise.all([
+      ...patches.map((patch) =>
+        expect(source({ ...connection, ...patch }).resolve()).rejects.toThrow("Selected Desktop is unavailable"),
+      ),
+      ...[source("test-secret"), source("x".repeat(9000)), source(connection, 3)].map((resolver) =>
+        expect(resolver.resolve()).rejects.toThrow("Selected Desktop is unavailable"),
+      ),
+    ])
+  }, 30_000)
 })

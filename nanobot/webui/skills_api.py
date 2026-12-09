@@ -25,8 +25,8 @@ def webui_skills_payload(
     *,
     disabled_skills: set[str] | None = None,
 ) -> dict[str, Any]:
-    """Return agent skills without leaking local filesystem paths."""
-    loader = SkillsLoader(workspace_path)
+    """Return installed skills without leaking local filesystem paths."""
+    loader = SkillsLoader(workspace_path, installed_only=True)
     with loader.snapshot():
         entries = sorted(
             loader.list_skills(filter_unavailable=False),
@@ -46,8 +46,8 @@ def webui_skill_detail_payload(
     *,
     disabled_skills: set[str] | None = None,
 ) -> dict[str, Any] | None:
-    """Return a single skill's safe detail payload."""
-    loader = SkillsLoader(workspace_path)
+    """Return a single installed skill's safe detail payload."""
+    loader = SkillsLoader(workspace_path, installed_only=True)
     with loader.snapshot():
         entries = loader.list_skills(filter_unavailable=False)
         entry = next((item for item in entries if item["name"] == name), None)
@@ -101,7 +101,7 @@ def delete_webui_skill(
     """Delete one workspace skill and remove its disabled-state entry."""
     entry = _require_skill_entry(workspace_path, name)
     if entry.get("source") != "workspace":
-        raise SkillManagementError("built-in skills cannot be deleted", status=403)
+        raise SkillManagementError("only workspace skills can be deleted", status=403)
 
     workspace = workspace_path.expanduser().resolve()
     try:
@@ -145,7 +145,7 @@ def _require_skill_entry(workspace_path: Path, name: str) -> dict[str, str]:
     entry = next(
         (
             item
-            for item in SkillsLoader(workspace_path).list_skills(filter_unavailable=False)
+            for item in SkillsLoader(workspace_path, installed_only=True).list_skills(filter_unavailable=False)
             if item["name"] == name
         ),
         None,

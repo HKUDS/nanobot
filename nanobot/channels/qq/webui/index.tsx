@@ -9,7 +9,6 @@ const QQConnectFlow = lazy(() =>
 
 export default {
   ConnectFlow: QQConnectFlow,
-  canConnectBeforeConfigured: true,
   presentation: {
     logoUrl: "/brand/channels/qq.svg",
     displayName: "QQ",

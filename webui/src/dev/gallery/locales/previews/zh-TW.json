@@ -14,15 +14,6 @@
     "options": "呼叫端提供 dialogTitle、description 與 placeholder。title 設定初始值，onConfirm 接收去除頭尾空白的標題。空標題無法儲存。",
     "hint": "儲存後更新上方標題。"
   },
-  "delete": {
-    "title": "DeleteConfirm · 刪除確認",
-    "description": "比較單筆、多筆與含自動任務的刪除確認。",
-    "options": "count 控制批次刪除文案；automations 顯示關聯任務、排程與下次執行時間。確認按鈕呼叫 onConfirm。",
-    "scenario": "刪除情境",
-    "open": "開啟刪除確認",
-    "confirmed": "已確認刪除範例。",
-    "hint": "選擇單一、多個或含自動任務的對話。"
-  },
   "inlineTokens": {
     "title": "Inline tokens · 指令與對話識別",
     "description": "編輯指令與識別碼，查看醒目樣式與色彩。",
@@ -315,15 +306,6 @@
     "manage": "已開啟連線管理。",
     "cancelled": "已取消範例切換。",
     "selected": "預覽中的主機：{{name}}"
-  },
-  "chats": {
-    "title": "ChatList · 對話清單",
-    "description": "選擇對話並試用置頂、封存與刪除。",
-    "options": "sessions、activeKey 與置頂或封存的 key 由呼叫端提供；操作回呼更新範例清單。",
-    "state": "對話清單狀態",
-    "renamed": "已重新命名：{{name}}",
-    "selected": "選擇的對話：{{name}}",
-    "none": "無"
   },
   "sidebarResize": {
     "title": "SidebarResizeHandle · 側邊欄尺寸",

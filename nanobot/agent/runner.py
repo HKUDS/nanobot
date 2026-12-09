@@ -25,6 +25,7 @@ from nanobot.agent.execution_policy import ExecutionControlError
 from nanobot.agent.hook import AgentHook, AgentHookContext, AgentRunHookContext
 from nanobot.agent.tools.context import tool_log_content_allowed
 from nanobot.agent.tools.execution import ToolCallResult, execute_tool_calls
+from nanobot.agent.tools.message import capture_message_reply
 from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.events import NO_EVENTS, EventSink, ModelRequestEvent, ResponseInputsEvent
 from nanobot.llm_usage.context import (
@@ -55,12 +56,30 @@ from nanobot.utils.helpers import (
 from nanobot.utils.llm_runtime import LLMRuntime
 from nanobot.utils.prompt_templates import render_template
 from nanobot.utils.runtime import (
-    EMPTY_FINAL_RESPONSE_MESSAGE,
     build_budget_exhausted_finalization_message,
+    build_empty_length_recovery_message,
     build_finalization_retry_message,
     build_length_recovery_message,
+    build_truncated_tool_call_recovery_message,
     is_blank_text,
+    lower_reasoning_effort,
 )
+
+
+def _empty_final_kind(response: LLMResponse) -> str:
+    return "empty_final_response_length" if response.finish_reason == "length" else "empty_final_response"
+
+
+def _has_reasoning_pressure(
+    effort: str | None,
+    response: LLMResponse,
+    reasoning_text: str | None,
+) -> bool:
+    """Return True when reasoning effort or reasoning output likely consumed max_tokens."""
+    normalized = effort.strip().lower() if isinstance(effort, str) else ""
+    if normalized and normalized not in {"none", "minimal", "minimum", "low"}:
+        return True
+    return bool(reasoning_text or response.reasoning_content or response.thinking_blocks)
 
 
 def _raise_if_cancelling() -> None:
@@ -80,6 +99,7 @@ class AgentCheckpointState(TypedDict):
     completed_tool_results: list[dict[str, Any]]
     pending_tool_calls: list[dict[str, Any]]
     provider_state: NotRequired[ProviderConversationState | None]
+    summary_checkpoint: NotRequired[SessionSummaryCheckpoint]
 
 
 class AgentCheckpoint(AgentCheckpointState):
@@ -90,11 +110,6 @@ ContinuationCallback = Callable[[], Awaitable[str | None]]
 CheckpointCallback = Callable[[AgentCheckpoint], Awaitable[None]]
 InjectionCallback = Callable[[], Awaitable[Iterable[Any] | None]]
 
-_DEFAULT_ERROR_MESSAGE = "Sorry, I encountered an error calling the AI model."
-_ARREARAGE_ERROR_MESSAGE = (
-    "The AI provider rejected the request because the API key is out of quota or the "
-    "account is in arrears. Please top up / check the billing status of your API key and try again."
-)
 _PERSISTED_MODEL_ERROR_PLACEHOLDER = "[Assistant reply unavailable due to model error.]"
 _MAX_EMPTY_RETRIES = 2
 _MAX_LENGTH_RECOVERIES = 3
@@ -112,6 +127,122 @@ def _restore_outer_whitespace(content: str, original: str | None) -> str:
     return f"{leading}{content}{trailing}"
 
 
+@dataclass(frozen=True, slots=True)
+class _PendingLengthRecovery:
+    """Deferred length-recovery transition finalized at the next iteration."""
+
+    context: AgentHookContext
+    recovery_message: dict[str, str]
+    continues_visible: bool
+
+
+@dataclass(slots=True)
+class _LengthRecoveryState:
+    """State machine for one uninterrupted ``finish_reason='length'`` chain.
+
+    Tool execution, injected user input, or a completed answer resets the chain.
+    """
+
+    parts: list[str] = field(default_factory=list)
+    attempts: int = 0
+    next_effort_override: str | None = None
+    pending: _PendingLengthRecovery | None = None
+
+    @property
+    def has_parts(self) -> bool:
+        return bool(self.parts)
+
+    @property
+    def recovered_text(self) -> str:
+        return "".join(self.parts).strip() if self.parts else ""
+
+    def reset(self) -> None:
+        self.parts.clear()
+        self.attempts = 0
+        self.next_effort_override = None
+
+    def take_effort_override(self) -> str | None:
+        override = self.next_effort_override
+        self.next_effort_override = None
+        return override
+
+    def take_pending(self, *, interrupted: bool) -> _PendingLengthRecovery | None:
+        segment = self.pending
+        if segment is None:
+            return None
+        self.pending = None
+        if interrupted:
+            self.reset()
+        return segment
+
+    def join_with_final(self, clean: str, original_content: str | None) -> str:
+        if not self.parts:
+            return clean
+        return ("".join(self.parts) + _restore_outer_whitespace(clean, original_content)).strip()
+
+    def join_with_terminal(self, terminal_content: str) -> tuple[str, str]:
+        terminal_tail = f"\n\n{terminal_content.lstrip()}"
+        final_content = ("".join(self.parts).rstrip() + terminal_tail).strip()
+        return final_content, terminal_tail
+
+    def record_truncation(
+        self,
+        *,
+        context: AgentHookContext,
+        response: LLMResponse,
+        clean: str | None,
+        original_content: str | None,
+        reasoning_text: str | None,
+        effective_effort: str | None,
+    ) -> tuple[bool, str, str]:
+        """Record one truncated response and queue its recovery transition.
+
+        Returns ``(persist_assistant, kind, action)`` where *persist_assistant*
+        indicates whether the visible text should be appended to the transcript.
+        """
+        self.attempts += 1
+        has_visible = not is_blank_text(clean)
+        if response.has_tool_calls:
+            # An aborted tool call breaks any prior prose continuation chain.
+            self.parts.clear()
+            tool_names = [tc.name for tc in response.tool_calls if tc.name]
+            recovery_message = build_truncated_tool_call_recovery_message(
+                tool_names,
+                partial_content=clean or "",
+            )
+            if self.attempts >= 2 and _has_reasoning_pressure(effective_effort, response, reasoning_text):
+                self.next_effort_override = lower_reasoning_effort(effective_effort)
+            self.pending = _PendingLengthRecovery(context, recovery_message, continues_visible=False)
+            return has_visible, "tool_call", "retrying"
+
+        if has_visible:
+            self.parts.append(_restore_outer_whitespace(clean or "", original_content))
+            recovery_message = build_length_recovery_message(clean or "")
+            self.pending = _PendingLengthRecovery(context, recovery_message, continues_visible=True)
+            return True, "text", "continuing"
+
+        if _has_reasoning_pressure(effective_effort, response, reasoning_text):
+            self.next_effort_override = lower_reasoning_effort(effective_effort)
+        if self.recovered_text:
+            # Mid-continuation reasoning exhaustion: keep the streaming bubble
+            # alive and preserve the delivered tail anchor so the model continues
+            # rather than restarting from scratch.
+            recovery_message = build_length_recovery_message(
+                "".join(self.parts),
+                brief_reasoning=True,
+            )
+            continues_visible = True
+        else:
+            recovery_message = build_empty_length_recovery_message()
+            continues_visible = False
+        self.pending = _PendingLengthRecovery(context, recovery_message, continues_visible)
+        return (
+            False,
+            "empty",
+            f"retrying with reasoning_effort={self.next_effort_override or effective_effort}",
+        )
+
+
 @dataclass(slots=True)
 class AgentRunSpec:
     """Configuration for a single agent execution."""
@@ -124,7 +255,6 @@ class AgentRunSpec:
     transcript_input: TranscriptInput | None = None
     transcript_builder: TranscriptBuilder | None = None
     hook: AgentHook | None = None
-    error_message: str | None = _DEFAULT_ERROR_MESSAGE
     max_iterations_message: str | None = None
     concurrent_tools: bool = False
     workspace: Path | None = None
@@ -136,10 +266,11 @@ class AgentRunSpec:
     injection_callback: InjectionCallback | None = None
     terminal_injection_callback: InjectionCallback | None = None
     continuation_callback: ContinuationCallback | None = None
-    finalize_on_max_iterations: bool = True
+    finalize_on_max_iterations: bool | Literal["handoff"] = True
     provider_state: ProviderConversationState | None = None
     llm_usage_source: LLMUsageSource | None = None
     events: EventSink = NO_EVENTS
+    reply_target: tuple[str, str] | None = None
 
 
 @dataclass(slots=True)
@@ -158,6 +289,8 @@ class AgentRunResult:
     failure_error_kind: str | None = None
     tool_events: list[dict[str, str]] = field(default_factory=list)
     had_injections: bool = False
+    # A successful MessageTool send already answered the terminal input batch.
+    reply_delivered: bool = False
     # Unstreamed terminal content or tail; excludes any prefix already delivered.
     pending_stream_content: str | None = None
     provider_state: ProviderConversationState | None = field(default=None, repr=False)
@@ -217,32 +350,6 @@ class AgentRunner:
     @staticmethod
     def _with_response_inputs(input_ids: tuple[str, ...], response: dict[str, Any]) -> dict[str, Any]:
         return {**response, "_meta": {**response.get("_meta", {}), "response_input_ids": list(input_ids)}}
-
-    async def _try_drain_injections(
-        self,
-        spec: AgentRunSpec,
-        messages: list[dict[str, Any]],
-        *,
-        phase: str,
-        terminal: bool = False,
-    ) -> bool:
-        injections = await self._drain_injections(spec, terminal=terminal)
-        if not injections:
-            return False
-        self._append_injected_messages(messages, injections)
-        preview = "[content hidden]"
-        if tool_log_content_allowed():
-            preview = "\n\n".join(
-                content for message in injections
-                if isinstance(content := message.get("content"), str)
-                and not is_hidden_history_message(message)
-            )
-            preview = preview[:80] + "..." if len(preview) > 80 else preview
-        logger.info(
-            "Injected {} follow-up message(s) {}: {}",
-            len(injections), phase, preview,
-        )
-        return True
 
     @staticmethod
     async def _continuation_prompt(spec: AgentRunSpec) -> str | None:
@@ -327,6 +434,7 @@ class AgentRunner:
                     context.usage = result.usage
                     context.stop_reason = result.stop_reason
                     context.error = result.error
+                    context.failure_error_kind = result.failure_error_kind
                     context.tool_events = deepcopy(result.tool_events)
                     context.had_injections = result.had_injections
                     context.exception = None
@@ -410,20 +518,19 @@ class AgentRunner:
         round_usages: list[LLMUsage] = []
         error: str | None = None
         failure_error_kind: str | None = None
-        stop_reason = "completed"
         tool_events: list[dict[str, str]] = []
         external_lookup_counts: dict[str, int] = {}
         workspace_violation_counts: dict[str, int] = {}
         empty_content_retries = 0
-        # Segments from one uninterrupted length-recovery chain. Tool work or
-        # injected user input starts a new logical answer and clears the chain.
-        length_recovery_parts: list[str] = []
-        pending_length_segment: tuple[AgentHookContext, str] | None = None
+        length_recovery = _LengthRecoveryState()
         had_injections = False
+        reply_delivered = False
         pending_stream_content: str | None = None
 
-        async def checkpoint_compaction(state: ProviderConversationState) -> None:
-            await self._emit_checkpoint(spec, {
+        async def checkpoint_compaction(
+            state: ProviderConversationState | None, summary: SessionSummaryCheckpoint | None = None,
+        ) -> None:
+            payload: AgentCheckpointState = {
                 "phase": "model_input",
                 "iteration": iteration,
                 "model": spec.runtime.model,
@@ -431,7 +538,13 @@ class AgentRunner:
                 "completed_tool_results": [],
                 "pending_tool_calls": [],
                 "provider_state": state,
-            }, messages)
+            }
+            if summary is not None:
+                payload["summary_checkpoint"] = summary
+            await self._emit_checkpoint(spec, payload, messages)
+
+        async def checkpoint_summary(summary: SessionSummaryCheckpoint) -> None:
+            await checkpoint_compaction(conversation_state.checkpoint(messages), summary)
 
         conversation_state = ProviderConversationStateController(
             provider=spec.runtime.provider,
@@ -455,28 +568,53 @@ class AgentRunner:
             config=governance_config,
             conversation=conversation_state,
             compaction=compaction,
+            checkpoint_summary=checkpoint_summary if spec.checkpoint_callback is not None else None,
             events=spec.events,
         )
 
+        def admit_inputs(inputs: list[dict[str, Any]]) -> None:
+            nonlocal reply_delivered
+            # A user follow-up or new goal step owns its own reply, even without public IDs.
+            reply_delivered = False
+            self._append_injected_messages(messages, inputs)
+
+        async def drain_inputs(phase: str, *, terminal: bool = False) -> bool:
+            injections = await self._drain_injections(spec, terminal=terminal)
+            if not injections:
+                return False
+            admit_inputs(injections)
+            preview = "[content hidden]"
+            if tool_log_content_allowed():
+                preview = "\n\n".join(
+                    content for message in injections
+                    if isinstance(content := message.get("content"), str)
+                    and not is_hidden_history_message(message)
+                )
+                preview = preview[:80] + "..." if len(preview) > 80 else preview
+            logger.info(
+                "Injected {} follow-up message(s) {}: {}",
+                len(injections), phase, preview,
+            )
+            return True
+
         async def end_length_segment(*, interrupted: bool) -> None:
-            nonlocal pending_length_segment
-            if pending_length_segment is None:
+            segment = length_recovery.take_pending(interrupted=interrupted)
+            if segment is None:
                 return
-            segment_context, segment_content = pending_length_segment
-            pending_length_segment = None
-            if interrupted:
-                length_recovery_parts.clear()
-            else:
+            if not interrupted:
                 messages.append({
-                    **build_length_recovery_message(segment_content),
+                    **segment.recovery_message,
                     HIDDEN_HISTORY_META: {"kind": "internal_continuation"},
                 })
             if hook.wants_streaming():
-                segment_context.stream_continues_current_message = not interrupted
-                await hook.on_stream_end(segment_context, resuming=True)
+                segment.context.stream_continues_current_message = (
+                    (not interrupted) and segment.continues_visible
+                )
+                await hook.on_stream_end(segment.context, resuming=True)
 
         response_input_ids: tuple[str, ...] = ()
         iteration = -1
+        unread_tool_results = False
         followup_requested = False
         while (
             iteration + 1 < spec.max_iterations
@@ -484,6 +622,7 @@ class AgentRunner:
             or await self._continuation_prompt(spec) is not None
         ):
             iteration += 1
+            unread_tool_results = False
             # A response boundary already admitted its follow-up request. Do not
             # reread continuation state for that same decision at loop entry.
             followup_requested = False
@@ -493,13 +632,12 @@ class AgentRunner:
             # The session inbox cuts a finite snapshot before every model call.
             # This includes follow-ups that arrived before the first request and
             # messages received while the previous request or tools were running.
-            drained_before_request = await self._try_drain_injections(
-                spec, messages, phase="before model call",
-            )
+            drained_before_request = await drain_inputs("before model call")
             if drained_before_request:
                 had_injections = True
             await end_length_segment(interrupted=drained_before_request)
             response_input_ids = self._response_input_ids(messages)
+            request_state.response_input_ids = response_input_ids
             if spec.events.accepts(ResponseInputsEvent):
                 await spec.events.emit(ResponseInputsEvent(response_input_ids))
             context = AgentHookContext(
@@ -513,6 +651,7 @@ class AgentRunner:
                 request_state.compaction.request_messages, messages,
             )
             request_state.recent_round_usages.append(None)
+            iteration_effort_override = length_recovery.take_effort_override()
             response, raw_usage = await self._request_model(
                 spec,
                 request_messages,
@@ -520,6 +659,7 @@ class AgentRunner:
                 context,
                 request_state=request_state,
                 transcript=messages,
+                reasoning_effort_override=iteration_effort_override,
             )
             assert request_state.messages is not None
             messages_for_model = request_state.messages
@@ -540,7 +680,7 @@ class AgentRunner:
             response.content = cleaned_content
             round_usages.append(raw_usage)
             context.usage = raw_usage
-            usage = self._merge_usage(usage, raw_usage)
+            usage = LLMUsage.combine(usage, raw_usage)
             if reasoning_text and not context.streamed_reasoning:
                 await hook.emit_reasoning(reasoning_text)
                 await hook.emit_reasoning_end()
@@ -581,7 +721,7 @@ class AgentRunner:
                 async def settle_tool_results(completed: list[ToolCallResult]) -> None:
                     tool_events.extend(entry.event for entry in completed)
                     tools_used.extend(
-                        entry.tool_call.name for entry in completed
+                        entry.event["name"] for entry in completed
                         if entry.event.get("status") == "ok"
                     )
                     context.tool_results = [entry.result for entry in completed]
@@ -638,20 +778,23 @@ class AgentRunner:
                         messages,
                     )
 
-                await execute_tool_calls(
-                    spec.tools,
-                    response.tool_calls,
-                    concurrent=spec.concurrent_tools,
-                    external_lookup_counts=external_lookup_counts,
-                    workspace_violation_counts=workspace_violation_counts,
-                    hook=hook,
-                    context=context,
-                    model_messages=messages_for_model,
-                    compacted_tool_results=request_state.compacted_tool_results,
-                    on_settled=settle_tool_results,
-                )
+                with capture_message_reply(spec.reply_target, response_input_ids) as receipt:
+                    await execute_tool_calls(
+                        spec.tools,
+                        response.tool_calls,
+                        concurrent=spec.concurrent_tools,
+                        external_lookup_counts=external_lookup_counts,
+                        workspace_violation_counts=workspace_violation_counts,
+                        hook=hook,
+                        context=context,
+                        model_messages=messages_for_model,
+                        compacted_tool_results=request_state.compacted_tool_results,
+                        on_settled=settle_tool_results,
+                    )
+                unread_tool_results = bool(context.tool_results)
+                reply_delivered |= receipt.delivered
                 empty_content_retries = 0
-                length_recovery_parts.clear()
+                length_recovery.reset()
                 await hook.after_iteration(context)
                 continue
 
@@ -663,10 +806,14 @@ class AgentRunner:
                 )
 
             clean = hook.finalize_content(context, response.content)
+            recovered_text = length_recovery.recovered_text
+            has_recovered_text = bool(recovered_text)
             if (
                 response.finish_reason
                 not in {"error", "length", "refusal", "content_filter"}
                 and is_blank_text(clean)
+                and not reply_delivered
+                and not has_recovered_text
             ):
                 empty_content_retries += 1
                 if empty_content_retries < _MAX_EMPTY_RETRIES:
@@ -698,46 +845,58 @@ class AgentRunner:
                 )
                 retry_usage = await self._record_request_usage(spec, request_state, response)
                 round_usages.append(retry_usage)
-                usage = self._merge_usage(usage, retry_usage)
-                raw_usage = self._merge_usage(raw_usage, retry_usage)
+                usage = LLMUsage.combine(usage, retry_usage)
+                raw_usage = LLMUsage.combine(raw_usage, retry_usage)
                 context.response = response
                 context.usage = raw_usage
                 context.tool_calls = list(response.tool_calls)
                 original_content = response.content
                 clean = hook.finalize_content(context, response.content)
 
-            if response.finish_reason == "length":
-                if len(length_recovery_parts) < _MAX_LENGTH_RECOVERIES:
-                    length_recovery_parts.append(
-                        _restore_outer_whitespace(clean or "", original_content)
-                    )
-                    logger.info(
-                        "Output truncated on turn {} for {} ({}/{}); continuing",
-                        iteration,
-                        spec.session_key or "default",
-                        len(length_recovery_parts),
-                        _MAX_LENGTH_RECOVERIES,
-                    )
-                    messages.append(self._with_response_inputs(response_input_ids, conversation_state.project_response_message(
-                        build_assistant_message(
-                            clean,
-                            reasoning_content=response.reasoning_content,
-                            thinking_blocks=response.thinking_blocks,
+            if response.finish_reason == "length" and length_recovery.attempts < _MAX_LENGTH_RECOVERIES:
+                effective_effort = (
+                    iteration_effort_override
+                    if iteration_effort_override is not None
+                    else spec.runtime.generation.reasoning_effort
+                )
+                persist_assistant, kind, action = length_recovery.record_truncation(
+                    context=context,
+                    response=response,
+                    clean=clean,
+                    original_content=original_content,
+                    reasoning_text=reasoning_text,
+                    effective_effort=effective_effort,
+                )
+                if persist_assistant:
+                    messages.append(self._with_response_inputs(
+                        response_input_ids,
+                        conversation_state.project_response_message(
+                            build_assistant_message(
+                                clean,
+                                reasoning_content=response.reasoning_content,
+                                thinking_blocks=response.thinking_blocks,
+                            ),
+                            response,
                         ),
-                        response,
-                    )))
-                    # The next input snapshot decides whether to continue this
-                    # answer or close its stream before answering a new question.
-                    pending_length_segment = (context, clean or "")
-                    await hook.after_iteration(context)
-                    continue
+                    ))
+                logger.info(
+                    "Output truncated ({}) on turn {} for {} ({}/{}); {}",
+                    kind,
+                    iteration,
+                    spec.session_key or "default",
+                    length_recovery.attempts,
+                    _MAX_LENGTH_RECOVERIES,
+                    action,
+                )
+                await hook.after_iteration(context)
+                continue
 
             # Some streaming providers recover with a complete response but no
             # content deltas. When an earlier length segment is already visible,
             # emit this terminal segment into the same stream; otherwise the
             # regular full response would duplicate the visible prefix.
             if (
-                length_recovery_parts
+                length_recovery.has_parts
                 and hook.wants_streaming()
                 and not context.streamed_content
                 and response.finish_reason != "error"
@@ -797,7 +956,7 @@ class AgentRunner:
             # If injections are found we keep the stream alive (resuming=True)
             # so streaming channels don't prematurely finalize the card.
             normal_response = (
-                assistant_message is not None
+                (assistant_message is not None or reply_delivered or has_recovered_text)
                 and response.finish_reason not in {"error", "length", "refusal", "content_filter"}
             )
             ordinary_budget_remaining = iteration + 1 < spec.max_iterations
@@ -805,23 +964,19 @@ class AgentRunner:
             if normal_response and not ordinary_budget_remaining:
                 continuation_prompt = await self._continuation_prompt(spec)
             can_make_followup_request = ordinary_budget_remaining or continuation_prompt is not None
-            should_continue = can_make_followup_request and await self._try_drain_injections(
-                spec, messages, phase="after final response",
-            )
+            should_continue = can_make_followup_request and await drain_inputs("after final response")
             if not should_continue and normal_response:
                 if ordinary_budget_remaining:
                     continuation_prompt = await self._continuation_prompt(spec)
                 if continuation_prompt is not None:
-                    messages.append({
+                    admit_inputs([{
                         "role": "user", "content": continuation_prompt,
                         HIDDEN_HISTORY_META: {"kind": "internal_continuation"},
-                    })
+                    }])
                     should_continue = True
                     logger.info("Injected caller-requested continuation after final response")
                 elif can_make_followup_request:
-                    should_continue = await self._try_drain_injections(
-                        spec, messages, phase="at terminal response", terminal=True,
-                    )
+                    should_continue = await drain_inputs("at terminal response", terminal=True)
             if should_continue:
                 had_injections = True
 
@@ -830,92 +985,92 @@ class AgentRunner:
 
             if should_continue:
                 followup_requested = True
-                length_recovery_parts.clear()
+                length_recovery.reset()
                 await hook.after_iteration(context)
                 continue
 
             if response.finish_reason == "error":
-                if LLMProvider.is_arrearage_response(response):
-                    final_content = _ARREARAGE_ERROR_MESSAGE
-                else:
-                    final_content = clean or spec.error_message or _DEFAULT_ERROR_MESSAGE
+                kind = LLMProvider.public_error_kind(response)
+                # Diagnostics belong to error consumers, never to the assistant reply.
+                error = kind if LLMProvider.is_arrearage_response(response) else clean or kind
                 stop_reason = "error"
-                error = final_content
                 self._append_model_error_placeholder(messages)
-                context.final_content = final_content
                 context.error = error
                 context.stop_reason = stop_reason
                 await hook.after_iteration(context)
-                if can_make_followup_request and await self._try_drain_injections(
-                    spec, messages, phase="after LLM error",
-                ):
+                if can_make_followup_request and await drain_inputs("after LLM error"):
                     had_injections = True
-                    length_recovery_parts.clear()
+                    length_recovery.reset()
                     continue
-                failure_error_kind = LLMProvider.public_error_kind(response)
+                failure_error_kind = kind
                 break
-            if is_blank_text(clean):
-                final_content = EMPTY_FINAL_RESPONSE_MESSAGE
+            if is_blank_text(clean) and not reply_delivered:
+                if has_recovered_text:
+                    final_content = recovered_text
+                    context.final_content = final_content
+                    context.stop_reason = stop_reason
+                    await hook.after_iteration(context)
+                    break
+                final_content = None
                 stop_reason = "empty_final_response"
-                error = final_content
-                self._append_final_message(messages, final_content, response_input_ids)
-                context.final_content = final_content
+                error = stop_reason
+                context.final_content = None
                 context.error = error
                 context.stop_reason = stop_reason
                 await hook.after_iteration(context)
-                if can_make_followup_request and await self._try_drain_injections(
-                    spec, messages, phase="after empty response",
-                ):
+                if can_make_followup_request and await drain_inputs("after empty response"):
                     had_injections = True
-                    length_recovery_parts.clear()
+                    length_recovery.reset()
                     continue
+                failure_error_kind = _empty_final_kind(response)
                 break
 
-            if length_recovery_parts:
-                final_content = (
-                    "".join(length_recovery_parts)
-                    + _restore_outer_whitespace(clean or "", original_content)
-                ).strip()
+            if is_blank_text(clean):
+                final_content = None  # Answered by MessageTool, not by terminal text.
             else:
-                final_content = clean
+                final_content = length_recovery.join_with_final(clean or "", original_content)
             context.final_content = final_content
             context.stop_reason = stop_reason
             await hook.after_iteration(context)
             break
         else:
             await end_length_segment(interrupted=False)
-            stop_reason = "max_iterations"
+            stop_reason = "completed" if reply_delivered else "max_iterations"
             # Once a goal allowed tool work beyond the ordinary budget, its
             # closure deserves an answer, not a claim that work is unfinished.
             goal_overrun = iteration + 1 > spec.max_iterations
             terminal_content = None
-            if spec.finalize_on_max_iterations:
-                terminal_content, usage = await self._try_finalize_after_max_iterations(
-                    spec,
-                    hook,
-                    messages,
-                    usage,
-                    iteration=iteration + 1,
-                    request_state=request_state,
-                    round_usages=round_usages,
-                )
-            if terminal_content is not None and goal_overrun:
-                stop_reason = "completed"
-                pending_stream_content = terminal_content
-            if terminal_content is None:
-                if goal_overrun and spec.finalize_on_max_iterations:
-                    terminal_content = EMPTY_FINAL_RESPONSE_MESSAGE
-                    stop_reason = "empty_final_response"
-                    error = terminal_content
-                    pending_stream_content = terminal_content
-                else:
+            if not reply_delivered:
+                handoff = spec.finalize_on_max_iterations == "handoff"
+                if spec.finalize_on_max_iterations is True or (handoff and unread_tool_results):
+                    terminal_content, usage, finalization_failure = await self._try_finalize_after_max_iterations(
+                        spec,
+                        hook,
+                        messages,
+                        usage,
+                        iteration=iteration + 1,
+                        request_state=request_state,
+                        round_usages=round_usages,
+                    )
+                    if goal_overrun:
+                        failure_error_kind = finalization_failure
+                        if finalization_failure is None:
+                            stop_reason = "completed"
+                            pending_stream_content = terminal_content
+                        elif finalization_failure in {"empty_final_response", "empty_final_response_length"}:
+                            stop_reason = "empty_final_response"
+                            error = stop_reason
+                        else:
+                            stop_reason = "error"
+                            error = finalization_failure
+                            self._append_model_error_placeholder(messages)
+                # A child with no handoff keeps its existing partial findings.
+                if not handoff and stop_reason == "max_iterations" and terminal_content is None:
                     terminal_content = self._max_iterations_fallback(spec)
-            if length_recovery_parts:
-                terminal_tail = f"\n\n{terminal_content.lstrip()}"
-                final_content = (
-                    "".join(length_recovery_parts).rstrip() + terminal_tail
-                ).strip()
-                pending_stream_content = terminal_tail
+            if length_recovery.has_parts and terminal_content is not None:
+                final_content, pending_stream_content = length_recovery.join_with_terminal(
+                    terminal_content
+                )
             else:
                 final_content = terminal_content
             self._append_final_message(messages, terminal_content, response_input_ids)
@@ -931,6 +1086,7 @@ class AgentRunner:
             failure_error_kind=failure_error_kind,
             tool_events=tool_events,
             had_injections=had_injections,
+            reply_delivered=reply_delivered and stop_reason == "completed",
             pending_stream_content=pending_stream_content,
             provider_state=conversation_state.finish(messages),
             summary_checkpoint=request_state.compaction.summary_checkpoint,
@@ -945,6 +1101,7 @@ class AgentRunner:
         tools: list[dict[str, Any]] | None,
         request_state: ModelRequestState,
         transcript: list[dict[str, Any]] | None,
+        reasoning_effort_override: str | None = None,
     ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         messages, provider_context = await self.context_governor.prepare_request(
             request_state,
@@ -953,6 +1110,16 @@ class AgentRunner:
             transcript=transcript,
         )
         generation = spec.runtime.generation
+        effective_effort = (
+            reasoning_effort_override
+            if reasoning_effort_override is not None
+            else generation.reasoning_effort
+        )
+        effective_options = (
+            replace(spec.runtime.model_options, reasoning_effort=reasoning_effort_override)
+            if reasoning_effort_override is not None
+            else spec.runtime.model_options
+        )
         return messages, {
             "messages": messages,
             "tools": tools,
@@ -960,11 +1127,11 @@ class AgentRunner:
             "retry_mode": spec.provider_retry_mode,
             "temperature": generation.temperature,
             "max_tokens": generation.max_tokens,
-            "reasoning_effort": generation.reasoning_effort,
+            "reasoning_effort": effective_effort,
             "provider_context": replace(
                 provider_context or ProviderCallContext(),
                 response_preset=spec.runtime.model_preset or "",
-                model_options=spec.runtime.model_options,
+                model_options=effective_options,
             ),
         }
 
@@ -993,6 +1160,7 @@ class AgentRunner:
                 round_usages=tuple(usage for usage in state.recent_round_usages if usage is not None),
                 context_window_tokens=spec.runtime.context_window_tokens,
                 request_usage=request_usage,
+                response_input_ids=state.response_input_ids if phase == "started" else (),
             ))
 
         try:
@@ -1018,8 +1186,8 @@ class AgentRunner:
                 generation_ms=response.generation_ms, ttft_ms=response.ttft_ms,
             )
             request_usage = reported_usage
-            state.request_usage = self._merge_usage(state.request_usage, reported_usage)
-            state.recent_round_usages[-1] = self._merge_usage(
+            state.request_usage = LLMUsage.combine(state.request_usage, reported_usage)
+            state.recent_round_usages[-1] = LLMUsage.combine(
                 state.recent_round_usages[-1], reported_usage,
             )
         del state.recent_round_usages[:-8]
@@ -1036,6 +1204,7 @@ class AgentRunner:
         request_state: ModelRequestState,
         malformed_retry: bool = False,
         transcript: list[dict[str, Any]] | None,
+        reasoning_effort_override: str | None = None,
     ) -> tuple[LLMResponse, LLMUsage]:
         _raise_if_cancelling()
         messages, kwargs = await self._prepare_model_request(
@@ -1044,6 +1213,7 @@ class AgentRunner:
             tools=spec.tools.get_definitions(),
             request_state=request_state,
             transcript=transcript,
+            reasoning_effort_override=reasoning_effort_override,
         )
         _raise_if_cancelling()
         wants_streaming = hook.wants_streaming()
@@ -1218,6 +1388,7 @@ class AgentRunner:
                 request_state=request_state,
                 malformed_retry=True,
                 transcript=None,
+                reasoning_effort_override=reasoning_effort_override,
             )
             return retry_response, round_usage + retry_usage
         if (
@@ -1235,6 +1406,7 @@ class AgentRunner:
                 spec,
                 fallback_messages,
                 request_state=request_state,
+                reasoning_effort_override=reasoning_effort_override,
             )
             fallback_usage = await self._record_request_usage(
                 spec,
@@ -1341,55 +1513,88 @@ class AgentRunner:
         iteration: int,
         request_state: ModelRequestState,
         round_usages: list[LLMUsage],
-    ) -> tuple[str | None, LLMUsage | None]:
+    ) -> tuple[str | None, LLMUsage | None, str | None]:
         compaction = request_state.compaction
         request_messages = await self.prepare_prompt(compaction.request_messages, messages)
-        retry_messages = (
+        attempt_messages = (
             self._finalization_retry_messages(request_messages)
             if iteration > spec.max_iterations
             else self._budget_exhausted_finalization_messages(request_messages)
         )
-        request_state.recent_round_usages.append(None)
-        try:
-            response = await self._request_no_tools(
-                spec,
-                retry_messages,
-                request_state=request_state,
-                transcript=messages,
-            )
-        except ProviderStateCommitError:
-            raise
-        except Exception:
-            logger.opt(exception=tool_log_content_allowed()).error(
-                "Budget-exhausted finalization failed for {}; using fallback",
-                spec.session_key or "default",
-            )
-            return None, usage
+        effort_override: str | None = None
+        for attempt in range(2):
+            request_state.recent_round_usages.append(None)
+            try:
+                response = await self._request_no_tools(
+                    spec,
+                    attempt_messages,
+                    request_state=request_state,
+                    transcript=messages,
+                    reasoning_effort_override=effort_override,
+                )
+            except ProviderStateCommitError:
+                raise
+            except Exception:
+                logger.opt(exception=tool_log_content_allowed()).error(
+                    "Budget-exhausted finalization{} failed for {}; using fallback",
+                    " retry" if attempt else "",
+                    spec.session_key or "default",
+                )
+                return None, usage, "unknown"
 
-        raw_usage = await self._record_request_usage(spec, request_state, response)
-        round_usages.append(raw_usage)
-        usage = self._merge_usage(usage, raw_usage)
-        if response.finish_reason == "error" or response.has_tool_calls:
-            logger.warning(
-                "Budget-exhausted finalization returned finish_reason='{}' "
-                "with {} tool call(s) for {}; using fallback",
-                response.finish_reason,
-                len(response.tool_calls),
-                spec.session_key or "default",
-            )
-            return None, usage
+            raw_usage = await self._record_request_usage(spec, request_state, response)
+            round_usages.append(raw_usage)
+            usage = LLMUsage.combine(usage, raw_usage)
+            if response.finish_reason == "error" or response.has_tool_calls:
+                logger.warning(
+                    "Budget-exhausted finalization{} returned finish_reason='{}' "
+                    "with {} tool call(s) for {}; using fallback",
+                    " retry" if attempt else "",
+                    response.finish_reason,
+                    len(response.tool_calls),
+                    spec.session_key or "default",
+                )
+                kind = LLMProvider.public_error_kind(response) if response.finish_reason == "error" else "unknown"
+                return None, usage, kind
 
-        context = AgentHookContext(
-            iteration=iteration,
-            messages=messages,
-            response=response,
-            usage=raw_usage,
-            session_key=spec.session_key,
-        )
-        clean = hook.finalize_content(context, response.content)
-        if is_blank_text(clean):
-            return None, usage
-        return clean, usage
+            context = AgentHookContext(
+                iteration=iteration,
+                messages=messages,
+                response=response,
+                usage=raw_usage,
+                session_key=spec.session_key,
+            )
+            clean = hook.finalize_content(context, response.content)
+            if not is_blank_text(clean):
+                return clean, usage, None
+            if (
+                attempt == 0
+                and spec.finalize_on_max_iterations != "handoff"
+                and response.finish_reason == "length"
+                and _has_reasoning_pressure(
+                    spec.runtime.generation.reasoning_effort,
+                    response,
+                    extract_reasoning(response.reasoning_content, response.thinking_blocks, response.content)[0],
+                )
+            ):
+                effort_override = lower_reasoning_effort(spec.runtime.generation.reasoning_effort)
+                logger.info(
+                    "Budget-exhausted finalization exhausted output length without visible content for {}; "
+                    "retrying with reasoning_effort={}",
+                    spec.session_key or "default",
+                    effort_override,
+                )
+                retry_note = build_empty_length_recovery_message()["content"]
+                attempt_messages = [
+                    *attempt_messages[:-1],
+                    {
+                        "role": "user",
+                        "content": f"{attempt_messages[-1]['content']}\n\n{retry_note}",
+                    },
+                ]
+                continue
+            return None, usage, _empty_final_kind(response)
+        return None, usage, "unknown"
 
     async def _request_no_tools(
         self,
@@ -1398,6 +1603,7 @@ class AgentRunner:
         *,
         request_state: ModelRequestState,
         transcript: list[dict[str, Any]] | None = None,
+        reasoning_effort_override: str | None = None,
     ) -> LLMResponse:
         _raise_if_cancelling()
         _, kwargs = await self._prepare_model_request(
@@ -1406,6 +1612,7 @@ class AgentRunner:
             tools=None,
             request_state=request_state,
             transcript=transcript,
+            reasoning_effort_override=reasoning_effort_override,
         )
         _raise_if_cancelling()
         response = await self._invoke_model(spec, request_state, kwargs)
@@ -1510,17 +1717,6 @@ class AgentRunner:
             input_tokens=max(0, prompt_tokens),
             output_tokens=max(0, completion_tokens),
         )
-
-    @staticmethod
-    def _merge_usage(
-        left: LLMUsage | None,
-        right: LLMUsage | None,
-    ) -> LLMUsage | None:
-        if left is None:
-            return right
-        if right is None:
-            return left
-        return left + right
 
     async def _emit_checkpoint(
         self,

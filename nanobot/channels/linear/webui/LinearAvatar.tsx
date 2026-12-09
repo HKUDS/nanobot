@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Building2 } from "lucide-react";
+import { Building2 } from "@/icons";
 
 import { cn } from "@/lib/utils";
 

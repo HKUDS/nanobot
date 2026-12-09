@@ -3,10 +3,13 @@ from __future__ import annotations
 import asyncio
 import base64
 import io
+from collections import OrderedDict
 from collections.abc import Iterator
 from copy import deepcopy
 from dataclasses import dataclass
+from hashlib import sha256
 from math import ceil
+from threading import Lock
 from typing import Any, cast
 
 from loguru import logger
@@ -53,11 +56,47 @@ def _inline_images(body: dict[str, Any]) -> Iterator[_InlineImage]:
                 yield _InlineImage(container, key, container.get("detail"))
 
 
+_EncodeKey = tuple[bytes, str, tuple[int, int], int]
+_Encoded = tuple[int, str]
+
+
+class _EncodeCache:
+    def __init__(self, limit: int = 32 * 1024 * 1024) -> None:
+        self.limit = limit
+        self.size = 0
+        self.entries: OrderedDict[_EncodeKey, _Encoded] = OrderedDict()
+        self.lock = Lock()
+
+    def get(self, key: _EncodeKey) -> _Encoded | None:
+        with self.lock:
+            if (value := self.entries.get(key)) is not None:
+                self.entries.move_to_end(key)
+            return value
+
+    def put(self, key: _EncodeKey, value: _Encoded) -> None:
+        # Charge metadata too, including candidates that didn't beat the original.
+        cost = 512 + len(value[1])
+        if cost > self.limit:
+            return
+        with self.lock:
+            if key in self.entries:
+                return
+            while self.size + cost > self.limit:
+                _, evicted = self.entries.popitem(last=False)
+                self.size -= 512 + len(evicted[1])
+            self.entries[key] = value
+            self.size += cost
+
+
+_encode_cache = _EncodeCache()
+
+
 @dataclass
 class _ImageCopy:
     target: _InlineImage
     source: Image.Image
     format: str
+    digest: bytes
     original_bytes: int
     sent_bytes: int
     sent_size: tuple[int, int]
@@ -65,20 +104,28 @@ class _ImageCopy:
     def encode(self, quality: int, scale: float) -> None:
         if self.format == "PNG" and scale == 1 and quality != 85:
             return
-        image = self.source
-        if scale < 1 and self.target.detail != "original":
-            image = image.resize(  # pyright: ignore[reportUnknownMemberType]
-                (ceil(image.width * scale), ceil(image.height * scale)),
-                Image.Resampling.LANCZOS,
-            )
-        output = io.BytesIO()
-        image.save(output, format=self.format, quality=quality, optimize=True)
-        raw = output.getvalue()
-        if len(raw) < self.sent_bytes:
-            self.sent_bytes = len(raw)
-            self.sent_size = image.size
-            mime = "image/png" if self.format == "PNG" else "image/jpeg"
-            self.target.container[self.target.key] = f"data:{mime};base64,{base64.b64encode(raw).decode()}"
+        size = self.source.size if self.target.detail == "original" else (
+            ceil(self.source.width * scale), ceil(self.source.height * scale),
+        )
+        key = (self.digest, self.format, size, quality if self.format == "JPEG" else 0)
+        encoded = _encode_cache.get(key)
+        if encoded is None:
+            image = self.source
+            if size != image.size:
+                image = image.resize(size, Image.Resampling.LANCZOS)  # pyright: ignore[reportUnknownMemberType]
+            output = io.BytesIO()
+            image.save(output, format=self.format, quality=quality, optimize=True)
+            raw = output.getvalue()
+            url = ""
+            if len(raw) < self.original_bytes:
+                url = f"data:image/{self.format.lower()};base64,{base64.b64encode(raw).decode()}"
+            encoded = (len(raw), url)
+            _encode_cache.put(key, encoded)
+        raw_bytes, url = encoded
+        if raw_bytes < self.sent_bytes:
+            self.sent_bytes = raw_bytes
+            self.sent_size = size
+            self.target.container[self.target.key] = url
 
 
 async def prepare_inline_images(body: dict[str, Any]) -> dict[str, Any]:
@@ -117,7 +164,7 @@ def _prepare_copies(body: dict[str, Any], total_bytes: int) -> dict[str, Any]:
                     source = ImageOps.exif_transpose(original)
                     if format == "JPEG" and source.mode != "RGB":
                         source = source.convert("RGB")
-                    copies.append(_ImageCopy(block, source, format, len(raw), len(raw), source.size))
+                    copies.append(_ImageCopy(block, source, format, sha256(raw).digest(), len(raw), len(raw), source.size))
             except (ValueError, OSError, Image.DecompressionBombError) as exc:
                 logger.info("Inline image preparation skipped: type={}", type(exc).__name__)
 

@@ -1,0 +1,288 @@
+"""Read-only literal body search over persisted WebUI display history, never model transcripts."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import threading
+from collections import OrderedDict
+from collections.abc import Iterator
+from dataclasses import dataclass
+from functools import partial
+from typing import TYPE_CHECKING, NamedTuple, cast
+
+from aiohttp import web
+
+from nanobot.session.display_history import HistoryFact, HistoryKind, HistoryReader
+from nanobot.session.state import SessionOperationQueueFullError
+from nanobot.utils.subagent_channel_display import scrub_subagent_announce_body
+from nanobot.webui.http_utils import bearer_token, read_bounded_json_body, trusted_proxy_peer
+from nanobot.webui.metadata import WEBUI_SYSTEM_COMMAND_TURN_PREFIX
+from nanobot.webui.session_identity import is_valid_webui_chat_id, webui_chat_id, webui_session_key
+from nanobot.webui.session_list_index import is_listed_webui_session
+from nanobot.webui.transcript_replay import (
+    WEBUI_REPLAY_IDENTITY_KEY,
+    encode_page_cursor,
+    projection_event_id,
+)
+
+if TYPE_CHECKING:
+    from nanobot.channels.websocket.runtime import WebSocketConfig
+    from nanobot.session.manager import SessionManager
+    from nanobot.webui.gateway_tokens import GatewayTokenStore
+
+SESSION_SEARCH_PATH = '/api/session-search'
+SEARCH_BODY_BYTES = 320 * 1024
+_MAX_CHATS = 4096
+_MAX_MATCHES = 100
+_MAX_QUERY = 256
+_SEARCH_SECONDS = 10
+_PAGE_ROWS = 64
+_PAGE_BYTES = 256 * 1024
+_CACHE_BYTES = 32 * 1024 * 1024
+_NEWEST = (2**63 - 1, 0)
+_Position = tuple[int, int]
+_PageKey = tuple[str, tuple[str, int], _Position]
+
+
+class _Body(NamedTuple):
+    text: str
+    folded: str
+    position: _Position
+    is_input: bool
+    input_id: str | None
+
+
+def _visible_body(fact: HistoryFact, position: _Position) -> _Body | None:
+    text = fact.content.get('text')
+    if not isinstance(text, str) or not text or (fact.turn_id or '').startswith(WEBUI_SYSTEM_COMMAND_TURN_PREFIX):
+        return None
+    if (fact.kind != HistoryKind.INPUT and '[Subagent' in text
+            and fact.content.get('render_as') != 'text' and fact.content.get('side_channel') is not True):
+        text = scrub_subagent_announce_body(text)
+    input_id = fact.content.get('input_id') if fact.kind == HistoryKind.INPUT else None
+    return _Body(text, text.lower(), position, fact.kind == HistoryKind.INPUT, input_id if isinstance(input_id, str) else None)
+
+
+@dataclass(frozen=True, slots=True)
+class _Page:
+    bodies: list[_Body]
+    before: _Position | None
+    weight: int
+
+
+def _read_page(history: HistoryReader, before: _Position, stopped: threading.Event) -> _Page:
+    bodies: list[_Body] = []
+    weight = 512
+    for count, (turn, pos, fact) in enumerate(history.message_bodies(before, _PAGE_ROWS), 1):
+        if stopped.is_set():
+            raise TimeoutError
+        before = turn, pos
+        if (body := _visible_body(fact, before)) is not None:
+            bodies.append(body)
+            # Conservative accounting: two Python Unicode strings (up to 4 bytes per codepoint).
+            weight += 384 + 4 * (len(body.text) + len(body.folded) + len(body.input_id or ''))
+        if weight >= _PAGE_BYTES or count == _PAGE_ROWS:
+            return _Page(bodies, before, weight)
+    return _Page(bodies, None, weight)
+
+
+def _match(chat_id: str, body: _Body, offset: int, query_length: int) -> dict[str, str]:
+    text = body.text
+    if len(text) != len(body.folded):
+        # Lowercasing may expand codepoints before a match (e.g. dotted capital I).
+        folded_offset = 0
+        for index, char in enumerate(text):
+            folded_offset += len(char.lower())
+            if folded_offset > offset:
+                offset = index
+                break
+    start = max(0, offset - 48)
+    end = min(len(text), max(start + 160, offset + query_length))
+    preview = ('…' if start else '') + ' '.join(text[start:end].split()) + ('…' if end < len(text) else '')
+    turn, pos = body.position
+    message_id = projection_event_id({WEBUI_REPLAY_IDENTITY_KEY: f'turn:{turn}:record:{pos}',
+                                      'chat_id': chat_id, 'event': 'user' if body.is_input else 'message',
+                                      'input_id': body.input_id})
+    return {'chatId': chat_id, 'preview': preview, 'messageId': message_id, 'cursor': encode_page_cursor(turn, pos)}
+
+
+# Under LRU pressure a repeated full miss would otherwise evict the next chat's pages
+# before reading them. A complete chat's folded trigrams can *reject* later queries;
+# positives (including hash collisions) still require an ordinary exact body search.
+_TRIGRAMS = re.compile(r'...', re.DOTALL)
+_FILTER_BYTES = 4096
+_MAX_FILTERS = 1024
+
+
+class _TrigramBuilder:
+    def __init__(self) -> None:
+        self.grams: set[str] = set()
+        self.characters = 0
+
+    def add(self, page: _Page) -> bool:
+        self.characters += sum(len(body.folded) + 1 for body in page.bodies)
+        if self.characters > 1024 * 1024 or page.weight > 2 * _PAGE_BYTES:
+            return False  # Don't build an expensive partial filter for an oversized chat.
+        text = '\0'.join(body.folded for body in page.bodies)
+        for offset in range(3):
+            self.grams.update(_TRIGRAMS.findall(text, offset))
+        return len(self.grams) <= 8192
+
+    def finish(self) -> bytes:
+        bits = bytearray(_FILTER_BYTES)
+        for gram in self.grams:
+            bit = hash(gram) % (8 * _FILTER_BYTES)
+            bits[bit // 8] |= 1 << (bit % 8)
+        return bytes(bits)
+
+
+class MessageBodyIndex:
+    """Small gateway-local LRU of visible body pages; revisions include the lifetime generation."""
+
+    def __init__(self) -> None:
+        self.pages: OrderedDict[_PageKey, _Page] = OrderedDict()
+        self.filters: OrderedDict[tuple[str, tuple[str, int]], bytes] = OrderedDict()
+        # Per chat, remember where its latest literal first occurred, even if its pages are evicted.
+        self.starts: OrderedDict[str, tuple[tuple[str, int], str, _Position | None]] = OrderedDict()
+        self.under_pressure = False
+        self.weight = 0
+        self.lock = threading.Lock()
+
+    def _page(self, history: HistoryReader, revision: tuple[str, int], before: _Position,
+              stopped: threading.Event) -> _Page:
+        key = history.key, revision, before
+        with self.lock:
+            if (page := self.pages.get(key)) is not None:
+                self.pages.move_to_end(key)
+                return page
+        page = _read_page(history, before, stopped)
+        if page.weight <= _CACHE_BYTES:
+            with self.lock:
+                if key not in self.pages:
+                    self.pages[key] = page
+                    self.weight += page.weight
+                    while self.weight > _CACHE_BYTES:
+                        self.under_pressure = True
+                        self.weight -= self.pages.popitem(last=False)[1].weight
+        return page
+
+    def find(self, query: str, stopped: threading.Event, histories: Iterator[HistoryReader]) -> list[dict[str, str]]:
+        matches: list[dict[str, str]] = []
+        bits = {hash(query[i:i + 3]) % (8 * _FILTER_BYTES) for i in range(len(query) - 2)}
+        for history in histories:
+            chat_id = webui_chat_id(history.key)
+            revision = history.revision
+            if chat_id is None or revision is None:
+                continue
+            filter_key = history.key, revision
+            with self.lock:
+                bloom = self.filters.get(filter_key)
+                if bloom is not None:
+                    self.filters.move_to_end(filter_key)
+                start = self.starts.get(history.key)
+                before = start[2] if start and start[0] == revision and start[1] in query else _NEWEST
+                # Only a scan from the beginning can build a complete rejection filter.
+                build = self.under_pressure and bloom is None and before == _NEWEST
+            if before is None:
+                continue
+            if bloom is not None and any(not (bloom[bit // 8] & (1 << (bit % 8))) for bit in bits):
+                continue
+            builder = _TrigramBuilder() if build else None
+            skipped_turn: int | None = None
+            first_raw_match: _Position | None = None
+            while before is not None:
+                if stopped.is_set():
+                    raise TimeoutError
+                page = self._page(history, revision, before, stopped)
+                for body in page.bodies:
+                    if (offset := body.folded.find(query)) >= 0:
+                        if first_raw_match is None:
+                            first_raw_match = before  # Recovery eligibility can change without a body edit.
+                        # Replay can replace all answers of an incomplete turn from canonical
+                        # history. Don't search model transcripts to guess which ones survive.
+                        turn = body.position[0]
+                        if not body.is_input and (turn == skipped_turn or history.answers_may_be_recovered(turn)):
+                            skipped_turn = turn
+                            continue
+                        matches.append({**_match(chat_id, body, offset, len(query)), 'generation': revision[0]})
+                        break
+                else:
+                    if builder is not None and not builder.add(page):
+                        builder = None
+                    before = page.before
+                    continue
+                break
+            else:
+                if builder is not None:
+                    bloom = builder.finish()
+                    with self.lock:
+                        self.filters[filter_key] = bloom
+                        if len(self.filters) > _MAX_FILTERS:
+                            self.filters.popitem(last=False)
+            with self.lock:
+                self.starts[history.key] = revision, query, first_raw_match
+                self.starts.move_to_end(history.key)
+                if len(self.starts) > _MAX_CHATS:
+                    self.starts.popitem(last=False)
+            if len(matches) == _MAX_MATCHES:
+                break
+        return matches
+
+
+class SessionSearchHTTP:
+    def __init__(self, tokens: GatewayTokenStore, config: WebSocketConfig, sessions: SessionManager | None) -> None:
+        self.tokens = tokens
+        self.config = config
+        self.sessions = sessions
+        self.index = MessageBodyIndex()
+        self.slots = asyncio.Semaphore(2)
+
+    async def handle(self, request: web.BaseRequest) -> web.Response:
+        try:
+            if request.method != 'POST':
+                raise web.HTTPMethodNotAllowed(request.method, ['POST'])
+            if not (self.tokens.valid_api_token(bearer_token(request.headers))
+                    or trusted_proxy_peer(request.remote, request.headers, self.config)):
+                raise web.HTTPUnauthorized()
+            if self.sessions is None:
+                raise web.HTTPServiceUnavailable()
+            if self.slots.locked():
+                raise web.HTTPTooManyRequests()
+            async with self.slots:
+                data = json.loads(await read_bounded_json_body(request, SEARCH_BODY_BYTES))
+                if not isinstance(data, dict):
+                    raise web.HTTPBadRequest()
+                params = cast(dict[str, object], data)
+                query, ids = params.get('query'), params.get('chatIds')
+                if (not isinstance(query, str) or not 0 < len(query.strip()) <= _MAX_QUERY
+                        or not isinstance(ids, list) or len(cast(list[object], ids)) > _MAX_CHATS
+                        or not all(is_valid_webui_chat_id(value) for value in cast(list[object], ids))):
+                    raise web.HTTPBadRequest()
+                keys = [webui_session_key(value) for value in dict.fromkeys(cast(list[str], ids))]
+                stopped = threading.Event()
+                task = asyncio.create_task(self.sessions.state.project_webui_histories(
+                    keys, partial(self.index.find, query.strip().lower(), stopped),
+                    listed=partial(is_listed_webui_session, self.sessions), cancelled=stopped))
+                try:
+                    async with asyncio.timeout(_SEARCH_SECONDS):
+                        while not task.done():
+                            if request.transport is None or request.transport.is_closing():
+                                raise TimeoutError
+                            await asyncio.wait((task,), timeout=.05)
+                        response = web.json_response({'matches': task.result()})
+                finally:
+                    # Cancelling an asyncio waiter cannot stop a database worker. Signal both
+                    # the row loop and SQLite progress handler, then drain before releasing admission.
+                    stopped.set()
+                    await asyncio.gather(task, return_exceptions=True)
+        except web.HTTPException as exc:
+            response = web.json_response({'error': exc.reason}, status=exc.status)
+        except (ValueError, RecursionError, asyncio.IncompleteReadError):
+            response = web.json_response({'error': 'Invalid search request'}, status=400)
+        except (TimeoutError, SessionOperationQueueFullError):
+            response = web.json_response({'error': 'Search unavailable; narrow the scope or retry'}, status=503)
+        response.headers['Cache-Control'] = 'no-store'
+        response.force_close()
+        return response

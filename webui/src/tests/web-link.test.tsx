@@ -1,11 +1,11 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { WebLink } from "@/components/WebLink";
 
 const href = "https://example.com/?q=one#two";
 
 describe("browser-owned web links", () => {
-  it("keeps the address, anchor attributes and caller styling", () => {
+  it("keeps address, anchor attributes, caller styling, and supported link protocols", () => {
     render(<WebLink href={href} className="underline" title="Full title">Example</WebLink>);
     const link = screen.getByRole("link", { name: "Example" });
     expect(link).toHaveAttribute("href", href);
@@ -13,44 +13,61 @@ describe("browser-owned web links", () => {
     expect(link).toHaveAttribute("rel", "noreferrer noopener");
     expect(link).toHaveClass("underline");
     expect(link).toHaveAttribute("title", "Full title");
+    cleanup();
+
+    for (const value of [
+      "http://127.1:4173/page?q=one#two",
+      "/api/media/report.pdf",
+      "./notes.html",
+      "mailto:test@example.com",
+      "tel:+1234567",
+      "#section",
+    ]) {
+      render(<WebLink href={value}>Example</WebLink>);
+      expect(screen.getByRole("link", { name: "Example" }), value).toHaveAttribute("href", value);
+      cleanup();
+    }
   });
 
-  it.each(["mouse", "touch"])("leaves %s context menus to the browser", (pointerType) => {
-    render(<WebLink href={href}>Example</WebLink>);
-    const link = screen.getByRole("link", { name: "Example" });
-    fireEvent.pointerDown(link, { pointerType, button: 2 });
-    expect(fireEvent.contextMenu(link)).toBe(true);
-  });
+  it("leaves pointer, keyboard context menus, and modifier clicks to the browser", () => {
+    for (const pointerType of ["mouse", "touch"] as const) {
+      render(<WebLink href={href}>Example</WebLink>);
+      const link = screen.getByRole("link", { name: "Example" });
+      fireEvent.pointerDown(link, { pointerType, button: 2 });
+      expect(fireEvent.contextMenu(link), pointerType).toBe(true);
+      cleanup();
+    }
 
-  it.each([{ key: "ContextMenu" }, { key: "F10", shiftKey: true }])(
-    "leaves the $key keyboard menu to the browser", (event) => {
+    for (const event of [{ key: "ContextMenu" }, { key: "F10", shiftKey: true }]) {
       render(<WebLink href={href}>Example</WebLink>);
       const link = screen.getByRole("link", { name: "Example" });
       link.focus();
-      expect(fireEvent.keyDown(link, event)).toBe(true);
-      expect(link).toHaveFocus();
-    },
-  );
+      expect(fireEvent.keyDown(link, event), event.key).toBe(true);
+      expect(link, event.key).toHaveFocus();
+      cleanup();
+    }
 
-  it.each([{}, { ctrlKey: true }, { metaKey: true }, { shiftKey: true }])(
-    "preserves native navigation for click modifiers %j", (modifiers) => {
+    for (const modifiers of [{}, { ctrlKey: true }, { metaKey: true }, { shiftKey: true }]) {
       render(<WebLink href={href}>Example</WebLink>);
-      expect(fireEvent.click(screen.getByRole("link", { name: "Example" }), modifiers)).toBe(true);
-    },
-  );
+      expect(fireEvent.click(screen.getByRole("link", { name: "Example" }), modifiers), JSON.stringify(modifiers)).toBe(true);
+      cleanup();
+    }
+  });
 
-  it.each(["http://127.1:4173/page?q=one#two", "/api/media/report.pdf", "./notes.html", "mailto:test@example.com", "tel:+1234567", "#section"])(
-    "preserves supported link %s", (value) => {
+  it("keeps unsafe or malformed addresses as plain text", () => {
+    for (const value of [
+      "javascript:alert(1)",
+      "data:text/html,hello",
+      "file:///etc/passwd",
+      "https://user:password@example.com/",
+      "https://example.com/\n",
+      "https:\\example.com",
+      "https://example.com/" + "x".repeat(8192),
+    ]) {
       render(<WebLink href={value}>Example</WebLink>);
-      expect(screen.getByRole("link", { name: "Example" })).toHaveAttribute("href", value);
-    },
-  );
-
-  it.each(["javascript:alert(1)", "data:text/html,hello", "file:///etc/passwd", "https://user:password@example.com/", "https://example.com/\n", "https:\\example.com", "https://example.com/" + "x".repeat(8192)])(
-    "keeps unsafe or malformed addresses as text (%#)", (value) => {
-      render(<WebLink href={value}>Example</WebLink>);
-      expect(screen.getByText("Example")).toBeVisible();
-      expect(screen.queryByRole("link")).not.toBeInTheDocument();
-    },
-  );
+      expect(screen.getByText("Example"), value.slice(0, 40)).toBeVisible();
+      expect(screen.queryByRole("link"), value.slice(0, 40)).not.toBeInTheDocument();
+      cleanup();
+    }
+  });
 });

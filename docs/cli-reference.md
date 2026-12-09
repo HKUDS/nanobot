@@ -10,13 +10,14 @@ Use this page when you know what you want to run and need the command shape. For
 | Update an ordinary Python venv | `nanobot update` | Latest stable PyPI release; use the [installation-specific route](./updating.md#installation-owners) for other methods |
 | Create or refresh config | `nanobot onboard` | Creates `~/.nanobot/config.json` and `~/.nanobot/workspace/` |
 | Refresh config non-interactively | `nanobot onboard --refresh` | Preserves existing values and adds missing default fields without prompting |
-| Use guided setup | `nanobot onboard --wizard` | Best when you prefer prompts over hand-editing JSON |
+| Use guided setup | `nanobot onboard --wizard` | Prepares config/workspace and opens guided setup & configuration in the Agent TUI |
 | Open the browser workbench | `nanobot webui` | Prepares local WebUI settings, starts the gateway, and opens the browser |
 | Check readiness without calling a model | `nanobot status` | Summarizes config/workspace and validates the active provider/model configuration |
 | Send one test message | `nanobot -m "Hello!"` | First proof that install, config, provider, model, and workspace all work |
 | Chat in the terminal | `nanobot` | Interactive local chat; `nanobot agent` remains an explicit alias |
+| Use nanobot with an ACP client | `nanobot acp` | [Connect a client](#use-nanobot-with-an-acp-client) over local stdio |
 | Run the gateway directly | `nanobot gateway` | Service/ops command for WebUI, chat apps, cron, and heartbeat |
-| Deliver a local trigger | `nanobot trigger <id> "message"` | Created first with `/trigger <name>` in the target chat/session |
+| Deliver a local trigger | `nanobot trigger <id> "message"` | Ask nanobot to create the trigger in the target chat, or use `/trigger <name>` there |
 | Check chat channel setup | `nanobot channels status` | Useful before starting `nanobot gateway` |
 | Manage optional features | `nanobot plugins list` | Shows channels and optional capabilities you can turn on |
 | Log in to QR/OAuth-style channels | `nanobot channels login <channel>` | Used by channels such as WhatsApp and WeChat |
@@ -34,7 +35,7 @@ python -m nanobot --version
 
 `python -m nanobot ...` is useful when the package is installed but the `nanobot` script is not on `PATH`.
 
-`--home <directory>` is a global option; place it before the subcommand. It selects `<directory>/config.json` and the default `<directory>/workspace/`. Explicit `--config` and workspace settings still apply. See [Multiple Instances](./multiple-instances.md) for runtime data locations and port selection. `-h` and `--help` display help.
+`--home <directory>` is a global option; place it before the subcommand. It identifies one instance and supplies the default config (`<directory>/config.json`) and workspace (`<directory>/workspace/`). `--config` and `--workspace` override those defaults without changing which gateway `--home` manages. See [Multiple Instances](./multiple-instances.md) for runtime data locations and port selection. `-h` and `--help` display help.
 
 ### Coexisting with Nanobot Desktop
 
@@ -44,6 +45,8 @@ Choosing Desktop for `nanobot webui` opens its already-running browser workbench
 
 On Windows, the shared browser launcher uses a private HTML redirect rather than passing a credential-bearing URL to a browser command. A short-lived, windowless Python helper receives the URL over an anonymous pipe, opens the redirect through the system's HTTP association, and attempts file cleanup after two minutes. The calling CLI can exit immediately after the launch acknowledgement; this helper does not start, stop, or keep a gateway alive. It does not honor `BROWSER` overrides. Redirects are stored in the current user's Windows Local AppData known folder, under `NanobotBrowserHandoff-v1`, with an explicit current-user-only protected ACL. An ACL-enforcing local filesystem and a non-reparse storage path are required; unsafe existing storage or failed browser handoff fails without raw-URL fallback. Abnormal termination can leave a private redirect behind. Later invocations retry cleanup of verified redirect files older than ten minutes, excluding active files; cleanup is not a guarantee of physical erasure or secrecy from same-user programs or administrators. No Python/Desktop settings, credentials, or history are imported between installations.
 
+If you run the Python WebUI with Microsoft Store Python or a virtual environment created from it, open the sign-in link printed in the terminal. nanobot skips automatic browser launch because the browser cannot read the redirect file.
+
 Any explicit subcommand or option—including `nanobot agent`, `nanobot webui --no-open`, config/workspace selectors, help, version, completion, and gateway lifecycle commands—keeps its existing Python meaning and never opens the Desktop picker. Target choices are not remembered, and Desktop settings are not copied into the Python installation.
 
 Desktop terminal credentials are short-lived WebSocket/API tokens obtained through the authenticated current-user rendezvous. The TUI receives them through a bounded anonymous pipe, not command arguments, environment variables or temporary files. Its environment contains only a trusted resolver command and public instance IDs. The resolver verifies the selected Desktop and gateway again for every credential refresh. The gateway identity is also checked before any WebSocket mutation. This mode does not acquire a gateway lifecycle lease: client exit leaves Desktop running, and disconnect never automatically reconnects or replays an uncertain task.
@@ -51,6 +54,24 @@ Desktop terminal credentials are short-lived WebSocket/API tokens obtained throu
 Desktop-only distributions use the narrow `nanobot-desktop-tui` entrypoint inside their existing private runtime; it is not a replacement for the full Python CLI. They must ship this engine entrypoint and a matching terminal client together. The client cache can be kept inside Desktop's data root without reading or writing the separate Python installation's config. No additional system Python is needed.
 
 ## Common Patterns
+
+### Use nanobot with an ACP client
+
+Run nanobot as a local agent in your [ACP client](https://agentclientprotocol.com/get-started/clients). Configure a model first (`nanobot onboard --wizard`), then add a local stdio agent with these settings:
+
+| Setting | Value |
+| --- | --- |
+| Name | `nanobot` |
+| Executable | `nanobot` |
+| Arguments, in order | `acp`, `--workspace`, and the absolute path to your project, each as a separate argument |
+
+Open the same project in the client. The client starts nanobot directly; no gateway or listening port is needed.
+
+Choose **nanobot** for a new agent thread. You can send text and resource links, see replies and tool status as they arrive, and cancel a turn. Each thread has its own conversation. With v2, clients can list and resume threads created by the running ACP process. Closing a thread does not delete its saved nanobot history, but a new ACP process cannot reopen that history.
+
+The project must match the launched workspace. Omit `--workspace` to use the workspace from your nanobot configuration. If the client cannot find `nanobot`, use the full executable path. By default, the client and nanobot negotiate ACP v1 or v2 Preview. To pin a version, add `--acp-version 1` or `--acp-version 2` to the agent arguments.
+
+MCP servers configured in nanobot remain available. To let a **trusted client** add its own servers for a session, start nanobot with `--allow-client-mcp`. This grants the client permission to launch MCP commands as your OS user; leave it off for clients you do not trust. Without it, turn off client-provided MCP servers for this agent. Tools run under nanobot’s configured permissions without prompting for approval in the client.
 
 ### Updating
 
@@ -94,7 +115,7 @@ Long-running commands keep working until you stop them. Press `Ctrl+C` in that t
 |---|---|
 | `nanobot onboard` | Initialize or refresh the default config and workspace |
 | `nanobot onboard --refresh` | Refresh an existing config without prompting, preserving existing values |
-| `nanobot onboard --wizard` | Use the interactive setup wizard |
+| `nanobot onboard --wizard` | Prepare config/workspace and launch guided setup & configuration in the Agent TUI |
 | `nanobot onboard --config <path> --workspace <path>` | Initialize or refresh a specific instance |
 
 Default paths:
@@ -125,22 +146,17 @@ Status does not send a model request. On success, run the printed `nanobot agent
 | `nanobot --config <path>` | Use a specific config file |
 | `nanobot --classic` | Use the classic Python prompt instead of the native terminal UI |
 | `nanobot --theme auto\|dark\|light` | Auto-detect the terminal appearance or force a TUI palette |
+| `nanobot agent --open config` | Launch the Agent TUI directly into the full-screen configuration view |
 | `nanobot --no-markdown` | Use the classic prompt and print plain text instead of Markdown |
 | `nanobot --logs` | Use the classic prompt and show runtime logs while chatting |
 
-Inside the native TUI, `/sessions` switches saved conversations, `/new-chat` starts another saved conversation, and `/context` explains the compacted summary and raw session suffix available to the next agent turn. `/branch` forks a saved conversation from a completed reply, and `/diff` opens the latest turn's file changes as a full-screen unified diff. `PageUp` loads older transcript pages when you reach the top. By default, each launch starts a new session using the launch directory as its workspace. `--session` selects a specific existing session, and `--workspace` overrides the launch directory. When the TUI exits, it prints a ready-to-run `nanobot agent --session ...` command for the current session.
+Inside the native TUI, `/config` opens full-screen configuration (guided setup, models & fallback call order, providers, channels, capabilities, and runtime/security settings with global `/` search), `/sessions` switches saved conversations, `/new-chat` starts another saved conversation, and `/context` explains the compacted summary and raw session suffix available to the next agent turn. `/branch` forks a saved conversation from a completed reply, and `/diff` opens the latest turn's file changes as a full-screen unified diff. `PageUp` loads older transcript pages when you reach the top. By default, each launch starts a new session using the launch directory as its workspace. `--session` selects a specific existing session, and `--workspace` overrides the launch directory. Launching `nanobot agent` on an uninitialized home automatically prepares default config/workspace and opens guided setup. When the TUI exits, it prints a ready-to-run `nanobot agent --session ...` command for the current session.
 
 ## Session Storage
 
-Session state lives in `<config-dir>/sessions/<workspace-id>/sessions.sqlite3`, outside the agent-readable workspace. Existing JSONL conversations are imported on the first startup. JSONL migration is available from 0.3.6 through 0.4.x and is removed in **0.5.0**; installations with only JSONL data must upgrade through that window before using 0.5.0.
+Model and WebUI chat history live in `<config-dir>/sessions/<workspace-id>/sessions.sqlite3`, outside the agent-readable workspace. The `webui` directory contains sidebar preferences and other saved WebUI state.
 
-After a successful import, JSONL files and their checkpoints from `<workspace>/sessions/` move to `<config-dir>/sessions/<workspace-id>/jsonl-backup/`, preserving their contents outside the agent-readable workspace. JSONL files already in the private session directory remain there. An interrupted migration resumes on startup before nanobot serves conversations; failed imports leave their source files unchanged.
-
-WebUI chat history is saved in the same session database. The gateway automatically imports old `<config-dir>/webui/*.jsonl` files and numbered JSONL files inside `<config-dir>/webui/*.segments/` directories. If old history is damaged or cannot be matched to one conversation, startup stops with an error; resolve the reported problem before restarting.
-
-The old WebUI history files remain unchanged as backups. Imported chats deleted after the upgrade stay deleted on restart. Keep the `webui` directory: it still contains sidebar preferences and other saved WebUI state.
-
-Before changing versions, stop all nanobot instances using the same config directory and back up that entire directory and the workspace together. Copying only `sessions.sqlite3` while nanobot is running can miss recent messages. To downgrade, restore a complete pre-upgrade backup compatible with the older release. Older releases cannot read newly saved WebUI history; do not combine the current session database with old WebUI history files.
+Before changing versions, stop all nanobot instances using the same config directory and back up that entire directory and the workspace together. Copying only `sessions.sqlite3` while nanobot is running can miss recent messages. To downgrade, restore a complete pre-upgrade backup compatible with the older release.
 
 Interactive mode uses nanobot's native TypeScript terminal UI. It talks to the same local gateway as the WebUI, so streaming, tool progress, and WebSocket sessions share one protocol instead of maintaining a second agent loop. If no gateway is running, either client starts it on demand. The TUI paints immediately while the local gateway starts, then obtains fresh bootstrap credentials and connects in the background. Exiting one TUI or WebUI launcher releases only that client; the last interactive launcher stops the on-demand gateway. A small gateway watchdog also reclaims an on-demand process if its last client crashes. `/detach` promotes the shared gateway to persistent background mode before closing the TUI, so active agent work continues without a connected client. An explicit `nanobot gateway --background` starts or promotes the gateway the same way before opening a client. `nanobot gateway restart` restarts a detached gateway without changing that lifetime; restart an attached foreground gateway in its owning terminal. `nanobot gateway stop` ends either mode.
 
@@ -166,7 +182,7 @@ Interactive mode exits with `exit`, `quit`, `/exit`, `/quit`, `:q`, or `Ctrl+D`.
 | `nanobot webui --dev` | Start the gateway and Vite together at `http://127.0.0.1:5173`, with live frontend updates |
 | `nanobot webui --no-open` | Prepare and start the WebUI without opening a browser |
 | `nanobot webui --no-dock` | Suppress the macOS Dock icon; detached mode remembers this choice until the next WebUI launch |
-| `nanobot webui --port <port>` | Set the WebUI/WebSocket port |
+| `nanobot webui --port <port>` | Require this WebUI/WebSocket port (optional with `--home`) |
 | `nanobot webui --gateway-port <port>` | Override the gateway health port |
 | `nanobot webui --yes` | Apply safe localhost WebUI defaults without confirmation; configure provider credentials in **Settings → Models** |
 
@@ -218,7 +234,7 @@ The bundled WebUI is served by the WebSocket channel, usually on port `8765`, no
 
 ## Local Triggers
 
-`nanobot trigger` delivers one local message to a trigger that was created from a chat/session with `/trigger <name>`.
+`nanobot trigger` delivers one local message to a trigger. To get the command, ask nanobot to create a local trigger in the target chat, or send `/trigger <name>` there. Keep the instance and workspace options in the returned command; replace `"message"` with your payload.
 
 ```bash
 nanobot trigger trg_8K4P2Q9X "Review PR #4502"
@@ -245,7 +261,7 @@ Options:
 
 Triggers are managed in the WebUI Automations view instead of through separate `list`, `revoke`, or `delete` CLI subcommands. From there you can pause/resume, rename, delete, search, and copy the command for each trigger.
 
-For webhooks or other external systems, run your own small service and have it call this CLI after it decides what message nanobot should receive.
+For webhooks, have a trusted service verify the event before running the command on the gateway host.
 
 See [Automations](./automations.md) for the broader automation model, WebUI management, and delivery behavior.
 

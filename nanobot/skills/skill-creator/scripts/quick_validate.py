@@ -17,6 +17,7 @@ ALLOWED_FRONTMATTER_KEYS = {
     "metadata",
     "always",
     "license",
+    "homepage",
     "allowed-tools",
     "disable-model-invocation",
 }
