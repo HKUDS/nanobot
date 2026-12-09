@@ -2,17 +2,17 @@ import { flushSync } from "react-dom";
 
 import "./session-transition.css";
 
-export type ShellTransitionKind = "session" | "enter-settings" | "exit-settings" | "switch-view";
+const ENTER_ANIMATION = {
+  session: "session-thread-in",
+  "enter-settings": "zen-settings-bloom",
+  "exit-settings": "zen-stage-surface",
+  "switch-view": "zen-view-in",
+};
+
+export type ShellTransitionKind = keyof typeof ENTER_ANIMATION;
 
 let active: ViewTransition | null = null;
 let pending: (() => void) | null = null;
-
-const IN_DOM_TRANSITION_ANIMATIONS = new Set([
-  "session-thread-in",
-  "zen-settings-bloom",
-  "zen-stage-surface",
-  "zen-view-in",
-]);
 
 function clearTransitionMarkers(root: HTMLElement): void {
   delete root.dataset.sessionTransition;
@@ -20,12 +20,16 @@ function clearTransitionMarkers(root: HTMLElement): void {
   delete root.dataset.transitionPhase;
 }
 
-function runningInDomTransitions(root: HTMLElement): Animation[] {
-  if (typeof root.getAnimations !== "function") return [];
-  return root.getAnimations({ subtree: true }).filter((animation) => {
-    const name = "animationName" in animation ? (animation as CSSAnimation).animationName : "";
-    return IN_DOM_TRANSITION_ANIMATIONS.has(name) && animation.playState !== "finished";
-  });
+function runningInDomTransitions(kind: ShellTransitionKind): Animation[] {
+  // WebKit can crash sorting animations across the document. Query only the entering surfaces.
+  const selector = kind === "session"
+    ? ".thread-message-viewport, .thread-empty-region"
+    : "[data-workspace-stage]";
+  return [...document.querySelectorAll(selector)]
+    .flatMap(element => element.getAnimations?.() ?? [])
+    .filter(animation => "animationName" in animation
+      && animation.animationName === ENTER_ANIMATION[kind]
+      && animation.playState !== "finished");
 }
 
 export function finishSessionTransition(): void {
@@ -70,19 +74,13 @@ export function transitionSession(
   active = transition;
   // Skipped captures still run their update; only the latest navigation may commit.
   void transition.ready.catch(() => {});
-  const release = () => {
+  const release = async () => {
     if (active !== transition) return;
-    const animations = runningInDomTransitions(root);
-    if (!animations.length) {
-      active = null;
-      clearTransitionMarkers(root);
-      return;
-    }
-    void Promise.allSettled(animations.map((animation) => animation.finished)).then(() => {
-      if (active !== transition) return;
-      active = null;
-      clearTransitionMarkers(root);
-    });
+    const animations = runningInDomTransitions(kind);
+    if (animations.length) await Promise.allSettled(animations.map(animation => animation.finished));
+    if (active !== transition) return;
+    active = null;
+    clearTransitionMarkers(root);
   };
   void transition.finished.then(release, release);
 }
