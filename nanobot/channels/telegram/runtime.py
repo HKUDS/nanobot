@@ -1721,7 +1721,7 @@ class TelegramChannel(BaseChannel):
         """Build common Telegram inbound metadata payload."""
         reply_to = getattr(message, "reply_to_message", None)
         return {
-            "message_id": str(message.message_id),
+            "message_id": message.message_id,
             "user_id": user.id,
             "username": user.username,
             **({"locale": locale} if isinstance(locale := getattr(user, "language_code", None), str) else {}),

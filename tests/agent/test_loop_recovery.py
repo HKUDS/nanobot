@@ -188,7 +188,7 @@ async def test_recovery_preserves_turn_origin_until_the_next_user_turn(
     coordinator = WebuiTurnCoordinator(bus, loop.sessions)
     request = InboundMessage(
         channel="websocket", sender_id="user", chat_id="chat", content="Inspect configuration",
-        metadata={"webui": True, "webui_turn_id": "user-request", "message_id": "user-message"},
+        metadata={"webui": True, "webui_turn_id": "user-request", "message_id": 3538},
     )
     await loop.sessions.state.get(request.session_key)
     await loop.sessions.state.update_metadata(request.session_key, {"title": "Configuration"})
@@ -209,7 +209,7 @@ async def test_recovery_preserves_turn_origin_until_the_next_user_turn(
                 session_key_override=request.session_key,
                 metadata={
                     "injected_event": "subagent_result", "subagent_task_id": "task-a",
-                    "origin_message_id": "user-message",
+                    "origin_message_id": "3538",
                 },
             )
             (tmp_path / "result.txt").write_text("Configuration verified", encoding="utf-8")
@@ -217,7 +217,7 @@ async def test_recovery_preserves_turn_origin_until_the_next_user_turn(
         provider.chat_stream_with_retry = AsyncMock(side_effect=interrupted)
         delivery = loop.turn_delivery_factory.create(request, request.session_key)
         expected_origin = {
-            "message_id": None if late_result else "user-message",
+            "message_id": None if late_result else "3538",
             "turn_id": delivery.route.turn_id,
         }
         recorder = WebUITranscriptRecorder(loop.sessions)
