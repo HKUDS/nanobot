@@ -15,6 +15,13 @@ const QUICK_CHAT_SPAN_MS = QUICK_CHAT_SPAN_MINUTES * 60 * 1000;
 
 const GENERAL_PROJECT_ID = "workspace:general";
 
+// A navigation workspace only; the gateway still owns the actual tool scope.
+const CHANNEL_WORKSPACE_PREFIX = "workspace:channel:";
+export function isChannelWorkspace(id: string | null | undefined): boolean {
+  return id?.startsWith(CHANNEL_WORKSPACE_PREFIX) ?? false;
+}
+export type OverviewScope = "all" | { projectId: string };
+
 export interface ProjectIdentity {
   id: string;
   key: string | null;
@@ -76,6 +83,7 @@ export interface SessionIntelligenceOptions {
   activeKey: string | null;
   defaultWorkspacePath?: string | null;
   generalLabel: string;
+  channelLabel: (platform: string) => string;
   fallbackTitle: string;
   nowMs?: number;
 }
@@ -94,11 +102,17 @@ export interface SessionIntelligenceSnapshot {
 }
 
 export function resolveProjectIdentity(
-  session: Pick<ChatSummary, "workspaceScope">,
+  session: Pick<ChatSummary, "workspaceScope" | "kind" | "channel">,
   projectNameOverrides: Record<string, string>,
   defaultWorkspacePath: string | null | undefined,
   generalLabel: string,
+  channelLabel: SessionIntelligenceOptions["channelLabel"],
 ): ProjectIdentity {
+  if (session.kind === "channel") {
+    // Group runtime instances of a platform, never the addresses of their chats or threads.
+    const [platform] = session.channel.split(".", 1);
+    return { id: CHANNEL_WORKSPACE_PREFIX + platform, key: null, path: null, name: channelLabel(platform), isGeneral: false };
+  }
   const scope = session.workspaceScope;
   const rawPath = scope?.project_path?.trim() || "";
   if (!rawPath || sameWorkspacePath(rawPath, defaultWorkspacePath)) {
@@ -238,7 +252,7 @@ export function buildSessionIntelligence(
     const updatedMs = parseTimestampMs(session.updatedAt ?? session.createdAt);
     const createdMs = parseTimestampMs(session.createdAt ?? session.updatedAt);
     const automationCount = options.automationCountsByKey === null ? null : options.automationCountsByKey.get(session.key) ?? 0;
-    const cleanupReason = classifyCleanupReason({
+    const cleanupReason = session.kind === "channel" ? null : classifyCleanupReason({
       archived,
       pinned,
       attention,
@@ -253,6 +267,7 @@ export function buildSessionIntelligence(
       options.projectNameOverrides,
       options.defaultWorkspacePath,
       options.generalLabel,
+      options.channelLabel,
     );
     const wb = workbenchMembership.get(session.key);
     const enriched: EnrichedSession = {

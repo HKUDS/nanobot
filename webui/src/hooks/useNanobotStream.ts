@@ -183,8 +183,9 @@ export function useNanobotStream(
   const historyChatId = historyKey?.startsWith("websocket:") ? historyKey.slice("websocket:".length) : null;
   const temporary = history?.temporary === true;
   const messageCache = history?.cache;
+  const messageCacheKey = historyKey ?? chatId;
   const [initialTranscript] = useState(() => createTranscript(initialMessages,
-    chatId ? messageCache?.get(chatId) : undefined, historyKey, temporary));
+    messageCacheKey ? messageCache?.get(messageCacheKey) : undefined, historyKey, temporary));
   const transcriptRef = useRef(initialTranscript);
   const [historyState, setHistoryState] = useState(initialTranscript.paging);
   const publishHistory = useCallback(() => setHistoryState(transcriptRef.current.paging), []);
@@ -439,7 +440,7 @@ export function useNanobotStream(
   // ``initialMessages`` update: a brand-new chat can receive an empty/404
   // history response after the optimistic first message has already rendered.
   useEffect(() => {
-    transcriptRef.current = createTranscript(initialMessages, chatId ? messageCache?.get(chatId) : undefined, historyKey, temporary);
+    transcriptRef.current = createTranscript(initialMessages, messageCacheKey ? messageCache?.get(messageCacheKey) : undefined, historyKey, temporary);
     sendingTurnIdsRef.current = new Set(
       transcriptRef.current.messages
         .filter((m) => m.role === "user" && m.deliveryStatus === "sending" && m.turnId)
@@ -454,7 +455,7 @@ export function useNanobotStream(
     setGoalState(chatId ? client.getGoalState(chatId) : undefined);
     setRecoveryState(null);
     drainStreamEvents();
-  }, [chatId, client, historyKey, temporary, clearActivitySegment, drainStreamEvents, setMessages]);
+  }, [chatId, client, historyKey, messageCacheKey, temporary, drainStreamEvents, setMessages]);
 
   useEffect(() => {
     if (!chatId || (!hasPendingToolCalls && !initialStreaming)) return;
@@ -569,7 +570,7 @@ export function useNanobotStream(
       // Commit the received owner before cache listeners/ledger callbacks can reenter.
       setMessages(owner.messages);
       setExecSourceMessages(owner.messages);
-      if (accepted && chatId) messageCache?.set(chatId, owner.save());
+      if (accepted) messageCache?.set(historyKey, owner.save());
       if (ownRead) {
         publishing = true;
         if (body) webuiThreadCache.set(historyKey, body);
@@ -600,7 +601,7 @@ export function useNanobotStream(
       cancelOlderRead();
       install(body, false);
     });
-    void fetchLatestWebuiThread(client, getToken(), historyKey, controller.signal)
+    void fetchLatestWebuiThread(client, getToken(), historyKey, chatId, controller.signal)
       .then((body) => install(body, true))
       .catch((error: unknown) => {
         if (disposed || superseded || controller.signal.aborted || transcriptRef.current !== readOwner) return;
@@ -644,7 +645,7 @@ export function useNanobotStream(
         setMessages(owner.messages);
         setExecSourceMessages(owner.messages);
         if (accepted) {
-          if (chatId) messageCache?.set(chatId, owner.save());
+          messageCache?.set(historyKey, owner.save());
           settleFragment(owner);
         }
         if (!needsContent) break;
@@ -1053,7 +1054,7 @@ export function useNanobotStream(
         : messagesRef.current;
       onStreamDetach?.(snapshot);
       if (pending.length > 0) setMessages(snapshot);
-      messageCache?.set(chatId, transcriptRef.current.save());
+      if (messageCacheKey) messageCache?.set(messageCacheKey, transcriptRef.current.save());
     };
   }, [
     applyProjectionEvent,
@@ -1072,6 +1073,7 @@ export function useNanobotStream(
     onTurnEnd,
     onStreamDetach,
     messageCache,
+    messageCacheKey,
     invalidateHistory,
     enqueueStreamEvent,
     setMessages,

@@ -201,7 +201,7 @@ describe("SessionSearchDialog", () => {
       id: "answer", role: "assistant", createdAt: 1,
       content: `${"Earlier content. ".repeat(1000)}权限配置 Full Access 25% session_history.py`,
     };
-    cache.set("chat-1", new ThreadTranscript([body]).save());
+    cache.set("websocket:chat-1", new ThreadTranscript([body]).save());
     const onBodySelect = vi.fn();
     render(<SessionSearchDialog open sessions={[session(1), session(2)]}
       activeKey={null} loading={false} messageCache={cache}
@@ -283,7 +283,7 @@ describe("SessionSearchDialog", () => {
     const fetch = vi.fn(() => new Promise<Response>(resolve => { finish = resolve; }));
     vi.stubGlobal("fetch", fetch);
     const cache = new ThreadMessageCache(() => false);
-    cache.setLoadedMessages("chat-3", [[{ id: "live", role: "assistant", content: "live needle", createdAt: 1 }]]);
+    cache.setLoadedMessages("websocket:chat-3", [[{ id: "live", role: "assistant", content: "live needle", createdAt: 1 }]]);
     const select = vi.fn();
     render(<SessionSearchDialog open getToken={() => "test"} sessions={[
       { ...session(1), title: "needle" }, session(2), session(3),
@@ -330,7 +330,7 @@ describe("SessionSearchDialog", () => {
 
   it("handles original-language receipts, live cache updates/eviction, and in:project/is:status syntax", async () => {
     const receiptCache = new ThreadMessageCache(() => false);
-    receiptCache.setLoadedMessages("chat-1", [[{
+    receiptCache.setLoadedMessages("websocket:chat-1", [[{
       id: "answer", role: "assistant", createdAt: 1, renderAs: "text", content: "Model preset `typo` not found.",
       sideChannel: true,
     }]]);
@@ -353,18 +353,18 @@ describe("SessionSearchDialog", () => {
 
     const liveCache = new ThreadMessageCache(() => false, 100_000, 1);
     const body = (content: string): UIMessage => ({ id: "answer", role: "assistant", content, createdAt: 1 });
-    liveCache.set("chat-1", new ThreadTranscript([body("Cached needle")]).save());
+    liveCache.set("websocket:chat-1", new ThreadTranscript([body("Cached needle")]).save());
     render(<SessionSearchDialog open sessions={[session(1), session(2)]}
       activeKey={null} loading={false} messageCache={liveCache}
       onOpenChange={() => {}} onSelect={() => {}} />);
     fireEvent.change(screen.getByRole("textbox", { name: "Search" }), { target: { value: "needle" } });
     await waitForSearch();
     expect(screen.getByText("Chat 1")).toBeInTheDocument();
-    act(() => liveCache.setLoadedMessages("chat-2", [[body("Streaming needle"), body("Another needle")]]));
+    act(() => liveCache.setLoadedMessages("websocket:chat-2", [[body("Streaming needle"), body("Another needle")]]));
     expect(screen.getAllByText("Chat 2")).toHaveLength(1);
-    act(() => liveCache.set("chat-2", new ThreadTranscript([body("Streaming needle")]).save()));
+    act(() => liveCache.set("websocket:chat-2", new ThreadTranscript([body("Streaming needle")]).save()));
     expect(screen.queryByText("Chat 1")).not.toBeInTheDocument();
-    act(() => liveCache.setLoadedMessages("chat-2", [[body("Replacement answer")]]));
+    act(() => liveCache.setLoadedMessages("websocket:chat-2", [[body("Replacement answer")]]));
     expect(screen.queryByText("Chat 2")).not.toBeInTheDocument();
     cleanup();
 

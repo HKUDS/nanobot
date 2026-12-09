@@ -588,19 +588,21 @@ async def test_pending_and_terminal_drain_behavior(tmp_path):
         timeouts.append(timeout)
         return InboundMessage(
             sender_id="subagent",
-            channel="test",
-            chat_id="c1",
+            channel="system",
+            chat_id="cli:direct",
+            session_key_override=session.key,
             content="result",
+            metadata={"injected_event": "subagent_result"},
         )
 
-    loop.tools.get_runtime_context_providers = MagicMock(return_value=[])
     fake_loop = MagicMock(wraps=asyncio.get_running_loop())
     fake_loop.time = clock
     pending_asyncio = SimpleNamespace(**vars(asyncio))
     pending_asyncio.get_running_loop = lambda: fake_loop
     pending_asyncio.wait_for = _deliver
     with patch("nanobot.agent.pending_inputs.asyncio", pending_asyncio):
-        assert await terminal_injection_callback()
-        assert await terminal_injection_callback()
+        for _ in range(2):
+            row, = await terminal_injection_callback()
+            assert row["injected_event"] == "subagent_result"
     assert timeouts == [300.0, 200.0]
     await loop.subagents.close()

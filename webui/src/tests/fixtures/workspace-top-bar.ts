@@ -9,7 +9,7 @@ export function workspaceTopBarProps(sessions: ChatSummary[] = []): WorkspaceTop
   const intelligence = buildSessionIntelligence(sessions, {
     activeKey, pinnedKeys: [], archivedKeys: [], runningChatIds: [], updatedChatIds: [], recoveryChatIds: [],
     titleOverrides: {}, projectNameOverrides: {}, automationCountsByKey: null, paneGroups: {},
-    generalLabel: "General", fallbackTitle: "New topic",
+    generalLabel: "General", channelLabel: platform => platform, fallbackTitle: "New topic",
   });
   return {
     view: activeKey ? "chat" : "overview", intelligence, theme: "light",

@@ -17,7 +17,7 @@ import re
 import threading
 import time
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeGuard, TypeVar, cast
@@ -41,8 +41,19 @@ from nanobot.session.session_handles import (
     SessionHandle,
     SessionHandleResolver,
 )
+from nanobot.utils.cancellation import shield_and_drain
 from nanobot.utils.network_address import local_url_authority
 from nanobot.webui.automation_routes import WebUIAutomationRoutes
+from nanobot.webui.channel_history import (
+    ChannelHistoryMedia,
+    ChannelHistoryPage,
+    build_channel_prompt_index,
+    build_channel_thread,
+    channel_catalog_text,
+    external_session_title,
+    has_public_channel_history,
+    read_channel_history,
+)
 from nanobot.webui.file_preview import (
     WebUIFilePreviewError,
     file_preview_availability_payload,
@@ -99,7 +110,12 @@ from nanobot.webui.mutation import MutationResult
 from nanobot.webui.recovery import RecoveryActionError
 from nanobot.webui.session_automations import serialize_automation_jobs
 from nanobot.webui.session_context import session_context_payload
-from nanobot.webui.session_identity import is_webui_session_key, webui_chat_id
+from nanobot.webui.session_identity import (
+    channel_session_chat_id,
+    channel_session_key,
+    is_webui_session_key,
+    webui_chat_id,
+)
 from nanobot.webui.session_list_index import (
     WEBUI_SESSION_INDEX_INTERNAL_FIELDS,
     indexed_workspace_scope,
@@ -126,6 +142,7 @@ from nanobot.webui.skills_marketplace import (
     trending_marketplace_skills,
 )
 from nanobot.webui.star_prompt import update_star_prompt
+from nanobot.webui.title_context import WEBUI_TITLE_MAX_CHARS, normalize_webui_title
 from nanobot.webui.transcript import (
     TranscriptReplayStats,
     build_session_thread_response,
@@ -239,6 +256,18 @@ def _decode_api_key(raw_key: str) -> str | None:
     if _API_KEY_RE.match(key) is None:
         return None
     return key
+
+
+def _decode_session_history_key(raw_key: str) -> str | None:
+    if (compact := _decode_api_key(raw_key)) is not None:
+        return compact
+    # Decode one path segment exactly once. Channel addresses can include
+    # characters such as `!`, `@`, `#`, and `/` that are not native WebUI IDs.
+    try:
+        key = unquote(raw_key, errors="strict")
+    except UnicodeDecodeError:
+        return None
+    return key if external_session_title(key) is not None else None
 
 
 def _default_model_name_from_config(config_path: Path | None = None) -> str | None:
@@ -827,20 +856,26 @@ class GatewayHTTPHandler:
         return urlunsplit((scheme, public_ws_url.netloc, MCP_OAUTH_CALLBACK_PATH, "", ""))
 
 
-    def _authorize_websocket_session(self, request: WsRequest, raw_key: str) -> str | Response:
+    def _authorize_websocket_session(
+        self, request: WsRequest, raw_key: str, *, allow_channel_history: bool = False,
+    ) -> str | Response:
         if not self.check_api_token(request):
             return _http_error(401, "Unauthorized")
-        decoded_key = _decode_api_key(raw_key)
+        decoded_key = _decode_session_history_key(raw_key) if allow_channel_history else _decode_api_key(raw_key)
         if decoded_key is None:
             return _http_error(400, "invalid session key")
-        if not _is_websocket_channel_session_key(decoded_key):
+        if not _is_websocket_channel_session_key(decoded_key) and not (
+            allow_channel_history and external_session_title(decoded_key) is not None
+        ):
             return _http_error(404, "session not found")
         return decoded_key
 
     async def _dispatch_session_routes(self, request: WsRequest, got: str) -> Response | None:
         m = _SESSION_PROMPTS_RE.fullmatch(got)
         if m:
-            return await self._project_session_history(request, m.group(1), self._handle_prompt_index_get)
+            return await self._project_session_history(
+                request, m.group(1), self._handle_prompt_index_get, channel="prompts",
+            )
 
         m = _SESSION_TRACE_DETAIL_RE.match(got)
         if m:
@@ -978,11 +1013,17 @@ class GatewayHTTPHandler:
         if not isinstance(archived, bool):
             return MutationResult.failure(400, "archived must be a boolean")
         if not _is_archive_key_list(keys):
-            return MutationResult.failure(400, "keys must be an array of WebUI session keys")
-        if self.session_manager is None:
+            return MutationResult.failure(400, "keys must be an array of conversation keys")
+        manager = self.session_manager
+        if manager is None:
             return MutationResult.failure(503, "session manager unavailable")
-        await ensure_webui_archives_imported(self.session_manager.state)
-        await self.session_manager.state.set_archived(keys, archived)
+        channel_keys = {key for key in keys if not is_webui_session_key(key)}
+        if channel_keys and not await manager.state.query_metadata(lambda rows: channel_keys.issubset(
+            row["key"] for row in rows if manager.types.public_history(row["metadata"])
+        ), keys=list(channel_keys)):
+            return MutationResult.failure(404, "session not found")
+        await ensure_webui_archives_imported(manager.state)
+        await manager.state.set_archived(keys, archived)
         return MutationResult.success({"ok": True})
 
     async def _handle_sessions_list(self, request: WsRequest) -> Response:
@@ -1030,37 +1071,59 @@ class GatewayHTTPHandler:
         sessions = list_webui_sessions(self.session_manager, stored_sessions)
         cleaned: list[dict[str, Any]] = []
         default_scope: WorkspaceScope | None = None
+        channel_scope: WorkspaceScope | None = None
         scopes: dict[str, WorkspaceScope] = {}
         for s in sessions:
             key = s.get("key")
-            if not (isinstance(key, str) and is_webui_session_key(key)):
+            if not isinstance(key, str):
+                continue
+            native = is_webui_session_key(key)
+            channel_title = None if native else external_session_title(key)
+            if not native and channel_title is None:
                 continue
             row = {
                 k: v
                 for k, v in s.items()
                 if k != "path" and k not in WEBUI_SESSION_INDEX_INTERNAL_FIELDS
             }
-            # Keep the additive recovery field absent for ordinary sessions so
-            # older clients and compact list responses stay unchanged.
-            if row.get("recovery_state") is None:
-                row.pop("recovery_state", None)
-            chat_id = key.split(":", 1)[1]
+            if channel_title is not None:
+                chat_id = channel_session_chat_id(key)
+                assert chat_id is not None
+                row["kind"] = "channel"
+                row["chat_id"] = chat_id
+                preview = channel_catalog_text(row["preview"], key, chat_id)
+                row["preview"] = preview
+                title = channel_catalog_text(row["title"], key, chat_id)
+                row["title"] = channel_title
+                for label in (title, preview):
+                    if not label or label == channel_title:
+                        continue
+                    if len(label) > WEBUI_TITLE_MAX_CHARS:
+                        label = label[: WEBUI_TITLE_MAX_CHARS - 1].rstrip() + "…"
+                    if safe_title := normalize_webui_title(label):
+                        row["title"] = safe_title
+                        break
+                if channel_scope is None:
+                    channel_scope = self.workspaces.gateway_default_scope()
+                scope = channel_scope
+            else:
+                chat_id = key.split(":", 1)[1]
+                if default_scope is None:
+                    default_scope = self.workspaces.default_scope()
+                scope_present, raw_scope = indexed_workspace_scope(s)
+                if scope_present:
+                    scope_key = json.dumps(raw_scope, ensure_ascii=False, sort_keys=True)
+                    scope = scopes.get(scope_key)
+                    if scope is None:
+                        scope = self.workspaces.scope_for_indexed_metadata(
+                            raw_scope, scope_present=True, default_scope=default_scope,
+                        )
+                        scopes[scope_key] = scope
+                else:
+                    scope = default_scope
             turn = latest_live_websocket_turn(chat_id)
             if turn is not None:
                 row["run_started_at"] = turn[0]
-            if default_scope is None:
-                default_scope = self.workspaces.default_scope()
-            scope_present, raw_scope = indexed_workspace_scope(s)
-            if scope_present:
-                scope_key = json.dumps(raw_scope, ensure_ascii=False, sort_keys=True)
-                scope = scopes.get(scope_key)
-                if scope is None:
-                    scope = self.workspaces.scope_for_indexed_metadata(
-                        raw_scope, scope_present=True, default_scope=default_scope,
-                    )
-                    scopes[scope_key] = scope
-            else:
-                scope = default_scope
             row["workspace_scope"] = scope.payload()
             row["project_locked"] = True
             handle = handles.get(key)
@@ -1087,14 +1150,71 @@ class GatewayHTTPHandler:
 
     async def _project_session_history(
         self, request: WsRequest, key: str, project: _HistoryProjection[_ProjectionResult],
+        *, channel: Literal["thread", "prompts"] | None = None,
     ) -> _ProjectionResult | Response:
-        decoded = self._authorize_websocket_session(request, key)
+        decoded = self._authorize_websocket_session(request, key, allow_channel_history=channel is not None)
         if isinstance(decoded, Response):
             return decoded
+        if channel is not None and (alias := channel_session_chat_id(decoded)) is not None:
+            return await shield_and_drain(asyncio.to_thread(
+                self._handle_channel_history_get, request, decoded, alias, channel,
+            ))
         if self.session_manager is None:
             return _http_error(503, "session manager unavailable")
         return await self.session_manager.state.project_history(
             decoded, lambda history: project(request, decoded, history=history),
+        )
+
+    def _handle_channel_history_get(
+        self, request: WsRequest, key: str, chat_id: str, kind: Literal["thread", "prompts"],
+    ) -> Response:
+        from nanobot.session.webui_turns import latest_live_websocket_turn
+
+        if self.session_manager is None:
+            return _http_error(503, "session manager unavailable")
+        query = _parse_query(request.path)
+        if_none_match = _case_insensitive_header(request.headers, "If-None-Match")
+        variant: dict[str, Any] = {"kind": kind, "gateway_instance": self.tokens.instance_id}
+        if kind == "thread":
+            try:
+                page = ChannelHistoryPage.from_query(
+                    _query_first(query, "limit"), _query_first(query, "before"),
+                    _query_first(query, "after"), _query_first(query, "direction"),
+                )
+            except ValueError as exc:
+                return _http_error(400, str(exc))
+            scope = self.workspaces.gateway_default_scope().payload()
+            media = ChannelHistoryMedia(self.media, chat_id, self.workspaces.restricted_default_scope())
+            started_at, active_turn_id = latest_live_websocket_turn(chat_id) or (None, None)
+            variant.update(
+                page=(page.limit, page.before, page.after), workspace_scope=scope,
+                active_turn_id=active_turn_id, started_at=started_at,
+            )
+
+            def project(generation: str, messages: Iterator[tuple[int, dict[str, Any]]]) -> dict[str, Any]:
+                data = build_channel_thread(
+                    key, chat_id, generation, messages, page=page, media=media,
+                    active_turn_id=active_turn_id, running=started_at is not None,
+                )
+                data["workspace_scope"] = scope
+                return data
+        else:
+            def project(generation: str, messages: Iterator[tuple[int, dict[str, Any]]]) -> dict[str, Any]:
+                return build_channel_prompt_index(key, chat_id, generation, messages)
+
+        result = read_channel_history(
+            self.session_manager, key, variant=variant, project=project,
+            not_modified=lambda revision: _etag_matches(if_none_match, _quoted_etag(revision)),
+        )
+        if result is None:
+            return _http_error(404, "session not found")
+        headers = [*_NO_STORE_HEADERS, ("ETag", _quoted_etag(result.revision))]
+        if result.data is None:
+            return _http_response(b"", status=304, extra_headers=headers)
+        result.data["revision"] = result.revision
+        return _http_json_response(
+            result.data, accept_encoding=_combined_list_header(request.headers, "Accept-Encoding"),
+            extra_headers=headers,
         )
 
     def _handle_prompt_index_get(self, request: WsRequest, decoded_key: str, *, history: HistoryReader) -> Response:
@@ -1142,7 +1262,7 @@ class GatewayHTTPHandler:
             return self._handle_webui_thread_get(request, key, history=history, diagnostics=diagnostics)
 
         try:
-            prepared = await self._project_session_history(request, key, project)
+            prepared = await self._project_session_history(request, key, project, channel="thread")
             if isinstance(prepared, _PreparedThreadResponse):
                 response = await asyncio.to_thread(
                     _encode_thread_response, prepared.data,
@@ -1422,9 +1542,16 @@ class GatewayHTTPHandler:
             sig,
             payload,
             request=request,
-            scope_for_session=self.workspaces.existing_scope_for_session_key,
+            scope_for_session=self._media_scope_for_session,
         )
 
+    def _media_scope_for_session(self, reference: str) -> WorkspaceScope | None:
+        key = channel_session_key(reference)
+        if key is None:
+            return self.workspaces.existing_scope_for_session_key(reference)
+        if self.session_manager is not None and has_public_channel_history(self.session_manager, key):
+            return self.workspaces.restricted_default_scope()
+        return None
 
     async def _dispatch_misc_routes(self, request: WsRequest, got: str) -> Response | None:
         if got == "/api/sessions":
@@ -1828,7 +1955,10 @@ def _is_string_list(value: object) -> TypeGuard[list[str]]:
 
 
 def _is_archive_key_list(value: object) -> TypeGuard[list[str]]:
-    return _is_string_list(value) and all(_API_KEY_RE.fullmatch(key) and webui_chat_id(key) for key in value)
+    return _is_string_list(value) and all(
+        (_API_KEY_RE.fullmatch(key) and webui_chat_id(key)) or external_session_title(key) is not None
+        for key in value
+    )
 
 
 def _is_websocket_channel_session_key(key: str) -> bool:

@@ -441,10 +441,10 @@ async def test_chat_sdk_stream_parsing_deltas_and_chunk_gc(chat_sdk, monkeypatch
         on_thinking_delta=thinking, on_tool_call_delta=tool,
     )
     assert callbacks == [
-        ("content", "hello "), ("thinking", "think "),
+        ("thinking", "think "), ("content", "hello "),
         ("tool", {"index": 0, "call_id": "call_1", "name": "write_file", "arguments_delta": '{"path":'}),
         ("tool", {"index": 1, "call_id": "call_2", "name": "read_file", "arguments_delta": '{"path":'}),
-        ("content", "world"), ("thinking", "more"),
+        ("thinking", "more"), ("content", "world"),
         ("tool", {"index": 0, "call_id": "", "name": "", "arguments_delta": '"a.txt"}'}),
         ("tool", {"index": 1, "call_id": "", "name": "", "arguments_delta": '"b.txt"}'}),
         ("tool", {"index": 2, "call_id": "call_1", "name": "read_file", "arguments_delta": '{"path":"b.txt"}'}),
@@ -483,7 +483,7 @@ async def test_chat_sdk_stream_parsing_deltas_and_chunk_gc(chat_sdk, monkeypatch
         on_thinking_delta=thinking, on_tool_call_delta=tool,
     )
     assert callbacks == [
-        ("content", "hello"), ("thinking", "ponder"),
+        ("thinking", "ponder"), ("content", "hello"),
         ("tool", {"index": 0, "call_id": "", "name": "old_tool", "arguments_delta": '{"n":'}),
         ("tool", {"index": 0, "call_id": "", "name": "", "arguments_delta": "1}"}),
     ]
@@ -568,7 +568,7 @@ async def test_chat_parse_failure_interruption_and_retry_precedence(chat_sdk):
             assert not task.done(), first_bad
             assert callbacks == [
                 ("tool", {"index": [0], "call_id": "bad", "name": "bad_tool", "arguments_delta": "{}"}),
-                ("content", "later"), ("thinking", "thought"),
+                ("thinking", "thought"), ("content", "later"),
                 ("tool", {"index": 1, "call_id": "good", "name": "tool", "arguments_delta": "{}"}),
             ], first_bad
             stream.release.set()

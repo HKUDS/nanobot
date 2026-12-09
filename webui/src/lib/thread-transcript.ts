@@ -385,10 +385,10 @@ export class ThreadTranscript {
       this.projection = projectThreadEvent(this.projection, event, options);
       return this.messages;
     }
-    const updatesInputMedia = event.event === "user_message" && !event.provenance?.session_message
-      && !!event.turn_id && !!event.media_urls?.length
+    const updatesInput = event.event === "user_message" && !event.provenance?.session_message
+      && !!event.turn_id && event.media_urls?.length
       && this.messages.some((message) => message.role === "user" && message.turnId === event.turn_id);
-    if (!options.persisted && !updatesInputMedia && this.represented(event)) return this.messages;
+    if (!options.persisted && !updatesInput && this.represented(event)) return this.messages;
     if (!event.projection_id && (!event.turn_id || event.turn_seq === undefined)) {
       event = { ...event, projection_id: options.createId() };
     }
@@ -685,12 +685,71 @@ export class ThreadTranscript {
       return unit ? [unit] : [];
     }));
     const matches = matchUnits(candidate.units, this.units);
+    const channelAnswers = new Map<string, Unit>();
+    const channelActivity = new Map<string, Set<Unit>>();
+    const replacedChannelUnits = new Set<Unit>();
+    if (body?.sessionKey && !body.sessionKey.startsWith("websocket:")) {
+      // Channel history stores final replies and recorded tool names rather than
+      // live streamed records. A completed turn's canonical answer replaces its
+      // streamed answer and retires live activity/reasoning rows for that turn.
+      for (const event of body.events) {
+        if (event.event !== "message" || event.turn_seq !== undefined) continue;
+        const unit = candidate.bySource.get(candidate.describe(event).source);
+        if (!unit) continue;
+        const turns = new Set<string>();
+        if (event.turn_id && completed.has(event.turn_id)) turns.add(event.turn_id);
+        for (const input of event.response_input_ids ?? []) {
+          if (!input.startsWith("user:")) continue;
+          const turn = input.slice("user:".length);
+          if (completed.has(turn)) turns.add(turn);
+        }
+        if (!turns.size) continue;
+        if (!event.kind) {
+          for (const turn of turns) channelAnswers.set(turn, unit);
+        } else if (event.kind === "tool_hint") {
+          for (const turn of turns) {
+            const set = channelActivity.get(turn) ?? new Set<Unit>();
+            set.add(unit);
+            channelActivity.set(turn, set);
+          }
+        }
+      }
+      if (channelAnswers.size) for (const row of this.messages) {
+        if (!row.turnId) continue;
+        const answer = channelAnswers.get(row.turnId);
+        const old = this.byRow.get(row.id);
+        if (!answer || !old) continue;
+        if (row.role === "assistant" && !row.kind && row.turnPhase === "answer") {
+          if (old.rows.size !== 1) continue;
+          replacedChannelUnits.add(old);
+          matches.byOld.set(old, new Set([answer]));
+          const previous = matches.byNew.get(answer) ?? new Set<Unit>();
+          previous.add(old);
+          matches.byNew.set(answer, previous);
+        } else if (
+          (row.role === "tool" && row.kind === "trace")
+          || (row.role === "assistant" && !row.kind && row.turnPhase === "reasoning")
+        ) {
+          replacedChannelUnits.add(old);
+          const targets = channelActivity.get(row.turnId) ?? new Set([answer]);
+          const oldMatches = matches.byOld.get(old) ?? new Set<Unit>();
+          for (const target of targets) {
+            oldMatches.add(target);
+            const previous = matches.byNew.get(target) ?? new Set<Unit>();
+            previous.add(old);
+            matches.byNew.set(target, previous);
+          }
+          matches.byOld.set(old, oldMatches);
+        }
+      }
+    }
+    const isCovered = (unit: Unit) => replacedChannelUnits.has(unit) || this.unitCovered(unit, candidate);
     const overlaps = new Set([...withdrawn, ...matches.byOld.keys()]);
     const firstOverlap = this.messages.findIndex((row) => overlaps.has(this.byRow.get(row.id)!));
     const windowRows = new Set(this.messages.slice(Math.max(0, firstOverlap)).map((row) => row.id));
     const received = replacedHistory ? [] : Array.from(this.units).filter((unit) => unit.received > 0
       && Array.from(unit.rows).some((id) => windowRows.has(id)));
-    const protectedUnits = received.filter((unit) => !this.unitCovered(unit, candidate));
+    const protectedUnits = received.filter((unit) => !isCovered(unit));
     const newTail = read.empty && protectedUnits.length > 0
       && protectedUnits.every((unit) => unit.received > read.revision);
     const appendedInputs = this.messages.filter((row) => row.role === "user" && row.turnId
@@ -750,7 +809,7 @@ export class ThreadTranscript {
     const replaced = new Set<Unit>();
     for (const old of this.units) if ((reset && !protectedUnits.includes(old))
       || ((withdrawn.has(old) || Array.from(matches.byOld.get(old) ?? []).some((unit) => admitted.has(unit)))
-        && (old.received === 0 || this.unitCovered(old, candidate)))) replaced.add(old);
+        && (old.received === 0 || isCovered(old)))) replaced.add(old);
     const previousCount = this.messages.length;
     const firstReplaced = this.messages.findIndex((row) => replaced.has(this.byRow.get(row.id)!));
     const prefix = read.kind !== "older" && !reset && firstReplaced > 0
@@ -790,8 +849,9 @@ export class ThreadTranscript {
     for (const [turn, snapshot] of candidate.modelRequests) {
       modelRequests.set(turn, reconcileModelRequest(modelRequests.get(turn), snapshot));
     }
-    const oldActive = this.projection.activeAssistantId;
-    const activeReplaced = !!joined && !!oldActive && replaced.has(this.byRow.get(oldActive)!);
+    const activeUnit = this.byRow.get(this.projection.activeAssistantId ?? "");
+    const activeReplaced = !!activeUnit && replaced.has(activeUnit)
+      && (!!joined || replacedChannelUnits.has(activeUnit));
     const adoptProjection = (fullyAdopt || replacedHistory) && read.kind !== "older";
     this.projection = adoptProjection
       ? { ...candidate.projection, messages: nextMessages, modelRequests,
@@ -846,9 +906,16 @@ export class ThreadTranscript {
       if (event.input_id) confirmedInputs.add(`id:${event.input_id}`);
       if (event.provenance?.session_message?.message_id) confirmedInputs.add(`message:${event.provenance.session_message.message_id}`);
     }
+    const admittedChannelTurns = new Set(Array.from(channelAnswers)
+      .filter(([, unit]) => admitted.has(unit)).map(([turn]) => turn));
     this.live = this.live.filter(({ event }) => !(event.event === "user_message"
       && ((event.input_id && confirmedInputs.has(`id:${event.input_id}`))
         || (event.provenance?.session_message?.message_id && confirmedInputs.has(`message:${event.provenance.session_message.message_id}`))))
+      && !(event.turn_id && admittedChannelTurns.has(event.turn_id)
+        && (event.event === "delta" || event.event === "stream_end"
+          || event.event === "reasoning_delta" || event.event === "reasoning_end"
+          || event.event === "file_edit"
+          || (event.event === "message" && (!event.kind || event.kind === "tool_hint" || event.kind === "reasoning"))))
       && !this.represented(event));
     if (adoptProjection) {
       this.boundaries = new Map(candidate.boundaries);

@@ -38,7 +38,7 @@ async def saved_chat(sessions, chat_id):
     await sessions.state.prepare_input(draft)
     return RequestContext(
         "websocket", chat_id, session_key=draft.key, session_generation=draft.generation,
-        turn_id=turn, metadata={"webui": True, WEBUI_SESSION_TOOLS_METADATA_KEY: True},
+        turn_id=turn, metadata={"webui": True, WEBUI_SESSION_TOOLS_METADATA_KEY: [chat_id, draft.key]},
     )
 
 
@@ -107,8 +107,9 @@ async def test_ineligible_context_cannot_discover_or_invoke_a_previously_found_o
         multiline = await view.execute("call_tool", {"name": _RENAME, "arguments": {"title": "Line1\nLine2"}})
         assert is_tool_error_result(multiline)
     # A routed turn can have the same display destination without owning the chat.
-    with request_context(replace(ctx, metadata={"webui": True})):
-        assert not mcp_server_directory(view)
-        assert not view.has("call_tool")
-        assert is_tool_error_result(await registry.execute(_RENAME, {"title": "Wrong chat"}))
+    for other in (replace(ctx, metadata={"webui": True}), replace(ctx, session_key="telegram:other")):
+        with request_context(other):
+            assert not mcp_server_directory(view)
+            assert not view.has("call_tool")
+            assert is_tool_error_result(await registry.execute(_RENAME, {"title": "Wrong chat"}))
     assert "title" not in (await sessions.state.read_header(ctx.session_key)).metadata

@@ -939,8 +939,8 @@ function reduceThreadEvent(
       const existing = state.messages.findIndex((message) => message.role === "user" && message.turnId === event.turn_id);
       if (existing >= 0) {
         if (!options.persisted && event.media_urls?.length) {
-          const message = state.messages[existing];
           const media = event.media_urls.map((item) => toMediaAttachment(item));
+          const message = state.messages[existing];
           state.messages = replaceMessageAt(state.messages, existing, {
             ...message,
             media,

@@ -20,6 +20,7 @@ INBOUND_META_USER_SHELL = "_user_shell"
 INBOUND_META_MODEL_OPTIONS = "_model_options"
 INBOUND_META_MODEL_CONTROL = "_model_control"
 INBOUND_META_TRIGGER_CONTROL = "_trigger_control"
+INBOUND_META_INPUT_ID = "_input_id"
 RUNTIME_CONTROL_SESSION_DISCARD = "session_discard"
 
 # Transport-provided turn correlation; the persisted spelling is retained for clients.

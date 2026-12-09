@@ -1,6 +1,7 @@
 import { type KeyboardEvent, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { DialogSearchRow, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
 import { useTranslation } from "react-i18next";
+import { channelPlatformLabel } from "@/channel-plugins/registry";
 
 import {
   AutomationProtectedBadge,
@@ -174,6 +175,7 @@ export function SessionSearchDialog({
         projectNameOverrides,
         defaultWorkspacePath,
         generalLabel,
+        platform => channelPlatformLabel(t, platform),
       );
       const attention: SessionAttentionState = recoverySet.has(session.chatId)
         ? "recovery"
@@ -247,7 +249,7 @@ export function SessionSearchDialog({
     const results: SessionSearchResult[] = [];
     for (const { entry, rank } of candidates) {
       const hit: ({ preview: string } & SearchMessageTarget) | undefined = rank === 3 ? history.matches?.get(entry.session.chatId) ?? (messageCache
-        && findLoadedMessage(messageCache.readLoadedMessages(entry.session.chatId), parsed.textQuery)) : undefined;
+        && findLoadedMessage(messageCache.readLoadedMessages(entry.session.key), parsed.textQuery)) : undefined;
       if (rank === 3 && !hit && (history.pending || !parsed.terms.every(term => entry.summaryText.includes(term)))) continue;
       results.push({
         session: entry.session,

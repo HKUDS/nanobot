@@ -539,10 +539,11 @@ export interface ActiveDialogueIntent {
 
 export interface ChatSummary {
   archived?: boolean;
-  /** Server-side session key, e.g. ``websocket:abcd-...``. */
+  kind?: "channel";
+  /** Canonical persisted key for HTTP, routing, and caches. */
   key: string;
-  /** Local channel + chat_id parts derived from ``key`` for convenience. */
   channel: string;
+  /** WebSocket address: native chat ID or a server-issued opaque channel alias. */
   chatId: string;
   createdAt: string | null;
   updatedAt: string | null;

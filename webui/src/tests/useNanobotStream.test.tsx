@@ -217,7 +217,7 @@ describe("useNanobotStream", () => {
       expect(first.result.current.messages.map(row => row.content)).toEqual(expected);
       expect(first.result.current.history).toMatchObject({ beforeCursor: "earlier", userMessageOffset: 4 });
       first.unmount();
-      expect(cache.get(chat_id)?.projection.messages.map(row => row.content)).toEqual(expected);
+      expect(cache.get(`websocket:${chat_id}`)?.projection.messages.map(row => row.content)).toEqual(expected);
     } finally { vi.unstubAllGlobals(); }
   });
 

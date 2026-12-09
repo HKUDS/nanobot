@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { switchModelPreset } from "@/lib/switch-model-preset";
 import { useClient } from "@/providers/ClientProvider";
@@ -54,6 +54,10 @@ export function useSessions(includeArchived = false): {
   const refreshPendingRef = useRef(false);
   const refreshInFlightRef = useRef<Promise<void> | null>(null);
   tokenRef.current = token;
+
+  useLayoutEffect(() => {
+    client.setChannelSessions(sessions);
+  }, [client, sessions]);
 
   useEffect(() => {
     if (sessions.length || !loading) writeReloadCache("activeSessions", sessions.filter(row => !row.archived).slice(0, 200));

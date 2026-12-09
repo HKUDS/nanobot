@@ -46,6 +46,8 @@ import {
   type DecoupledWorkbenchGroup,
   type EnrichedSession,
   type ProjectWorkspaceGroup,
+  isChannelWorkspace,
+  type OverviewScope,
   type SessionIntelligenceSnapshot,
 } from "@/lib/session-intelligence";
 import { deriveTitle } from "@/lib/format";
@@ -69,9 +71,8 @@ export interface MissionControlViewProps {
   temporarySessions?: ChatSummary[];
   loading?: boolean;
   activeKey: string | null;
-  initialTab?: "open" | "done";
-  selectedProjectId?: string | null;
-  onSelectedProjectChange?: (projectId: string | null) => void;
+  scope: OverviewScope;
+  onScopeChange: (scope: OverviewScope) => void;
   onSelectSession: (key: string) => void;
   onCloseTemporaryChat?: (key: string) => void;
   onSelectWorkbenchGroup: (tabKey: string) => void;
@@ -96,9 +97,8 @@ export function MissionControlView({
   temporarySessions = [],
   loading = false,
   activeKey,
-  initialTab = "open",
-  selectedProjectId = null,
-  onSelectedProjectChange,
+  scope,
+  onScopeChange,
   onSelectSession,
   onCloseTemporaryChat,
   onSelectWorkbenchGroup,
@@ -117,8 +117,8 @@ export function MissionControlView({
   onDissolveTab,
 }: MissionControlViewProps) {
   const { t, i18n } = useTranslation();
-  const [tab, setTab] = useState<MissionControlTab>(initialTab);
-  const [localProjectFilter, setLocalProjectFilter] = useState<string | null>(selectedProjectId);
+  const [tab, setTab] = useState<MissionControlTab>("open");
+  const projectFilter = typeof scope === "object" ? scope.projectId : null;
   const [selection, setSelection] = useState<Selection>(() => new Map());
   const [recentlyGroupedKeys, setRecentlyGroupedKeys] = useState<Set<string>>(() => new Set());
   const [recentlyUpdatedGroupKey, setRecentlyUpdatedGroupKey] = useState<string | null>(null);
@@ -135,37 +135,23 @@ export function MissionControlView({
     onArchiveMany(keys, true);
   }, [captureArchiveRows, onArchiveMany]);
 
-  useEffect(() => {
-    setTab(initialTab);
-  }, [initialTab]);
-
-  useEffect(() => {
-    setLocalProjectFilter(selectedProjectId);
-  }, [selectedProjectId]);
-
-  const projectFilter = onSelectedProjectChange ? selectedProjectId : localProjectFilter;
-  const setProjectFilter = useCallback((next: string | null) => {
-    setLocalProjectFilter(next);
-    onSelectedProjectChange?.(next);
-  }, [onSelectedProjectChange]);
-
   const selectedProject = useMemo(
     () => (projectFilter ? intelligence.projects.find((group) => group.project.id === projectFilter) ?? null : null),
     [intelligence.projects, projectFilter],
   );
 
   useEffect(() => {
-    if (projectFilter && !selectedProject) {
-      setProjectFilter(null);
+    if (!loading && projectFilter && !selectedProject) {
+      onScopeChange("all");
     }
-  }, [projectFilter, selectedProject, setProjectFilter]);
+  }, [loading, projectFilter, selectedProject, onScopeChange]);
 
   // Live items (recovery + running) get the quiet top grid ONLY in "All projects" view.
   // They are excluded from the project list below so NO session ever renders twice!
   const liveNowItems = useMemo(() => {
-    if (projectFilter) return [];
+    if (scope !== "all") return [];
     return [...intelligence.recovery, ...intelligence.running];
-  }, [intelligence.recovery, intelligence.running, projectFilter]);
+  }, [intelligence.recovery, intelligence.running, scope]);
 
   const liveNowKeySet = useMemo(
     () => new Set(liveNowItems.map((item) => item.session.key)),
@@ -199,8 +185,7 @@ export function MissionControlView({
   }, [intelligence.workbenchGroups, projectFilter]);
 
   const projectScopedArchived = useMemo(() => {
-    if (!projectFilter) return intelligence.archived;
-    return intelligence.archived.filter((item) => item.project.id === projectFilter);
+    return projectFilter ? intelligence.archived.filter(item => item.project.id === projectFilter) : intelligence.archived;
   }, [intelligence.archived, projectFilter]);
 
   const archiveInput = useRef<HTMLInputElement>(null);
@@ -243,18 +228,19 @@ export function MissionControlView({
     () => Array.from(selectedKeys),
     [selectedKeys],
   );
+  const includesChannel = selectedKeysList.some(key => intelligence.byKey.get(key)?.session.kind === "channel");
   const selectedCanCreateGroup = Boolean(
-    onCreateGroup && selectedKeysList.length >= 2 && selectedKeysList.length <= MAX_WORKBENCH_PANES,
+    !includesChannel && onCreateGroup && selectedKeysList.length >= 2 && selectedKeysList.length <= MAX_WORKBENCH_PANES,
   );
   const selectedJoinableGroups = useMemo(
-    () => (onAttachPanesToTab
+    () => (!includesChannel && onAttachPanesToTab
       ? joinableGroups.filter((group) => {
           const existingKeys = new Set(group.panes.map((pane) => pane.session.key));
           const additions = selectedKeysList.filter((key) => !existingKeys.has(key));
           return additions.length > 0 && group.panes.length + additions.length <= MAX_WORKBENCH_PANES;
         })
       : []),
-    [joinableGroups, onAttachPanesToTab, selectedKeysList],
+    [includesChannel, joinableGroups, onAttachPanesToTab, selectedKeysList],
   );
 
   const latest = useRef({ byKey: intelligence.byKey, selectedKeys, selection });
@@ -288,7 +274,7 @@ export function MissionControlView({
       const down = event.key === "j" || event.key === "ArrowDown";
       const up = event.key === "k" || event.key === "ArrowUp";
       if (!up && !down && !(event.key === "e" && row)) return;
-      const rows = Array.from(root.querySelectorAll<HTMLButtonElement>("button[data-mission-session-row]"));
+      const rows = Array.from(root.querySelectorAll<HTMLButtonElement>("button[data-mission-session-row]:not([disabled])"));
       if (!rows.length) return;
       const index = row ? rows.indexOf(row) : -1;
       if (up || down) {
@@ -311,7 +297,7 @@ export function MissionControlView({
     () => intelligence.projects.filter((group) => {
       if (group.project.id === projectFilter) return true;
       if (tab === "done") return group.archivedSessionCount > 0;
-      return group.openSessions.length > 0;
+      return group.openSessions.length > 0 || isChannelWorkspace(group.project.id);
     }),
     [intelligence.projects, projectFilter, tab],
   );
@@ -352,7 +338,7 @@ export function MissionControlView({
         if (selection.get(key) === "stale" && (item.cleanupReason !== "stale" || !counts || (counts.get(key) ?? 0) !== 0)) return [];
         return [item];
       });
-      if (!items.length) return;
+      if (!items.length || (action === "delete" && items.some(item => item.session.kind === "channel"))) return;
       if (action === "archive") archiveRows(items.map((item) => item.session.key));
       else onRequestDeleteMany(items.map((item) => ({ key: item.session.key, label: item.title })));
       setSelection(new Map());
@@ -403,7 +389,7 @@ export function MissionControlView({
     if (!rail) return;
     const selected = rail.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
     if (selected) centerTabInRail(selected);
-  }, [projectFilter, centerTabInRail]);
+  }, [scope, centerTabInRail]);
 
   useEffect(() => () => {
     for (const timer of groupFeedbackTimersRef.current) {
@@ -513,6 +499,12 @@ export function MissionControlView({
     />
   );
 
+  const showTemporary = scope === "all" && temporarySessions.length > 0;
+  const empty = !visibleProjects.length && !liveNowItems.length && !showTemporary && !filteredWorkbenchGroups.length;
+  const scopeTabs: { key: string; label: string; scope: OverviewScope }[] = [
+    { key: "all", label: t("common.all"), scope: "all" },
+    ...projectTabs.map(({ project }) => ({ key: project.id, label: project.name, scope: { projectId: project.id } })),
+  ];
   const handleEmptyNewChat = () => {
     if (selectedProject && !selectedProject.project.isGeneral && selectedProject.project.path) {
       onNewChatInProject(selectedProject.project.path, selectedProject.project.name);
@@ -547,33 +539,16 @@ export function MissionControlView({
               tabRailFade === "both" && "zen-scroll-fade-both pr-6",
             )}
           >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={projectFilter === null}
-              onClick={(event) => {
-                setProjectFilter(null);
-                centerTabInRail(event.currentTarget);
-              }}
-              className={cn(
-                "relative shrink-0 pb-2.5 transition-colors sm:pb-3",
-                projectFilter === null
-                  ? "font-medium text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-[1.5px] after:rounded-full after:bg-foreground"
-                  : "text-muted-foreground/65 hover:text-foreground",
-              )}
-            >
-              {t("common.all")}
-            </button>
-            {projectTabs.map((group) => {
-              const selected = projectFilter === group.project.id;
+            {scopeTabs.map((entry) => {
+              const selected = entry.key === (projectFilter ?? scope);
               return (
                 <button
-                  key={group.project.id}
+                  key={entry.key}
                   type="button"
                   role="tab"
                   aria-selected={selected}
                   onClick={(event) => {
-                    setProjectFilter(selected ? null : group.project.id);
+                    onScopeChange(entry.scope);
                     centerTabInRail(event.currentTarget);
                   }}
                   className={cn(
@@ -583,7 +558,7 @@ export function MissionControlView({
                       : "text-muted-foreground/65 hover:text-foreground",
                   )}
                 >
-                  <span className="max-w-[9.5rem] truncate">{group.project.name}</span>
+                  <span className="max-w-[9.5rem] truncate">{entry.label}</span>
                 </button>
               );
             })}
@@ -672,7 +647,7 @@ export function MissionControlView({
             ) : null}
 
             {/* Temporary Chats (ephemeral, unpersisted) */}
-            {temporarySessions.length > 0 && projectFilter === null ? (
+            {showTemporary ? (
               <section
                 aria-label={t("temporaryChat.sectionTitle")}
                 className="space-y-2"
@@ -725,16 +700,20 @@ export function MissionControlView({
             ) : null}
 
             {/* Borderless Single-Line Project Lists (Zero duplication with Live tiles above!) */}
-            {loading && visibleProjects.length === 0 && liveNowItems.length === 0 && temporarySessions.length === 0 ? (
+            {empty && loading ? (
               <SkeletonStatus label={t("chat.loading")} className="w-full">
                 <OverviewRowsSkeleton />
               </SkeletonStatus>
-            ) : visibleProjects.length === 0 && liveNowItems.length === 0 && temporarySessions.length === 0 ? (
+            ) : empty ? (
               <div className="flex flex-col items-center justify-center gap-3 py-24 text-center">
                 <p className="text-[14px] text-muted-foreground/80">
                   {t("missionControl.noActiveSessions")}
                 </p>
-                <button
+                {isChannelWorkspace(projectFilter) ? (
+                  <p className="max-w-xs text-[12.5px] text-muted-foreground/65">
+                    {t("missionControl.channelEmptyHint")}
+                  </p>
+                ) : <button
                   type="button"
                   onClick={handleEmptyNewChat}
                   className="inline-flex h-8 items-center gap-1.5 rounded-full bg-foreground/[0.06] ps-3 pe-3.5 text-[12.5px] font-medium text-foreground transition-colors hover:bg-foreground/[0.1]"
@@ -745,7 +724,7 @@ export function MissionControlView({
                       ? t("chat.newInProject", { project: selectedProject.project.name })
                       : t("sidebar.newChat")}
                   </span>
-                </button>
+                </button>}
               </div>
             ) : (
               <div className="space-y-8">
@@ -756,7 +735,7 @@ export function MissionControlView({
                     isFilteredProject={projectFilter !== null}
                     renderSessions={renderSessions}
                     onOpenArchived={() => {
-                      setProjectFilter(group.project.id);
+                      onScopeChange({ projectId: group.project.id });
                       setTab("done");
                     }}
                     onNewChatInProject={onNewChatInProject}
@@ -850,14 +829,16 @@ export function MissionControlView({
                           <ArchiveRestore className="h-3.5 w-3.5" aria-hidden />
                           <span className="hidden media-hover:inline">{t("chat.unarchive")}</span>
                         </button>
-                        <button
-                          type="button"
-                          aria-label={t("chat.delete")}
-                          onClick={() => onRequestDeleteMany([{ key: item.session.key, label: item.title }])}
-                          className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden />
-                        </button>
+                        {item.session.kind !== "channel" ? (
+                          <button
+                            type="button"
+                            aria-label={t("chat.delete")}
+                            onClick={() => onRequestDeleteMany([{ key: item.session.key, label: item.title }])}
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                          </button>
+                        ) : null}
                       </div>
                     </div>
                   </li>
@@ -956,14 +937,14 @@ export function MissionControlView({
             <span>{t("chat.archive")}</span>
           </button>
 
-          <button
+          {!includesChannel && <button
             type="button"
             onClick={() => void applyBatch("delete")}
             className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full ps-2.5 pe-3.5 font-medium text-destructive transition-colors hover:bg-destructive/10 disabled:pointer-events-none disabled:opacity-35"
           >
             <Trash2 className="h-3.5 w-3.5" aria-hidden />
             <span>{t("chat.delete")}</span>
-          </button>
+          </button>}
 
           <button
             type="button"
@@ -1125,7 +1106,7 @@ function ProjectSection({
               : "opacity-55 media-hover:opacity-0 media-hover:group-hover/section:opacity-100 media-hover:focus-within:opacity-100 media-hover:has-[[data-state=open]]:opacity-100",
           )}
         >
-          <button
+          {!isChannelWorkspace(project.id) && <button
             type="button"
             aria-label={t("chat.newInProject", { project: project.name })}
             onClick={() => {
@@ -1138,7 +1119,7 @@ function ProjectSection({
             className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground/70 hover:bg-foreground/[0.05] hover:text-foreground"
           >
             <ComposeIcon className="h-3.5 w-3.5" aria-hidden />
-          </button>
+          </button>}
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
               <button
@@ -1213,7 +1194,8 @@ function SessionRows({
   return (
       <ul>
         {items.map((item) => {
-          const isRenaming = renamingKey === item.session.key;
+          const nativeSession = item.session.kind !== "channel";
+          const isRenaming = nativeSession && renamingKey === item.session.key;
           const canArchive = canArchiveSession(item);
           const isLive = item.attention === "running" || item.attention === "recovery";
           const isSelected = selectedKeys.has(item.session.key);
@@ -1291,11 +1273,11 @@ function SessionRows({
                           onSelectSession(item.session.key);
                         }
                       }}
-                      onDoubleClick={(event) => {
+                      onDoubleClick={nativeSession ? (event) => {
                         if (hasSelection) return;
                         event.preventDefault();
                         onBeginRename(item);
-                      }}
+                      } : undefined}
                       className="flex w-full min-w-0 items-center gap-2 rounded text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-foreground/30"
                     >
                       <span className="min-w-0 truncate text-[14px] font-normal leading-[1.3] text-foreground/90 group-hover:text-foreground">
@@ -1364,7 +1346,7 @@ function SessionRows({
                               <Ungroup className="h-3.5 w-3.5" aria-hidden />
                             </button>
                           </HoverHint>
-                        ) : onCreateTab && !item.workbenchTabKey ? (
+                        ) : nativeSession && onCreateTab && !item.workbenchTabKey ? (
                           <DropdownMenu modal={false}>
                             <HoverHint content={t("missionControl.group")} side="top">
                               <DropdownMenuTrigger asChild>
@@ -1409,13 +1391,15 @@ function SessionRows({
                           </button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="w-40">
-                          <DropdownMenuItem onSelect={() => onBeginRename(item)}>
-                            {t("chat.rename")}
-                          </DropdownMenuItem>
+                          {nativeSession ? (
+                            <DropdownMenuItem onSelect={() => onBeginRename(item)}>
+                              {t("chat.rename")}
+                            </DropdownMenuItem>
+                          ) : null}
                           <DropdownMenuItem onSelect={() => onTogglePin(item.session.key)}>
                             {item.pinned ? t("chat.unpin") : t("chat.pin")}
                           </DropdownMenuItem>
-                          {onCreateTab && !item.workbenchTabKey ? (
+                          {nativeSession && onCreateTab && !item.workbenchTabKey ? (
                             <DropdownMenuItem onSelect={() => onCreateTab(item.session.key)}>
                               {t("workbench.openInSplit", { defaultValue: "Open in split" })}
                             </DropdownMenuItem>
@@ -1425,13 +1409,17 @@ function SessionRows({
                               {t("chat.archive")}
                             </DropdownMenuItem>
                           ) : null}
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem
-                            tone="destructive"
-                            onSelect={() => onRequestDeleteMany([{ key: item.session.key, label: item.title }])}
-                          >
-                            {t("chat.delete")}
-                          </DropdownMenuItem>
+                          {nativeSession ? (
+                            <>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem
+                                tone="destructive"
+                                onSelect={() => onRequestDeleteMany([{ key: item.session.key, label: item.title }])}
+                              >
+                                {t("chat.delete")}
+                              </DropdownMenuItem>
+                            </>
+                          ) : null}
                         </DropdownMenuContent>
                       </DropdownMenu>
                     </div>
