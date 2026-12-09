@@ -152,6 +152,50 @@ test("context clicks and focus in another split pane do not retarget the draft o
   await expect(target).toHaveText("Release notes");
 });
 
+test("asking about selected text activates the source pane and sends the quote there", async ({ page }) => {
+  const { startReview, sent } = await openReview(page, true);
+  await expect(page.getByRole("banner").getByText("Connected", { exact: true })).toBeAttached();
+  const quote = "The checklist covers all four releases.";
+  startReview(quote);
+  const reviewPane = page.getByTestId(`workbench-pane-${key}`);
+  const reply = reviewPane.getByText(quote, { exact: true });
+  await expect(reply).toBeVisible();
+
+  const notes = page.getByRole("navigation", { name: "Breadcrumb" })
+    .getByRole("button", { name: /^(?:Rename: )?Release notes$/ });
+  await notes.click();
+  const composer = page.getByTestId("active-pane-composer");
+  const target = composer.getByTestId("workbench-composer-target");
+  const draft = composer.getByRole("textbox");
+  await expect(target).toHaveText("Release notes");
+  await draft.fill("Unsubmitted release notes");
+
+  // Set the selection without a pane click, as when a drag ends outside the pane.
+  await reply.evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+  });
+  await page.getByRole("button", { name: "Ask about selection" }).click();
+  await expect(reviewPane).toHaveAttribute("data-active", "true");
+  await expect(target).toHaveText(title);
+  await expect(composer.getByLabel("Quoted context")).toHaveText(quote);
+  await expect(draft).toBeFocused();
+  await expect(draft).toHaveValue("");
+
+  await draft.fill("Can you explain this?");
+  await draft.press("Enter");
+  await expect.poll(() => sent).toEqual([{
+    chat_id: "review", content: `> [!QUOTE]\n> ${quote}\n\nCan you explain this?`,
+  }]);
+  await notes.click();
+  await expect(target).toHaveText("Release notes");
+  await expect(draft).toHaveValue("Unsubmitted release notes");
+  await expect(composer.getByLabel("Quoted context")).toHaveCount(0);
+});
+
 test("switching panes during an attachment upload does not change the submitted chat", async ({ page }) => {
   const { enableUpload, sent } = await openReview(page, true);
   await expect(page.getByRole("banner").getByText("Connected", { exact: true })).toBeAttached();

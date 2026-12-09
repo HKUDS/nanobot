@@ -64,6 +64,7 @@ export interface AttachableWorkbenchTopic {
 
 interface PaneRenderContext {
   active: boolean;
+  selectPane: (key: string) => void;
   multiplePanes: boolean;
   headerPortalTarget: HTMLElement | null | undefined;
   composerPortalTarget: HTMLElement | null | undefined;
@@ -884,6 +885,7 @@ export function PaneWorkbench({
                 >
                   {renderPane(pane, {
                     active,
+                    selectPane,
                     multiplePanes: displayedPanes.length > 1,
                     headerPortalTarget: chrome && !hideHeaderHost && displayedPanes.length > 1 ? headerPortalTarget : undefined,
                     composerPortalTarget: sharedComposer ? composerPortalTarget : undefined,
