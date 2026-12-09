@@ -19,7 +19,11 @@ export const EMPTY_ACTIVE_DIALOGUE_FILTER: ActiveDialogueFilter = { statuses: []
 
 export type ActiveDialogueGroup =
   | { id: string; kind: "status"; status: ActiveDialogueStatus; label: string; items: ActiveDialogue[] }
-  | { id: string; kind: "project"; projectKey: string; isGeneral: boolean; label: string; items: ActiveDialogue[] };
+  | { id: string; kind: "project"; projectKey: string; isGeneral: boolean; label: string; items: ActiveDialogue[]; needsAttention: boolean };
+
+export function dialogueNeedsAttention(reason: ActiveDialogueStatus): boolean {
+  return reason === "recovery" || reason === "updated";
+}
 
 export function dialogueProjectKey(item: Pick<ActiveDialogue, "projectKey" | "projectName">): string {
   return item.projectKey || (item.projectName ? `name:${item.projectName}` : NO_PROJECT_KEY);
@@ -106,10 +110,30 @@ export function buildActiveDialogueGroups(
   }
   const groups: ActiveDialogueGroup[] = [];
   for (const [key, bucket] of map) {
-    if (!bucket.isGeneral) groups.push({ id: `project:${key}`, kind: "project", projectKey: key, isGeneral: false, label: bucket.label, items: bucket.items });
+    if (!bucket.isGeneral) {
+      groups.push({
+        id: `project:${key}`,
+        kind: "project",
+        projectKey: key,
+        isGeneral: false,
+        label: bucket.label,
+        items: bucket.items,
+        needsAttention: bucket.items.some((item) => dialogueNeedsAttention(item.reason)),
+      });
+    }
   }
   const general = map.get(NO_PROJECT_KEY);
-  if (general) groups.push({ id: `project:${NO_PROJECT_KEY}`, kind: "project", projectKey: NO_PROJECT_KEY, isGeneral: true, label: general.label, items: general.items });
+  if (general) {
+    groups.push({
+      id: `project:${NO_PROJECT_KEY}`,
+      kind: "project",
+      projectKey: NO_PROJECT_KEY,
+      isGeneral: true,
+      label: general.label,
+      items: general.items,
+      needsAttention: general.items.some((item) => dialogueNeedsAttention(item.reason)),
+    });
+  }
   return groups;
 }
 
