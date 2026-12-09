@@ -78,6 +78,14 @@ def test_import_boundary_rules_reject_forbidden_dependencies() -> None:
         ("nanobot.session.recovery", "session-storage"),
         ("nanobot.security.workspace_policy", "security-primitives"),
         ("nanobot.agent.turn_events", "core-execution"),
+        ("nanobot.agent.subagent", "core-execution"),
+        ("nanobot.agent.context", "core-execution"),
+        ("nanobot.agent.tools.message", "core-execution"),
+        ("nanobot.command.builtin", "command-core"),
+        ("nanobot.command.user_shell", "command-core"),
+        ("nanobot.bus.session_events", "bus-session-contracts"),
+        ("nanobot.cron.bound_runner", "automation-runners"),
+        ("nanobot.triggers.local_runner", "automation-runners"),
         ("nanobot.channels.notification_routes", "channel-routing-contracts"),
         ("nanobot.config.schema", "configuration-contracts"),
         ("nanobot.agent.tools.cli_apps_config", "tool-configuration-contracts"),
@@ -85,6 +93,17 @@ def test_import_boundary_rules_reject_forbidden_dependencies() -> None:
     ):
         assert find_violations("from nanobot.cli import gateway", module) == [
             Violation(rule, "nanobot.cli.gateway", 1),
+        ], module
+
+    # Command handlers stay transport-neutral and do not construct OutboundMessage
+    for module in (
+        "nanobot.command.router",
+        "nanobot.command.builtin",
+        "nanobot.command.user_shell",
+        "nanobot.goal.command",
+    ):
+        assert find_violations("from nanobot.bus.events import OutboundMessage", module) == [
+            Violation("command-core", "nanobot.bus.events.OutboundMessage", 1),
         ], module
 
     # WebSocket transport leaves event and history policy to outbound delivery
@@ -206,6 +225,16 @@ def test_cli_reports_violations_and_accepts_valid_config_imports(tmp_path: Path)
             "nanobot/providers/oauth_catalog_cache.py",
             "from nanobot.providers import openai_codex_provider",
             "oauth-catalog-cache", "nanobot.providers.openai_codex_provider", 1,
+        ),
+        (
+            "nanobot/command/builtin.py",
+            "from nanobot.bus.events import OutboundMessage",
+            "command-core", "nanobot.bus.events.OutboundMessage", 1,
+        ),
+        (
+            "nanobot/triggers/local_runner.py",
+            "from nanobot.webui.metadata import WEBUI_TURN_METADATA_KEY",
+            "automation-runners", "nanobot.webui.metadata.WEBUI_TURN_METADATA_KEY", 1,
         ),
     ]
     for i, (relative, source, rule, target, line) in enumerate(violation_cases):
