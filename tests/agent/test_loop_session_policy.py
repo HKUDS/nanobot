@@ -21,6 +21,7 @@ from nanobot.config.schema import ToolsConfig
 from nanobot.providers.base import GenerationSettings, LLMResponse, ToolCallRequest
 from nanobot.runtime_context import RuntimeContextBlock
 from nanobot.session.manager import SessionPolicy
+from nanobot.triggers.local_store import LocalTriggerStore
 from nanobot.webui.temporary_chats import WebUITemporaryChats
 from nanobot.webui.workspaces import WebUIWorkspaceController
 
@@ -58,7 +59,7 @@ async def test_transient_session_isolation_tools_and_file_access(tmp_path) -> No
     # Case 1: Transient session keeps history without persisting or exposing durable tools/private context
     case1 = tmp_path / "case_history_and_tools"
     case1.mkdir()
-    loop = _loop(case1, ["first answer", "second answer", "ordinary answer"])
+    loop = _loop(case1, ["first answer", "second answer", "ordinary answer"], local_trigger_store=LocalTriggerStore(case1))
     loop.context.memory.write_memory("private durable memory")
     (case1 / "SOUL.md").write_text("private agent profile", encoding="utf-8")
     (case1 / "USER.md").write_text("private user profile", encoding="utf-8")
@@ -105,8 +106,8 @@ async def test_transient_session_isolation_tools_and_file_access(tmp_path) -> No
         assert "Project cron procedure" in ordinary_messages[-1]["content"]
         tool_names = {item["function"]["name"] for item in calls[0].kwargs["tools"]}
         assert "read_session" in tool_names
-        assert {"create_goal", "update_goal", "subagent", "cron"}.isdisjoint(tool_names)
-        assert "subagent" in {item["function"]["name"] for item in calls[2].kwargs["tools"]}
+        assert {"create_goal", "update_goal", "subagent", "cron", "local_trigger"}.isdisjoint(tool_names)
+        assert {"subagent", "local_trigger"} <= {item["function"]["name"] for item in calls[2].kwargs["tools"]}
         assert "first answer" in str(calls[1].kwargs["messages"])
         session = loop.sessions.get_cached(key)
         assert session is not None

@@ -17,7 +17,7 @@ Use this page when you know what you want to run and need the command shape. For
 | Chat in the terminal | `nanobot` | Interactive local chat; `nanobot agent` remains an explicit alias |
 | Use nanobot with an ACP client | `nanobot acp` | [Connect a client](#use-nanobot-with-an-acp-client) over local stdio |
 | Run the gateway directly | `nanobot gateway` | Service/ops command for WebUI, chat apps, cron, and heartbeat |
-| Deliver a local trigger | `nanobot trigger <id> "message"` | Created first with `/trigger <name>` in the target chat/session |
+| Deliver a local trigger | `nanobot trigger <id> "message"` | Ask nanobot to create the trigger in the target chat, or use `/trigger <name>` there |
 | Check chat channel setup | `nanobot channels status` | Useful before starting `nanobot gateway` |
 | Manage optional features | `nanobot plugins list` | Shows channels and optional capabilities you can turn on |
 | Log in to QR/OAuth-style channels | `nanobot channels login <channel>` | Used by channels such as WhatsApp and WeChat |
@@ -234,7 +234,7 @@ The bundled WebUI is served by the WebSocket channel, usually on port `8765`, no
 
 ## Local Triggers
 
-`nanobot trigger` delivers one local message to a trigger that was created from a chat/session with `/trigger <name>`.
+`nanobot trigger` delivers one local message to a trigger. To get the command, ask nanobot to create a local trigger in the target chat, or send `/trigger <name>` there. Keep the instance and workspace options in the returned command; replace `"message"` with your payload.
 
 ```bash
 nanobot trigger trg_8K4P2Q9X "Review PR #4502"
@@ -261,7 +261,7 @@ Options:
 
 Triggers are managed in the WebUI Automations view instead of through separate `list`, `revoke`, or `delete` CLI subcommands. From there you can pause/resume, rename, delete, search, and copy the command for each trigger.
 
-For webhooks or other external systems, run your own small service and have it call this CLI after it decides what message nanobot should receive.
+For webhooks, have a trusted service verify the event before running the command on the gateway host.
 
 See [Automations](./automations.md) for the broader automation model, WebUI management, and delivery behavior.
 

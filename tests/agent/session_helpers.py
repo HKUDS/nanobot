@@ -31,11 +31,13 @@ from nanobot.runtime_context import (
 )
 from nanobot.session.manager import SessionManager
 from nanobot.session.recovery import RecoveryAdmission
+from nanobot.triggers.local_store import LocalTriggerStore
 
 
 class _LoopServices(TypedDict, total=False):
     builtin_assembly: Callable[[SessionManager, MessageBus, ToolRegistry, CommandRouter], ExecutionPolicy]
     cron_service: CronService
+    local_trigger_store: LocalTriggerStore
     hook_factories: list[AgentTurnHookFactory] | None
     hooks: list[AgentHook] | None
     recovery_admission: RecoveryAdmission | None
