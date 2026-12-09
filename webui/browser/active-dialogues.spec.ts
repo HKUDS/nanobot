@@ -12,6 +12,7 @@ type SeedSession = {
   project?: { path: string; name: string };
   handle?: string;
   row?: Partial<ActiveDialogueRow>;
+  reply?: string;
 };
 
 // Use the application shell, not a panel fixture: a visible running topic must count too.
@@ -35,6 +36,7 @@ async function openChats(page: Page, width = 1440, sessionTitles: readonly (stri
       updated_at: "2025-01-02T10:05:00Z",
       preview: spec.title,
       seedRow: spec.row,
+      reply: spec.reply,
     };
   });
   await page.route("**/webui/bootstrap*", route => route.fulfill({ json: {
@@ -49,8 +51,9 @@ async function openChats(page: Page, width = 1440, sessionTitles: readonly (stri
     if (url.pathname.endsWith("/webui-thread")) {
       const key = decodeURIComponent(url.pathname.split("/")[3]);
       const chatId = key.slice("websocket:".length);
+      const reply = sessions.find(s => s.key === key)?.reply ?? `Saved reply for ${key}`;
       return route.fulfill({ json: { schemaVersion: 3, projection: "events", events: [
-        { event: "message", chat_id: chatId, projection_id: "reply", turn_id: "turn-1", text: `Saved reply for ${key}` },
+        { event: "message", chat_id: chatId, projection_id: "reply", turn_id: "turn-1", text: reply },
         { event: "turn_end", chat_id: chatId, projection_id: "reply:complete", turn_id: "turn-1",
           usage: { context_tokens: 12_000, prompt_tokens: 12_000 }, context_window_tokens: 128_000 },
       ] } });
@@ -493,4 +496,177 @@ test("only an explicitly opened chat list takes keyboard focus", async ({ page }
   await expect(list).toHaveAttribute("data-state", "closed");
   await page.keyboard.press("Enter");
   await expect(list).toBeFocused();
+});
+
+async function minPatchLuma(page: Page, clip: { x: number; y: number; width: number; height: number }): Promise<number> {
+  const png = await page.screenshot({ clip });
+  return page.evaluate(async (base64) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${base64}`;
+    await img.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = img.width;
+    canvas.height = img.height;
+    const ctx = canvas.getContext("2d")!;
+    ctx.drawImage(img, 0, 0);
+    const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    let min = 255;
+    for (let i = 0; i < data.length; i += 4) {
+      const luma = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+      if (luma < min) min = luma;
+    }
+    return Math.round(min);
+  }, png.toString("base64"));
+}
+
+test("keeps pinned liquid glass above underlying pane text throughout session and view transitions", async ({ page }) => {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-transparency", value: "no-preference" }] });
+  const denseBlock = Array.from({ length: 14 }, () => "**████████████████████████████████████████████████**").join("\n\n");
+  await openChats(page, 1440, [
+    { title: "Review release notes", handle: "notes", reply: "Short starter note." },
+    { title: "Check browser layout", handle: "layout", reply: denseBlock },
+  ]);
+
+  const panel = page.getByRole("region", { name: "Chats" });
+  const grip = panel.getByRole("button", { name: "Move panel" });
+  const viewAll = panel.getByRole("button", { name: "View all" });
+  const topic0Btn = panel.getByRole("button", { name: /^Review release notes/ });
+  const topic1Btn = panel.getByRole("button", { name: /^Check browser layout/ });
+
+  // Switch to topic-1 once so we can place the pinned glass panel squarely over its dense dark text.
+  await topic1Btn.click();
+  await expect(page).toHaveURL(/topic-1$/);
+  await expect(page.locator(".thread-message-viewport")).toContainText("████");
+  await expect.poll(() => page.evaluate(() => document.documentElement.hasAttribute("data-session-transition"))).toBe(false);
+
+  const msgBox = (await page.locator(".thread-message-viewport strong").nth(4).boundingBox())!;
+  const gripBox = (await grip.boundingBox())!;
+  const viewAllBox = (await viewAll.boundingBox())!;
+  const dx = (msgBox.x + 80) - (viewAllBox.x + viewAllBox.width - 55);
+  const dy = (msgBox.y + msgBox.height / 2) - (viewAllBox.y + viewAllBox.height / 2);
+  await page.mouse.move(gripBox.x + gripBox.width / 2, gripBox.y + gripBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(gripBox.x + gripBox.width / 2 + dx, gripBox.y + gripBox.height / 2 + dy, { steps: 6 });
+  await page.mouse.up();
+
+  // Sample the right half of the "View all" footer row: pure translucent glass with no panel text, directly over topic-1's dark text.
+  const settledFooter = (await viewAll.boundingBox())!;
+  const glassClip = {
+    x: Math.round(settledFooter.x + settledFooter.width - 70),
+    y: Math.round(settledFooter.y + 4),
+    width: 56,
+    height: Math.max(12, Math.round(settledFooter.height - 8)),
+  };
+
+  // Settled state: light liquid glass (56% white veil + blur) softens dark ink behind it to >= 140 luma.
+  const settledLuma = await minPatchLuma(page, glassClip);
+  expect(settledLuma).toBeGreaterThanOrEqual(140);
+
+  // Switch back to topic-0, then capture mid-transition while switching into topic-1.
+  await topic0Btn.click();
+  await expect(page).toHaveURL(/topic-0$/);
+  await expect.poll(() => page.evaluate(() => document.documentElement.hasAttribute("data-session-transition"))).toBe(false);
+
+  await page.evaluate(() => {
+    const start = document.startViewTransition.bind(document);
+    (window as unknown as Record<string, unknown>).__pauseReady = new Promise<{
+      animationName: string;
+      viewTransitionName: string;
+      opacity: number;
+    }>((resolve) => {
+      document.startViewTransition = (cb) => {
+        const vt = start(cb);
+        document.startViewTransition = start;
+        void vt.ready.then(() => {
+          for (const anim of document.getAnimations()) {
+            anim.pause();
+            anim.currentTime = 160;
+          }
+          requestAnimationFrame(() => {
+            const viewport = document.querySelector<HTMLElement>(".thread-message-viewport")!;
+            const style = getComputedStyle(viewport);
+            resolve({
+              animationName: style.animationName,
+              viewTransitionName: style.viewTransitionName,
+              opacity: Number(style.opacity),
+            });
+          });
+        });
+        return vt;
+      };
+    });
+  });
+
+  await topic1Btn.click();
+  const midSession = await page.evaluate(() => (window as unknown as {
+    __pauseReady: Promise<{ animationName: string; viewTransitionName: string; opacity: number }>;
+  }).__pauseReady);
+
+  const midSessionLuma = await minPatchLuma(page, glassClip);
+  await page.evaluate(() => {
+    for (const anim of document.getAnimations()) anim.play();
+  });
+  await expect.poll(() => page.evaluate(() => document.documentElement.hasAttribute("data-session-transition"))).toBe(false);
+
+  // Mid-transition thread text is actively fading in behind the panel (not lifted into ::view-transition top layer)
+  // and continues to pass through the panel's liquid glass (never crisp dark ink painted above the glass).
+  expect(midSession.animationName).toBe("session-thread-in");
+  expect(midSession.viewTransitionName).toBe("none");
+  expect(midSession.opacity).toBeGreaterThan(0.5);
+  expect(midSession.opacity).toBeLessThan(1);
+  expect(midSessionLuma).toBeGreaterThanOrEqual(140);
+  expect(midSessionLuma).toBeLessThan(245);
+
+  // Explicitly pin so the panel stays mounted across Overview -> Chat (data-shell-transition) as well.
+  await panel.getByRole("button", { name: "Unpin panel" }).click();
+  await page.getByTestId("live-pulse-trigger").click();
+  await page.getByRole("button", { name: "Pin panel" }).click();
+  await expect(panel).toBeVisible();
+  await page.getByTestId("topbar-overview-button").click();
+  await expect(page.getByTestId("mission-control-view")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.hasAttribute("data-shell-transition"))).toBe(false);
+
+  await page.evaluate(() => {
+    (window as unknown as Record<string, unknown>).__shellReady = new Promise<{
+      animationName: string;
+      viewTransitionName: string;
+      opacity: number;
+    }>((resolve) => {
+      document.addEventListener("animationstart", function onStart(event) {
+        const el = event.target;
+        if (!(el instanceof HTMLElement) || !el.matches("[data-workspace-stage]")) return;
+        document.removeEventListener("animationstart", onStart);
+        for (const anim of el.getAnimations()) {
+          anim.pause();
+          anim.currentTime = 150;
+        }
+        requestAnimationFrame(() => {
+          const style = getComputedStyle(el);
+          resolve({
+            animationName: style.animationName,
+            viewTransitionName: style.viewTransitionName,
+            opacity: Number(style.opacity),
+          });
+        });
+      });
+    });
+  });
+
+  await topic1Btn.click();
+  const midShell = await page.evaluate(() => (window as unknown as {
+    __shellReady: Promise<{ animationName: string; viewTransitionName: string; opacity: number }>;
+  }).__shellReady);
+
+  const midShellLuma = await minPatchLuma(page, glassClip);
+  await page.evaluate(() => {
+    for (const anim of document.getAnimations()) anim.play();
+  });
+  await expect.poll(() => page.evaluate(() => document.documentElement.hasAttribute("data-shell-transition"))).toBe(false);
+
+  expect(midShell.animationName).toBe("zen-view-in");
+  expect(midShell.viewTransitionName).toBe("none");
+  expect(midShell.opacity).toBeGreaterThan(0.5);
+  expect(midShellLuma).toBeGreaterThanOrEqual(140);
+  expect(midShellLuma).toBeLessThan(245);
 });

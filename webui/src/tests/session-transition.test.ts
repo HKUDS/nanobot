@@ -86,9 +86,40 @@ it("applies and clears data-shell-transition markers for settings and view switc
   transitionSession(enter, true, "enter-settings");
   expect(document.documentElement).toHaveAttribute("data-shell-transition", "enter-settings");
   expect(document.documentElement).not.toHaveAttribute("data-session-transition");
+  expect(document.documentElement).not.toHaveAttribute("data-transition-phase");
   captures[0].update();
   expect(enter).toHaveBeenCalledOnce();
+  expect(document.documentElement).toHaveAttribute("data-transition-phase", "enter");
   captures[0].finish();
   await Promise.resolve();
   expect(document.documentElement).not.toHaveAttribute("data-shell-transition");
+  expect(document.documentElement).not.toHaveAttribute("data-transition-phase");
+});
+
+it("keeps transition markers alive until in-DOM enter animations finish", async () => {
+  const { captures } = nativeCaptures();
+  let finishAnim!: () => void;
+  const animFinished = new Promise<void>(resolve => { finishAnim = resolve; });
+  const originalGetAnimations = Object.getOwnPropertyDescriptor(Element.prototype, "getAnimations");
+  Object.defineProperty(Element.prototype, "getAnimations", {
+    configurable: true,
+    value: () => [{ animationName: "zen-view-in", playState: "running", finished: animFinished }],
+  });
+  try {
+    transitionSession(() => {}, true, "switch-view");
+    captures[0].update();
+    captures[0].finish();
+    await Promise.resolve();
+    expect(document.documentElement).toHaveAttribute("data-shell-transition", "switch-view");
+    expect(document.documentElement).toHaveAttribute("data-transition-phase", "enter");
+    finishAnim();
+    await animFinished;
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(document.documentElement).not.toHaveAttribute("data-shell-transition");
+    expect(document.documentElement).not.toHaveAttribute("data-transition-phase");
+  } finally {
+    if (originalGetAnimations) Object.defineProperty(Element.prototype, "getAnimations", originalGetAnimations);
+    else Reflect.deleteProperty(Element.prototype, "getAnimations");
+  }
 });
