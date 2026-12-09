@@ -607,7 +607,7 @@ function AutomationDetailPanel({
                     onClick={handleCopyCommand}
                   >
                     {commandCopied ? <Check className="h-3.5 w-3.5" aria-hidden /> : <Clipboard className="h-3.5 w-3.5" aria-hidden />}
-                    {commandCopied ? tx("settings.automations.commandCopied", "Copied") : tx("settings.automations.copyCommand", "Copy command")}
+                    {commandCopied ? tx("settings.automations.commandCopied", "Copied") : tx("settings.automations.copyCommand", "Copy")}
                   </Button>
                 </div>
                 <pre className="m-0 overflow-x-auto rounded-control border border-border/50 bg-muted/35 px-3 py-2 font-mono text-xs leading-relaxed text-foreground/90">

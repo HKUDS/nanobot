@@ -244,12 +244,6 @@ Keep `nanobot gateway` running so the message can be delivered to the linked cha
 
 The command writes to a workspace-local durable queue. If `nanobot gateway` is not running yet, the message waits in that workspace. If the target session is already running a turn, the trigger waits for that session to become idle. If the gateway exits after claiming a delivery but before the linked turn completes, the next gateway start requeues that delivery. The queue is at-least-once, not exactly-once, so the same message can be delivered again after an interrupted process. If the agent receives the delivery and the turn fails, the delivery is marked failed instead of retried indefinitely. Each delivery also writes an audit record under `<workspace>/triggers/runs`. Run one gateway consumer per workspace; this local queue is not a distributed multi-consumer queue.
 
-The sending command must resolve the same workspace/config as the gateway.
-Installing nanobot on another host creates a separate local environment; it
-does not make that host share this trigger store. For remote CI or webhooks,
-bridge the event to the gateway host with SSH or a trusted adapter. A hosted
-runner or cloud function still needs that authenticated second hop.
-
 Use stdin when another local process generates the message:
 
 ```bash
@@ -267,10 +261,7 @@ Options:
 
 Triggers are managed in the WebUI Automations view instead of through separate `list`, `revoke`, or `delete` CLI subcommands. From there you can pause/resume, rename, delete, search, and copy the command for each trigger.
 
-For webhooks or other external systems, run your own small service and have it
-call this CLI after it authenticates and validates the event and decides what
-message nanobot should receive. Do not use the trigger ID or raw command as a
-public authentication mechanism.
+For webhooks, have a trusted service verify the event before running the command on the gateway host.
 
 See [Automations](./automations.md) for the broader automation model, WebUI management, and delivery behavior.
 

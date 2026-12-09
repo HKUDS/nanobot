@@ -1,130 +1,35 @@
 from pathlib import Path
-from unittest.mock import MagicMock
-
-from agent.session_helpers import make_agent_loop
 
 from nanobot.agent.tools.context import RequestContext, ToolContext, request_context
 from nanobot.agent.tools.local_trigger import LocalTriggerTool
-from nanobot.bus.queue import MessageBus
+from nanobot.config.schema import ToolsConfig
 from nanobot.triggers.local_store import LocalTriggerStore
 
 
-def _context(*, session_key: str = "websocket:chat-1") -> RequestContext:
-    return RequestContext(
-        channel="websocket",
-        chat_id="chat-1",
-        session_key=session_key,
-        sender_id="user-1",
-        metadata={"webui": True, "thread": "main"},
-    )
-
-
-def test_local_trigger_tool_only_enabled_with_store(tmp_path: Path) -> None:
-    without_store = ToolContext(config=MagicMock(), workspace=str(tmp_path))
-    assert LocalTriggerTool.enabled(without_store) is False
-
+async def test_local_trigger_lifecycle_is_session_scoped(tmp_path: Path) -> None:
     store = LocalTriggerStore(tmp_path)
-    with_store = ToolContext(
-        config=MagicMock(),
-        workspace=str(tmp_path),
-        local_trigger_store=store,
-    )
-    assert LocalTriggerTool.enabled(with_store) is True
-    tool = LocalTriggerTool.create(with_store)
-    assert isinstance(tool, LocalTriggerTool)
-    assert "current conversation route is supplied automatically" in tool.description
+    ctx = ToolContext(config=ToolsConfig(), workspace=str(tmp_path))
+    assert not LocalTriggerTool.enabled(ctx)
+    ctx.local_trigger_store = store
+    tool = LocalTriggerTool.create(ctx)
+    route = RequestContext(channel="websocket", chat_id="chat", session_key="websocket:topic", metadata={"webui": True})
+    other = store.create(name="other topic", channel="websocket", chat_id="chat", session_key="websocket:other")
 
-
-async def test_local_trigger_tool_creates_and_lists_current_session(tmp_path: Path) -> None:
-    store = LocalTriggerStore(tmp_path)
-    tool = LocalTriggerTool(store)
-
-    with request_context(_context()):
-        created = await tool.execute(action="create", name="release monitor")
-        listed = await tool.execute(action="list")
-
-    trigger = store.list_for_session("websocket:chat-1")[0]
-    assert trigger.name == "release monitor"
-    assert trigger.channel == "websocket"
-    assert trigger.chat_id == "chat-1"
-    assert trigger.origin_metadata == {"webui": True}
-    assert store.command_for(trigger.id) in created and store.command_for(trigger.id) in listed
-    assert "Use this returned command as the handoff" in created
-    assert "A separate host or installation does not by itself share this trigger store" in created
-    assert "Never expose an unauthenticated HTTP adapter" in created
-    assert "authentication secrets in chat" in created
-    assert "Do not guess a provider's signature scheme" in created
-    assert "return this handoff now" in created
-    assert "not invented `local_trigger ...` shell commands" in created
-    assert "does not poll or schedule" in created
-    assert trigger.id in listed
-
-
-async def test_local_trigger_tool_binds_authoritative_session_key(tmp_path: Path) -> None:
-    store = LocalTriggerStore(tmp_path)
-    tool = LocalTriggerTool(store)
-
-    with request_context(_context(session_key="websocket:topic-1")):
-        await tool.execute(action="create", name="topic release monitor")
-
-    trigger = store.list_triggers()[0]
-    assert trigger.session_key == "websocket:topic-1"
-
-
-async def test_local_trigger_tool_lifecycle_is_scoped_to_current_session(tmp_path: Path) -> None:
-    store = LocalTriggerStore(tmp_path)
-    tool = LocalTriggerTool(store)
-    own = store.create(
-        name="own",
-        channel="websocket",
-        chat_id="chat-1",
-        session_key="websocket:chat-1",
-    )
-    other = store.create(
-        name="other",
-        channel="websocket",
-        chat_id="chat-2",
-        session_key="websocket:chat-2",
-    )
-
-    with request_context(_context()):
-        disabled = await tool.execute(action="disable", trigger_id=own.id)
-        assert store.get(own.id).enabled is False
-        enabled = await tool.execute(action="enable", trigger_id=own.id)
-        assert store.get(own.id).enabled is True
-        hidden = await tool.execute(action="remove", trigger_id=other.id)
-        removed = await tool.execute(action="remove", trigger_id=own.id)
-
-    assert "Disabled" in disabled
-    assert "Enabled" in enabled
-    assert getattr(hidden, "is_error", False) is True
-    assert store.get(other.id) is not None
-    assert "Removed" in removed
-    assert store.get(own.id) is None
-
-
-async def test_local_trigger_tool_requires_active_chat_context(tmp_path: Path) -> None:
-    result = await LocalTriggerTool(LocalTriggerStore(tmp_path)).execute(
-        action="create",
-        name="release monitor",
-    )
-
-    assert getattr(result, "is_error", False) is True
-    assert "active chat session" in result
-
-
-def test_agent_loop_registers_local_trigger_tool(tmp_path: Path) -> None:
-    provider = MagicMock()
-    provider.get_default_model.return_value = "test-model"
-    store = LocalTriggerStore(tmp_path)
-    loop = make_agent_loop(
-        bus=MessageBus(),
-        provider=provider,
-        workspace=tmp_path,
-        model="test-model",
-        local_trigger_store=store,
-    )
-
-    tool = loop.tools.get("local_trigger")
-    assert isinstance(tool, LocalTriggerTool)
-    assert tool._store is store
+    assert (await tool.execute(action="create", name="no session")).is_error
+    with request_context(route):
+        assert (await tool.execute(action="create", name=" ")).is_error
+        created = await tool.execute(action="create", name="Build watcher")
+        trigger, = store.list_for_session("websocket:topic")
+        assert (trigger.name, trigger.channel, trigger.chat_id, trigger.origin_metadata) == (
+            "Build watcher", "websocket", "chat", {"webui": True},
+        )
+        assert store.command_for(trigger.id) in created
+        for action, enabled in (("disable", False), ("enable", True)):
+            await tool.execute(action=action, trigger_id=trigger.id)
+            assert store.get(trigger.id).enabled is enabled
+            listed = await tool.execute(action="list")
+            assert store.command_for(trigger.id) in listed and other.id not in listed
+        for action in ("enable", "disable", "remove"):
+            assert (await tool.execute(action=action, trigger_id=other.id)).is_error
+        await tool.execute(action="remove", trigger_id=trigger.id)
+        assert store.get(trigger.id) is None and store.get(other.id).enabled

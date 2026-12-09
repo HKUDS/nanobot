@@ -76,17 +76,9 @@ nanobot trigger --workspace ./bot-a/workspace trg_8K4P2Q9X "Nightly report"
 ```
 
 > [!NOTE]
-> The trigger queue lives on the gateway host. Installing nanobot on a CI runner does not connect it to that queue. Forward remote events over SSH or through an authenticated adapter on the gateway host. Verify the provider's signature, accept only the events you need, limit payload size, and handle retries safely. Keep secrets out of chat and payloads; a trigger ID is not a credential.
+> nanobot does not host a public webhook. Have a trusted receiver verify the event and run the copied command on the gateway host. A trigger ID is not a credential; pausing the trigger does not stop the sender.
 
-Pausing or removing the trigger affects delivery to this conversation. It does not stop the script or service sending the events.
-
-While a delivery is queued or running, the WebUI shows a bounded preview of the
-next message that will be delivered. Previews include up to 4,000 characters;
-longer payloads end with a truncation marker while the full message remains in
-the delivery queue. The `"message"` text in the copied command remains only a
-placeholder to replace at invocation time. If several messages are waiting for
-one trigger, the in-flight message is shown first, followed by the oldest queued
-message after it completes.
+In **Automations**, the trigger details preview the in-flight message first, then the oldest queued message. The copyable command stays separate.
 
 ## Heartbeat
 

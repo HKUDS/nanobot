@@ -21,6 +21,7 @@ from nanobot.config.schema import ToolsConfig
 from nanobot.providers.base import GenerationSettings, LLMResponse, ToolCallRequest
 from nanobot.runtime_context import RuntimeContextBlock
 from nanobot.session.manager import SessionPolicy
+from nanobot.triggers.local_store import LocalTriggerStore
 from nanobot.webui.temporary_chats import WebUITemporaryChats
 from nanobot.webui.workspaces import WebUIWorkspaceController
 
@@ -58,8 +59,6 @@ async def test_transient_session_isolation_tools_and_file_access(tmp_path) -> No
     # Case 1: Transient session keeps history without persisting or exposing durable tools/private context
     case1 = tmp_path / "case_history_and_tools"
     case1.mkdir()
-    from nanobot.triggers.local_store import LocalTriggerStore
-
     loop = _loop(case1, ["first answer", "second answer", "ordinary answer"], local_trigger_store=LocalTriggerStore(case1))
     loop.context.memory.write_memory("private durable memory")
     (case1 / "SOUL.md").write_text("private agent profile", encoding="utf-8")
