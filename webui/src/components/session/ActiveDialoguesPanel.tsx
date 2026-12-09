@@ -1,5 +1,5 @@
 import {
-  useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
+  useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
   type KeyboardEvent, type MutableRefObject, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
@@ -113,9 +113,38 @@ function StatusGlyph({ reason }: { reason: ActiveDialogue["reason"] }) {
 }
 
 function ProjectGroupGlyph({ isGeneral, needsAttention = false }: { isGeneral: boolean; needsAttention?: boolean }) {
-  const Icon = isGeneral ? ConversationIcon : WorkspaceIcon;
-  return <Icon aria-hidden fill={needsAttention && !isGeneral ? "currentColor" : "none"}
-    className={cn("h-3.5 w-3.5 transition-colors", needsAttention ? "text-[#d97742] dark:text-[#ea8c55]" : "text-muted-foreground")} />;
+  const gradientId = useId();
+  if (isGeneral) {
+    return <ConversationIcon aria-hidden className={cn(
+      "h-3.5 w-3.5 transition-colors", needsAttention ? "text-[#d97742] dark:text-[#ea8c55]" : "text-muted-foreground",
+    )} />;
+  }
+  const body = `${gradientId}-body`, rim = `${gradientId}-rim`, fill = `${gradientId}-fill`;
+  return (
+    <WorkspaceIcon aria-hidden fill={needsAttention ? `url(#${fill})` : "none"}
+      className="h-3.5 w-3.5 text-muted-foreground transition-colors">
+      {needsAttention && (
+        <defs>
+          <linearGradient id={body} x1="4.5" y1="3" x2="9" y2="13" gradientUnits="userSpaceOnUse">
+            <stop offset="0" stopColor="#ffa51a" stopOpacity="0.38" />
+            <stop offset="0.38" stopColor="#ff7300" stopOpacity="0.46" />
+            <stop offset="0.68" stopColor="#ff7300" stopOpacity="0.46" />
+            <stop offset="1" stopColor="#ff5700" stopOpacity="0.60" />
+          </linearGradient>
+          <radialGradient id={rim} cx="48%" cy="42%" r="66%">
+            <stop offset="0" stopColor="#ff9100" stopOpacity="0" />
+            <stop offset="0.58" stopColor="#ff9100" stopOpacity="0" />
+            <stop offset="0.82" stopColor="#ff7800" stopOpacity="0.08" />
+            <stop offset="1" stopColor="#f55f00" stopOpacity="0.22" />
+          </radialGradient>
+          <pattern id={fill} width="16" height="16" patternUnits="userSpaceOnUse">
+            <rect width="16" height="16" fill={`url(#${body})`} stroke="none" />
+            <rect x="2.5" y="3" width="11" height="10" fill={`url(#${rim})`} stroke="none" />
+          </pattern>
+        </defs>
+      )}
+    </WorkspaceIcon>
+  );
 }
 
 function GroupIcon({ group }: { group: ActiveDialogueGroup }) {
