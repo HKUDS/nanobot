@@ -846,9 +846,8 @@ function PanelList({ controls, mobileGroupId, onSelectMobileGroup, alignedToGrip
       "forced-colors:![mask-image:none] forced-colors:[scrollbar-width:auto] forced-colors:[&::-webkit-scrollbar]:block",
       toolbarMenuOpen && "pointer-events-none",
     )}>
-      {controls.groups.length === 0 ? (
-        <PanelEntries {...props} items={controls.filteredItems} mobile={mobile} suspendSubmenus={toolbarMenuOpen}
-          foldSplitGroups={controls.groupBy === "none"} splitTabKeys={controls.splitTabKeys} />
+      {controls.groupBy === "none" ? (
+        <PanelEntries {...props} items={controls.filteredItems} mobile={mobile} suspendSubmenus={toolbarMenuOpen} />
       ) : activeMobileGroup ? (
         <PanelEntries {...props} items={activeMobileGroup.items} mobile={mobile}
           hideProject={activeMobileGroup.kind === "project"} hideStatus={activeMobileGroup.kind === "status"}
@@ -892,7 +891,7 @@ function PanelList({ controls, mobileGroupId, onSelectMobileGroup, alignedToGrip
     {onOpenOverview && (
       <div className={cn(floatingPanelFooterClassName, toolbarMenuOpen && "pointer-events-none")}>
         <button type="button" tabIndex={tabIndex} onClick={onOpenOverview}
-          className={cn(floatingPanelRowClassName, alignedToGrip && controls.groups.length > 0 && "px-0 ps-7 pe-2.5")}>
+          className={cn(floatingPanelRowClassName, alignedToGrip && controls.groupBy !== "none" && "px-0 ps-7 pe-2.5")}>
           {t("common.viewAll")}
         </button>
       </div>

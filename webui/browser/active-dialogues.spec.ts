@@ -306,15 +306,16 @@ test("fades the bottom edge only while more topics are below it", async ({ page 
   await expect(list).toHaveCSS("mask-image", "none");
 });
 
-test("opens unassigned topics directly when Project grouping is restored", async ({ page }) => {
+test("keeps standalone topics grouped when Project grouping is restored", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("nanobot-webui.active-dialogues-panel", JSON.stringify({ groupBy: "project" })));
   await openActiveTopics(page, 390, [{ title: "Release checks" }, { title: "Loose note" }]);
 
   await page.getByRole("button", { name: "Active topics: 2", exact: true }).click();
   const sheet = page.getByRole("dialog", { name: "Active topics" });
   await expect(sheet.getByRole("button", { name: "Group by: Project", exact: true })).toBeVisible();
+  await expect(sheet.getByRole("button", { name: /^Release checks/ })).toHaveCount(0);
+  await sheet.getByRole("button", { name: "Topics 2", exact: true }).click();
   await expect(sheet.getByRole("button", { name: /^Release checks/ })).toBeVisible();
-  await expect(sheet.getByRole("button", { name: "Topics 2", exact: true })).toHaveCount(0);
   await sheet.getByRole("button", { name: /^Loose note/ }).click();
   await expect(page).toHaveURL(/websocket%3Atopic-1$/);
   await expect(page.getByText("Saved reply for websocket:topic-1", { exact: true })).toBeVisible();
