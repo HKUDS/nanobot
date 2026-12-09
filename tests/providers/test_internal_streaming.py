@@ -441,10 +441,10 @@ async def test_chat_sdk_stream_parsing_deltas_and_chunk_gc(chat_sdk, monkeypatch
         on_thinking_delta=thinking, on_tool_call_delta=tool,
     )
     assert callbacks == [
-        ("content", "hello "), ("thinking", "think "),
+        ("thinking", "think "), ("content", "hello "),
         ("tool", {"index": 0, "call_id": "call_1", "name": "write_file", "arguments_delta": '{"path":'}),
         ("tool", {"index": 1, "call_id": "call_2", "name": "read_file", "arguments_delta": '{"path":'}),
-        ("content", "world"), ("thinking", "more"),
+        ("thinking", "more"), ("content", "world"),
         ("tool", {"index": 0, "call_id": "", "name": "", "arguments_delta": '"a.txt"}'}),
         ("tool", {"index": 1, "call_id": "", "name": "", "arguments_delta": '"b.txt"}'}),
         ("tool", {"index": 2, "call_id": "call_1", "name": "read_file", "arguments_delta": '{"path":"b.txt"}'}),
@@ -483,7 +483,7 @@ async def test_chat_sdk_stream_parsing_deltas_and_chunk_gc(chat_sdk, monkeypatch
         on_thinking_delta=thinking, on_tool_call_delta=tool,
     )
     assert callbacks == [
-        ("content", "hello"), ("thinking", "ponder"),
+        ("thinking", "ponder"), ("content", "hello"),
         ("tool", {"index": 0, "call_id": "", "name": "old_tool", "arguments_delta": '{"n":'}),
         ("tool", {"index": 0, "call_id": "", "name": "", "arguments_delta": "1}"}),
     ]
@@ -534,6 +534,48 @@ async def test_chat_sdk_stream_parsing_deltas_and_chunk_gc(chat_sdk, monkeypatch
             assert stream.closed, bad
 
 
+@pytest.mark.parametrize("alias", ["reasoning_content", "reasoning"])
+async def test_runner_mixed_delta_closes_reasoning_before_content(chat_sdk, alias):
+    """The reasoning segment must close before answer text starts and must not
+    be reopened afterwards when one delta carries both."""
+    stream = _ControlledChatStream([
+        _chat_event({alias: ".", "content": "I"}),
+        _chat_event({"content": " found it."}),
+        _chat_event({}, finish="stop"),
+    ])
+    provider, _ = chat_sdk([stream])
+    events = []
+
+    class Hook(AgentHook):
+        def wants_streaming(self):
+            return True
+
+        async def on_stream(self, context, delta):
+            events.append(("content", delta))
+
+        async def emit_reasoning(self, reasoning_content):
+            if reasoning_content:
+                events.append(("reasoning", reasoning_content))
+
+        async def emit_reasoning_end(self):
+            events.append(("reasoning_end", None))
+
+    result = await AgentRunner().run(AgentRunSpec(
+        initial_messages=[{"role": "user", "content": "work"}],
+        tools=ToolRegistry(),
+        runtime=LLMRuntime.capture(provider, "synthetic", context_window_tokens=128_000),
+        max_iterations=1, max_tool_result_chars=1_000, hook=Hook(),
+        consolidate_history=failed_test_consolidator,
+    ))
+    assert result.stop_reason == "completed"
+    assert result.final_content == "I found it."
+    # Exact segment order: reasoning opens, closes, then content streams —
+    # no reasoning event may follow the first content chunk.
+    assert events[:3] == [("reasoning", "."), ("reasoning_end", None), ("content", "I")]
+    assert not any(kind == "reasoning" for kind, _ in events[2:])
+    assert stream.closed
+
+
 async def test_chat_parse_failure_interruption_and_retry_precedence(chat_sdk):
     # Parse failure waits for all live deltas before surfacing the first error
     for first_bad in ("usage", "index"):
@@ -568,7 +610,7 @@ async def test_chat_parse_failure_interruption_and_retry_precedence(chat_sdk):
             assert not task.done(), first_bad
             assert callbacks == [
                 ("tool", {"index": [0], "call_id": "bad", "name": "bad_tool", "arguments_delta": "{}"}),
-                ("content", "later"), ("thinking", "thought"),
+                ("thinking", "thought"), ("content", "later"),
                 ("tool", {"index": 1, "call_id": "good", "name": "tool", "arguments_delta": "{}"}),
             ], first_bad
             stream.release.set()
