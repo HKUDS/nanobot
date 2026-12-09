@@ -17,6 +17,7 @@ interface EditDraft {
   submitting: boolean;
   fieldError: string | null;
   sourceChanged: boolean;
+  reviewAfter?: number;
 }
 
 interface EditActions {
@@ -53,8 +54,10 @@ function textRestriction(text: string): string | null {
 }
 
 /** Deliberately separate from Composer drafts, attachments and waiting input. */
-export function MessageEditingProvider({ chatId, busy, enabled, onBegin, children }: {
+export function MessageEditingProvider({ chatId, busy, enabled, historyVersion, refreshHistory, onBegin, children }: {
   chatId: string | null;
+  historyVersion: number;
+  refreshHistory: () => void;
   busy: boolean;
   enabled: boolean;
   onBegin?: (messageId: string) => void;
@@ -95,7 +98,8 @@ export function MessageEditingProvider({ chatId, busy, enabled, onBegin, childre
     beginAttempt();
     setDraft(null);
   };
-  const canConfirm = enabled && !busy && draft && !draft.submitting && hasEditContent(draft.message, draft.text);
+  const canConfirm = enabled && !busy && draft && !draft.submitting && hasEditContent(draft.message, draft.text)
+    && (draft.reviewAfter === undefined || historyVersion > draft.reviewAfter);
   const confirm = (sourceMissing: boolean) => {
     const current = draft;
     if (!chatId || !current || submitting.current) return;
@@ -123,8 +127,11 @@ export function MessageEditingProvider({ chatId, busy, enabled, onBegin, childre
       if (!fieldError) attempt.show?.({ tone: "error",
         message: t(`message.editErrors.${code}`, { defaultValue: t("message.editFailed") }),
       });
+      const review = code === "edit_session_busy";
+      if (review) refreshHistory();
       setDraft((value) => value?.turnId === current.turnId ? {
         ...value, submitting: false, fieldError, sourceChanged: code === "edit_source_changed",
+        reviewAfter: review ? historyVersion : undefined,
       } : value);
     }).finally(() => { if (submitting.current === current.turnId) submitting.current = null; });
   };

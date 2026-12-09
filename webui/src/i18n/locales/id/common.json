@@ -2065,7 +2065,7 @@
     "editFailed": "Pengiriman ulang belum dikonfirmasi. Periksa koneksi lalu coba lagi.",
     "editFinishCurrent": "Selesaikan atau batalkan edit saat ini terlebih dahulu.",
     "editErrors": {
-      "edit_session_busy": "Perubahan belum terkirim. Coba lagi.",
+      "edit_session_busy": "Perubahan belum terkirim. Baca pesan terbaru sebelum mengirim ulang draf. Mengirim ulang akan mengganti semua isi percakapan setelah pesan ini.",
       "edit_source_changed": "Pesan asli tidak lagi tersedia. Anda dapat menyalin draf sebelum membatalkan.",
       "edit_special_message": "Pesan dari otomatisasi atau percakapan lain tidak dapat diedit.",
       "edit_attachments_unavailable": "Lampiran pesan asli tidak tersedia. Anda dapat menyalin draf sebelum membatalkan.",

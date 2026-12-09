@@ -2064,7 +2064,7 @@
     "editFailed": "尚未收到重新傳送確認，請檢查連線後重試。",
     "editFinishCurrent": "請先完成或取消目前的編輯。",
     "editErrors": {
-      "edit_session_busy": "變更未送出，請重試。",
+      "edit_session_busy": "變更未送出，草稿已保留。請先查看最新對話；重新傳送會取代這則訊息之後的內容。",
       "edit_source_changed": "原訊息已無法使用。你可以先複製草稿，再取消編輯。",
       "edit_special_message": "無法編輯自動化或跨對話傳來的訊息。",
       "edit_attachments_unavailable": "原訊息的附件無法使用。你可以先複製草稿，再取消編輯。",

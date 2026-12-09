@@ -104,16 +104,26 @@ test("a reconnect that discovers an offline edit keeps the new socket's live rep
   await expect(page.getByText("Retired live reply", { exact: true })).toHaveCount(0);
 });
 
-test("resend reports a busy rejection in the thread toast and keeps the draft for retry", async ({ page }) => {
+test("a rejected edit waits for the latest conversation and an explicit resend", async ({ page }) => {
   const chat_id = "answer-order";
   const edits: unknown[] = [];
   await page.route("**/api/**", (route) => route.fulfill({ status: 404, json: {} }));
-  await page.route("**/api/sessions/*/webui-thread?*", (route) => route.fulfill({ json: {
-    schemaVersion: 3, projection: "events", page: { has_more_before: false }, events: [
-      { event: "user_message", chat_id, turn_id: "original", turn_seq: 1, starts_turn: true, text: "Summarize the meeting notes." },
-      { event: "turn_end", chat_id, turn_id: "original", turn_seq: 2 },
-    ],
-  } }));
+  let releaseRefresh!: () => void;
+  const reviewing = new Promise<void>((resolve) => { releaseRefresh = resolve; });
+  await page.route("**/api/sessions/*/webui-thread?*", async (route) => {
+    const updated = edits.length > 0;
+    if (updated) await reviewing;
+    await route.fulfill({ json: {
+      schemaVersion: 3, projection: "events", page: { has_more_before: false }, events: [
+        { event: "user_message", chat_id, turn_id: "original", turn_seq: 1, starts_turn: true, text: "Summarize the meeting notes." },
+        { event: "turn_end", chat_id, turn_id: "original", turn_seq: 2 },
+        ...(updated ? [
+          { event: "user_message", chat_id, turn_id: "new", turn_seq: 1, starts_turn: true, text: "Include the latest decisions." },
+          { event: "turn_end", chat_id, turn_id: "new", turn_seq: 2 },
+        ] : []),
+      ],
+    } });
+  });
   await page.routeWebSocket("**/answer-order-socket", (ws) => ws.onMessage((raw) => {
     const frame = JSON.parse(String(raw));
     if (frame.type === "attach") ws.send(JSON.stringify({ event: "attached", chat_id }));
@@ -132,8 +142,14 @@ test("resend reports a busy rejection in the thread toast and keeps the draft fo
   const resend = page.getByRole("button", { name: "Resend" });
   await editor.fill("Summarize the decisions and list the next steps.");
   await resend.click();
-  const notice = page.locator('[data-toast-viewport="thread"]').getByText("Changes weren’t sent. Try again.");
+  const notice = page.locator('[data-toast-viewport="thread"]').getByText(/Review the latest messages before resending your draft/);
   await expect(notice).toBeVisible();
+  await expect(resend).toBeDisabled();
+  await editor.press("Control+Enter");
+  releaseRefresh();
+  await expect(page.getByText("Include the latest decisions.", { exact: true })).toBeVisible();
+  await expect(resend).toBeEnabled();
+  expect(edits).toHaveLength(1);
   await expect(editor).not.toHaveAttribute("aria-invalid", "true");
   await expect(editor).toHaveValue("Summarize the decisions and list the next steps.");
   await editor.press("Control+Enter");
