@@ -1223,3 +1223,34 @@ async def test_restart_tracking_across_runtime_web_image_and_mcp_settings(tmp_pa
     assert await save_form("mcp-presets/tools", {"name": "demo", "enabled_tools": ["read"]}) == [cold, "mcp"]
     assert await save_form("mcp-presets/tools", {"name": "demo", "enabled_tools": ["list"]}) == [cold]
     assert await save_form("runtime-config/update", {"values": {cold: cross_cfg.gateway.port}}) == []
+
+
+@pytest.mark.asyncio
+async def test_model_probe_route_enforces_ws_and_dispatches_probe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from nanobot.config.loader import save_config
+    from nanobot.config.schema import Config
+
+    cfg_path = tmp_path / "config.json"
+    save_config(Config(), cfg_path)
+    router = _router(config_path=cfg_path)
+
+    resp = await router.dispatch(
+        None,
+        SimpleNamespace(path="/api/settings/model/probe", headers=Headers()),
+        "/api/settings/model/probe",
+    )
+    assert resp.status_code == 405
+
+    monkeypatch.setattr(
+        "nanobot.webui.settings_routes.probe_model_reply",
+        AsyncMock(return_value={"status": "ok", "message": "hello", "elapsed_seconds": 0.4}),
+    )
+    probe_res = await _mutate(
+        router,
+        _mutation_request("/api/settings/model/probe", {"provider": "openai", "model": "gpt-5"}),
+    )
+    assert probe_res.status_code == 200
+    assert probe_res.result == {"status": "ok", "message": "hello", "elapsed_seconds": 0.4}
+

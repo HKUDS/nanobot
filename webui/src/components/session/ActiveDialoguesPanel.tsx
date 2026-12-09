@@ -9,6 +9,7 @@ import {
 } from "@/icons";
 import { useTranslation } from "react-i18next";
 
+import { SessionHandleLabel } from "@/components/SessionHandleLabel";
 import {
   floatingPanelClassName,
   floatingPanelEmptyClassName,
@@ -110,11 +111,32 @@ function StatusGlyph({ reason }: { reason: ActiveDialogue["reason"] }) {
 }
 
 function GroupIcon({ group }: { group: ActiveDialogueGroup }) {
+  const { t } = useTranslation();
+  if (group.kind === "status") {
+    return (
+      <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center" aria-hidden>
+        <StatusSymbol reason={group.status} />
+      </span>
+    );
+  }
+  const attentionLabel = group.needsAttention ? t("chat.activePanel.recovery") : undefined;
   return (
-    <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center" aria-hidden>
-      {group.kind === "status"
-        ? <StatusSymbol reason={group.status} />
-        : <WorkspaceIcon className={cn("h-3.5 w-3.5 text-muted-foreground", group.isGeneral && "opacity-55")} aria-hidden />}
+    <span
+      role={attentionLabel ? "img" : undefined}
+      aria-label={attentionLabel}
+      aria-hidden={attentionLabel ? undefined : true}
+      className="inline-flex h-4 w-4 shrink-0 items-center justify-center"
+    >
+      <WorkspaceIcon
+        fill={group.needsAttention ? "currentColor" : "none"}
+        className={cn(
+          "h-3.5 w-3.5 transition-colors",
+          group.needsAttention
+            ? "text-[#d97742] dark:text-[#ea8c55]"
+            : cn("text-muted-foreground", group.isGeneral && "opacity-55"),
+        )}
+        aria-hidden
+      />
     </span>
   );
 }
@@ -364,9 +386,9 @@ function GroupCascadingRow({
         }}
       >
         {child.handle ? (
-          <span className="max-w-20 shrink-0 truncate font-mono text-[11px] font-normal text-muted-foreground/60">
+          <SessionHandleLabel id={child.handle.id} className="max-w-20 shrink-0 truncate font-mono text-[11px] font-normal">
             @{child.handle.name}
-          </span>
+          </SessionHandleLabel>
         ) : null}
         <span className="min-w-0 flex-1 truncate">{child.title}</span>
         <StatusGlyph reason={child.reason} />
@@ -458,10 +480,14 @@ function GroupCascadingRow({
               >
                 {entry.title}
               </span>
-              <span className={cn("flex min-w-0 items-center gap-1.5 text-[11.5px] leading-[1.3] text-muted-foreground/65", metaEmphasis)}>
-                <Columns2 className="h-3 w-3 shrink-0" aria-hidden />
-                <span className="shrink-0">{paneCountLabel}</span>
-                {anchor.handle ? <span className="min-w-0 truncate">@{anchor.handle.name}</span> : null}
+              <span className="flex min-w-0 items-center gap-1.5 text-[11.5px] leading-[1.3] text-muted-foreground/65">
+                <Columns2 className={cn("h-3 w-3 shrink-0", metaEmphasis)} aria-hidden />
+                <span className={cn("shrink-0", metaEmphasis)}>{paneCountLabel}</span>
+                {anchor.handle ? (
+                  <SessionHandleLabel id={anchor.handle.id} className="min-w-0 truncate font-normal">
+                    @{anchor.handle.name}
+                  </SessionHandleLabel>
+                ) : null}
               </span>
             </span>
             <span className="flex shrink-0 items-center gap-1">
@@ -556,10 +582,10 @@ function PanelEntries({
               {title}
             </span>
             {hasMeta && (
-              <span className={cn("flex min-w-0 items-center gap-2 text-[11.5px] leading-[1.3] text-muted-foreground/65", metaEmphasis)}>
-                {inSplit && <Columns2 className="h-3 w-3 shrink-0" aria-hidden />}
-                {!hideProject && projectName && <span className="min-w-0 truncate">{projectName}</span>}
-                {handle && <span className="shrink-0">@{handle.name}</span>}
+              <span className="flex min-w-0 items-center gap-2 text-[11.5px] leading-[1.3] text-muted-foreground/65">
+                {inSplit && <Columns2 className={cn("h-3 w-3 shrink-0", metaEmphasis)} aria-hidden />}
+                {!hideProject && projectName && <span className={cn("min-w-0 truncate", metaEmphasis)}>{projectName}</span>}
+                {handle && <SessionHandleLabel id={handle.id} className="shrink-0 font-normal">@{handle.name}</SessionHandleLabel>}
               </span>
             )}
           </span>
@@ -753,6 +779,7 @@ function DimensionGroupCascadingRow({
           <button ref={triggerBtnRef} type="button" tabIndex={tabIndex} aria-haspopup="menu" aria-expanded={open}
             data-testid={`active-dialogue-dimension-group-${group.id}`}
             data-pane-state={hasActive ? "active" : hasVisible ? "visible" : undefined}
+            data-needs-attention={group.kind === "project" && group.needsAttention ? "true" : undefined}
             className={cn(
               floatingPanelRowClassName, alignedToGrip ? "gap-2 px-1" : "gap-2 px-0 ps-2.5 pe-1",
               hasActive ? "bg-foreground/[0.06] font-medium text-foreground" : "text-foreground/85 hover:text-foreground",
@@ -836,6 +863,7 @@ function PanelList({ controls, mobileGroupId, onSelectMobileGroup, alignedToGrip
             <li key={group.id}>
               <button type="button" data-testid={`active-dialogue-mobile-group-${group.id}`}
                 data-pane-state={hasActive ? "active" : hasVisible ? "visible" : undefined}
+                data-needs-attention={group.kind === "project" && group.needsAttention ? "true" : undefined}
                 onClick={() => onSelectMobileGroup?.(group.id)}
                 className={cn(floatingPanelRowClassName, "min-h-11 gap-2",
                   hasActive ? "bg-foreground/[0.06] font-medium text-foreground" : "text-foreground/85 hover:text-foreground")}>

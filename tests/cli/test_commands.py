@@ -104,10 +104,6 @@ class _GatewayAgentContractStub:
     enqueue_if_idle = AsyncMock()
 
     @staticmethod
-    def mcp_runtime_status() -> dict[str, str]:
-        return {}
-
-    @staticmethod
     def pending_cron_job_ids_for_session(_session_key: str) -> set[str]:
         return set()
 
@@ -577,8 +573,6 @@ def test_onboard_config_and_workspace_lifecycle(tmp_path: Path, monkeypatch) -> 
 
 
 def test_onboard_wizard_and_explicit_paths(tmp_path: Path, monkeypatch) -> None:
-    from nanobot.cli.onboard import OnboardResult
-
     # Help output advertises all core onboard options.
     help_result = runner.invoke(app, ["onboard", "--help"])
     assert help_result.exit_code == 0
@@ -586,18 +580,41 @@ def test_onboard_wizard_and_explicit_paths(tmp_path: Path, monkeypatch) -> None:
     for opt in ("--workspace", "-w", "--config", "-c", "--wizard", "--refresh"):
         assert opt in stripped_help
 
-    # Wizard discard does not save config or create workspace.
-    with _onboard_paths(tmp_path / "wizard_discard", monkeypatch) as (config_file, workspace_dir, _):
+    # Wizard requires an interactive terminal before touching disk.
+    with _onboard_paths(tmp_path / "wizard_non_tty", monkeypatch) as (config_file, workspace_dir, _):
         with monkeypatch.context() as mp:
-            mp.setattr(
-                "nanobot.cli.onboard.run_onboard",
-                lambda initial_config: OnboardResult(config=initial_config, should_save=False),
-            )
+            mp.setattr("nanobot.cli.commands._interactive_terminal", lambda: False)
             result = runner.invoke(app, ["onboard", "--wizard"])
-        assert result.exit_code == 0
-        assert "No changes were saved" in result.stdout
+        assert result.exit_code != 0
+        normalized_error = " ".join(_strip_ansi(result.output).replace("│", " ").split())
+        assert "interactive terminal" in normalized_error
         assert not config_file.exists()
         assert not workspace_dir.exists()
+
+    # Wizard launches the native Agent TUI config editor with workspace templates prepared.
+    with _onboard_paths(tmp_path / "wizard_tui", monkeypatch) as (config_file, workspace_dir, _):
+        captured: dict[str, object] = {}
+
+        def fake_launch_tui(cfg: Config, **kwargs: object) -> int:
+            captured["config"] = cfg
+            captured["kwargs"] = kwargs
+            captured["templates_ready"] = (workspace_dir / "AGENTS.md").exists()
+            return 0
+
+        with monkeypatch.context() as mp:
+            mp.setattr("nanobot.cli.commands._interactive_terminal", lambda: True)
+            mp.setattr("nanobot.cli.tui_launcher.launch_tui", fake_launch_tui)
+            result = runner.invoke(app, ["onboard", "--wizard"])
+        assert result.exit_code == 0
+        assert captured["templates_ready"] is True
+        assert captured["kwargs"] == {
+            "config_path": config_file.resolve(strict=False),
+            "workspace_override": None,
+            "session_id": None,
+            "theme": "auto",
+            "initial_view": "config",
+        }
+        assert config_file.exists()
 
     # Explicit --config and --workspace paths persist and appear in next steps.
     with monkeypatch.context() as mp:
@@ -623,10 +640,8 @@ def test_onboard_wizard_and_explicit_paths(tmp_path: Path, monkeypatch) -> None:
         case_dir = tmp_path / "wizard_save"
         config_path = case_dir / "instance" / "config.json"
         workspace_path = case_dir / "workspace"
-        mp.setattr(
-            "nanobot.cli.onboard.run_onboard",
-            lambda initial_config: OnboardResult(config=initial_config, should_save=True),
-        )
+        mp.setattr("nanobot.cli.commands._interactive_terminal", lambda: True)
+        mp.setattr("nanobot.cli.tui_launcher.launch_tui", lambda *_a, **_kw: 0)
         mp.setattr("nanobot.channels.registry.discover_all", lambda: {})
         result = runner.invoke(
             app,

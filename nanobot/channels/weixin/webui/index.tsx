@@ -20,7 +20,6 @@ const WeixinConnectFlow = lazy(() =>
 export default {
   Panel: WeixinPanel,
   ConnectFlow: WeixinConnectFlow,
-  canConnectBeforeConfigured: true,
   aliases: {
     wechat: {},
   },

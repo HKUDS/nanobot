@@ -456,12 +456,9 @@ def _model_shutdown_date(row: object) -> date | None:
         return None
 
 
-def _model_catalog_row_active(row: object, *, on: date | None = None) -> bool:
+def _model_catalog_row_active(row: object) -> bool:
     shutdown = _model_shutdown_date(row)
-    if shutdown is None:
-        return True
-    reference = on if on is not None else datetime.now(timezone.utc).date()
-    return shutdown > reference
+    return shutdown is None or shutdown > datetime.now(timezone.utc).date()
 
 
 def _model_metadata_payload(

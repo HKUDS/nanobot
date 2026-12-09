@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 from openai.types.chat import ChatCompletionChunk
 from openai.types.chat.chat_completion_chunk import Choice, ChoiceDelta
+from providers.stream_helpers import parse_chunks
 
 from nanobot.config.schema import Config, ProvidersConfig
 from nanobot.providers.openai_compat_provider import OpenAICompatProvider
@@ -134,7 +135,7 @@ def test_mistral_thinking_extraction_and_streaming_chunks() -> None:
     assert parsed_other.reasoning_content is None
 
     # Streaming dict chunks
-    stream_dict = OpenAICompatProvider._parse_chunks([
+    stream_dict = parse_chunks([
         {"choices": [{"delta": {"content": [{"type": "thinking", "thinking": [{"type": "text", "text": "step 1 "}]}]}, "finish_reason": None}]},
         {"choices": [{"delta": {"content": [{"type": "thinking", "thinking": [{"type": "text", "text": "step 2"}]}]}, "finish_reason": None}]},
         {"choices": [{"delta": {"content": "final"}, "finish_reason": "stop"}]},
@@ -156,7 +157,7 @@ def test_mistral_thinking_extraction_and_streaming_chunks() -> None:
             )],
         )
 
-    stream_sdk = OpenAICompatProvider._parse_chunks([
+    stream_sdk = parse_chunks([
         chunk([{"type": "thinking", "thinking": [{"type": "text", "text": "ponder"}]}]),
         chunk([{"type": "text", "text": "Hello "}]),
         chunk("world.", finish="stop"),

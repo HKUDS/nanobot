@@ -47,26 +47,18 @@ const LOCALIZED_SETTINGS_COPY_KEYS = [
   "settings.nav.advanced",
   "sidebar.automations",
   "settings.automations.filters.active",
-  "settings.automations.queue",
   "settings.automations.empty",
-  "settings.automations.systemTask",
   "settings.automations.labels.schedule",
-  "settings.automations.status.active",
   "settings.automations.deleteTitle",
   "settings.automations.trigger.latestMessage",
   "settings.automations.trigger.noMessageYet",
   "toast.triggerCreated",
   "common.copyCommand",
   "settings.sections.interface",
-  "settings.sections.localPreferences",
   "settings.sections.webSearch",
-  "settings.sections.webBehavior",
   "settings.sections.webuiSafety",
   "settings.sections.capabilities",
-  "settings.sections.apps",
-  "settings.apps.description",
   "settings.apps.restartRequired",
-  "settings.mcp.connectingAccount",
   "settings.mcp.continueSignIn",
   "settings.mcp.preparingSignIn",
   "settings.mcp.openSignInToContinue",
@@ -95,7 +87,6 @@ const LOCALIZED_SETTINGS_COPY_KEYS = [
   "settings.skills.showLess",
   "settings.skills.showMore",
   "settings.skills.enabledControl",
-  "settings.skills.enabledDescription",
   "settings.skills.enableSkill",
   "settings.skills.disableSkill",
   "settings.skills.updateFailed",
@@ -118,7 +109,6 @@ const LOCALIZED_SETTINGS_COPY_KEYS = [
   "settings.skills.marketplaceProviderFilter",
   "settings.skills.marketplaceProviderAll",
   "settings.skills.marketplaceTrendingTitle",
-  "settings.skills.marketplaceTrendingDescription",
   "settings.skills.marketplaceViewAll",
   "settings.skills.marketplaceTrendingUnavailable",
   "settings.skills.marketplaceEmpty",
@@ -137,13 +127,9 @@ const LOCALIZED_SETTINGS_COPY_KEYS = [
   "settings.skills.marketplaceTrendLabel",
   "settings.nanobotFeatures.disable",
   "settings.nanobotFeatures.ready",
-  "settings.nanobotFeatures.missingDependency",
   "settings.nanobotFeatures.installConfirmTitle",
   "settings.nanobotFeatures.installConfirmDescription",
   "settings.nanobotFeatures.installConfirmAction",
-  "settings.nanobotFeatures.channelDisabled",
-  "settings.nanobotFeatures.notEnabled",
-  "settings.sections.about",
   "settings.rows.theme",
   "settings.rows.language",
   "settings.rows.activityMode",
@@ -153,16 +139,10 @@ const LOCALIZED_SETTINGS_COPY_KEYS = [
   "settings.rows.browserNotifications",
   "settings.rows.notificationReplyPreview",
   "settings.rows.notificationSound",
-  "settings.rows.currentModel",
   "settings.rows.localServiceAccess",
   "settings.rows.webuiDefaultAccess",
   "settings.rows.contextWindow",
-  "settings.help.theme",
-  "settings.help.language",
-  "settings.help.activityMode",
-  "settings.help.fileEditDisplay",
   "settings.help.codeWrap",
-  "settings.help.brandLogos",
   "settings.help.browserNotifications",
   "settings.help.notificationReplyPreview",
   "settings.nav.notifications",
@@ -193,7 +173,6 @@ const LOCALIZED_SETTINGS_COPY_KEYS = [
   "settings.notifications.failed",
   "settings.notifications.interrupted",
   "settings.help.notificationSound",
-  "settings.help.currentModel",
   "settings.help.localServiceAccess",
   "settings.help.webuiDefaultAccess",
   "settings.values.light",
@@ -208,7 +187,6 @@ const LOCALIZED_SETTINGS_COPY_KEYS = [
   "settings.values.notConfigured",
   "settings.status.loading",
   "settings.status.unsaved",
-  "settings.status.upToDate",
   "settings.actions.save",
   "settings.actions.saving",
   "settings.about.checking",
@@ -227,18 +205,13 @@ const LOCALIZED_WORKSPACE_COPY_KEYS = [
 ];
 const LOCALIZED_CHANNEL_SHELL_KEYS = [
   "settings.channels.advanced",
-  "settings.channels.checkAndEnable",
   "settings.channels.checkConnection",
   "settings.channels.checkedAndEnabled",
   "settings.channels.checking",
-  "settings.channels.checkOnly",
   "settings.channels.commandCopied",
   "settings.channels.commandCopyFailed",
-  "settings.channels.configuredInstances",
   "settings.channels.connectPreview",
   "settings.channels.enabledOnly",
-  "settings.channels.filterOff",
-  "settings.channels.filterOn",
   "settings.channels.helperCopied",
   "settings.channels.helperCopyFailed",
   "settings.channels.hideSecret",
@@ -248,7 +221,6 @@ const LOCALIZED_CHANNEL_SHELL_KEYS = [
   "settings.channels.optional",
   "settings.channels.providerPreset",
   "settings.channels.requiredSetup",
-  "settings.channels.savedSecret",
   "settings.channels.savedSecretPlaceholder",
   "settings.channels.savedSettings",
   "settings.channels.saveSettings",
@@ -265,7 +237,6 @@ const LOCALIZED_CHANNEL_SHELL_KEYS = [
 ];
 const LOCALIZED_NEW_SURFACE_KEYS = [
   "chat.activity.running",
-  "chat.activity.complete",
   "chat.activity.updated",
   "chat.activity.recovery",
   "chat.pin",
@@ -277,75 +248,37 @@ const LOCALIZED_NEW_SURFACE_KEYS = [
   "chat.renameSave",
   "chat.archive",
   "chat.unarchive",
-  "chat.groups.pinned",
   "chat.groups.projects",
-  "chat.groups.today",
-  "chat.groups.yesterday",
-  "chat.groups.earlier",
   "chat.groups.archived",
-  "workbench.tabAria",
   "workbench.panesInTab",
-  "workbench.collapseTabGroup",
-  "workbench.expandTabGroup",
-  "workbench.dropPane",
   "workbench.createGroup",
-  "workbench.moveTo",
   "workbench.renameGroupTitle",
   "workbench.renameGroupDescription",
   "workbench.renameGroupPlaceholder",
   "workbench.dissolveTab",
-  "workbench.deleteConversations",
   "workbench.paneLimit",
-  "workbench.paneActions",
   "workbench.detachPane",
   "workbench.composerAria",
   "thread.promptNavigator.railAria",
   "thread.composer.mentions.cliTitle",
   "thread.composer.mentions.mcpTitle",
   "message.openLink",
-  "message.openAttachment",
-  "message.skill",
-  "settings.channels.connectionChecks",
   "settings.channels.open",
   "recovery.actionFailed",
   "recovery.interrupted",
-  "recovery.completed",
   "recovery.failed",
   "recovery.failedHelp",
-  "recovery.resuming",
   "recovery.review",
-  "recovery.safeResume",
   "recovery.dismiss",
   "recovery.continue",
 ];
 const ACCIDENTALLY_SPANISH_SETTINGS_KEYS = [
-  "settings.help.provider",
-  "settings.help.configPath",
-  "settings.help.selectedPreset",
-  "settings.help.maxResults",
-  "settings.help.timeout",
   "settings.help.jinaReader",
-  "settings.help.imageGeneration",
-  "settings.help.imageProvider",
   "settings.help.imageProviderStatus",
-  "settings.help.imageModel",
-  "settings.help.defaultAspectRatio",
-  "settings.help.timezone",
-  "settings.help.securityManagedControls",
-  "settings.help.selectedModelProvider",
-  "settings.help.selectedModelValue",
-  "settings.help.cliAppsCatalog",
-  "settings.help.cliAppsFilter",
-  "settings.help.logs",
-  "settings.help.diagnostics",
   "settings.help.localServiceAccessNative",
   "settings.help.webuiDefaultAccessNative",
-  "settings.status.savedRestart",
   "settings.status.restartAfterSaving",
   "settings.status.savedRestartApply",
-  "settings.status.imageProviderRestart",
-  "settings.status.hostRestartAfterSaving",
-  "settings.status.hostRestartPending",
   "settings.status.hostApiUnavailable",
   "settings.status.logsOpened",
   "settings.status.logsOpenFailed",
@@ -567,14 +500,10 @@ describe("webui i18n", () => {
       for (const key of SETTINGS_NAV_KEYS) {
         expect(common.settings.nav[key as keyof typeof common.settings.nav], `locale=${locale} nav=${key}`).toBeTruthy();
       }
-      expect(common.settings.sections.about, `locale=${locale}`).toBeTruthy();
       expect(common.settings.rows.theme, `locale=${locale}`).toBeTruthy();
       expect(common.settings.status.loading, `locale=${locale}`).toBeTruthy();
       expect(common.settings.actions.save, `locale=${locale}`).toBeTruthy();
       expect(common.settings.actions.edit, `locale=${locale}`).toBeTruthy();
-      expect(common.settings.byok.configured, `locale=${locale}`).toBeTruthy();
-      expect(common.settings.byok.configuredSection, `locale=${locale}`).toBeTruthy();
-      expect(common.settings.byok.showMore, `locale=${locale}`).toBeTruthy();
       expect(common.settings.byok.apiKeyRequired, `locale=${locale}`).toBeTruthy();
       expect(common.settings.byok.showApiKey, `locale=${locale}`).toBeTruthy();
       expect(common.settings.byok.hideApiKey, `locale=${locale}`).toBeTruthy();
@@ -628,9 +557,7 @@ describe("webui i18n", () => {
     const zhSettings = resources["zh-CN"].common.settings;
     expect(zhSettings.nav.browser).toBe("网络");
     expect(zhSettings.sections.webSearch).toBe("网络搜索");
-    expect(zhSettings.byok.tabs.webSearch).toBe("网络搜索");
     expect(zhSettings.overview.webSearch).toBe("网络搜索");
-    expect(zhSettings.overview.workspace).toBe("工作目录");
     expect(zhSettings.skills.installedTab).toBe("已安装");
     expect(zhSettings.skills.discoverTab).toBe("技能市场");
     expect(zhSettings.skills.marketplaceProviderFilter).toBe("技能来源");
@@ -639,12 +566,10 @@ describe("webui i18n", () => {
     expect(zhSettings.skills.marketplaceTrendingTitle).toBe("热门技能");
 
     const zhWorkbench = resources["zh-CN"].common.workbench;
-    expect(zhWorkbench.tabAria).toBe("分组：{{title}}");
     expect(zhWorkbench.createGroup).toBe("创建分组");
     expect(zhWorkbench.renameGroupTitle).toBe("分组改名");
     expect(zhWorkbench.renameGroupDescription).toBe("为这个分组命名。");
     expect(zhWorkbench.renameGroupPlaceholder).toBe("分组名称");
-    expect(zhWorkbench.moveTo).toBe("移动到");
     expect(zhWorkbench.detachPane).toBe("移出");
 
     const spanish = flattenResource(resources.es.common);
@@ -663,8 +588,6 @@ describe("webui i18n", () => {
     expect(ptChat.newChat).toBe("Novo tópico");
     expect(ptSettings.nav.browser).toBe("Web");
     expect(ptSettings.sections.webSearch).toBe("Busca na web");
-    expect(ptSettings.byok.tabs.webSearch).toBe("Busca na web");
     expect(ptSettings.overview.webSearch).toBe("Busca na web");
-    expect(ptSettings.overview.workspace).toBe("Diretório de trabalho");
   });
 });

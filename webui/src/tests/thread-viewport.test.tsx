@@ -560,15 +560,20 @@ describe("ThreadViewport", () => {
     }
   });
 
-  it("anchors submitted prompts across gaps, empty-chat handoff, quick turns, and canonical id replay", () => {
-    for (const gap of [48, 12]) {
+  it("anchors submitted prompts at the top inset across gaps, empty-chat handoff, quick turns, and canonical id replay", () => {
+    for (const { gap, scrollPaddingTop, promptOffset, expectedScrollTop, expectedTop } of [
+      { gap: 48, scrollPaddingTop: "", promptOffset: 420, expectedScrollTop: 372, expectedTop: 48 },
+      { gap: 12, scrollPaddingTop: "", promptOffset: 420.625, expectedScrollTop: 372, expectedTop: 48.625 },
+      { gap: 12, scrollPaddingTop: "64px", promptOffset: 420, expectedScrollTop: 356, expectedTop: 64 },
+    ]) {
       resetViewportScenario();
       const clock = controlAnimationFrames();
       const { container, rerender } = render(<ThreadViewport messages={submittedMessages} isStreaming />);
       const scroller = getScroller(container);
+      if (scrollPaddingTop) scroller.style.scrollPaddingTop = scrollPaddingTop;
       mockScrollGeometry(scroller, 1_200, 500, 700);
       const prompt = container.querySelector<HTMLElement>('[data-user-prompt-id="u2"]')!;
-      mockPromptPosition(scroller, prompt, 420, gap);
+      mockPromptPosition(scroller, prompt, promptOffset, gap);
 
       rerender(
         <ThreadViewport messages={submittedMessages} isStreaming
@@ -579,8 +584,8 @@ describe("ThreadViewport", () => {
       expect(screen.queryByRole("button", { name: "Scroll to bottom" })).not.toBeInTheDocument();
       clock.frame(0);
       clock.frame(300);
-      expect(scroller.scrollTop).toBe(420 - gap);
-      expect(prompt.getBoundingClientRect().top).toBe(gap);
+      expect(scroller.scrollTop).toBe(expectedScrollTop);
+      expect(prompt.getBoundingClientRect().top).toBe(expectedTop);
     }
 
     resetViewportScenario();

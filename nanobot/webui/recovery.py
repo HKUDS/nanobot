@@ -28,7 +28,7 @@ from nanobot.session.recovery import (
     REQUEST_ORIGIN_METADATA_KEY,
     RUNTIME_CHECKPOINT_KEY,
     UNCERTAIN_TOOL_PHASES,
-    append_recovery_interruption,
+    append_superseded_interruption,
     discard_runtime_checkpoint,
     pending_followups,
     public_recovery_failure_kind,
@@ -146,7 +146,7 @@ class RecoveryCoordinator:
             if state.get("reason") != "model_request_failed":
                 restore_runtime_checkpoint(session)
                 if not restore_pending_interruption(session, superseded=True):
-                    append_recovery_interruption(session, superseded=True)
+                    append_superseded_interruption(session)
             recovered = self._set_state(
                 session,
                 status="recovered",

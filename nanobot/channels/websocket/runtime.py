@@ -11,7 +11,7 @@ from collections.abc import Callable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal, Self, TypeGuard, cast
+from typing import Any, Literal, Self, cast
 from urllib.parse import urlsplit, urlunsplit
 from weakref import WeakSet
 
@@ -43,7 +43,6 @@ from nanobot.webui.http_utils import (
 )
 from nanobot.webui.inbound_commands import WebUICommandRouter
 from nanobot.webui.outbound_delivery import ChatAudience, WebUIAudience, WebUIOutboundDelivery
-from nanobot.webui.session_identity import is_valid_webui_chat_id
 from nanobot.webui.websocket_logging import websockets_server_logger
 
 # Plain HTTP WebUI routes also run through websockets.process_request.
@@ -329,10 +328,6 @@ def _parse_inbound_payload(raw: str) -> str | None:
             return None
         return None
     return text
-
-
-def _is_valid_chat_id(value: Any) -> TypeGuard[str]:  # pyright: ignore[reportUnusedFunction]
-    return is_valid_webui_chat_id(value)
 
 
 def _parse_envelope(raw: str) -> dict[str, Any] | None:

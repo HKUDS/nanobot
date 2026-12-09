@@ -1106,7 +1106,7 @@ describe("gateway protocol", () => {
             { role: "user", content: "hello", turnId: "turn-1", editSourceId: "user:turn-1" },
             { role: "assistant", content: "hi", forkIndex: 1 },
           ],
-          hasMoreBefore: true, beforeCursor: "older-1", userMessageOffset: 0,
+          hasMoreBefore: true, beforeCursor: "older-1",
         })
         expect(requested).toContain("before=newer-page")
       })
@@ -1152,14 +1152,10 @@ describe("gateway protocol", () => {
       },
     })))) as unknown as typeof fetch, async () => {
       expect(await fetchSessionContext("http://nanobot.test", "secret", "chat")).toEqual({
-        totalMessages: 24,
         archivedMessages: 16,
         replayMessages: 10,
-        estimatedReplayTokens: 2048,
-        estimatedSummaryTokens: 128,
         estimatedSessionTokens: 2176,
         archivedSummary: "Older work was compacted.",
-        archivedSummaryAt: "2026-08-13T10:00:00Z",
         lastUsage: {
           prompt_tokens: 1200,
           completion_tokens: 80,
@@ -1255,7 +1251,6 @@ describe("gateway protocol", () => {
         expect(await fetchAvailableSkills("http://nanobot.test", "secret")).toEqual([{
           name: "verify",
           description: "Verify public behavior",
-          source: "builtin",
         }])
         expect(authorization).toBe("Bearer secret")
       })
@@ -1306,7 +1301,6 @@ describe("gateway protocol", () => {
         chatId: "chat-1",
         title: "Pinned release",
         preview: "Prepare the release",
-        createdAt: "2026-08-12T10:00:00Z",
         updatedAt: "2026-08-13T10:00:00Z",
         runStartedAt: 123,
         modelPreset: "Deep Research",
@@ -1472,6 +1466,66 @@ test("uploads clipboard bytes over HTTP, sends only a reference, and awaits acce
   } finally {
     client.close()
     globalThis.fetch = originalFetch
+    Object.defineProperty(globalThis, "WebSocket", { configurable: true, value: originalSocket })
+  }
+})
+
+test("NanobotClient.requestMutation correlates tui-* requests, formats HTTP errors, and isolates chat events", async () => {
+  const originalSocket = globalThis.WebSocket
+  let socket: FakeSocket | undefined
+  const inbound: InboundEvent[] = []
+  Object.defineProperty(globalThis, "WebSocket", {
+    configurable: true,
+    value: class extends FakeSocket { constructor() { super(); socket = this } },
+  })
+  const client = new NanobotClient({
+    url: "ws://127.0.0.1:1234/ws?token=one-shot",
+    chatId: "chat",
+    reconnect: false,
+    onStatus() {},
+    onEvent(event) { inbound.push(event) },
+  })
+  try {
+    client.connect()
+    if (!socket) throw new Error("no socket")
+    socket.emit("message", { data: JSON.stringify({ event: "ready", chat_id: "chat", client_id: "test" }) })
+
+    const mutations = () => socket!.sent.map((frame) => JSON.parse(frame)).filter((frame) => frame.type === "webui_request")
+
+    const okPromise = client.requestMutation<{ status: string }>("settings.model.probe", { preset_name: "sonnet" })
+    await waitUntil(() => mutations().length === 1)
+    const sentOk = mutations()[0]!
+    expect(sentOk.type).toBe("webui_request")
+    expect(sentOk.action).toBe("settings.model.probe")
+    expect(sentOk.payload).toEqual({ preset_name: "sonnet" })
+    expect(String(sentOk.request_id)).toMatch(/^tui-/)
+
+    socket.emit("message", {
+      data: JSON.stringify({
+        event: "webui_response",
+        request_id: sentOk.request_id,
+        ok: true,
+        result: { status: "ok" },
+      }),
+    })
+    expect(await okPromise).toEqual({ status: "ok" })
+
+    const errPromise = client.requestMutation("settings.provider.oauth_complete", { provider: "openai_codex" })
+    await waitUntil(() => mutations().length === 2)
+    const sentErr = mutations()[1]!
+    socket.emit("message", {
+      data: JSON.stringify({
+        event: "webui_response",
+        request_id: sentErr.request_id,
+        ok: false,
+        error: { status: 400, message: "Invalid callback URL" },
+      }),
+    })
+    await expect(errPromise).rejects.toThrow("HTTP 400: Invalid callback URL")
+    // webui_response frames must never leak to chat inbound events.
+    expect(inbound.some((e) => (e as { event?: string }).event === "webui_response")).toBe(false)
+  } finally {
+    client.close()
     Object.defineProperty(globalThis, "WebSocket", { configurable: true, value: originalSocket })
   }
 })

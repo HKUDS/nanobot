@@ -2,6 +2,7 @@ from unittest.mock import patch
 
 import pytest
 from openai.types.chat import ChatCompletion, ChatCompletionChunk
+from providers.stream_helpers import parse_chunks
 
 from nanobot.providers.openai_compat_provider import OpenAICompatProvider
 from nanobot.providers.registry import find_by_name
@@ -75,7 +76,7 @@ def test_custom_provider_parse_keeps_structured_tool_call_over_text_markup() -> 
 
 
 def test_custom_provider_parse_chunks_accepts_plain_text_chunks() -> None:
-    result = OpenAICompatProvider._parse_chunks(["hello ", "world"])
+    result = parse_chunks(["hello ", "world"])
 
     assert result.finish_reason == "stop"
     assert result.content == "hello world"
@@ -112,7 +113,7 @@ def test_custom_provider_parse_chunks_deduplicates_parallel_tool_call_ids(as_sdk
 
     if as_sdk:
         chunks = [ChatCompletionChunk.model_validate(chunk) for chunk in chunks]
-    result = OpenAICompatProvider._parse_chunks(chunks)
+    result = parse_chunks(chunks)
     ids = [tool_call.id for tool_call in result.tool_calls or []]
 
     assert ids[0] == "call_dup"

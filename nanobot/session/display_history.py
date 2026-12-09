@@ -131,13 +131,6 @@ class HistoryReader:
         ):
             yield HistoryTurn(*row)
 
-    def read_entries(self, ordinal: int) -> list[tuple[int, HistoryFact]]:
-        return [(row[0], HistoryFact.decode(row[1])) for row in self._db.execute(
-            """SELECT position, record FROM decoded_history_entries
-               WHERE session_key=? AND turn_ordinal=? ORDER BY position""",
-            (self.key, ordinal),
-        )]
-
     def latest_context_usage(self, generation: str) -> tuple[int, int, bool] | None:
         """Read (tokens, window, estimated) from the latest request or compaction boundary."""
         revision = self.revision

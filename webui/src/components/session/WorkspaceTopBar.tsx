@@ -23,6 +23,7 @@ import {
   X,
 } from "@/icons";
 import { ThemeToggleIcon } from "@/components/icons/ThemeToggleIcon";
+import { SessionHandleLabel } from "@/components/SessionHandleLabel";
 import { SidebarTopicRename } from "@/components/SidebarTopicRename";
 import { UpdateNotice } from "@/components/UpdateNotice";
 import { HostNavigationContext } from "@/components/remote/host-navigation";
@@ -54,7 +55,7 @@ import {
 import { deriveTemporaryChatTitle } from "@/lib/temporary-chat";
 import { sidebarShortcutAria, sidebarShortcutLabel } from "@/lib/sidebar-shortcuts";
 import type { UpdateMethod } from "@/lib/api";
-import type { ChatSummary } from "@/lib/types";
+import type { ChatSummary, SessionHandle } from "@/lib/types";
 import type { ShellView } from "@/shell-route";
 import { useLiquidGlass } from "@/lib/liquid-glass";
 import { cn } from "@/lib/utils";
@@ -63,6 +64,15 @@ function isApplePlatform(): boolean {
   if (typeof navigator === "undefined") return false;
   const platform = navigator.platform || "";
   return /mac|iphone|ipad|ipod/i.test(platform);
+}
+
+function MenuSessionHandle({ handle }: { handle?: SessionHandle | null }) {
+  if (!handle) return null;
+  return (
+    <SessionHandleLabel id={handle.id} className="max-w-24 shrink-0 truncate font-mono text-[11px] font-normal">
+      @{handle.name}
+    </SessionHandleLabel>
+  );
 }
 
 function BreadcrumbMenuChevron() {
@@ -342,7 +352,7 @@ export function WorkspaceTopBar({
         onSelect={() => onSelectSession(item.session.key)}
         className={cn(isCurrent && "font-medium text-foreground")}
       >
-        <MutedHandleBadge handle={item.session.handle} />
+        <MenuSessionHandle handle={item.session.handle} />
         <span className="min-w-0 flex-1 truncate">{item.title}</span>
         {item.attention !== "idle" ? <SessionStatusDot state={item.attention} size="sm" /> : null}
         {isCurrent ? <Check className="h-3.5 w-3.5 shrink-0 text-foreground/85" aria-hidden /> : null}
@@ -619,7 +629,7 @@ export function WorkspaceTopBar({
                           onSelect={() => onSelectSession(pane.session.key)}
                           className={cn("min-w-0 flex-1 gap-2", isCurrent && "font-medium text-foreground")}
                         >
-                          <MutedHandleBadge handle={pane.session.handle} />
+                          <MenuSessionHandle handle={pane.session.handle} />
                           <span className="min-w-0 flex-1 truncate">{pane.title}</span>
                           {isCurrent ? <Check className="h-3.5 w-3.5 shrink-0 text-foreground/85" aria-hidden /> : null}
                         </DropdownMenuItem>

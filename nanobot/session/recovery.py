@@ -469,18 +469,14 @@ def restore_pending_interruption(session: Session, *, superseded: bool = False) 
     return True
 
 
-def append_recovery_interruption(session: Session, *, superseded: bool = False) -> None:
-    """Close a restored partial turn whose last durable row is not the user message."""
+def append_superseded_interruption(session: Session) -> None:
+    """Close a superseded partial turn whose last durable row is not the user message."""
     if session.messages and session.messages[-1].get("_recovery_interrupted") is True:
         return
     session.messages.append(
         {
             "role": "assistant",
-            "content": (
-                "Task recovery was superseded by a newer message."
-                if superseded
-                else "Error: Task recovery was interrupted before completion."
-            ),
+            "content": "Task recovery was superseded by a newer message.",
             "timestamp": datetime.now().isoformat(),
             "_recovery_interrupted": True,
         }

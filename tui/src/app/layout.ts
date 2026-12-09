@@ -16,6 +16,7 @@ import type { SessionMenu } from "../menus/session-menu"
 import type { SkillMenu } from "../menus/skill-menu"
 import type { Transcript } from "../rendering/transcript"
 import type { ContextPanel } from "../views/context-panel"
+import type { ConfigEditor } from "../views/config"
 import type { DiffViewer } from "../views/diff-viewer"
 import type { RecoveryNotice } from "../views/recovery-notice"
 import type { RuntimeControls } from "../views/runtime-controls"
@@ -42,6 +43,7 @@ interface LayoutComponents {
   queuePreview: QueuePreview
   recoveryNotice: RecoveryNotice
   diffViewer: DiffViewer
+  configEditor: ConfigEditor
 }
 
 interface LayoutHandlers {
@@ -206,6 +208,7 @@ export function createAppLayout(
   shell.add(composerFrame)
   shell.add(statusRow)
   shell.add(components.diffViewer.root)
+  shell.add(components.configEditor.root)
 
   return { shell, title, composerFrame, composer, status, meta }
 }

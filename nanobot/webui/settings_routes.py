@@ -74,6 +74,7 @@ from nanobot.webui.settings_contracts import (
     SettingsRequest,
     SettingsRouteResult,
 )
+from nanobot.webui.settings_probe import probe_model_reply
 from nanobot.webui.settings_services import WebUISettingsServices
 from nanobot.webui.version_check import check_for_update
 
@@ -116,6 +117,7 @@ _SETTINGS_ROUTES = {
     "/api/settings/provider/update": _SettingsRoute("models", "provider-update", "settings.provider.update"),
     "/api/settings/provider/create": _SettingsRoute("models", "provider-create", "settings.provider.create"),
     "/api/settings/provider/test": _SettingsRoute("models", "provider-test", "settings.provider.test"),
+    "/api/settings/model/probe": _SettingsRoute("probe", "model-probe", "settings.model.probe"),
     "/api/settings/provider-models": _SettingsRoute("models", "provider-models"),
     "/api/settings/model-api": _SettingsRoute("models", "model-api"),
     "/api/settings/provider/oauth-login": _SettingsRoute("models", "oauth-login", "settings.provider.oauth_login"),
@@ -335,6 +337,8 @@ class WebUISettingsRouter:
             result = await self._models.handle(action, domain_request, self._model_ops)
         elif domain == "capabilities":
             result = await self._capabilities.handle(action, domain_request, self._capability_ops)
+        elif domain == "probe":
+            result = await self._handle_probe(action, domain_request)
         else:
             result = await self._system.handle(
                 action, domain_request, self._system_ops,
@@ -410,6 +414,15 @@ class WebUISettingsRouter:
             ),
             accept_encoding=_CURRENT_ACCEPT_ENCODING.get(),
         )
+
+    async def _handle_probe(
+        self, action: str, request: SettingsRequest,
+    ) -> SettingsRouteResult:
+        if action != "model-probe":
+            return SettingsRouteResult.failure(404, "unknown settings probe action")
+        config = await asyncio.to_thread(self.settings.config.load)
+        result = await probe_model_reply(config, dict(request.payload or {}))
+        return SettingsRouteResult.success(result)
 
     def _handle_settings_usage(self, request: WsRequest) -> Response:
         details = contracts.query_first(self._parse_query(request.path), "details")
@@ -543,22 +556,6 @@ class WebUISettingsRouter:
                 "requires_restart": True,
                 "error": str(exc),
             }
-
-    def _save_channel_config_values(
-        self,
-        name: str,
-        raw_values: dict[str, Any],
-        instance_id: str = "default",
-    ) -> list[str]:
-        return self.settings.config.update(
-            lambda config: system_domain.save_channel_config_values(
-                config,
-                name,
-                raw_values,
-                instance_id,
-                load_channel_plugin=load_channel_plugin,
-            )
-        )
 
     async def _handle_mcp_oauth_start(self, headers: Any, query: MutationParams) -> MutationResult:
         if self._mcp_oauth_redirect_uri is None:

@@ -23,5 +23,4 @@ export default {
     },
   },
   ConnectFlow: WhatsAppConnectFlow,
-  canConnectBeforeConfigured: true,
 } satisfies ChannelUiContribution;
