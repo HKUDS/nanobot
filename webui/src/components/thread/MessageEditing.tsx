@@ -22,6 +22,7 @@ interface EditDraft {
 interface EditActions {
   scope: string;
   message: UIMessage | null;
+  reason?: (message: UIMessage) => string | null;
   begin?: (message: UIMessage) => boolean;
 }
 
@@ -80,14 +81,9 @@ export function MessageEditingProvider({ chatId, busy, enabled, onBegin, childre
       const restriction = textRestriction(message.content);
       return restriction ? t(`message.editErrors.${restriction}`) : null;
     };
-    return { scope: `websocket:${chatId}`, message: selected, begin(message) {
-      const attempt = beginAttempt();
-      const blocked = reason(message);
-      if (blocked) {
-        attempt.show?.({ tone: "error", message: blocked });
-        return false;
-      }
-      if (submitting.current) return false;
+    return { scope: `websocket:${chatId}`, message: selected, reason, begin(message) {
+      if (reason(message) || submitting.current) return false;
+      beginAttempt();
       const turnId = crypto.randomUUID();
       onBegin?.(message.id);
       setDraft({ message, text: message.content, turnId, submitting: false, fieldError: null, sourceChanged: false });

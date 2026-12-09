@@ -528,7 +528,6 @@ class AgentRunner:
         pending_stream_content: str | None = None
 
         input_count = len(messages)
-        portable_checkpoint: SessionSummaryCheckpoint | None = None
 
         async def emit_checkpoint(payload: AgentCheckpointState) -> None:
             if spec.checkpoint_callback is None:
@@ -543,8 +542,8 @@ class AgentRunner:
                 **payload,
                 "preceding_messages": messages[input_count:len(messages) - batch_size],
             }
-            if portable_checkpoint is not None:
-                checkpoint["summary_checkpoint"] = portable_checkpoint
+            if compaction.summary_checkpoint is not None:
+                checkpoint["summary_checkpoint"] = compaction.summary_checkpoint
             await spec.checkpoint_callback(checkpoint)
 
         async def checkpoint_compaction(state: ProviderConversationState | None) -> None:
@@ -558,10 +557,8 @@ class AgentRunner:
                 "provider_state": state,
             })
 
-        async def checkpoint_summary(summary: SessionSummaryCheckpoint) -> None:
-            nonlocal portable_checkpoint
-            portable_checkpoint = summary
-            await checkpoint_compaction(None)
+        async def checkpoint_summary() -> None:
+            await checkpoint_compaction(conversation_state.checkpoint(messages))
 
         conversation_state = ProviderConversationStateController(
             provider=spec.runtime.provider,

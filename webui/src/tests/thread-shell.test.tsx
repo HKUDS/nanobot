@@ -642,6 +642,10 @@ describe("ThreadShell", () => {
     const actions = await findSideActions("First question");
     expect(within(actions).queryByRole("button", { name: "Edit message" })).toBeNull();
     finish("first");
+    act(() => client._emitChat(chat_id, { event: "user_message", chat_id, turn_id: "cmd", starts_turn: true, turn_seq: 1, text: "/command" }));
+    finish("cmd");
+    const commandActions = await findSideActions("/command");
+    expect(within(commandActions).getByRole("button", { name: "Edit message" })).toBeDisabled();
     fireEvent.click(within(actions).getByRole("button", { name: "Edit message" }));
     const editor = screen.getByRole("textbox", { name: "Edit message" });
     const resend = screen.getByRole("button", { name: "Resend" });

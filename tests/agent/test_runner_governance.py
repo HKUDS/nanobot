@@ -629,6 +629,7 @@ async def test_native_provider_compaction_boundaries_and_failure_semantics(monke
             )
             consolidate = AsyncMock(return_value="portable checkpoint")
             consolidate_native = AsyncMock(return_value="portable checkpoint")
+            save_checkpoint = AsyncMock()
             compaction_events: list[ContextCompactionEvent] = []
 
             async def observe_compaction(event: ContextCompactionEvent, _events=compaction_events) -> None:
@@ -648,6 +649,7 @@ async def test_native_provider_compaction_boundaries_and_failure_semantics(monke
                 transcript_builder=_build_transcript,
                 consolidate_history=consolidate,
                 consolidate_provider_compaction=consolidate_native,
+                checkpoint_callback=save_checkpoint,
                 tools=tools,
                 model="test-model",
                 context_window_tokens=1_624,
@@ -666,6 +668,9 @@ async def test_native_provider_compaction_boundaries_and_failure_semantics(monke
             assert consolidate_native.await_args.args[2] is None
             assert result.summary_checkpoint is not None
             assert result.summary_checkpoint.transcript_boundary == expected_boundary
+            checkpoints = [call.args[0] for call in save_checkpoint.await_args_list]
+            assert checkpoints[0]["phase"] == "model_input"
+            assert all(item.get("summary_checkpoint") == result.summary_checkpoint for item in checkpoints)
             assert result.provider_compaction_applied is True
             assert any(message.get("content") == "inspect the project" for message in result.messages)
             assert any(message.get("content") == "complete tool result" for message in result.messages)
