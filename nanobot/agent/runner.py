@@ -266,7 +266,7 @@ class AgentRunSpec:
     injection_callback: InjectionCallback | None = None
     terminal_injection_callback: InjectionCallback | None = None
     continuation_callback: ContinuationCallback | None = None
-    finalize_on_max_iterations: bool = True
+    finalize_on_max_iterations: bool | Literal["handoff"] = True
     provider_state: ProviderConversationState | None = None
     llm_usage_source: LLMUsageSource | None = None
     events: EventSink = NO_EVENTS
@@ -1038,7 +1038,8 @@ class AgentRunner:
             goal_overrun = iteration + 1 > spec.max_iterations
             terminal_content = None
             if not reply_delivered:
-                if spec.finalize_on_max_iterations:
+                handoff = spec.finalize_on_max_iterations == "handoff"
+                if spec.finalize_on_max_iterations is True or (handoff and iteration >= 0 and context.tool_results):
                     terminal_content, usage, finalization_failure = await self._try_finalize_after_max_iterations(
                         spec,
                         hook,
@@ -1060,7 +1061,8 @@ class AgentRunner:
                             stop_reason = "error"
                             error = finalization_failure
                             self._append_model_error_placeholder(messages)
-                if stop_reason == "max_iterations" and terminal_content is None:
+                # A child with no handoff keeps its existing partial findings.
+                if not handoff and stop_reason == "max_iterations" and terminal_content is None:
                     terminal_content = self._max_iterations_fallback(spec)
             if length_recovery.has_parts and terminal_content is not None:
                 final_content, pending_stream_content = length_recovery.join_with_terminal(
@@ -1564,6 +1566,7 @@ class AgentRunner:
                 return clean, usage, None
             if (
                 attempt == 0
+                and spec.finalize_on_max_iterations != "handoff"
                 and response.finish_reason == "length"
                 and _has_reasoning_pressure(
                     spec.runtime.generation.reasoning_effort,
