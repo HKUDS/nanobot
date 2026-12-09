@@ -2,9 +2,11 @@
   view-transition-name: none;
 }
 
-:root[data-session-transition] :is(.thread-message-viewport, .thread-empty-region) {
-  view-transition-name: var(--session-thread-name, session-thread-0);
-  view-transition-class: session-thread;
+/* Keep thread viewports in normal DOM stacking order rather than lifting them into the
+ * ::view-transition top layer, so floating liquid-glass panels and topbar capsules continue
+ * to blur and refract the incoming thread live throughout session switches. */
+:root[data-session-transition][data-transition-phase="enter"] :is(.thread-message-viewport, .thread-empty-region) {
+  animation: session-thread-in 120ms ease-out 60ms both;
 }
 
 :root[data-session-transition] [data-active-composer] .thread-composer-surface {
@@ -54,96 +56,29 @@
   animation: none;
 }
 
-:root[data-session-transition]::view-transition-group(.session-thread) {
-  animation: none;
-}
-:root[data-session-transition]::view-transition-old(.session-thread),
-:root[data-session-transition]::view-transition-new(.session-thread) {
-  object-position: top left;
-}
-:root[data-session-transition]::view-transition-old(.session-thread) {
-  animation: session-thread-out 80ms ease-in both;
-}
-:root[data-session-transition]::view-transition-new(.session-thread) {
-  animation: session-thread-in 120ms ease-out 60ms both;
-}
-
-@keyframes session-thread-out {
-  to { opacity: 0; }
-}
 @keyframes session-thread-in {
   from { opacity: 0; }
   to { opacity: 1; }
 }
 
-/* Zen shell-level View Transitions: anchor the top bar, smoothly morph only the workspace stage. */
+/* Zen shell-level transitions: animate the workspace stage in normal DOM stacking order so
+ * the floating topbar capsules and pinned glass panels remain above it with live refraction. */
 :root[data-shell-transition] {
   view-transition-name: none;
 }
 
-:root[data-shell-transition] [data-workspace-topbar] {
-  view-transition-name: workspace-topbar;
-}
-
-:root[data-shell-transition] [data-workspace-stage] {
-  view-transition-name: workspace-stage;
-}
-
-:root[data-shell-transition]::view-transition {
-  pointer-events: none;
-}
-
-:root[data-shell-transition]::view-transition-group(workspace-topbar) {
-  animation: none;
-  z-index: 2;
-}
-
-:root[data-shell-transition]::view-transition-old(workspace-topbar) {
-  display: none;
-}
-
-:root[data-shell-transition]::view-transition-new(workspace-topbar) {
-  animation: none;
-}
-
-:root[data-shell-transition]::view-transition-group(workspace-stage) {
-  animation: none;
-  z-index: 1;
-}
-
-:root[data-shell-transition]::view-transition-old(workspace-stage),
-:root[data-shell-transition]::view-transition-new(workspace-stage) {
-  height: 100%;
-  width: 100%;
-  object-fit: none;
-  object-position: top left;
-  mix-blend-mode: normal;
-}
-
 /* Entering Settings: calm dissolve + subtle upward settle (no scale snap on handoff). */
-:root[data-shell-transition="enter-settings"]::view-transition-old(workspace-stage) {
-  animation: zen-view-out 140ms ease-out both;
-}
-
-:root[data-shell-transition="enter-settings"]::view-transition-new(workspace-stage) {
+:root[data-shell-transition="enter-settings"][data-transition-phase="enter"] [data-workspace-stage] {
   animation: zen-settings-bloom 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* Leaving Settings: gentle reverse settle back to Workspace or Chat. */
-:root[data-shell-transition="exit-settings"]::view-transition-old(workspace-stage) {
-  animation: zen-settings-retreat 140ms ease-out both;
-}
-
-:root[data-shell-transition="exit-settings"]::view-transition-new(workspace-stage) {
+:root[data-shell-transition="exit-settings"][data-transition-phase="enter"] [data-workspace-stage] {
   animation: zen-stage-surface 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-/* Sibling top-level surfaces (Overview / Chat / Apps / Automations): serene cross-dissolve. */
-:root[data-shell-transition="switch-view"]::view-transition-old(workspace-stage) {
-  animation: zen-view-out 130ms ease-out both;
-}
-
-:root[data-shell-transition="switch-view"]::view-transition-new(workspace-stage) {
+/* Sibling top-level surfaces (Overview / Chat / Apps / Automations): serene dissolve in. */
+:root[data-shell-transition="switch-view"][data-transition-phase="enter"] [data-workspace-stage] {
   animation: zen-view-in 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
@@ -158,17 +93,6 @@
   }
 }
 
-@keyframes zen-settings-retreat {
-  from {
-    opacity: 1;
-    transform: translateY(0);
-  }
-  to {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-}
-
 @keyframes zen-stage-surface {
   from {
     opacity: 0;
@@ -176,11 +100,6 @@
   to {
     opacity: 1;
   }
-}
-
-@keyframes zen-view-out {
-  from { opacity: 1; }
-  to { opacity: 0; }
 }
 
 @keyframes zen-view-in {
@@ -197,12 +116,11 @@
 @media (prefers-reduced-motion: reduce) {
   :root[data-session-transition]::view-transition-group(*),
   :root[data-session-transition]::view-transition-new(*),
-  :root[data-shell-transition]::view-transition-group(*),
-  :root[data-shell-transition]::view-transition-new(*) {
+  :root[data-session-transition][data-transition-phase="enter"] :is(.thread-message-viewport, .thread-empty-region),
+  :root[data-shell-transition][data-transition-phase="enter"] [data-workspace-stage] {
     animation: none;
   }
-  :root[data-session-transition]::view-transition-old(*),
-  :root[data-shell-transition]::view-transition-old(*) {
+  :root[data-session-transition]::view-transition-old(*) {
     display: none;
   }
 }
