@@ -1,7 +1,15 @@
+import { useId } from "react";
+import { LayoutGroup } from "motion/react";
 import { Eye, EyeOff } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { Input } from "@/components/ui/input";
+import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
+import {
+  AnimatedPresencePanel,
+  BlurMorph,
+  SegmentedHighlight,
+} from "@/components/ui/motion-primitives";
 import { Textarea } from "@/components/ui/textarea";
 import type { ChannelConfigField } from "@/channel-plugins/catalog";
 import { ToggleButton } from "@/components/ui/toggle-button";
@@ -94,9 +102,11 @@ export function CredentialForm({
   disabled = false,
 }: CredentialFormProps) {
   const { t } = useTranslation();
+  const layoutGroupId = useId();
   const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
   return (
-    <div className={cn("grid", compact ? "gap-y-4" : "mt-3 gap-y-2.5")}>
+    <LayoutGroup id={layoutGroupId}>
+      <div className={cn("grid", compact ? "gap-y-4" : "mt-3 gap-y-2.5")}>
       {fields.map((field) => {
         const inputId = channelFieldInputId(field.key);
         const error = errors[field.key];
@@ -125,11 +135,15 @@ export function CredentialForm({
             ) : null}
           </span>
         );
-        const errorMessage = error ? (
-          <span id={errorId} className="mt-1 block text-[11px] leading-4 text-destructive">
-            {error}
-          </span>
-        ) : null;
+        const errorMessage = (
+          <AnimatedPresencePanel open={Boolean(error)}>
+            {error ? (
+              <span id={errorId} className="mt-1 block text-[11px] leading-4 text-destructive">
+                {error}
+              </span>
+            ) : null}
+          </AnimatedPresencePanel>
+        );
         if (field.control === "switch" && field.kind === "bool") {
           return (
             <div key={field.key} className="flex items-center justify-between gap-4 py-2">
@@ -166,26 +180,36 @@ export function CredentialForm({
                 className="grid rounded-control bg-muted p-0.5 text-[12px] font-medium text-muted-foreground"
                 style={{ gridTemplateColumns: `repeat(${field.options.length}, minmax(0, 1fr))` }}
               >
-                {field.options.map((option, index) => (
-                  <label key={option.value} className="relative block">
-                    <input
-                      id={index === 0 ? inputId : `${inputId}-${index}`}
-                      type="radio"
-                      name={inputId}
-                      value={option.value}
-                      checked={selectedOption === option.value}
-                      disabled={disabled}
-                      aria-invalid={Boolean(error)}
-                      aria-describedby={describedBy}
-                      onChange={() => onChange(field.key, option.value)}
-                      onBlur={() => onFieldBlur?.(field.key)}
-                      className="peer sr-only"
-                    />
-                    <span className="grid min-h-11 cursor-pointer place-items-center rounded-compact px-2 py-1.5 transition-colors hover:text-foreground peer-checked:bg-background peer-checked:text-foreground peer-checked:ring-1 peer-checked:ring-inset peer-checked:ring-border/45 peer-focus-visible:ring-2 peer-focus-visible:ring-ring sm:min-h-9">
-                      {option.label}
-                    </span>
-                  </label>
-                ))}
+                {field.options.map((option, index) => {
+                  const active = selectedOption === option.value;
+                  return (
+                    <label key={option.value} className="relative block">
+                      <input
+                        id={index === 0 ? inputId : `${inputId}-${index}`}
+                        type="radio"
+                        name={inputId}
+                        value={option.value}
+                        checked={active}
+                        disabled={disabled}
+                        aria-invalid={Boolean(error)}
+                        aria-describedby={describedBy}
+                        onChange={() => onChange(field.key, option.value)}
+                        onBlur={() => onFieldBlur?.(field.key)}
+                        className="peer sr-only"
+                      />
+                      {active ? (
+                        <SegmentedHighlight
+                          layoutId={`cred-radio-${field.key}`}
+                          className="pointer-events-none absolute inset-0 rounded-compact bg-background ring-1 ring-inset ring-border/45 shadow-[0_1px_2px_rgba(15,23,42,0.06)]"
+                          transition={MOTION_SPRINGS.smooth}
+                        />
+                      ) : null}
+                      <span className="relative z-10 grid min-h-11 cursor-pointer place-items-center rounded-compact px-2 py-1.5 transition-colors hover:text-foreground peer-checked:text-foreground peer-focus-visible:ring-2 peer-focus-visible:ring-ring sm:min-h-9">
+                        {option.label}
+                      </span>
+                    </label>
+                  );
+                })}
               </span>
               {errorMessage}
               </div>
@@ -260,13 +284,15 @@ export function CredentialForm({
                   }
                   onClick={() => onToggleSecret(field.key)}
                   disabled={disabled}
-                  className="absolute right-0 top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full text-muted-foreground hover:text-foreground sm:right-1 sm:h-8 sm:w-8"
+                  className="absolute right-0 top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full text-muted-foreground transition-colors hover:text-foreground sm:right-1 sm:h-8 sm:w-8"
                 >
-                  {visible ? (
-                    <EyeOff className="h-3.5 w-3.5" aria-hidden />
-                  ) : (
-                    <Eye className="h-3.5 w-3.5" aria-hidden />
-                  )}
+                  <BlurMorph contentKey={visible ? "visible" : "hidden"} variant="icon">
+                    {visible ? (
+                      <EyeOff className="h-3.5 w-3.5" aria-hidden />
+                    ) : (
+                      <Eye className="h-3.5 w-3.5" aria-hidden />
+                    )}
+                  </BlurMorph>
                 </button>
               ) : null}
               </span>
@@ -287,6 +313,7 @@ export function CredentialForm({
           </div>
         );
       })}
-    </div>
+      </div>
+    </LayoutGroup>
   );
 }

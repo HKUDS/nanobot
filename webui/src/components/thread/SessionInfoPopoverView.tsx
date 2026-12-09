@@ -18,6 +18,7 @@ import {
   floatingPanelTitleClassName,
 } from "@/components/ui/floating-surface";
 import { HoverHint } from "@/components/ui/hover-hint";
+import { BlurMorph, RollingNumber } from "@/components/ui/motion-primitives";
 import { formControlFocusClassName } from "@/components/ui/form-control";
 import {
   Popover,
@@ -200,26 +201,43 @@ export function SessionInfoPopoverView({ jobs, loading, loadFailed, now, onActio
     </p>
   );
 
-  const countText = loading && jobs.length === 0 ? "-" : t("thread.sessionInfo.count", { count: jobs.length });
+  const automationKey = loading && jobs.length === 0
+    ? "loading"
+    : loadFailed && jobs.length === 0
+      ? "error"
+      : jobs.length
+        ? "list"
+        : "empty";
+  const automationBody = (
+    <BlurMorph contentKey={automationKey} variant="block">
+      {automationContent}
+    </BlurMorph>
+  );
+
+  const countDisplay = loading && jobs.length === 0 ? (
+    "-"
+  ) : (
+    <RollingNumber value={t("thread.sessionInfo.count", { count: jobs.length })} numericValue={jobs.length} />
+  );
   const footerLink = (
     <div className={floatingPanelFooterClassName}>
       {calendarHref ? (
         <a
           href={calendarHref}
           onClick={onOpenCalendar}
-          className={cn(floatingPanelRowClassName, "justify-between")}
+          className={cn(floatingPanelRowClassName, "group justify-between")}
         >
           <span>{t("thread.sessionInfo.openCalendar")}</span>
-          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/70" aria-hidden />
+          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/70 transition-transform duration-150 motion-safe:group-hover:translate-x-0.5" aria-hidden />
         </a>
       ) : (
         <button
           type="button"
           onClick={onOpenCalendar}
-          className={cn(floatingPanelRowClassName, "justify-between")}
+          className={cn(floatingPanelRowClassName, "group justify-between")}
         >
           <span>{t("thread.sessionInfo.openCalendar")}</span>
-          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/70" aria-hidden />
+          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/70 transition-transform duration-150 motion-safe:group-hover:translate-x-0.5" aria-hidden />
         </button>
       )}
     </div>
@@ -262,10 +280,10 @@ export function SessionInfoPopoverView({ jobs, loading, loadFailed, now, onActio
                   {t("thread.sessionInfo.automations")}
                 </DialogTitle>
                 <span className="shrink-0 text-[11.5px] tabular-nums text-muted-foreground/75">
-                  {countText}
+                  {countDisplay}
                 </span>
               </DialogHeader>
-              {automationContent}
+              {automationBody}
               {footerLink}
             </DialogContent>
           </Dialog>
@@ -295,11 +313,11 @@ export function SessionInfoPopoverView({ jobs, loading, loadFailed, now, onActio
                 {t("thread.sessionInfo.automations")}
               </span>
               <span className="shrink-0 text-[11.5px] tabular-nums text-muted-foreground/75">
-                {countText}
+                {countDisplay}
               </span>
             </header>
 
-            {automationContent}
+            {automationBody}
 
             {footerLink}
           </PopoverContent>

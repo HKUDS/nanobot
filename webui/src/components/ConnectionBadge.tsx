@@ -36,7 +36,7 @@ export function ConnectionBadge({ status, className }: { status: ConnectionStatu
     <HoverHint content={label} side="bottom">
       <span
         className={cn(
-          "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors",
+          "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors duration-200",
           "text-muted-foreground/70 hover:bg-sidebar-accent/65",
           meta.color,
           className,
@@ -48,7 +48,7 @@ export function ConnectionBadge({ status, className }: { status: ConnectionStatu
           {pulsing && (
             <span className="absolute inline-flex h-full w-full motion-safe:animate-ping rounded-full bg-current opacity-75" />
           )}
-          <span className="relative inline-flex h-2 w-2 rounded-full bg-current" />
+          <span className="relative inline-flex h-2 w-2 rounded-full bg-current transition-colors duration-200" />
         </span>
         <span className="sr-only">{label}</span>
       </span>

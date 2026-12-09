@@ -10,6 +10,7 @@ import { SettingsHint } from "@/components/settings/shared/SettingsHint";
 import { SkeletonStatus } from "@/components/settings/shared/SkeletonStatus";
 import { Button } from "@/components/ui/button";
 import { DisclosureContent } from "@/components/ui/disclosure";
+import { BlurMorph } from "@/components/ui/motion-primitives";
 import { cn } from "@/lib/utils";
 
 import { LinearAvatar } from "./LinearAvatar";
@@ -67,9 +68,14 @@ export function LinearMemberAccessView({ snapshot, disabled = false, onLoad, onS
         <span className="shrink-0">{tx("members.title", "Member access")}</span>
         <span className="flex min-w-0 items-center gap-2">
           <span role="status" aria-live="polite" className="text-end text-[11px] font-normal text-muted-foreground">
-            {payload ? !expanded ? tx("members.summary", "{{allowed}} enabled", {
-              allowed: members.filter((member) => member.allowed).length,
-            }) : null : loading ? tx("members.loading", "Finding members…") : null}
+            <BlurMorph
+              contentKey={payload ? (expanded ? "expanded" : `allowed:${members.filter((member) => member.allowed).length}`) : loading ? "loading" : "idle"}
+              className="justify-end"
+            >
+              {payload ? !expanded ? tx("members.summary", "{{allowed}} enabled", {
+                allowed: members.filter((member) => member.allowed).length,
+              }) : null : loading ? tx("members.loading", "Finding members…") : null}
+            </BlurMorph>
           </span>
           <ChevronDown className={cn("h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 motion-reduce:transition-none", expanded && "rotate-180")} aria-hidden />
         </span>
@@ -88,7 +94,13 @@ export function LinearMemberAccessView({ snapshot, disabled = false, onLoad, onS
           <Button type="button" variant="ghost" size="icon" disabled={disabled || loading || saving}
             onClick={() => onLoad(true)} aria-label={tx("members.refresh", "Refresh members")}
             title={tx("members.refresh", "Refresh members")}>
-            <RefreshCw className="h-4 w-4 text-muted-foreground" aria-hidden />
+            <RefreshCw
+              className={cn(
+                "h-4 w-4 text-muted-foreground transition-transform",
+                loading && "motion-safe:animate-spin",
+              )}
+              aria-hidden
+            />
           </Button>
           <SettingsHint description={tx("members.help", "Enable members to use nanobot without a pairing code. Linear's existing authorization still applies. This does not grant access to the nanobot admin UI. Turning access off blocks new requests, not tasks already running.")}>
             <span className="flex h-9 w-9 items-center justify-center text-muted-foreground">
@@ -126,8 +138,18 @@ export function LinearMemberAccessView({ snapshot, disabled = false, onLoad, onS
                     <p className="truncate" title={member.id}><SearchMark text={member.name} query={needle} /></p>
                     <div className="flex flex-wrap items-center gap-x-2 text-[12px] font-normal leading-4 text-muted-foreground">
                       <span id={save?.status === "error" ? undefined : statusId} role="status" aria-live="polite" className="inline-flex items-center gap-1">
-                        {save?.status === "saving" ? tx("members.working", "Saving…") : null}
-                        {save?.status === "saved" ? <><Check className="h-3 w-3" aria-hidden />{tx("members.saved", "Saved")}</> : null}
+                        <BlurMorph
+                          contentKey={save?.status === "saving" ? "saving" : save?.status === "saved" ? "saved" : "idle"}
+                          className="gap-1"
+                        >
+                          {save?.status === "saving" ? tx("members.working", "Saving…") : null}
+                          {save?.status === "saved" ? (
+                            <>
+                              <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" aria-hidden />
+                              {tx("members.saved", "Saved")}
+                            </>
+                          ) : null}
+                        </BlurMorph>
                       </span>
                     </div>
                     {duplicateNames.has(member.name) || needle && member.id.toLocaleLowerCase().includes(needle) ?

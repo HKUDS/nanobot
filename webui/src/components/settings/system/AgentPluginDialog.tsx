@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { BlurMorph } from "@/components/ui/motion-primitives";
 import type { McpPresetInfo } from "@/lib/types";
 
 export function AgentPluginDialog({
@@ -32,7 +33,11 @@ export function AgentPluginDialog({
           <DialogDescription>{plugin.description}</DialogDescription>
         </div>
         <div className="space-y-4 text-sm">
-          <p className="font-medium">{t(enabled ? "settings.values.enabled" : "settings.values.disabled")}</p>
+          <p className="font-medium">
+            <BlurMorph contentKey={enabled ? "enabled" : "disabled"} inline>
+              {t(enabled ? "settings.values.enabled" : "settings.values.disabled")}
+            </BlurMorph>
+          </p>
           {plugin.requires ? (
             <div>
               <p className="font-medium">{t("settings.apps.pluginPermissions")}</p>
@@ -47,8 +52,8 @@ export function AgentPluginDialog({
           ) : null}
           <p className="text-muted-foreground">{t("settings.apps.pluginTrustNotice")}</p>
           {plugin.docs_url ? (
-            <a href={plugin.docs_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 font-medium text-foreground/75 hover:text-foreground">
-              {t("settings.mcp.openDocs")} <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+            <a href={plugin.docs_url} target="_blank" rel="noreferrer" className="group inline-flex items-center gap-1.5 font-medium text-foreground/75 hover:text-foreground">
+              {t("settings.mcp.openDocs")} <ExternalLink className="h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 motion-reduce:transition-none" aria-hidden />
             </a>
           ) : null}
         </div>

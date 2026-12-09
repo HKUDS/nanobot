@@ -16,9 +16,9 @@ export const SelectTrigger = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof SelectPrimitive.Trigger>
 >(({ className, children, ...props }, ref) => (
   <SelectPrimitive.Trigger ref={ref} {...props}
-    className={cn("control-layout justify-between rounded-control border-input bg-background text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 [&>span:first-child]:truncate", className)}>
+    className={cn("group control-layout justify-between rounded-control border-input bg-background text-[13px] outline-none transition-[border-color,background-color,box-shadow,color] duration-150 motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 [&>span:first-child]:truncate", className)}>
     {children}
-    <SelectPrimitive.Icon><ControlChevron /></SelectPrimitive.Icon>
+    <SelectPrimitive.Icon><ControlChevron className="group-data-[state=open]:rotate-180" /></SelectPrimitive.Icon>
   </SelectPrimitive.Trigger>
 ));
 SelectTrigger.displayName = "SelectTrigger";
@@ -46,7 +46,7 @@ export function SelectItem({ children, className, ...props }: React.ComponentPro
   return (
     <SelectPrimitive.Item {...props} className={cn(floatingItemClassName, "h-9 py-0 pl-2 pr-8 data-[state=checked]:bg-muted data-[highlighted]:bg-muted data-[disabled]:opacity-50", className)}>
       <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
-      <SelectPrimitive.ItemIndicator className="absolute right-2 flex items-center"><Check className="h-3.5 w-3.5" aria-hidden /></SelectPrimitive.ItemIndicator>
+      <SelectPrimitive.ItemIndicator className="absolute right-2 flex items-center motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-75 motion-safe:duration-150"><Check className="h-3.5 w-3.5" aria-hidden /></SelectPrimitive.ItemIndicator>
     </SelectPrimitive.Item>
   );
 }

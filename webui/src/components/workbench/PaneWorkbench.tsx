@@ -35,6 +35,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { HoverHint } from "@/components/ui/tooltip";
+import { BlurMorph } from "@/components/ui/motion-primitives";
 import {
   createWorkbenchLayoutGeometry,
   resizeHandleRatio,
@@ -640,7 +641,9 @@ export function PaneWorkbench({
               })}
               className="host-no-drag h-8 w-8 rounded-full text-muted-foreground/85 hover:text-foreground"
             >
-              <currentLayout.icon className="h-4 w-4" aria-hidden />
+              <BlurMorph contentKey={currentLayout.layout} variant="icon" className="h-4 w-4">
+                <currentLayout.icon className="h-4 w-4" aria-hidden />
+              </BlurMorph>
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent
@@ -760,18 +763,24 @@ export function PaneWorkbench({
               targetMenuOpen ? "text-foreground" : "text-muted-foreground",
             )}
           >
-            {activePaneForTarget.handle ? (
-              <span className="shrink-0 text-[12px]">
-                <SessionHandleLabel id={activePaneForTarget.handle.id}>
-                  @{activePaneForTarget.handle.name}
-                </SessionHandleLabel>
-              </span>
-            ) : (
-              <>
-                <Columns2 className="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden />
-                <span className="min-w-0 truncate">{activePaneForTarget.title}</span>
-              </>
-            )}
+            <BlurMorph
+              contentKey={activePaneForTarget.key}
+              variant="text"
+              className="inline-flex min-w-0 items-center gap-1"
+            >
+              {activePaneForTarget.handle ? (
+                <span className="shrink-0 text-[12px]">
+                  <SessionHandleLabel id={activePaneForTarget.handle.id}>
+                    @{activePaneForTarget.handle.name}
+                  </SessionHandleLabel>
+                </span>
+              ) : (
+                <>
+                  <Columns2 className="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden />
+                  <span className="min-w-0 truncate">{activePaneForTarget.title}</span>
+                </>
+              )}
+            </BlurMorph>
             <ChevronRight
               className={cn(
                 "h-3 w-3 shrink-0 text-muted-foreground/70 transition-transform duration-150 ease-out motion-reduce:transition-none",
@@ -875,8 +884,8 @@ export function PaneWorkbench({
                   onPointerDownCapture={(event) => activatePane(pane.key, event.target)}
                   onFocusCapture={(event) => activatePane(pane.key, event.target)}
                   className={cn(
-                    "workbench-pane relative flex min-h-0 min-w-0 overflow-hidden bg-background transition-colors duration-200 motion-reduce:transition-none",
-                    chrome && displayedPanes.length > 1 && "shadow-[1px_0,0_1px] shadow-border/[0.55]",
+                    "workbench-pane relative flex min-h-0 min-w-0 overflow-hidden bg-background",
+                    chrome && displayedPanes.length > 1 && "shadow-[1px_0,0_1px] shadow-border/[0.55] transition-[background-color,scale] duration-200 motion-reduce:transition-none",
                     chrome && displayedPanes.length > 1 && !active
                       && "bg-foreground/[0.024] dark:bg-black/[0.16] [&>:not([data-workbench-move-handle])]:opacity-[0.76] hover:[&>:not([data-workbench-move-handle])]:opacity-95 [&>:not([data-workbench-move-handle])]:transition-opacity [&>:not([data-workbench-move-handle])]:duration-200",
                   )}
@@ -914,7 +923,7 @@ export function PaneWorkbench({
                           onPointerDown={(event) => handleMovePointerDown(pane.key, event)}
                           onKeyDown={(event) => handleMoveKeyDown(pane.key, event)}
                           className={cn(
-                            "group host-no-drag absolute bottom-[var(--pane-composer-overlap,0px)] left-1/2 z-30 flex h-6 w-12 -translate-x-1/2 touch-none items-center justify-center rounded-full",
+                            "group/handle host-no-drag absolute bottom-[var(--pane-composer-overlap,0px)] left-1/2 z-30 flex h-6 w-12 -translate-x-1/2 touch-none items-center justify-center rounded-full",
                             "cursor-grab focus-visible:outline-none active:cursor-grabbing",
                             "transition-opacity duration-100 motion-reduce:transition-none",
                             active ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0",
@@ -923,11 +932,11 @@ export function PaneWorkbench({
                           <span
                             aria-hidden
                             className={cn(
-                              "h-[3px] w-9 rounded-full bg-foreground/35 transition-colors duration-100 motion-reduce:transition-none",
-                              "group-focus-visible:h-[5px] group-focus-visible:bg-foreground/70",
+                              "h-[3px] w-9 rounded-full bg-foreground/35 transition-[width,height,opacity,background-color] duration-150 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+                              "group-focus-visible/handle:h-[5px] group-focus-visible/handle:w-11 group-focus-visible/handle:bg-foreground/70",
                               draggingPaneKey === pane.key
-                                ? "bg-foreground/65"
-                                : "group-hover:bg-foreground/50",
+                                ? "w-11 bg-foreground/65"
+                                : "group-hover/handle:w-11 group-hover/handle:bg-foreground/50",
                             )}
                           />
                         </button>
@@ -972,12 +981,32 @@ export function PaneWorkbench({
                   <span
                     aria-hidden
                     className={cn(
-                      "pointer-events-none absolute bg-transparent transition-colors duration-100 motion-reduce:transition-none",
+                      "pointer-events-none absolute bg-transparent transition-[background-color,width,height] duration-150 motion-reduce:transition-none",
                       "group-hover:bg-foreground/20 group-focus-visible:bg-foreground/25",
-                      resizingRatioIndex === handle.ratioIndex && "bg-foreground/30",
+                      resizingRatioIndex === handle.ratioIndex && "bg-foreground/35",
                       vertical
-                        ? "inset-y-0 left-1/2 w-px -translate-x-1/2"
-                        : "inset-x-0 top-1/2 h-px -translate-y-1/2",
+                        ? cn(
+                            "inset-y-0 left-1/2 -translate-x-1/2",
+                            resizingRatioIndex === handle.ratioIndex
+                              ? "w-0.5"
+                              : "w-px group-hover:w-0.5 group-focus-visible:w-0.5",
+                          )
+                        : cn(
+                            "inset-x-0 top-1/2 -translate-y-1/2",
+                            resizingRatioIndex === handle.ratioIndex
+                              ? "h-0.5"
+                              : "h-px group-hover:h-0.5 group-focus-visible:h-0.5",
+                          ),
+                    )}
+                  />
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-foreground/40 transition-[opacity,transform,background-color] duration-150 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+                      vertical ? "h-8 w-[3px]" : "h-[3px] w-8",
+                      resizingRatioIndex === handle.ratioIndex
+                        ? "scale-100 bg-foreground/60 opacity-100"
+                        : "opacity-0 motion-safe:scale-75 group-hover:opacity-100 motion-safe:group-hover:scale-100 group-focus-visible:opacity-100 motion-safe:group-focus-visible:scale-100",
                     )}
                   />
                 </button>

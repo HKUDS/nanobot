@@ -1,10 +1,11 @@
 import { useRef, useState } from "react";
-import { Loader2 } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { channelTranslator } from "@/channel-plugins/i18n";
 import { channelFieldInputId } from "@/components/settings/channels/CredentialForm";
 import { Button } from "@/components/ui/button";
+import { LoadingRing } from "@/components/ui/loading-ring";
+import { AnimatedPresencePanel } from "@/components/ui/motion-primitives";
 import {
   AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -71,14 +72,16 @@ export function LinearResetConnectionView({ disabled, onReset }: {
           </div>
         </AlertDialogDescription>
       </AlertDialogHeader>
-      {error ? <div role="alert" className="space-y-1 text-[12px] leading-5 text-destructive">
-        <p>{tx("custom.resetIncomplete", "Reset is incomplete. Workspaces already removed stay removed; retry to finish the remaining steps.")}</p>
-        <p>{error}</p>
-      </div> : null}
+      <AnimatedPresencePanel open={Boolean(error)}>
+        {error ? <div role="alert" className="space-y-1 text-[12px] leading-5 text-destructive">
+          <p>{tx("custom.resetIncomplete", "Reset is incomplete. Workspaces already removed stay removed; retry to finish the remaining steps.")}</p>
+          <p>{error}</p>
+        </div> : null}
+      </AnimatedPresencePanel>
       <AlertDialogFooter>
         <AlertDialogCancel className="h-9 min-w-20 rounded-full text-[13px]" disabled={busy}>{t("settings.actions.cancel", { defaultValue: "Cancel" })}</AlertDialogCancel>
         <Button type="button" variant="destructive" size="sm" className="min-w-20 rounded-full px-4 text-[13px]" disabled={busy} onClick={() => void reset()}>
-          {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden /> : null}
+          {busy ? <LoadingRing className="mr-2 h-4 w-4" /> : null}
           {busy ? tx("custom.resetting", "Resetting…") : tx("custom.resetConfirm", "Reset")}
         </Button>
       </AlertDialogFooter>

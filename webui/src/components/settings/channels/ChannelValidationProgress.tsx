@@ -1,10 +1,17 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { motion } from "motion/react";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { Check, CircleAlert, ExternalLink, X } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { channelUiPresentation } from "@/channel-plugins/registry";
 import { channelValidationMessage } from "@/components/settings/channels/validationMessages";
+import { MOTION_EASE, MOTION_SPRINGS } from "@/components/ui/motion-presets";
+import {
+  AnimatedPresencePanel,
+  BlurMorph,
+  useMotionAllowed,
+} from "@/components/ui/motion-primitives";
 import type { ChannelValidationPayload, NanobotFeatureInfo } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -47,8 +54,157 @@ export function channelValidationStatusIcon(status: string): ReactNode {
   return <CircleAlert className="h-3.5 w-3.5" aria-hidden />;
 }
 
+function AnimatedCheckIcon({ className = "h-3.5 w-3.5" }: { className?: string }) {
+  const allowed = useMotionAllowed();
+  if (!allowed) {
+    return <Check className={className} aria-hidden />;
+  }
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2.4}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <motion.path
+        d="M5 13l4 4L19 7"
+        initial={{ pathLength: 0, opacity: 0.4 }}
+        animate={{ pathLength: 1, opacity: 1 }}
+        transition={MOTION_SPRINGS.bouncy}
+      />
+    </svg>
+  );
+}
+
+function describeRingArc(cx: number, cy: number, r: number, startDeg: number, endDeg: number): string {
+  const toPoint = (deg: number) => {
+    const rad = ((deg - 90) * Math.PI) / 180;
+    return [cx + r * Math.cos(rad), cy + r * Math.sin(rad)] as const;
+  };
+  const [x1, y1] = toPoint(startDeg);
+  const [x2, y2] = toPoint(endDeg);
+  const largeArc = endDeg - startDeg > 180 ? 1 : 0;
+  return `M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 ${largeArc} 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`;
+}
+
+function segmentColorClass(status: string): string {
+  if (status === "pass") return "text-emerald-600 dark:text-emerald-400";
+  if (status === "fail") return "text-destructive";
+  if (status === "warn") return "text-amber-600 dark:text-amber-400";
+  return "text-muted-foreground";
+}
+
+function ValidationProgressRing({
+  checks,
+  settledCount,
+  validating,
+  finished,
+  allPassed,
+}: {
+  checks: Array<{ id: string; status: string }>;
+  settledCount: number;
+  validating: boolean;
+  finished: boolean;
+  allPassed: boolean;
+}) {
+  const allowed = useMotionAllowed();
+  const count = checks.length;
+  const completedBadge = finished && allPassed;
+
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute right-3 top-3 grid h-7 w-7 place-items-center"
+    >
+      <BlurMorph
+        contentKey={completedBadge ? "complete" : validating ? "validating" : "progress"}
+        variant="icon"
+      >
+        {completedBadge ? (
+          <span className="grid h-6 w-6 place-items-center rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+            <AnimatedCheckIcon className="h-3.5 w-3.5" />
+          </span>
+        ) : validating || count === 0 ? (
+          <LoadingRing className="h-5 w-5 text-muted-foreground/75" />
+        ) : (
+          <svg viewBox="0 0 28 28" className="h-6 w-6" fill="none" strokeWidth={2.5} strokeLinecap="round">
+            {count === 1 ? (
+              <>
+                <circle cx={14} cy={14} r={10} className="text-border" stroke="currentColor" opacity={0.55} />
+                {allowed ? (
+                  <motion.circle
+                    cx={14}
+                    cy={14}
+                    r={10}
+                    transform="rotate(-90 14 14)"
+                    stroke="currentColor"
+                    className={settledCount >= 1 ? segmentColorClass(checks[0].status) : "text-muted-foreground"}
+                    initial={{ pathLength: 0.15, opacity: 0.45 }}
+                    animate={{
+                      pathLength: settledCount >= 1 ? 1 : 0.25,
+                      opacity: settledCount >= 1 ? 1 : 0.5,
+                    }}
+                    transition={MOTION_SPRINGS.gentle}
+                  />
+                ) : (
+                  <circle
+                    cx={14}
+                    cy={14}
+                    r={10}
+                    stroke="currentColor"
+                    className={settledCount >= 1 ? segmentColorClass(checks[0].status) : "text-muted-foreground/40"}
+                    opacity={settledCount >= 1 ? 1 : 0.4}
+                  />
+                )}
+              </>
+            ) : (
+              checks.map((check, index) => {
+                const step = 360 / count;
+                const gap = Math.min(18, step * 0.24);
+                const d = describeRingArc(14, 14, 10, index * step + gap / 2, (index + 1) * step - gap / 2);
+                const settled = finished || index < settledCount;
+                const active = !finished && index === settledCount;
+                return (
+                  <g key={check.id}>
+                    <path d={d} stroke="currentColor" className="text-border" opacity={0.55} />
+                    {settled || active ? (
+                      allowed ? (
+                        <motion.path
+                          d={d}
+                          stroke="currentColor"
+                          className={settled ? segmentColorClass(check.status) : "text-muted-foreground"}
+                          initial={{ pathLength: 0, opacity: 0.35 }}
+                          animate={{
+                            pathLength: settled ? 1 : 0.35,
+                            opacity: settled ? 1 : 0.55,
+                          }}
+                          transition={MOTION_SPRINGS.gentle}
+                        />
+                      ) : (
+                        <path
+                          d={d}
+                          stroke="currentColor"
+                          className={settled ? segmentColorClass(check.status) : "text-muted-foreground/50"}
+                        />
+                      )
+                    ) : null}
+                  </g>
+                );
+              })
+            )}
+          </svg>
+        )}
+      </BlurMorph>
+    </div>
+  );
+}
+
 function channelValidationCheckIcon(status: string): ReactNode {
-  if (status === "pass") return <Check className="h-3.5 w-3.5" aria-hidden />;
+  if (status === "pass") return <AnimatedCheckIcon className="h-3.5 w-3.5" />;
   if (status === "fail") return <X className="h-3.5 w-3.5" aria-hidden />;
   return <CircleAlert className="h-3.5 w-3.5" aria-hidden />;
 }
@@ -77,6 +233,7 @@ export function ChannelValidationProgress({
   feature: NanobotFeatureInfo;
 }) {
   const { t } = useTranslation();
+  const allowed = useMotionAllowed();
   const checks = useMemo(() => visibleValidationChecks(validation), [validation]);
   const [reveal, setReveal] = useState<{
     validation: ChannelValidationPayload | null;
@@ -106,13 +263,21 @@ export function ChannelValidationProgress({
   const finished = Boolean(validation) && !validating && settledCheckCount >= checks.length;
   const shownChecks = finished ? checks : checks.slice(0, settledCheckCount + 1);
   const status = validation?.status ?? (feature.configured ? "configured" : "needs_setup");
+  const allPassed = status === "connected" && checks.every((check) => check.status === "pass");
   const presentation = channelUiPresentation(feature.name, feature.webui);
   const identity = validation?.identity?.name
     || presentation?.displayName || feature.display_name;
   const workspace = validation?.identity?.workspace;
 
-  return (
-    <div className="rounded-control border border-border/60 bg-muted/25 px-3 py-3">
+  const cardContent = (
+    <>
+      <ValidationProgressRing
+        checks={checks}
+        settledCount={settledCheckCount}
+        validating={validating}
+        finished={finished}
+        allPassed={allPassed}
+      />
       <div
         role="status"
         aria-live="polite"
@@ -120,25 +285,27 @@ export function ChannelValidationProgress({
         className="space-y-2.5"
       >
         {validating ? (
-          <div className="flex items-center gap-2 px-2.5 text-[12px] font-medium text-foreground/85">
+          <div className="flex items-center gap-2 pe-9 px-2.5 text-[12px] font-medium text-foreground/85">
             <LoadingRing className="h-3.5 w-3.5 text-muted-foreground" />
             {t("settings.channels.checking", { defaultValue: "Checking..." })}
           </div>
         ) : null}
         {!validating ? shownChecks.map((check, index) => {
           const pending = !finished && index === settledCheckCount;
-          return (
-            <div
-              key={check.id}
-              className="flex animate-in gap-2 px-2.5 fade-in-0 slide-in-from-top-1 text-[12px] leading-5 duration-200 motion-reduce:animate-none"
-            >
+          const rowInner = (
+            <>
               <span className={cn(
-                "mt-0.5",
+                "mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center",
                 pending ? "text-muted-foreground" : channelValidationCheckIconClass(check.status),
               )}>
-                {pending
-                  ? <LoadingRing className="h-3.5 w-3.5" />
-                  : channelValidationCheckIcon(check.status)}
+                <BlurMorph
+                  contentKey={pending ? "pending" : check.status}
+                  variant="icon"
+                >
+                  {pending
+                    ? <LoadingRing className="h-3.5 w-3.5" />
+                    : channelValidationCheckIcon(check.status)}
+                </BlurMorph>
               </span>
               <div className="min-w-0 flex-1">
                 <div className="flex min-w-0 items-center gap-x-2 font-medium text-foreground/85">
@@ -161,25 +328,67 @@ export function ChannelValidationProgress({
                   </div>
                 ) : null}
               </div>
-            </div>
+            </>
+          );
+
+          if (!allowed) {
+            return (
+              <div
+                key={check.id}
+                className="flex gap-2 ps-2.5 pe-9 text-[12px] leading-5"
+              >
+                {rowInner}
+              </div>
+            );
+          }
+
+          return (
+            <motion.div
+              key={check.id}
+              layout="position"
+              initial={{ opacity: 0, y: -4, filter: "blur(2px)" }}
+              animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+              transition={{ duration: 0.2, ease: MOTION_EASE }}
+              className="flex gap-2 ps-2.5 pe-9 text-[12px] leading-5"
+            >
+              {rowInner}
+            </motion.div>
           );
         }) : null}
-        {finished ? (
+        <AnimatedPresencePanel open={finished}>
           <div
             className={cn(
-              "flex animate-in items-center gap-2 rounded-control px-2.5 py-2 text-[12px] font-medium fade-in-0 duration-200 motion-reduce:animate-none",
+              "flex items-center gap-2 rounded-control px-2.5 py-2 text-[12px] font-medium",
               channelValidationStatusClass(status),
             )}
           >
-            {channelValidationStatusIcon(status)}
+            {status === "connected" ? <AnimatedCheckIcon className="h-3.5 w-3.5" /> : channelValidationStatusIcon(status)}
             <span className="min-w-0 flex-1">
               <span className="block truncate font-semibold">{identity}</span>
               {workspace ? <span className="block truncate font-normal">{workspace}</span> : null}
             </span>
             <span className="lowercase">{channelValidationStatusLabel(status, t)}</span>
           </div>
-        ) : null}
+        </AnimatedPresencePanel>
       </div>
-    </div>
+    </>
+  );
+
+  if (!allowed) {
+    return (
+      <div className="relative rounded-control border border-border/60 bg-muted/25 px-3 py-3">
+        {cardContent}
+      </div>
+    );
+  }
+
+  return (
+    <motion.div
+      layout
+      transition={MOTION_SPRINGS.gentle}
+      className="relative rounded-control border border-border/60 bg-muted/25 px-3 py-3"
+    >
+      {cardContent}
+    </motion.div>
   );
 }

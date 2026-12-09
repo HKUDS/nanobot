@@ -1,10 +1,13 @@
 import { CalendarDays, ChevronLeft, ChevronRight, Clock3 } from "@/icons";
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { LayoutGroup } from "motion/react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
 import { formControlFocusClassName } from "@/components/ui/form-control";
 import { Input } from "@/components/ui/input";
+import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
+import { BlurMorph, SegmentedHighlight, SlideSwap } from "@/components/ui/motion-primitives";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 
@@ -58,6 +61,11 @@ export function AutomationRunAtPicker({ value, onChange, disabled = false, error
   const restoreGridFocus = useRef(false);
   const [dateValue, timeValue = ""] = value.split("T");
   const month = localDay(focusedDay.getFullYear(), focusedDay.getMonth(), 1);
+  const monthKey = `${month.getFullYear()}-${month.getMonth()}`;
+  const [monthNav, setMonthNav] = useState(() => ({ time: month.getTime(), direction: 1 }));
+  if (month.getTime() !== monthNav.time) {
+    setMonthNav({ time: month.getTime(), direction: month.getTime() >= monthNav.time ? 1 : -1 });
+  }
   const weekStart = (month.getDay() + 6) % 7;
   const monthLabel = new Intl.DateTimeFormat(locale, { year: "numeric", month: "long" }).format(month);
   const dayFormatter = new Intl.DateTimeFormat(locale, { dateStyle: "full" });
@@ -132,7 +140,9 @@ export function AutomationRunAtPicker({ value, onChange, disabled = false, error
               }}
               onOpenAutoFocus={(event) => { event.preventDefault(); activeDay.current?.focus({ preventScroll: true }); }}>
               <div className="mb-2 flex items-center gap-1">
-                <span id={`${id}-month`} aria-live="polite" className="min-w-0 flex-1 ps-2 text-[13px] font-semibold">{monthLabel}</span>
+                <span id={`${id}-month`} aria-live="polite" className="min-w-0 flex-1 ps-2 text-[13px] font-semibold">
+                  <BlurMorph contentKey={monthKey} inline>{monthLabel}</BlurMorph>
+                </span>
                 <Button type="button" variant="ghost" size="icon" className="h-8 w-8 shrink-0"
                   disabled={month.getFullYear() === 1 && month.getMonth() === 0}
                   aria-label={t("settings.automations.calendar.previousMonth")}
@@ -146,35 +156,49 @@ export function AutomationRunAtPicker({ value, onChange, disabled = false, error
                   <ChevronRight className="h-4 w-4 rtl:rotate-180" aria-hidden />
                 </Button>
               </div>
-              <table role="grid" aria-labelledby={`${id}-month`} className="w-full table-fixed border-collapse text-center text-[12px]">
-                <thead><tr>{weekdays.map((day) => (
-                  <th key={day.getDay()} scope="col" className="h-8 font-normal text-muted-foreground"
-                    aria-label={new Intl.DateTimeFormat(locale, { weekday: "long" }).format(day)}>
-                    {new Intl.DateTimeFormat(locale, { weekday: "short" }).format(day)}
-                  </th>
-                ))}</tr></thead>
-                <tbody>{Array.from({ length: 6 }, (_, week) => (
-                  <tr key={week}>{Array.from({ length: 7 }, (_, column) => {
-                    const day = localDay(month.getFullYear(), month.getMonth(), 1 - weekStart + week * 7 + column);
-                    const key = dateKey(day);
-                    const selected = key === dateValue;
-                    const focused = key === dateKey(focusedDay);
-                    return <td key={key} role="gridcell" aria-selected={selected} className="p-0.5">
-                      <button ref={focused ? activeDay : undefined} type="button" tabIndex={focused ? 0 : -1}
-                        disabled={day.getFullYear() < 1 || day.getFullYear() > 9999}
-                        aria-label={dayFormatter.format(day)} aria-current={key === todayKey ? "date" : undefined}
-                        className={cn("flex h-8 w-full items-center justify-center rounded-full tabular-nums transition-colors hover:bg-muted motion-reduce:transition-none",
-                          formControlFocusClassName,
-                          day.getMonth() !== month.getMonth() && "text-muted-foreground/60",
-                          key === todayKey && !selected && "font-semibold ring-1 ring-inset ring-border",
-                          selected && "bg-foreground font-medium text-background hover:bg-foreground/90")}
-                        onKeyDown={(event) => onDayKeyDown(event, day)} onClick={() => selectDay(day)}>
-                        {day.getDate()}
-                      </button>
-                    </td>;
-                  })}</tr>
-                ))}</tbody>
-              </table>
+              <div className="overflow-hidden">
+                <SlideSwap contentKey={monthKey} direction={monthNav.direction}>
+                  <LayoutGroup id={`${id}-days`}>
+                    <table role="grid" aria-labelledby={`${id}-month`} className="w-full table-fixed border-collapse text-center text-[12px]">
+                      <thead><tr>{weekdays.map((day) => (
+                        <th key={day.getDay()} scope="col" className="h-8 font-normal text-muted-foreground"
+                          aria-label={new Intl.DateTimeFormat(locale, { weekday: "long" }).format(day)}>
+                          {new Intl.DateTimeFormat(locale, { weekday: "short" }).format(day)}
+                        </th>
+                      ))}</tr></thead>
+                      <tbody>{Array.from({ length: 6 }, (_, week) => (
+                        <tr key={week}>{Array.from({ length: 7 }, (_, column) => {
+                          const day = localDay(month.getFullYear(), month.getMonth(), 1 - weekStart + week * 7 + column);
+                          const key = dateKey(day);
+                          const selected = key === dateValue;
+                          const focused = key === dateKey(focusedDay);
+                          return <td key={key} role="gridcell" aria-selected={selected} className="p-0.5">
+                            <button ref={focused ? activeDay : undefined} type="button" tabIndex={focused ? 0 : -1}
+                              disabled={day.getFullYear() < 1 || day.getFullYear() > 9999}
+                              aria-label={dayFormatter.format(day)} aria-current={key === todayKey ? "date" : undefined}
+                              className={cn("relative flex h-8 w-full items-center justify-center rounded-full tabular-nums transition-colors motion-reduce:transition-none",
+                                formControlFocusClassName,
+                                !selected && "hover:bg-muted",
+                                day.getMonth() !== month.getMonth() && "text-muted-foreground/60",
+                                key === todayKey && !selected && "font-semibold ring-1 ring-inset ring-border",
+                                selected && "font-medium text-background")}
+                              onKeyDown={(event) => onDayKeyDown(event, day)} onClick={() => selectDay(day)}>
+                              {selected ? (
+                                <SegmentedHighlight
+                                  layoutId={`run-at-selected-day-${id}`}
+                                  transition={MOTION_SPRINGS.snappy}
+                                  className="pointer-events-none absolute inset-0 rounded-full bg-foreground"
+                                />
+                              ) : null}
+                              <span className="relative z-10">{day.getDate()}</span>
+                            </button>
+                          </td>;
+                        })}</tr>
+                      ))}</tbody>
+                    </table>
+                  </LayoutGroup>
+                </SlideSwap>
+              </div>
               <Button type="button" variant="ghost" size="sm" className="mt-2 w-full text-[12px]" onClick={() => selectDay(new Date())}>
                 {t("settings.automations.calendar.today")}
               </Button>

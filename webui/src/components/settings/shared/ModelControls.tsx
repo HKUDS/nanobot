@@ -393,7 +393,7 @@ export function ModelIdPicker({
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverAnchor asChild>
-        <div className="relative w-full">
+        <div className="group relative w-full">
           <span className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2">
             <ProviderPickerIcon
               provider={effectiveProvider}
@@ -439,7 +439,7 @@ export function ModelIdPicker({
             className="h-9 appearance-none ps-9 pe-9 text-[13px] font-medium [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
           />
           <span className="pointer-events-none absolute end-3 top-1/2 -translate-y-1/2">
-            <ControlChevron />
+            <ControlChevron className={cn("transition-transform duration-150 motion-reduce:transition-none", open && "rotate-180")} />
           </span>
         </div>
       </PopoverAnchor>

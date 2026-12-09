@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { MarkdownText } from "@/components/MarkdownText";
 import { SettingsHint } from "@/components/settings/shared/SettingsHint";
 import { Input } from "@/components/ui/input";
+import { ShakeBox } from "@/components/ui/motion-primitives";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { MAX_READING_SIZE, MIN_READING_SIZE, type LocalPreferences, type ReadingTextSize } from "@/lib/local-preferences";
@@ -20,6 +21,7 @@ export function ReadingSettings({ preferences, onChange }: {
   const [draft, setDraft] = useState(String(preferences.customReadingTextSize));
   const [hintOpen, setHintOpen] = useState(false);
   const [showError, setShowError] = useState(false);
+  const [errorCount, setErrorCount] = useState(0);
   const hint = t(showError ? "settings.appearance.customInvalid" : "settings.appearance.customRange", {
     min: MIN_READING_SIZE, max: MAX_READING_SIZE, size: preferences.customReadingTextSize,
   });
@@ -39,6 +41,7 @@ export function ReadingSettings({ preferences, onChange }: {
     // Native number inputs expose unfinished values such as "-" as an empty string.
     if (inputRef.current?.validity.badInput || !Number.isInteger(value) || value < MIN_READING_SIZE || value > MAX_READING_SIZE) {
       setShowError(true);
+      setErrorCount((count) => count + 1);
       setHintOpen(true);
       return false;
     }
@@ -72,62 +75,64 @@ export function ReadingSettings({ preferences, onChange }: {
             }))}
             onChange={(readingTextSize) => onChange((previous) => ({ ...previous, readingTextSize }))}
           />
-          <TooltipProvider>
-            <Tooltip open={hintOpen} onOpenChange={(open) => {
-              if (open || document.activeElement !== inputRef.current) setHintOpen(open);
-            }}>
-              <TooltipTrigger asChild>
-                <label className="appearance-custom-option" htmlFor={`${id}-custom`} data-selected={custom} data-invalid={showError}>
-                  <span className="appearance-custom-label">{t("settings.appearance.custom")}</span>
-                  <span className="appearance-custom-value">
-                    <Input ref={inputRef} id={`${id}-custom`} type="number" inputMode="numeric" min={MIN_READING_SIZE} max={MAX_READING_SIZE} step={1}
-                      className="appearance-size-input h-[calc(var(--appearance-preset-size)-16px)] w-[3ch] border-0 bg-transparent p-0 text-right text-ui-label tabular-nums focus-visible:ring-0"
-                      aria-label={t("settings.appearance.customSize")}
-                      aria-describedby={`${id}-range`}
-                      aria-invalid={showError || undefined}
-                      value={draft}
-                      onFocus={(event) => {
-                        event.currentTarget.select();
-                        setHintOpen(true);
-                        if (!custom) onChange((previous) => ({ ...previous, readingTextSize: "custom" }));
-                      }}
-                      onChange={(event) => {
-                        const next = event.currentTarget.value;
-                        setDraft(next);
-                        setShowError(false);
-                        const value = Number(next);
-                        if (next.trim() && Number.isInteger(value) && value >= MIN_READING_SIZE && value <= MAX_READING_SIZE) {
-                          onChange((previous) => ({ ...previous, readingTextSize: "custom", customReadingTextSize: value }));
-                        }
-                      }}
-                      onBlur={(event) => {
-                        if (!commitDraft()) event.preventDefault();
-                      }}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter") {
-                          event.preventDefault();
-                          // Keep an invalid edit focused so hover/blur dismissal cannot hide its feedback.
-                          if (commitDraft()) event.currentTarget.blur();
-                        }
-                        if (event.key === "Escape") {
-                          event.preventDefault();
-                          event.stopPropagation();
-                          setDraft(String(preferences.customReadingTextSize));
+          <ShakeBox trigger={showError ? errorCount : 0} className="inline-flex min-w-0">
+            <TooltipProvider>
+              <Tooltip open={hintOpen} onOpenChange={(open) => {
+                if (open || document.activeElement !== inputRef.current) setHintOpen(open);
+              }}>
+                <TooltipTrigger asChild>
+                  <label className="appearance-custom-option" htmlFor={`${id}-custom`} data-selected={custom} data-invalid={showError}>
+                    <span className="appearance-custom-label">{t("settings.appearance.custom")}</span>
+                    <span className="appearance-custom-value">
+                      <Input ref={inputRef} id={`${id}-custom`} type="number" inputMode="numeric" min={MIN_READING_SIZE} max={MAX_READING_SIZE} step={1}
+                        className="appearance-size-input h-[calc(var(--appearance-preset-size)-16px)] w-[3ch] border-0 bg-transparent p-0 text-right text-ui-label tabular-nums focus-visible:ring-0"
+                        aria-label={t("settings.appearance.customSize")}
+                        aria-describedby={`${id}-range`}
+                        aria-invalid={showError || undefined}
+                        value={draft}
+                        onFocus={(event) => {
+                          event.currentTarget.select();
+                          setHintOpen(true);
+                          if (!custom) onChange((previous) => ({ ...previous, readingTextSize: "custom" }));
+                        }}
+                        onChange={(event) => {
+                          const next = event.currentTarget.value;
+                          setDraft(next);
                           setShowError(false);
-                          setHintOpen(false);
-                        }
-                      }}
-                    />
-                    <span aria-hidden className="text-caption text-muted-foreground">px</span>
-                  </span>
-                </label>
-              </TooltipTrigger>
-              <TooltipContent side="top" align="end" sideOffset={10}
-                className={`max-w-[min(20rem,calc(100vw-2rem))] whitespace-pre-line leading-relaxed ${showError ? "text-destructive" : ""}`}>
-                {hint}
-              </TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
+                          const value = Number(next);
+                          if (next.trim() && Number.isInteger(value) && value >= MIN_READING_SIZE && value <= MAX_READING_SIZE) {
+                            onChange((previous) => ({ ...previous, readingTextSize: "custom", customReadingTextSize: value }));
+                          }
+                        }}
+                        onBlur={(event) => {
+                          if (!commitDraft()) event.preventDefault();
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") {
+                            event.preventDefault();
+                            // Keep an invalid edit focused so hover/blur dismissal cannot hide its feedback.
+                            if (commitDraft()) event.currentTarget.blur();
+                          }
+                          if (event.key === "Escape") {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            setDraft(String(preferences.customReadingTextSize));
+                            setShowError(false);
+                            setHintOpen(false);
+                          }
+                        }}
+                      />
+                      <span aria-hidden className="text-caption text-muted-foreground">px</span>
+                    </span>
+                  </label>
+                </TooltipTrigger>
+                <TooltipContent side="top" align="end" sideOffset={10}
+                  className={`max-w-[min(20rem,calc(100vw-2rem))] whitespace-pre-line leading-relaxed ${showError ? "text-destructive" : ""}`}>
+                  {hint}
+                </TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          </ShakeBox>
         </div>
       </div>
       <span className="sr-only" id={`${id}-range`} aria-live="polite">{hint}</span>

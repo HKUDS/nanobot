@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { waitFor } from "@testing-library/react";
+import { MotionGlobalConfig } from "motion/react";
 import {
   HISTORY_HOLD_PX,
   HISTORY_PULL_LIMIT_PX,
@@ -24,6 +25,10 @@ function harness(reduced = false) {
   };
   return { spring, phase, update, expectBounded, distance: () => distance };
 }
+
+const previousSkipAnimations = MotionGlobalConfig.skipAnimations;
+beforeAll(() => { MotionGlobalConfig.skipAnimations = false; });
+afterAll(() => { MotionGlobalConfig.skipAnimations = previousSkipAnimations; });
 
 afterEach(() => {
   for (const spring of springs) spring.reset();

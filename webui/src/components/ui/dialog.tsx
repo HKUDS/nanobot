@@ -271,8 +271,20 @@ const DialogContent = React.forwardRef<
               onPointerCancel={(event) => finishDrag(event.currentTarget, event.pointerId, true)}
               onLostPointerCapture={(event) => finishDrag(event.currentTarget, event.pointerId, true)}
               onClick={(event) => { if (suppressClick.current) { event.preventDefault(); suppressClick.current = false; } }}
-              className={cn("absolute grid place-items-center rounded-full text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none", placement === "bottom" ? "left-1/2 top-0 h-8 w-16 -translate-x-1/2 touch-none cursor-grab active:cursor-grabbing" : "right-2.5 top-2.5 h-7 w-7")}>
-              {placement === "bottom" ? <span aria-hidden="true" className="h-1 w-9 rounded-full bg-current opacity-40" /> : <X className="h-4 w-4" />}
+              className={cn(
+                "absolute grid place-items-center rounded-full text-muted-foreground outline-none transition-[color,scale] duration-150 motion-reduce:transition-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none",
+                placement === "bottom"
+                  ? "group/handle left-1/2 top-0 h-8 w-16 -translate-x-1/2 touch-none cursor-grab active:cursor-grabbing"
+                  : "icon-action right-2.5 top-2.5 h-7 w-7",
+              )}>
+              {placement === "bottom" ? (
+                <span
+                  aria-hidden="true"
+                  className="h-1 w-9 rounded-full bg-current opacity-40 transition-[width,opacity] duration-150 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none group-hover/handle:w-11 group-hover/handle:opacity-65 group-active/handle:w-11 group-active/handle:opacity-75"
+                />
+              ) : (
+                <X className="h-4 w-4" />
+              )}
               <span className="sr-only">{t("common.close")}</span>
             </DialogPrimitive.Close>
           ) : null}

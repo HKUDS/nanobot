@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { motion } from "motion/react";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { Check, ExternalLink, Info, PackagePlus, ShieldAlert } from "@/icons";
 import { useTranslation } from "react-i18next";
@@ -16,6 +17,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { CatalogFilter } from "@/components/settings/shared/CatalogToolbar";
+import { MOTION_EASE } from "@/components/ui/motion-presets";
+import { AnimatedPresencePanel, BlurMorph, useMotionAllowed } from "@/components/ui/motion-primitives";
 import {
   ApiError,
   fetchMarketplaceSkillTrends,
@@ -193,11 +196,13 @@ export function SkillsMarketplace({
     <section className="grid gap-4">
       {loading ? <span className="sr-only" role="status">{t("settings.skills.marketplaceSearching")}</span> : null}
 
-      {error || installError ? (
-        <p role="alert" className="px-1 text-[13px] leading-5 text-destructive">
-          {installError || error}
-        </p>
-      ) : null}
+      <AnimatedPresencePanel open={Boolean(error || installError)}>
+        {error || installError ? (
+          <p role="alert" className="px-1 text-[13px] leading-5 text-destructive">
+            {installError || error}
+          </p>
+        ) : null}
+      </AnimatedPresencePanel>
 
       {(query.trim().length < 2 ? visibleTrending : visibleResults).some((skill) =>
         skill.installation_status === "conflict" || skill.installation_status === "unknown"
@@ -208,66 +213,79 @@ export function SkillsMarketplace({
         </p>
       ) : null}
 
-      {query.trim().length < 2 ? (
-        <section className="overflow-hidden rounded-panel bg-settings-surface">
-          <div className="flex flex-col items-start gap-2 px-4 pb-2 pt-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-            <h2 className="text-[14px] font-semibold">
-              {t("settings.skills.marketplaceTrendingTitle", {
-                defaultValue: "Trending by marketplace",
-              })}
-            </h2>
-            {provider !== "all" ? (
-              <a
-                href={providerUrl(provider)}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 text-[12px] font-medium text-muted-foreground transition-colors hover:text-foreground"
-              >
-                {t("settings.skills.marketplaceViewAll", { defaultValue: "View all" })}
-                <ExternalLink className="h-3 w-3" aria-hidden />
-              </a>
-            ) : null}
-          </div>
-          {trendingLoading ? (
-            <MarketplaceSkeleton ranked provider={provider} />
-          ) : visibleTrending.length ? (
-            <MarketplaceSkillGroups
-              skills={visibleTrending}
-              installing={installing}
-              trends={trends}
-              grouped={provider === "all"}
-              onSelect={selectSkill}
-            />
-          ) : (
-            <div className="px-5 py-10 text-center text-[13px] text-muted-foreground">
-              {t("settings.skills.marketplaceTrendingUnavailable", {
-                defaultValue: "Trending skills are temporarily unavailable.",
-              })}
+      <BlurMorph
+        contentKey={
+          query.trim().length < 2
+            ? `trending:${trendingLoading ? "loading" : "ready"}`
+            : !loading && visibleResults.length === 0 && !error
+              ? "empty"
+              : loading && !visibleResults.length
+                ? "search-loading"
+                : "results"
+        }
+        variant="block"
+      >
+        {query.trim().length < 2 ? (
+          <section className="overflow-hidden rounded-panel bg-settings-surface">
+            <div className="flex flex-col items-start gap-2 px-4 pb-2 pt-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+              <h2 className="text-[14px] font-semibold">
+                {t("settings.skills.marketplaceTrendingTitle", {
+                  defaultValue: "Trending by marketplace",
+                })}
+              </h2>
+              {provider !== "all" ? (
+                <a
+                  href={providerUrl(provider)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-[12px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  {t("settings.skills.marketplaceViewAll", { defaultValue: "View all" })}
+                  <ExternalLink className="h-3 w-3" aria-hidden />
+                </a>
+              ) : null}
             </div>
-          )}
-        </section>
-      ) : !loading && visibleResults.length === 0 && !error ? (
-        <div className="rounded-panel bg-settings-surface px-5 py-12 text-center text-sm text-muted-foreground">
-          {t("settings.skills.marketplaceEmpty", {
-            query: query.trim(),
-            defaultValue: "No skills found for “{{query}}”.",
-          })}
-        </div>
-      ) : (
-        <div className="overflow-hidden rounded-panel bg-settings-surface">
-          {loading && !visibleResults.length ? (
-            <MarketplaceSkeleton provider={provider} />
-          ) : (
-            <MarketplaceSkillGroups
-              skills={visibleResults}
-              installing={installing}
-              trends={trends}
-              grouped={provider === "all"}
-              onSelect={selectSkill}
-            />
-          )}
-        </div>
-      )}
+            {trendingLoading ? (
+              <MarketplaceSkeleton ranked provider={provider} />
+            ) : visibleTrending.length ? (
+              <MarketplaceSkillGroups
+                skills={visibleTrending}
+                installing={installing}
+                trends={trends}
+                grouped={provider === "all"}
+                onSelect={selectSkill}
+              />
+            ) : (
+              <div className="px-5 py-10 text-center text-[13px] text-muted-foreground">
+                {t("settings.skills.marketplaceTrendingUnavailable", {
+                  defaultValue: "Trending skills are temporarily unavailable.",
+                })}
+              </div>
+            )}
+          </section>
+        ) : !loading && visibleResults.length === 0 && !error ? (
+          <div className="rounded-panel bg-settings-surface px-5 py-12 text-center text-sm text-muted-foreground">
+            {t("settings.skills.marketplaceEmpty", {
+              query: query.trim(),
+              defaultValue: "No skills found for “{{query}}”.",
+            })}
+          </div>
+        ) : (
+          <div className="overflow-hidden rounded-panel bg-settings-surface">
+            {loading && !visibleResults.length ? (
+              <MarketplaceSkeleton provider={provider} />
+            ) : (
+              <MarketplaceSkillGroups
+                skills={visibleResults}
+                installing={installing}
+                trends={trends}
+                grouped={provider === "all"}
+                onSelect={selectSkill}
+              />
+            )}
+          </div>
+        )}
+      </BlurMorph>
 
       <AlertDialog
         open={selected !== null}
@@ -540,15 +558,20 @@ function MarketplaceSkillRow({
             : `${actionLabel} ${skill.name}`
         }
       >
-        {isInstalling ? (
-          <LoadingRing className="h-4 w-4" />
-        ) : installed ? (
-          <Check className="h-4 w-4" aria-hidden />
-        ) : conflict ? (
-          <Info className="h-4 w-4" aria-hidden />
-        ) : (
-          <PackagePlus className="h-4 w-4" aria-hidden />
-        )}
+        <BlurMorph
+          contentKey={isInstalling ? "installing" : installed ? "installed" : conflict ? "conflict" : "install"}
+          variant="icon"
+        >
+          {isInstalling ? (
+            <LoadingRing className="h-4 w-4" />
+          ) : installed ? (
+            <Check className="h-4 w-4" aria-hidden />
+          ) : conflict ? (
+            <Info className="h-4 w-4" aria-hidden />
+          ) : (
+            <PackagePlus className="h-4 w-4" aria-hidden />
+          )}
+        </BlurMorph>
       </Button>
     </div>
   );
@@ -593,6 +616,7 @@ function providerUrl(provider: Exclude<MarketplaceProvider, "all">): string {
 
 function TrendSparkline({ values }: { values?: number[] }) {
   const { t } = useTranslation();
+  const motionAllowed = useMotionAllowed();
   const trendLabel = t("settings.skills.marketplaceTrendLabel", {
     defaultValue: "8-week install trend",
   });
@@ -633,14 +657,23 @@ function TrendSparkline({ values }: { values?: number[] }) {
       aria-label={trendLabel}
     >
       <title>{trendLabel}</title>
-      <path d={area} fill="currentColor" opacity="0.06" />
-      <path
+      <motion.path
+        d={area}
+        fill="currentColor"
+        initial={motionAllowed ? { opacity: 0 } : false}
+        animate={{ opacity: 0.06 }}
+        transition={{ duration: 0.5, delay: 0.15, ease: MOTION_EASE }}
+      />
+      <motion.path
         d={line}
         fill="none"
         stroke="currentColor"
         strokeWidth="1.4"
         strokeLinecap="round"
         strokeLinejoin="round"
+        initial={motionAllowed ? { pathLength: 0, opacity: 0.4 } : false}
+        animate={{ pathLength: 1, opacity: 1 }}
+        transition={{ duration: 0.65, ease: MOTION_EASE }}
       />
     </svg>
   );

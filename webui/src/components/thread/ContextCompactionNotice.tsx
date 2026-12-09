@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 
 import { ThreadDivider } from "@/components/thread/ThreadDivider";
+import { BlurMorph } from "@/components/ui/motion-primitives";
 import type { UIContextCompaction } from "@/lib/types";
 
 interface ContextCompactionNoticeProps {
@@ -20,7 +21,9 @@ export function ContextCompactionNotice({ compaction }: ContextCompactionNoticeP
       aria-busy={compaction.phase === "started"}
       data-context-compaction={compaction.phase}
     >
-      {compaction.phase === "failed" ? <span className="text-destructive/80">{title}</span> : title}
+      <BlurMorph contentKey={compaction.phase}>
+        {compaction.phase === "failed" ? <span className="text-destructive/80">{title}</span> : title}
+      </BlurMorph>
     </ThreadDivider>
   );
 }

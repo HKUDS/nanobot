@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { RollingNumber } from "@/components/ui/motion-primitives";
 import { SidebarPanel } from "@/components/ui/sidebar-panel";
 import { ContextInspector } from "./ContextInspector";
 import type { ContextSnapshot } from "@/lib/types";
@@ -124,7 +125,7 @@ export function ComposerUsagePopover({
           viewBox="0 0 16 16"
           aria-hidden="true"
           className={cn(
-            "size-[15px] shrink-0 -rotate-90",
+            "size-[15px] shrink-0 -rotate-90 transition-colors duration-300 motion-reduce:transition-none",
             status === "critical" && "text-destructive",
             status === "caution" && "text-amber-600 dark:text-amber-400",
             status === "normal" && "text-muted-foreground",
@@ -148,14 +149,26 @@ export function ComposerUsagePopover({
               stroke="currentColor"
               strokeWidth="1.5"
               strokeLinecap="round"
-              strokeDasharray={`${ringLength} ${ringCircumference}`}
+              strokeDasharray={ringCircumference}
+              strokeDashoffset={ringCircumference - ringLength}
+              className="transition-[stroke-dashoffset,stroke] duration-300 ease-out motion-reduce:transition-none"
               data-testid="composer-context-meter"
             />
           ) : null}
         </svg>
         {showTextLabel ? (
           <span aria-hidden className="whitespace-nowrap tabular-nums">
-            {compactLabel && contextPercentage !== null ? `${context?.estimated ? "≈" : ""}${contextPercentage}%` : contextDescription}
+            {compactLabel && contextPercentage !== null ? (
+              <RollingNumber
+                value={`${context?.estimated ? "≈" : ""}${contextPercentage}%`}
+                numericValue={contextPercentage}
+              />
+            ) : contextPercentage !== null ? (
+              <RollingNumber
+                value={contextDescription}
+                numericValue={contextPercentage}
+              />
+            ) : contextDescription}
           </span>
         ) : null}
       </button>

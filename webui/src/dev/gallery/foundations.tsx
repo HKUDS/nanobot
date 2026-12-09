@@ -21,6 +21,13 @@ import { HoverHint, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger, Tr
 import { Disclosure } from "@/components/ui/disclosure";
 import { ExpandableText } from "@/components/ui/expandable-text";
 import { StreamingLabelSheen } from "@/components/ui/streaming-label-sheen";
+import {
+  AnimatedPresencePanel,
+  BlurMorph,
+  MorphCopyIcon,
+  RollingNumber,
+  ShakeBox,
+} from "@/components/ui/motion-primitives";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { ImageViewport } from "@/components/ui/image-viewport";
 import { ToastProvider, useToast } from "@/components/ui/toast";
@@ -274,9 +281,27 @@ function Expandable() {
 function StreamingLabels() {
   const { t } = useGalleryTranslation();
   const [active, setActive] = useState(true);
+  const [copied, setCopied] = useState(false);
+  const [count, setCount] = useState(12);
+  const [shakeCount, setShakeCount] = useState(0);
   return <div className="space-y-4">
     <ToggleButton label={t("controls.streaming.animate")} checked={active} onChange={setActive} />
     <StreamingLabelSheen active={active}>{t("controls.streaming.working")}</StreamingLabelSheen>
+    <div className="flex flex-wrap items-center gap-3 pt-2">
+      <Button variant="outline" size="sm" onClick={() => setCopied((v) => !v)} className="gap-2">
+        <MorphCopyIcon copied={copied} className="h-3.5 w-3.5" />
+        <BlurMorph contentKey={copied ? "copied" : "copy"}>{copied ? "Copied" : "Copy"}</BlurMorph>
+      </Button>
+      <Button variant="outline" size="sm" onClick={() => setCount((v) => v + 7)}>
+        <RollingNumber value={count} />
+      </Button>
+      <ShakeBox trigger={shakeCount}>
+        <Button variant="outline" size="sm" onClick={() => setShakeCount((v) => v + 1)}>Shake</Button>
+      </ShakeBox>
+    </div>
+    <AnimatedPresencePanel open={active}>
+      <p className="text-xs text-muted-foreground">{t("controls.streaming.working")}</p>
+    </AnimatedPresencePanel>
   </div>;
 }
 
@@ -369,7 +394,7 @@ export const foundationExamples: ComponentExample[] = [
     </div>,
     description: "controls.loadingRing.description", options: "controls.loadingRing.options",
     code: '<LoadingRing className="h-3 w-3 text-muted-foreground" />\n<LoadingRing track={false} strokeWidth="1.5" strokeDasharray="12 50.8" className="h-6 w-6" />' },
-  { title: "controls.streaming.title", files: ["streaming-label-sheen"], Preview: StreamingLabels,
+  { title: "controls.streaming.title", files: ["streaming-label-sheen", "motion-primitives"], Preview: StreamingLabels,
     description: "controls.streaming.description", options: "controls.streaming.options",
-    code: '<StreamingLabelSheen active={running}>Working…</StreamingLabelSheen>' },
+    code: '<StreamingLabelSheen active={running}>Working…</StreamingLabelSheen>\n<RollingNumber value={count} />\n<MorphCopyIcon copied={copied} />' },
 ].map((example) => ({ ...example, files: example.files.map((file) => `${base}${file}.tsx`) }));

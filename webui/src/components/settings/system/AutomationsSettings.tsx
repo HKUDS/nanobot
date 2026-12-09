@@ -1,9 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import type { FormEvent, ReactNode } from "react";
 import type { TFunction } from "i18next";
 import {
-  Check,
   CircleAlert,
   Clipboard,
   Info,
@@ -25,6 +25,8 @@ import {
 } from "@/components/thread/model-preset";
 import { ThreadComposer } from "@/components/thread/ThreadComposer";
 import { Button } from "@/components/ui/button";
+import { BLUR_MORPH_TRANSITION } from "@/components/ui/motion-presets";
+import { AnimatedPresencePanel, BlurMorph, MorphCopyIcon, useMotionAllowed } from "@/components/ui/motion-primitives";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -97,6 +99,7 @@ export function AutomationsSettings({
   onChangeChat?: ChangeAutomationChat;
 }) {
   const { t, i18n } = useTranslation();
+  const motionAllowed = useMotionAllowed();
   const tx = (key: string, fallback: string, values?: Record<string, unknown>) =>
     t(key, { defaultValue: fallback, ...(values ?? {}) });
   // Join display names by the server-owned handle ID, never by a mutable title.
@@ -281,13 +284,58 @@ export function AutomationsSettings({
                 onChange={setView}
               />
             </div>
-            {view === "calendar" ? (
+            {motionAllowed ? (
+              <AnimatePresence mode="popLayout" initial={false}>
+                {view === "calendar" ? (
+                  <motion.h2
+                    key="calendar-month-heading"
+                    initial={{ opacity: 0, scale: 0.96, filter: "blur(3px)" }}
+                    animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
+                    exit={{ opacity: 0, scale: 0.96, filter: "blur(3px)" }}
+                    transition={BLUR_MORPH_TRANSITION}
+                    className="shrink-0 text-[13px] font-normal text-muted-foreground"
+                  >
+                    <BlurMorph contentKey={`${month.getFullYear()}-${month.getMonth()}`} inline>
+                      {new Intl.DateTimeFormat(locale, { month: "long", year: "numeric" }).format(month)}
+                    </BlurMorph>
+                  </motion.h2>
+                ) : null}
+              </AnimatePresence>
+            ) : view === "calendar" ? (
               <h2 className="shrink-0 text-[13px] font-normal text-muted-foreground">
                 {new Intl.DateTimeFormat(locale, { month: "long", year: "numeric" }).format(month)}
               </h2>
             ) : null}
             {filters || (loading && !payload) ? <div className="automation-panel-filters min-w-0">{filters ?? <div className="h-8 w-8" aria-hidden />}</div> : null}
-            {view === "calendar" ? (
+            {motionAllowed ? (
+              <AnimatePresence mode="popLayout" initial={false}>
+                {view === "calendar" ? (
+                  <motion.div
+                    key="calendar-navigation"
+                    initial={{ opacity: 0, scale: 0.96, filter: "blur(3px)" }}
+                    animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
+                    exit={{ opacity: 0, scale: 0.96, filter: "blur(3px)" }}
+                    transition={BLUR_MORPH_TRANSITION}
+                    className="automation-calendar-navigation flex shrink-0 items-center gap-1"
+                  >
+                    <Button type="button" variant="ghost" size="sm" className="h-8 rounded-full bg-background/60 px-3.5 text-[12px] text-foreground"
+                      onClick={() => { const today = new Date(); setMonth(new Date(today.getFullYear(), today.getMonth(), 1)); }}>
+                      {tx("settings.automations.calendar.today", "Today")}
+                    </Button>
+                    <Button type="button" variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground"
+                      aria-label={tx("settings.automations.calendar.previousMonth", "Previous month")}
+                      onClick={() => setMonth((value) => new Date(value.getFullYear(), value.getMonth() - 1, 1))}>
+                      <span className="text-lg leading-none" aria-hidden>‹</span>
+                    </Button>
+                    <Button type="button" variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground"
+                      aria-label={tx("settings.automations.calendar.nextMonth", "Next month")}
+                      onClick={() => setMonth((value) => new Date(value.getFullYear(), value.getMonth() + 1, 1))}>
+                      <span className="text-lg leading-none" aria-hidden>›</span>
+                    </Button>
+                  </motion.div>
+                ) : null}
+              </AnimatePresence>
+            ) : view === "calendar" ? (
               <div className="automation-calendar-navigation flex shrink-0 items-center gap-1">
                 <Button type="button" variant="ghost" size="sm" className="h-8 rounded-full bg-background/60 px-3.5 text-[12px] text-foreground"
                   onClick={() => { const today = new Date(); setMonth(new Date(today.getFullYear(), today.getMonth(), 1)); }}>
@@ -306,79 +354,81 @@ export function AutomationsSettings({
               </div>
             ) : null}
           </div>
-          {view === "tasks" && loading && !payload ? (
-            <SkeletonStatus label={tx("settings.automations.loading", "Loading automations...")} className="space-y-1 p-1">
-              {[0, 1, 2].map((index) => <div key={index} data-automation-task-skeleton className="px-3 py-3">
-                <div className="flex h-[21px] items-center"><div className="h-3.5 w-2/5 rounded bg-muted-foreground/20" /></div>
-                <div className="mt-1 flex h-5 items-center"><div className="h-3 w-1/4 rounded bg-muted-foreground/15" /></div>
-              </div>)}
-            </SkeletonStatus>
-          ) : view === "tasks" ? (
-            <section className="p-1" aria-label={tx("settings.automations.views.tasks", "Tasks")}>
-              {filtered.length ? (
-                <ul className="space-y-1">
-                  {filtered.map((job) => {
-                    const status = automationStatusKey(job);
-                    const emphasizedStatus = status === "running" || status === "failed" || status === "paused";
-                    return (
-                      <li key={job.id}>
-                        <button
-                          type="button"
-                          aria-haspopup="dialog"
-                          onClick={(event) => inspectJob(job, event.currentTarget)}
-                          className={cn("flex w-full min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-2 rounded-control px-3 py-3 text-start transition-colors hover:bg-foreground/[0.045] motion-reduce:transition-none", formControlFocusClassName)}
-                        >
-                          <span className="min-w-0 flex-1 basis-48">
-                            <span className="block truncate text-[14px] font-medium text-foreground">{job.name || job.id}</span>
-                            <span className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[12px] leading-5 text-muted-foreground">
-                              <span>{formatAutomationSchedule(job, locale, tx)}</span>
-                              {job.protected ? <span>{tx("settings.automations.filters.system", "System")}</span> : null}
+          <BlurMorph contentKey={view} variant="block">
+            {view === "tasks" && loading && !payload ? (
+              <SkeletonStatus label={tx("settings.automations.loading", "Loading automations...")} className="space-y-1 p-1">
+                {[0, 1, 2].map((index) => <div key={index} data-automation-task-skeleton className="px-3 py-3">
+                  <div className="flex h-[21px] items-center"><div className="h-3.5 w-2/5 rounded bg-muted-foreground/20" /></div>
+                  <div className="mt-1 flex h-5 items-center"><div className="h-3 w-1/4 rounded bg-muted-foreground/15" /></div>
+                </div>)}
+              </SkeletonStatus>
+            ) : view === "tasks" ? (
+              <section className="p-1" aria-label={tx("settings.automations.views.tasks", "Tasks")}>
+                {filtered.length ? (
+                  <ul className="space-y-1">
+                    {filtered.map((job) => {
+                      const status = automationStatusKey(job);
+                      const emphasizedStatus = status === "running" || status === "failed" || status === "paused";
+                      return (
+                        <li key={job.id}>
+                          <button
+                            type="button"
+                            aria-haspopup="dialog"
+                            onClick={(event) => inspectJob(job, event.currentTarget)}
+                            className={cn("flex w-full min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-2 rounded-control px-3 py-3 text-start transition-colors hover:bg-foreground/[0.045] motion-reduce:transition-none", formControlFocusClassName)}
+                          >
+                            <span className="min-w-0 flex-1 basis-48">
+                              <span className="block truncate text-[14px] font-medium text-foreground">{job.name || job.id}</span>
+                              <span className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[12px] leading-5 text-muted-foreground">
+                                <span>{formatAutomationSchedule(job, locale, tx)}</span>
+                                {job.protected ? <span>{tx("settings.automations.filters.system", "System")}</span> : null}
+                              </span>
                             </span>
-                          </span>
-                          {emphasizedStatus ? (
-                            <span className={cn("inline-flex items-center gap-1.5 text-[12px]", status === "failed" ? "text-destructive" : "text-muted-foreground")}>
-                              {status === "running" ? <LoadingRing className="h-3.5 w-3.5" /> : null}
-                              {status === "failed" ? <CircleAlert className="h-3.5 w-3.5" aria-hidden /> : null}
-                              {tx(`settings.automations.status.${status}`, status === "paused" ? "Disabled" : status === "running" ? "Running" : "Failed")}
-                            </span>
-                          ) : null}
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : (
-                <p className="px-3 py-10 text-center text-[13px] text-muted-foreground">
-                  {visibleJobs.length ? tx("settings.automations.noMatches", "No automations match this view.") : tx("settings.automations.empty", "No automations yet.")}
-                </p>
-              )}
-            </section>
-          ) : (
-            <AutomationCalendar
-              renderRunDialog={(props) => <AutomationRunDialog token={token} {...props} />}
-              jobs={filtered}
-              loadingLabel={loading && !payload ? tx("settings.automations.loading", "Loading automations...") : undefined}
-              month={month}
-              locale={locale}
-              copy={{
-                planned: tx("settings.automations.calendar.planned", "Planned"),
-                recorded: tx("settings.automations.calendar.recorded", "Recorded"),
-                running: tx("settings.automations.status.running", "Running"),
-                failed: tx("settings.automations.status.failed", "Failed"),
-                more: (count) => tx("settings.automations.calendar.more", "+{{count}} more", { count }),
-                close: tx("common.close", "Close"),
-                system: tx("settings.automations.filters.system", "System"),
-                noEntries: filtered.length
-                  ? tx("settings.automations.calendar.noEntries", "No runs in this month.")
-                  : visibleJobs.length
-                    ? tx("settings.automations.noMatches", "No automations match this view.")
-                    : tx("settings.automations.empty", "No automations yet."),
-                completed: tx("settings.automations.status.completed", "Completed"),
-                skipped: tx("settings.automations.skipped", "Skipped"),
-              }}
-              onInspect={inspectJob}
-            />
-          )}
+                            {emphasizedStatus ? (
+                              <span className={cn("inline-flex items-center gap-1.5 text-[12px]", status === "failed" ? "text-destructive" : "text-muted-foreground")}>
+                                {status === "running" ? <LoadingRing className="h-3.5 w-3.5" /> : null}
+                                {status === "failed" ? <CircleAlert className="h-3.5 w-3.5" aria-hidden /> : null}
+                                {tx(`settings.automations.status.${status}`, status === "paused" ? "Disabled" : status === "running" ? "Running" : "Failed")}
+                              </span>
+                            ) : null}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : (
+                  <p className="px-3 py-10 text-center text-[13px] text-muted-foreground">
+                    {visibleJobs.length ? tx("settings.automations.noMatches", "No automations match this view.") : tx("settings.automations.empty", "No automations yet.")}
+                  </p>
+                )}
+              </section>
+            ) : (
+              <AutomationCalendar
+                renderRunDialog={(props) => <AutomationRunDialog token={token} {...props} />}
+                jobs={filtered}
+                loadingLabel={loading && !payload ? tx("settings.automations.loading", "Loading automations...") : undefined}
+                month={month}
+                locale={locale}
+                copy={{
+                  planned: tx("settings.automations.calendar.planned", "Planned"),
+                  recorded: tx("settings.automations.calendar.recorded", "Recorded"),
+                  running: tx("settings.automations.status.running", "Running"),
+                  failed: tx("settings.automations.status.failed", "Failed"),
+                  more: (count) => tx("settings.automations.calendar.more", "+{{count}} more", { count }),
+                  close: tx("common.close", "Close"),
+                  system: tx("settings.automations.filters.system", "System"),
+                  noEntries: filtered.length
+                    ? tx("settings.automations.calendar.noEntries", "No runs in this month.")
+                    : visibleJobs.length
+                      ? tx("settings.automations.noMatches", "No automations match this view.")
+                      : tx("settings.automations.empty", "No automations yet."),
+                  completed: tx("settings.automations.status.completed", "Completed"),
+                  skipped: tx("settings.automations.skipped", "Skipped"),
+                }}
+                onInspect={inspectJob}
+              />
+            )}
+          </BlurMorph>
         </div>
 
       </div>
@@ -606,8 +656,10 @@ function AutomationDetailPanel({
                     className="h-8 shrink-0 gap-1.5 px-2.5 text-ui-label font-normal text-muted-foreground hover:text-foreground"
                     onClick={handleCopyCommand}
                   >
-                    {commandCopied ? <Check className="h-3.5 w-3.5" aria-hidden /> : <Clipboard className="h-3.5 w-3.5" aria-hidden />}
-                    {commandCopied ? tx("settings.automations.commandCopied", "Copied") : tx("settings.automations.copyCommand", "Copy")}
+                    <MorphCopyIcon icon={Clipboard} copied={commandCopied} className="h-3.5 w-3.5" />
+                    <BlurMorph contentKey={commandCopied ? "copied" : "copy"} inline>
+                      {commandCopied ? tx("settings.automations.commandCopied", "Copied") : tx("settings.automations.copyCommand", "Copy")}
+                    </BlurMorph>
                   </Button>
                 </div>
                 <pre className="m-0 overflow-x-auto rounded-control border border-border/50 bg-muted/35 px-3 py-2 font-mono text-xs leading-relaxed text-foreground/90">
@@ -845,91 +897,95 @@ export function AutomationEditDialog({
                 </div>
               ) : null}
 
-              {!localTrigger && draft.scheduleKind === "every" ? (
-                <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_10rem]">
-                  <label className="block space-y-1.5">
-                    <span className="text-[12px] font-medium text-muted-foreground">
-                      {tx("settings.automations.fields.every", "Every")}
-                    </span>
-                    <Input
-                      type="number"
-                      min={1}
-                      step={1}
-                      value={draft.everyValue}
-                      onChange={(event) =>
-                        setDraft((prev) => ({ ...prev, everyValue: event.target.value }))
-                      }
+              {!localTrigger ? (
+                <BlurMorph contentKey={draft.scheduleKind} variant="block">
+                  {draft.scheduleKind === "every" ? (
+                    <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_10rem]">
+                      <label className="block space-y-1.5">
+                        <span className="text-[12px] font-medium text-muted-foreground">
+                          {tx("settings.automations.fields.every", "Every")}
+                        </span>
+                        <Input
+                          type="number"
+                          min={1}
+                          step={1}
+                          value={draft.everyValue}
+                          onChange={(event) =>
+                            setDraft((prev) => ({ ...prev, everyValue: event.target.value }))
+                          }
+                        />
+                      </label>
+                      <label className="block space-y-1.5">
+                        <span className="text-[12px] font-medium text-muted-foreground">
+                          {tx("settings.automations.fields.unit", "Unit")}
+                        </span>
+                        <select
+                          value={draft.everyUnit}
+                          onChange={(event) =>
+                            setDraft((prev) => ({
+                              ...prev,
+                              everyUnit: event.target.value as AutomationEveryUnit,
+                            }))
+                          }
+                          className={cn(
+                            "h-10 w-full rounded-control border border-input bg-background px-3 text-[13px] text-foreground transition-colors",
+                            formControlFocusClassName,
+                          )}
+                        >
+                          {AUTOMATION_EVERY_UNITS.map((unit) => (
+                            <option key={unit.value} value={unit.value}>
+                              {unitLabels[unit.value]}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                  ) : draft.scheduleKind === "cron" ? (
+                    <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_12rem]">
+                      <label className="block space-y-1.5">
+                        <span className="text-[12px] font-medium text-muted-foreground">
+                          {tx("settings.automations.fields.cronExpression", "Cron expression")}
+                        </span>
+                        <Input
+                          value={draft.cronExpr}
+                          onChange={(event) => setDraft((prev) => ({ ...prev, cronExpr: event.target.value }))}
+                          placeholder="0 9 * * *"
+                          className="font-mono text-[13px]"
+                        />
+                      </label>
+                      <label className="block space-y-1.5">
+                        <span className="text-[12px] font-medium text-muted-foreground">
+                          {tx("settings.automations.fields.timezone", "Timezone")}
+                        </span>
+                        <Input
+                          value={draft.tz}
+                          onChange={(event) => setDraft((prev) => ({ ...prev, tz: event.target.value }))}
+                          placeholder="Asia/Shanghai"
+                          className="text-[13px]"
+                        />
+                      </label>
+                    </div>
+                  ) : (
+                    <AutomationRunAtPicker
+                      value={draft.atLocal}
+                      onChange={(atLocal) => setDraft((prev) => ({ ...prev, atLocal }))}
+                      disabled={saving}
+                      errorId={validation ? validationId : undefined}
                     />
-                  </label>
-                  <label className="block space-y-1.5">
-                    <span className="text-[12px] font-medium text-muted-foreground">
-                      {tx("settings.automations.fields.unit", "Unit")}
-                    </span>
-                    <select
-                      value={draft.everyUnit}
-                      onChange={(event) =>
-                        setDraft((prev) => ({
-                          ...prev,
-                          everyUnit: event.target.value as AutomationEveryUnit,
-                        }))
-                      }
-                      className={cn(
-                        "h-10 w-full rounded-control border border-input bg-background px-3 text-[13px] text-foreground transition-colors",
-                        formControlFocusClassName,
-                      )}
-                    >
-                      {AUTOMATION_EVERY_UNITS.map((unit) => (
-                        <option key={unit.value} value={unit.value}>
-                          {unitLabels[unit.value]}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
+                  )}
+                </BlurMorph>
               ) : null}
 
-              {!localTrigger && draft.scheduleKind === "cron" ? (
-                <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_12rem]">
-                  <label className="block space-y-1.5">
-                    <span className="text-[12px] font-medium text-muted-foreground">
-                      {tx("settings.automations.fields.cronExpression", "Cron expression")}
-                    </span>
-                    <Input
-                      value={draft.cronExpr}
-                      onChange={(event) => setDraft((prev) => ({ ...prev, cronExpr: event.target.value }))}
-                      placeholder="0 9 * * *"
-                      className="font-mono text-[13px]"
-                    />
-                  </label>
-                  <label className="block space-y-1.5">
-                    <span className="text-[12px] font-medium text-muted-foreground">
-                      {tx("settings.automations.fields.timezone", "Timezone")}
-                    </span>
-                    <Input
-                      value={draft.tz}
-                      onChange={(event) => setDraft((prev) => ({ ...prev, tz: event.target.value }))}
-                      placeholder="Asia/Shanghai"
-                      className="text-[13px]"
-                    />
-                  </label>
-                </div>
-              ) : null}
-
-              {!localTrigger && draft.scheduleKind === "at" ? (
-                <AutomationRunAtPicker
-                  value={draft.atLocal}
-                  onChange={(atLocal) => setDraft((prev) => ({ ...prev, atLocal }))}
-                  disabled={saving}
-                  errorId={validation ? validationId : undefined}
-                />
-              ) : null}
-
-              {error ? <AutomationError message={error} /> : null}
-              {validation ? (
-                <div id={validationId} className="rounded-control bg-destructive/8 px-3 py-2 text-[12px] text-destructive">
-                  {validation}
-                </div>
-              ) : null}
+              <AnimatedPresencePanel open={Boolean(error)}>
+                {error ? <AutomationError message={error} /> : null}
+              </AnimatedPresencePanel>
+              <AnimatedPresencePanel open={Boolean(validation)}>
+                {validation ? (
+                  <div id={validationId} className="rounded-control bg-destructive/8 px-3 py-2 text-[12px] text-destructive">
+                    {validation}
+                  </div>
+                ) : null}
+              </AnimatedPresencePanel>
             </div>
 
             <DialogFooter>

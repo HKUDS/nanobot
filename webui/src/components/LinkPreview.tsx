@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactElem
 import { Globe2 } from "@/icons";
 import { floatingSurfaceMotionClassName } from "@/components/ui/floating-surface";
 import { LoadingRing } from "@/components/ui/loading-ring";
+import { BlurMorph } from "@/components/ui/motion-primitives";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip-primitives";
 import { fetchLinkPreview, type LinkPreviewData } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -61,12 +62,15 @@ function PreviewDomain({ domain }: { domain: string }) {
 function PreviewCard({ data }: { data: LinkPreviewData }) {
   const validImage = data.image && SAFE_DATA_IMAGE_RE.test(data.image) ? data.image : null;
   const [imageFit, setImageFit] = useState<{ src: string; mode: ImageMode } | null>(null);
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const mode: ImageMode = validImage && imageFit?.src === validImage ? imageFit.mode : "banner";
   const showImage = Boolean(validImage && mode !== "error");
   const isThumb = showImage && (mode === "thumb" || mode === "small-thumb");
+  const imageLoaded = Boolean(validImage && loadedSrc === validImage);
 
   const handleImageLoad = (event: SyntheticEvent<HTMLImageElement>) => {
     if (!validImage) return;
+    setLoadedSrc(validImage);
     const { naturalWidth, naturalHeight } = event.currentTarget;
     if (naturalWidth <= 0 || naturalHeight <= 0) return;
     if (naturalWidth < 64 && naturalHeight < 64) {
@@ -116,8 +120,13 @@ function PreviewCard({ data }: { data: LinkPreviewData }) {
             alt=""
             decoding="async"
             draggable={false}
+            onLoad={() => setLoadedSrc(validImage)}
             onError={handleImageError}
-            className={mode === "small-thumb" ? "size-full object-contain p-1.5" : "size-full object-cover"}
+            className={cn(
+              "transition-opacity duration-200",
+              imageLoaded ? "opacity-100" : "opacity-0",
+              mode === "small-thumb" ? "size-full object-contain p-1.5" : "size-full object-cover",
+            )}
           />
         </div>
       </div>
@@ -135,7 +144,10 @@ function PreviewCard({ data }: { data: LinkPreviewData }) {
             draggable={false}
             onLoad={handleImageLoad}
             onError={handleImageError}
-            className="block h-auto max-h-44 w-full object-cover"
+            className={cn(
+              "block h-auto max-h-44 w-full object-cover transition-opacity duration-200",
+              imageLoaded ? "opacity-100" : "opacity-0",
+            )}
           />
         </div>
       ) : null}
@@ -179,14 +191,19 @@ function PreviewTrigger({ href, children, load }: { href: string; children: Reac
               : "hidden",
         )}
       >
-        {data === undefined ? (
-          <span className="flex items-center gap-2 text-ui-label text-muted-foreground">
-            <LoadingRing className="size-3.5 shrink-0 text-muted-foreground/80" strokeWidth="2.4" />
-            <span className="truncate">{host}</span>
-          </span>
-        ) : visible && data ? (
-          <PreviewCard data={data} />
-        ) : null}
+        <BlurMorph
+          contentKey={data === undefined ? "loading" : visible && data ? "ready" : "empty"}
+          variant="block"
+        >
+          {data === undefined ? (
+            <span className="flex items-center gap-2 text-ui-label text-muted-foreground">
+              <LoadingRing className="size-3.5 shrink-0 text-muted-foreground/80" strokeWidth="2.4" />
+              <span className="truncate">{host}</span>
+            </span>
+          ) : visible && data ? (
+            <PreviewCard data={data} />
+          ) : null}
+        </BlurMorph>
       </TooltipContent>
     </Tooltip>
   );

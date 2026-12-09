@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 
 import { floatingItemClassName, floatingItemFocusClassName, floatingSurfaceClassName, floatingSurfaceMotionClassName } from "@/components/ui/floating-surface";
 import { useFloatingPortal } from "@/components/ui/floating-portal";
+import { AnimatedPresencePanel } from "@/components/ui/motion-primitives";
 import { useToast } from "@/components/ui/toast";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { useOverlaySurfaceRef } from "@/lib/dom-overlays";
@@ -144,9 +145,13 @@ export function FileActions({
             event.preventDefault();
             void copy(path);
           }}>{t("fileActions.copyReference")}</Menu.Item> : null}
-          {status ? <div role="status" className="max-w-64 px-2.5 py-1.5 text-xs text-muted-foreground">
-            {t(`fileActions.${status}`)}
-          </div> : null}
+          <AnimatedPresencePanel open={Boolean(status)}>
+            {status ? (
+              <div role="status" className="max-w-64 px-2.5 py-1.5 text-xs text-muted-foreground">
+                {t(`fileActions.${status}`)}
+              </div>
+            ) : null}
+          </AnimatedPresencePanel>
         </Menu.Content>
       </Menu.Portal>
     </Menu.Root>

@@ -15,6 +15,7 @@ import {
   SettingsSectionTitle,
   StatusPill,
 } from "@/components/settings/shared/SettingsControls";
+import { AnimatedPresencePanel, BlurMorph } from "@/components/ui/motion-primitives";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import type {
   NanobotFeatureInfo,
@@ -132,13 +133,20 @@ export function WebSettings({
 
   const localEdits = useEditCompletion(form, dirty, onSave, !editCompletion && !missingCredential && (form.provider !== "olostep" || olostepFeature?.installed === true));
   const edits = editCompletion ?? localEdits;
+  const credentialKind = selectedProvider?.credential === "none"
+    ? "none"
+    : webSearchProviderAcceptsApiKey(selectedProvider)
+      ? "api_key"
+      : selectedProvider?.credential === "base_url"
+        ? "base_url"
+        : "other";
 
   return (
     <div className="settings-stack" onChangeCapture={edits.onChangeCapture} onFocusCapture={edits.onFocusCapture} onBlurCapture={edits.onBlurCapture}>
       <section>
         {enabled && !embedded ? <SettingsSectionTitle>{tx("settings.sections.webSearch", "Web search")}</SettingsSectionTitle> : null}
         <div hidden={!embedded && !enabled}>
-        {form.provider === "olostep" && olostepFeature && !olostepFeature.installed ? (
+        <AnimatedPresencePanel open={Boolean(form.provider === "olostep" && olostepFeature && !olostepFeature.installed)}>
           <div className="mb-3">
             <CapabilityInstallNotice
               title={tx("settings.capabilities.searchSupport", "Search dependencies")}
@@ -149,10 +157,10 @@ export function WebSettings({
               installing={olostepInstalling}
             />
           </div>
-        ) : null}
-        {capabilityError ? (
+        </AnimatedPresencePanel>
+        <AnimatedPresencePanel open={Boolean(capabilityError)}>
           <p className="mb-3 text-[12px] text-destructive">{capabilityError}</p>
-        ) : null}
+        </AnimatedPresencePanel>
         </div>
         <SettingsGroup>
           <div hidden={!embedded && !enabled} className="space-y-1">
@@ -166,39 +174,37 @@ export function WebSettings({
             />
           </SettingsRow>
 
-          {selectedProvider?.credential === "none" ? (
-            <SettingsRow title={t("settings.byok.webSearch.credentials")}>
-              <StatusPill tone="success">{t("settings.byok.webSearch.noCredentialRequired")}</StatusPill>
-            </SettingsRow>
-          ) : null}
-
-          {webSearchProviderAcceptsApiKey(selectedProvider) ? (
-            <SettingsRow
-              title={t("settings.byok.apiKey")}
-              description={t("settings.byok.webSearch.apiKeyHelp")}
-            >
-              <ApiKeyField aria-label={t("settings.byok.apiKey")} className="w-full" value={form.apiKey ?? ""} visible={keyVisible}
-                hint={hasExistingSecret ? settings.web_search.api_key_hint : undefined}
-                onChange={(apiKey) => onChangeForm((prev) => ({ ...prev, apiKey }))}
-                onToggle={onToggleKey} onEdit={hasExistingSecret && !keyEditing ? onToggleKeyEditing : undefined} />
-            </SettingsRow>
-          ) : null}
-
-          {selectedProvider?.credential === "base_url" ? (
-            <SettingsRow
-              title={t("settings.byok.webSearch.baseUrl")}
-              description={t("settings.byok.webSearch.baseUrlHelp")}
-            >
-              <SettingsInput
-                value={form.baseUrl ?? ""}
-                onChange={(event) =>
-                  onChangeForm((prev) => ({ ...prev, baseUrl: event.target.value }))
-                }
-                placeholder={t("settings.byok.webSearch.baseUrlPlaceholder")}
-                className="h-9 w-full rounded-full text-[13px]"
-              />
-            </SettingsRow>
-          ) : null}
+          <BlurMorph contentKey={credentialKind} variant="block">
+            {credentialKind === "none" ? (
+              <SettingsRow title={t("settings.byok.webSearch.credentials")}>
+                <StatusPill tone="success">{t("settings.byok.webSearch.noCredentialRequired")}</StatusPill>
+              </SettingsRow>
+            ) : credentialKind === "api_key" ? (
+              <SettingsRow
+                title={t("settings.byok.apiKey")}
+                description={t("settings.byok.webSearch.apiKeyHelp")}
+              >
+                <ApiKeyField aria-label={t("settings.byok.apiKey")} className="w-full" value={form.apiKey ?? ""} visible={keyVisible}
+                  hint={hasExistingSecret ? settings.web_search.api_key_hint : undefined}
+                  onChange={(apiKey) => onChangeForm((prev) => ({ ...prev, apiKey }))}
+                  onToggle={onToggleKey} onEdit={hasExistingSecret && !keyEditing ? onToggleKeyEditing : undefined} />
+              </SettingsRow>
+            ) : credentialKind === "base_url" ? (
+              <SettingsRow
+                title={t("settings.byok.webSearch.baseUrl")}
+                description={t("settings.byok.webSearch.baseUrlHelp")}
+              >
+                <SettingsInput
+                  value={form.baseUrl ?? ""}
+                  onChange={(event) =>
+                    onChangeForm((prev) => ({ ...prev, baseUrl: event.target.value }))
+                  }
+                  placeholder={t("settings.byok.webSearch.baseUrlPlaceholder")}
+                  className="h-9 w-full rounded-full text-[13px]"
+                />
+              </SettingsRow>
+            ) : null}
+          </BlurMorph>
           <SettingsAdvancedOptions>
           <SettingsRow title={tx("settings.rows.maxResults", "Max results")}>
             <NumberInput

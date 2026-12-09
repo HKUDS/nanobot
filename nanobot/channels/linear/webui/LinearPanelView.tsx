@@ -1,11 +1,10 @@
-import { useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import {
   AlertCircle,
   Check,
   ChevronDown,
   ExternalLink,
   Info,
-  Loader2,
   MoreHorizontal,
   Plus,
   RefreshCw,
@@ -19,8 +18,11 @@ import { CredentialForm, channelFieldInputId, defaultChannelFieldValues } from "
 import { CHANNEL_SETUP_PANEL_CLASS_NAME, ChannelLogo, ChannelRuntimeError, localizedChannelDisplayName } from "@/components/settings/channels/ChannelIdentity";
 import type { ChannelConfigField } from "@/channel-plugins/catalog";
 import { Button } from "@/components/ui/button";
+import { DisclosureContent } from "@/components/ui/disclosure";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { LoadingRing } from "@/components/ui/loading-ring";
+import { AnimatedPresencePanel, BlurMorph } from "@/components/ui/motion-primitives";
 import { channelValidationStatusClass } from "@/components/settings/channels/ChannelValidationProgress";
 import { SettingsHint } from "@/components/settings/shared/SettingsHint";
 import { cn } from "@/lib/utils";
@@ -83,6 +85,10 @@ export function LinearPanelView({ feature, showBrandLogos, fields, advancedField
   const tx = channelTranslator(t, "linear");
   const displayName = localizedChannelDisplayName(feature, t);
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [advancedVisible, setAdvancedVisible] = useState(false);
+  useEffect(() => {
+    if (advancedOpen) setAdvancedVisible(true);
+  }, [advancedOpen]);
   const [publicUrlPromptOpen, setPublicUrlPromptOpen] = useState(false);
   const [disconnectConfirmId, setDisconnectConfirmId] = useState<string | null>(null);
   const workspaceActionRef = useRef<HTMLButtonElement | null>(null);
@@ -116,17 +122,33 @@ export function LinearPanelView({ feature, showBrandLogos, fields, advancedField
           <h3 className="sr-only">{displayName}</h3>
           <span role="status" aria-live="polite" aria-atomic="true"
             className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">
-            {saving ? t("settings.actions.saving", { defaultValue: "Saving" })
-              : saved ? t("settings.channels.savedSettings", { defaultValue: "Settings saved." }) : ""}
+            <BlurMorph
+              contentKey={saving ? "saving" : saved ? "saved" : "idle"}
+              className="justify-start gap-1.5"
+            >
+              {saving ? (
+                <>
+                  <LoadingRing className="h-3 w-3" />
+                  {t("settings.actions.saving", { defaultValue: "Saving" })}
+                </>
+              ) : saved ? (
+                <>
+                  <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" aria-hidden />
+                  {t("settings.channels.savedSettings", { defaultValue: "Settings saved." })}
+                </>
+              ) : null}
+            </BlurMorph>
           </span>
           {feature.runtime_status === "running" ? (
-            <span role="status" className={cn(
-              "ms-auto inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[11.5px] font-medium leading-none",
-              channelValidationStatusClass("connected"),
-            )}>
-              <Check className="h-3.5 w-3.5" aria-hidden />
-              {tx("custom.channelRunning", "Channel running")}
-            </span>
+            <BlurMorph contentKey="running" className="ms-auto shrink-0">
+              <span role="status" className={cn(
+                "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[11.5px] font-medium leading-none",
+                channelValidationStatusClass("connected"),
+              )}>
+                <Check className="h-3.5 w-3.5" aria-hidden />
+                <span>{tx("custom.channelRunning", "Channel running")}</span>
+              </span>
+            </BlurMorph>
           ) : null}
           <button type="button"
             className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded px-1 text-[12px] leading-none text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-offset-2"
@@ -144,39 +166,49 @@ export function LinearPanelView({ feature, showBrandLogos, fields, advancedField
         </div>
         <ChannelRuntimeError message={feature.runtime_error} />
         <CredentialForm {...formProps} fields={fields.filter((field) => field.key === PUBLIC_BASE_URL_KEY)} />
-        <div className="grid gap-y-4">
-          {fields.filter(field => field.key !== PUBLIC_BASE_URL_KEY).map(field => field.secret ? (
-            <LinearSecretField key={`${field.key}:${connectionGeneration}`} field={field} configured={configuredFields.has(field.key)}
-              disabled={busy || dirty || connecting} onSave={saveSecret} />
-          ) : <CredentialForm key={field.key} {...formProps} fields={[field]} />)}
+        <div>
+          <div className="grid gap-y-4">
+            {fields.filter(field => field.key !== PUBLIC_BASE_URL_KEY).map(field => field.secret ? (
+              <LinearSecretField key={`${field.key}:${connectionGeneration}`} field={field} configured={configuredFields.has(field.key)}
+                disabled={busy || dirty || connecting} onSave={saveSecret} />
+            ) : <CredentialForm key={field.key} {...formProps} fields={[field]} />)}
+          </div>
+          <DisclosureContent
+            id={advancedPanelId}
+            open={advancedOpen}
+            onExitComplete={() => setAdvancedVisible(false)}
+          >
+            <div hidden={!advancedOpen && !advancedVisible} className="pt-4">
+              <CredentialForm {...formProps} fields={advancedFields} />
+              {installations.some(installation => installation.scopes?.length) ? (
+                <div className="mt-3 space-y-2 rounded-control bg-muted/45 p-3 text-[12px] text-muted-foreground">
+                  <p className="font-medium">{tx("custom.workspacesTitle", "Authorized workspaces")}</p>
+                  {installations.filter(installation => installation.scopes?.length).map(installation => (
+                    <p key={installation.organization_id} className="break-words">
+                      {installation.organization_name || installation.organization_id}: {installation.scopes?.join(", ")}
+                    </p>
+                  ))}
+                </div>
+              ) : null}
+              {renderResetConnection({
+                disabled: busy || dirty || connecting || loadingInstallations || disconnectingId !== null
+                  || !(hasSavedSecrets || feature.config_values?.["channels.linear.clientId"] || savedBaseUrl),
+                onComplete: () => setAdvancedOpen(false),
+              })}
+            </div>
+          </DisclosureContent>
         </div>
-        <div id={advancedPanelId} hidden={!advancedOpen}>
-          <CredentialForm {...formProps} fields={advancedFields} />
-          {installations.some(installation => installation.scopes?.length) ? (
-            <div className="mt-3 space-y-2 rounded-control bg-muted/45 p-3 text-[12px] text-muted-foreground">
-              <p className="font-medium">{tx("custom.workspacesTitle", "Authorized workspaces")}</p>
-              {installations.filter(installation => installation.scopes?.length).map(installation => (
-                <p key={installation.organization_id} className="break-words">
-                  {installation.organization_name || installation.organization_id}: {installation.scopes?.join(", ")}
-                </p>
-              ))}
+        <AnimatedPresencePanel open={Boolean(notice)}>
+          {notice ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-control bg-muted/55 px-3 py-2.5 text-[12px] leading-5">
+              <p role="alert">{notice}</p>
+              <Button type="submit" variant="secondary" size="sm" disabled={busy || connecting}
+                className="min-h-10 rounded-full text-[12px]">
+                {tx("custom.retrySave", "Retry")}
+              </Button>
             </div>
           ) : null}
-          {renderResetConnection({
-            disabled: busy || dirty || connecting || loadingInstallations || disconnectingId !== null
-              || !(hasSavedSecrets || feature.config_values?.["channels.linear.clientId"] || savedBaseUrl),
-            onComplete: () => setAdvancedOpen(false),
-          })}
-        </div>
-        {notice ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-control bg-muted/55 px-3 py-2.5 text-[12px] leading-5">
-            <p role="alert">{notice}</p>
-            <Button type="submit" variant="secondary" size="sm" disabled={busy || connecting}
-              className="min-h-10 rounded-full text-[12px]">
-              {tx("custom.retrySave", "Retry")}
-            </Button>
-          </div>
-        ) : null}
+        </AnimatedPresencePanel>
       </form>
       {credentialsSaved || installations.length > 0 ? (
         <section className="mt-5 space-y-3" aria-labelledby="linear-workspaces-heading">
@@ -188,7 +220,13 @@ export function LinearPanelView({ feature, showBrandLogos, fields, advancedField
               disabled={busy || dirty || connecting || loadingInstallations || disconnectingId !== null}
               className="h-8 gap-2 rounded-full text-[12px] text-muted-foreground"
               onClick={() => void loadInstallations(true)}>
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden />
+              <RefreshCw
+                className={cn(
+                  "h-3.5 w-3.5 transition-transform",
+                  loadingInstallations && "motion-safe:animate-spin",
+                )}
+                aria-hidden
+              />
               {tx("custom.refreshWorkspaces", "Refresh workspaces")}
             </Button>
           </div>
@@ -372,7 +410,7 @@ export function LinearPanelView({ feature, showBrandLogos, fields, advancedField
             <Button type="button" variant="destructive"
               disabled={workspaceActionsDisabled || !disconnectTarget}
               onClick={() => { if (disconnectTarget) void disconnectWorkspace(disconnectTarget, () => setDisconnectConfirmId(null)); }}>
-              {disconnectingId ? <Loader2 className="mr-2 h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden /> : null}
+              {disconnectingId ? <LoadingRing className="mr-2 h-4 w-4" /> : null}
               {disconnectingId
                 ? tx("custom.disconnecting", "Removing…")
                 : tx("custom.confirmDisconnect", "Remove workspace")}

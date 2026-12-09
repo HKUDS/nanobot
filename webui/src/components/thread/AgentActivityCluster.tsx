@@ -53,6 +53,7 @@ import {
   isReasoningOnlyAssistant,
 } from "@/lib/activity-timeline";
 import { formControlFocusClassName } from "@/components/ui/form-control";
+import { AnimatedPresencePanel, BlurMorph } from "@/components/ui/motion-primitives";
 import { useFileEditDisplayMode } from "@/hooks/useFileEditDisplayMode";
 import { useLocalPreferences } from "@/hooks/useLocalPreferences";
 import { useLogoFallback } from "@/hooks/useLogoFallback";
@@ -886,11 +887,15 @@ function ExecSessionCheckGroup({ events, turnActive }: { events: ToolProgressEve
         className={cn("ml-[1.625rem] w-fit rounded-sm py-0.5 text-left text-[13px] text-muted-foreground hover:underline", formControlFocusClassName)}
         onClick={() => setExpanded((value) => !value)}
       >
-        {t(`message.agentActivity.${expanded ? "hideEarlierCommandChecks" : "showEarlierCommandChecks"}`, { count: earlier.length })}
+        <BlurMorph contentKey={expanded ? "hide" : "show"}>
+          {t(`message.agentActivity.${expanded ? "hideEarlierCommandChecks" : "showEarlierCommandChecks"}`, { count: earlier.length })}
+        </BlurMorph>
       </button>
-      {expanded ? earlier.map((event, index) => (
-        <ExecSessionRow key={event.call_id ?? index} event={event} turnActive={turnActive} />
-      )) : null}
+      <AnimatedPresencePanel open={expanded} innerClassName="flex flex-col gap-0.5">
+        {earlier.map((event, index) => (
+          <ExecSessionRow key={event.call_id ?? index} event={event} turnActive={turnActive} />
+        ))}
+      </AnimatedPresencePanel>
       <ExecSessionRow event={events[events.length - 1]} turnActive={turnActive} />
     </>
   );
@@ -1218,7 +1223,7 @@ function CliRunRow({ run, active, app }: {
   const rowActive = active && run.status === "running";
   const color = failed ? "#DC2626" : app?.brand_color || "#0891B2";
   const logoUrls = useMemo(() => logoFallbackUrls(app?.logo_url), [app?.logo_url]);
-  const { logoUrl, onLogoError, onLogoLoad } = useLogoFallback(logoUrls);
+  const { logoUrl, logoLoaded, onLogoError, onLogoLoad } = useLogoFallback(logoUrls);
   const displayName = app?.display_name || titleFromPresetName(run.name);
   const label = t(
     `message.${failed ? "cliActivityFailedOne" : rowActive ? "cliActivityRunningOne" : "cliActivityRanOne"}`,
@@ -1248,7 +1253,10 @@ function CliRunRow({ run, active, app }: {
               alt=""
               decoding="async"
               loading="lazy"
-              className="h-full w-full object-contain"
+              className={cn(
+                "h-full w-full object-contain transition-opacity duration-150",
+                logoLoaded ? "opacity-100" : "opacity-0",
+              )}
               onLoad={onLogoLoad}
               onError={onLogoError}
             />

@@ -1,9 +1,10 @@
-import { useId, useMemo, useState, type ComponentProps } from "react";
+import { useCallback, useId, useMemo, useState, type ComponentProps } from "react";
 import { ChevronRight } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { SubagentTaskButton, useSubagentTasks } from "@/components/thread/SubagentTasks";
 import { ThreadMessages } from "@/components/thread/ThreadMessages";
+import { DisclosureContent } from "@/components/ui/disclosure";
 import { isActiveSubagentTask, type ObservedSubagentTask } from "@/lib/subagent-tasks";
 import type { UIMessage } from "@/lib/types";
 
@@ -73,6 +74,14 @@ function SubagentResults({ tasks, expanded, onToggle }: {
 }) {
   const { t } = useTranslation("common");
   const rowsId = useId();
+  const [closing, setClosing] = useState(false);
+  const [prevExpanded, setPrevExpanded] = useState(expanded);
+  if (prevExpanded !== expanded) {
+    setPrevExpanded(expanded);
+    if (prevExpanded && !expanded) setClosing(true);
+    else if (expanded) setClosing(false);
+  }
+  const release = useCallback(() => setClosing(false), []);
   const completed = tasks.filter((task) => task.state === "done").length;
   const attention = tasks.filter((task) => task.state === "error" || task.state === "incomplete" || task.state === "interrupted").length;
   const title = t("thread.subagents.workTitle");
@@ -93,12 +102,21 @@ function SubagentResults({ tasks, expanded, onToggle }: {
       </span>
       <ChevronRight className={`col-start-4 row-start-1 h-3.5 w-3.5 shrink-0 justify-self-end transition-transform motion-reduce:transition-none ${expanded ? "rotate-90" : ""}`} aria-hidden />
     </button>
-    <div id={rowsId} hidden={!expanded} className={`col-span-full grid-cols-subgrid pb-1 ${expanded ? "grid" : "hidden"}`}>
-      <ol className="col-span-full grid grid-cols-subgrid">
-        {tasks.map((task) => <li key={task.task_id} className="col-span-full grid min-w-0 grid-cols-subgrid">
-          <SubagentTaskButton task={task} surface="archive" />
-        </li>)}
-      </ol>
+    <div className="col-span-full">
+      <DisclosureContent id={rowsId} open={expanded} onExitComplete={release} className="pb-1">
+        <ol
+          hidden={!expanded && !closing}
+          className={
+            !expanded && !closing
+              ? "hidden"
+              : "grid grid-cols-[1rem_minmax(0,1fr)_minmax(6rem,max-content)_3rem] items-center gap-x-2.5"
+          }
+        >
+          {tasks.map((task) => <li key={task.task_id} className="col-span-full grid min-w-0 grid-cols-subgrid">
+            <SubagentTaskButton task={task} surface="archive" />
+          </li>)}
+        </ol>
+      </DisclosureContent>
     </div>
   </section>;
 }

@@ -4,10 +4,12 @@ import { Check, ExternalLink, RefreshCw } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
+import { AnimatedPresencePanel, BlurMorph } from "@/components/ui/motion-primitives";
 import { SettingsGroup, SettingsRow } from "@/components/settings/shared/SettingsControls";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { HoverHint } from "@/components/ui/tooltip";
 import { hasInteractiveUpdateDialog, type ReleaseStatus, type UpdateChannel, type UpdateMethod } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import type { VersionResult } from "@/providers/VersionCheckProvider";
 
 export type VersionInfoProps = {
@@ -45,9 +47,18 @@ export function VersionCheckRowView({
   const refreshIconButton = <HoverHint content={checkLabel}>
     <Button size="icon" variant="ghost" aria-label={checkLabel} onClick={onCheck} disabled={changingChannel}
       className="touch-target-48 h-8 w-8 rounded-full text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground">
-      <RefreshCw className="h-3.5 w-3.5" aria-hidden />
+      <RefreshCw className={cn("h-3.5 w-3.5", checking && "animate-spin motion-reduce:animate-none")} aria-hidden />
     </Button>
   </HoverHint>;
+  const statusKey = checking
+    ? "checking"
+    : hasPendingUpdate && onRequestUpdate
+      ? "pending-update"
+      : available
+        ? `update:${available.latestVersion}:${externalOnly ? "ext" : canOpenDialog ? "dialog" : "guide"}`
+        : result
+          ? `${result.type}:${result.type === "release-status" ? result.state : result.type === "error" ? result.message : ""}`
+          : "idle";
 
   return (
     <SettingsGroup>
@@ -79,7 +90,7 @@ export function VersionCheckRowView({
         {available && !checking && !onRequestUpdate && !externalOnly &&
           <p className="mt-1 text-[12px] font-normal leading-5 text-muted-foreground">{t("settings.about.updateInstructions")}</p>}
       </>}>
-        <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1">
+        <BlurMorph contentKey={statusKey} inline className="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1">
           {(checking || (result && !available)) && <span role="status" aria-atomic="true" className={`inline-flex min-w-0 items-center text-[13px] leading-5 [overflow-wrap:anywhere] ${result?.type === "error" && !checking ? "text-destructive" : "text-muted-foreground"}`}>
             {checking ? <span className="inline-flex items-center gap-1.5 leading-none">
               <LoadingRing className="h-3.5 w-3.5 shrink-0" />
@@ -95,9 +106,9 @@ export function VersionCheckRowView({
           ) : checking ? null : available ? <>
             {(available.releaseUrl || available.pypiUrl) && (
               <a href={available.releaseUrl || available.pypiUrl} target="_blank" rel="noopener noreferrer"
-                className="inline-flex h-8 items-center gap-1 rounded-full ps-3 pe-2.5 text-[13px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                className="group inline-flex h-8 items-center gap-1 rounded-full ps-3 pe-2.5 text-[13px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 {available.releaseUrl ? t("updates.channel.releaseNotes") : "PyPI"}
-                <ExternalLink className="h-3 w-3 shrink-0" aria-hidden />
+                <ExternalLink className="h-3 w-3 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 motion-reduce:transition-none" aria-hidden />
               </a>
             )}
             {canOpenDialog ? (
@@ -108,15 +119,15 @@ export function VersionCheckRowView({
               </Button>
             ) : externalOnly ? refreshIconButton : (
               <Button size="sm" variant="ghost" className={softPillButton} asChild>
-                <a href="https://github.com/HKUDS/nanobot#-install" target="_blank" rel="noopener noreferrer">
-                  {t("settings.about.installationGuide")}<ExternalLink className="ms-1.5 h-3 w-3 shrink-0" aria-hidden />
+                <a href="https://github.com/HKUDS/nanobot#-install" target="_blank" rel="noopener noreferrer" className="group">
+                  {t("settings.about.installationGuide")}<ExternalLink className="ms-1.5 h-3 w-3 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 motion-reduce:transition-none" aria-hidden />
                 </a>
               </Button>
             )}
           </> : result?.type === "up-to-date" ? refreshIconButton : (
             <Button size="sm" variant="ghost" className={softPillButton} onClick={onCheck} disabled={changingChannel}>{checkLabel}</Button>
           )}
-        </div>
+        </BlurMorph>
       </SettingsRow>
       {releaseStatus && onChangeChannel && <div>
         <SettingsRow title={<>
@@ -130,11 +141,11 @@ export function VersionCheckRowView({
             disabled={!canChangeChannel || changingChannel || checking}
             label={t("updates.channel.receivePreview")} aria-describedby={previewHelp} />
         </SettingsRow>
-        {(changingChannel || channelError) && (
+        <AnimatedPresencePanel open={Boolean(changingChannel || channelError)}>
           <p role="status" className={`settings-list-inset pb-3 text-[12px] leading-5 ${channelError ? "text-destructive" : "text-muted-foreground"}`}>
             {changingChannel ? t("updates.channel.saving") : channelError}
           </p>
-        )}
+        </AnimatedPresencePanel>
       </div>}
     </SettingsGroup>
   );

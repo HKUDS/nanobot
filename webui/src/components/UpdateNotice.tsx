@@ -29,10 +29,10 @@ export function UpdateNotice({ version, collapsed = false, placement = "sidebar"
   const tooltipSide = inTopBar ? "bottom" : "right";
   const button = <Button type="button" variant="ghost" aria-label={label} onClick={directUpdate}
     className={cn(
-      "touch-target h-8 min-w-0 gap-2 rounded-control text-blue-600 shadow-none hover:bg-blue-500/[0.08] data-[state=open]:bg-blue-500/[0.08] focus-visible:ring-blue-500 dark:text-blue-400 dark:hover:bg-blue-400/10 dark:data-[state=open]:bg-blue-400/10",
+      "group touch-target h-8 min-w-0 gap-2 rounded-control text-blue-600 shadow-none hover:bg-blue-500/[0.08] data-[state=open]:bg-blue-500/[0.08] focus-visible:ring-blue-500 dark:text-blue-400 dark:hover:bg-blue-400/10 dark:data-[state=open]:bg-blue-400/10",
       inTopBar ? "host-no-drag h-7 w-7 p-0" : collapsed ? "w-8 p-0" : "w-full justify-start px-2 text-[13px] font-medium",
     )}>
-    <Download className="h-4 w-4 shrink-0" aria-hidden />
+    <Download className="h-4 w-4 shrink-0 transition-transform duration-150 motion-safe:group-hover:translate-y-0.5" aria-hidden />
     {!collapsed && <span className="truncate">{methodLabel ?? t("settings.about.updateNotice")}</span>}
   </Button>;
 

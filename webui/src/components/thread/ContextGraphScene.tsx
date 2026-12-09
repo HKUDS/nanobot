@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { useReducedMotion } from "motion/react";
 import { Maximize2, Minimize2, X } from "@/icons";
 import { useTranslation } from "react-i18next";
+import { BlurMorph } from "@/components/ui/motion-primitives";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { hasKeyboardFocusIntent } from "@/lib/focus-modality";
@@ -274,12 +275,14 @@ export const ContextGraphScene = memo(function ContextGraphScene({ graph, epoch,
     }}>
     <span ref={paletteProbe} aria-hidden className="invisible absolute bg-background text-muted-foreground" />
     {onClose && <button type="button" onClick={onClose} aria-label={t("common.close")}
-      className="absolute left-2 top-2 z-10 flex size-9 items-center justify-center rounded-full bg-background/90 text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      className="absolute left-2 top-2 z-10 flex size-9 items-center justify-center rounded-full bg-background/90 text-muted-foreground transition-[background-color,transform] duration-150 hover:bg-muted motion-safe:active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
       <X size={15} />
     </button>}
     {onExpand && <button type="button" onClick={onExpand} aria-label={t(expanded ? "thread.composer.context.collapse" : "thread.composer.context.expand")}
-      className="absolute right-2 top-2 z-10 flex size-9 items-center justify-center rounded-full bg-background/90 text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-      {expanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+      className="absolute right-2 top-2 z-10 flex size-9 items-center justify-center rounded-full bg-background/90 text-muted-foreground transition-[background-color,transform] duration-150 hover:bg-muted motion-safe:active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <BlurMorph contentKey={expanded ? "min" : "max"} variant="icon">
+        {expanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+      </BlurMorph>
     </button>}
     {!graph.nodes.length && !frame.nodes.length && <p className="absolute inset-0 flex items-center justify-center px-6 text-center text-xs text-muted-foreground">{t("thread.composer.context.noFiles")}</p>}
     <canvas ref={canvas} aria-hidden="true" className="absolute inset-0 size-full" />

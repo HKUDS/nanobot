@@ -1,5 +1,7 @@
 import type { ModelOptionsControlProps } from "@/components/thread/ModelOptionsControl";
 import { LoadingRing } from "@/components/ui/loading-ring";
+import { AnimatedPresencePanel, BlurMorph, RollingNumber, useMotionAllowed } from "@/components/ui/motion-primitives";
+import { AnimatePresence, motion } from "motion/react";
 import { pastedFilePath, PastedPathRange, type LocalAttachment } from "../../../../packages/client-events/attachments";
 import {
   AttachIcon,
@@ -255,13 +257,13 @@ function VoiceRecordingMeter({
         {levels.map((height, index) => (
           <span
             key={index}
-            className="w-[2px] rounded-full bg-current opacity-85"
+            className="w-[2px] rounded-full bg-current opacity-85 transition-[height] duration-100 ease-out motion-reduce:transition-none"
             style={{ height }}
           />
         ))}
       </span>
       <span className="min-w-[2.1rem] text-right text-[12px] font-medium tabular-nums text-muted-foreground">
-        {elapsedLabel}
+        <RollingNumber value={elapsedLabel} />
       </span>
     </div>
   );
@@ -749,6 +751,7 @@ export function ThreadComposer({
     };
   }, [placeholder, resolvedPlaceholder, compactControls, readingTextSize, customReadingTextSize]);
 
+  const motionAllowed = useMotionAllowed();
   const { images, enqueue, addLocal, remove, clear, restoreReadyImages, encoding: encodingFiles, full } =
     useAttachedImages({ ingressLimits });
   const encoding = encodingFiles || pathInspection !== null;
@@ -2068,53 +2071,65 @@ export function ThreadComposer({
             className="flex flex-wrap items-start gap-2 px-3 pt-3"
             aria-label={t("thread.composer.attachImage")}
           >
-            {images.map((img) => (
-              <AttachmentChip
-                key={img.id}
-                image={img}
-                labelRemove={t("thread.composer.remove")}
-                labelEncoding={t("thread.composer.encoding")}
-                normalizedHint={(orig, current) =>
-                  t("thread.composer.normalizedSizeHint", {
-                    orig: formatBytes(orig),
-                    current: formatBytes(current),
-                  })
-                }
-                formatError={(reason) => reason === "too_large"
-                  ? formatUploadTooLarge(img.file.size, img.kind === "video" ? MAX_VIDEO_BYTES : maxFileBytes)
-                  : formatRejection(reason)}
-                onRemove={() => removeChip(img.id)}
-                onKeyDown={onChipKey(img.id)}
-                registerRef={(el) => {
-                  if (el) chipRefs.current.set(img.id, el);
-                  else chipRefs.current.delete(img.id);
-                }}
-              />
-            ))}
+            <AnimatePresence mode="popLayout" initial={false}>
+              {images.map((img) => (
+                <motion.div
+                  key={img.id}
+                  layout={motionAllowed ? "position" : false}
+                  initial={motionAllowed ? { opacity: 0, scale: 0.94 } : false}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={motionAllowed ? { opacity: 0, scale: 0.9 } : undefined}
+                  transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+                >
+                  <AttachmentChip
+                    image={img}
+                    labelRemove={t("thread.composer.remove")}
+                    labelEncoding={t("thread.composer.encoding")}
+                    normalizedHint={(orig, current) =>
+                      t("thread.composer.normalizedSizeHint", {
+                        orig: formatBytes(orig),
+                        current: formatBytes(current),
+                      })
+                    }
+                    formatError={(reason) => reason === "too_large"
+                      ? formatUploadTooLarge(img.file.size, img.kind === "video" ? MAX_VIDEO_BYTES : maxFileBytes)
+                      : formatRejection(reason)}
+                    onRemove={() => removeChip(img.id)}
+                    onKeyDown={onChipKey(img.id)}
+                    registerRef={(el) => {
+                      if (el) chipRefs.current.set(img.id, el);
+                      else chipRefs.current.delete(img.id);
+                    }}
+                  />
+                </motion.div>
+              ))}
+            </AnimatePresence>
           </div>
         ) : null}
-        {normalizedQuotedContext ? (
-          <div
-            className="mx-3 mt-3 flex min-w-0 items-start gap-2 border-l-2 border-muted-foreground/25 pl-3 pr-1 text-muted-foreground"
-            aria-label={t("thread.composer.quotedContext")}
-          >
-            <Quote className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-            <p className="line-clamp-2 min-w-0 flex-1 text-reading-small">
-              {normalizedQuotedContext}
-            </p>
-            <button
-              type="button"
-              className="touch-target -mr-1 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              aria-label={t("thread.composer.removeQuotedContext")}
-              onClick={() => {
-                onQuotedContextChange?.(null);
-                requestAnimationFrame(() => textareaRef.current?.focus());
-              }}
+        <AnimatedPresencePanel open={Boolean(normalizedQuotedContext)}>
+          {normalizedQuotedContext ? (
+            <div
+              className="mx-3 mt-3 flex min-w-0 items-start gap-2 border-l-2 border-muted-foreground/25 pl-3 pr-1 text-muted-foreground"
+              aria-label={t("thread.composer.quotedContext")}
             >
-              <X className="h-3.5 w-3.5" aria-hidden />
-            </button>
-          </div>
-        ) : null}
+              <Quote className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+              <p className="line-clamp-2 min-w-0 flex-1 text-reading-small">
+                {normalizedQuotedContext}
+              </p>
+              <button
+                type="button"
+                className="touch-target -mr-1 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                aria-label={t("thread.composer.removeQuotedContext")}
+                onClick={() => {
+                  onQuotedContextChange?.(null);
+                  requestAnimationFrame(() => textareaRef.current?.focus());
+                }}
+              >
+                <X className="h-3.5 w-3.5" aria-hidden />
+              </button>
+            </div>
+          ) : null}
+        </AnimatedPresencePanel>
         <div
           className="thread-composer-input relative min-w-0"
           data-expandable={expandable || undefined}
@@ -2257,7 +2272,9 @@ export function ThreadComposer({
                       onClick={toggleDraftSize}
                       className="thread-composer-action thread-composer-round-action touch-target h-[var(--composer-action-size)] w-[var(--composer-action-size)] shrink-0 rounded-xl text-muted-foreground hover:text-foreground"
                     >
-                      {draftExpanded ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+                      <BlurMorph contentKey={draftExpanded ? "min" : "max"} variant="icon">
+                        {draftExpanded ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+                      </BlurMorph>
                     </Button>
                   </TooltipTrigger>
                   <TooltipContent>{draftResizeLabel}</TooltipContent>

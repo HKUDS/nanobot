@@ -7,6 +7,7 @@ import { SubagentTaskButton, useSubagentTasks } from "@/components/thread/Subage
 import { Button } from "@/components/ui/button";
 import { HoverHint } from "@/components/ui/hover-hint";
 import { LoadingRing } from "@/components/ui/loading-ring";
+import { AnimatedPresencePanel, BlurMorph } from "@/components/ui/motion-primitives";
 import { isActiveSubagentTask, type ObservedSubagentTask } from "@/lib/subagent-tasks";
 import { useSubagentActivity } from "@/components/thread/useSubagentActivity";
 
@@ -271,21 +272,27 @@ function TaskTree({ tasks, maxHeight }: { tasks: ObservedSubagentTask[]; maxHeig
               className="h-11 w-11 shrink-0 rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive motion-reduce:transition-none sm:h-9 sm:w-9"
               aria-label={t("thread.subagents.stopTask", { label: task.label })} aria-busy={context.stoppingId === task.task_id}
               disabled={context.stoppingId !== null} onClick={() => void context.stop(task)}>
-              {context.stoppingId === task.task_id ? <LoadingRing className="h-3.5 w-3.5" /> : <StopIcon className="h-3.5 w-3.5" fill="currentColor" aria-hidden />}
+              <BlurMorph contentKey={context.stoppingId === task.task_id ? "stopping" : "stop"} variant="icon">
+                {context.stoppingId === task.task_id ? <LoadingRing className="h-3.5 w-3.5" /> : <StopIcon className="h-3.5 w-3.5" fill="currentColor" aria-hidden />}
+              </BlurMorph>
             </Button>
           </HoverHint> : null}
         </div>
-        {isActiveSubagentTask(task) && task.tool_events.length ? <ul className="ml-[21px] mr-2 space-y-1 border-l border-border/60 pb-2 pl-4 text-[11px] leading-4 text-muted-foreground">
-          {task.tool_events.map((tool, index) => <li key={`${index}:${tool.name}`} className="flex min-h-5 min-w-0 items-center gap-2">
-            {tool.status === "error" ? <ErrorTaskIcon className="h-3 w-3 shrink-0 text-destructive" aria-hidden />
-              : <span className="h-1 w-1 shrink-0 rounded-full bg-current opacity-50" aria-hidden />}
-            <span className="truncate font-mono">{tool.name}</span>
-          </li>)}
-        </ul> : null}
-        {task.error ? <p className="ml-[38px] line-clamp-2 break-words pb-2 pr-3 text-xs leading-5 text-destructive">{task.error}</p>
-          : task.state === "done" && task.result ? <div className="ml-[38px] min-w-0 pb-2 pr-3">
-            <MarkdownText className="text-muted-foreground [--text-reading-size:0.75rem]">{task.result}</MarkdownText>
-          </div> : null}
+        <AnimatedPresencePanel open={Boolean(isActiveSubagentTask(task) && task.tool_events.length)}>
+          {isActiveSubagentTask(task) && task.tool_events.length ? <ul className="ml-[21px] mr-2 space-y-1 border-l border-border/60 pb-2 pl-4 text-[11px] leading-4 text-muted-foreground">
+            {task.tool_events.map((tool, index) => <li key={`${index}:${tool.name}`} className="flex min-h-5 min-w-0 items-center gap-2">
+              {tool.status === "error" ? <ErrorTaskIcon className="h-3 w-3 shrink-0 text-destructive" aria-hidden />
+                : <span className="h-1 w-1 shrink-0 rounded-full bg-current opacity-50" aria-hidden />}
+              <span className="truncate font-mono">{tool.name}</span>
+            </li>)}
+          </ul> : null}
+        </AnimatedPresencePanel>
+        <AnimatedPresencePanel open={Boolean(task.error || (task.state === "done" && task.result))}>
+          {task.error ? <p className="ml-[38px] line-clamp-2 break-words pb-2 pr-3 text-xs leading-5 text-destructive">{task.error}</p>
+            : task.state === "done" && task.result ? <div className="ml-[38px] min-w-0 pb-2 pr-3">
+              <MarkdownText className="text-muted-foreground [--text-reading-size:0.75rem]">{task.result}</MarkdownText>
+            </div> : null}
+        </AnimatedPresencePanel>
       </li>)}
     </ol>
     {context.stopError ? <p role="alert" className="px-3 pt-2 text-xs text-destructive">{context.stopError}</p> : null}

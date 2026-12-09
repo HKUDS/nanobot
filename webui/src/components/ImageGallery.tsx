@@ -125,7 +125,10 @@ export function ImageThumbnail({ image, size = "large", frame, onOpen, label, ov
       onLoad?.({ width: naturalWidth, height: naturalHeight });
     }}
     onError={() => { setFailed(true); onError?.(); }}
-    className={cn("block w-full object-contain text-transparent", frame ? "h-full" : "h-auto max-h-[22rem]")} />
+    className={cn(
+      "block w-full object-contain text-transparent transition-transform duration-200 ease-out motion-safe:group-hover:scale-[1.03]",
+      frame ? "h-full" : "h-auto max-h-[22rem]",
+    )} />
     : <span className={cn("flex items-center justify-center gap-2 px-3 text-xs text-muted-foreground", frame ? "h-full" : "min-h-24 py-5")}
       aria-label={image.name ? `${unavailable}: ${image.name}` : unavailable} title={image.name}>
       <ImageIcon className="h-4 w-4 shrink-0" aria-hidden />
@@ -134,7 +137,7 @@ export function ImageThumbnail({ image, size = "large", frame, onOpen, label, ov
   if (!onOpen || ((!image.url || failed) && !overlay)) return <span id={image.referenceId} tabIndex={image.referenceId ? -1 : undefined} className={classes} style={style}>{content}{edgeOverlay}</span>;
   return <button id={image.referenceId} type="button" onClick={onOpen} style={style}
     aria-label={label ?? (image.name ? `${t("lightbox.open")}: ${image.name}` : t("lightbox.open"))}
-    className={cn(classes, "cursor-zoom-in p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background")}>
+    className={cn(classes, "group cursor-zoom-in p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background")}>
     {content}
     {overlay ? <span className="absolute inset-0 flex items-center justify-center bg-black/45 text-xl font-medium text-white" aria-hidden>{overlay}</span> : null}
     {edgeOverlay}

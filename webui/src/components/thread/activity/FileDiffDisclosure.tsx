@@ -2,7 +2,8 @@ import { memo, useCallback, useId, useMemo, useState, type ReactNode } from "rea
 import { useTranslation } from "react-i18next";
 
 import { DisclosureContent } from "@/components/ui/disclosure";
-import { ChevronDown, ChevronRight, ChevronUp, ExternalLink } from "@/icons";
+import { BlurMorph } from "@/components/ui/motion-primitives";
+import { ChevronDown, ChevronRight, ExternalLink } from "@/icons";
 import { codeLanguageFromPath } from "@/lib/code-language";
 import { hasRenderableFileDiff, parseRenderableFileDiff } from "@/lib/file-diff";
 import type { FileEditDisplayMode } from "@/lib/local-preferences";
@@ -108,7 +109,7 @@ const FileDiffBody = memo(function FileDiffBody({ text, truncated, previewPath, 
       data-testid="file-edit-diff"
     >
       <HighlightedDiff language={language} text={text} diff={renderableDiff} lineLimit={lineLimit} />
-      {hiddenLineCount > 0 ? (
+      {hiddenLineCount > 0 || (expandedLines && shouldLimitLines) ? (
         <div className="border-t border-border/45 bg-muted/30 px-2 py-1">
           <button
             type="button"
@@ -117,30 +118,24 @@ const FileDiffBody = memo(function FileDiffBody({ text, truncated, previewPath, 
               "text-muted-foreground transition-colors hover:bg-muted/65 hover:text-foreground",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
             )}
-            data-testid="file-edit-diff-expand-lines"
-            onClick={() => setExpandedLines(true)}
+            data-testid={hiddenLineCount > 0 ? "file-edit-diff-expand-lines" : "file-edit-diff-collapse-lines"}
+            onClick={() => setExpandedLines(hiddenLineCount > 0)}
           >
-            <ChevronDown className="h-3 w-3" aria-hidden />
-            {t("message.fileEditShowMoreLines", {
-              count: hiddenLineCount,
-              defaultValue: "Show {{count}} more lines",
-            })}
-          </button>
-        </div>
-      ) : expandedLines && shouldLimitLines ? (
-        <div className="border-t border-border/45 bg-muted/30 px-2 py-1">
-          <button
-            type="button"
-            className={cn(
-              "inline-flex items-center gap-1 rounded px-1 py-0.5 text-[11px] font-medium",
-              "text-muted-foreground transition-colors hover:bg-muted/65 hover:text-foreground",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            )}
-            data-testid="file-edit-diff-collapse-lines"
-            onClick={() => setExpandedLines(false)}
-          >
-            <ChevronUp className="h-3 w-3" aria-hidden />
-            {t("message.fileEditShowFewerLines")}
+            <ChevronDown
+              className={cn(
+                "h-3 w-3 transition-transform duration-200 motion-reduce:transition-none",
+                hiddenLineCount === 0 && "rotate-180",
+              )}
+              aria-hidden
+            />
+            <BlurMorph contentKey={hiddenLineCount > 0 ? "expand" : "collapse"}>
+              {hiddenLineCount > 0
+                ? t("message.fileEditShowMoreLines", {
+                    count: hiddenLineCount,
+                    defaultValue: "Show {{count}} more lines",
+                  })
+                : t("message.fileEditShowFewerLines")}
+            </BlurMorph>
           </button>
         </div>
       ) : null}

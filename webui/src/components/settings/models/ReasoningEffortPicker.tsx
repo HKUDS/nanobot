@@ -1,9 +1,12 @@
 import { useRef, useState } from "react";
+import { motion } from "motion/react";
 import { Check } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { ComboboxOption, useComboboxNavigation } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
+import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
+import { useMotionAllowed } from "@/components/ui/motion-primitives";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { useProviderModelCatalog } from "@/hooks/useProviderModelCatalog";
 import { reasoningEffortValues } from "@/lib/provider-model-catalog";
@@ -22,6 +25,7 @@ export function ReasoningEffortPicker({ token, provider, model, savedValues, val
   onSelect?: () => void;
 }) {
   const { t } = useTranslation();
+  const motionAllowed = useMotionAllowed();
   const [open, setOpen] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const typing = useRef(false);
@@ -98,7 +102,16 @@ export function ReasoningEffortPicker({ token, provider, model, savedValues, val
             <ComboboxOption key={effort} {...navigation.getOptionProps(effort)}
               className="flex items-center justify-between gap-2 px-3 py-2 text-[13px]">
               <span>{effort === DEFAULT_VALUE ? t("settings.values.default") : effort}</span>
-              {effort === (value || DEFAULT_VALUE) ? <Check className="h-4 w-4" aria-hidden /> : null}
+              {effort === (value || DEFAULT_VALUE) ? (
+                <motion.span
+                  initial={motionAllowed ? { scale: 0.45, opacity: 0 } : false}
+                  animate={{ scale: 1, opacity: 1 }}
+                  transition={MOTION_SPRINGS.bouncy}
+                  className="inline-flex shrink-0"
+                >
+                  <Check className="h-4 w-4" aria-hidden />
+                </motion.span>
+              ) : null}
             </ComboboxOption>
           ))}
         </div>

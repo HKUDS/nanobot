@@ -1,7 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from "react";
-import { LayoutGroup, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
+import { RollingNumber, useMotionAllowed } from "@/components/ui/motion-primitives";
 import { cn } from "@/lib/utils";
 import { formatTurnLatency } from "@/lib/format-time";
 import type { ContextGraph, ContextSnapshot } from "@/lib/types";
@@ -28,6 +30,7 @@ export function ContextInspector({ context, rounds, snapshots, onOpenFile, sideb
   const { t, i18n } = useTranslation();
   const panelId = useId();
   const reducedMotion = useReducedMotion();
+  const motionAllowed = useMotionAllowed();
   const layoutId = reducedMotion ? undefined : panelId;
   const [expanded, setExpanded] = useState(false);
   const [replay, setReplay] = useState<{ frames: readonly ContextSnapshot[]; index: number; startedAt: number; interval: number } | null>(null);
@@ -70,23 +73,41 @@ export function ContextInspector({ context, rounds, snapshots, onOpenFile, sideb
     <div onPointerEnter={() => setMeterHover(true)} onPointerLeave={() => setMeterHover(false)} className={cn(surface, "relative flex h-14 min-w-0 flex-1 items-center gap-4 px-4")}>
       <div className="flex h-11 flex-1 items-center">
         <div role="progressbar" aria-label={t("thread.composer.context.contextTitle")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={used === null ? undefined : Math.round(used)} className="relative h-1.5 w-full overflow-hidden rounded-full bg-muted">
-          <span className="absolute inset-0 origin-left rounded-full bg-muted-foreground/45 transition-transform duration-150 motion-reduce:transition-none ease-out" style={{ transform: `scaleX(${(used ?? 0) / 100})` }} />
-          <span className="absolute inset-0 origin-left rounded-full bg-orange-500 transition-transform duration-150 motion-reduce:transition-none ease-out" style={{ transform: `scaleX(${cachedWidth / 100})` }} />
+          <span className="absolute inset-0 origin-left rounded-full bg-muted-foreground/45 transition-transform [transition-duration:250ms] [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none" style={{ transform: `scaleX(${(used ?? 0) / 100})` }} />
+          <span className="absolute inset-0 origin-left rounded-full bg-orange-500 transition-transform [transition-duration:250ms] [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none" style={{ transform: `scaleX(${cachedWidth / 100})` }} />
         </div>
       </div>
-      <span className="text-sm tabular-nums">{used === null ? "-" : `${estimated ? "≈" : ""}${Math.round(used)}%`}</span>
-      {meterHover && (hasTokenUsage || cached !== undefined || duration !== undefined || replay !== null) && <div className="pointer-events-none absolute bottom-full right-0 z-20 mb-2 min-w-48 rounded-xl bg-popover px-3 py-2.5 font-sans text-xs font-normal leading-5 shadow-lg">
-        <dl className="grid grid-cols-[auto_auto] items-baseline gap-x-6 gap-y-1">
-          {hasTokenUsage && <><dt className="whitespace-nowrap text-muted-foreground">{t("thread.composer.context.panelTitle")}</dt><dd className="whitespace-nowrap text-right tabular-nums text-popover-foreground">{t("thread.composer.context.tokenUsage", {
-            used: tokens === undefined ? "-" : `${estimated ? "≈" : ""}${tokenNumbers.format(tokens / 1000)}k`,
-            limit: windowTokens ? `${tokenNumbers.format(windowTokens / 1000)}k` : "-",
-          })}</dd></>}
-          {cached !== undefined && !!input && <><dt className="text-muted-foreground">{t("thread.composer.context.cacheHitRate")}</dt><dd className="whitespace-nowrap text-right tabular-nums text-popover-foreground">{Math.round(cached / input * 100)}%</dd></>}
-          {duration !== undefined && <><dt className="text-muted-foreground">{t("thread.composer.context.duration")}</dt><dd className="whitespace-nowrap text-right tabular-nums text-popover-foreground">{formatTurnLatency(duration)}</dd></>}
-          {replay && <><dt className="text-muted-foreground">{t("thread.composer.context.history")}</dt>
-            <dd className="text-right tabular-nums text-muted-foreground">{replay.index + 1}/{replay.frames.length}</dd></>}
-        </dl>
-      </div>}
+      <span className="text-sm tabular-nums">
+        {used === null ? "-" : (
+          <RollingNumber
+            value={`${estimated ? "≈" : ""}${Math.round(used)}%`}
+            numericValue={Math.round(used)}
+          />
+        )}
+      </span>
+      <AnimatePresence>
+        {meterHover && (hasTokenUsage || cached !== undefined || duration !== undefined || replay !== null) ? (
+          <motion.div
+            key="context-meter-breakdown"
+            initial={motionAllowed ? { opacity: 0, y: 6, scale: 0.96 } : false}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={motionAllowed ? { opacity: 0, y: 4, scale: 0.96 } : undefined}
+            transition={MOTION_SPRINGS.snappy}
+            className="pointer-events-none absolute bottom-full right-0 z-20 mb-2 min-w-48 origin-bottom-right rounded-xl bg-popover px-3 py-2.5 font-sans text-xs font-normal leading-5 shadow-lg"
+          >
+            <dl className="grid grid-cols-[auto_auto] items-baseline gap-x-6 gap-y-1">
+              {hasTokenUsage && <><dt className="whitespace-nowrap text-muted-foreground">{t("thread.composer.context.panelTitle")}</dt><dd className="whitespace-nowrap text-right tabular-nums text-popover-foreground">{t("thread.composer.context.tokenUsage", {
+                used: tokens === undefined ? "-" : `${estimated ? "≈" : ""}${tokenNumbers.format(tokens / 1000)}k`,
+                limit: windowTokens ? `${tokenNumbers.format(windowTokens / 1000)}k` : "-",
+              })}</dd></>}
+              {cached !== undefined && !!input && <><dt className="text-muted-foreground">{t("thread.composer.context.cacheHitRate")}</dt><dd className="whitespace-nowrap text-right tabular-nums text-popover-foreground">{Math.round(cached / input * 100)}%</dd></>}
+              {duration !== undefined && <><dt className="text-muted-foreground">{t("thread.composer.context.duration")}</dt><dd className="whitespace-nowrap text-right tabular-nums text-popover-foreground">{formatTurnLatency(duration)}</dd></>}
+              {replay && <><dt className="text-muted-foreground">{t("thread.composer.context.history")}</dt>
+                <dd className="text-right tabular-nums text-muted-foreground">{replay.index + 1}/{replay.frames.length}</dd></>}
+            </dl>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
     </div>
     <ContextReplayButton disabled={replay !== null || snapshots.length < 2}
       onPlay={() => {

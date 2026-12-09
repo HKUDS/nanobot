@@ -1,9 +1,12 @@
 import { Check, ChevronDown, Info, Trash2, TriangleAlert, type IconComponent } from "@/icons";
 import { createContext, isValidElement, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
 
+import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
+import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
+import { BlurMorph } from "@/components/ui/motion-primitives";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useThreadVisibility } from "@/hooks/useThreadVisibility";
 import "./toast.css";
@@ -139,11 +142,16 @@ function ToastCard({ notice, step, paused, unavailable, onAction, onSecondaryAct
           onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) onFocusChange?.(false); }}
           data-toast-tone={tone}
           data-toast-timed={persistent ? "false" : "true"}
+          data-toast-has-action={action ? "true" : undefined}
         >
-          {customIcon ?? <Icon aria-hidden="true" size={15} className={`shrink-0${iconClassName ? ` ${iconClassName}` : ""}`} />}
+          <BlurMorph contentKey={`${tone}-${step}`} variant="icon" className="shrink-0">
+            {customIcon ?? <Icon aria-hidden="true" size={15} className={`shrink-0${iconClassName ? ` ${iconClassName}` : ""}`} />}
+          </BlurMorph>
           <div id={statusId} role={tone === "error" ? "alert" : "status"} className="min-w-0 truncate text-sm leading-5">
-            <span className={detail ? "text-muted-foreground" : "font-medium"}>{message}</span>
-            {detail && <><span className="inline-block w-1.5"> </span><span className="font-medium">{detail}</span></>}
+            <span key={step} className={step > 0 ? "toast-step-update" : undefined}>
+              <span className={detail ? "text-muted-foreground" : "font-medium"}>{message}</span>
+              {detail && <><span className="inline-block w-1.5"> </span><span className="font-medium">{detail}</span></>}
+            </span>
           </div>
           {details && (
             <PopoverTrigger asChild>
@@ -327,7 +335,14 @@ export function ToastProvider({ children, scopeKey }: { children: ReactNode; sco
     else if (reason === "expired") current.onExpire?.();
   }, [live]);
   const cards = [...live.values()].map((entry) => (
-    <TimedToast key={entry.id} entry={entry} finish={finish} update={update} dismiss={dismiss} />
+    <motion.div
+      key={entry.id}
+      layout="position"
+      transition={MOTION_SPRINGS.smooth}
+      className="max-w-full"
+    >
+      <TimedToast entry={entry} finish={finish} update={update} dismiss={dismiss} />
+    </motion.div>
   ));
   return <ToastContext.Provider value={show}>
     {scopeKey === undefined ? <>{children}<ToastViewport>{cards}</ToastViewport></>

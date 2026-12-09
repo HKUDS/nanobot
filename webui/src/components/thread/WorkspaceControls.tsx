@@ -1,4 +1,7 @@
 import { IconSearchField, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
+import { motion } from "motion/react";
+import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
+import { BlurMorph, useMotionAllowed } from "@/components/ui/motion-primitives";
 import "./workspace-controls.css";
 
 import {
@@ -43,13 +46,27 @@ function WorkspaceFavoriteButton({ path, pinned, busy, onToggle }: {
   path: string; pinned: boolean; busy: boolean; onToggle: () => void;
 }) {
   const { t } = useTranslation();
+  const motionAllowed = useMotionAllowed();
+  const interacted = useRef(false);
   const label = t(pinned ? "workspace.picker.unpin" : "workspace.picker.pin", { name: projectNameFromPath(path) });
+  const icon = <Star className={cn("h-3.5 w-3.5 transition-colors duration-150", pinned && "fill-current text-foreground")} />;
   return (
     <HoverHint content={label}>
       <button type="button" aria-label={label} aria-pressed={pinned} disabled={busy}
-        onMouseDown={event => event.preventDefault()} onClick={onToggle}
-        className="workspace-picker-favorite touch-target absolute right-1 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-control text-muted-foreground outline-none hover:bg-foreground/[0.055] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none">
-        <Star className={cn("h-3.5 w-3.5", pinned && "fill-current text-foreground")} />
+        onMouseDown={event => event.preventDefault()}
+        onClick={() => { interacted.current = true; onToggle(); }}
+        className="workspace-picker-favorite touch-target absolute right-1 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-control text-muted-foreground outline-none transition-[color,background-color,transform] duration-150 hover:bg-foreground/[0.055] hover:text-foreground motion-safe:active:scale-90 focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none">
+        {motionAllowed ? (
+          <motion.span
+            key={pinned ? "pinned" : "unpinned"}
+            initial={interacted.current ? { scale: pinned ? 0.65 : 0.85 } : false}
+            animate={{ scale: 1 }}
+            transition={MOTION_SPRINGS.bouncy}
+            className="inline-flex items-center justify-center"
+          >
+            {icon}
+          </motion.span>
+        ) : icon}
       </button>
     </HoverHint>
   );
@@ -869,8 +886,12 @@ export function WorkspaceAccessMenu({
                     ? cn("text-orange-600 hover:text-orange-700 dark:text-orange-300 dark:hover:text-orange-200", open && "text-orange-700 dark:text-orange-200")
                     : cn("text-muted-foreground hover:text-foreground", open && "text-foreground"),
                 )}>
-                <AccessIcon className="h-3.5 w-3.5 shrink-0" />
-                <span className="min-w-0 truncate">{label}</span>
+                <BlurMorph contentKey={scope.access_mode} variant="icon" className="shrink-0">
+                  <AccessIcon className="h-3.5 w-3.5 shrink-0" />
+                </BlurMorph>
+                <BlurMorph contentKey={scope.access_mode} className="min-w-0 max-w-full justify-start">
+                  <span className="min-w-0 truncate">{label}</span>
+                </BlurMorph>
                 <ChevronRight className={cn("h-3 w-3 shrink-0 opacity-75 transition-transform duration-150 ease-out motion-reduce:transition-none", open && "-rotate-90")} aria-hidden />
                 <span id={descriptionId} className="sr-only">{description}</span>
               </button>

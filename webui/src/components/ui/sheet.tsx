@@ -104,7 +104,7 @@ const SheetContent = React.forwardRef<
         {showCloseButton ? (
           <DialogPrimitive.Close
             className={cn(
-              "absolute right-2 top-2 grid size-10 place-items-center rounded-full opacity-70 ring-offset-background transition-opacity",
+              "icon-action absolute right-2 top-2 grid size-10 place-items-center rounded-full opacity-70 ring-offset-background transition-[opacity,scale] duration-150 motion-reduce:transition-none",
               "hover:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
               "disabled:pointer-events-none",
               closeButtonClassName,

@@ -1,7 +1,10 @@
 import { useEffect, useId, useMemo, useRef } from "react";
+import { motion } from "motion/react";
 import { PlusLargeIcon } from "@/icons";
 import { useTranslation } from "react-i18next";
 import { ProviderIcon } from "@/components/settings/shared/ProviderIcon";
+import { MOTION_EASE } from "@/components/ui/motion-presets";
+import { AnimatedPresencePanel, useMotionAllowed } from "@/components/ui/motion-primitives";
 import { TruncatedLabelsHint } from "@/components/ui/truncated-text-tooltip";
 import { IconSearchField, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
 import { ComboboxOption, useComboboxNavigation } from "@/components/ui/combobox";
@@ -54,6 +57,7 @@ export function ProviderSearchList({ providers, showBrandLogos, query, onQueryCh
 }) {
   const { t } = useTranslation();
   const mobile = useMediaQuery("(max-width: 639px)");
+  const motionAllowed = useMotionAllowed();
   const inputRef = useRef<HTMLInputElement>(null);
   const groupId = useId();
   useEffect(() => {
@@ -93,7 +97,14 @@ export function ProviderSearchList({ providers, showBrandLogos, query, onQueryCh
       className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-3 scrollbar-thin scrollbar-track-transparent">
       <div className="space-y-4">
         {groups.map((group) => (
-          <div key={group.id} role="group" aria-labelledby={`${groupId}-${group.id}`}>
+          <motion.div
+            key={group.id}
+            role="group"
+            aria-labelledby={`${groupId}-${group.id}`}
+            initial={motionAllowed ? { opacity: 0, y: 4 } : false}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.16, ease: MOTION_EASE }}
+          >
             <div id={`${groupId}-${group.id}`} className="px-2 pb-1 text-[11px] font-medium text-muted-foreground sm:px-3">
               {t(group.labelKey, { defaultValue: group.label })}
             </div>
@@ -105,12 +116,14 @@ export function ProviderSearchList({ providers, showBrandLogos, query, onQueryCh
                 <TruncatedLabelsHint><span className="min-w-0 flex-1 truncate"><SearchMark text={provider.label} query={search.query} /></span></TruncatedLabelsHint>
               </ComboboxOption>)}
             </div>
-          </div>
+          </motion.div>
         ))}
       </div>
-      {filtered.length === 0 ? <p className="px-3 py-12 text-center text-sm text-muted-foreground">
-        {t("settings.providers.noMatches", { defaultValue: "No matching providers" })}
-      </p> : null}
+      <AnimatedPresencePanel open={filtered.length === 0}>
+        <p className="px-3 py-12 text-center text-sm text-muted-foreground">
+          {t("settings.providers.noMatches", { defaultValue: "No matching providers" })}
+        </p>
+      </AnimatedPresencePanel>
     </div>
     <div className="shrink-0 overflow-y-auto border-t border-border/50 px-5 py-3 scrollbar-thin scrollbar-track-transparent">
       <button type="button" onClick={onCustom}

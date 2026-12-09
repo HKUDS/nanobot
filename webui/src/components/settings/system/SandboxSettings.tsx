@@ -8,6 +8,7 @@ import { SettingsGroup, SettingsRow, SettingsSectionTitle, StatusPill } from "@/
 import { SettingsAdvancedOptions } from "@/components/settings/shared/SettingsFeature";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { AnimatedPresencePanel, BlurMorph } from "@/components/ui/motion-primitives";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { checkSandboxSettings } from "@/lib/api";
@@ -102,15 +103,23 @@ export function SandboxSettings({ settings, state, client, isRestarting, childre
       </SettingsRow>
       <div className="settings-list-inset pb-4 pt-1" aria-live="polite">
         <div className="flex items-start gap-2 text-ui leading-6 text-muted-foreground">
-          {checking ? <LoadingRing className="mt-1 h-4 w-4 shrink-0" />
-            : status === "passed" ? <ShieldCheck className="mt-1 h-4 w-4 shrink-0" aria-hidden /> : <CircleAlert className="mt-1 h-4 w-4 shrink-0" aria-hidden />}
-          <p>{!saved.supported_backend && enabled ? tx("help.unsupported") : reason ? t(`settings.sandbox.reasons.${reason}`, { launcher: launcherName, defaultValue: tx("reasons.unknown") }) : tx(`help.${dirty ? "unsaved" : status}`)}</p>
+          <BlurMorph contentKey={checking ? "checking" : status === "passed" ? "passed" : "alert"} variant="icon" className="mt-1 shrink-0">
+            {checking ? <LoadingRing className="h-4 w-4" />
+              : status === "passed" ? <ShieldCheck className="h-4 w-4" aria-hidden /> : <CircleAlert className="h-4 w-4" aria-hidden />}
+          </BlurMorph>
+          <BlurMorph contentKey={`${!saved.supported_backend && enabled ? "unsupported" : dirty ? "unsaved" : `${status}:${reason}`}`} variant="block" className="min-w-0">
+            <p>{!saved.supported_backend && enabled ? tx("help.unsupported") : reason ? t(`settings.sandbox.reasons.${reason}`, { launcher: launcherName, defaultValue: tx("reasons.unknown") }) : tx(`help.${dirty ? "unsaved" : status}`)}</p>
+          </BlurMorph>
         </div>
         {launcher ? <p className="mt-2 break-all font-mono text-caption text-muted-foreground">{launcher}</p> : null}
         <p className="mt-2 text-caption leading-5 text-muted-foreground">{tx("scope")}</p>
         {saved.supported_backend && enabled && backend ? <Button variant="outline" size="sm" className="mt-3 rounded-full" disabled={busy || dirty} onClick={() => void check()}>{tx(checking ? "checking" : "check")}</Button> : null}
-        {checkError ? <p role="alert" className="mt-2 text-caption text-destructive">{tx("checkError")}</p> : null}
-        {error ? <p id="sandbox-settings-error" role="alert" className="mt-2 text-caption text-destructive">{error}</p> : null}
+        <AnimatedPresencePanel open={checkError}>
+          <p role="alert" className="mt-2 text-caption text-destructive">{tx("checkError")}</p>
+        </AnimatedPresencePanel>
+        <AnimatedPresencePanel open={Boolean(error)}>
+          {error ? <p id="sandbox-settings-error" role="alert" className="mt-2 text-caption text-destructive">{error}</p> : null}
+        </AnimatedPresencePanel>
       </div>
       <SettingsAdvancedOptions initialOpen={focusTarget === "sandbox-launcher"}>
         {saved.supported_backend ? <div className="settings-list-inset pb-4 pt-2">

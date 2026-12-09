@@ -1,10 +1,12 @@
 import { useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { motion, useAnimationControls } from "motion/react";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { useTranslation } from "react-i18next";
 import { BellRing } from "@/icons";
 import { SettingsRow } from "@/components/settings/shared/SettingsControls";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { Button } from "@/components/ui/button";
+import { AnimatedPresencePanel, BlurMorph, useMotionAllowed } from "@/components/ui/motion-primitives";
 import { HoverHint } from "@/components/ui/tooltip";
 import { enableBrowserNotifications, lastNotificationProblem, NOTIFICATION_STATUS_EVENT, notificationProblem, notificationWorkerProblem, showBrowserNotification, type NotificationResult } from "@/lib/browser-notifications";
 import type { LocalPreferences } from "@/lib/local-preferences";
@@ -14,12 +16,15 @@ export function BrowserNotificationSettings({ localPrefs, onChangeLocalPrefs }: 
   onChangeLocalPrefs: Dispatch<SetStateAction<LocalPreferences>>;
 }) {
   const { t } = useTranslation();
+  const motionAllowed = useMotionAllowed();
+  const bellControls = useAnimationControls();
   const hintId = useId();
   const [problem, setProblem] = useState(notificationProblem);
   const [workerProblem, setWorkerProblem] = useState<"workerUnavailable" | null>(null);
   const [feedback, setFeedback] = useState<NotificationResult | null>(lastNotificationProblem);
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [ringCount, setRingCount] = useState(0);
   const operation = useRef(0);
   const workerCheck = useRef(0);
   const refreshRef = useRef(() => {});
@@ -82,6 +87,14 @@ export function BrowserNotificationSettings({ localPrefs, onChangeLocalPrefs }: 
       onChangeLocalPrefs((previous) => ({ ...previous, browserNotifications: true }));
     }
   }
+  useEffect(() => {
+    if (busy || ringCount === 0 || !motionAllowed) return;
+    void bellControls.start({
+      rotate: [0, -16, 16, -12, 12, -6, 6, 0],
+      transition: { duration: 0.55, ease: "easeInOut" },
+    });
+  }, [bellControls, busy, motionAllowed, ringCount]);
+
   async function test() {
     const id = ++operation.current;
     setBusy(true);
@@ -90,6 +103,7 @@ export function BrowserNotificationSettings({ localPrefs, onChangeLocalPrefs }: 
     });
     if (id !== operation.current) return;
     setBusy(false);
+    setRingCount((count) => count + 1);
     setProblem(notificationProblem());
     setFeedback(lastNotificationProblem() ?? result);
   }
@@ -97,13 +111,21 @@ export function BrowserNotificationSettings({ localPrefs, onChangeLocalPrefs }: 
     <SettingsRow title={t("settings.rows.browserNotifications")}
       description={t("settings.help.browserNotifications")}>
       <>
-        {enabled && <HoverHint content={t("settings.notifications.test")}>
-          <Button type="button" variant="ghost" size="icon" aria-label={t("settings.notifications.test")}
-            className="-my-1 me-3 h-11 w-11 shrink-0 text-muted-foreground sm:my-0 sm:h-9 sm:w-9"
-            disabled={busy || checking || !!problem || !!workerProblem} onClick={() => void test()}>
-            {busy ? <LoadingRing className="h-4 w-4" /> : <BellRing className="h-4 w-4" aria-hidden />}
-          </Button>
-        </HoverHint>}
+        <AnimatedPresencePanel open={enabled} className="inline-flex items-center">
+          <HoverHint content={t("settings.notifications.test")}>
+            <Button type="button" variant="ghost" size="icon" aria-label={t("settings.notifications.test")}
+              className="-my-1 me-3 h-11 w-11 shrink-0 text-muted-foreground sm:my-0 sm:h-9 sm:w-9"
+              disabled={busy || checking || !!problem || !!workerProblem} onClick={() => void test()}>
+              <BlurMorph contentKey={busy ? "busy" : "idle"} variant="icon">
+                {busy ? <LoadingRing className="h-4 w-4" /> : (
+                  <motion.span animate={bellControls} className="inline-flex origin-top">
+                    <BellRing className="h-4 w-4" aria-hidden />
+                  </motion.span>
+                )}
+              </BlurMorph>
+            </Button>
+          </HoverHint>
+        </AnimatedPresencePanel>
         <ToggleButton checked={enabled} disabled={busy || (!!problem && !localPrefs.browserNotifications)}
           onChange={(value) => void toggle(value)}
           ariaLabel={t("settings.rows.browserNotifications")} aria-describedby={message ? hintId : undefined}
@@ -116,7 +138,7 @@ export function BrowserNotificationSettings({ localPrefs, onChangeLocalPrefs }: 
         className="-ms-3 mt-1 h-8 rounded-full px-3 text-[12px] text-muted-foreground"
         onClick={() => { setFeedback(null); refreshRef.current(); }}>{t("settings.notifications.retry")}</Button>}
     </div>
-    {enabled && <>
+    <AnimatedPresencePanel open={enabled}>
       <div className="settings-list-inset" aria-hidden="true">
         <div className="border-t border-border/40" />
       </div>
@@ -126,6 +148,6 @@ export function BrowserNotificationSettings({ localPrefs, onChangeLocalPrefs }: 
           ariaLabel={t("settings.rows.notificationReplyPreview")}
           label={t(localPrefs.notificationReplyPreview ? "settings.values.on" : "settings.values.off")} />
       </SettingsRow>
-    </>}
+    </AnimatedPresencePanel>
   </div>;
 }

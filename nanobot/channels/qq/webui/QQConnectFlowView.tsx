@@ -16,6 +16,10 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import {
+  AnimatedPresencePanel,
+  BlurMorph,
+} from "@/components/ui/motion-primitives";
 import type { ChannelRuntimeStatus } from "@/lib/types";
 
 export type QQConnectFlowViewProps = Omit<ChannelQrConnectFlowViewProps, "labels"> & {
@@ -65,20 +69,26 @@ export function QQConnectFlowView({
   ) : null;
 
   return <div className="space-y-3">
-    {configured ? (
+    <AnimatedPresencePanel open={Boolean(configured)}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
           <p className="flex items-center gap-2 text-ui-heading">
-            <Check className="h-4 w-4 text-emerald-700 dark:text-emerald-200" aria-hidden />
+            <BlurMorph contentKey={configured ? "configured" : "idle"} variant="icon">
+              <Check className="h-4 w-4 text-emerald-700 dark:text-emerald-200" aria-hidden />
+            </BlurMorph>
             {tx("custom.configured", "Configured")}
           </p>
           {appId ? <p className="break-all text-caption text-muted-foreground">
             {tx("setup.fields.appId.label", "App ID")}: <code>{appId}</code>
           </p> : null}
         </div>
-        {runtimeLabel ? <ChannelStatusBadge status={runtimeStatus}>{runtimeLabel}</ChannelStatusBadge> : null}
+        {runtimeLabel ? (
+          <BlurMorph contentKey={`${runtimeStatus ?? "none"}:${runtimeLabel}`}>
+            <ChannelStatusBadge status={runtimeStatus}>{runtimeLabel}</ChannelStatusBadge>
+          </BlurMorph>
+        ) : null}
       </div>
-    ) : null}
+    </AnimatedPresencePanel>
     <ChannelQrConnectFlowView {...props}
       onStart={() => {
         if (configured) {

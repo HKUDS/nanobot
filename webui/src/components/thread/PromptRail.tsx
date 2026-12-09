@@ -1,7 +1,10 @@
 import { memo, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { MarkdownText } from "@/components/MarkdownText";
 import { floatingSurfaceElevationClassName } from "@/components/ui/floating-surface";
+import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
+import { useMotionAllowed } from "@/components/ui/motion-primitives";
 import { cn } from "@/lib/utils";
 import type { UIMessage } from "@/lib/types";
 import { type PromptAnchor, userPromptAnchors } from "./promptNavigation";
@@ -21,6 +24,7 @@ const WIDTHS = [28, 22, 16, 11];
 /** Complete logical list; only the visible markers and one preview are mounted. */
 export const PromptRail = memo(function PromptRail({ messages, prompts, onJumpToPrompt, scrollRef, navigationFrame }: PromptRailProps) {
   const { t } = useTranslation();
+  const motionAllowed = useMotionAllowed();
   const anchors = useMemo(() => prompts ?? userPromptAnchors(messages), [prompts, messages]);
   const anchorPositions = useMemo(() => new Map(anchors.map((anchor, index) => [anchor.id, index])), [anchors]);
   // Assistant token updates do not change which user elements need observation.
@@ -166,20 +170,47 @@ export const PromptRail = memo(function PromptRail({ messages, prompts, onJumpTo
             className="absolute left-0 h-4 w-9 -translate-y-1/2 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
             style={{ top: padding + index * GAP }}>
             <span aria-hidden data-testid="prompt-rail-marker"
-              className={cn("absolute left-0 top-1/2 -translate-y-1/2 rounded-full transition-colors duration-150 motion-reduce:transition-none",
+              className={cn("absolute left-0 top-1/2 -translate-y-1/2 rounded-full transition-[width,height,background-color] duration-150 ease-out motion-reduce:transition-none",
                 distance === 0 ? "bg-foreground" : active ? "bg-foreground/60" : "bg-foreground/20")}
               style={{ width: distance === null ? 9 : WIDTHS[distance] ?? 9, height: distance === 0 ? 3 : 2 }} />
           </button>;
         })}
       </div>
     </div>
-    {preview && focused !== null ? <div aria-hidden ref={(node) => { if (node) node.inert = true; }} data-testid="prompt-rail-preview"
-      className={cn("pointer-events-none absolute left-10 z-30 w-[34rem] max-w-[calc(100vw-4rem)] -translate-y-1/2 rounded-panel px-4 py-3 text-left", floatingSurfaceElevationClassName)}
-      style={{ top: Math.max(60, Math.min(height - 60, padding + focused * GAP - scrollTop)) }}>
-      <div className="line-clamp-2 whitespace-pre-wrap break-words text-[15px] font-semibold leading-6">{preview.preview || preview.label}</div>
-      {preview.answerPreview ? <div className="mt-1.5 max-h-[4.5rem] overflow-hidden break-words text-sm leading-6 text-muted-foreground">
-        <MarkdownText className="max-w-none prose-headings:my-0 prose-p:my-0">{preview.answerPreview}</MarkdownText>
-      </div> : null}
-    </div> : null}
+    {motionAllowed ? (
+      <AnimatePresence>
+        {preview && focused !== null ? (
+          <motion.div
+            key="prompt-rail-preview"
+            aria-hidden
+            ref={(node) => { if (node) node.inert = true; }}
+            data-testid="prompt-rail-preview"
+            initial={{ opacity: 0, x: -6, scale: 0.97, y: "-50%" }}
+            animate={{ opacity: 1, x: 0, scale: 1, y: "-50%" }}
+            exit={{ opacity: 0, x: -4, scale: 0.97, y: "-50%" }}
+            transition={MOTION_SPRINGS.snappy}
+            className={cn(
+              "pointer-events-none absolute left-10 z-30 w-[34rem] max-w-[calc(100vw-4rem)] origin-left rounded-panel px-4 py-3 text-left transition-[top] duration-150 ease-out",
+              floatingSurfaceElevationClassName,
+            )}
+            style={{ top: Math.max(60, Math.min(height - 60, padding + focused * GAP - scrollTop)) }}
+          >
+            <div className="line-clamp-2 whitespace-pre-wrap break-words text-[15px] font-semibold leading-6">{preview.preview || preview.label}</div>
+            {preview.answerPreview ? <div className="mt-1.5 max-h-[4.5rem] overflow-hidden break-words text-sm leading-6 text-muted-foreground">
+              <MarkdownText className="max-w-none prose-headings:my-0 prose-p:my-0">{preview.answerPreview}</MarkdownText>
+            </div> : null}
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
+    ) : preview && focused !== null ? (
+      <div aria-hidden ref={(node) => { if (node) node.inert = true; }} data-testid="prompt-rail-preview"
+        className={cn("pointer-events-none absolute left-10 z-30 w-[34rem] max-w-[calc(100vw-4rem)] -translate-y-1/2 rounded-panel px-4 py-3 text-left", floatingSurfaceElevationClassName)}
+        style={{ top: Math.max(60, Math.min(height - 60, padding + focused * GAP - scrollTop)) }}>
+        <div className="line-clamp-2 whitespace-pre-wrap break-words text-[15px] font-semibold leading-6">{preview.preview || preview.label}</div>
+        {preview.answerPreview ? <div className="mt-1.5 max-h-[4.5rem] overflow-hidden break-words text-sm leading-6 text-muted-foreground">
+          <MarkdownText className="max-w-none prose-headings:my-0 prose-p:my-0">{preview.answerPreview}</MarkdownText>
+        </div> : null}
+      </div>
+    ) : null}
   </div>;
 });
