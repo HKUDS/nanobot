@@ -1,9 +1,12 @@
+import { Building2 } from "@/icons";
+
 import type { ChannelUiContribution } from "@/channel-plugins/types";
 import { chatAppGuideUrl } from "@/channel-plugins/catalog";
 
 export default {
   presentation: {
     displayName: "WeCom",
+    icon: Building2,
     initials: "WC",
     color: "#2F7DFF",
     setup: {
