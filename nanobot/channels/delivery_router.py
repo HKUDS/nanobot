@@ -625,9 +625,17 @@ class SessionDeliveryRouter(TurnDeliveryPort):
             ]
         return self._to_binding_info(binding)
 
-    def record_session_route(self, run_id: str, session_key: str) -> None:
+    def record_session_route(
+        self,
+        run_id: str,
+        session_key: str,
+        *,
+        only_if_missing: bool = False,
+    ) -> None:
         if is_internal_session(session_key):
             self.route_store.clear_session(session_key)
+            return
+        if only_if_missing and self.route_store.primary_route(session_key) is not None:
             return
         binding = self._turns.get(run_id)
         if binding is None:

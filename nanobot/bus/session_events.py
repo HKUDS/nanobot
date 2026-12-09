@@ -130,7 +130,13 @@ class TurnDeliveryPort(Protocol):
         generation: str,
     ) -> TurnBindingInfo: ...
 
-    def record_session_route(self, run_id: str, session_key: str) -> None: ...
+    def record_session_route(
+        self,
+        run_id: str,
+        session_key: str,
+        *,
+        only_if_missing: bool = False,
+    ) -> None: ...
 
     def release_turn(self, run_id: str) -> None: ...
 
@@ -233,7 +239,7 @@ class NullTurnDeliveryPort:
         is_ws = channel == "websocket"
         is_webui = is_ws and metadata.get("webui") is True
         return SessionCapabilities(
-            supports_workspace_scope=is_ws and (not session_key or session_key.startswith("websocket:")),
+            supports_workspace_scope=is_ws and (not session_key or session_key.partition(":")[0] == channel),
             supports_user_shell=is_webui and metadata.get(INBOUND_META_USER_SHELL) is True,
             chat_ui_surface=is_webui,
             interactive=is_ws,
@@ -284,7 +290,13 @@ class NullTurnDeliveryPort:
             metadata=metadata,
         )
 
-    def record_session_route(self, run_id: str, session_key: str) -> None:
+    def record_session_route(
+        self,
+        run_id: str,
+        session_key: str,
+        *,
+        only_if_missing: bool = False,
+    ) -> None:
         return None
 
     def release_turn(self, run_id: str) -> None:

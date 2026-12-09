@@ -952,9 +952,7 @@ class AgentLoop:
         ):
             return
         _, automation_metadata = automation_history_overrides(msg.metadata)
-        if automation_metadata:
-            return
-        delivery.remember_session_route()
+        delivery.remember_session_route(only_if_missing=bool(automation_metadata))
 
     async def _prepare_injected_input(
         self,

@@ -256,9 +256,13 @@ class TurnEventEmitter:
             generation,
         )
 
-    def remember_session_route(self) -> None:
+    def remember_session_route(self, *, only_if_missing: bool = False) -> None:
         """Ask the edge router to persist the current turn's route for future notifications."""
-        self.port.record_session_route(self.run_id, self.session_key)
+        self.port.record_session_route(
+            self.run_id,
+            self.session_key,
+            only_if_missing=only_if_missing,
+        )
 
     async def started(self) -> None:
         if self.binding.publish_lifecycle:
