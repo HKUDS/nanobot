@@ -1,5 +1,7 @@
 # pyright: reportIncompatibleMethodOverride=false
 
+from __future__ import annotations
+
 from collections.abc import Awaitable, Callable, Generator
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
