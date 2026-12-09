@@ -1541,7 +1541,7 @@ function ThreadShellContent({
         >
           <FileActionsProvider value={previewSessionKey ? fileActions : undefined}>
           <McpCatalogContext.Provider value={toolsCatalog}>
-          <MessageEditingProvider chatId={chatId} busy={turnActive}
+          <MessageEditingProvider chatId={chatId} busy={turnActive} historyVersion={historyVersion} lastMessage={displayMessages.at(-1)} refreshHistory={refreshHistory}
             onBegin={anchorMessageEdit}
             enabled={!!chatId && !temporary && messagesReady && historyKey === `websocket:${chatId}`}>
           <ExecSessionCommandsContext.Provider value={sessionCommands}>

@@ -279,6 +279,7 @@ class ModelRequestState:
     config: ContextGovernanceConfig
     conversation: ProviderConversationStateController
     compaction: ContextCompactionState
+    checkpoint_summary: Callable[[SessionSummaryCheckpoint], Awaitable[None]] | None = None
     usage: LLMUsage | None = None
     request_is_resumed: bool = False
     messages: list[dict[str, Any]] | None = None
@@ -293,6 +294,12 @@ class ModelRequestState:
     response_input_ids: tuple[str, ...] = ()
     # Reported usage per runner round; recovery requests update the same slot.
     recent_round_usages: list[LLMUsage | None] = field(default_factory=list)
+
+    async def commit_summary(self, text: str, boundary: int) -> None:
+        summary = SessionSummaryCheckpoint(summary=text, transcript_boundary=boundary)
+        if self.checkpoint_summary is not None:
+            await shield_and_drain(self.checkpoint_summary(summary))
+        self.compaction.summary_checkpoint = summary
 
 
 class ContextGovernor:
@@ -603,10 +610,7 @@ class ContextGovernor:
         if not summary:
             return
         compaction.active_summary = summary
-        compaction.summary_checkpoint = SessionSummaryCheckpoint(
-            summary=summary,
-            transcript_boundary=transcript_boundary,
-        )
+        await state.commit_summary(summary, transcript_boundary)
 
     async def _compact_request_history(
         self,
@@ -688,10 +692,7 @@ class ContextGovernor:
             # establish a new provider-owned state at the rewritten boundary.
             state.conversation.replace_transcript(compaction.raw_messages)
             state.usage = None
-            compaction.summary_checkpoint = SessionSummaryCheckpoint(
-                summary=summary,
-                transcript_boundary=compaction.raw_accepted_boundary,
-            )
+            await state.commit_summary(summary, compaction.raw_accepted_boundary)
         except (Exception, asyncio.CancelledError) as exc:
             await state.events.emit(
                 ContextCompactionEvent(

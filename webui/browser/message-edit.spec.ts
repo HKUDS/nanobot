@@ -51,9 +51,10 @@ for (const paged of [true, false]) {
       await expect(editor).toHaveCount(0);
       expect(edits).toEqual([{ chat_id, turn_id: expect.any(String), text: "My edit", source_id: "input-original" }]);
     } else {
-      await expect(page.getByRole("alert")).toContainText("copy your draft");
-      await expect(page.getByRole("button", { name: "Resend" })).toBeDisabled();
+      await expect(page.getByText(/copy your draft/)).toHaveCount(0);
       await editor.press("Control+Enter");
+      await expect(page.locator('[data-toast-viewport="thread"]')).toContainText("copy your draft");
+      await expect(editor).not.toHaveAttribute("aria-invalid", "true");
       await expect(editor).toHaveValue("My edit");
       expect(edits).toEqual([]);
     }
@@ -101,4 +102,65 @@ test("a reconnect that discovers an offline edit keeps the new socket's live rep
   await expect(page.getByText("Stored live reply", { exact: true })).toBeVisible();
   await expect(page.getByText("Original prompt", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Retired live reply", { exact: true })).toHaveCount(0);
+});
+
+for (const changed of [true, false]) test(`review a rejected edit after refresh: ${changed ? "new messages" : "same messages"}`, async ({ page }) => {
+  const chat_id = "answer-order";
+  const edits: unknown[] = [];
+  await page.route("**/api/**", (route) => route.fulfill({ status: 404, json: {} }));
+  let releaseRefresh!: () => void;
+  const reviewing = new Promise<void>((resolve) => { releaseRefresh = resolve; });
+  await page.route("**/api/sessions/*/webui-thread?*", async (route) => {
+    const updated = edits.length > 0;
+    if (updated) await reviewing;
+    await route.fulfill({ json: {
+      schemaVersion: 3, projection: "events", page: { has_more_before: false }, events: [
+        { event: "user_message", chat_id, turn_id: "original", turn_seq: 1, starts_turn: true, text: "Summarize the meeting notes." },
+        { event: "turn_end", chat_id, turn_id: "original", turn_seq: 2 },
+        ...(updated && changed ? [
+          { event: "user_message", chat_id, turn_id: "new", turn_seq: 1, starts_turn: true, text: "Include the latest decisions." },
+          { event: "turn_end", chat_id, turn_id: "new", turn_seq: 2 },
+        ] : []),
+      ],
+    } });
+  });
+  await page.routeWebSocket("**/answer-order-socket", (ws) => ws.onMessage((raw) => {
+    const frame = JSON.parse(String(raw));
+    if (frame.type === "attach") ws.send(JSON.stringify({ event: "attached", chat_id }));
+    if (frame.action === "chat.edit") {
+      edits.push(frame.payload);
+      ws.send(JSON.stringify({ event: "webui_response", request_id: frame.request_id, ...(edits.length === 1
+        ? { ok: false, error: { status: 409, message: "edit_session_busy" } }
+        : { ok: true, result: { accepted: true } }) }));
+    }
+  }));
+  await page.goto("/browser/fixture.html?case=answer-order&sendable=1");
+  const row = page.locator("[data-user-prompt-id]").first();
+  await row.hover();
+  await row.getByRole("button", { name: "Edit message" }).click();
+  const editor = page.getByRole("textbox", { name: "Edit message" });
+  const resend = page.getByRole("button", { name: "Resend" });
+  await editor.fill("Summarize the decisions and list the next steps.");
+  await resend.click();
+  const toasts = page.locator('[data-toast-viewport="thread"]');
+  const notice = toasts.getByText(/The conversation has changed/);
+  await expect(toasts.getByText("Refreshing the conversation…")).toBeVisible();
+  await expect(resend).toBeDisabled();
+  await editor.press("Control+Enter");
+  releaseRefresh();
+  await expect(resend).toBeEnabled();
+  if (changed) {
+    await expect(page.getByText("Include the latest decisions.", { exact: true })).toBeVisible();
+    await expect(notice).toBeVisible();
+  } else {
+    await expect(notice).toHaveCount(0);
+  }
+  expect(edits).toHaveLength(1);
+  await expect(editor).not.toHaveAttribute("aria-invalid", "true");
+  await expect(editor).toHaveValue("Summarize the decisions and list the next steps.");
+  await editor.press("Control+Enter");
+  await expect(editor).toHaveCount(0);
+  await expect(notice).toHaveCount(0);
+  expect(edits).toHaveLength(2);
+  expect(edits[1]).toEqual(edits[0]);
 });

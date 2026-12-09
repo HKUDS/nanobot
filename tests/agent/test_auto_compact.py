@@ -718,7 +718,7 @@ class TestAutoCompactEdgeCases:
         finally:
             await loop2.aclose()
 
-        # 3. Preserves runtime checkpoint across archive and next turn
+        # 3. Defer idle archival until recovery materializes the interrupted turn.
         loop3 = _make_loop(tmp_path / "checkpoint", session_ttl_minutes=15)
         try:
             s = loop3.sessions.get_or_create("cli:test")
@@ -735,7 +735,7 @@ class TestAutoCompactEdgeCases:
             await loop3.auto_compact._archive("cli:test", runtime=loop3.llm_runtime())
             await loop3._process_message(InboundMessage(channel="cli", sender_id="user", chat_id="test", content="continue"))
             after = loop3.sessions.get_or_create("cli:test")
-            assert [m["content"] for m in archived] == ["previous message"]
+            assert not archived
             assert any(m["content"] == "previous message" for m in after.messages)
             assert any(m["content"] == "interrupted response" for m in after.messages)
         finally:

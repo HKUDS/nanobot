@@ -2065,7 +2065,8 @@
     "editFailed": "Renvoi non confirmé. Vérifiez la connexion et réessayez.",
     "editFinishCurrent": "Terminez ou annulez d’abord la modification en cours.",
     "editErrors": {
-      "edit_session_busy": "Attendez la fin de l’exécution de cette conversation avant de modifier.",
+      "edit_session_busy": "Actualisation de la conversation…",
+      "edit_history_changed": "La conversation a changé. Consultez les derniers messages avant de renvoyer votre modification.",
       "edit_source_changed": "Le message d’origine n’est plus disponible. Vous pouvez copier votre brouillon avant d’annuler.",
       "edit_special_message": "Les messages provenant d’automatisations ou d’autres discussions ne peuvent pas être modifiés.",
       "edit_attachments_unavailable": "Une pièce jointe du message d’origine est indisponible. Vous pouvez copier votre brouillon avant d’annuler.",

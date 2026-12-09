@@ -2065,7 +2065,8 @@
     "editFailed": "再送信を確認できませんでした。接続を確認して再試行してください。",
     "editFinishCurrent": "先に現在の編集を完了またはキャンセルしてください。",
     "editErrors": {
-      "edit_session_busy": "この会話の処理が完了してから編集してください。",
+      "edit_session_busy": "会話を更新しています…",
+      "edit_history_changed": "会話の内容が変わりました。最新のメッセージを確認してから再送信してください。",
       "edit_source_changed": "元のメッセージは利用できなくなりました。キャンセルする前に下書きをコピーできます。",
       "edit_special_message": "自動化や他のトピックから送られたメッセージは編集できません。",
       "edit_attachments_unavailable": "元のメッセージの添付ファイルを利用できません。キャンセルする前に下書きをコピーできます。",

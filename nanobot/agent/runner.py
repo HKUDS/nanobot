@@ -99,6 +99,7 @@ class AgentCheckpointState(TypedDict):
     completed_tool_results: list[dict[str, Any]]
     pending_tool_calls: list[dict[str, Any]]
     provider_state: NotRequired[ProviderConversationState | None]
+    summary_checkpoint: NotRequired[SessionSummaryCheckpoint]
 
 
 class AgentCheckpoint(AgentCheckpointState):
@@ -526,8 +527,10 @@ class AgentRunner:
         reply_delivered = False
         pending_stream_content: str | None = None
 
-        async def checkpoint_compaction(state: ProviderConversationState) -> None:
-            await self._emit_checkpoint(spec, {
+        async def checkpoint_compaction(
+            state: ProviderConversationState | None, summary: SessionSummaryCheckpoint | None = None,
+        ) -> None:
+            payload: AgentCheckpointState = {
                 "phase": "model_input",
                 "iteration": iteration,
                 "model": spec.runtime.model,
@@ -535,7 +538,13 @@ class AgentRunner:
                 "completed_tool_results": [],
                 "pending_tool_calls": [],
                 "provider_state": state,
-            }, messages)
+            }
+            if summary is not None:
+                payload["summary_checkpoint"] = summary
+            await self._emit_checkpoint(spec, payload, messages)
+
+        async def checkpoint_summary(summary: SessionSummaryCheckpoint) -> None:
+            await checkpoint_compaction(conversation_state.checkpoint(messages), summary)
 
         conversation_state = ProviderConversationStateController(
             provider=spec.runtime.provider,
@@ -559,6 +568,7 @@ class AgentRunner:
             config=governance_config,
             conversation=conversation_state,
             compaction=compaction,
+            checkpoint_summary=checkpoint_summary if spec.checkpoint_callback is not None else None,
             events=spec.events,
         )
 

@@ -789,6 +789,10 @@ class SessionState:
                     raise SessionConflictError("checkpoint requires accepted input")
                 if current.generation != generation:
                     raise SessionConflictError("checkpoint belongs to a replaced session")
+                # Only compaction advances the summary; tool and response phases retain it.
+                previous = current.metadata.get(_CHECKPOINT_KEY)
+                if isinstance(previous, dict) and "summary_checkpoint" in previous:
+                    request.setdefault("summary_checkpoint", cast(dict[str, Any], previous)["summary_checkpoint"])
                 current.metadata[_CHECKPOINT_KEY] = request
                 current.provider_state = provider
                 if not current.policy.persist:
@@ -802,7 +806,7 @@ class SessionState:
             return current
         committed = await self._execute(draft.key, commit)
         # Only the checkpoint fields have committed; preserve other local changes.
-        draft.metadata[_CHECKPOINT_KEY] = dict(payload)
+        draft.metadata[_CHECKPOINT_KEY] = deepcopy(committed.metadata[_CHECKPOINT_KEY])
         if baseline is not None:
             metadata = {**baseline.metadata, _CHECKPOINT_KEY: committed.metadata[_CHECKPOINT_KEY]}
             next_revision = (

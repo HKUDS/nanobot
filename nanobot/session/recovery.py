@@ -249,6 +249,23 @@ def _checkpoint_prefix_is_complete(value: object) -> bool:
     return not pending
 
 
+def _portable_summary(checkpoint: Mapping[str, Any]) -> tuple[str, int] | None:
+    value: object = checkpoint.get("summary_checkpoint")
+    preceding: object = checkpoint.get("preceding_messages")
+    if not isinstance(value, dict) or not isinstance(preceding, list):
+        return None
+    data = cast(dict[str, object], value)
+    rows = cast(list[object], preceding)
+    text, offset = data.get("text"), data.get("preceding_offset")
+    if (
+        not isinstance(text, str) or not text.strip()
+        or type(offset) is not int or not -1 <= offset <= len(rows)
+        or not _checkpoint_prefix_is_complete(rows[:max(0, offset)])
+    ):
+        return None
+    return text, offset
+
+
 def runtime_checkpoint_is_well_formed(checkpoint: Mapping[str, Any]) -> bool:
     """Return whether a checkpoint is safe to offer for continuation.
 
@@ -257,6 +274,8 @@ def runtime_checkpoint_is_well_formed(checkpoint: Mapping[str, Any]) -> bool:
     the model repeat an external side effect.
     """
     if not _checkpoint_prefix_is_complete(checkpoint.get("preceding_messages", [])):
+        return False
+    if "summary_checkpoint" in checkpoint and _portable_summary(checkpoint) is None:
         return False
     if checkpoint.get("phase") == "model_input":
         return (
@@ -399,7 +418,13 @@ def restore_runtime_checkpoint(session: Session) -> bool:
             ):
                 overlap = size
                 break
+    baseline_length = len(session.messages)
     session.messages.extend(restored[overlap:])
+    if (summary := _portable_summary(data)) is not None:
+        text, offset = summary
+        # A -1 offset keeps the already-persisted triggering input in the tail.
+        # Otherwise the boundary follows this many projected, in-turn rows.
+        session.commit_summary_checkpoint(text, insert_at=session.message_offset + max(0, baseline_length + offset))
     followup_ids = data.get("consumed_followup_ids", [])
     if isinstance(followup_ids, list) and followup_ids:
         session.consumed_followup_ids |= {

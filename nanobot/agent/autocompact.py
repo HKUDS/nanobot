@@ -10,6 +10,7 @@ from loguru import logger
 from nanobot.events import NO_EVENTS, EventSink
 from nanobot.session.keys import is_dream_session
 from nanobot.session.manager import Session, SessionManager
+from nanobot.session.recovery import PENDING_USER_TURN_KEY, RUNTIME_CHECKPOINT_KEY
 from nanobot.session.summary import (
     SessionSummary,
     session_summary_from_metadata,
@@ -102,7 +103,11 @@ class AutoCompact:
             async with self._session_lock(key):
                 # A turn may have refreshed activity while this archive waited.
                 session = await self.sessions.state.get_header(key)
-                if not self._is_expired(session.updated_at):
+                if (
+                    not self._is_expired(session.updated_at)
+                    or session.metadata.get(PENDING_USER_TURN_KEY)
+                    or RUNTIME_CHECKPOINT_KEY in session.metadata
+                ):
                     return
                 # Idle compaction and turns share one transcript boundary.
                 summary = await self.consolidator.compact_idle_session(

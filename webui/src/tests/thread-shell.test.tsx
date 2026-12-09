@@ -628,6 +628,49 @@ describe("ThreadShell", () => {
     expect(screen.getByRole("textbox")).toHaveValue("Unsent follow-up");
   });
 
+  it("gates editing on the live turn without losing a draft and keeps field validation inline", async () => {
+    const requestMutation = vi.fn().mockRejectedValueOnce(new Error("edit_text_too_large"));
+    const client = Object.assign(makeClient(), { requestMutation });
+    const chat_id = "busy-edit";
+    render(wrap(client, <ThreadShell session={session(chat_id)} title="Busy edit" onToggleSidebar={() => {}} />));
+    const start = (turn_id: string) => act(() => client._emitChat(chat_id, {
+      event: "delta", chat_id, turn_id, stream_id: turn_id, turn_seq: 2, text: "Working",
+    }));
+    const finish = (turn_id: string) => act(() => client._emitChat(chat_id, { event: "turn_end", chat_id, turn_id, turn_seq: 3 }));
+    act(() => client._emitChat(chat_id, { event: "user_message", chat_id, turn_id: "first", starts_turn: true, turn_seq: 1, text: "First question" }));
+    start("first");
+    const actions = await findSideActions("First question");
+    expect(within(actions).queryByRole("button", { name: "Edit message" })).toBeNull();
+    finish("first");
+    act(() => client._emitChat(chat_id, { event: "user_message", chat_id, turn_id: "cmd", starts_turn: true, turn_seq: 1, text: "/command" }));
+    finish("cmd");
+    const commandActions = await findSideActions("/command");
+    expect(within(commandActions).getByRole("button", { name: "Edit message" })).toBeDisabled();
+    fireEvent.click(within(actions).getByRole("button", { name: "Edit message" }));
+    const editor = screen.getByRole("textbox", { name: "Edit message" });
+    const resend = screen.getByRole("button", { name: "Resend" });
+    fireEvent.change(editor, { target: { value: "Preserve this edit" } });
+    start("second");
+    expect(resend).toBeDisabled();
+    fireEvent.keyDown(editor, { key: "Enter", ctrlKey: true });
+    expect(editor).not.toHaveAttribute("aria-invalid", "true");
+    expect(editor).toHaveValue("Preserve this edit");
+    expect(requestMutation).not.toHaveBeenCalled();
+
+    finish("second");
+    fireEvent.change(editor, { target: { value: "/command" } });
+    fireEvent.click(resend);
+    expect(editor).toHaveAttribute("aria-invalid", "true");
+    expect(editor).toHaveAccessibleDescription("Commands cannot be edited or resent here.");
+    expect(requestMutation).not.toHaveBeenCalled();
+    fireEvent.change(editor, { target: { value: "Edited text" } });
+    expect(editor).not.toHaveAttribute("aria-invalid", "true");
+    fireEvent.click(resend);
+    await waitFor(() => expect(editor).toHaveAccessibleDescription("The edited message exceeds the text limit."));
+    expect(editor).toHaveValue("Edited text");
+    expect(editor).toHaveAttribute("aria-invalid", "true");
+  });
+
   it("resends edited attachment captions by source identity when attachments are available or unavailable", async () => {
     for (const { text, available } of [
       { text: "", available: true },
@@ -653,7 +696,9 @@ describe("ThreadShell", () => {
       if (available) {
         await waitFor(() => expect(editor).not.toBeInTheDocument());
       } else {
-        expect(await screen.findByRole("alert")).toHaveTextContent("An original attachment is unavailable");
+        const notice = await screen.findByText(/An original attachment is unavailable/);
+        expect(notice.closest('[data-toast-viewport="thread"]')).not.toBeNull();
+        expect(editor).not.toHaveAttribute("aria-invalid", "true");
         expect(editor).toHaveValue(text);
         expect(screen.getByRole("button", { name: "notes.pdf" })).toBeVisible();
       }

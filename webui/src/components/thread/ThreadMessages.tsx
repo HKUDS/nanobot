@@ -515,7 +515,7 @@ interface MessageBlockMenuProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onForkFromHere?: () => void;
-  onEdit?: () => void;
+  onEdit?: () => boolean;
   editDisabledReason?: string | null;
   activity?: {
     label: string;
@@ -547,9 +547,8 @@ function MessageBlockMenu({
     onForkFromHere={onForkFromHere ? () => { if (mobileActions) onOpenChange(false); onForkFromHere(); } : undefined}
     activity={activity}
     onEdit={onEdit && mobileActions ? () => {
-      editingRef.current = true;
+      editingRef.current = onEdit();
       onOpenChange(false);
-      onEdit();
     } : onEdit}
     editDisabledReason={editDisabledReason}
     sheet={mobileActions}
@@ -686,7 +685,7 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
     onBlockActivityExpandedChange,
     onContextBlockMenuOpenChange,
   ]);
-  const userEditing = unit.type === "message" && unit.message.role === "user" ? editing : null;
+  const beginEdit = unit.type === "message" && unit.message.role === "user" ? editing?.begin : undefined;
   const blockMenu = unit.type === "message" && contextBlockKey !== undefined && !isEditing ? (
     <MessageBlockMenu
       mobileActions={mobileActions}
@@ -696,8 +695,8 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
       open={contextBlockMenuOpen}
       onOpenChange={(open) => onContextBlockMenuOpenChange(contextBlockKey, open)}
       onForkFromHere={onForkFromMessage && forkIndex !== undefined ? () => onForkFromMessage(forkIndex) : undefined}
-      onEdit={userEditing ? () => userEditing.begin(unit.message) : undefined}
-      editDisabledReason={userEditing?.reason(unit.message)}
+      onEdit={beginEdit ? () => beginEdit(unit.message) : undefined}
+      editDisabledReason={beginEdit && editing?.reason?.(unit.message)}
       activity={activityLabel ? {
         label: activityLabel,
         expanded: blockActivityExpanded,
