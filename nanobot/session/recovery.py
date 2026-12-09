@@ -418,13 +418,13 @@ def restore_runtime_checkpoint(session: Session) -> bool:
             ):
                 overlap = size
                 break
-    baseline_length = len(session.messages)
+    baseline_length = session.total_message_count
     session.messages.extend(restored[overlap:])
     if (summary := _portable_summary(data)) is not None:
         text, offset = summary
         # A -1 offset keeps the already-persisted triggering input in the tail.
         # Otherwise the boundary follows this many projected, in-turn rows.
-        session.commit_summary_checkpoint(text, insert_at=max(0, baseline_length + offset))
+        session.commit_summary_checkpoint(text, insert_at=max(session.message_offset, baseline_length + offset))
     followup_ids = data.get("consumed_followup_ids", [])
     if isinstance(followup_ids, list) and followup_ids:
         session.consumed_followup_ids |= {

@@ -670,7 +670,9 @@ async def test_native_provider_compaction_boundaries_and_failure_semantics(monke
             assert result.summary_checkpoint.transcript_boundary == expected_boundary
             checkpoints = [call.args[0] for call in save_checkpoint.await_args_list]
             assert checkpoints[0]["phase"] == "model_input"
-            assert all(item.get("summary_checkpoint") == result.summary_checkpoint for item in checkpoints)
+            assert [item["summary_checkpoint"] for item in checkpoints if "summary_checkpoint" in item] == [
+                result.summary_checkpoint,
+            ]
             assert result.provider_compaction_applied is True
             assert any(message.get("content") == "inspect the project" for message in result.messages)
             assert any(message.get("content") == "complete tool result" for message in result.messages)
@@ -882,24 +884,32 @@ async def test_file_reads_that_fit_each_round_are_not_omitted(tmp_path, monkeypa
             ), ctx
 
 
-@pytest.mark.parametrize("stop", ["first_request", "mid_request", "later_response", "archive_error", "does_not_fit"])
+@pytest.mark.parametrize("stop", [
+    "normal", "first_request", "mid_request", "later_response", "archive_error", "does_not_fit", "second_summary",
+])
 async def test_portable_compaction_survives_restart(tmp_path, monkeypatch, stop):
     provider = MagicMock(spec=LLMProvider)
+    provider.provider_name = "test"
     provider.generation = GenerationSettings(max_tokens=100)
     later_failure = stop in {"archive_error", "does_not_fit"}
-    calls = [] if stop == "first_request" else ["A", "B", "C"] if later_failure else ["A", "B"]
+    answered = stop in {"normal", "later_response"}
+    calls = [] if stop == "first_request" else ["A", "B"]
+    if later_failure or stop == "second_summary":
+        calls.append("C")
     provider.chat_stream_with_retry = AsyncMock(side_effect=[
         *(LLMResponse(content=None, tool_calls=[ToolCallRequest(c, "read_file", {"path": c})]) for c in calls),
-        LLMResponse(content="done") if stop == "later_response" else RuntimeError("simulated crash"),
+        LLMResponse(content="done") if answered else RuntimeError("simulated crash"),
     ])
     consolidate = AsyncMock(side_effect=[
-        "portable summary", ArchiveError("archive unavailable") if stop == "archive_error" else "unusable summary",
+        "portable summary", ArchiveError("archive unavailable") if stop == "archive_error" else "second summary",
     ])
 
     def estimate(_provider, _model, messages, _tools):
         contents = [m.get("content") for m in messages]
         pressure = stop == "first_request" or "result B" in contents
         oversized = (pressure and "portable summary" not in contents[0]) or "result C" in contents
+        if stop == "second_summary" and "second summary" in contents[0]:
+            oversized = False
         return (600 if oversized else 100), "counter"
 
     monkeypatch.setattr("nanobot.agent.context_governance.estimate_prompt_tokens_chain", estimate)
@@ -917,7 +927,9 @@ async def test_portable_compaction_survives_restart(tmp_path, monkeypatch, stop)
         session.add_message("assistant", "old answer")
         await loop.sessions.state.finish_turn(session)
         run = loop.process_direct("current task", session_key=key)
-        if later_failure:
+        if stop == "normal":
+            await run
+        elif later_failure:
             with pytest.raises(ArchiveError if stop == "archive_error" else ContextWindowExceededError):
                 await run
         else:
@@ -929,24 +941,25 @@ async def test_portable_compaction_survives_restart(tmp_path, monkeypatch, stop)
     reopened = SessionManager(tmp_path)
     try:
         saved = await reopened.state.get(key)
-        if not later_failure:
+        if not later_failure and stop != "normal":
             checkpoint = saved.metadata["runtime_checkpoint"]
             assert checkpoint["phase"] == ("final_response" if stop == "later_response" else "model_input")
             assert runtime_checkpoint_is_well_formed(checkpoint)
             assert restore_runtime_checkpoint(saved)
             await reopened.state.finish_turn(saved)
         assert not restore_runtime_checkpoint(saved)
-        assert saved.metadata["_last_summary"]["text"] == "portable summary"
+        assert saved.metadata["_last_summary"]["text"] == ("second summary" if stop == "second_summary" else "portable summary")
         raw = [public_history_message(m) for m in saved.messages if not is_summary_checkpoint(m)]
         assert [m["content"] for m in raw[:3]] == ["old question", "old answer", "current task"]
         replay = saved.get_history(include_runtime_context=False)
         if stop == "first_request":
             assert [m["content"] for m in replay] == ["current task"]
         else:
-            for view, expected in [(raw, calls), (replay, calls[1:])]:
+            suffix = calls[2:] if stop == "second_summary" else calls[1:]
+            for view, expected in [(raw, calls), (replay, suffix)]:
                 assert [c["id"] for m in view for c in m.get("tool_calls", [])] == expected
                 assert [m["content"] for m in view if m["role"] == "tool"] == [f"result {c}" for c in expected]
-            assert replay[-1]["content"] == ("done" if stop == "later_response" else f"result {calls[-1]}")
+            assert replay[-1]["content"] == ("done" if answered else f"result {calls[-1]}")
     finally:
         await reopened.state.aclose()
 

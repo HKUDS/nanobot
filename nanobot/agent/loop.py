@@ -1043,27 +1043,16 @@ class AgentLoop:
         public_payload: dict[str, Any] = dict(payload)
         preceding = Session(key=session.key, policy=session.policy)
 
-        def project_preceding() -> None:
-            rows = payload["preceding_messages"]
-            summary = payload.get("summary_checkpoint")
-            if summary is not None:
-                # Translate the runner's raw boundary into persisted rows. An
-                # empty assistant or invalid tool result may be filtered out.
-                offset = summary.transcript_boundary - initial_message_count
-                if not -1 <= offset <= len(rows):
-                    raise ValueError("summary boundary outside checkpoint prefix")
-                split = max(0, offset)
-                self._save_turn(preceding, rows[:split], skip=0)
-                public_payload["summary_checkpoint"] = {
-                    "text": summary.summary,
-                    "preceding_offset": (
-                        -1 if offset == -1 and input_persisted_early else len(preceding.messages)
-                    ),
-                }
-                rows = rows[split:]
-            self._save_turn(preceding, rows, skip=0)
-
-        await shield_and_drain(asyncio.to_thread(project_preceding))
+        summary = payload.get("summary_checkpoint")
+        offset = await shield_and_drain(asyncio.to_thread(
+            self._append_turn_rows, preceding, payload["preceding_messages"], skip=0,
+            boundary=summary.transcript_boundary - initial_message_count if summary else None,
+            input_persisted_early=input_persisted_early,
+        ))
+        if summary is not None:
+            if offset is None:
+                raise ValueError("summary boundary outside checkpoint prefix")
+            public_payload["summary_checkpoint"] = {"text": summary.summary, "preceding_offset": offset}
         public_payload["preceding_messages"] = preceding.messages
         public_payload["consumed_followup_ids"] = sorted(preceding.consumed_followup_ids)
         public_payload.pop("provider_state", None)
@@ -2362,29 +2351,6 @@ class AgentLoop:
 
         return filtered
 
-    @staticmethod
-    def _validated_checkpoint_boundary(
-        checkpoint: SessionSummaryCheckpoint | None,
-        *,
-        skip: int,
-        message_count: int,
-        session_key: str,
-    ) -> int | None:
-        """Return a checkpoint boundary only when it belongs to this turn."""
-        if checkpoint is None:
-            return None
-        boundary = checkpoint.transcript_boundary
-        if skip - 1 <= boundary <= message_count:
-            return boundary
-        logger.warning(
-            "Ignoring invalid summary boundary {} outside [{}, {}] for {}",
-            boundary,
-            skip - 1,
-            message_count,
-            session_key,
-        )
-        return None
-
     def _save_turn(
         self,
         session: Session,
@@ -2396,6 +2362,21 @@ class AgentLoop:
         input_persisted_early: bool = False,
         store_images: bool = True,
     ) -> None:
+        boundary = self._append_turn_rows(
+            session, messages, skip, boundary=summary_checkpoint.transcript_boundary if summary_checkpoint else None,
+            input_persisted_early=input_persisted_early, turn_latency_ms=turn_latency_ms, store_images=store_images,
+        )
+        if summary_checkpoint is not None and boundary is not None:
+            session.commit_summary_checkpoint(summary_checkpoint.summary, insert_at=boundary)
+
+    def _append_turn_rows(
+        self, session: Session, messages: list[dict[str, Any]], skip: int, *, boundary: int | None,
+        input_persisted_early: bool, turn_latency_ms: int | None = None, store_images: bool = True,
+    ) -> int | None:
+        """Append model rows and map a model boundary to its position in the saved transcript."""
+        if boundary is not None and not skip - 1 <= boundary <= len(messages):
+            logger.warning("Ignoring invalid summary boundary {} for {}", boundary, session.key)
+            boundary = None
         replay_messages = session.replay_messages()
         declared_tool_call_ids = {
             str(tc["id"])
@@ -2413,27 +2394,11 @@ class AgentLoop:
         }
         last_assistant_idx: int | None = None
         saved_followup_ids: set[str] = set()
-        checkpoint_boundary = self._validated_checkpoint_boundary(
-            summary_checkpoint,
-            skip=skip,
-            message_count=len(messages),
-            session_key=session.key,
-        )
-
-        # The trigger input may already be the session tail while still being
-        # the first message after the replacement checkpoint.
-        if summary_checkpoint is not None and checkpoint_boundary == skip - 1:
-            insert_at = session.total_message_count - (1 if input_persisted_early else 0)
-            session.commit_summary_checkpoint(
-                summary_checkpoint.summary,
-                insert_at=insert_at,
-            )
-
+        # A boundary just before the current input leaves that input in replay.
+        insert_at = session.total_message_count - int(input_persisted_early) if boundary == skip - 1 else None
         for message_index, message in enumerate(messages[skip:], start=skip):
-            # Insert against the raw transcript index before filtering the
-            # message so persistence cleanup cannot shift the H/Δ boundary.
-            if summary_checkpoint is not None and checkpoint_boundary == message_index:
-                session.commit_summary_checkpoint(summary_checkpoint.summary)
+            if message_index == boundary:
+                insert_at = session.total_message_count
 
             entry = persisted_message(message)
             followup_id = entry.pop(PENDING_FOLLOWUP_ID_KEY, None)
@@ -2488,12 +2453,11 @@ class AgentLoop:
                     for tc in (cast(dict[str, Any], tc_value),)
                     if tc.get("id")
                 )
-        if summary_checkpoint is not None and checkpoint_boundary == len(messages):
-            session.commit_summary_checkpoint(summary_checkpoint.summary)
         if turn_latency_ms is not None and last_assistant_idx is not None:
             session.messages[last_assistant_idx]["latency_ms"] = int(turn_latency_ms)
         session.consumed_followup_ids |= saved_followup_ids
         session.updated_at = datetime.now()
+        return session.total_message_count if boundary == len(messages) else insert_at
 
     def _persist_subagent_followup(self, session: Session, msg: InboundMessage) -> bool:
         if not msg.content:
