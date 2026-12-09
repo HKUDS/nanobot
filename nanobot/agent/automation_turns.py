@@ -104,16 +104,17 @@ class AutomationTurnCoordinator:
         else:
             pending.future.set_result(response)
 
-    def pending_ids_for_session(
-        self, kind: str, session_key: str, deferred: Iterable[InboundMessage],
-    ) -> set[str]:
-        ids = {
-            pending.definition_id for (source, _), pending in self._pending.items()
-            if source == kind and pending.session_key == session_key and pending.definition_id
+    def pending_automations_for_session(
+        self, session_key: str, deferred: Iterable[InboundMessage],
+    ) -> set[tuple[str, str]]:
+        # The listing may run off the event-loop thread while submissions change.
+        definitions = {
+            (kind, pending.definition_id) for (kind, _), pending in self._pending.copy().items()
+            if pending.session_key == session_key and pending.definition_id
         }
-        # The inbox also accepts automation messages published directly to the bus.
+        # The session inbox also accepts automation messages published directly to the bus.
         for msg in deferred:
             turn = _turn(msg)
-            if turn and turn.spec.kind == kind and turn.definition_id:
-                ids.add(turn.definition_id)
-        return ids
+            if turn and turn.definition_id:
+                definitions.add((turn.spec.kind, turn.definition_id))
+        return definitions

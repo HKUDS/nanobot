@@ -1,11 +1,13 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Collection
+from collections.abc import Callable
+from functools import cache
 from typing import Any, Protocol, cast
 
 from nanobot.cron.binding import binding_revision
 from nanobot.cron.session_turns import is_bound_cron_job
 from nanobot.cron.types import CronJob
+from nanobot.session.automation_spec import PendingAutomationLookup
 from nanobot.session.history_visibility import is_hidden_history_message
 from nanobot.session.manager import (
     message_preview_text,
@@ -15,6 +17,14 @@ from nanobot.triggers.local_types import LocalTrigger
 from nanobot.webui.session_identity import is_webui_session_key
 
 AutomationJob = CronJob | LocalTrigger
+
+
+def automation_session_key(job: AutomationJob) -> str | None:
+    if isinstance(job, LocalTrigger):
+        key, channel, chat_id = job.session_key, job.channel, job.chat_id
+    else:
+        key, channel, chat_id = job.payload.session_key, job.payload.origin_channel, job.payload.origin_chat_id
+    return key or (f"{channel}:{chat_id}" if channel and chat_id else None)
 
 
 class _CronServiceLike(Protocol):
@@ -76,7 +86,7 @@ def session_automations_payload(
     *,
     local_trigger_store: _LocalTriggerStoreLike | None = None,
     session_manager: _SessionManagerLike | None = None,
-    pending_job_ids: Collection[str] | None = None,
+    pending_automations_for_session: PendingAutomationLookup | None = None,
 ) -> dict[str, Any]:
     """Return user-created automation jobs attached to a WebUI session."""
     return {
@@ -87,7 +97,7 @@ def session_automations_payload(
                 local_trigger_store=local_trigger_store,
             ),
             local_trigger_store=local_trigger_store,
-            pending_job_ids=pending_job_ids,
+            pending_automations_for_session=pending_automations_for_session,
             include_details=True,
             session_manager=session_manager,
         )
@@ -117,7 +127,7 @@ def all_automations_payload(
     *,
     local_trigger_store: _LocalTriggerStoreLike | None = None,
     session_manager: _SessionManagerLike | None = None,
-    pending_job_ids: Collection[str] | None = None,
+    pending_automations_for_session: PendingAutomationLookup | None = None,
 ) -> dict[str, Any]:
     """Return all cron jobs visible to the WebUI automation manager."""
     jobs: list[AutomationJob] = []
@@ -129,7 +139,7 @@ def all_automations_payload(
         "jobs": serialize_automation_jobs(
             jobs,
             local_trigger_store=local_trigger_store,
-            pending_job_ids=pending_job_ids,
+            pending_automations_for_session=pending_automations_for_session,
             include_details=True,
             session_manager=session_manager,
         )
@@ -140,13 +150,18 @@ def serialize_automation_jobs(
     jobs: list[AutomationJob],
     *,
     local_trigger_store: _LocalTriggerStoreLike | None = None,
-    pending_job_ids: Collection[str] | None = None,
+    pending_automations_for_session: PendingAutomationLookup | None = None,
     include_details: bool = False,
     session_manager: _SessionManagerLike | None = None,
 ) -> list[dict[str, Any]]:
+    # Share each session snapshot only within this response.
+    pending_for = cache(pending_automations_for_session) if pending_automations_for_session else None
     rows: list[dict[str, Any]] = []
     for job in jobs:
-        pending = job.id in (pending_job_ids or ())
+        pending = False
+        if pending_for is not None and (key := automation_session_key(job)):
+            kind = "local_trigger" if isinstance(job, LocalTrigger) else "cron"
+            pending = (kind, job.id) in pending_for(key)
         if isinstance(job, LocalTrigger):
             command = None
             if include_details:

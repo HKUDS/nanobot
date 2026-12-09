@@ -624,16 +624,10 @@ class AgentLoop:
     async def submit_automation_turn(self, msg: InboundMessage) -> OutboundMessage | None:
         return await self._automation_turns.submit(msg)
 
-    def pending_cron_job_ids_for_session(self, session_key: str) -> set[str]:
+    def pending_automations_for_session(self, session_key: str) -> set[tuple[str, str]]:
         inbox = self._pending_queues.get(session_key)
-        return self._automation_turns.pending_ids_for_session(
-            "cron", session_key, inbox.deferred if inbox else (),
-        )
-
-    def pending_local_trigger_ids_for_session(self, session_key: str) -> set[str]:
-        inbox = self._pending_queues.get(session_key)
-        return self._automation_turns.pending_ids_for_session(
-            "local_trigger", session_key, inbox.deferred if inbox else (),
+        return self._automation_turns.pending_automations_for_session(
+            session_key, inbox.deferred if inbox is not None else (),
         )
 
     async def _persist_user_message_early(

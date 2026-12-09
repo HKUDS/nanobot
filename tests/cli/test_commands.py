@@ -104,11 +104,7 @@ class _GatewayAgentContractStub:
     enqueue_if_idle = AsyncMock()
 
     @staticmethod
-    def pending_cron_job_ids_for_session(_session_key: str) -> set[str]:
-        return set()
-
-    @staticmethod
-    def pending_local_trigger_ids_for_session(_session_key: str) -> set[str]:
+    def pending_automations_for_session(_session_key: str) -> set[tuple[str, str]]:
         return set()
 
     async def submit_automation_turn(

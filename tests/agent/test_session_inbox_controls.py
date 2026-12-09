@@ -366,11 +366,6 @@ async def test_automation_deferral_pending_tracking_and_notice_failure(tmp_path)
             key = "websocket:test"
             pending = SessionInbox()
             loop._pending_queues.install(key, pending)
-            pending_ids = (
-                loop.pending_cron_job_ids_for_session
-                if kind == "cron"
-                else loop.pending_local_trigger_ids_for_session
-            )
             msg = _automation_message(kind, "deferred")
             run_task = asyncio.create_task(loop.run())
             try:
@@ -381,44 +376,47 @@ async def test_automation_deferral_pending_tracking_and_notice_failure(tmp_path)
                 assert pending.empty()
                 assert loop._active_tasks == {}
                 assert pending.deferred == (msg,)
-                assert pending_ids(key) == {"deferred"}
+                assert loop.pending_automations_for_session(key) == {(kind, "deferred")}
 
                 loop._process_message = AsyncMock(return_value=None)
                 await loop._run_session_queue(key, pending)
                 assert loop._process_message.await_args.args[0] is msg
                 assert not pending.deferred
-                assert pending_ids(key) == set()
+                assert loop.pending_automations_for_session(key) == set()
             finally:
                 loop.stop()
                 if not run_task.done():
                     run_task.cancel()
                 await asyncio.gather(run_task, return_exceptions=True)
 
-    # Submitted automation reports pending until completed.
-    for kind in ("cron", "local_trigger"):
-        async with _open_loop(tmp_path / f"pending_{kind}") as loop:
-            coordinator = loop._automation_turns
-            coordinator._enqueue = AsyncMock()
-            pending_ids = (
-                loop.pending_cron_job_ids_for_session
-                if kind == "cron"
-                else loop.pending_local_trigger_ids_for_session
-            )
-            msg = _automation_message(kind, "pending")
-            submit_task = asyncio.create_task(loop.submit_automation_turn(msg))
-            try:
-                await asyncio.sleep(0)
-                assert pending_ids(msg.session_key) == {"pending"}
+    # An off-thread listing combines submitted and direct bus turns for just one session.
+    async with _open_loop(tmp_path / "pending") as loop:
+        coordinator = loop._automation_turns
+        coordinator._enqueue = AsyncMock()
+        msg = _automation_message("cron", "shared")
+        other = _automation_message("cron", "other")
+        other.chat_id = "other"
+        inbox = SessionInbox()
+        loop._pending_queues.install(msg.session_key, inbox)
+        inbox.defer(_automation_message("local_trigger", "shared"))
+        tasks = [asyncio.create_task(loop.submit_automation_turn(m)) for m in (msg, other)]
+        try:
+            await asyncio.sleep(0)
+            pending = loop.pending_automations_for_session
+            assert await asyncio.to_thread(pending, msg.session_key) == {
+                ("cron", "shared"), ("local_trigger", "shared"),
+            }
+            assert pending(other.session_key) == {("cron", "other")}
 
-                response = OutboundMessage(channel="websocket", chat_id="test", content="done")
-                coordinator.complete(msg, response=response)
-
-                assert await asyncio.wait_for(submit_task, timeout=1) is response
-                assert pending_ids(msg.session_key) == set()
-            finally:
-                if not submit_task.done():
-                    submit_task.cancel()
-                await asyncio.gather(submit_task, return_exceptions=True)
+            response = OutboundMessage(channel="websocket", chat_id="test", content="done")
+            coordinator.complete(msg, response=response)
+            assert await asyncio.wait_for(tasks[0], timeout=1) is response
+            assert pending(msg.session_key) == {("local_trigger", "shared")}
+            assert pending(other.session_key) == {("cron", "other")}
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
 
 
 async def test_automation_independent_completion_and_cancelled_session_waiters(tmp_path):
@@ -450,10 +448,7 @@ async def test_automation_independent_completion_and_cancelled_session_waiters(t
             second_kind = "local_trigger" if first_kind == "cron" else "cron"
             first_msg = _automation_message(first_kind, "first", turn_id="shared")
             second_msg = _automation_message(second_kind, "second", turn_id="shared")
-            pending_ids = {
-                "cron": loop.pending_cron_job_ids_for_session,
-                "local_trigger": loop.pending_local_trigger_ids_for_session,
-            }
+            pending = loop.pending_automations_for_session
             key = first_msg.session_key
             tasks = []
             if bus_running:
@@ -466,16 +461,14 @@ async def test_automation_independent_completion_and_cancelled_session_waiters(t
                 second = asyncio.create_task(loop.submit_automation_turn(second_msg))
                 tasks.append(second)
                 await asyncio.sleep(0)
-                assert pending_ids[first_kind](key) == {"first"}
-                assert pending_ids[second_kind](key) == {"second"}
+                assert pending(key) == {(first_kind, "first"), (second_kind, "second")}
                 duplicate = _automation_message(first_kind, "another definition", turn_id="shared")
                 with pytest.raises(RuntimeError, match="already pending"):
                     await asyncio.wait_for(loop.submit_automation_turn(duplicate), timeout=15)
                 release.set()
                 first_response = await asyncio.wait_for(first, timeout=15)
                 assert first_response.content == "first response"
-                assert pending_ids[first_kind](key) == set()
-                assert pending_ids[second_kind](key) == {"second"}
+                assert pending(key) == {(second_kind, "second")}
                 assert not second.done()
                 release_second.set()
                 if second_fails:
@@ -485,7 +478,7 @@ async def test_automation_independent_completion_and_cancelled_session_waiters(t
                     second_response = await asyncio.wait_for(second, timeout=15)
                     assert second_response.content == "second response"
                 assert senders == [first_kind, second_kind]
-                assert pending_ids[second_kind](key) == set()
+                assert pending(key) == set()
                 loop.sessions.invalidate(key)
                 session = loop.sessions.get_or_create(key)
                 user_rows = [message for message in session.messages if message["role"] == "user"]
@@ -530,8 +523,7 @@ async def test_automation_independent_completion_and_cancelled_session_waiters(t
                 with pytest.raises(AutomationTurnError, match="CancelledError"):
                     await asyncio.wait_for(task, timeout=15)
             assert "websocket:test" not in loop._pending_queues
-            assert loop.pending_cron_job_ids_for_session("websocket:test") == set()
-            assert loop.pending_local_trigger_ids_for_session("websocket:test") == set()
+            assert loop.pending_automations_for_session("websocket:test") == set()
             session = loop.sessions.get_or_create("websocket:test")
             assert PENDING_FOLLOWUPS_KEY not in session.metadata
         finally:
@@ -703,7 +695,7 @@ async def test_stop_and_queue_cancellation_handoff_do_not_strand_automation(tmp_
                     await notifying.wait()
                     msg = _automation_message("cron", "after queue cancellation")
                     submitted = tasks.create_task(loop.submit_automation_turn(msg))
-                    while "after queue cancellation" not in loop.pending_cron_job_ids_for_session(msg.session_key):
+                    while ("cron", msg.content) not in loop.pending_automations_for_session(msg.session_key):
                         await asyncio.sleep(0)
                 finally:
                     release_notification.set()
@@ -911,7 +903,7 @@ async def test_shutdown_coordination_and_pre_execution_automation_cancellation(t
                     await asyncio.wait_for(submit, timeout=15)
                 loop.provider.chat_stream_with_retry.assert_not_awaited()
                 assert "websocket:test" not in loop._pending_queues
-                assert loop.pending_cron_job_ids_for_session("websocket:test") == set()
+                assert loop.pending_automations_for_session("websocket:test") == set()
             finally:
                 if not submit.done():
                     submit.cancel()

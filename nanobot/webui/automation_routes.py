@@ -26,6 +26,7 @@ from nanobot.webui.http_utils import query_first as _query_first
 from nanobot.webui.mutation import MutationResult
 from nanobot.webui.session_automations import (
     all_automations_payload,
+    automation_session_key,
     session_automation_counts,
     session_automation_jobs,
     session_automations_payload,
@@ -35,6 +36,7 @@ from nanobot.webui.settings_contracts import query_first as _mutation_text
 
 if TYPE_CHECKING:
     from nanobot.cron.service import CronService
+    from nanobot.session.automation_spec import PendingAutomationLookup
     from nanobot.session.manager import SessionManager
     from nanobot.triggers.local_store import LocalTriggerStore
     from nanobot.webui.workspaces import WebUIWorkspaceController
@@ -50,8 +52,7 @@ class WebUIAutomationRoutes:
         workspaces: WebUIWorkspaceController,
         cron_service: CronService | None,
         local_trigger_store: LocalTriggerStore | None,
-        cron_pending_job_ids: Callable[[str], set[str]] | None,
-        local_trigger_pending_ids: Callable[[str], set[str]] | None,
+        pending_automations_for_session: PendingAutomationLookup | None,
         channel_runtime_status: Callable[[], dict[str, Any]] | None,
         log: Any = logger,
     ) -> None:
@@ -59,8 +60,7 @@ class WebUIAutomationRoutes:
         self.workspaces = workspaces
         self.cron_service = cron_service
         self.local_trigger_store = local_trigger_store
-        self.cron_pending_job_ids = cron_pending_job_ids
-        self.local_trigger_pending_ids = local_trigger_pending_ids
+        self.pending_automations_for_session = pending_automations_for_session
         self.channel_runtime_status = channel_runtime_status
         self._log = log
 
@@ -93,7 +93,7 @@ class WebUIAutomationRoutes:
             key,
             local_trigger_store=self.local_trigger_store,
             session_manager=self.session_manager,
-            pending_job_ids=self._pending_automation_ids_for_session(key),
+            pending_automations_for_session=self.pending_automations_for_session,
         )
 
     def session_jobs(self, key: str) -> list[CronJob | LocalTrigger]:
@@ -107,46 +107,12 @@ class WebUIAutomationRoutes:
             elif self.cron_service is not None:
                 self.cron_service.remove_job(job.id)
 
-    def _pending_cron_job_ids_for_all(self) -> set[str]:
-        if self.cron_service is None or self.cron_pending_job_ids is None:
-            return set()
-        pending: set[str] = set()
-        for job in self.cron_service.list_jobs(include_disabled=True):
-            session_key = job.payload.session_key
-            if not session_key and job.payload.origin_channel and job.payload.origin_chat_id:
-                session_key = f"{job.payload.origin_channel}:{job.payload.origin_chat_id}"
-            if session_key:
-                pending.update(self.cron_pending_job_ids(session_key))
-        return pending
-
-    def _pending_local_trigger_ids_for_all(self) -> set[str]:
-        if self.local_trigger_store is None or self.local_trigger_pending_ids is None:
-            return set()
-        pending: set[str] = set()
-        for trigger in self.local_trigger_store.list_triggers(include_disabled=True):
-            session_key = trigger.session_key
-            if not session_key and trigger.channel and trigger.chat_id:
-                session_key = f"{trigger.channel}:{trigger.chat_id}"
-            if session_key:
-                pending.update(self.local_trigger_pending_ids(session_key))
-        return pending
-
-    def _pending_automation_ids_for_session(self, session_key: str) -> set[str]:
-        pending: set[str] = set()
-        if self.cron_pending_job_ids is not None:
-            pending.update(self.cron_pending_job_ids(session_key))
-        if self.local_trigger_pending_ids is not None:
-            pending.update(self.local_trigger_pending_ids(session_key))
-        return pending
-
     def _automations_payload(self) -> dict[str, Any]:
-        pending_job_ids = self._pending_cron_job_ids_for_all()
-        pending_job_ids.update(self._pending_local_trigger_ids_for_all())
         return all_automations_payload(
             self.cron_service,
             local_trigger_store=self.local_trigger_store,
             session_manager=self.session_manager,
-            pending_job_ids=pending_job_ids,
+            pending_automations_for_session=self.pending_automations_for_session,
         )
 
     async def _automation_chats(self, job: CronJob) -> list[AutomationChat]:
@@ -256,7 +222,9 @@ class WebUIAutomationRoutes:
                     or set(values) != {"target_id", "revision", "message"}
                     or not all(isinstance(v, str) for v in values.values())):
                 return MutationResult.failure(400, "invalid automation chat payload")
-            if job.id in self._pending_cron_job_ids_for_all():
+            key = automation_session_key(job)
+            if (key and self.pending_automations_for_session
+                    and ("cron", job.id) in self.pending_automations_for_session(key)):
                 return MutationResult.failure(409, "automation_chat_busy")
             target = next((chat for chat in await self._automation_chats(job)
                            if chat.id == values["target_id"]), None)

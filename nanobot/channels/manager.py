@@ -56,6 +56,7 @@ if TYPE_CHECKING:
 
     from nanobot.agent.subagent import SubagentManager
     from nanobot.cron.service import CronService
+    from nanobot.session.automation_spec import PendingAutomationLookup
     from nanobot.session.manager import SessionManager
     from nanobot.triggers.local_store import LocalTriggerStore
     from nanobot.webui.gateway_services import EnqueueIfIdle
@@ -117,8 +118,7 @@ class ChannelManager:
         webui_runtime_model_name: Callable[[], str | None] | None = None,
         webui_refresh_runtime_config: Callable[[], None] | None = None,
         webui_apply_state: SettingsApplyState | None = None,
-        webui_cron_pending_job_ids: Callable[[str], set[str]] | None = None,
-        webui_local_trigger_pending_ids: Callable[[str], set[str]] | None = None,
+        webui_pending_automations_for_session: PendingAutomationLookup | None = None,
         webui_static_dist: bool = True,
         webui_socket: socket.socket | None = None,
         webui_runtime_surface: str = "browser",
@@ -151,8 +151,7 @@ class ChannelManager:
         self._webui_runtime_model_name = webui_runtime_model_name
         self._webui_refresh_runtime_config = webui_refresh_runtime_config
         self._webui_apply_state = webui_apply_state
-        self._webui_cron_pending_job_ids = webui_cron_pending_job_ids
-        self._webui_local_trigger_pending_ids = webui_local_trigger_pending_ids
+        self._webui_pending_automations_for_session = webui_pending_automations_for_session
         self._webui_static_dist = webui_static_dist
         self._webui_socket = webui_socket
         self._webui_runtime_surface = webui_runtime_surface
@@ -257,8 +256,7 @@ class ChannelManager:
                 runtime_capabilities_overrides=self._webui_runtime_capabilities,
                 cron_service=self._cron_service,
                 local_trigger_store=self._local_trigger_store,
-                cron_pending_job_ids=self._webui_cron_pending_job_ids,
-                local_trigger_pending_ids=self._webui_local_trigger_pending_ids,
+                pending_automations_for_session=self._webui_pending_automations_for_session,
                 channel_feature_action=self.apply_channel_feature_action,
                 channel_runtime_status=self.get_status,
                 mcp_runtime_snapshot=self._webui_mcp_runtime_snapshot,

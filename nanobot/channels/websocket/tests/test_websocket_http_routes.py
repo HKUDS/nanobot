@@ -24,6 +24,7 @@ from nanobot.cron.service import CronService
 from nanobot.cron.types import CronJob, CronPayload, CronRunResult, CronSchedule
 from nanobot.optional_features import InstallResult
 from nanobot.security.workspace_access import WORKSPACE_SCOPE_METADATA_KEY
+from nanobot.session.automation_spec import PendingAutomationLookup
 from nanobot.session.manager import Session, SessionManager
 from nanobot.session.session_handles import SessionHandleResolver
 from nanobot.triggers.local_store import LocalTriggerStore
@@ -110,8 +111,7 @@ def _make_handler(
     runtime_model_name: Any | None = None,
     cron_service: CronService | None = None,
     local_trigger_store: LocalTriggerStore | None = None,
-    cron_pending_job_ids: Any | None = None,
-    local_trigger_pending_ids: Any | None = None,
+    pending_automations_for_session: PendingAutomationLookup | None = None,
     channel_feature_action: Any | None = None,
     channel_runtime_status: Any | None = None,
     mcp_reload: Any | None = None,
@@ -131,8 +131,7 @@ def _make_handler(
         runtime_capabilities_overrides=None,
         cron_service=cron_service,
         local_trigger_store=local_trigger_store,
-        cron_pending_job_ids=cron_pending_job_ids,
-        local_trigger_pending_ids=local_trigger_pending_ids,
+        pending_automations_for_session=pending_automations_for_session,
         channel_feature_action=channel_feature_action,
         channel_runtime_status=channel_runtime_status,
         mcp_reload=mcp_reload,
@@ -150,8 +149,7 @@ def _ch(
     runtime_model_name: Any | None = None,
     cron_service: CronService | None = None,
     local_trigger_store: LocalTriggerStore | None = None,
-    cron_pending_job_ids: Any | None = None,
-    local_trigger_pending_ids: Any | None = None,
+    pending_automations_for_session: PendingAutomationLookup | None = None,
     channel_feature_action: Any | None = None,
     channel_runtime_status: Any | None = None,
     mcp_reload: Any | None = None,
@@ -175,8 +173,7 @@ def _ch(
         runtime_model_name=runtime_model_name,
         cron_service=cron_service,
         local_trigger_store=local_trigger_store,
-        cron_pending_job_ids=cron_pending_job_ids,
-        local_trigger_pending_ids=local_trigger_pending_ids,
+        pending_automations_for_session=pending_automations_for_session,
         channel_feature_action=channel_feature_action,
         channel_runtime_status=channel_runtime_status,
         mcp_reload=mcp_reload,
@@ -1051,7 +1048,10 @@ async def test_session_automations_filtering_unified_and_local_triggers(
     cron.add_job(name="Legacy same target", schedule=hourly, message="Legacy job should be migrated", deliver=True, channel="websocket", to="abc", session_key="websocket:abc")
     cron.register_system_job(CronJob(id="heartbeat", name="heartbeat", schedule=CronSchedule(kind="every", every_ms=60_000), payload=CronPayload(kind="system_event")))
     port1 = _free_port()
-    ch1 = _ch(bus, session_manager=_seed_session(d1, key="websocket:abc"), cron_service=cron, cron_pending_job_ids=lambda key: {pending_job_id} if key == "websocket:abc" else set(), port=port1)
+    ch1 = _ch(
+        bus, session_manager=_seed_session(d1, key="websocket:abc"), cron_service=cron, port=port1,
+        pending_automations_for_session=lambda key: {("cron", pending_job_id)} if key == "websocket:abc" else set(),
+    )
     t1 = asyncio.create_task(ch1.start())
     try:
         assert (await _http_get(f"http://127.0.0.1:{port1}/api/sessions/websocket:abc/automations")).status_code == 401
@@ -1092,8 +1092,10 @@ async def test_session_automations_filtering_unified_and_local_triggers(
     port3 = _free_port()
     trigger_store = LocalTriggerStore(d3)
     trigger = trigger_store.create(name="PR review", channel="websocket", chat_id="abc", session_key="websocket:abc")
-    ch3 = _ch(bus, session_manager=_seed_session(d3, key="websocket:abc"), local_trigger_store=trigger_store,
-              local_trigger_pending_ids=lambda key: {trigger.id} if key == "websocket:abc" else set(), port=port3)
+    ch3 = _ch(
+        bus, session_manager=_seed_session(d3, key="websocket:abc"), local_trigger_store=trigger_store, port=port3,
+        pending_automations_for_session=lambda key: {("local_trigger", trigger.id)} if key == "websocket:abc" else set(),
+    )
     t3 = asyncio.create_task(ch3.start())
     try:
         auth3 = {"Authorization": f"Bearer {ch3.gateway.tokens.issue_api_token(300)}"}
@@ -1112,6 +1114,43 @@ async def test_session_automations_filtering_unified_and_local_triggers(
     finally:
         await ch3.stop()
         await t3
+
+
+@pytest.mark.asyncio
+async def test_global_automations_query_pending_once_per_session(
+    bus: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cron = CronService(tmp_path / "cron" / "jobs.json")
+    triggers = LocalTriggerStore(tmp_path)
+    hourly = CronSchedule(kind="every", every_ms=3_600_000)
+    shared = cron.add_job("Check", hourly, "check", session_key="websocket:shared",
+                          origin_channel="websocket", origin_chat_id="shared")
+    other = cron.add_job("Notify", hourly, "notify", session_key="websocket:other",
+                         origin_channel="websocket", origin_chat_id="other")
+    other_trigger = triggers.create(name="Ping", channel="websocket", chat_id="other", session_key="websocket:other")
+    # Force a cross-kind ID collision in the same session.
+    monkeypatch.setattr("nanobot.triggers.local_store._new_trigger_id", lambda _: shared.id)
+    triggers.create(name="Review", channel="websocket", chat_id="shared", session_key="websocket:shared")
+
+    queried: list[str] = []
+
+    def pending(key: str) -> set[tuple[str, str]]:
+        queried.append(key)
+        return {("local_trigger", shared.id)} if key == "websocket:shared" else set()
+
+    port = _free_port()
+    channel = _ch(bus, cron_service=cron, local_trigger_store=triggers, pending_automations_for_session=pending, port=port)
+    try:
+        auth = {"Authorization": f"Bearer {channel.gateway.tokens.issue_api_token(300)}"}
+        response = await _http_get(f"http://127.0.0.1:{port}/api/webui/automations", headers=auth)
+        assert response.status_code == 200
+        assert sorted(queried) == ["websocket:other", "websocket:shared"]
+        assert {(row.get("kind", "cron"), row["id"]): row["state"]["pending"] for row in response.json()["jobs"]} == {
+            ("cron", shared.id): False, ("local_trigger", shared.id): True,
+            ("cron", other.id): False, ("local_trigger", other_trigger.id): False,
+        }
+    finally:
+        await channel.stop()
 
 
 @pytest.mark.asyncio
@@ -1223,8 +1262,10 @@ async def test_webui_automations_list_actions_edit_and_result(
     ext_s = Session(key="weixin:wx-chat")
     ext_s.add_message("user", "Scheduled cron job triggered")
     sm_a.save(ext_s)
-    ch_a = _ch(bus, session_manager=sm_a, cron_service=cron_a,
-               cron_pending_job_ids=lambda key: {user_job.id} if key == "websocket:abc" else set(), port=port_a)
+    ch_a = _ch(
+        bus, session_manager=sm_a, cron_service=cron_a, port=port_a,
+        pending_automations_for_session=lambda key: {("cron", user_job.id)} if key == "websocket:abc" else set(),
+    )
     t_a = asyncio.create_task(ch_a.start())
     try:
         assert (await _http_get(f"{base_a}/api/webui/automations")).status_code == 401
@@ -1295,8 +1336,10 @@ async def test_webui_automations_route_manages_local_triggers(
     trigger = trigger_store.create(name="PR review", channel="websocket", chat_id="abc", session_key="websocket:abc")
     delivery = trigger_store.enqueue(trigger.id, "Review queued PR")
     assert delivery.path is not None
-    channel = _ch(bus, session_manager=_seed_session(tmp_path, key="websocket:abc"), local_trigger_store=trigger_store,
-                  local_trigger_pending_ids=lambda key: {trigger.id} if key == "websocket:abc" else set(), port=port)
+    channel = _ch(
+        bus, session_manager=_seed_session(tmp_path, key="websocket:abc"), local_trigger_store=trigger_store, port=port,
+        pending_automations_for_session=lambda key: {("local_trigger", trigger.id)} if key == "websocket:abc" else set(),
+    )
     server_task = asyncio.create_task(channel.start())
     try:
         auth = {"Authorization": f"Bearer {channel.gateway.tokens.issue_api_token(300)}"}

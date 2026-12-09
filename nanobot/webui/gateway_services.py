@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     from nanobot.bus.queue import MessageBus
     from nanobot.channels.websocket.runtime import WebSocketConfig
     from nanobot.cron.service import CronService
+    from nanobot.session.automation_spec import PendingAutomationLookup
     from nanobot.session.manager import SessionManager
     from nanobot.triggers.local_store import LocalTriggerStore
     from nanobot.webui.settings_apply import SettingsApplyState
@@ -62,8 +63,7 @@ class GatewayServices:
     session_manager: SessionManager | None
     cron_service: CronService | None
     local_trigger_store: LocalTriggerStore | None
-    cron_pending_job_ids: Callable[[str], set[str]] | None
-    local_trigger_pending_ids: Callable[[str], set[str]] | None
+    pending_automations_for_session: PendingAutomationLookup | None
     enqueue_if_idle: EnqueueIfIdle | None = None
 
     async def handle_body_request(self, request: web.BaseRequest) -> web.StreamResponse:
@@ -91,8 +91,7 @@ def build_gateway_services(
     disabled_skills: set[str] | None = None,
     cron_service: CronService | None = None,
     local_trigger_store: LocalTriggerStore | None = None,
-    cron_pending_job_ids: Callable[[str], set[str]] | None = None,
-    local_trigger_pending_ids: Callable[[str], set[str]] | None = None,
+    pending_automations_for_session: PendingAutomationLookup | None = None,
     channel_feature_action: Callable[..., Any] | None = None,
     channel_runtime_status: Callable[[], dict[str, Any]] | None = None,
     mcp_runtime_snapshot: Callable[[], MCPRuntimeSnapshot] | None = None,
@@ -172,8 +171,7 @@ def build_gateway_services(
             workspaces=workspaces,
             cron_service=cron_service,
             local_trigger_store=local_trigger_store,
-            cron_pending_job_ids=cron_pending_job_ids,
-            local_trigger_pending_ids=local_trigger_pending_ids,
+            pending_automations_for_session=pending_automations_for_session,
             channel_runtime_status=channel_runtime_status,
             log=logger,
         ),
@@ -208,7 +206,6 @@ def build_gateway_services(
         session_manager=session_manager,
         cron_service=cron_service,
         local_trigger_store=local_trigger_store,
-        cron_pending_job_ids=cron_pending_job_ids,
-        local_trigger_pending_ids=local_trigger_pending_ids,
+        pending_automations_for_session=pending_automations_for_session,
         enqueue_if_idle=enqueue_if_idle,
     )
