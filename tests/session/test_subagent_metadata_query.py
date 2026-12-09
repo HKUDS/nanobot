@@ -3,6 +3,7 @@ import sqlite3
 from datetime import datetime
 
 import nanobot.session.sqlite_store as sqlite_store
+from nanobot.agent.subagent_sessions import TASK_METADATA_KEY, SubagentSessions
 from nanobot.session.manager import Session, SessionManager
 from nanobot.session.types import PARENT_SESSION_KEY, SESSION_TYPE_KEY
 
@@ -64,6 +65,20 @@ def test_subagent_metadata_matches_only_requested_turns(tmp_path, monkeypatch):
     assert manager.list_subagent_session_metadata(
         "chat:missing' OR 1=1 --", turn_ids=[turn_id],
     ) == []
+
+
+def test_reload_subagent_with_legacy_integer_message_id(tmp_path):
+    manager = SessionManager(tmp_path)
+    owner = "napcat:chat"
+    manager.save(Session(key="subagent:old", metadata={
+        PARENT_SESSION_KEY: owner, SESSION_TYPE_KEY: "subagent",
+        TASK_METADATA_KEY: {
+            "owner": owner, "task_id": "old", "label": "old", "task_description": "Check status",
+            "elapsed_seconds": 1, "origin_message_id": 3538,
+        },
+    }))
+    status = SubagentSessions(SessionManager(tmp_path)).status("old", owner)
+    assert status is not None and status.origin_message_id == "3538"
 
 
 def test_subagent_origin_index_follows_metadata_updates(tmp_path):

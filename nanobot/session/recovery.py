@@ -37,13 +37,18 @@ class RequestOrigin(TypedDict):
     turn_id: str
 
 
+def stringify_integer_message_id(value: object) -> object:
+    """Convert numeric channel IDs without making other invalid metadata look like text."""
+    return str(value) if isinstance(value, int) and not isinstance(value, bool) else value
+
+
 def request_origin_from_metadata(metadata: Mapping[str, Any]) -> RequestOrigin | None:
     """Read the request identity carried by continuation or recovery metadata."""
     value = metadata.get(REQUEST_ORIGIN_METADATA_KEY)
     if not isinstance(value, dict):
         return None
     origin = cast(dict[str, object], value)
-    message_id = origin.get("message_id")
+    message_id = stringify_integer_message_id(origin.get("message_id"))
     turn_id = origin.get("turn_id")
     if message_id is not None and not isinstance(message_id, str):
         return None
