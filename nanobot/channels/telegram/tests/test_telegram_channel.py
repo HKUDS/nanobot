@@ -1795,22 +1795,17 @@ async def test_extract_reply_context_variants() -> None:
     assert result.endswith("...]")
     assert len(result) == len("[Reply to: ]") + TELEGRAM_REPLY_CONTEXT_MAX_LEN + len("...")
 
-    # _on_message prepends reply context and keeps original message_id metadata.
-    handled: list[dict] = []
-
-    async def capture_handle(**kwargs) -> None:
-        handled.append(kwargs)
-
-    channel._handle_message = capture_handle
+    # The bus receives the incoming message's ID, not the quoted message's ID.
     channel._start_typing = lambda _chat_id: None
     reply = SimpleNamespace(text="Hello", message_id=2, from_user=SimpleNamespace(id=1))
     await channel._on_message(
         _make_telegram_update(text="translate this", reply_to_message=reply), None
     )
-    assert len(handled) == 1
-    assert handled[0]["metadata"]["message_id"] == "1"
-    assert handled[0]["content"].startswith("[Reply to: Hello]")
-    assert "translate this" in handled[0]["content"]
+    assert channel.bus.inbound_size == 1
+    inbound = await channel.bus.consume_inbound()
+    assert inbound.metadata["message_id"] == "1"
+    assert inbound.content.startswith("[Reply to: Hello]")
+    assert "translate this" in inbound.content
 
 
 @pytest.mark.asyncio
