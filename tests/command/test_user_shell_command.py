@@ -8,6 +8,8 @@ from agent.session_helpers import make_agent_loop
 from nanobot.agent.tools.context import current_request_context
 from nanobot.agent.tools.shell import ExecTool
 from nanobot.bus.events import INBOUND_META_USER_SHELL, InboundMessage
+from nanobot.bus.queue import MessageBus
+from nanobot.bus.session_events import SessionCapabilities
 from nanobot.command.results import message_text
 from nanobot.command.router import CommandContext
 from nanobot.command.user_shell import cmd_user_shell
@@ -26,6 +28,16 @@ def _context(loop: MagicMock, *, trusted: bool, command: str = "pwd") -> Command
         content=f"!{command}",
         metadata=metadata,
     )
+    capabilities = (
+        None
+        if isinstance(getattr(loop, "bus", None), MessageBus)
+        else SessionCapabilities(
+            supports_workspace_scope=True,
+            supports_user_shell=trusted,
+            chat_ui_surface=True,
+            interactive=True,
+        )
+    )
     return CommandContext(
         msg=msg,
         session=None,
@@ -33,6 +45,7 @@ def _context(loop: MagicMock, *, trusted: bool, command: str = "pwd") -> Command
         raw=msg.content,
         args=command,
         loop=loop,
+        capabilities=capabilities,
     )
 
 

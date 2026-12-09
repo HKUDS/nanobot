@@ -63,3 +63,62 @@ def test_route_store_in_memory_primary_promotion() -> None:
 
     store.upsert("s1", SessionRoute(channel="websocket", chat_id="w1", route_id="r2"), primary=True)
     assert store.primary_route("s1") == SessionRoute(channel="websocket", chat_id="w1", route_id="r2")
+
+
+def test_route_store_skips_redundant_disk_io_on_cached_reads_and_unchanged_upserts(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    db_path = tmp_path / "delivery" / "routes.sqlite3"
+    store = SessionRouteStore(db_path)
+    route = SessionRoute(
+        channel="telegram",
+        chat_id="1001",
+        metadata={"message_thread_id": 7},
+        generation="gen-1",
+    )
+    store.upsert("telegram:1001:topic:7", route, primary=True)
+
+    # Cached reads and identical upserts must not touch SQLite at all.
+    def _forbid_io(*_args, **_kwargs):
+        raise AssertionError("unexpected SQLite I/O on cached read or unchanged upsert")
+
+    monkeypatch.setattr(store, "_open_db", _forbid_io)
+    assert store.primary_route("telegram:1001:topic:7") == route
+    assert store.list_routes("telegram:1001:topic:7") == [route]
+    store.upsert("telegram:1001:topic:7", route, primary=True)
+
+    # A changed route (e.g. new generation) must persist and survive reopen.
+    monkeypatch.undo()
+    updated = SessionRoute(
+        channel="telegram",
+        chat_id="1001",
+        metadata={"message_thread_id": 7},
+        generation="gen-2",
+    )
+    store.upsert("telegram:1001:topic:7", updated, primary=True)
+    reopened = SessionRouteStore(db_path)
+    assert reopened.primary_route("telegram:1001:topic:7") == updated
+
+    # Context-managed persistent mode reuses one WAL connection and closes cleanly on exit.
+    with SessionRouteStore(db_path) as persistent:
+        assert persistent._db is not None
+        assert persistent.primary_route("telegram:1001:topic:7") == updated
+        monkeypatch.setattr(persistent, "_open_db", _forbid_io)
+        persistent.upsert(
+            "telegram:1001:topic:7",
+            SessionRoute(
+                channel="telegram",
+                chat_id="1001",
+                metadata={"message_thread_id": 7},
+                generation="gen-3",
+            ),
+            primary=True,
+        )
+    assert persistent._db is None
+    assert SessionRouteStore(db_path).primary_route("telegram:1001:topic:7") == SessionRoute(
+        channel="telegram",
+        chat_id="1001",
+        metadata={"message_thread_id": 7},
+        generation="gen-3",
+    )

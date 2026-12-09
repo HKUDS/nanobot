@@ -375,12 +375,24 @@ async def test_local_trigger_queue_delivery_and_ack_lifecycle(tmp_path: Path) ->
         submitted.append(msg)
         return OutboundMessage(channel=msg.channel, chat_id=msg.chat_id, content="done")
 
+    from nanobot.bus.queue import MessageBus
+    from nanobot.channels.delivery_router import (
+        DefaultChannelDeliveryPolicy,
+        SessionDeliveryRouter,
+    )
+    from nanobot.session.webui_turns import WebuiTurnRoutePolicy
+
+    delivery_router = SessionDeliveryRouter(
+        MessageBus(),
+        policies=[WebuiTurnRoutePolicy(), DefaultChannelDeliveryPolicy()],
+    )
     task = asyncio.create_task(
         run_local_trigger_queue(
             store=bound_store,
             submit_turn=_submit_bound,
             is_channel_enabled=_channel_is_enabled,
             poll_interval_s=0.01,
+            delivery_port=delivery_router,
         )
     )
     try:

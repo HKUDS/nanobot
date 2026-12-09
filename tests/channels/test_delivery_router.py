@@ -288,7 +288,7 @@ async def test_command_reply_fanout_and_primary_sent_confirmation() -> None:
 
 
 @pytest.mark.asyncio
-async def test_capture_reply_scope_routes_deferred_command_reply() -> None:
+async def test_unrouted_turn_scope_routes_deferred_command_reply() -> None:
     bus = MessageBus()
     router = SessionDeliveryRouter(
         bus,
@@ -302,7 +302,7 @@ async def test_capture_reply_scope_routes_deferred_command_reply() -> None:
             content="/dream",
             metadata={"slack": {"thread_ts": "111.222"}, "locale": "ja"},
         )
-        scope_id = router.capture_reply_scope(inbound, inbound.session_key)
+        reply_turn = TurnEventEmitter.for_turn(bus, inbound, inbound.session_key, unrouted=True)
         deferred = command_reply(None, "/dream", "done", notification_id="command-result:1")
         deferred.locale = "ja"
 
@@ -310,9 +310,9 @@ async def test_capture_reply_scope_routes_deferred_command_reply() -> None:
             bus,
             inbound.session_key,
             deferred,
-            run_id=scope_id,
+            run_id=reply_turn.run_id,
         )
-        router.release_turn(scope_id)
+        reply_turn.release()
 
         out = bus.outbound.get_nowait()
         assert bus.outbound.empty()
@@ -340,7 +340,7 @@ def test_session_capabilities_from_policies_and_reply_format_resolver(tmp_path: 
         content="!pwd",
         metadata={"webui": True, INBOUND_META_USER_SHELL: True},
     )
-    webui_caps = router.input_capabilities(webui_msg, webui_msg.session_key)
+    webui_caps = router.input_route_info(webui_msg, webui_msg.session_key).capabilities
     assert webui_caps.supports_workspace_scope is True
     assert webui_caps.supports_user_shell is True
     assert webui_caps.chat_ui_surface is True
@@ -354,7 +354,7 @@ def test_session_capabilities_from_policies_and_reply_format_resolver(tmp_path: 
         content="/help",
         metadata={INBOUND_META_USER_SHELL: True},
     )
-    tg_caps = router.input_capabilities(tg_msg, tg_msg.session_key)
+    tg_caps = router.input_route_info(tg_msg, tg_msg.session_key).capabilities
     assert tg_caps.supports_workspace_scope is False
     assert tg_caps.supports_user_shell is False
     assert tg_caps.chat_ui_surface is False

@@ -17,6 +17,7 @@ from uuid import uuid4
 from nanobot.bus.delivery import DeliveryRequest
 from nanobot.bus.events import InboundMessage, OutboundMessage
 from nanobot.bus.outbound_events import (
+    CommandResultEvent,
     RetryStatusEvent,
     StreamDeltaEvent,
     StreamedResponseEvent,
@@ -172,27 +173,6 @@ class TurnEventEmitter:
                 command_event=reply.event,
                 reply_metadata=reply_metadata,
                 sent=reply.sent,
-            )
-        )
-
-    @staticmethod
-    async def emit_inline_reply(
-        bus: MessageBus,
-        session_key: str,
-        response: OutboundMessage,
-        *,
-        session_generation: str | None = None,
-    ) -> None:
-        """Emit an inline reply onto the session event bus."""
-        await bus.publish(
-            TurnReplyEvent(
-                context=SessionEventContext(
-                    session_key=session_key,
-                    session_generation=session_generation,
-                ),
-                content=response.content,
-                publish_completion=False,
-                outbound_override=response,
             )
         )
 
@@ -410,17 +390,31 @@ class TurnEventEmitter:
                 self.session_key,
                 self.session_generation,
             )
+            command_event = (
+                response.event
+                if isinstance(response.event, CommandResultEvent)
+                else None
+            )
+            reply_metadata = {
+                k: v
+                for k, v in response.metadata.items()
+                if k not in self.binding.metadata or self.binding.metadata[k] != v
+            }
             await self.bus.publish(
                 TurnReplyEvent(
                     context=self.event_context,
                     content=response.content,
+                    media=tuple(response.media),
+                    buttons=tuple(tuple(row) for row in response.buttons),
                     streamed=isinstance(response.event, StreamedResponseEvent),
                     failure=failure,
                     delivery=delivery,
                     response_input_ids=self._response_input_ids,
                     response_sources=response_sources,
                     publish_completion=publish_completion,
-                    outbound_override=response,
+                    command_event=command_event,
+                    reply_metadata=reply_metadata,
+                    sent=response.sent,
                 )
             )
         else:

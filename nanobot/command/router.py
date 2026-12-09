@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Awaitable, Callable
 
 from nanobot.bus.events import InboundMessage
-from nanobot.bus.session_events import NullTurnDeliveryPort, SessionCapabilities
+from nanobot.bus.session_events import SessionCapabilities, TurnBindingInfo
 from nanobot.command.results import CommandReply, command_reply, line
 from nanobot.command.spec import BuiltinCommandSpec
 
@@ -79,20 +79,17 @@ class CommandContext:
         if self.capabilities is None:
             bus = getattr(self.loop, "bus", None)
             port = getattr(bus, "delivery_port", None)
-            input_capabilities = getattr(port, "input_capabilities", None)
+            input_route_info = getattr(port, "input_route_info", None)
             resolved = (
-                input_capabilities(self.msg, self.key)
-                if callable(input_capabilities)
+                input_route_info(self.msg, self.key)
+                if callable(input_route_info)
                 else None
             )
-            if isinstance(resolved, SessionCapabilities):
-                self.capabilities = resolved
-            else:
-                self.capabilities = NullTurnDeliveryPort._default_capabilities(  # pyright: ignore[reportPrivateUsage]
-                    self.msg.channel,
-                    dict(self.msg.metadata or {}),
-                    self.key,
-                )
+            self.capabilities = (
+                resolved.capabilities
+                if isinstance(resolved, TurnBindingInfo)
+                else SessionCapabilities()
+            )
 
     @property
     def effective_capabilities(self) -> SessionCapabilities:

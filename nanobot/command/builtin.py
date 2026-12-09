@@ -54,9 +54,10 @@ async def cmd_restart(ctx: CommandContext) -> CommandReply:
     """Restart the process."""
     msg = ctx.msg
     restart_mode = ctx.loop.settings_store.current.restart_mode or "auto"
-    notice_target = delivery_port_for(getattr(ctx.loop, "bus", None)).restart_notice_target(
-        ctx.key,
-        fallback_msg=msg,
+    notice_target = (
+        (msg.channel, msg.chat_id, dict(msg.metadata or {}))
+        if msg.channel
+        else delivery_port_for(getattr(ctx.loop, "bus", None)).resolve_session_target(ctx.key)
     )
 
     def _do_restart(confirmed: bool) -> None:
@@ -259,8 +260,7 @@ async def cmd_dream(ctx: CommandContext) -> CommandReply:
     import time
 
     loop = ctx.loop
-    port = delivery_port_for(loop.bus)
-    reply_scope_id = port.capture_reply_scope(ctx.msg, ctx.key)
+    reply_turn = TurnEventEmitter.for_turn(loop.bus, ctx.msg, ctx.key, unrouted=True)
     locale = (ctx.msg.metadata or {}).get("locale")
     session_key = ctx.key
     session_generation = ctx.msg.session_generation
@@ -294,11 +294,11 @@ async def cmd_dream(ctx: CommandContext) -> CommandReply:
                 loop.bus,
                 session_key,
                 completion_reply,
-                run_id=reply_scope_id,
+                run_id=reply_turn.run_id,
                 session_generation=session_generation,
             )
         finally:
-            port.release_turn(reply_scope_id)
+            reply_turn.release()
 
     ctx.after_reply = lambda: loop.schedule_background(_run_dream())
     return command_reply(ctx.msg, "/dream", line("dream.started"))

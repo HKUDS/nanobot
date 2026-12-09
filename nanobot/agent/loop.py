@@ -800,7 +800,7 @@ class AgentLoop:
 
         async def dispatch_and_publish() -> None:
             _, automation_metadata = automation_history_overrides(msg.metadata)
-            capabilities = delivery_port_for(self.bus).input_capabilities(msg, msg.session_key)
+            capabilities = delivery_port_for(self.bus).input_route_info(msg, msg.session_key).capabilities
             ctx = CommandContext(
                 msg=msg, session=None, key=msg.session_key, raw=raw, loop=self,
                 is_user_turn=(

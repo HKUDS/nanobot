@@ -1220,7 +1220,7 @@ def _run_claimed_gateway(
                 startup_gate.close()
                 restore_shutdown_handlers()
 
-    with delivery_router.connected(), webui_turn_coordinator.connected():
+    with route_store, delivery_router.connected(), webui_turn_coordinator.connected():
         if health_server_enabled:
             gateway_runtime.publish_health_host(
                 health_host,

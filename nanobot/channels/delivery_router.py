@@ -17,7 +17,6 @@ from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any, Protocol, cast
-from uuid import uuid4
 
 from nanobot.bus.events import InboundMessage, OutboundMessage
 from nanobot.bus.notification_delivery import notification_is_deliverable
@@ -428,6 +427,27 @@ class SessionDeliveryRouter(TurnDeliveryPort):
         finally:
             disconnect()
 
+    def _legacy_route(self, session_key: str) -> SessionRoute | None:
+        """Read a pre-migration ``_compaction_route`` snapshot from legacy session metadata."""
+        if self._legacy_session_metadata is None:
+            return None
+        legacy = self._legacy_session_metadata(session_key)
+        saved_route = legacy.get("_compaction_route") if isinstance(legacy, dict) else None
+        if not isinstance(saved_route, dict):
+            return None
+        saved = cast(dict[str, Any], saved_route)
+        channel, chat_id = saved.get("channel"), saved.get("chat_id")
+        metadata = saved.get("metadata", {})
+        if not (isinstance(channel, str) and isinstance(chat_id, str) and isinstance(metadata, dict)):
+            return None
+        saved_gen = saved.get("generation")
+        return SessionRoute(
+            channel=channel,
+            chat_id=chat_id,
+            metadata=deepcopy(cast(dict[str, Any], metadata)),
+            generation=saved_gen if isinstance(saved_gen, str) else None,
+        )
+
     def _resolve_input_route(self, msg: InboundMessage, session_key: str) -> TurnRoute:
         """Resolve the default destination route for an inbound message."""
         if msg.is_external_user_turn and msg.channel:
@@ -441,7 +461,11 @@ class SessionDeliveryRouter(TurnDeliveryPort):
         origin_message_id = msg.metadata.get("origin_message_id")
         # Prefer the session's persisted route from SessionRouteStore so internal
         # inputs (subagent results, session messages) target the exact channel & thread.
-        stored = self.route_store.primary_route(session_key) if not is_internal_session(session_key) else None
+        stored = (
+            (self.route_store.primary_route(session_key) or self._legacy_route(session_key))
+            if not is_internal_session(session_key)
+            else None
+        )
         if stored is not None:
             metadata = deepcopy(stored.metadata)
             if stored.generation is not None:
@@ -456,26 +480,6 @@ class SessionDeliveryRouter(TurnDeliveryPort):
                 interactive=stored.interactive,
             )
 
-        if not is_internal_session(session_key) and self._legacy_session_metadata is not None:
-            legacy = self._legacy_session_metadata(session_key)
-            saved_route = legacy.get("_compaction_route") if isinstance(legacy, dict) else None
-            if isinstance(saved_route, dict):
-                saved = cast(dict[str, Any], saved_route)
-                saved_ch, saved_chat = saved.get("channel"), saved.get("chat_id")
-                saved_meta = saved.get("metadata", {})
-                if isinstance(saved_ch, str) and isinstance(saved_chat, str) and isinstance(saved_meta, dict):
-                    metadata = deepcopy(cast(dict[str, Any], saved_meta))
-                    if isinstance(saved_gen := saved.get("generation"), str):
-                        metadata.setdefault(HISTORY_GENERATION_METADATA_KEY, saved_gen)
-                    if origin_message_id:
-                        metadata["origin_message_id"] = origin_message_id
-                    return TurnRoute(
-                        channel=saved_ch,
-                        chat_id=saved_chat,
-                        metadata=metadata,
-                        publish_lifecycle=False,
-                    )
-
         # Fallback for unpersisted/new sessions or legacy chat_id="channel:chat_id" callers.
         raw_target = msg.chat_id or session_key
         if ":" in raw_target:
@@ -484,25 +488,6 @@ class SessionDeliveryRouter(TurnDeliveryPort):
             channel, chat_id = "cli", raw_target
         metadata = system_reply_metadata(channel, session_key)
         if origin_message_id:
-            metadata["origin_message_id"] = origin_message_id
-        return TurnRoute(channel=channel, chat_id=chat_id, metadata=metadata)
-
-    @staticmethod
-    def resolve_input_route(msg: InboundMessage, session_key: str) -> TurnRoute:
-        """Stateless default destination resolution without route-store lookup."""
-        if msg.is_external_user_turn and msg.channel:
-            return TurnRoute(
-                channel=msg.channel,
-                chat_id=msg.chat_id,
-                metadata=deepcopy(msg.metadata or {}),
-                publish_lifecycle=True,
-            )
-        raw_target = msg.chat_id or session_key
-        channel, chat_id = (
-            raw_target.split(":", 1) if ":" in raw_target else ("cli", raw_target)
-        )
-        metadata = system_reply_metadata(channel, session_key)
-        if origin_message_id := msg.metadata.get("origin_message_id"):
             metadata["origin_message_id"] = origin_message_id
         return TurnRoute(channel=channel, chat_id=chat_id, metadata=metadata)
 
@@ -724,23 +709,8 @@ class SessionDeliveryRouter(TurnDeliveryPort):
         if is_internal_session(session_key):
             return []
         stored: list[SessionRoute] = self.route_store.list_routes(session_key)
-        if not stored and self._legacy_session_metadata is not None:
-            legacy = self._legacy_session_metadata(session_key)
-            saved_route = legacy.get("_compaction_route") if isinstance(legacy, dict) else None
-            if isinstance(saved_route, dict):
-                saved = cast(dict[str, Any], saved_route)
-                channel, chat_id = saved.get("channel"), saved.get("chat_id")
-                metadata = saved.get("metadata", {})
-                if isinstance(channel, str) and isinstance(chat_id, str) and isinstance(metadata, dict):
-                    saved_gen = saved.get("generation")
-                    stored.append(
-                        SessionRoute(
-                            channel=channel,
-                            chat_id=chat_id,
-                            metadata=dict(cast(dict[str, Any], metadata)),
-                            generation=saved_gen if isinstance(saved_gen, str) else None,
-                        )
-                    )
+        if not stored and (legacy := self._legacy_route(session_key)) is not None:
+            stored.append(legacy)
         if not stored:
             for policy in self._policies:
                 fallback = policy.default_session_route_from_key(session_key, generation)
@@ -798,9 +768,6 @@ class SessionDeliveryRouter(TurnDeliveryPort):
             for route in routes
         )
 
-    def close_session_scope(self, scope_id: str) -> None:
-        self._scopes.pop(scope_id, None)
-
     def runtime_event_context(
         self,
         run_id: str | None,
@@ -855,13 +822,6 @@ class SessionDeliveryRouter(TurnDeliveryPort):
             metadata=dict(route.metadata),
         )
 
-    def input_capabilities(
-        self,
-        msg: InboundMessage,
-        session_key: str,
-    ) -> SessionCapabilities:
-        return self.input_route_info(msg, session_key).capabilities
-
     def session_capabilities(
         self,
         session_key: str,
@@ -877,29 +837,6 @@ class SessionDeliveryRouter(TurnDeliveryPort):
                 TurnRoute(channel=channel, chat_id=chat_id),
             )
         return SessionCapabilities()
-
-    def capture_reply_scope(
-        self,
-        msg: InboundMessage,
-        session_key: str,
-    ) -> str:
-        run_id = uuid4().hex
-        self.bind_turn(run_id, msg, session_key, unrouted=True)
-        return run_id
-
-    def restart_notice_target(
-        self,
-        session_key: str,
-        *,
-        fallback_msg: InboundMessage | None = None,
-    ) -> tuple[str, str, dict[str, Any]] | None:
-        if fallback_msg is not None and fallback_msg.channel:
-            return (fallback_msg.channel, fallback_msg.chat_id, deepcopy(fallback_msg.metadata or {}))
-        routes = self._resolve_session_routes(session_key, generation=None)
-        if routes:
-            primary = routes[0]
-            return (primary.channel, primary.chat_id, deepcopy(primary.metadata))
-        return None
 
     def validate_message_target(
         self,
@@ -922,18 +859,9 @@ class SessionDeliveryRouter(TurnDeliveryPort):
     ) -> tuple[str, str, dict[str, Any]] | None:
         if is_internal_session(session_key):
             return None
-        stored = self.route_store.primary_route(session_key)
+        stored = self.route_store.primary_route(session_key) or self._legacy_route(session_key)
         if stored is not None:
             return (stored.channel, stored.chat_id, deepcopy(stored.metadata))
-        if self._legacy_session_metadata is not None:
-            legacy = self._legacy_session_metadata(session_key)
-            saved_route = legacy.get("_compaction_route") if isinstance(legacy, dict) else None
-            if isinstance(saved_route, dict):
-                saved = cast(dict[str, Any], saved_route)
-                channel, chat_id = saved.get("channel"), saved.get("chat_id")
-                metadata = saved.get("metadata", {})
-                if isinstance(channel, str) and isinstance(chat_id, str) and isinstance(metadata, dict):
-                    return (channel, chat_id, deepcopy(cast(dict[str, Any], metadata)))
         return None
 
     def prepare_automation_metadata(
@@ -982,7 +910,7 @@ class SessionDeliveryRouter(TurnDeliveryPort):
         for route, _ in self._turn_targets(binding):
             if not self._route_accepts(route, event.context.session_key, type(inner)):
                 continue
-            metadata = deepcopy(route.metadata)
+            metadata = dict(route.metadata)
             if is_stream:
                 if event.response_input_ids is not None:
                     metadata["response_input_ids"] = list(event.response_input_ids)
@@ -1002,15 +930,9 @@ class SessionDeliveryRouter(TurnDeliveryPort):
 
     async def _handle_turn_reply(self, reply: TurnReplyEvent) -> None:
         binding = self._turns.get(reply.context.run_id) if reply.context.run_id else None
-        if reply.command_event is not None:
-            await self._deliver_command_reply(reply, binding)
-            return
-        if reply.outbound_override is not None:
-            await self._deliver_override_reply(reply, binding)
-            return
-        if binding is None:
-            return
         if reply.empty_reply:
+            if binding is None:
+                return
             lifecycle_channel = (
                 binding.route.channel if binding.route.publish_lifecycle else binding.input_message.channel
             )
@@ -1022,35 +944,18 @@ class SessionDeliveryRouter(TurnDeliveryPort):
                 if binding.route.publish_lifecycle
                 else dict(binding.input_message.metadata or {})
             )
-            for route, is_primary in self._turn_targets(binding):
-                if not is_primary:
-                    continue
-                policy = self._policy_for(lifecycle_channel)
-                empty_msg = policy.project_empty_reply(
-                    route,
-                    reply,
-                    lifecycle_channel=lifecycle_channel,
-                    lifecycle_chat_id=lifecycle_chat_id,
-                    lifecycle_metadata=lifecycle_metadata,
-                )
-                if empty_msg is not None:
-                    await self.bus.publish_outbound(empty_msg)
+            policy = self._policy_for(lifecycle_channel)
+            empty_msg = policy.project_empty_reply(
+                binding.route,
+                reply,
+                lifecycle_channel=lifecycle_channel,
+                lifecycle_chat_id=lifecycle_chat_id,
+                lifecycle_metadata=lifecycle_metadata,
+            )
+            if empty_msg is not None:
+                await self.bus.publish_outbound(empty_msg)
             return
 
-        for route, is_primary in self._turn_targets(binding):
-            policy = self._policy_for(route.channel)
-            if not policy.should_publish_reply(route, reply):
-                continue
-            outbound = self._build_outbound_for_route(route, reply, is_primary=is_primary)
-            await self.bus.publish_outbound(outbound)
-
-    async def _deliver_command_reply(
-        self,
-        reply: TurnReplyEvent,
-        binding: _ActiveTurnBinding | None,
-    ) -> None:
-        assert reply.command_event is not None
-        targets: list[tuple[TurnRoute, bool]] = []
         if binding is not None:
             targets = self._turn_targets(binding)
         else:
@@ -1058,101 +963,14 @@ class SessionDeliveryRouter(TurnDeliveryPort):
                 reply.context.session_key,
                 reply.context.session_generation,
             )
-            if routes:
-                targets = [(route, idx == 0) for idx, route in enumerate(routes)]
+            targets = [(route, idx == 0) for idx, route in enumerate(routes)]
+
         for route, is_primary in targets:
             policy = self._policy_for(route.channel)
             if not policy.should_publish_reply(route, reply):
                 continue
-            metadata = {**deepcopy(route.metadata), **reply.reply_metadata}
-            if is_primary and reply.response_input_ids is not None:
-                metadata["response_input_ids"] = list(reply.response_input_ids)
-            outbound = OutboundMessage(
-                channel=route.channel,
-                chat_id=route.chat_id,
-                content="",
-                metadata=metadata,
-                event=reply.command_event,
-                delivery=reply.delivery if is_primary else None,
-                sent=reply.sent if is_primary else None,
-            )
+            outbound = self._build_outbound_for_route(route, reply, is_primary=is_primary)
             await self.bus.publish_outbound(outbound)
-
-    async def _deliver_override_reply(
-        self,
-        reply: TurnReplyEvent,
-        binding: _ActiveTurnBinding | None,
-    ) -> None:
-        response = reply.outbound_override
-        assert response is not None
-        if binding is not None:
-            primary = binding.route
-            same_route = (response.channel, response.chat_id) == (primary.channel, primary.chat_id)
-            extra_meta: dict[str, Any] = {}
-            generation = primary.metadata.get(HISTORY_GENERATION_METADATA_KEY)
-            if same_route and generation is not None:
-                extra_meta[HISTORY_GENERATION_METADATA_KEY] = generation
-            if reply.response_sources is not None and reply.failure is None:
-                extra_meta["response_sources"] = [
-                    dataclasses.asdict(source) for source in reply.response_sources
-                ]
-            if same_route and reply.response_input_ids is not None:
-                extra_meta["response_input_ids"] = list(reply.response_input_ids)
-            if extra_meta:
-                response = dataclasses.replace(response, metadata={**response.metadata, **extra_meta})
-
-            target_route = primary if same_route else TurnRoute(
-                channel=response.channel,
-                chat_id=response.chat_id,
-                metadata=dict(response.metadata),
-                publish_lifecycle=primary.publish_lifecycle,
-            )
-            policy = self._policy_for(response.channel)
-            if policy.should_publish_reply(target_route, reply):
-                if reply.delivery is not None:
-                    response = dataclasses.replace(response, delivery=reply.delivery)
-                await self.bus.publish_outbound(response)
-
-            # Fan out to any additional live session subscribers on the same session.
-            for sub_route, is_primary in self._turn_targets(binding):
-                if is_primary:
-                    continue
-                if (sub_route.channel, sub_route.chat_id) == (response.channel, response.chat_id):
-                    continue
-                sub_policy = self._policy_for(sub_route.channel)
-                if not sub_policy.should_publish_reply(sub_route, reply):
-                    continue
-                sub_meta = {**deepcopy(sub_route.metadata)}
-                if "latency_ms" in response.metadata:
-                    sub_meta["latency_ms"] = response.metadata["latency_ms"]
-                if "response_sources" in response.metadata:
-                    sub_meta["response_sources"] = response.metadata["response_sources"]
-                if reply.response_input_ids is not None:
-                    sub_meta["response_input_ids"] = list(reply.response_input_ids)
-                await self.bus.publish_outbound(
-                    OutboundMessage(
-                        channel=sub_route.channel,
-                        chat_id=sub_route.chat_id,
-                        content=response.content,
-                        media=list(response.media),
-                        buttons=[list(row) for row in response.buttons],
-                        metadata=sub_meta,
-                        event=response.event,
-                    )
-                )
-            return
-
-        # Inline/untracked override (e.g. inline slash command with no active turn binding).
-        policy = self._policy_for(response.channel)
-        inline_route = TurnRoute(
-            channel=response.channel,
-            chat_id=response.chat_id,
-            metadata=dict(response.metadata),
-        )
-        if policy.should_publish_reply(inline_route, reply):
-            if reply.delivery is not None:
-                response = dataclasses.replace(response, delivery=reply.delivery)
-            await self.bus.publish_outbound(response)
 
     @staticmethod
     def _build_outbound_for_route(
@@ -1161,7 +979,19 @@ class SessionDeliveryRouter(TurnDeliveryPort):
         *,
         is_primary: bool,
     ) -> OutboundMessage:
-        metadata = deepcopy(route.metadata)
+        metadata = {**deepcopy(route.metadata), **reply.reply_metadata}
+        if reply.response_input_ids is not None:
+            metadata["response_input_ids"] = list(reply.response_input_ids)
+        if reply.command_event is not None:
+            return OutboundMessage(
+                channel=route.channel,
+                chat_id=route.chat_id,
+                content="",
+                metadata=metadata,
+                event=reply.command_event,
+                delivery=reply.delivery if is_primary else None,
+                sent=reply.sent if is_primary else None,
+            )
         if reply.failure is not None:
             return OutboundMessage(
                 channel=route.channel,
@@ -1170,30 +1000,22 @@ class SessionDeliveryRouter(TurnDeliveryPort):
                 metadata=metadata,
                 event=reply.failure,
                 delivery=reply.delivery if is_primary else None,
+                sent=reply.sent if is_primary else None,
             )
-        if reply.is_background:
-            if route.publish_lifecycle and reply.latency_ms is not None:
-                metadata["latency_ms"] = int(reply.latency_ms)
-            event = StreamedResponseEvent() if route.publish_lifecycle and reply.streamed else None
-            content = reply.content or "Background task completed."
-        else:
-            if reply.latency_ms is not None:
-                metadata["latency_ms"] = int(reply.latency_ms)
-            event = StreamedResponseEvent() if reply.streamed else None
-            content = reply.content
         if reply.response_sources is not None:
             metadata["response_sources"] = [
                 dataclasses.asdict(source) for source in reply.response_sources
             ]
-        if reply.response_input_ids is not None:
-            metadata["response_input_ids"] = list(reply.response_input_ids)
         return OutboundMessage(
             channel=route.channel,
             chat_id=route.chat_id,
-            content=content,
+            content=reply.content,
+            media=list(reply.media),
+            buttons=[list(row) for row in reply.buttons],
             metadata=metadata,
-            event=event,
+            event=StreamedResponseEvent() if reply.streamed else None,
             delivery=reply.delivery if is_primary else None,
+            sent=reply.sent if is_primary else None,
         )
 
     async def _handle_session_notification(self, notification: SessionNotificationEvent) -> None:
