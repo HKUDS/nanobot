@@ -16,7 +16,6 @@ from nanobot.session.manager import (
     SessionMetadataPayload,
     SessionPolicy,
 )
-from nanobot.session.recovery import stringify_integer_message_id
 from nanobot.session.sqlite_store import SessionConflictError
 from nanobot.session.types import PARENT_SESSION_KEY, SESSION_TYPE_KEY, SessionType
 
@@ -108,7 +107,6 @@ class SubagentSessions:
         try:
             status = _STATUS.validate_python({
                 **value, "started_at": now - elapsed,
-                "origin_message_id": stringify_integer_message_id(value.get("origin_message_id")),
                 "finished_at": now if value.get("completed_at") is not None else None,
             })
         except ValidationError as exc:

@@ -113,7 +113,6 @@ from nanobot.session.recovery import (
     request_origin_from_metadata,
     restore_pending_interruption,
     restore_runtime_checkpoint,
-    stringify_integer_message_id,
 )
 from nanobot.session.sqlite_store import SessionConflictError
 from nanobot.session.state import SessionOperationQueueFullError
@@ -705,9 +704,8 @@ class AgentLoop:
 
     async def _request_context_for_turn(self, ctx: TurnContext, scope: WorkspaceScope) -> RequestContext:
         assert ctx.session is not None
-        message_id = stringify_integer_message_id(ctx.msg.metadata.get("message_id"))
         origin: RequestOrigin = {
-            "message_id": message_id if isinstance(message_id, str) else None,
+            "message_id": ctx.msg.metadata.get("message_id"),
             "turn_id": ctx.delivery.route.turn_id or ctx.turn_id,
         }
         if turn_continuation.internal_continuation_inbound(ctx.msg.metadata):
