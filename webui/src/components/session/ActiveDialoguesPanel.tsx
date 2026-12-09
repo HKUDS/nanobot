@@ -112,6 +112,12 @@ function StatusGlyph({ reason }: { reason: ActiveDialogue["reason"] }) {
   );
 }
 
+function ProjectGroupGlyph({ isGeneral, needsAttention = false }: { isGeneral: boolean; needsAttention?: boolean }) {
+  const Icon = isGeneral ? ConversationIcon : WorkspaceIcon;
+  return <Icon aria-hidden fill={needsAttention && !isGeneral ? "currentColor" : "none"}
+    className={cn("h-3.5 w-3.5 transition-colors", needsAttention ? "text-[#d97742] dark:text-[#ea8c55]" : "text-muted-foreground")} />;
+}
+
 function GroupIcon({ group }: { group: ActiveDialogueGroup }) {
   const { t } = useTranslation();
   if (group.kind === "status") {
@@ -129,16 +135,7 @@ function GroupIcon({ group }: { group: ActiveDialogueGroup }) {
       aria-hidden={attentionLabel ? undefined : true}
       className="inline-flex h-4 w-4 shrink-0 items-center justify-center"
     >
-      <WorkspaceIcon
-        fill={group.needsAttention ? "currentColor" : "none"}
-        className={cn(
-          "h-3.5 w-3.5 transition-colors",
-          group.needsAttention
-            ? "text-[#d97742] dark:text-[#ea8c55]"
-            : cn("text-muted-foreground", group.isGeneral && "opacity-55"),
-        )}
-        aria-hidden
-      />
+      <ProjectGroupGlyph isGeneral={group.isGeneral} needsAttention={group.needsAttention} />
     </span>
   );
 }
@@ -183,7 +180,7 @@ function ToolbarControls({ controls, tabIndex, mobile = false, showGroupBy = tru
 
   const filterCount = countActiveFilters(controls.filter);
   const facets = useMemo(
-    () => getActiveDialogueFilterFacets(controls.allItems, controls.filter, t("chat.activePanel.general")),
+    () => getActiveDialogueFilterFacets(controls.allItems, controls.filter, t("chat.groups.all")),
     [controls.allItems, controls.filter, t],
   );
   const groupDim = controls.groupBy === "status" ? t("chat.activePanel.groupByStatus")
@@ -265,7 +262,7 @@ function ToolbarControls({ controls, tabIndex, mobile = false, showGroupBy = tru
               <FilterSection title={t("chat.activePanel.project")} options={facets.projectOptions.map((o) => ({
                 id: o.key || "__general__", label: o.label, count: o.count,
                 checked: controls.filter.projects.includes(o.key),
-                icon: <WorkspaceIcon className={cn("h-3.5 w-3.5 text-muted-foreground", o.isGeneral && "opacity-55")} aria-hidden />,
+                icon: <ProjectGroupGlyph isGeneral={o.isGeneral} />,
                 onToggle: () => controls.toggleProject(o.key),
               }))} />
             </div>
@@ -849,8 +846,9 @@ function PanelList({ controls, mobileGroupId, onSelectMobileGroup, alignedToGrip
       "forced-colors:![mask-image:none] forced-colors:[scrollbar-width:auto] forced-colors:[&::-webkit-scrollbar]:block",
       toolbarMenuOpen && "pointer-events-none",
     )}>
-      {controls.groupBy === "none" ? (
-        <PanelEntries {...props} items={controls.filteredItems} mobile={mobile} suspendSubmenus={toolbarMenuOpen} />
+      {controls.groups.length === 0 ? (
+        <PanelEntries {...props} items={controls.filteredItems} mobile={mobile} suspendSubmenus={toolbarMenuOpen}
+          foldSplitGroups={controls.groupBy === "none"} splitTabKeys={controls.splitTabKeys} />
       ) : activeMobileGroup ? (
         <PanelEntries {...props} items={activeMobileGroup.items} mobile={mobile}
           hideProject={activeMobileGroup.kind === "project"} hideStatus={activeMobileGroup.kind === "status"}
@@ -894,7 +892,7 @@ function PanelList({ controls, mobileGroupId, onSelectMobileGroup, alignedToGrip
     {onOpenOverview && (
       <div className={cn(floatingPanelFooterClassName, toolbarMenuOpen && "pointer-events-none")}>
         <button type="button" tabIndex={tabIndex} onClick={onOpenOverview}
-          className={cn(floatingPanelRowClassName, alignedToGrip && controls.groupBy !== "none" && "px-0 ps-7 pe-2.5")}>
+          className={cn(floatingPanelRowClassName, alignedToGrip && controls.groups.length > 0 && "px-0 ps-7 pe-2.5")}>
           {t("common.viewAll")}
         </button>
       </div>
@@ -981,7 +979,7 @@ export function ActiveDialoguesPanel({ items, activeKey, visibleKeys, allowAutoP
     return new Set(Array.from(counts).filter(([, n]) => n >= 2).map(([k]) => k));
   }, [items]);
   const groups = useMemo(() => (prefs.groupBy === "none" ? [] : buildActiveDialogueGroups(filteredItems, prefs.groupBy, {
-    statusLabel: (status) => t(`chat.activePanel.${status}`), generalLabel: t("chat.activePanel.general"),
+    statusLabel: (status) => t(`chat.activePanel.${status}`), generalLabel: t("chat.groups.all"),
   })), [filteredItems, prefs.groupBy, t]);
 
   useEffect(() => {
