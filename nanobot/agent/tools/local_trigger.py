@@ -9,7 +9,7 @@ from nanobot.triggers.local_store import LocalTriggerStore
 
 
 @tool_parameters(tool_parameters_schema(
-    action=StringSchema("Action to perform", enum=["create", "list", "enable", "disable", "remove"]),
+    action=StringSchema(enum=["create", "list", "enable", "disable", "remove"]),
     name=StringSchema("Trigger name; required for create."),
     trigger_id=StringSchema("ID from create or list; required for enable, disable, and remove."),
     required=["action"],
@@ -21,11 +21,7 @@ class LocalTriggerTool(Tool):
 
     @property
     def description(self) -> str:
-        return (
-            "Manage external-event triggers for this conversation. The session is supplied automatically. "
-            "Create returns a command to run in the gateway workspace; it does not start a watcher, "
-            "schedule a task, or expose a webhook."
-        )
+        return "Manage triggers that let local scripts send messages to this chat. Create returns the delivery command."
 
     def __init__(self, store: LocalTriggerStore):
         self._store = store
