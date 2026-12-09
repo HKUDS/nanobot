@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ThreadShell } from "@/components/thread/ThreadShell";
 import { PaneWorkbench } from "@/components/workbench/PaneWorkbench";
 import { MissionControlView } from "@/components/session/MissionControlView";
-import { buildSessionIntelligence } from "@/lib/session-intelligence";
+import { buildSessionIntelligence, type OverviewScope } from "@/lib/session-intelligence";
 import type { ChatSummary, WorkspaceScopePayload } from "@/lib/types";
 import { StartupSkeleton } from "@/components/StartupSkeleton";
 import { settings } from "@/dev/gallery/settings";
@@ -15,12 +15,13 @@ const session: ChatSummary = { key: "websocket:skeleton", chatId: "skeleton", ch
 const intelligence = buildSessionIntelligence([session], {
   pinnedKeys: [], archivedKeys: [], runningChatIds: [], updatedChatIds: [], recoveryChatIds: [],
   titleOverrides: {}, projectNameOverrides: {}, automationCountsByKey: null, paneGroups: {}, activeKey: null,
-  generalLabel: "General", fallbackTitle: "New topic",
+  generalLabel: "General", channelLabel: platform => platform, fallbackTitle: "New topic",
 });
 
 export function NewChatSkeletonFixture() {
   const params = new URLSearchParams(location.search);
   const [workspaceScope, setWorkspaceScope] = useState<WorkspaceScopePayload>({ project_path: "/workspace", access_mode: "full" });
+  const [overviewScope, setOverviewScope] = useState<OverviewScope>("all");
   const existingChat = params.has("existing");
   const overview = params.has("overview");
   const dark = params.has("dark");
@@ -30,6 +31,7 @@ export function NewChatSkeletonFixture() {
       <div aria-hidden="true" className="h-12 -mb-3 shrink-0" />
       <main className="thread-workspace relative flex min-w-0 flex-1 flex-col overflow-hidden">
         {overview ? <MissionControlView intelligence={intelligence} activeKey={null} refreshAutomationCounts={async () => null}
+          scope={overviewScope} onScopeChange={setOverviewScope}
           onSelectSession={noop} onSelectWorkbenchGroup={noop} onNewChat={noop} onNewChatInProject={noop}
           onTogglePin={noop} onArchiveMany={noop} onRequestDeleteMany={noop} onRequestRename={async () => {}} onRequestRenameProject={noop} />
         : params.has("split") ? <PaneWorkbench

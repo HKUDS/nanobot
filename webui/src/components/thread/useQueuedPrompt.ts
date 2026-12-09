@@ -4,6 +4,7 @@ import { isLocalAttachment } from "../../../../packages/client-events/attachment
 import { attachmentCaption, readAnchors, type AttachmentAnchor } from "@/lib/inline-attachments";
 import type { AttachedImage, RestoredReadyImage } from "@/hooks/useAttachedImages";
 import type { SendAttachment, SendOptions } from "@/hooks/useNanobotStream";
+import { isSessionKey } from "@/lib/session-identity";
 import type { SessionMention } from "@/lib/types";
 import { queuedPromptsStorageKey, publishStoredQueuePresence, publishTemporaryQueuePresence } from "@/lib/queued-guidance-presence";
 
@@ -71,11 +72,11 @@ function normalizeQueuedSessionMentions(value: unknown): SessionMention[] {
   return value.flatMap((item) => {
     if (!item || typeof item !== "object") return [];
     const candidate = item as Partial<SessionMention>;
-    const name = candidate.name?.trim().slice(0, 80);
-    const sessionKey = candidate.session_key?.trim().slice(0, 512);
+    const name = typeof candidate.name === "string" ? candidate.name.trim().slice(0, 80) : "";
+    const sessionKey = candidate.session_key;
     if (
       !name
-      || !sessionKey?.startsWith("websocket:")
+      || typeof sessionKey !== "string" || !isSessionKey(sessionKey) || sessionKey.length > 512
       || !/^[\p{L}\p{N}_-]+$/u.test(name)
     ) return [];
     return [{
@@ -84,7 +85,7 @@ function normalizeQueuedSessionMentions(value: unknown): SessionMention[] {
         : {}),
       name,
       session_key: sessionKey,
-      title: candidate.title?.trim().slice(0, 160) ?? "",
+      title: typeof candidate.title === "string" ? candidate.title.trim().slice(0, 160) : "",
     }];
   });
 }

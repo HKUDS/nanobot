@@ -50,6 +50,7 @@ class TurnRoute:
     publish_lifecycle: bool = False
     # Public turn identity supplied by the owning channel adapter.
     turn_id: str | None = None
+    persist_notification_route: bool = True
 
 
 TurnRoutePolicy = Callable[[InboundMessage, str, TurnRoute], TurnRoute]
@@ -264,6 +265,8 @@ class TurnDelivery:
         """Keep only routing fields needed to deliver a later idle notification."""
         if is_internal_session(self.session_key):
             session_metadata.pop("_compaction_route", None)
+            return
+        if not self.route.persist_notification_route:
             return
         # Keep the storage key readable by older gateways.
         session_metadata["_compaction_route"] = {

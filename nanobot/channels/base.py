@@ -5,10 +5,11 @@ from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, Literal, cast
+from uuid import uuid4
 
 from loguru import logger
 
-from nanobot.bus.events import InboundMessage, OutboundMessage
+from nanobot.bus.events import INBOUND_META_INPUT_ID, InboundMessage, OutboundMessage
 from nanobot.bus.outbound_events import ProgressEvent, TurnFailureNotice
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.turn_notices import turn_failure_notice_text
@@ -345,6 +346,8 @@ class BaseChannel(ABC):
         authorization_id: str | None = None,
         require_existing_session: bool = False,
         session_generation: str | None = None,
+        *,
+        assign_input_id: bool = True,
     ) -> bool:
         """Handle a message after checking its authorization subject.
 
@@ -396,6 +399,8 @@ class BaseChannel(ABC):
             return False
 
         meta = metadata or {}
+        if assign_input_id:
+            meta = {**meta, INBOUND_META_INPUT_ID: f"input:{uuid4().hex}"}
         if self.supports_streaming:
             meta = {**meta, "_wants_stream": True}
 

@@ -985,6 +985,10 @@ class AgentLoop:
         if message.is_user_input:
             active_session_key = session.key if session is not None else request.session_key
             route = self.turn_delivery_factory.input_route(message, active_session_key or message.session_key)
+            # Replies only go to the entry that started the turn; leave inputs from
+            # another channel or destination for the FIFO worker as a separate turn.
+            if (route.channel, route.chat_id) != (request.channel, request.chat_id):
+                return None
             scope = await self.runner.prepare_prompt(
                 self.workspace_scopes.for_turn,
                 channel=route.channel,

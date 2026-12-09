@@ -98,6 +98,7 @@ function makeClient() {
         errorHandlers.delete(handler);
       };
     },
+    setChannelSessions: vi.fn(),
     onSessionsChanged: () => () => {},
     onSessionUpdate: (handler: (chatId: string, scope?: string) => void) => {
       sessionUpdateHandlers.add(handler);
@@ -3199,7 +3200,7 @@ describe("ThreadShell", () => {
         { event: "delta", chat_id: chatId, turn_id: newerTurnId, turn_seq: 2, stream_id: "new-local-answer", text: "new local stream" },
       ] satisfies ThreadProjectionEvent[];
       cachedEvents.forEach((event, index) => owner.project(event, { createId: () => `cached-${index}`, now: index + 2 }));
-      messageCache.set(chatId, owner.save());
+      messageCache.set(`websocket:${chatId}`, owner.save());
       client._emitChat(chatId, {
         event: "goal_status", chat_id: chatId, turn_id: newerTurnId, status: "running", started_at: 2_000,
       });
@@ -3255,7 +3256,7 @@ describe("ThreadShell", () => {
         { event: "delta", chat_id: chatId, turn_id: "new", turn_seq: 2, stream_id: "new-live-answer", text: "new live answer" },
       ] satisfies ThreadProjectionEvent[];
       cachedEvents.forEach((event, index) => owner.project(event, { createId: () => `cached-${index}`, now: index + 3 }));
-      messageCache.set(chatId, owner.save());
+      messageCache.set(`websocket:${chatId}`, owner.save());
       client._emitChat(chatId, {
         event: "goal_status", chat_id: chatId, turn_id: "new", status: "running", started_at: 2_000,
       });

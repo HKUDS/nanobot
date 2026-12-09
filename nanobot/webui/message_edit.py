@@ -157,7 +157,7 @@ async def edit_webui_message(
         metadata={
             "webui": True, "_wants_stream": True, "webui_turn_id": turn_id,
             WEBSOCKET_TURN_OWNER_METADATA_KEY: queued_owner,
-            WEBUI_SESSION_TOOLS_METADATA_KEY: True,
+            WEBUI_SESSION_TOOLS_METADATA_KEY: [chat_id, key],
         },
     )
     committed = False

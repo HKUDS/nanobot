@@ -19,7 +19,11 @@ from nanobot.session.webui_turns import latest_live_websocket_turn
 from nanobot.utils.atomic_file import atomic_write_text
 from nanobot.utils.cancellation import shield_and_drain
 from nanobot.webui.metadata import WEBUI_PRESET_DRAFT_KEY
-from nanobot.webui.session_identity import is_valid_webui_chat_id, webui_chat_id
+from nanobot.webui.session_identity import (
+    channel_session_chat_id,
+    is_valid_webui_chat_id,
+    webui_chat_id,
+)
 from nanobot.webui.session_list_index import conversation_activity_ms
 from nanobot.webui.sidebar_state import ensure_webui_archives_imported
 
@@ -48,6 +52,11 @@ class PanelRow(PanelSlot):
 _SLOTS = TypeAdapter(Sequence[PanelSlot])
 
 
+def _panel_chat_id(key: str) -> str | None:
+    native = webui_chat_id(key)
+    return native if is_valid_webui_chat_id(native) else channel_session_chat_id(key)
+
+
 def _project(stored: list[dict[str, Any]], types: SessionTypes, slots: dict[str, PanelRow], *,
              sequence: int, cold: bool, target: str | None, hints: dict[str, bool]) -> tuple[list[PanelRow], bool]:
     now = time.time_ns() // 1_000_000
@@ -55,8 +64,8 @@ def _project(stored: list[dict[str, Any]], types: SessionTypes, slots: dict[str,
     accepted = False
     for session in reversed(stored):  # Oldest first when bootstrapping previously unseen activity.
         key, metadata = session["key"], session["metadata"]
-        chat_id = webui_chat_id(key)
-        if (not is_valid_webui_chat_id(chat_id) or metadata.get(WEBUI_PRESET_DRAFT_KEY)
+        chat_id = _panel_chat_id(key)
+        if (chat_id is None or metadata.get(WEBUI_PRESET_DRAFT_KEY)
                 or not types.public_history(metadata)):
             continue
         old = slots.get(key)
@@ -65,7 +74,7 @@ def _project(stored: list[dict[str, Any]], types: SessionTypes, slots: dict[str,
         activity = conversation_activity_ms(session)
         row.active_until_ms = min(activity, now) + INTERACTION_MS if activity else 0
         row.running = latest_live_websocket_turn(chat_id) is not None
-        recovery = recovery_state_from_metadata(metadata)
+        recovery = recovery_state_from_metadata(metadata) if webui_chat_id(key) is not None else None
         row.recovery = recovery is not None and recovery["status"] in ("awaiting_user", "failed")
         # A restored slot has no cached runtime facts: resolve those before applying a new visit.
         keep_slot = row.live(now) if cold else old is not None and old.live(now)
@@ -117,7 +126,7 @@ class ActiveDialogueFeed:
             return
         key = envelope.get("key")
         hints = {k: v for k, v in envelope.items() if k not in ("type", "key")}
-        if (not isinstance(key, str) or not is_valid_webui_chat_id(webui_chat_id(key)) or not hints
+        if (not isinstance(key, str) or _panel_chat_id(key) is None or not hints
                 or hints.keys() - {"viewed", "queued", "unread"} or not all(type(v) is bool for v in hints.values())
                 or hints.get("viewed", True) is not True):
             await self._send(connection, "error", detail="invalid_active_dialogue")

@@ -423,8 +423,9 @@ function ThreadShellContent({
   const { t } = useTranslation();
   const chatId = session?.chatId ?? null;
   const historyKey = temporary ? null : session?.key ?? openingHistoryKey;
-  // Keep the transcript owner across catalog hydration. Actions still require the session's chatId.
-  const streamChatId = chatId ?? openingHistoryKey?.slice("websocket:".length) ?? null;
+  const channelSession = session?.kind === "channel";
+  // Only native deep links can infer their stream ID before catalog hydration.
+  const streamChatId = chatId ?? (openingHistoryKey?.startsWith("websocket:") ? openingHistoryKey.slice("websocket:".length) : null);
   const [visibleWindow, setVisibleWindow] = useState<{ key: string | null; turnIds: string[]; hasMessages: boolean } | null>(null);
   const reportVisibleMessages = useCallback((messages: UIMessage[]) => {
     // Saved results attach to turns, so only the rendered user turns matter here.
@@ -436,7 +437,7 @@ function ThreadShellContent({
       && current.turnIds.every((turnId, index) => turnId === turnIds[index])
       ? current : { key: historyKey, turnIds, hasMessages: messages.length > 0 });
   }, [historyKey]);
-  const previewSessionKey = session?.key ?? null;
+  const previewSessionKey = channelSession ? null : session?.key ?? null;
   const mentionSessions = useMemo(
     () => sessions.filter((candidate) => candidate.key !== historyKey).map((candidate) => {
       const renamedTitle = titleOverrides[candidate.key]?.trim();
@@ -646,14 +647,14 @@ function ThreadShellContent({
   );
   const expandNavigationTraceDetail = promptNavigation.expandTraceDetail;
   useEffect(() => {
-    if (!chatId || !messagesReady) return;
-    messageCacheRef.current.setLoadedMessages(chatId, promptNavigation.window
+    if (!historyKey || !messagesReady) return;
+    messageCacheRef.current.setLoadedMessages(historyKey, promptNavigation.window
       ? [displayMessages, promptNavigation.window.messages] : [displayMessages]);
-  }, [chatId, messagesReady, displayMessages, promptNavigation.window]);
+  }, [historyKey, messagesReady, displayMessages, promptNavigation.window]);
   useEffect(() => {
     const cache = messageCacheRef.current;
-    return () => { if (chatId) cache.deleteLoadedMessages(chatId); };
-  }, [chatId]);
+    return () => { if (historyKey) cache.deleteLoadedMessages(historyKey); };
+  }, [historyKey]);
 
   const loadTraceDetails = useCallback(async (refs: string[]) => {
     const details = await loadBodyTraceDetails(refs);
@@ -762,8 +763,8 @@ function ThreadShellContent({
   );
   const currentGoalState = session && messagesReady ? goalState : undefined;
   // Recovery decisions gate queued input, not the ledger-owned run state.
-  const recoveryNeedsDecision = recoveryState?.status === "awaiting_user"
-    || recoveryState?.status === "failed";
+  const recoveryNeedsDecision = !channelSession && (recoveryState?.status === "awaiting_user"
+    || recoveryState?.status === "failed");
   const currentRunStartedAt = messagesReady ? runStartedAt : null;
   const turnActive = messagesReady && isStreaming;
   const restoredViewportTurnId = useMemo(
@@ -941,8 +942,10 @@ function ThreadShellContent({
   const availableSlashCommands = useMemo(
     () => temporary
       ? slashCommands.filter(({ command }) => command === "/model" || command === "/stop")
-      : slashCommands,
-    [slashCommands, temporary],
+      : channelSession
+        ? slashCommands.filter(({ command }) => command !== "/new" && command !== "/restart" && command !== "/trigger")
+        : slashCommands,
+    [channelSession, slashCommands, temporary],
   );
   // Only the label previews a request: options and payloads use the receipt.
   const displayedModelPreset = requestedModel?.scope === modelScope.current ? requestedModel.name : activeModelPreset;
@@ -956,14 +959,15 @@ function ThreadShellContent({
   const withWorkspaceScope = useCallback(
     (options?: SendOptions): SendOptions | undefined => {
       const modelOptions = selectedModelOptions();
-      if (!workspaceScope && !modelOptions) return options;
+      const scope = channelSession ? null : workspaceScope;
+      if (!scope && !modelOptions) return options;
       return {
         ...(options ?? {}),
-        ...(workspaceScope ? { workspaceScope } : {}),
+        ...(scope ? { workspaceScope: scope } : {}),
         ...(modelOptions ? { modelOptions } : {}),
       };
     },
-    [selectedModelOptions, workspaceScope],
+    [channelSession, selectedModelOptions, workspaceScope],
   );
 
   const refreshModelSettings = useCallback(async () => {
@@ -1179,11 +1183,11 @@ function ThreadShellContent({
 
   const inspectAttachment = useCallback(async (path: string) => {
     const result = await client.requestMutation("attachment.inspect", {
-      chat_id: chatId, path, ...(workspaceScope ? { workspace_scope: workspaceScope } : {}),
+      chat_id: chatId, path, ...(!channelSession && workspaceScope ? { workspace_scope: workspaceScope } : {}),
     });
     if (!isLocalAttachment(result)) throw new Error("Invalid attachment metadata");
     return result;
-  }, [chatId, client, workspaceScope]);
+  }, [channelSession, chatId, client, workspaceScope]);
 
   const handleThreadSend = useCallback(
     (content: string, images?: SendAttachment[], options?: SendOptions) => {
@@ -1299,7 +1303,7 @@ function ThreadShellContent({
       if (!chatId || !onForkChat) return;
       const forkedChatId = await onForkChat(chatId, beforeUserIndex);
       if (!forkedChatId) return;
-      messageCacheRef.current.delete(forkedChatId);
+      messageCacheRef.current.delete(`websocket:${forkedChatId}`);
     },
     [chatId, onForkChat],
   );
@@ -1350,6 +1354,7 @@ function ThreadShellContent({
         mcpPresets={mcpPresets}
         sessions={mentionSessions}
         skills={skills}
+        userShellEnabled={!channelSession}
         onInspectAttachment={inspectAttachment}
         onTranscribeAudio={transcribeAudio}
         goalState={currentGoalState}
@@ -1366,10 +1371,10 @@ function ThreadShellContent({
         workspaceControlsHidden={temporary}
         workspaceDefaultScope={workspaceDefaultScope}
         workspaceControls={workspaceControls}
-        workspaceScopeDisabled={workspaceScopeDisabled}
+        workspaceScopeDisabled={workspaceScopeDisabled || channelSession}
         workspaceProjectLocked={multiplePanes || projectLocked}
         workspaceError={workspaceError}
-        onWorkspaceScopeChange={onWorkspaceScopeChange}
+        onWorkspaceScopeChange={channelSession ? undefined : onWorkspaceScopeChange}
         transcriptionProvider={settingsSnapshot?.transcription?.provider}
         ingressLimits={ingressLimits}
         quotedContext={quotedContext}
@@ -1380,6 +1385,7 @@ function ThreadShellContent({
             && chatId && !client.hasUnsettledRun(chatId) ? queueCompletedTurnIds : undefined,
           onStop: stop,
           stopPending,
+          stopHint: channelSession ? t("thread.composer.stopSharedTurn") : undefined,
           pendingQueueKey: temporary ? null : chatId,
           temporaryQueueChatId: temporary ? chatId ?? undefined : undefined,
           focusRequest: composerFocusSignal,
@@ -1433,7 +1439,7 @@ function ThreadShellContent({
       ) : null}
     </>
   );
-  const sessionInfoAction = session && historyKey ? (
+  const sessionInfoAction = session && historyKey && !channelSession ? (
     <SessionInfoPopover client={client} sessionKey={historyKey} token={token} />
   ) : undefined;
   const touchPromptSearch = useMediaQuery("(any-pointer: coarse)");
@@ -1615,7 +1621,7 @@ function ThreadShellContent({
             traceDetailScope={historyKey}
             onLoadTraceDetails={messagesReady ? loadTraceDetails : undefined}
             onOpenFilePreview={previewSessionKey ? openFilePreview : undefined}
-            onForkFromMessage={session && onForkChat ? handleForkFromMessage : undefined}
+            onForkFromMessage={session && onForkChat && !channelSession ? handleForkFromMessage : undefined}
             onQuoteSelection={session ? handleQuoteSelection : undefined}
           />
           </LinkPreviewProvider>

@@ -6,9 +6,11 @@ import type { ActiveDialogueRow } from "../src/lib/types";
 test.use({ serviceWorkers: "block" });
 
 const titles = ["Review release notes", "Check browser layout", "Update the guide"];
+const channelKey = "telegram:123:topic:5", channelAlias = "channel.dGVsZWdyYW06MTIzOnRvcGljOjU";
 
 type SeedSession = {
   title: string;
+  channel?: boolean;
   project?: { path: string; name: string };
   handle?: string;
   row?: Partial<ActiveDialogueRow>;
@@ -28,7 +30,8 @@ async function openChats(page: Page, width = 1440, sessionTitles: readonly (stri
       }
       : entry;
     return {
-      key: `websocket:topic-${i}`,
+      key: spec.channel ? channelKey : `websocket:topic-${i}`,
+      ...(spec.channel ? { kind: "channel", chat_id: channelAlias } : {}),
       title: spec.title,
       workspace_scope: spec.project ? { project_path: spec.project.path, project_name: spec.project.name } : undefined,
       handle: spec.handle ? { id: `handle_${String(i + 1).padStart(32, "0")}`, name: spec.handle } : null,
@@ -50,7 +53,7 @@ async function openChats(page: Page, width = 1440, sessionTitles: readonly (stri
       ? { keys: sessions.map(s => s.key) } : { sessions: url.searchParams.get("archived") === "true" ? [] : sessions } });
     if (url.pathname.endsWith("/webui-thread")) {
       const key = decodeURIComponent(url.pathname.split("/")[3]);
-      const chatId = key.slice("websocket:".length);
+      const chatId = key === channelKey ? channelAlias : key.slice("websocket:".length);
       const reply = sessions.find(s => s.key === key)?.reply ?? `Saved reply for ${key}`;
       return route.fulfill({ json: { schemaVersion: 3, projection: "events", events: [
         { event: "message", chat_id: chatId, projection_id: "reply", turn_id: "turn-1", text: reply },
@@ -66,12 +69,15 @@ async function openChats(page: Page, width = 1440, sessionTitles: readonly (stri
     return route.fulfill({ status: 404, json: {} });
   });
   let socket: WebSocketRoute;
+  const commands: unknown[] = [];
   const rows: ActiveDialogueRow[] = [];
   const snapshot = () => JSON.stringify({ event: "active_dialogues", rows });
   await page.routeWebSocket("**/active-dialogues-events*", ws => {
     socket = ws;
     ws.onMessage(raw => {
-      if (JSON.parse(String(raw)).type === "get_active_dialogues") ws.send(snapshot());
+      const command = JSON.parse(String(raw));
+      commands.push(command);
+      if (command.type === "get_active_dialogues") ws.send(snapshot());
     });
   });
   await page.goto("/#/chat/websocket%3Atopic-0");
@@ -93,11 +99,11 @@ async function openChats(page: Page, width = 1440, sessionTitles: readonly (stri
     socket.send(snapshot());
   };
   start(0); start(1);
-  return start;
+  return { start, commands };
 }
 
 test("keeps a movable desktop list while switching conversations; mobile uses a bottom sheet", async ({ page }) => {
-  const start = await openChats(page, 1440);
+  const { start, commands } = await openChats(page, 1440, [titles[0], { title: "Telegram", handle: "cats", channel: true }, titles[2]]);
   const trigger = (count: number) => page.getByRole("button", { name: `Chats: ${count}` });
   const unpin = page.getByRole("button", { name: "Unpin panel" });
   await unpin.hover();
@@ -116,9 +122,9 @@ test("keeps a movable desktop list while switching conversations; mobile uses a 
   await trigger(2).hover();
   await expect(popover).toBeVisible();
   await page.mouse.move(anchor.x + anchor.width / 2, anchor.y + anchor.height + 4);
-  await popover.getByRole("button", { name: /^Check browser layout @layout Running$/ }).click();
-  await expect(page).toHaveURL(/topic-1$/);
-  await expect(page.getByText("Saved reply for websocket:topic-1", { exact: true })).toBeVisible();
+  await popover.getByRole("button", { name: /^Telegram Telegram @cats Running$/ }).click();
+  await expect(page).toHaveURL(new RegExp(`${encodeURIComponent(channelKey)}$`));
+  await expect(page.getByText(`Saved reply for ${channelKey}`, { exact: true })).toBeVisible();
   await expect(popover).toBeHidden();
   await trigger(2).focus();
   await page.keyboard.press("Enter");
@@ -150,7 +156,7 @@ test("keeps a movable desktop list while switching conversations; mobile uses a 
   const panelRows = page.getByRole("region", { name: "Chats" }).getByRole("listitem");
   await expect(panelRows.last()).toContainText(titles[2]);
   await expect(page.getByTestId("live-pulse-trigger")).toHaveCount(0);
-  const row = page.getByRole("button", { name: /^Check browser layout @layout Running$/ });
+  const row = page.getByRole("button", { name: /^Telegram Telegram @cats Running$/ });
   const logo = page.getByTestId("topbar-overview-button");
   const chatLogo = (await logo.boundingBox())!;
   await page.getByRole("button", { name: "Switch host" }).click();
@@ -160,8 +166,12 @@ test("keeps a movable desktop list while switching conversations; mobile uses a 
   await expect(grip).toBeVisible();
   expect(await grip.boundingBox()).toEqual(moved);
   await row.click();
-  await expect(page.getByRole("textbox", { name: "Message Check browser layout" })).toBeVisible();
-  await expect(page).toHaveURL(/topic-1$/);
+  await expect(page.getByRole("textbox", { name: "Message input" })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`${encodeURIComponent(channelKey)}$`));
+  await expect.poll(() => commands).toEqual(expect.arrayContaining([
+    { type: "attach", chat_id: channelAlias },
+    { type: "update_active_dialogue", key: channelKey, viewed: true, unread: false },
+  ]));
   await expect(grip).toBeVisible();
   await page.setViewportSize({ width: 390, height: 800 });
   await expect(grip).toHaveCount(0);
@@ -187,7 +197,7 @@ test("keeps a movable desktop list while switching conversations; mobile uses a 
 for (const colorScheme of ["light", "dark"] as const) {
   test(`shows each session's handle color in Chats and the session menu (${colorScheme})`, async ({ page }) => {
     await page.emulateMedia({ colorScheme });
-    const start = await openChats(page, 1440, [
+    const { start } = await openChats(page, 1440, [
       { title: titles[0], handle: "notes" },
       { title: titles[1], handle: "layout" },
       { title: titles[2], handle: "docs" },
@@ -270,7 +280,7 @@ test("yields automatic pinning on constrained views, narrow desktop, and open Co
 
 test("fades the bottom edge only while more chats are below it", async ({ page }) => {
   const names = [...titles, ...Array.from({ length: 12 }, (_, i) => `Chat ${i + 4}`)];
-  const start = await openChats(page, 1280, names);
+  const { start } = await openChats(page, 1280, names);
   await page.getByRole("button", { name: "Chats: 2" }).click();
   const panel = page.getByRole("dialog", { name: "Chats" });
   const list = panel.getByRole("list").first();
@@ -305,7 +315,7 @@ test("combines Group by and Filter across dimensions with desktop cascading subm
     { title: "Docs sweep", project: { path: "/demo/cedar", name: "Cedar" }, handle: "cedar-1", row: { running: false, active_until_ms: future } },
     { title: "Loose note", handle: "inbox-1", row: { running: false, viewed_until_ms: future } },
   ];
-  const start = await openChats(page, 1440, seed);
+  const { start } = await openChats(page, 1440, seed);
   start(2); start(3); start(4);
 
   const panel = page.getByRole("region", { name: "Chats" });
@@ -408,7 +418,7 @@ test("keeps a cascading group submenu open along diagonal pointer paths across s
     { title: "Cedar check", project: { path: "/demo/cedar", name: "Cedar" }, handle: "c1", row: viewed },
     { title: "Loose note", handle: "i1", row: viewed },
   ];
-  const start = await openChats(page, 1440, seed);
+  const { start } = await openChats(page, 1440, seed);
   for (let i = 2; i < seed.length; i++) start(i);
 
   const panel = page.getByRole("region", { name: "Chats" });

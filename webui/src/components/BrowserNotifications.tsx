@@ -15,7 +15,7 @@ export function BrowserNotifications({ client }: { client: Pick<NanobotClient, "
       : event.status === "failed" ? "failed" : "interrupted";
     const turnId = event.event === "turn_end" && outcome === "completed" ? event.turn_id : undefined;
     void showBrowserNotification(t(`settings.notifications.${outcome}`), {
-      key, url: notificationChatUrl(event.chat_id, notice.temporary),
+      key, url: notificationChatUrl(event.chat_id, notice.temporary, notice.sessionKey),
       readPreview: turnId ? () => ({
         title: notificationTitleExcerpt(client.readTurnPrompt(event.chat_id, turnId)),
         body: notificationExcerpt(client.readTurnReply(event.chat_id, turnId)),
