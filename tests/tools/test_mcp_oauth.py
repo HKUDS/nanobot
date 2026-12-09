@@ -266,6 +266,7 @@ async def test_token_refresh_from_persisted_metadata_401_discovery_and_rediscove
                 form = parse_qs(request.content.decode())
                 assert form["grant_type"] == ["refresh_token"]
                 assert form["refresh_token"] == ["refresh-token"]
+                assert "resource" not in form  # Legacy grant with no recorded resource.
                 return httpx.Response(200, json={
                     "access_token": "fresh-access",
                     "refresh_token": "rotated-refresh",
@@ -728,6 +729,8 @@ async def test_concurrent_refresh_locking_and_full_sdk_oauth_flow(
     # Official MCP SDK completes full discovery, registration, and token exchange.
     with monkeypatch.context() as mp:
         _use_data_dir(tmp_path / "full_sdk_flow", mp)
+        resource = "https://mcp.example.com/company"
+        server_url = f"{resource}/mcp"
         authorization_url = ""
         requests: list[tuple[str, str]] = []
 
@@ -765,7 +768,7 @@ async def test_concurrent_refresh_locking_and_full_sdk_oauth_flow(
                 )
             if request.url.path == "/.well-known/oauth-protected-resource":
                 return httpx.Response(200, json={
-                    "resource": server_url,
+                    "resource": resource,
                     "authorization_servers": ["https://auth.example.com"],
                 })
             if request.url.path == "/.well-known/oauth-authorization-server":
@@ -789,6 +792,8 @@ async def test_concurrent_refresh_locking_and_full_sdk_oauth_flow(
                     "token_endpoint_auth_method": "none",
                 })
             if request.url.path == "/token":
+                form = parse_qs(request.content.decode())
+                assert form.get("resource") == [resource], form["grant_type"]
                 return httpx.Response(200, json={
                     "access_token": "access-token",
                     "refresh_token": "refresh-token",
@@ -815,3 +820,15 @@ async def test_concurrent_refresh_locking_and_full_sdk_oauth_flow(
         assert snapshot.tokens.refresh_token == "refresh-token"
         assert snapshot.token_issuer == "https://auth.example.com"
         assert snapshot.oauth_issuer == "https://auth.example.com"
+
+        # A fresh provider must refresh before discovery, using the grant's parent resource.
+        assert snapshot.expires_at is not None
+        after_expiry = snapshot.expires_at + 1
+        mp.setattr("time.time", lambda: after_expiry)
+        requests.clear()
+        restarted = await create_mcp_oauth_auth("company-mcp", server_url)
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(respond_sdk), auth=restarted,
+        ) as client:
+            assert (await client.get(server_url)).status_code == 200
+        assert requests == [("POST", "https://auth.example.com/token"), ("GET", server_url)]

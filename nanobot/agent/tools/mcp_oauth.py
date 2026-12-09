@@ -30,6 +30,7 @@ from mcp.shared.auth import (
     OAuthClientMetadata,
     OAuthMetadata,
     OAuthToken,
+    ProtectedResourceMetadata,
 )
 from pydantic import AnyHttpUrl, AnyUrl
 
@@ -56,6 +57,7 @@ class _StoredServer(TypedDict, total=False):
     token_issuer: str
     client_info: dict[str, Any]
     oauth_metadata: dict[str, Any]
+    protected_resource_metadata: dict[str, Any]
     oauth_issuer: str
     redirect_uri: str
 
@@ -78,6 +80,7 @@ class _OAuthSnapshot:
     client_info: OAuthClientInformationFull | None
     oauth_metadata: OAuthMetadata | None
     oauth_issuer: str | None
+    protected_resource_metadata: ProtectedResourceMetadata | None
 
 
 @dataclass(frozen=True)
@@ -143,6 +146,9 @@ def _stored_server(value: object) -> _StoredServer | None:
         metadata_values = cast(dict[object, object], oauth_metadata)
         if all(isinstance(key, str) for key in metadata_values):
             entry["oauth_metadata"] = cast(dict[str, Any], metadata_values)
+    resource_metadata = raw.get("protected_resource_metadata")
+    if isinstance(resource_metadata, dict):
+        entry["protected_resource_metadata"] = cast(dict[str, Any], resource_metadata)
     oauth_issuer = raw.get("oauth_issuer")
     if isinstance(oauth_issuer, str) and oauth_issuer:
         entry["oauth_issuer"] = _normalize_issuer(oauth_issuer)
@@ -348,6 +354,14 @@ class MCPOAuthStorage:
         if isinstance(raw_oauth_issuer, str) and raw_oauth_issuer:
             oauth_issuer = _normalize_issuer(raw_oauth_issuer)
 
+        protected_resource_metadata: ProtectedResourceMetadata | None = None
+        raw_resource = entry.get("protected_resource_metadata")
+        if raw_resource is not None:
+            try:
+                protected_resource_metadata = ProtectedResourceMetadata.model_validate(raw_resource)
+            except ValueError:
+                logger.warning("Ignoring invalid MCP resource metadata for '{}'", self.server_name)
+
         return _OAuthSnapshot(
             tokens,
             expires_at,
@@ -355,6 +369,7 @@ class MCPOAuthStorage:
             client_info,
             oauth_metadata,
             oauth_issuer,
+            protected_resource_metadata,
         )
 
     async def get_snapshot(self) -> _OAuthSnapshot:
@@ -417,6 +432,7 @@ class MCPOAuthStorage:
         metadata: OAuthMetadata,
         *,
         issuer: str | None = None,
+        protected_resource_metadata: ProtectedResourceMetadata | None = None,
     ) -> None:
         raw = metadata.model_dump(mode="json", exclude_none=True)
         oauth_issuer = _normalize_issuer(issuer or str(metadata.issuer))
@@ -424,6 +440,12 @@ class MCPOAuthStorage:
         def update(entry: _StoredServer) -> None:
             entry["oauth_metadata"] = raw
             entry["oauth_issuer"] = oauth_issuer
+            if protected_resource_metadata is None:
+                entry.pop("protected_resource_metadata", None)
+            else:
+                entry["protected_resource_metadata"] = protected_resource_metadata.model_dump(
+                    mode="json", exclude_none=True,
+                )
 
         await asyncio.to_thread(self._update_entry_sync, update)
 
@@ -431,6 +453,7 @@ class MCPOAuthStorage:
         def update(entry: _StoredServer) -> None:
             entry.pop("oauth_metadata", None)
             entry.pop("oauth_issuer", None)
+            entry.pop("protected_resource_metadata", None)
 
         await asyncio.to_thread(self._update_entry_sync, update, create=False)
 
@@ -617,6 +640,7 @@ class _RefreshingOAuthClientProvider(OAuthClientProvider):
         self.context.client_info = snapshot.client_info
         self.context.oauth_metadata = snapshot.oauth_metadata
         self.context.auth_server_url = snapshot.oauth_issuer
+        self.context.protected_resource_metadata = snapshot.protected_resource_metadata
 
     async def _reload_after_lost_claim(self, lease: _RefreshLease) -> bool:
         snapshot = await self._nanobot_storage.get_snapshot()
@@ -664,6 +688,7 @@ class _RefreshingOAuthClientProvider(OAuthClientProvider):
                 await self._release_refresh_claim()
                 await self._nanobot_storage.clear_oauth_metadata()
                 self.context.oauth_metadata = None
+                self.context.protected_resource_metadata = None
                 self._refresh_attempted.set(False)
                 return False
             await self._release_refresh_claim()
@@ -746,7 +771,10 @@ class _RefreshingOAuthClientProvider(OAuthClientProvider):
         oauth_issuer: str | None = None
         if metadata is not None:
             oauth_issuer = _normalize_issuer(self.context.auth_server_url or str(metadata.issuer))
-            await self._nanobot_storage.set_oauth_metadata(metadata, issuer=oauth_issuer)
+            await self._nanobot_storage.set_oauth_metadata(
+                metadata, issuer=oauth_issuer,
+                protected_resource_metadata=self.context.protected_resource_metadata,
+            )
         if self._refresh_after_discovery.get():
             if metadata is not None and oauth_issuer == self._token_issuer:
                 raise _RetryOAuthWithDiscoveredMetadata
