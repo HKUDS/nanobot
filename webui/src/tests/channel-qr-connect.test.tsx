@@ -176,7 +176,7 @@ describe("channel QR connect parameters", () => {
       labels={labels} onFeaturesUpdate={vi.fn()} />);
     expect(await screen.findByText("Scan to connect")).toBeVisible();
     expect(screen.getByText("Scan with your app")).toBeVisible();
-    expect(screen.getByText("Waiting")).toBeVisible();
+    expect(await screen.findByText("Waiting")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
     await waitFor(() => expect(requestMutation).toHaveBeenCalledTimes(2));
     expect(requestMutation).toHaveBeenLastCalledWith(
