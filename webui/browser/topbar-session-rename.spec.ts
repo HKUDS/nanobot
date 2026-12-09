@@ -107,6 +107,7 @@ test("renames a lone session from its breadcrumb title and reopens the editor fr
   const rightGap = pill.x + pill.width - (arrow.x + arrow.width);
   expect(Math.abs(leftGap - rightGap)).toBeLessThanOrEqual(2);
   await switchProject.hover();
+  await expect(switchProject).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   const label = breadcrumb.getByRole("button", { name: title });
   await expect(breadcrumb.getByRole("button", { name: "Switch session" })).toHaveCount(0);
   const input = page.getByRole("textbox", { name: "Topic name" });
