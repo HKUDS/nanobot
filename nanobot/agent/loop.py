@@ -799,7 +799,7 @@ class AgentLoop:
             ctx = CommandContext(
                 msg=msg, session=None, key=msg.session_key, raw=raw, loop=self,
                 is_user_turn=(
-                    msg.is_user_input and msg.channel != "system"
+                    msg.is_user_input and msg.is_external_user_turn
                     and msg.sender_id != "subagent" and not automation_metadata
                     and not turn_continuation.internal_continuation_inbound(msg.metadata)
                 ),
@@ -910,7 +910,7 @@ class AgentLoop:
             or self._automation_turns.owns_turn(msg)
         ):
             return False
-        return msg.channel == "system" or not self.commands.is_dispatchable_command(
+        return msg.is_internal_input or not self.commands.is_dispatchable_command(
             command_text(msg)
         )
 
@@ -936,7 +936,7 @@ class AgentLoop:
     ) -> None:
         if (
             not is_user_turn
-            or msg.channel in {"cli", "system"}
+            or not msg.is_external_user_turn
             or msg.sender_id == "subagent"
         ):
             return
@@ -1261,6 +1261,7 @@ class AgentLoop:
                     active_session_key,
                     channel=request_ctx.channel,
                     metadata=request_metadata,
+                    input_kind=initial_message.effective_input_kind if initial_message is not None else None,
                 ),
                 events=events,
             ))
@@ -1372,7 +1373,7 @@ class AgentLoop:
             return
         if msg.is_user_input:
             await self.runtime_event_publisher.user_input_accepted(msg, key)
-        if msg.channel != "system" and self.commands.is_priority(raw):
+        if msg.is_external_user_turn and self.commands.is_priority(raw):
             await self._dispatch_command_inline(msg, raw, self.commands.dispatch_priority)
             return
         # Mid-turn injection bypasses _dispatch_one. Admit before joining an
@@ -1385,7 +1386,7 @@ class AgentLoop:
             return
         if (
             key in self._pending_queues
-            and msg.channel != "system"
+            and msg.is_external_user_turn
             and self.commands.is_dispatchable_command(raw)
         ):
             await self._dispatch_command_inline(msg, raw, self.commands.dispatch)
@@ -1504,7 +1505,7 @@ class AgentLoop:
         self._pending_queues.detach(session_key, pending)
         for item in pending.drain():
             self._automation_turns.complete(item, error=error)
-            if item.channel != "system" and self.commands.requires_session_queue(command_text(item)):
+            if item.is_external_user_turn and self.commands.requires_session_queue(command_text(item)):
                 delivery = self._create_turn_emitter(item, session_key, unrouted=True)
                 try:
                     await delivery.complete(None, publish_completion=True)
@@ -1768,13 +1769,7 @@ class AgentLoop:
         commit_session: bool = True,
     ) -> OutboundMessage | None:
         kind = TurnKind.USER if msg.is_user_input else TurnKind.SYSTEM
-        if kind is TurnKind.SYSTEM:
-            destination = (
-                msg.chat_id.split(":", 1) if ":" in msg.chat_id else ("cli", msg.chat_id)
-            )
-            key = session_key or msg.session_key_override or f"{destination[0]}:{destination[1]}"
-        else:
-            key = session_key or msg.session_key
+        key = session_key or msg.session_key
         if not self.subagents.accepts_result(msg, key):
             return None
         if session is None:
@@ -2050,7 +2045,7 @@ class AgentLoop:
         ctx.pending_summary = pending
 
     async def _dispatch_command(self, ctx: TurnContext) -> bool:
-        if ctx.kind is TurnKind.SYSTEM or ctx.msg.channel == "system":
+        if ctx.kind is TurnKind.SYSTEM or not ctx.msg.is_external_user_turn:
             return False
         session = ctx.require_session()
         raw = command_text(ctx.msg)
@@ -2058,7 +2053,7 @@ class AgentLoop:
         is_user_turn = (
             ctx.original_user_text is not None
             and not automation_metadata
-            and ctx.msg.channel != "system"
+            and ctx.msg.is_external_user_turn
             and ctx.msg.sender_id != "subagent"
         )
         cmd_ctx = CommandContext(

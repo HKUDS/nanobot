@@ -28,9 +28,27 @@ INBOUND_META_TURN_ID = "webui_turn_id"
 INBOUND_META_LOCAL_MEDIA = "local_media_paths"
 
 
+InputKind = Literal[
+    "user",
+    "subagent_result",
+    "session_message",
+    "automation",
+    "recovery",
+    "control",
+    "system",
+]
+
+_INTERNAL_INPUT_KINDS: frozenset[str] = frozenset({
+    "subagent_result",
+    "session_message",
+    "control",
+    "system",
+})
+
+
 @dataclass
 class InboundMessage:
-    """Message received from a chat channel."""
+    """Message entering the runtime bus (from a channel or internal session producer)."""
 
     channel: str
     sender_id: str
@@ -43,6 +61,68 @@ class InboundMessage:
     require_existing_session: bool = False
     input_role: Literal["user", "system"] | None = None
     session_generation: str | None = None  # Trusted identity assigned at session admission
+    input_kind: InputKind | None = None
+
+    @classmethod
+    def for_session(
+        cls,
+        *,
+        session_key: str,
+        content: str,
+        input_kind: InputKind,
+        sender_id: str,
+        metadata: dict[str, Any] | None = None,
+        media: list[str] | None = None,
+        timestamp: datetime | None = None,
+        session_generation: str | None = None,
+        require_existing_session: bool = False,
+        input_role: Literal["user", "system"] | None = None,
+    ) -> "InboundMessage":
+        """Construct a session-addressed input without channel/chat_id encoding."""
+        kwargs: dict[str, Any] = {
+            "channel": "",
+            "sender_id": sender_id,
+            "chat_id": "",
+            "content": content,
+            "media": list(media or ()),
+            "metadata": dict(metadata or {}),
+            "session_key_override": session_key,
+            "require_existing_session": require_existing_session,
+            "input_role": input_role,
+            "session_generation": session_generation,
+            "input_kind": input_kind,
+        }
+        if timestamp is not None:
+            kwargs["timestamp"] = timestamp
+        return cls(**kwargs)
+
+    @property
+    def effective_input_kind(self) -> InputKind:
+        """Resolved domain kind of this input, independent of transport channel."""
+        if self.input_kind is not None:
+            return self.input_kind
+        if self.metadata.get(INBOUND_META_RUNTIME_CONTROL):
+            return "control"
+        if self.channel == "system":
+            if (
+                self.sender_id == "subagent"
+                and self.metadata.get("injected_event") == "subagent_result"
+            ):
+                return "subagent_result"
+            if self.input_role == "user" or self.sender_id in {"session", "session_timeout"}:
+                return "session_message"
+            return "system"
+        return "user"
+
+    @property
+    def is_internal_input(self) -> bool:
+        """Whether this input originated inside the runtime rather than an external channel."""
+        return self.effective_input_kind in _INTERNAL_INPUT_KINDS
+
+    @property
+    def is_external_user_turn(self) -> bool:
+        """Whether this input is an external channel user turn (eligible for commands/goals)."""
+        return not self.is_internal_input
 
     def __post_init__(self) -> None:
         raw = self.metadata.get("message_id")
@@ -53,14 +133,18 @@ class InboundMessage:
     @property
     def session_key(self) -> str:
         """Unique key for session identification."""
-        return self.session_key_override or f"{self.channel}:{self.chat_id}"
+        if self.session_key_override:
+            return self.session_key_override
+        if self.channel == "system":
+            return self.chat_id if ":" in self.chat_id else f"cli:{self.chat_id}"
+        return f"{self.channel}:{self.chat_id}"
 
     @property
     def is_user_input(self) -> bool:
         """Whether this message should enter the conversation as user input."""
         if self.input_role is not None:
             return self.input_role == "user"
-        return self.channel != "system"
+        return self.effective_input_kind in {"user", "session_message", "automation", "recovery"}
 
 
 @dataclass

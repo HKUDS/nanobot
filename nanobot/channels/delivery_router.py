@@ -88,6 +88,8 @@ class ChannelDeliveryPolicy(Protocol):
         reply: TurnReplyEvent,
     ) -> bool: ...
 
+    def should_persist_session_route(self, route: TurnRoute) -> bool: ...
+
     def project_empty_reply(
         self,
         route: TurnRoute,
@@ -145,6 +147,9 @@ class DefaultChannelDeliveryPolicy:
     ) -> bool:
         return True
 
+    def should_persist_session_route(self, route: TurnRoute) -> bool:
+        return True
+
     def project_empty_reply(
         self,
         route: TurnRoute,
@@ -185,6 +190,9 @@ class CliDeliveryPolicy(DefaultChannelDeliveryPolicy):
 
     def matches(self, channel: str) -> bool:
         return channel == "cli"
+
+    def should_persist_session_route(self, route: TurnRoute) -> bool:
+        return False
 
     def project_empty_reply(
         self,
@@ -341,18 +349,78 @@ class SessionDeliveryRouter(TurnDeliveryPort):
         finally:
             disconnect()
 
-    @staticmethod
-    def resolve_input_route(msg: InboundMessage, session_key: str) -> TurnRoute:
-        """Resolve the default destination route from an inbound message."""
-        if msg.channel != "system":
+    def _resolve_input_route(self, msg: InboundMessage, session_key: str) -> TurnRoute:
+        """Resolve the default destination route for an inbound message."""
+        if msg.is_external_user_turn and msg.channel:
             return TurnRoute(
                 channel=msg.channel,
                 chat_id=msg.chat_id,
                 metadata=deepcopy(msg.metadata or {}),
                 publish_lifecycle=True,
             )
+
+        origin_message_id = msg.metadata.get("origin_message_id")
+        # Prefer the session's persisted route from SessionRouteStore so internal
+        # inputs (subagent results, session messages) target the exact channel & thread.
+        stored = self.route_store.primary_route(session_key) if not is_internal_session(session_key) else None
+        if stored is not None:
+            metadata = deepcopy(stored.metadata)
+            if stored.generation is not None:
+                metadata.setdefault(HISTORY_GENERATION_METADATA_KEY, stored.generation)
+            if origin_message_id:
+                metadata["origin_message_id"] = origin_message_id
+            return TurnRoute(
+                channel=stored.channel,
+                chat_id=stored.chat_id,
+                metadata=metadata,
+                publish_lifecycle=False,
+                interactive=stored.interactive,
+            )
+
+        if not is_internal_session(session_key) and self._legacy_session_metadata is not None:
+            legacy = self._legacy_session_metadata(session_key)
+            saved_route = legacy.get("_compaction_route") if isinstance(legacy, dict) else None
+            if isinstance(saved_route, dict):
+                saved = cast(dict[str, Any], saved_route)
+                saved_ch, saved_chat = saved.get("channel"), saved.get("chat_id")
+                saved_meta = saved.get("metadata", {})
+                if isinstance(saved_ch, str) and isinstance(saved_chat, str) and isinstance(saved_meta, dict):
+                    metadata = deepcopy(cast(dict[str, Any], saved_meta))
+                    if isinstance(saved_gen := saved.get("generation"), str):
+                        metadata.setdefault(HISTORY_GENERATION_METADATA_KEY, saved_gen)
+                    if origin_message_id:
+                        metadata["origin_message_id"] = origin_message_id
+                    return TurnRoute(
+                        channel=saved_ch,
+                        chat_id=saved_chat,
+                        metadata=metadata,
+                        publish_lifecycle=False,
+                    )
+
+        # Fallback for unpersisted/new sessions or legacy chat_id="channel:chat_id" callers.
+        raw_target = msg.chat_id or session_key
+        if ":" in raw_target:
+            channel, chat_id = raw_target.split(":", 1)
+        else:
+            channel, chat_id = "cli", raw_target
+        metadata = system_reply_metadata(channel, session_key)
+        if origin_message_id:
+            metadata["origin_message_id"] = origin_message_id
+        return TurnRoute(channel=channel, chat_id=chat_id, metadata=metadata)
+
+    @staticmethod
+    def resolve_input_route(msg: InboundMessage, session_key: str) -> TurnRoute:
+        """Stateless default destination resolution without route-store lookup."""
+        if msg.is_external_user_turn and msg.channel:
+            return TurnRoute(
+                channel=msg.channel,
+                chat_id=msg.chat_id,
+                metadata=deepcopy(msg.metadata or {}),
+                publish_lifecycle=True,
+            )
+        raw_target = msg.chat_id or session_key
         channel, chat_id = (
-            msg.chat_id.split(":", 1) if ":" in msg.chat_id else ("cli", msg.chat_id)
+            raw_target.split(":", 1) if ":" in raw_target else ("cli", raw_target)
         )
         metadata = system_reply_metadata(channel, session_key)
         if origin_message_id := msg.metadata.get("origin_message_id"):
@@ -400,7 +468,7 @@ class SessionDeliveryRouter(TurnDeliveryPort):
             self._turns[run_id] = binding
             return self._to_binding_info(binding)
 
-        route = self.resolve_input_route(msg, session_key)
+        route = self._resolve_input_route(msg, session_key)
         policy = self._policy_for(route.channel)
         route = policy.enrich_route(msg, session_key, route)
         if self.route_policy is not None:
@@ -469,7 +537,10 @@ class SessionDeliveryRouter(TurnDeliveryPort):
         if binding is None:
             return
         route = binding.route
-        if not route.persist_notification_route:
+        if (
+            not route.persist_notification_route
+            or not self._policy_for(route.channel).should_persist_session_route(route)
+        ):
             return
         generation_value = route.metadata.get(HISTORY_GENERATION_METADATA_KEY)
         generation = generation_value if isinstance(generation_value, str) else None
@@ -669,7 +740,7 @@ class SessionDeliveryRouter(TurnDeliveryPort):
         msg: InboundMessage,
         session_key: str,
     ) -> TurnBindingInfo:
-        route = self.resolve_input_route(msg, session_key)
+        route = self._resolve_input_route(msg, session_key)
         return TurnBindingInfo(
             run_id="",
             publish_lifecycle=route.publish_lifecycle,

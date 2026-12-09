@@ -281,17 +281,11 @@ class WebuiTurnRoutePolicy(DefaultChannelDeliveryPolicy):
     ) -> TurnRoute:
         """Make an independently dispatched agent turn visible in WebUI."""
         routed = route
-        internal_user_input = msg.channel == "system" and msg.is_user_input
+        kind = msg.effective_input_kind
+        internal_user_input = kind == "session_message" and msg.is_user_input
         if (
             self.sessions is not None
-            and (
-                (
-                    msg.channel == "system"
-                    and msg.sender_id == "subagent"
-                    and msg.metadata.get("injected_event") == "subagent_result"
-                )
-                or internal_user_input
-            )
+            and (kind == "subagent_result" or internal_user_input)
             and route.channel == "websocket"
         ):
             metadata_snapshot = self.sessions.state.peek_metadata(session_key)
@@ -526,8 +520,11 @@ class WebuiTurnCoordinator:
     async def _handle_user_input_accepted(self, event: UserInputAccepted) -> None:
         envelope = session_message_envelope(event.context.metadata)
         session_key = event.context.session_key
+        is_session_message = (
+            event.input_kind == "session_message" or event.context.channel == "system"
+        )
         if (
-            event.context.channel != "system"
+            not is_session_message
             or envelope is None
             or envelope["target_session_key"] != session_key
             or not is_webui_session_key(session_key)
@@ -684,9 +681,13 @@ class WebuiTurnCoordinator:
 
     async def _handle_subagent_task_changed(self, event: SubagentTaskChanged) -> None:
         ctx = event.context
-        if not self._is_websocket_event(ctx) or ctx.session_key != webui_session_key(ctx.chat_id):
+        if self._is_websocket_event(ctx) and ctx.session_key == webui_session_key(ctx.chat_id):
+            chat_id = ctx.chat_id
+        elif not ctx.channel and is_webui_session_key(ctx.session_key):
+            chat_id = ctx.session_key.split(":", 1)[1]
+        else:
             return
-        await self.bus.publish_event(event, channel=ctx.channel, chat_id=ctx.chat_id)
+        await self.bus.publish_event(event, channel="websocket", chat_id=chat_id)
 
     async def _handle_runtime_model_changed(self, event: RuntimeModelChanged) -> None:
         await self.bus.publish_outbound(

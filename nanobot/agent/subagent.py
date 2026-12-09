@@ -309,10 +309,9 @@ class SubagentManager:
         self._publish_status(status)
 
     def _publish_status(self, status: SubagentStatus) -> None:
-        origin = self._tasks[status.task_id].origin
         self.bus.publish_nowait(SubagentTaskChanged(
             context=RuntimeEventContext(
-                channel=origin["channel"], chat_id=origin["chat_id"], session_key=status.owner,
+                channel="", chat_id="", session_key=status.owner,
             ),
             task_id=status.task_id,
         ))
@@ -998,19 +997,18 @@ class SubagentManager:
             announce_content += "\nMessage receipts: " + json.dumps(receipts)
         if origin_message_id:
             metadata["origin_message_id"] = origin_message_id
-        msg = InboundMessage(
-            channel="system",
-            sender_id="subagent",
-            chat_id=f"{origin['channel']}:{origin['chat_id']}",
+        msg = InboundMessage.for_session(
+            session_key=override,
             content=announce_content,
-            session_key_override=override,
+            input_kind="subagent_result",
+            sender_id="subagent",
             session_generation=origin.get("session_generation"),
             require_existing_session=True,
             metadata=metadata,
         )
 
         await self.bus.publish_inbound(msg)
-        logger.debug("Subagent [{}] announced result to {}:{}", task_id, origin['channel'], origin['chat_id'])
+        logger.debug("Subagent [{}] announced result to session {}", task_id, override)
 
     def _build_subagent_prompt(self, workspace: Path | None = None) -> str:
         from nanobot.agent.skills import SkillsLoader

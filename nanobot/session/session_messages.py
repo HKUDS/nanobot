@@ -73,7 +73,9 @@ def session_message_envelope(
 def session_message_input(message: InboundMessage) -> SessionMessageEnvelope | None:
     envelope = session_message_envelope(message.metadata)
     if (
-        message.channel == "system" and message.is_user_input and envelope is not None
+        message.effective_input_kind == "session_message"
+        and message.is_user_input
+        and envelope is not None
         and envelope["target_session_key"] == message.session_key
     ):
         return envelope

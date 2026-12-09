@@ -164,7 +164,7 @@ class NullTurnDeliveryPort:
         enable_stream: bool = False,
         unrouted: bool = False,
     ) -> TurnBindingInfo:
-        publish_lifecycle = (not unrouted) and msg.channel != "system"
+        publish_lifecycle = (not unrouted) and msg.is_external_user_turn
         self._turns[run_id] = (msg, session_key, publish_lifecycle, msg.session_generation)
         wants_stream = bool(enable_stream and msg.metadata.get("_wants_stream"))
         return TurnBindingInfo(
@@ -266,9 +266,10 @@ class NullTurnDeliveryPort:
         msg: InboundMessage,
         session_key: str,
     ) -> TurnBindingInfo:
-        if msg.channel == "system":
+        if msg.is_internal_input:
+            raw = msg.chat_id or session_key
             channel, chat_id = (
-                msg.chat_id.split(":", 1) if ":" in msg.chat_id else ("cli", msg.chat_id)
+                raw.split(":", 1) if ":" in raw else ("cli", raw)
             )
             return TurnBindingInfo(
                 run_id="",

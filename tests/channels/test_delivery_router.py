@@ -177,3 +177,59 @@ async def test_legacy_compaction_route_fallback_from_old_session_metadata() -> N
         out = bus.outbound.get_nowait()
         assert (out.channel, out.chat_id) == ("feishu", "chat-9")
         assert out.metadata == {"thread_id": "thr-1", "chat_type": "group"}
+
+
+@pytest.mark.asyncio
+async def test_session_addressed_internal_input_resolves_channel_thread_from_route_store(
+    tmp_path: Path,
+) -> None:
+    """Session-addressed subagent_result/session_message routes via SessionRouteStore without channel:chat_id."""
+    store = SessionRouteStore(tmp_path / "delivery" / "routes.sqlite3")
+    bus = MessageBus()
+    router = SessionDeliveryRouter(
+        bus,
+        route_store=store,
+        policies=[WebuiTurnRoutePolicy(), CliDeliveryPolicy(), DefaultChannelDeliveryPolicy()],
+    )
+    session_key = "telegram:-100123:topic:42"
+    with router.connected():
+        # First, a user turn records the session's durable route (including topic metadata).
+        user_turn = TurnEventEmitter.for_turn(
+            bus,
+            InboundMessage(
+                channel="telegram",
+                sender_id="alice",
+                chat_id="-100123",
+                content="run background job",
+                session_key_override=session_key,
+                metadata={"message_thread_id": 42, "sender_name": "Alice"},
+            ),
+            session_key,
+        )
+        user_turn.remember_session_route()
+        user_turn.release()
+
+        # Later, a purely session-addressed subagent result carries zero channel/chat_id.
+        internal = InboundMessage.for_session(
+            session_key=session_key,
+            content="Subagent finished",
+            input_kind="subagent_result",
+            sender_id="subagent",
+            metadata={"injected_event": "subagent_result", "origin_message_id": "orig-9"},
+        )
+        assert internal.channel == ""
+        assert internal.chat_id == ""
+        assert internal.is_internal_input
+        assert not internal.is_user_input
+
+        bg_turn = TurnEventEmitter.for_turn(bus, internal, session_key)
+        await bg_turn.complete(
+            bg_turn.background_response("Report ready", streamed=False, latency_ms=10),
+            publish_completion=True,
+        )
+        out = bus.outbound.get_nowait()
+        assert (out.channel, out.chat_id, out.content) == ("telegram", "-100123", "Report ready")
+        assert out.metadata["message_thread_id"] == 42
+        assert out.metadata["origin_message_id"] == "orig-9"
+        assert "sender_name" not in out.metadata
+        await bg_turn.idle()

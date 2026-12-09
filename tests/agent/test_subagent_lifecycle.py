@@ -365,7 +365,9 @@ class TestAnnounceResult:
         )
         assert len(published) == 1
         ok_msg = published[-1]
-        assert ok_msg.channel == "system"
+        assert ok_msg.effective_input_kind == "subagent_result"
+        assert ok_msg.is_internal_input
+        assert ok_msg.session_key == "cli:direct"
         assert ok_msg.sender_id == "subagent"
         assert ok_msg.metadata["injected_event"] == "subagent_result"
         assert ok_msg.metadata["subagent_task_id"] == "t1"

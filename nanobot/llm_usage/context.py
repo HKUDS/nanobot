@@ -32,6 +32,7 @@ def source_from_request(
     *,
     channel: str | None,
     metadata: Mapping[str, object] | None,
+    input_kind: str | None = None,
 ) -> LLMUsageSource:
     """Classify a turn from trusted ingress metadata without retaining identifiers."""
     values = metadata or {}
@@ -41,7 +42,7 @@ def source_from_request(
         return "cron"
     if channel == "api":
         return "api"
-    if channel == "system":
+    if input_kind in {"subagent_result", "system"} or channel == "system":
         return "system"
     return source_from_session_key(session_key)
 

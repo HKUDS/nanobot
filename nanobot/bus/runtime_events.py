@@ -4,7 +4,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from nanobot.bus.events import InboundMessage
+from nanobot.bus.events import InboundMessage, InputKind
 from nanobot.events import AgentEvent
 from nanobot.providers.base import LLMUsage
 
@@ -38,6 +38,7 @@ class UserInputAccepted(AgentEvent):
 
     context: RuntimeEventContext
     content: str
+    input_kind: InputKind = "user"
 
 
 @dataclass(frozen=True)
@@ -188,7 +189,13 @@ class RuntimeEventPublisher:
         msg: InboundMessage,
         session_key: str,
     ) -> None:
-        await self.bus.publish(UserInputAccepted(context=self._inbound_context(msg, session_key), content=msg.content))
+        await self.bus.publish(
+            UserInputAccepted(
+                context=self._inbound_context(msg, session_key),
+                content=msg.content,
+                input_kind=msg.effective_input_kind,
+            )
+        )
 
     async def session_turn_started(
         self,
