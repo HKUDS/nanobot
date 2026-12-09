@@ -22,11 +22,20 @@ describe("localized agent activity contracts", () => {
 
   it("keeps complete activity resources, interpolation, and English fallback across all supported locales", async () => {
     const english = resources.en.common.message.agentActivity;
+    const englishLive = resources.en.common.message.activityLive;
+    const forbiddenUiPunctuation = /[()（）。，·—…:：]/;
     for (const { code: locale } of supportedLocales) {
       const translated = resources[locale].common.message.agentActivity;
+      const translatedLive = resources[locale].common.message.activityLive;
       for (const key of Object.keys(english) as (keyof typeof english)[]) {
         expect(translated[key].trim(), `${locale}:${key}`).not.toBe("");
         expect(placeholders(translated[key]), `${locale}:${key}`).toEqual(placeholders(english[key]));
+        expect(translated[key], `${locale}:${key} punctuation`).not.toMatch(forbiddenUiPunctuation);
+      }
+      for (const key of Object.keys(englishLive) as (keyof typeof englishLive)[]) {
+        expect(translatedLive[key].trim(), `${locale}:live:${key}`).not.toBe("");
+        expect(placeholders(translatedLive[key]), `${locale}:live:${key}`).toEqual(placeholders(englishLive[key]));
+        expect(translatedLive[key], `${locale}:live:${key} punctuation`).not.toMatch(forbiddenUiPunctuation);
       }
       expect(translated.actionTargetRich, locale).toContain("<action>{{action}}</action>");
       expect(translated.actionTargetRich, locale).toContain("<target></target>");
@@ -45,6 +54,26 @@ describe("localized agent activity contracts", () => {
               label: translated[keys[index]], detail: "", status,
             });
           }
+        }
+      }
+      for (const [line, keys, expectedDetail] of [
+        ['search_sessions({"query":"roadmap"})', ["searchingSessions", "searchedSessions", "searchSessionsFailed"], "“roadmap”"],
+        ['read_session({"session_key":"@mira"})', ["readingSession", "readSession", "readSessionFailed"], "@mira"],
+        ['send_session_message({"to":"@mira","content":"private secret"})', ["sendingSessionMessage", "sentSessionMessage", "sendSessionMessageFailed"], "@mira"],
+        ['local_trigger({"action":"create","name":"PR watcher","trigger_id":"private-id"})', ["creatingTrigger", "createdTrigger", "createTriggerFailed"], "PR watcher"],
+        ['local_trigger({"action":"list"})', ["checkingTriggers", "checkedTriggers", "checkTriggersFailed"], ""],
+        ['tool_search({"query":"linear"})', ["searchingTools", "searchedTools", "searchToolsFailed"], "“linear”"],
+        ['call_tool({})', ["callingTool", "calledTool", "callToolFailed"], ""],
+      ] as const) {
+        const builtin = parseGenericToolTrace(line)!;
+        for (const [index, status] of (["running", "done", "error"] as const).entries()) {
+          const result = describeGenericToolRun([{ trace: builtin, status }], i18n.t);
+          expect(result, `${locale}:${line}:${status}`).toMatchObject({
+            label: translated[keys[index]],
+            detail: expectedDetail,
+            status,
+          });
+          expect(`${result.label} ${result.detail}`, `${locale}:${line}:${status}`).not.toContain("private");
         }
       }
       const trace = parseGenericToolTrace('read_file({"path":"src/app.tsx"})')!;
@@ -87,7 +116,7 @@ describe("localized agent activity contracts", () => {
     });
     const trace = parseGenericToolTrace('read_file({"path":"src/app.tsx"})')!;
     expect(describeGenericToolRun([{ trace, status: "done" }], instance.t))
-      .toMatchObject({ label: "Read file", detail: "src/app.tsx" });
+      .toMatchObject({ label: "Read", detail: "src/app.tsx" });
     await setAppLanguage("en");
   });
 
@@ -109,14 +138,15 @@ describe("localized agent activity contracts", () => {
     }];
     const original = JSON.stringify(messages);
     render(<AgentActivityCluster messages={messages} isTurnStreaming={false} hasBodyBelow expanded />);
-    expect(screen.getByText("Ran command bun run test")).toBeInTheDocument();
-    expect(screen.getByLabelText("Could not search the web, release notes")).toBeInTheDocument();
+    expect(screen.getByText("bun run test")).toBeInTheDocument();
+    expect(screen.getByText("Search web failed")).toBeInTheDocument();
+    expect(screen.getByText("release notes")).toBeInTheDocument();
 
     await act(async () => setAppLanguage("zh-CN"));
-    expect(screen.getByText("已运行命令 bun run test")).toBeInTheDocument();
-    expect(screen.getByLabelText("搜索 网页 失败, release notes")).toBeInTheDocument();
+    expect(screen.getByText("bun run test")).toBeInTheDocument();
+    expect(screen.getByText("搜索网页失败")).toBeInTheDocument();
     await act(async () => setAppLanguage("en"));
-    expect(screen.getByLabelText("Could not search the web, release notes")).toBeInTheDocument();
+    expect(screen.getByText("Search web failed")).toBeInTheDocument();
     expect(JSON.stringify(messages)).toBe(original);
     cleanup();
 
@@ -128,12 +158,12 @@ describe("localized agent activity contracts", () => {
     const originalSubtasks = JSON.stringify(subtaskMessages);
     await setAppLanguage("zh-CN");
     render(<AgentActivityCluster messages={subtaskMessages} isTurnStreaming={false} hasBodyBelow expanded />);
-    for (const label of ["已创建子任务", "已检查子任务", "子任务消息已入队", "已请求停止子任务"]) {
+    for (const label of ["子代理", "子代理完成", "同步给子代理", "停止子代理"]) {
       expect(screen.getByText(label)).toBeInTheDocument();
     }
     expect(screen.queryByText("已完成 Subagent")).not.toBeInTheDocument();
     await act(async () => setAppLanguage("en"));
-    for (const label of ["Created subtask", "Checked subtask", "Queued subtask message", "Subtask stop requested"]) {
+    for (const label of ["Subtask", "Subtask done", "Synced to subtask", "Stopped subtask"]) {
       expect(screen.getByText(label)).toBeInTheDocument();
     }
     expect(JSON.stringify(subtaskMessages)).toBe(originalSubtasks);

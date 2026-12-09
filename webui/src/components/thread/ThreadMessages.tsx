@@ -18,9 +18,9 @@ import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useLocalPreferences } from "@/hooks/useLocalPreferences";
 import { leadingDisplayNoopCount, projectActivityTimeline, type TurnUnit } from "@/lib/activity-timeline";
 import { filterThreadDisplayUnits } from "@/lib/thread-display-projection";
-import { withoutSubagentCreateActivity } from "@/lib/subagent-create-activity";
+import type { ObservedSubagentTask } from "@/lib/subagent-tasks";
 import { cn } from "@/lib/utils";
-import type { CliAppInfo, McpPresetInfo, RetryStatus, SlashCommand, UIMessage } from "@/lib/types";
+import type { CliAppInfo, McpPresetInfo, RetryStatus, SlashCommand, SubagentTaskSnapshot, UIMessage } from "@/lib/types";
 
 interface ThreadMessagesProps {
   /** Only the primary list may act on the selected chat (never a nested subagent thread). */
@@ -42,6 +42,10 @@ interface ThreadMessagesProps {
   cliApps?: CliAppInfo[];
   mcpPresets?: McpPresetInfo[];
   slashCommands?: SlashCommand[];
+  subagentTasks?: ObservedSubagentTask[];
+  onOpenSubagentTask?: (task: SubagentTaskSnapshot, trigger: HTMLButtonElement) => void;
+  onStopSubagentTask?: (task: SubagentTaskSnapshot) => Promise<void>;
+  stoppingSubagentId?: string | null;
   forkBoundaryMessageCount?: number | null;
   traceDetailScope?: string | null;
   onLoadTraceDetails?: (refs: string[]) => void | Promise<void>;
@@ -101,6 +105,10 @@ export function ThreadMessages({
   cliApps = [],
   mcpPresets = [],
   slashCommands = [],
+  subagentTasks,
+  onOpenSubagentTask,
+  onStopSubagentTask,
+  stoppingSubagentId,
   forkBoundaryMessageCount = null,
   traceDetailScope = null,
   onLoadTraceDetails,
@@ -285,6 +293,12 @@ export function ThreadMessages({
           unit.type === "activity"
           && next?.type === "message"
           && next.message.role === "assistant";
+        const activityOutcome: "stopped" | undefined =
+          unit.type === "activity"
+          && next?.type === "message"
+          && next.message.kind === "turn_stopped"
+            ? "stopped"
+            : undefined;
         const contextBlockKey = messageBlocks.blockKeys[index]
           ?? (unit.type === "message" && unit.message.role === "user"
             ? `message-block-${unitKeys[index]}`
@@ -298,7 +312,7 @@ export function ThreadMessages({
         );
         const marginTop = suppressUnit || previousVisibleIndex < 0
           ? ""
-          : marginAfterPrevUnit(units[previousVisibleIndex]);
+          : marginAfterPrevUnit(units[previousVisibleIndex], unit);
         const blockActivityExpanded = showBlockContext
           && contextBlockKey !== undefined
           && (activityOverrides.get(contextBlockKey) ?? activityMode === "expanded");
@@ -355,6 +369,7 @@ export function ThreadMessages({
             editing={editing}
             isEditing={isEditing}
             hasBodyBelow={hasBodyBelow}
+            activityOutcome={activityOutcome}
             suppressUnit={suppressUnit}
             showBlockContext={showBlockContext}
             blockActivity={blockActivity}
@@ -381,6 +396,10 @@ export function ThreadMessages({
             cliApps={cliApps}
             mcpPresets={mcpPresets}
             slashCommands={slashCommands}
+            subagentTasks={subagentTasks}
+            onOpenSubagentTask={onOpenSubagentTask}
+            onStopSubagentTask={onStopSubagentTask}
+            stoppingSubagentId={stoppingSubagentId}
             traceDetailScope={traceDetailScope}
             onLoadTraceDetails={onLoadTraceDetails}
             onOpenFilePreview={onOpenFilePreview}
@@ -445,13 +464,12 @@ function pendingTurnProjection(
     if (message.role === "user") return false;
     // Assistant-only runs have no prompt boundary; only their own turn's rows count.
     if (activeTurnId && (message.turnId ? message.turnId !== activeTurnId : promptIndex < 0)) return false;
-    const visible = withoutSubagentCreateActivity(message);
-    return visible !== null && (
-      visible.content.trim().length > 0
-      || !!visible.reasoning?.trim()
-      || !!visible.reasoningStreaming
-      || visible.kind === "trace"
-      || !!visible.media?.length
+    return (
+      message.content.trim().length > 0
+      || !!message.reasoning?.trim()
+      || !!message.reasoningStreaming
+      || message.kind === "trace"
+      || !!message.media?.length
     );
   });
 
@@ -475,6 +493,7 @@ interface ThreadDisplayUnitProps {
   editing: ReturnType<typeof useMessageEditing>;
   isEditing: boolean;
   hasBodyBelow: boolean;
+  activityOutcome?: "stopped" | "interrupted";
   suppressUnit: boolean;
   showBlockContext: boolean;
   blockActivity?: Extract<DisplayUnit, { type: "activity" }>;
@@ -497,6 +516,10 @@ interface ThreadDisplayUnitProps {
   cliApps: CliAppInfo[];
   mcpPresets: McpPresetInfo[];
   slashCommands: SlashCommand[];
+  subagentTasks?: ObservedSubagentTask[];
+  onOpenSubagentTask?: (task: SubagentTaskSnapshot, trigger: HTMLButtonElement) => void;
+  onStopSubagentTask?: (task: SubagentTaskSnapshot) => Promise<void>;
+  stoppingSubagentId?: string | null;
   traceDetailScope: string | null;
   onLoadTraceDetails?: (refs: string[]) => void | Promise<void>;
   onOpenFilePreview?: (path: string) => void;
@@ -595,6 +618,7 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
   editing,
   isEditing,
   hasBodyBelow,
+  activityOutcome,
   suppressUnit,
   showBlockContext,
   blockActivity,
@@ -614,6 +638,10 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
   cliApps,
   mcpPresets,
   slashCommands,
+  subagentTasks,
+  onOpenSubagentTask,
+  onStopSubagentTask,
+  stoppingSubagentId,
   traceDetailScope,
   onLoadTraceDetails,
   onOpenFilePreview,
@@ -745,12 +773,17 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
           <AgentActivityCluster
             messages={unit.messages}
             isTurnStreaming={isTurnStreaming}
+            outcome={isTurnStreaming ? undefined : activityOutcome}
             retryStatus={retryStatus}
             hasBodyBelow={hasBodyBelow}
             turnLatencyMs={unit.turnLatencyMs}
             startedAtMs={unit.startedAtMs ?? (isTurnStreaming ? runStartedAtMs : undefined)}
             cliApps={cliApps}
             mcpPresets={mcpPresets}
+            subagentTasks={subagentTasks}
+            onOpenSubagentTask={onOpenSubagentTask}
+            onStopSubagentTask={onStopSubagentTask}
+            stoppingSubagentId={stoppingSubagentId}
             traceDetailScope={traceDetailScope}
             onLoadTraceDetails={onLoadTraceDetails}
             onOpenFilePreview={onOpenFilePreview}
@@ -772,6 +805,10 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
                   startedAtMs={blockActivity.startedAtMs}
                   cliApps={cliApps}
                   mcpPresets={mcpPresets}
+                  subagentTasks={subagentTasks}
+                  onOpenSubagentTask={onOpenSubagentTask}
+                  onStopSubagentTask={onStopSubagentTask}
+                  stoppingSubagentId={stoppingSubagentId}
                   traceDetailScope={traceDetailScope}
                   onLoadTraceDetails={onLoadTraceDetails}
                   onOpenFilePreview={onOpenFilePreview}
@@ -820,6 +857,7 @@ function threadDisplayUnitPropsEqual(
     && previous.editing === next.editing
     && previous.isEditing === next.isEditing
     && previous.hasBodyBelow === next.hasBodyBelow
+    && previous.activityOutcome === next.activityOutcome
     && previous.suppressUnit === next.suppressUnit
     && previous.showBlockContext === next.showBlockContext
     && (
@@ -845,6 +883,10 @@ function threadDisplayUnitPropsEqual(
     && previous.cliApps === next.cliApps
     && previous.mcpPresets === next.mcpPresets
     && previous.slashCommands === next.slashCommands
+    && previous.subagentTasks === next.subagentTasks
+    && previous.onOpenSubagentTask === next.onOpenSubagentTask
+    && previous.onStopSubagentTask === next.onStopSubagentTask
+    && previous.stoppingSubagentId === next.stoppingSubagentId
     && previous.traceDetailScope === next.traceDetailScope
     && previous.onLoadTraceDetails === next.onLoadTraceDetails
     && previous.onOpenFilePreview === next.onOpenFilePreview
@@ -1043,11 +1085,21 @@ function stableTurnMessageKey(message: UIMessage | undefined, fallbackPhase?: st
 
 function marginAfterPrevUnit(
   prev: DisplayUnit,
+  current?: DisplayUnit,
 ): string {
   if (prev.type === "activity") {
-    return "mt-4";
+    if (current?.type === "message" && current.message.kind === "turn_stopped") {
+      return "mt-1.5";
+    }
+    if (current?.type === "message" && current.message.role === "assistant") {
+      return "mt-2";
+    }
+    return "mt-3.5";
   }
   const p = prev.message;
+  if (p.role === "assistant" && current?.type === "activity") {
+    return "mt-3.5";
+  }
   const denseP =
     p.kind === "trace"
     || (
@@ -1110,21 +1162,6 @@ function completedMessageBlocks(
       result.blockIndices.add(index);
       result.blockKeys[index] = `message-block-${unitKeys[index]}`;
     }
-
-    const activityByBlock = new Map<number, Array<Extract<DisplayUnit, { type: "activity" }>>>();
-    for (const index of indices) {
-      const unit = units[index];
-      if (unit.type !== "activity" || !unit.messages.length) continue;
-      const blockIndex = blockIndices.find((candidate) => candidate > index) ?? blockIndices.at(-1);
-      if (blockIndex === undefined) continue;
-      result.suppressedUnitIndices.add(index);
-      const activityUnits = activityByBlock.get(blockIndex) ?? [];
-      activityUnits.push(unit);
-      activityByBlock.set(blockIndex, activityUnits);
-    }
-    for (const [blockIndex, activityUnits] of activityByBlock) {
-      result.activityByBlock.set(blockIndex, mergeActivityUnits(activityUnits));
-    }
   };
 
   for (let index = 0; index < units.length; index += 1) {
@@ -1150,20 +1187,6 @@ function completedMessageBlocks(
   }
   flushGroup(units.length);
   return result;
-}
-
-function mergeActivityUnits(
-  units: Array<Extract<DisplayUnit, { type: "activity" }>>,
-): Extract<DisplayUnit, { type: "activity" }> {
-  if (units.length === 1) return units[0];
-  return {
-    type: "activity",
-    messages: units.flatMap((unit) => unit.messages),
-    sourceMessageCount: units.reduce((count, unit) => count + unit.sourceMessageCount, 0),
-    turnLatencyMs: [...units].reverse().find((unit) => unit.turnLatencyMs !== undefined)
-      ?.turnLatencyMs,
-    startedAtMs: units.find((unit) => unit.startedAtMs !== undefined)?.startedAtMs,
-  };
 }
 
 function displayUnitTurnId(unit: DisplayUnit): string | undefined {

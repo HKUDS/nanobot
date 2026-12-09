@@ -137,15 +137,18 @@ describe("history content admission", () => {
       message("assistant", { content: "First\n\nSecond\n\nThird" }),
     ], null))).toBe(false);
 
-    // 2. Hidden task creation and transport placeholders
+    // 2. Hidden transport placeholders vs preserved subagent creation traces
     const prompt = message("user");
     const beforePlaceholder = historyContentSnapshot([prompt], null);
     const afterPlaceholder = historyContentSnapshot([prompt,
-      message("assistant", { content: 'subagent({"action":"create"})', kind: "trace",
-        toolEvents: [{ name: "subagent", phase: "end", arguments: { action: "create" } }] }),
       message("assistant", { content: "", completedAt: STARTED_AT + 1000 }),
     ], null);
     expect(sameHistoryContent(beforePlaceholder, afterPlaceholder)).toBe(true);
+    const withSubagentCreate = historyContentSnapshot([prompt,
+      message("assistant", { content: 'subagent({"action":"create"})', kind: "trace",
+        toolEvents: [{ name: "subagent", phase: "end", arguments: { action: "create" } }] }),
+    ], null);
+    expect(sameHistoryContent(beforePlaceholder, withSubagentCreate)).toBe(false);
 
     // 3. Visible fork boundary without treating leading marker as content
     const rows = [message("user"), message("assistant")];

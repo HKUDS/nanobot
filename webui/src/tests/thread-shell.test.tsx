@@ -1040,9 +1040,12 @@ describe("ThreadShell", () => {
         ? Promise.resolve(httpJson({ schemaVersion: 3, projection: "events", events }))
         : Promise.resolve({ ok: false, status: 404, json: async () => ({}) })));
       render(wrap(client, <ThreadShell session={session("command-history")} title="Command history" onToggleSidebar={() => {}} />));
-      const actions = await findSideActions("Command answer");
-      fireEvent.click(within(actions).getByRole("button", { name: /Worked/ }));
-      await waitFor(() => expect(document.body).toHaveTextContent("Command completed bun run test --token ••••"));
+      await screen.findByText("Command answer");
+      fireEvent.click(screen.getByRole("button", { name: /^Worked/ }));
+      await waitFor(() => {
+        const cmd = screen.getByText("bun run test --token ••••");
+        expect(cmd.closest("[data-trajectory-command]")).toHaveTextContent(/^\$\s*bun run test --token ••••/);
+      });
       expect(document.body).not.toHaveTextContent(id);
       expect(document.body).not.toHaveTextContent("secret-value");
       expect(screen.queryByText("older question 0")).not.toBeInTheDocument();
@@ -1103,11 +1106,11 @@ describe("ThreadShell", () => {
       />,
     ));
 
-    const actions = await findSideActions("done");
-    const activity = within(actions).getByRole("button", { name: /Worked/ });
+    await screen.findByText("done");
+    const activity = screen.getByRole("button", { name: /^Worked/ });
     fireEvent.click(activity);
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Full activity details could not be loaded.",
+      "Could not load details",
     );
     expect(detailCalls).toBe(1);
 
@@ -1116,7 +1119,7 @@ describe("ThreadShell", () => {
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
     await waitFor(() => expect(document.body).toHaveTextContent("echo full"));
 
-    fireEvent.click(screen.getByRole("button", { name: /Collapse activity details/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Collapse activity/ }));
     fireEvent.click(activity);
     await act(async () => Promise.resolve());
     expect(detailCalls).toBe(2);
@@ -1170,9 +1173,11 @@ describe("ThreadShell", () => {
       const navDialog = await screen.findByRole("dialog");
       fireEvent.click(within(navDialog).getByRole("button", { name: "Jump to message: Old question" }));
       await screen.findByText("old answer");
-      const actions = await findSideActions("old answer");
-      fireEvent.click(within(actions).getByRole("button", { name: /Worked/ }));
-      await waitFor(() => expect(document.body, String(fragment)).toHaveTextContent("Command completed echo historical"));
+      fireEvent.click(screen.getByRole("button", { name: /^Worked/ }));
+      await waitFor(() => {
+        const cmd = screen.getByText("echo historical");
+        expect(cmd.closest("[data-trajectory-command]"), String(fragment)).toHaveTextContent(/^\$\s*echo historical/);
+      });
       expect(detailCalls, String(fragment)).toBe(1);
       expect(document.body, String(fragment)).not.toHaveTextContent(id);
       fireEvent.click(screen.getByRole("button", { name: "Scroll to bottom" }));
@@ -1203,7 +1208,8 @@ describe("ThreadShell", () => {
       render(<ClientProvider client={client} token="tok">
         <ThreadShell session={session("trace-replaced")} title="Trace replacement" onToggleSidebar={() => {}} />
       </ClientProvider>);
-      fireEvent.click(within(await findSideActions("old answer")).getByRole("button", { name: /Worked/ }));
+      await screen.findByText("old answer");
+      fireEvent.click(screen.getByRole("button", { name: /^Worked/ }));
       await waitFor(() => expect(readDetail).toHaveBeenCalled());
       thread = newThread;
       act(() => receive({ event: "history_invalidated", chat_id: "trace-replaced" }));
@@ -1211,8 +1217,8 @@ describe("ThreadShell", () => {
       await act(async () => resolveOld(detail("obsolete suffix")));
       expect(screen.getByText("replacement answer")).toBeVisible();
       expect(document.body).not.toHaveTextContent("obsolete suffix");
-      if (!screen.queryByRole("button", { name: /Collapse activity details/ })) {
-        fireEvent.click(within(await findSideActions("replacement answer")).getByRole("button", { name: /Worked/ }));
+      if (!screen.queryByRole("button", { name: /Collapse activity/ })) {
+        fireEvent.click(screen.getByRole("button", { name: /^Worked/ }));
       }
       await waitFor(() => expect(document.body).toHaveTextContent("current details"));
       expect(document.body).not.toHaveTextContent("obsolete suffix");
@@ -1242,12 +1248,14 @@ describe("ThreadShell", () => {
       const view = (chatId: string) => wrap(client,
         <ThreadShell session={session(chatId)} title="Detail return" onToggleSidebar={() => {}} />);
       const { rerender } = render(view("detail-return-a"));
-      fireEvent.click(within(await findSideActions("answer-a")).getByRole("button", { name: /Worked/ }));
+      await screen.findByText("answer-a");
+      fireEvent.click(screen.getByRole("button", { name: /^Worked/ }));
       await waitFor(() => expect(detailCalls).toBe(1));
       rerender(view("detail-return-b"));
       await screen.findByText("answer-b");
       rerender(view("detail-return-a"));
-      fireEvent.click(within(await findSideActions("answer-a")).getByRole("button", { name: /Worked/ }));
+      await screen.findByText("answer-a");
+      fireEvent.click(screen.getByRole("button", { name: /^Worked/ }));
       await waitFor(() => expect(detailCalls).toBe(2));
       await waitFor(() => expect(document.body).toHaveTextContent("echo fresh"));
       await act(async () => resolveOld(httpJson({ message_id: "history-aaaaaaaaaaaaaaaaaaaa", events: [{
@@ -1283,7 +1291,8 @@ describe("ThreadShell", () => {
       const view = (chatId: string) => wrap(client,
         <ThreadShell session={session(chatId)} title={`Trace ${chatId}`} onToggleSidebar={() => {}} />);
       const { rerender } = render(view("trace-failure-a"));
-      fireEvent.click(within(await findSideActions("done-a")).getByRole("button", { name: /Worked/ }));
+      await screen.findByText("done-a");
+      fireEvent.click(screen.getByRole("button", { name: /^Worked/ }));
       rerender(view("trace-failure-b"));
       await screen.findByText("done-b");
       await act(async () => rejectDetail(new Error("late failure")));
@@ -1315,7 +1324,8 @@ describe("ThreadShell", () => {
     const view = (chatId: string) => wrap(client,
       <ThreadShell session={session(chatId)} title={`Trace ${chatId}`} onToggleSidebar={() => {}} />);
     const { rerender } = render(view("visible-failure-a"));
-    fireEvent.click(within(await findSideActions("failed-a")).getByRole("button", { name: /Worked/ }));
+    await screen.findByText("failed-a");
+    fireEvent.click(screen.getByRole("button", { name: /^Worked/ }));
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     rerender(view("visible-failure-b"));
     await screen.findByText("cached-b");
@@ -3860,9 +3870,9 @@ describe("ThreadShell", () => {
     fireEvent.keyDown(input, { key: "Enter" });
     fireEvent.keyDown(input, { key: "Enter" });
     await waitFor(() => expect(screen.getByText("How is it going?")).toBeInTheDocument());
-    expect(screen.getByRole("button", { name: /^Working for / })).toBeInTheDocument();
-    expect(screen.queryByText("Worked for 1s")).not.toBeInTheDocument();
-    expect(screen.queryByRole("status", { name: /^Thinking for / })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Searching web / })).toBeInTheDocument();
+    expect(screen.queryByText("Worked 1s")).not.toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: /^Thinking\b/ })).not.toBeInTheDocument();
   });
 
   it("handles foreground visibility refreshes for running, idle, failed-hydration threads, and skips turn_end refetches", async () => {

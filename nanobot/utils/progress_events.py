@@ -86,8 +86,12 @@ def _tool_event_arguments(tool_call: Any) -> dict[str, Any]:
     return cast(dict[str, Any], arguments) if isinstance(arguments, dict) else {}
 
 
-def build_tool_event_start_payload(tool_call: Any) -> dict[str, Any]:
-    return {
+def build_tool_event_start_payload(
+    tool_call: Any,
+    *,
+    batch_id: str | None = None,
+) -> dict[str, Any]:
+    payload: dict[str, Any] = {
         "version": 1,
         "phase": "start",
         "call_id": str(getattr(tool_call, "id", "") or ""),
@@ -98,6 +102,9 @@ def build_tool_event_start_payload(tool_call: Any) -> dict[str, Any]:
         "files": [],
         "embeds": [],
     }
+    if batch_id:
+        payload["batch_id"] = batch_id
+    return payload
 
 
 def tool_event_result_extras(result: Any) -> tuple[list[Any], list[Any]]:
@@ -121,7 +128,7 @@ def build_tool_event_finish_payloads(context: AgentHookContext) -> list[dict[str
         status = event.get("status")
         phase = "end" if status == "ok" else "error"
         files, embeds = tool_event_result_extras(result)
-        payload = {
+        payload: dict[str, Any] = {
             "version": 1,
             "phase": phase,
             "call_id": str(getattr(tool_call, "id", "") or ""),
@@ -132,6 +139,8 @@ def build_tool_event_finish_payloads(context: AgentHookContext) -> list[dict[str
             "files": files,
             "embeds": embeds,
         }
+        if context.tool_batch_id:
+            payload["batch_id"] = context.tool_batch_id
         if phase == "error":
             if event.get("error_code"):
                 payload["error_code"] = event["error_code"]

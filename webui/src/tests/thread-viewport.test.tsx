@@ -384,18 +384,20 @@ describe("ThreadViewport", () => {
         />,
       );
       const region = screen.getByTestId("thread-message-region");
-      let actions = region;
+      const activityDisclosure = within(region).getByRole("button", { name: "Worked" });
+      expect(activityDisclosure).toHaveAttribute("data-thread-disclosure");
       if (noHover) {
-        expect(within(region).queryByRole("button", { name: "Worked" })).not.toBeInTheDocument();
         fireEvent.click(within(region).getByRole("button", { name: "Message actions" }));
-        actions = screen.getByRole("dialog", { name: "Message actions" });
+        const actions = screen.getByRole("dialog", { name: "Message actions" });
         expect(region).not.toContainElement(actions);
+        expect(within(actions).queryByRole("button", { name: "Worked" })).not.toBeInTheDocument();
+        fireEvent.keyDown(actions, { key: "Escape" });
       }
-      const activityDisclosure = within(actions).getByRole("button", { name: "Worked" });
       activityControl.mockClear();
+      fireEvent.pointerDown(activityDisclosure, { button: 0 });
       fireEvent.click(activityDisclosure);
       expect(activityControl).toHaveBeenCalledTimes(1);
-      expect(screen.getByRole("button", { name: /Collapse activity details/ })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Collapse activity/ })).toBeInTheDocument();
     }
   });
 

@@ -20,9 +20,18 @@ function groupResults(messages: UIMessage[], tasks: ObservedSubagentTask[]) {
     }
   }
 
+  const subagentTurnsInTrajectory = new Set<string>();
+  for (const message of messages) {
+    if (message.kind !== "trace" || !message.turnId) continue;
+    if (message.toolEvents?.some((ev) => ev.name === "subagent" || ev.name === "spawn")) {
+      subagentTurnsInTrajectory.add(message.turnId);
+    }
+  }
+
   const byMessage = new Map<string, ObservedSubagentTask[]>();
   for (const task of tasks) {
     if (isActiveSubagentTask(task)) continue;
+    if (task.origin_turn_id && subagentTurnsInTrajectory.has(task.origin_turn_id)) continue;
     const prompt = (task.origin_message_id ? promptsById.get(task.origin_message_id) : undefined)
       ?? (task.origin_turn_id ? firstPromptByTurn.get(task.origin_turn_id) : undefined);
     if (!prompt) continue;

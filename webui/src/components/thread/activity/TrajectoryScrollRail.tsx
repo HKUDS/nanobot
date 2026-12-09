@@ -1,0 +1,178 @@
+import { useCallback, useRef, useState } from "react";
+import { cn } from "@/lib/utils";
+
+export interface TrajectoryMinimapMarker {
+  id: string;
+  tone: "trunk" | "brand" | "teal" | "indigo" | "edit" | "error" | "stopped";
+  prominent?: boolean;
+}
+
+interface TrajectoryScrollRailProps {
+  scrollNode: HTMLDivElement;
+  scrollTop: number;
+  scrollHeight: number;
+  clientHeight: number;
+  markers: TrajectoryMinimapMarker[];
+}
+
+function markerColor(tone: TrajectoryMinimapMarker["tone"]): string {
+  switch (tone) {
+    case "brand":
+      return "var(--traj-branch-1)";
+    case "teal":
+      return "var(--traj-branch-2)";
+    case "indigo":
+      return "var(--traj-branch-3)";
+    case "edit":
+      return "var(--traj-edit)";
+    case "error":
+      return "var(--traj-error)";
+    case "stopped":
+      return "var(--traj-stopped)";
+    default:
+      return "var(--traj-muted)";
+  }
+}
+
+/**
+ * Graph-native miniature commit rail replacing the OS default scrollbar:
+ * - Mirrors the 1.5px git trunk line on the right edge
+ * - Plots subtle proportional commit pips (branch colors, edits, errors) across the full trajectory
+ * - Shows a sleek draggable viewport capsule indicating the currently visible commit window
+ */
+export function TrajectoryScrollRail({
+  scrollNode,
+  scrollTop,
+  scrollHeight,
+  clientHeight,
+  markers,
+}: TrajectoryScrollRailProps) {
+  const trackRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<{ startY: number; startScrollTop: number } | null>(null);
+  const [dragging, setDragging] = useState(false);
+
+  const maxScroll = Math.max(1, scrollHeight - clientHeight);
+  const visibleRatio = Math.min(1, Math.max(0.14, clientHeight / Math.max(1, scrollHeight)));
+  const scrollProgress = Math.min(1, Math.max(0, scrollTop / maxScroll));
+  const thumbHeightPct = visibleRatio * 100;
+  const thumbTopPct = scrollProgress * (100 - thumbHeightPct);
+
+  const jumpToClientY = useCallback(
+    (clientY: number, smooth: boolean) => {
+      const track = trackRef.current;
+      if (!track) return;
+      const rect = track.getBoundingClientRect();
+      if (rect.height <= 0) return;
+      const ratio = Math.min(1, Math.max(0, (clientY - rect.top) / rect.height));
+      const target = ratio * scrollHeight - clientHeight / 2;
+      scrollNode.scrollTo({
+        top: Math.min(maxScroll, Math.max(0, target)),
+        behavior: smooth ? "smooth" : "auto",
+      });
+    },
+    [clientHeight, maxScroll, scrollHeight, scrollNode],
+  );
+
+  const handleTrackPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    jumpToClientY(event.clientY, true);
+  };
+
+  const handleThumbPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    dragRef.current = { startY: event.clientY, startScrollTop: scrollNode.scrollTop };
+    setDragging(true);
+  };
+
+  const handleThumbPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    const track = trackRef.current;
+    if (!drag || !track) return;
+    const trackHeight = track.getBoundingClientRect().height;
+    const travelHeight = Math.max(1, trackHeight * (1 - visibleRatio));
+    const deltaY = event.clientY - drag.startY;
+    const nextScroll = drag.startScrollTop + (deltaY / travelHeight) * maxScroll;
+    scrollNode.scrollTop = Math.min(maxScroll, Math.max(0, nextScroll));
+  };
+
+  const handleThumbPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (dragRef.current) {
+      dragRef.current = null;
+      setDragging(false);
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+    }
+  };
+
+  // Sample markers gently if extremely long so pips stay airy and legible
+  const sampled = markers.length <= 28
+    ? markers.map((m, idx) => ({ marker: m, ratio: (idx + 0.5) / Math.max(1, markers.length) }))
+    : markers
+        .map((m, idx) => ({ marker: m, ratio: (idx + 0.5) / markers.length }))
+        .filter((entry, idx) => entry.marker.prominent || idx % Math.ceil(markers.length / 22) === 0);
+
+  return (
+    <div
+      ref={trackRef}
+      data-testid="trajectory-scroll-rail"
+      aria-hidden="true"
+      onPointerDown={handleTrackPointerDown}
+      className={cn(
+        "trajectory-scroll-rail group/rail absolute bottom-2 end-0.5 top-2 z-10 w-3.5 cursor-pointer select-none",
+        dragging && "is-dragging",
+      )}
+    >
+      {/* 1.5px hairline trunk spine mirroring the git graph */}
+      <div
+        className="pointer-events-none absolute bottom-1 top-1 start-1/2 w-[1.5px] -translate-x-1/2 rounded-full"
+        style={{
+          background: "linear-gradient(to bottom, transparent, var(--traj-trunk) 8%, var(--traj-trunk) 92%, transparent)",
+        }}
+      />
+
+      {/* Proportional miniature commit pips along the spine */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-1.5 top-1.5">
+        {sampled.map(({ marker, ratio }) => {
+          const pct = ratio * 100;
+          const inViewport = pct >= thumbTopPct && pct <= thumbTopPct + thumbHeightPct;
+          const size = marker.prominent ? 4 : 2.5;
+          return (
+            <span
+              key={marker.id}
+              className="absolute start-1/2 -translate-x-1/2 -translate-y-1/2 transition-opacity duration-150"
+              style={{
+                top: `${pct}%`,
+                width: `${size}px`,
+                height: `${size}px`,
+                borderRadius: marker.tone === "edit" ? "1px" : "9999px",
+                transform: marker.tone === "edit"
+                  ? "translate(-50%, -50%) rotate(45deg)"
+                  : "translate(-50%, -50%)",
+                backgroundColor: markerColor(marker.tone),
+                opacity: marker.prominent ? (inViewport ? 0.9 : 0.65) : (inViewport ? 0.5 : 0.28),
+              }}
+            />
+          );
+        })}
+      </div>
+
+      {/* Translucent viewport lens framing the visible commit window along the miniature git rail */}
+      <div
+        onPointerDown={handleThumbPointerDown}
+        onPointerMove={handleThumbPointerMove}
+        onPointerUp={handleThumbPointerUp}
+        onPointerCancel={handleThumbPointerUp}
+        className="trajectory-scroll-lens absolute start-1/2 w-[9px] -translate-x-1/2 cursor-grab rounded-full active:cursor-grabbing"
+        style={{
+          top: `${thumbTopPct}%`,
+          height: `${thumbHeightPct}%`,
+        }}
+      />
+    </div>
+  );
+}

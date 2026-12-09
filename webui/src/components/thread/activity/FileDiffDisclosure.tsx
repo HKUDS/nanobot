@@ -18,7 +18,7 @@ const HighlightedDiff = memo(DiffSyntaxHighlight);
 
 // Inspect only enough hunk lines to choose the default. Parsing and highlighting
 // belong to the open body, never to a summary or a closed disclosure.
-function exceedsLineLimit(text: string): boolean {
+export function exceedsDiffLineLimit(text: string): boolean {
   const start = text.indexOf("@@ ");
   if (start < 0) return false;
   const line = /^[ +-]/gm;
@@ -50,7 +50,7 @@ export function FileDiffDisclosure({
   const release = useCallback(() => setClosing(false), []);
   const available = displayMode !== "summary" && hasRenderableFileDiff(diff);
   const large = useMemo(() => displayMode === "diff" && !!diff?.text
-    && (diff.truncated || exceedsLineLimit(diff.text)), [displayMode, diff?.text, diff?.truncated]);
+    && (diff.truncated || exceedsDiffLineLimit(diff.text)), [displayMode, diff?.text, diff?.truncated]);
   const startsCollapsed = displayMode === "collapsed_diff" || large;
   // Choose the default on the first patch (or preference change). Growing past
   // the large-patch threshold mustn't fold a diff someone is already reading.
@@ -65,9 +65,13 @@ export function FileDiffDisclosure({
   return (
     <div className="min-w-0">
       <div
-        className={cn("flex min-w-0 items-center gap-1", available && "cursor-pointer rounded-md hover:bg-muted/35")}
+        className={cn(
+          "flex min-w-0 items-center gap-1",
+          available && "cursor-pointer rounded-compact transition-colors hover:bg-[var(--activity-row-hover,hsl(var(--muted)/0.4))]",
+        )}
         onClick={available ? toggle : undefined}
       >
+        <div className="min-w-0 flex-1">{renderSummary(available && startsCollapsed ? toggle : undefined)}</div>
         {available && (
           <button
             type="button"
@@ -75,16 +79,22 @@ export function FileDiffDisclosure({
             aria-expanded={open}
             aria-controls={id}
             data-testid="file-edit-diff-toggle"
-            className="shrink-0 cursor-pointer rounded-sm text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="shrink-0 cursor-pointer rounded-sm p-0.5 text-muted-foreground/70 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <ChevronRight className={cn("h-3 w-3 transition-transform duration-200 motion-reduce:transition-none", open && "rotate-90")} aria-hidden />
+            <ChevronRight className={cn("h-3.5 w-3.5 transition-transform duration-200 motion-reduce:transition-none", open && "rotate-90")} aria-hidden />
           </button>
         )}
-        <div className="min-w-0 flex-1">{renderSummary(available && startsCollapsed ? toggle : undefined)}</div>
       </div>
       {available && diff && (
         <DisclosureContent id={id} open={open} onExitComplete={release}>
-          {(open || closing) && <FileDiffBody text={diff.text!} truncated={diff.truncated} previewPath={previewPath} onOpenFilePreview={onOpenFilePreview} />}
+          {(open || closing) && (
+            <FileDiffBody
+              text={diff.text!}
+              truncated={diff.truncated}
+              previewPath={previewPath}
+              onOpenFilePreview={onOpenFilePreview}
+            />
+          )}
         </DisclosureContent>
       )}
     </div>
@@ -93,7 +103,17 @@ export function FileDiffDisclosure({
 
 // Snapshot/replay can deliver a fresh diff object with identical text. Keep
 // the parsed hunks (and Pierre's render inputs) stable in that case.
-const FileDiffBody = memo(function FileDiffBody({ text, truncated, previewPath, onOpenFilePreview }: DiffProps & { text: string; truncated?: boolean }) {
+export const FileDiffBody = memo(function FileDiffBody({
+  text,
+  truncated,
+  previewPath,
+  onOpenFilePreview,
+  embedded = false,
+}: DiffProps & {
+  text: string;
+  truncated?: boolean;
+  embedded?: boolean;
+}) {
   const { t } = useTranslation();
   const [expandedLines, setExpandedLines] = useState(false);
   const renderableDiff = useMemo(() => parseRenderableFileDiff({ format: "unified", text }), [text]);
@@ -102,19 +122,30 @@ const FileDiffBody = memo(function FileDiffBody({ text, truncated, previewPath, 
   const lineLimit = expandedLines ? totalLineCount : Math.min(totalLineCount, INITIAL_VISIBLE_DIFF_LINES);
   const hiddenLineCount = totalLineCount - lineLimit;
   const language = codeLanguageFromPath(previewPath);
-  if (!totalLineCount) return <p className="text-xs text-muted-foreground">{t("message.fileEditDiffUnavailable")}</p>;
+  if (!totalLineCount) {
+    return (
+      <p className={cn("text-xs text-muted-foreground", embedded && "border-t border-border/50 px-3 py-2")}>
+        {t("message.fileEditDiffUnavailable")}
+      </p>
+    );
+  }
   return (
     <div
-      className="file-edit-diff-surface mt-1 overflow-hidden rounded-md border border-border/55 bg-background/80 shadow-[0_1px_0_rgba(15,23,42,0.03)]"
+      className={cn(
+        "file-edit-diff-surface overflow-hidden",
+        embedded
+          ? "border-t border-border/55 bg-background/85"
+          : "mt-1.5 rounded-control border border-border/70 bg-background/90 shadow-[0_2px_10px_-6px_rgba(15,23,42,0.08)]",
+      )}
       data-testid="file-edit-diff"
     >
       <HighlightedDiff language={language} text={text} diff={renderableDiff} lineLimit={lineLimit} />
       {hiddenLineCount > 0 || (expandedLines && shouldLimitLines) ? (
-        <div className="border-t border-border/45 bg-muted/30 px-2 py-1">
+        <div className="border-t border-border/45 bg-muted/30 px-3 py-1.5">
           <button
             type="button"
             className={cn(
-              "inline-flex items-center gap-1 rounded px-1 py-0.5 text-[11px] font-medium",
+              "inline-flex items-center gap-1 rounded-mark px-1.5 py-0.5 text-[11px] font-medium",
               "text-muted-foreground transition-colors hover:bg-muted/65 hover:text-foreground",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
             )}
@@ -141,7 +172,7 @@ const FileDiffBody = memo(function FileDiffBody({ text, truncated, previewPath, 
       ) : null}
       {truncated ? (
         <div
-          className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-border/45 bg-muted/35 px-2 py-1 text-[11px] text-muted-foreground"
+          className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-border/45 bg-muted/35 px-3 py-1.5 text-[11px] text-muted-foreground"
           data-testid="file-edit-diff-truncated"
         >
           <span>
@@ -151,7 +182,7 @@ const FileDiffBody = memo(function FileDiffBody({ text, truncated, previewPath, 
             <button
               type="button"
               className={cn(
-                "inline-flex items-center gap-1 rounded px-1 py-0.5 font-medium",
+                "inline-flex items-center gap-1 rounded-mark px-1.5 py-0.5 font-medium",
                 "text-muted-foreground transition-colors hover:bg-muted/65 hover:text-foreground",
                 "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               )}

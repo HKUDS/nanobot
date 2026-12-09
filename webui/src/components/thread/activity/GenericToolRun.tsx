@@ -25,7 +25,6 @@ import {
   type GenericToolStatus,
   type ToolFamily,
 } from "@/components/thread/activity/generic-tool-model";
-import { formatActivityTarget } from "@/components/thread/activity/activity-text";
 
 interface GenericToolRunModel {
   status: GenericToolStatus;
@@ -33,30 +32,35 @@ interface GenericToolRunModel {
   detail: string;
   aside: string;
   icon: IconComponent;
+  monoTarget: boolean;
 }
 
 export function GenericToolRun({ items }: { items: GenericToolRunItem[] }) {
   const { t } = useTranslation();
   const model = useMemo(() => buildModel(items, t), [items, t]);
-  const action = formatActivityTarget(t, model.label, model.detail);
 
   return (
     <ActivityStep
       icon={model.status === "error" ? AlertCircle : model.icon}
       active={model.status === "running"}
       tone={model.status === "error" ? "error" : model.status === "done" ? "success" : "active"}
-      label={action}
-      detail={model.aside}
+      label={model.label}
+      target={model.detail || undefined}
+      targetMono={model.monoTarget}
+      aside={model.aside || undefined}
     />
   );
 }
 
 function buildModel(items: GenericToolRunItem[], t: ReturnType<typeof useTranslation>["t"]): GenericToolRunModel {
   const family = items[0]?.trace.family ?? "generic";
+  const name = items[0]?.trace.name;
   const presentation = describeGenericToolRun(items, t);
+  const monoTarget = family === "read" || family === "list" || family === "file-search" || name === "rg";
   return {
     ...presentation,
     icon: activityIcon(family, items[0]),
+    monoTarget,
   };
 }
 

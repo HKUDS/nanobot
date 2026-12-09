@@ -1,21 +1,33 @@
-import { useId, useState, type ReactNode } from "react";
-import { motion } from "motion/react";
-import { ACTIVITY_PATH, Activity } from "@/icons";
+import "./activity-shell.css";
 
-import { MOTION_EASE } from "@/components/ui/motion-presets";
-import { useMotionAllowed } from "@/components/ui/motion-primitives";
+import { useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ChevronRight } from "@/icons";
+
 import { cn } from "@/lib/utils";
+import { DiffViewportContext } from "./DiffViewportContext";
+import { TrajectoryMiniGraph } from "./TrajectoryMiniGraph";
+import { TrajectoryScrollRail, type TrajectoryMinimapMarker } from "./TrajectoryScrollRail";
+
+export type ThinkingReasoningStatus = "active" | "done" | "stopped" | "interrupted" | "error";
 
 interface ThinkingReasoningShellProps {
   active: boolean;
+  status?: ThinkingReasoningStatus;
+  hasBranches?: boolean;
+  hasEdits?: boolean;
   expanded: boolean;
   contextual?: boolean;
   showHeader?: boolean;
   collapseLabel?: string;
   contentId?: string;
   label: string;
+  accessibleLabel?: string;
+  summary?: ReactNode;
+  alwaysShowSummary?: boolean;
   preview?: ReactNode;
   compactPreview?: boolean;
+  minimapMarkers?: TrajectoryMinimapMarker[];
+  pinnedBelow?: ReactNode;
   children: ReactNode;
   hasDetails?: boolean;
   onToggle: () => void;
@@ -23,91 +35,326 @@ interface ThinkingReasoningShellProps {
 
 export function ThinkingReasoningShell({
   active,
+  status: providedStatus,
+  hasBranches = false,
+  hasEdits = false,
   expanded,
   contextual = false,
   showHeader = true,
   collapseLabel,
   contentId: providedContentId,
   label,
+  accessibleLabel,
+  summary,
+  alwaysShowSummary = false,
   preview,
   compactPreview = false,
+  minimapMarkers,
+  pinnedBelow,
   children,
   hasDetails = true,
   onToggle,
 }: ThinkingReasoningShellProps) {
   const generatedContentId = useId();
   const contentId = providedContentId ?? generatedContentId;
-  const motionAllowed = useMotionAllowed();
+  const parentDiffViewport = useContext(DiffViewportContext);
   const [hasExpanded, setHasExpanded] = useState(expanded);
+  const [scrollNode, setScrollNode] = useState<HTMLDivElement | null>(null);
+  const scrollElRef = useRef<HTMLDivElement | null>(null);
+  const contentElRef = useRef<HTMLDivElement | null>(null);
+  const setScrollContainer = useCallback((node: HTMLDivElement | null) => {
+    scrollElRef.current = node;
+    setScrollNode(node);
+  }, []);
+  const nestedDiffViewport = useMemo(
+    () => ({ scroller: scrollElRef, content: contentElRef }),
+    [],
+  );
+  const [scrollMetrics, setScrollMetrics] = useState({ scrollTop: 0, scrollHeight: 0, clientHeight: 0 });
+  const activeRef = useRef(active);
+  const followBottomRef = useRef(active);
+  const pinOnceOnCompletionRef = useRef(false);
+  const wasActiveRef = useRef(active);
+  const wasExpandedRef = useRef(expanded);
+  const lastScrollTopRef = useRef(0);
+  const programmaticScrollTopRef = useRef<number | null>(null);
+  const scrollRafRef = useRef<number | null>(null);
+  const scrollLastTsRef = useRef<number>(0);
+  const triggerFollowRef = useRef<(() => void) | null>(null);
   if (expanded && !hasExpanded) setHasExpanded(true);
+
+  const status: ThinkingReasoningStatus = providedStatus ?? (active ? "active" : "done");
+
+  useLayoutEffect(() => {
+    if (!expanded || !scrollNode) return;
+    const STICKY_BOTTOM_THRESHOLD_PX = 24;
+
+    const cancelGlide = () => {
+      if (scrollRafRef.current !== null) {
+        cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
+      scrollLastTsRef.current = 0;
+    };
+
+    const syncMetrics = () => {
+      const { scrollTop, scrollHeight, clientHeight } = scrollNode;
+      scrollNode.dataset.overflowTop = String(scrollTop > 1);
+      scrollNode.dataset.overflowBottom = String(scrollHeight - clientHeight - scrollTop > 1);
+      setScrollMetrics((prev) => (
+        Math.abs(prev.scrollTop - scrollTop) < 0.5
+        && prev.scrollHeight === scrollHeight
+        && prev.clientHeight === clientHeight
+          ? prev
+          : { scrollTop, scrollHeight, clientHeight }
+      ));
+    };
+
+    const setScrollPosition = (nextTop: number) => {
+      programmaticScrollTopRef.current = nextTop;
+      scrollNode.scrollTop = nextTop;
+      lastScrollTopRef.current = scrollNode.scrollTop;
+    };
+
+    const prefersReducedMotion = () =>
+      typeof window.matchMedia === "function"
+      && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    const shouldFollow = () =>
+      (activeRef.current && followBottomRef.current) || pinOnceOnCompletionRef.current;
+
+    const stepGlide = (now: number) => {
+      scrollRafRef.current = null;
+      if (!shouldFollow()) {
+        scrollLastTsRef.current = 0;
+        return;
+      }
+      const maxScroll = Math.max(0, scrollNode.scrollHeight - scrollNode.clientHeight);
+      const remaining = maxScroll - scrollNode.scrollTop;
+      if (remaining <= 0.75) {
+        if (Math.abs(remaining) > 0.1) setScrollPosition(maxScroll);
+        pinOnceOnCompletionRef.current = false;
+        scrollLastTsRef.current = 0;
+        syncMetrics();
+        return;
+      }
+      const prevTs = scrollLastTsRef.current || now - 16;
+      const dt = Math.min(48, Math.max(4, now - prevTs));
+      scrollLastTsRef.current = now;
+      // Critically damped exponential glide (~220ms settle), seamlessly retargets on continuous growth.
+      const factor = 1 - Math.exp(-dt / 80);
+      const nextTop = scrollNode.scrollTop + Math.max(0.75, remaining * factor);
+      setScrollPosition(Math.min(maxScroll, nextTop));
+      syncMetrics();
+      scrollRafRef.current = requestAnimationFrame(stepGlide);
+    };
+
+    const followBottom = () => {
+      const maxScroll = Math.max(0, scrollNode.scrollHeight - scrollNode.clientHeight);
+      if (!shouldFollow() || maxScroll <= 1 || maxScroll - scrollNode.scrollTop <= 0.75) {
+        pinOnceOnCompletionRef.current = false;
+        syncMetrics();
+        return;
+      }
+      // Instant snap under reduced motion or non-browser test environments (e.g. jsdom).
+      if (prefersReducedMotion() || typeof ResizeObserver === "undefined") {
+        cancelGlide();
+        setScrollPosition(maxScroll);
+        pinOnceOnCompletionRef.current = false;
+        syncMetrics();
+        return;
+      }
+      if (scrollRafRef.current === null) {
+        scrollLastTsRef.current = 0;
+        scrollRafRef.current = requestAnimationFrame(stepGlide);
+      }
+      syncMetrics();
+    };
+
+    triggerFollowRef.current = followBottom;
+
+    const handleUserInterrupt = () => {
+      cancelGlide();
+      programmaticScrollTopRef.current = null;
+    };
+
+    const handleWheel = (event: WheelEvent) => {
+      if (event.deltaY < 0) {
+        followBottomRef.current = false;
+        pinOnceOnCompletionRef.current = false;
+        handleUserInterrupt();
+      }
+    };
+
+    const handleScroll = () => {
+      const { scrollTop, scrollHeight, clientHeight } = scrollNode;
+      if (programmaticScrollTopRef.current !== null) {
+        const expected = programmaticScrollTopRef.current;
+        programmaticScrollTopRef.current = null;
+        if (Math.abs(scrollTop - expected) <= 2) {
+          lastScrollTopRef.current = scrollTop;
+          syncMetrics();
+          return;
+        }
+      }
+      const distFromBottom = scrollHeight - clientHeight - scrollTop;
+      if (distFromBottom <= STICKY_BOTTOM_THRESHOLD_PX) {
+        followBottomRef.current = true;
+      } else if (scrollTop < lastScrollTopRef.current - 1) {
+        followBottomRef.current = false;
+        pinOnceOnCompletionRef.current = false;
+        cancelGlide();
+      }
+      lastScrollTopRef.current = scrollTop;
+      syncMetrics();
+    };
+
+    followBottom();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(followBottom);
+    observer?.observe(scrollNode);
+    if (scrollNode.firstElementChild) observer?.observe(scrollNode.firstElementChild);
+    scrollNode.addEventListener("scroll", handleScroll, { passive: true });
+    scrollNode.addEventListener("wheel", handleWheel, { passive: true });
+    scrollNode.addEventListener("touchstart", handleUserInterrupt, { passive: true });
+    return () => {
+      triggerFollowRef.current = null;
+      cancelGlide();
+      observer?.disconnect();
+      scrollNode.removeEventListener("scroll", handleScroll);
+      scrollNode.removeEventListener("wheel", handleWheel);
+      scrollNode.removeEventListener("touchstart", handleUserInterrupt);
+    };
+  }, [expanded, scrollNode]);
+
+  useLayoutEffect(() => {
+    const justExpanded = expanded && !wasExpandedRef.current;
+    const justCompleted = !active && wasActiveRef.current;
+    const justActivated = active && !wasActiveRef.current;
+    activeRef.current = active;
+    wasExpandedRef.current = expanded;
+    wasActiveRef.current = active;
+
+    if (!expanded || !scrollNode) return;
+    if (justExpanded) {
+      followBottomRef.current = active;
+    } else if (justActivated) {
+      followBottomRef.current = true;
+    }
+    if (justCompleted && followBottomRef.current) {
+      pinOnceOnCompletionRef.current = true;
+    }
+    triggerFollowRef.current?.();
+  }, [active, expanded, scrollNode, children]);
+
+  const hasScrollOverflow = scrollNode !== null
+    && scrollMetrics.scrollHeight > scrollMetrics.clientHeight + 2;
+
   const headerClassName = cn(
-    "touch-target inline-flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1.5",
+    "group/activity-trigger touch-target inline-flex h-7 min-w-0 max-w-full items-center gap-2 rounded-compact px-1.5",
     compactPreview && "col-start-1 row-start-1",
   );
-  const labelClassName = "min-w-0 truncate text-[12px] font-normal leading-4 tabular-nums";
+  const labelClassName = "min-w-0 truncate text-[12.5px] font-medium leading-4 tracking-[-0.005em] tabular-nums";
+
   const headerLabel = (
     <span
       data-sheen-text={active ? label : undefined}
-      className={cn(labelClassName, "text-muted-foreground", active && "streaming-text-sheen")}
+      className={cn(
+        labelClassName,
+        status === "error"
+          ? "text-destructive/85"
+          : status === "stopped" || status === "interrupted"
+            ? "text-[var(--traj-stopped)]"
+            : expanded
+              ? "text-foreground/80"
+              : "text-muted-foreground group-hover/activity-trigger:text-foreground",
+        active && "streaming-text-sheen",
+      )}
     >
       {label}
     </span>
   );
+
   const headerContent = (
     <>
-      <Activity className={cn("h-3.5 w-3.5 shrink-0", active ? "activity-current" : "text-muted-foreground")} aria-hidden>
-        {active ? <path className="activity-current-trace" pathLength={100} d={ACTIVITY_PATH} /> : null}
-      </Activity>
+      <TrajectoryMiniGraph status={status} hasBranches={hasBranches} hasEdits={hasEdits} />
       {!compactPreview && headerLabel}
+      {!compactPreview && summary && (alwaysShowSummary || (!active && !expanded)) ? (
+        <span className="flex min-w-0 items-center gap-2 truncate text-[12px] font-normal text-muted-foreground/75">
+          {summary}
+        </span>
+      ) : null}
+      {!compactPreview && hasDetails && !preview ? (
+        <ChevronRight
+          aria-hidden
+          className={cn(
+            "h-3 w-3 shrink-0 text-muted-foreground/50 transition-transform duration-200 ease-out motion-reduce:transition-none",
+            "group-hover/activity-trigger:text-foreground/80",
+            expanded && "rotate-90 text-foreground/70",
+          )}
+        />
+      ) : null}
     </>
   );
+
+  const resolvedAriaLabel = accessibleLabel ?? label;
+
   return (
     <div
-      className="flex w-full max-w-[45rem] animate-in flex-col fade-in duration-300 motion-reduce:animate-none"
-      data-state={active ? "thinking" : "done"}
+      className="activity-shell flex w-full max-w-[45rem] animate-in flex-col fade-in duration-300 motion-reduce:animate-none"
+      data-state={status === "active" ? "thinking" : status}
       data-contextual-activity={contextual || undefined}
       data-block-context-rail={contextual && showHeader || undefined}
       data-block-context-expanded={contextual && expanded ? true : undefined}
     >
-      {showHeader ? <div className={cn(
-        "-ms-1.5 min-h-7 items-center",
-        compactPreview ? "grid grid-cols-1" : "flex gap-1.5",
-      )}>
-        {hasDetails ? (
-          <button
-            type="button"
-            data-thread-disclosure=""
-            data-contextual-activity-disclosure
-            data-contextual-activity-collapse={expanded || undefined}
-            className={cn(
-              headerClassName,
-              "bg-transparent transition-colors hover:text-foreground",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            )}
-            onClick={onToggle}
-            aria-expanded={expanded}
-            aria-controls={contentId}
-            aria-label={expanded && collapseLabel ? `${label}, ${collapseLabel}` : label}
-            aria-live={active ? "polite" : undefined}
-          >
-            {headerContent}
-          </button>
-        ) : (
-          <div
-            className={headerClassName}
-            role="status"
-            aria-label={label}
-            aria-live={active ? "polite" : undefined}
-          >
-            {headerContent}
-          </div>
-        )}
-        {preview ? (
-          <div className={cn("min-w-0 flex-1", compactPreview && "pointer-events-none col-start-1 row-start-1 ms-7")}>
-            {preview}
-          </div>
-        ) : null}
-      </div> : null}
+      {showHeader ? (
+        <div
+          className={cn(
+            "-ms-1.5 min-h-7 items-center",
+            compactPreview ? "grid grid-cols-1" : "flex gap-2",
+          )}
+        >
+          {hasDetails ? (
+            <button
+              type="button"
+              data-thread-disclosure=""
+              data-contextual-activity-disclosure
+              data-contextual-activity-collapse={expanded || undefined}
+              data-expanded={expanded || undefined}
+              className={cn(
+                "activity-shell-trigger",
+                headerClassName,
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              )}
+              onClick={onToggle}
+              aria-expanded={expanded}
+              aria-controls={contentId}
+              aria-label={expanded && collapseLabel ? `${resolvedAriaLabel}, ${collapseLabel}` : resolvedAriaLabel}
+              aria-live={active ? "polite" : undefined}
+            >
+              {headerContent}
+            </button>
+          ) : (
+            <div
+              className={headerClassName}
+              role="status"
+              aria-label={resolvedAriaLabel}
+              aria-live={active ? "polite" : undefined}
+            >
+              {headerContent}
+            </div>
+          )}
+          {preview ? (
+            <>
+              {!compactPreview ? (
+                <span aria-hidden className="h-3 w-px shrink-0 rounded-full bg-border/90" />
+              ) : null}
+              <div className={cn("min-w-0 flex-1", compactPreview && ["pointer-events-none col-start-1 row-start-1", hasBranches ? "ms-10" : "ms-9"])}>
+                {preview}
+              </div>
+            </>
+          ) : null}
+        </div>
+      ) : null}
 
       {hasDetails ? (
         <div
@@ -115,39 +362,42 @@ export function ThinkingReasoningShell({
           {...(!expanded ? { inert: "" } : {})}
           aria-hidden={!expanded}
           className={cn(
-            "grid transition-[grid-template-rows,opacity] duration-150 ease-out motion-reduce:transition-none",
+            "grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
             expanded
               ? "grid-rows-[1fr] opacity-100"
               : "pointer-events-none grid-rows-[0fr] opacity-0",
           )}
         >
           <div className="relative min-h-0 overflow-hidden">
-            {expanded ? (
-              motionAllowed ? (
-                <motion.span
-                  data-contextual-activity-guide
-                  aria-hidden
-                  initial={{ scaleY: 0 }}
-                  animate={{ scaleY: 1 }}
-                  transition={{ duration: 0.22, ease: MOTION_EASE }}
-                  className="pointer-events-none absolute inset-y-1 start-[0.4375rem] w-px origin-top rounded-full bg-border"
-                />
-              ) : (
-                <span
-                  data-contextual-activity-guide
-                  aria-hidden
-                  className="pointer-events-none absolute inset-y-1 start-[0.4375rem] w-px rounded-full bg-border"
-                />
-              )
-            ) : null}
             <div
-              data-testid={expanded ? "agent-activity-content" : undefined}
-              className="mt-1 flex flex-col gap-0.5 pe-1 ps-6"
+              ref={setScrollContainer}
+              className="trajectory-scrollport trajectory-shell-scrollport mt-0.5 overflow-y-auto"
             >
-              {hasExpanded ? children : null}
+              <div
+                ref={contentElRef}
+                data-testid={expanded ? "agent-activity-content" : undefined}
+                className={cn("py-0.5", hasScrollOverflow ? "pe-5" : "pe-1")}
+              >
+                <DiffViewportContext.Provider value={hasScrollOverflow ? nestedDiffViewport : parentDiffViewport}>
+                  {hasExpanded ? children : null}
+                </DiffViewportContext.Provider>
+              </div>
             </div>
+            {hasScrollOverflow && scrollNode ? (
+              <TrajectoryScrollRail
+                scrollNode={scrollNode}
+                scrollTop={scrollMetrics.scrollTop}
+                scrollHeight={scrollMetrics.scrollHeight}
+                clientHeight={scrollMetrics.clientHeight}
+                markers={minimapMarkers ?? []}
+              />
+            ) : null}
           </div>
         </div>
+      ) : null}
+
+      {!expanded && pinnedBelow ? (
+        <div className="mt-0.5">{pinnedBelow}</div>
       ) : null}
     </div>
   );

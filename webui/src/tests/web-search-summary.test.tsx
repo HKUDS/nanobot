@@ -40,14 +40,14 @@ it.each(entrypoints)("keeps multiline search summaries single-line with full hov
   fireEvent.click(screen.getByRole("button", { name: /^Worked/ }));
 
   const activityLine = screen.getByTestId("activity-line");
-  const searchLabel = within(activityLine).getByText(label).parentElement!;
+  const searchLabel = within(activityLine).getByText(label);
   const detail = within(activityLine).getByText(query, { collapseWhitespace: false });
-  expect(screen.getAllByTestId("activity-step")).toHaveLength(1);
-  expect(activityLine).toHaveClass("overflow-hidden", "whitespace-nowrap");
-  expect(detail).toHaveClass("min-w-0", "flex-1", "truncate");
+  expect(screen.getAllByTestId("activity-line")).toHaveLength(1);
+  expect(searchLabel.parentElement).toHaveClass("flex-1", "overflow-hidden", "whitespace-nowrap");
+  expect(detail).toHaveClass("min-w-0", "shrink", "truncate");
   expect(detail).not.toHaveClass("whitespace-pre-line");
   expect(detail.textContent).toBe(query);
-  expect(searchLabel).toHaveClass("truncate", "max-w-[50%]");
+  expect(searchLabel).toHaveClass("truncate", "max-w-[52%]");
   expect(searchLabel).not.toHaveClass("max-w-[70%]");
 
   // Model truncation only; the browser check proves actual layout and available width.
@@ -82,7 +82,9 @@ it.each(entrypoints)("does not reserve query width before a hosted search query 
       hasBodyBelow={false}
     />,
   );
-  const label = screen.getByText("Searching the web").parentElement!;
+  const activityLine = screen.getByTestId("activity-line");
+  const label = within(activityLine).getByText("Searching web").parentElement!;
   expect(label).toHaveClass("flex-1");
   expect(label).not.toHaveClass("max-w-[50%]");
+  expect(label).not.toHaveClass("max-w-[55%]");
 });

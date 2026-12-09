@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -49,18 +49,17 @@ describe("ThinkingReasoningShell", () => {
     const headerClass = button.className;
     const contentClass = content.className;
     const activitySvg = button.querySelector("svg");
-    expect(activitySvg).toHaveAttribute("data-icon", "activity");
-    const basePath = activitySvg?.querySelector("path:first-child");
-    const tracePath = activitySvg?.querySelector("path.activity-current-trace");
-    expect(tracePath).toHaveAttribute("d", basePath?.getAttribute("d"));
+    expect(activitySvg).toHaveAttribute("data-icon", "trajectory-mini-graph");
+    expect(activitySvg?.querySelector("circle.trajectory-node-pulse")).toBeInTheDocument();
     expect(screen.getByText("Working")).toHaveAttribute("data-sheen-text", "Working");
-    expect(view.container.querySelector("[data-contextual-activity-guide]")).toBeInTheDocument();
+    expect(view.container.firstElementChild).toHaveAttribute("data-state", "thinking");
 
     view.rerender(shell(false));
 
     expect(screen.getByRole("button", { name: "Worked, Collapse activity details" })).toBe(button);
-    expect(button.querySelector("path.activity-current-trace")).toBeNull();
-    expect(screen.getByText("Worked")).toHaveClass("text-muted-foreground");
+    expect(button.querySelector("circle.trajectory-node-pulse")).toBeNull();
+    expect(view.container.firstElementChild).toHaveAttribute("data-state", "done");
+    expect(screen.getByText("Worked")).toHaveClass("text-foreground/80");
     expect(screen.getByText("Worked")).not.toHaveAttribute("data-sheen-text");
     expect(button.className).toBe(headerClass);
     expect(screen.getByTestId("agent-activity-content")).toBe(content);
@@ -75,7 +74,7 @@ describe("ThinkingReasoningShell", () => {
     const view = render(shell(false));
     const status = screen.getByRole("status", { name: "Working" });
     expect(status).toHaveClass("touch-target", "h-7", "px-1.5");
-    expect(status.querySelector("svg")).toHaveAttribute("data-icon", "activity");
+    expect(status.querySelector("svg")).toHaveAttribute("data-icon", "trajectory-mini-graph");
     expect(screen.getByText("Working")).toHaveAttribute("data-sheen-text", "Working");
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
 
@@ -125,5 +124,79 @@ describe("ThinkingReasoningShell", () => {
     const expandedCollapsible = disclosure.parentElement?.nextElementSibling;
     expect(expandedCollapsible).not.toHaveAttribute("inert");
     expect(expandedCollapsible).toHaveAttribute("aria-hidden", "false");
+  });
+
+  it("auto-follows live overflow smoothly to the bottom, pauses when the user scrolls up, and resumes at the bottom", () => {
+    let now = 0;
+    let nextId = 1;
+    const queued = new Map<number, FrameRequestCallback>();
+    const rafSpy = vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((cb) => {
+      const id = nextId++;
+      queued.set(id, cb);
+      return id;
+    });
+    const cafSpy = vi.spyOn(globalThis, "cancelAnimationFrame").mockImplementation((id) => {
+      queued.delete(id);
+    });
+    const stepFrames = (count: number) => {
+      for (let i = 0; i < count && queued.size > 0; i += 1) {
+        now += 16;
+        const batch = [...queued.values()];
+        queued.clear();
+        act(() => {
+          for (const cb of batch) cb(now);
+        });
+      }
+    };
+
+    try {
+      const renderLive = (count: number, active = true) => (
+        <ThinkingReasoningShell active={active} expanded label={active ? "Working" : "Worked"} onToggle={vi.fn()}>
+          {Array.from({ length: count }, (_, index) => <div key={index}>Step {index + 1}</div>)}
+        </ThinkingReasoningShell>
+      );
+
+      const view = render(renderLive(12, true));
+      const scrollport = view.container.querySelector(".trajectory-shell-scrollport") as HTMLDivElement;
+      expect(scrollport).toBeTruthy();
+
+      let mockScrollHeight = 600;
+      Object.defineProperty(scrollport, "clientHeight", { configurable: true, get: () => 300 });
+      Object.defineProperty(scrollport, "scrollHeight", { configurable: true, get: () => mockScrollHeight });
+
+      // Trigger live growth -> glides smoothly across frames instead of teleporting in 0 frames.
+      mockScrollHeight = 660;
+      view.rerender(renderLive(14, true));
+      stepFrames(1);
+      expect(scrollport.scrollTop).toBeGreaterThan(0);
+      expect(scrollport.scrollTop).toBeLessThan(360);
+      stepFrames(40);
+      expect(scrollport.scrollTop).toBe(360);
+
+      // User manually scrolls up to inspect older steps -> pauses auto-follow.
+      scrollport.scrollTop = 40;
+      fireEvent.scroll(scrollport);
+      mockScrollHeight = 760;
+      view.rerender(renderLive(16, true));
+      stepFrames(40);
+      expect(scrollport.scrollTop).toBe(40);
+
+      // User scrolls back near the bottom -> re-engages auto-follow.
+      scrollport.scrollTop = 450;
+      fireEvent.scroll(scrollport);
+      mockScrollHeight = 840;
+      view.rerender(renderLive(18, true));
+      stepFrames(40);
+      expect(scrollport.scrollTop).toBe(540);
+
+      // Final completion step glides once so the closing row stays visible.
+      mockScrollHeight = 880;
+      view.rerender(renderLive(19, false));
+      stepFrames(40);
+      expect(scrollport.scrollTop).toBe(580);
+    } finally {
+      rafSpy.mockRestore();
+      cafSpy.mockRestore();
+    }
   });
 });

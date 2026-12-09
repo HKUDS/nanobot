@@ -470,6 +470,8 @@ export interface ToolProgressEvent {
   version?: number;
   phase?: "start" | "end" | "error" | string;
   call_id?: string;
+  /** Shared identifier for concurrency-safe tool calls executed in the same parallel batch. */
+  batch_id?: string;
   name?: string;
   arguments?: unknown;
   result?: unknown;

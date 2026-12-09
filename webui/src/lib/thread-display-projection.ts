@@ -1,5 +1,4 @@
 import { projectActivityTimeline, type TurnUnit } from "@/lib/activity-timeline";
-import { withoutSubagentCreateActivity } from "@/lib/subagent-create-activity";
 import { isSystemCommandTurnId } from "@/lib/nanobot-client";
 import { scrubSubagentUiMessages } from "@/lib/subagent-channel-display";
 import type { UIMessage } from "@/lib/types";
@@ -57,31 +56,14 @@ export function projectWebuiThreadMessages(messages: UIMessage[]): UIMessage[] {
   return visible;
 }
 
-const filteredActivityUnits = new WeakMap<
-  Extract<TurnUnit, { type: "activity" }>,
-  Extract<TurnUnit, { type: "activity" }>
->();
 const filteredUnitLists = new WeakMap<TurnUnit[], TurnUnit[]>();
 
 function filterActivityUnit(
   unit: Extract<TurnUnit, { type: "activity" }>,
 ): Extract<TurnUnit, { type: "activity" }> {
-  const cached = filteredActivityUnits.get(unit);
-  if (cached) return cached;
-  let changed = false;
-  const nextMessages: UIMessage[] = [];
-  for (const message of unit.messages) {
-    const visible = withoutSubagentCreateActivity(message);
-    if (!visible) {
-      changed = true;
-      continue;
-    }
-    if (visible !== message) changed = true;
-    nextMessages.push(visible);
-  }
-  const result = changed ? { ...unit, messages: nextMessages } : unit;
-  filteredActivityUnits.set(unit, result);
-  return result;
+  // Subagent create/send/check lifecycle is now rendered natively as side branches
+  // inside the Reasoning Shell trajectory graph rather than stripped into a separate dock.
+  return unit;
 }
 
 /** Keep empty activity units as source anchors, but remove their redundant task content. */
