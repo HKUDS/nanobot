@@ -34,8 +34,11 @@ import {
   SettingsStatusMessage,
   StatusPill,
 } from "@/components/settings/shared/SettingsControls";
+import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { HoverHint } from "@/components/ui/hover-hint";
+import { BLUR_MORPH_TRANSITION } from "@/components/ui/motion-presets";
+import { AnimatedPresencePanel, useMotionAllowed } from "@/components/ui/motion-primitives";
 import { TruncatedLabelsHint } from "@/components/ui/truncated-text-tooltip";
 import {
   Dialog,
@@ -174,7 +177,9 @@ export function ModelPresetDeleteDialog({
             )}
           </DialogDescription>
         </DialogHeader>
-        {error ? <p role="alert" className="break-words text-sm text-destructive">{error}</p> : null}
+        <AnimatedPresencePanel open={Boolean(error)}>
+          <p role="alert" className="break-words text-sm text-destructive">{error}</p>
+        </AnimatedPresencePanel>
         <DialogFooter>
           <Button
             type="button"
@@ -271,6 +276,7 @@ export function ModelsSettings({
   onDeleteConfiguration: (preset: SettingsPayload["model_presets"][number], onDeleted: () => void) => void;
 }) {
   const { t } = useTranslation();
+  const motionAllowed = useMotionAllowed();
   const tx = (key: string, fallback: string, values?: Record<string, unknown>) =>
     t(key, { defaultValue: fallback, ...(values ?? {}) });
   const [editorOpen, setEditorOpen] = useState(false);
@@ -517,7 +523,7 @@ export function ModelsSettings({
                 "border-destructive/70 focus-visible:border-destructive focus-visible:ring-destructive/25",
             )}
           />
-          {presetNameError ? (
+          <AnimatedPresencePanel open={Boolean(presetNameError)}>
             <p
               id="model-preset-name-error"
               role="alert"
@@ -525,7 +531,7 @@ export function ModelsSettings({
             >
               {presetNameError}
             </p>
-          ) : null}
+          </AnimatedPresencePanel>
         </div>
       </SettingsRow>
       <SettingsRow title={t("settings.rows.provider")}>
@@ -539,7 +545,7 @@ export function ModelsSettings({
           onChange={selectProvider}
         />
       </SettingsRow>
-      {selectedProviderNeedsSignIn ? (
+      <AnimatedPresencePanel open={Boolean(selectedProviderNeedsSignIn)}>
         <SettingsRow
           title={tx("settings.oauth.signInRequired", "Sign in required")}
           description={tx(
@@ -562,7 +568,7 @@ export function ModelsSettings({
               : tx("settings.oauth.signIn", "Sign in")}
           </Button>
         </SettingsRow>
-      ) : null}
+      </AnimatedPresencePanel>
       <SettingsRow title={t("settings.rows.model")}>
         <ModelIdPicker
           token={token}
@@ -628,7 +634,7 @@ export function ModelsSettings({
           onChange={(reasoningEffort) => setForm((prev) => ({ ...prev, reasoningEffort }))}
         />
       </SettingsRow>
-      {supportsCodexSpeed && (
+      <AnimatedPresencePanel open={Boolean(supportsCodexSpeed)}>
         <SettingsRow
           title={t("thread.composer.modelOptions.codexFast")}
           description={t("settings.providers.capabilityFastModeHelp")}
@@ -642,7 +648,7 @@ export function ModelsSettings({
             }}
           />
         </SettingsRow>
-      )}
+      </AnimatedPresencePanel>
       <Dialog open={advancedOpen} onOpenChange={(open) => {
         if (!open && !creating && edits.needsCompletion()) {
           void edits.commit().then((saved) => { if (saved) setAdvancedOpen(false); });
@@ -714,7 +720,9 @@ export function ModelsSettings({
               </div>
             )}
           </div>
-          {error ? <p role="alert" className="settings-list-inset pb-4 text-[13px] text-destructive">{error}</p> : null}
+          <AnimatedPresencePanel open={Boolean(error)}>
+            <p role="alert" className="settings-list-inset pb-4 text-[13px] text-destructive">{error}</p>
+          </AnimatedPresencePanel>
         </DialogContent>
       </Dialog>
       <div className="settings-list-inset flex min-h-[58px] flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between">
@@ -920,7 +928,33 @@ export function ModelsSettings({
                               <span className="flex min-w-0 items-center gap-x-2">
                                 <span className={cn("min-w-0 truncate font-medium text-foreground",
                                   primary ? "text-[length:var(--preset-title-size)] leading-snug tracking-tight" : "text-[14px]")}>{name}</span>
-                                {primary ? (
+                                {motionAllowed ? (
+                                  <AnimatePresence mode="popLayout" initial={false}>
+                                    {primary ? (
+                                      <motion.span
+                                        key="primary"
+                                        initial={{ opacity: 0, scale: 0.96, filter: "blur(3px)" }}
+                                        animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
+                                        exit={{ opacity: 0, scale: 0.96, filter: "blur(3px)" }}
+                                        transition={BLUR_MORPH_TRANSITION}
+                                        className="shrink-0 whitespace-nowrap"
+                                      >
+                                        <StatusPill tone="success">{t("settings.models.primary")}</StatusPill>
+                                      </motion.span>
+                                    ) : !ordered ? (
+                                      <motion.span
+                                        key="disabled"
+                                        initial={{ opacity: 0, scale: 0.96, filter: "blur(3px)" }}
+                                        animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
+                                        exit={{ opacity: 0, scale: 0.96, filter: "blur(3px)" }}
+                                        transition={BLUR_MORPH_TRANSITION}
+                                        className="shrink-0 text-[11px] leading-5 text-muted-foreground"
+                                      >
+                                        {t("settings.models.disabled")}
+                                      </motion.span>
+                                    ) : null}
+                                  </AnimatePresence>
+                                ) : primary ? (
                                   <span className="shrink-0 whitespace-nowrap"><StatusPill tone="success">{t("settings.models.primary")}</StatusPill></span>
                                 ) : !ordered ? (
                                   <span className="text-[11px] leading-5 text-muted-foreground">
@@ -1002,8 +1036,8 @@ export function ModelsSettings({
           </SettingsGroup>
         )}
         <div className="settings-footer flex flex-wrap justify-end gap-2">
-          {orderSaving ? (
-            <span role="status" className="order-last w-full text-[12px] text-muted-foreground">
+          <AnimatedPresencePanel open={orderSaving} className="order-last w-full">
+            <span role="status" className="block w-full text-[12px] text-muted-foreground">
               <SettingsStatusMessage>
                 <span className="inline-flex items-center gap-1.5">
                   <LoadingRing className="h-3.5 w-3.5" />
@@ -1011,7 +1045,7 @@ export function ModelsSettings({
                 </span>
               </SettingsStatusMessage>
             </span>
-          ) : null}
+          </AnimatedPresencePanel>
           {!showMigration && presetRows.length > 0 ? (
             <Button
               type="button"
@@ -1057,7 +1091,9 @@ export function ModelsSettings({
             {creating ? tx("settings.models.newPreset", "New model preset") : selectedPreset?.name}
           </DialogTitle>
           <div className="settings-grid !px-0 pt-8">{renderPresetEditor()}</div>
-          {error && !advancedOpen ? <p role="alert" className="settings-list-inset pb-4 text-[13px] text-destructive">{error}</p> : null}
+          <AnimatedPresencePanel open={Boolean(error && !advancedOpen)}>
+            <p role="alert" className="settings-list-inset pb-4 text-[13px] text-destructive">{error}</p>
+          </AnimatedPresencePanel>
         </DialogContent>
       </Dialog>
     </div>

@@ -14,6 +14,7 @@ import {
 import type { RuntimeConfigController } from "@/components/settings/system/RuntimeConfigSettings";
 import { LANGFUSE_TRACING_FIELD } from "@/components/settings/system/runtime-config-fields";
 import { Button } from "@/components/ui/button";
+import { AnimatedPresencePanel, BlurMorph } from "@/components/ui/motion-primitives";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { useToastAttempt } from "@/hooks/useToastAttempt";
 import { getRuntimeHost, isNativeRuntime } from "@/lib/runtime";
@@ -191,30 +192,45 @@ export function RuntimeSettings({
                   )
             }
           >
-            {capabilitiesLoading ? (
-              <LoadingRing className="h-4 w-4 text-muted-foreground" />
-            ) : langfuseFeature?.installed ? (
-              <StatusPill tone={settings.observability?.configured ? "success" : "neutral"}>
-                {settings.observability?.configured
-                  ? t("settings.values.configured")
-                  : tx("settings.values.needsSetup", "Needs setup")}
-              </StatusPill>
-            ) : (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={capabilityAction === "enable:langfuse"}
-                onClick={() => onInstallCapability("langfuse")}
-                className="rounded-full"
-              >
-                {capabilityAction === "enable:langfuse" ? (
-                  <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
-                ) : null}
-                {capabilityAction === "enable:langfuse"
-                  ? tx("settings.capabilities.installing", "Installing required packages…")
-                  : t("settings.observability.install")}
-              </Button>
-            )}
+            <BlurMorph
+              contentKey={
+                capabilitiesLoading
+                  ? "loading"
+                  : langfuseFeature?.installed
+                    ? settings.observability?.configured
+                      ? "configured"
+                      : "needs-setup"
+                    : capabilityAction === "enable:langfuse"
+                      ? "installing"
+                      : "install"
+              }
+              inline
+            >
+              {capabilitiesLoading ? (
+                <LoadingRing className="h-4 w-4 text-muted-foreground" />
+              ) : langfuseFeature?.installed ? (
+                <StatusPill tone={settings.observability?.configured ? "success" : "neutral"}>
+                  {settings.observability?.configured
+                    ? t("settings.values.configured")
+                    : tx("settings.values.needsSetup", "Needs setup")}
+                </StatusPill>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={capabilityAction === "enable:langfuse"}
+                  onClick={() => onInstallCapability("langfuse")}
+                  className="rounded-full"
+                >
+                  {capabilityAction === "enable:langfuse" ? (
+                    <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
+                  ) : null}
+                  {capabilityAction === "enable:langfuse"
+                    ? tx("settings.capabilities.installing", "Installing required packages…")
+                    : t("settings.observability.install")}
+                </Button>
+              )}
+            </BlurMorph>
             <span className="ms-3 inline-flex">
               <ToggleButton
                 label={t("settings.observability.allow")}
@@ -225,8 +241,12 @@ export function RuntimeSettings({
             </span>
           </SettingsRow>
         </SettingsGroup>
-        {runtimeConfig.errors.observability ? <p role="alert" className="mt-2 text-[12px] text-destructive">{runtimeConfig.errors.observability}</p> : null}
-        {capabilityError ? <p className="mt-2 text-[12px] text-destructive">{capabilityError}</p> : null}
+        <AnimatedPresencePanel open={Boolean(runtimeConfig.errors.observability)}>
+          {runtimeConfig.errors.observability ? <p role="alert" className="mt-2 text-[12px] text-destructive">{runtimeConfig.errors.observability}</p> : null}
+        </AnimatedPresencePanel>
+        <AnimatedPresencePanel open={Boolean(capabilityError)}>
+          {capabilityError ? <p className="mt-2 text-[12px] text-destructive">{capabilityError}</p> : null}
+        </AnimatedPresencePanel>
       </section>
 
       <section>

@@ -15,6 +15,9 @@ import {
   floatingItemClassName,
   floatingItemFocusClassName,
 } from "@/components/ui/floating-surface";
+import { animate } from "motion/react";
+import { BLUR_MORPH_TRANSITION } from "@/components/ui/motion-presets";
+import { useMotionAllowed } from "@/components/ui/motion-primitives";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useLogoFallback } from "@/hooks/useLogoFallback";
@@ -579,6 +582,23 @@ function PresetPill({
 }) {
   const showLabel = !iconOnly || needsSetup;
   const labelRef = useRef<HTMLSpanElement | null>(null);
+  const motionAllowed = useMotionAllowed();
+  const prevLabelRef = useRef(label);
+  useEffect(() => {
+    const prev = prevLabelRef.current;
+    prevLabelRef.current = label;
+    if (prev === label || !motionAllowed || offset !== undefined || needsSetup) return;
+    const node = labelRef.current;
+    if (!node) return;
+    const controls = animate(
+      node,
+      { opacity: [0, 1], filter: ["blur(2px)", "blur(0px)"] },
+      BLUR_MORPH_TRANSITION,
+    );
+    return () => {
+      controls.stop();
+    };
+  }, [label, motionAllowed, needsSetup, offset]);
   const inferredProvider = needsSetup
     ? null
     : provider || inferProviderFromModelName(modelDetail || label);
@@ -691,7 +711,7 @@ export function PresetProviderIcon({
     >
       <span
         className={cn(
-          "col-start-1 row-start-1 grid h-full w-full place-items-center rounded-[5px] text-white",
+          "col-start-1 row-start-1 grid h-full w-full place-items-center rounded-[5px] text-white transition-opacity duration-150",
           isHero ? "text-[7.5px]" : "text-[8px]",
           logoLoaded ? "opacity-0" : "opacity-100",
         )}
@@ -708,7 +728,7 @@ export function PresetProviderIcon({
           loading="lazy"
           referrerPolicy="no-referrer"
           className={cn(
-            "col-start-1 row-start-1 object-contain",
+            "col-start-1 row-start-1 object-contain transition-opacity duration-150",
             isLogoTile ? "h-full w-full" : "h-3.5 w-3.5",
             logoLoaded ? "opacity-100" : "opacity-0",
           )}

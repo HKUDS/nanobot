@@ -1,6 +1,9 @@
 import { useId, useState, type ReactNode } from "react";
+import { motion } from "motion/react";
 import { ACTIVITY_PATH, Activity } from "@/icons";
 
+import { MOTION_EASE } from "@/components/ui/motion-presets";
+import { useMotionAllowed } from "@/components/ui/motion-primitives";
 import { cn } from "@/lib/utils";
 
 interface ThinkingReasoningShellProps {
@@ -34,6 +37,7 @@ export function ThinkingReasoningShell({
 }: ThinkingReasoningShellProps) {
   const generatedContentId = useId();
   const contentId = providedContentId ?? generatedContentId;
+  const motionAllowed = useMotionAllowed();
   const [hasExpanded, setHasExpanded] = useState(expanded);
   if (expanded && !hasExpanded) setHasExpanded(true);
   const headerClassName = cn(
@@ -119,11 +123,22 @@ export function ThinkingReasoningShell({
         >
           <div className="relative min-h-0 overflow-hidden">
             {expanded ? (
-              <span
-                data-contextual-activity-guide
-                aria-hidden
-                className="pointer-events-none absolute inset-y-1 start-[0.4375rem] w-px rounded-full bg-border"
-              />
+              motionAllowed ? (
+                <motion.span
+                  data-contextual-activity-guide
+                  aria-hidden
+                  initial={{ scaleY: 0 }}
+                  animate={{ scaleY: 1 }}
+                  transition={{ duration: 0.22, ease: MOTION_EASE }}
+                  className="pointer-events-none absolute inset-y-1 start-[0.4375rem] w-px origin-top rounded-full bg-border"
+                />
+              ) : (
+                <span
+                  data-contextual-activity-guide
+                  aria-hidden
+                  className="pointer-events-none absolute inset-y-1 start-[0.4375rem] w-px rounded-full bg-border"
+                />
+              )
             ) : null}
             <div
               data-testid={expanded ? "agent-activity-content" : undefined}

@@ -72,7 +72,7 @@ export function SessionStatusDot({
         >
           <span
             aria-hidden
-            className="absolute h-3 w-3 rounded-full bg-amber-500/25 dark:bg-amber-400/25"
+            className="absolute h-3 w-3 rounded-full bg-amber-500/25 dark:bg-amber-400/25 motion-safe:animate-[zen-recovery-breathe_2.6s_ease-in-out_infinite]"
           />
           <span
             aria-hidden
@@ -113,7 +113,7 @@ export function SessionStatusDot({
           <span
             aria-hidden
             className={cn(
-              "rounded-full bg-[#d97742] dark:bg-[#ea8c55]",
+              "rounded-full bg-[#d97742] transition-[transform,opacity] duration-200 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none dark:bg-[#ea8c55]",
               size === "md" ? "h-[7px] w-[7px]" : "h-1.5 w-1.5",
             )}
           />
@@ -205,7 +205,7 @@ export function SplitGroupBadge({
 export function SubtlePinMark() {
   return (
     <Pin
-      className="h-3 w-3 shrink-0 text-muted-foreground/50"
+      className="h-3 w-3 shrink-0 text-muted-foreground/50 transition-[transform,opacity,color] duration-150 motion-reduce:transition-none group-hover:text-muted-foreground/75"
       aria-hidden
     />
   );

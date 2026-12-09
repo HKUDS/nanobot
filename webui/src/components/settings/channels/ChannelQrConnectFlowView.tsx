@@ -1,10 +1,18 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { motion } from "motion/react";
 import { LoadingRing } from "@/components/ui/loading-ring";
-import { Check, CircleAlert, Clock, RotateCcw, X } from "@/icons";
+import { Check, CircleAlert, Clock, RefreshCw, RotateCcw, X } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
+import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
+import {
+  AnimatedPresencePanel,
+  BlurMorph,
+  useMotionAllowed,
+} from "@/components/ui/motion-primitives";
 import type { ChannelConnectPayload } from "@/lib/types";
+import { cn } from "@/lib/utils";
 import { channelValidationMessage } from "./validationMessages";
 
 export type ChannelQrConnectLabels = {
@@ -66,15 +74,31 @@ export function ChannelQrConnectFlowView({
   renderActions,
 }: ChannelQrConnectFlowViewProps) {
   const { t } = useTranslation();
+  const allowed = useMotionAllowed();
   const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
   const [qrDataUrl, setQrDataUrl] = useState("");
   const pending = connect?.status === "pending";
   const succeeded = !pending && (connected || connect?.status === "succeeded");
+  const terminal = Boolean(
+    connect && ["expired", "failed", "cancelled"].includes(connect.status)
+    && !(connected && connect.status === "cancelled"),
+  );
   const canStart = !pending && !busy;
   const TerminalIcon = connect?.status === "expired" ? Clock : connect?.status === "failed" ? CircleAlert : X;
   const displayMessage = connect
     ? resolveMessage?.(connect) ?? (connect.message ? channelValidationMessage(connect.message, t) : undefined)
     : undefined;
+  const stageKey = autoStart && busy && !connect
+    ? "starting"
+    : pending && minimalPending && showQrCode
+      ? "pending-minimal"
+      : pending
+        ? "pending"
+        : succeeded && !suppressSucceeded
+          ? "succeeded"
+          : terminal
+            ? `terminal:${connect?.status}`
+            : "idle";
 
   useEffect(() => {
     const qrUrl = connect?.qr_url;
@@ -105,103 +129,152 @@ export function ChannelQrConnectFlowView({
     <div className="flex flex-wrap justify-end gap-2">{connectButton}</div>
   ));
 
+  const qrSurface = (
+    <BlurMorph
+      contentKey={qrDataUrl ? "qr" : "loading"}
+      variant="block"
+      className="grid place-items-center"
+    >
+      {qrDataUrl ? (
+        <img
+          src={qrDataUrl}
+          alt={labels.qrAlt ?? labels.scanTitle}
+          className="h-[184px] w-[184px]"
+        />
+      ) : (
+        <LoadingRing className="h-5 w-5 text-muted-foreground" />
+      )}
+    </BlurMorph>
+  );
+
   return (
     <div className="mt-3 space-y-3">
-      {autoStart && busy && !connect ? (
-        <div role="status" className="flex min-h-[228px] flex-col items-center justify-center gap-3 text-muted-foreground">
-          <LoadingRing className="h-5 w-5" />
-          <span className="text-caption">{labels.connecting}</span>
-        </div>
-      ) : null}
-      {pending && minimalPending && showQrCode ? (
-        <div className="flex min-h-[228px] flex-col items-center justify-center gap-4 py-4">
-          <div className="grid h-[196px] w-[196px] place-items-center rounded-control bg-background shadow-[inset_0_0_0_1px_oklch(0_0_0/0.1)] dark:shadow-[inset_0_0_0_1px_oklch(1_0_0/0.1)]">
-            {qrDataUrl ? (
-              <img
-                src={qrDataUrl}
-                alt={labels.qrAlt ?? labels.scanTitle}
-                className="h-[184px] w-[184px]"
-              />
-            ) : (
-              <LoadingRing className="h-5 w-5 text-muted-foreground" />
-            )}
-          </div>
-          {renderPending?.({ connect, busy, poll: onPoll })}
-        </div>
-      ) : pending ? (
-        <div className={`grid items-center gap-4 py-2 ${showQrCode ? "sm:grid-cols-[auto_minmax(0,1fr)]" : ""}`}>
-          {showQrCode ? <div className="grid h-[196px] w-[196px] place-items-center rounded-control border border-border/60 bg-background">
-            {qrDataUrl ? (
-              <img
-                src={qrDataUrl}
-                alt={labels.qrAlt ?? labels.scanTitle}
-                className="h-[184px] w-[184px]"
-              />
-            ) : (
-              <LoadingRing className="h-5 w-5 text-muted-foreground" />
-            )}
-          </div> : null}
-          <div className="flex min-w-0 flex-col justify-center">
-            <div className="text-ui-heading text-foreground">
-              {labels.scanTitle}
+      {stageKey !== "idle" ? (
+        <BlurMorph contentKey={stageKey} variant="block">
+          {stageKey === "starting" ? (
+            <div role="status" className="flex min-h-[228px] flex-col items-center justify-center gap-3 text-muted-foreground">
+              <LoadingRing className="h-5 w-5" />
+              <span className="text-caption">{labels.connecting}</span>
             </div>
-            {labels.scanDescription ? (
-              <p className="mt-1 text-caption text-muted-foreground">{labels.scanDescription}</p>
-            ) : null}
-            {renderPending?.({ connect, busy, poll: onPoll }) ?? (
-              <div role="status" className="mt-3 flex items-center gap-2 text-caption text-muted-foreground">
-                <LoadingRing className="h-3.5 w-3.5" />
-                {!showQrCode || qrDataUrl ? labels.waiting : labels.connecting}
-              </div>
-            )}
-            <div className="mt-4 flex flex-wrap justify-end gap-2">
-              {showQrCode ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => onStart()}
-                  disabled={busy}
+          ) : stageKey === "pending-minimal" && connect ? (
+            (() => {
+              const customPending = renderPending?.({ connect, busy, poll: onPoll });
+              return (
+                <div className="flex min-h-[228px] flex-col items-center justify-center gap-4 py-4">
+                  <div className="grid h-[196px] w-[196px] place-items-center rounded-control bg-background shadow-[inset_0_0_0_1px_oklch(0_0_0/0.1)] dark:shadow-[inset_0_0_0_1px_oklch(1_0_0/0.1)]">
+                    {qrSurface}
+                  </div>
+                  <AnimatedPresencePanel open={Boolean(customPending)}>
+                    {customPending}
+                  </AnimatedPresencePanel>
+                </div>
+              );
+            })()
+          ) : stageKey === "pending" && connect ? (
+            (() => {
+              const customPending = renderPending?.({ connect, busy, poll: onPoll });
+              return (
+                <div className={`grid items-center gap-4 py-2 ${showQrCode ? "sm:grid-cols-[auto_minmax(0,1fr)]" : ""}`}>
+                  {showQrCode ? (
+                    <div className="grid h-[196px] w-[196px] place-items-center rounded-control border border-border/60 bg-background">
+                      {qrSurface}
+                    </div>
+                  ) : null}
+                  <div className="flex min-w-0 flex-col justify-center">
+                    <div className="text-ui-heading text-foreground">
+                      {labels.scanTitle}
+                    </div>
+                    {labels.scanDescription ? (
+                      <p className="mt-1 text-caption text-muted-foreground">{labels.scanDescription}</p>
+                    ) : null}
+                    <BlurMorph contentKey={customPending ? "custom-pending" : "default-pending"} variant="block">
+                      {customPending ?? (
+                        <div role="status" className="mt-3 flex items-center gap-2 text-caption text-muted-foreground">
+                          <LoadingRing className="h-3.5 w-3.5" />
+                          <BlurMorph
+                            contentKey={!showQrCode || qrDataUrl ? labels.waiting : labels.connecting}
+                            className="justify-start"
+                          >
+                            {!showQrCode || qrDataUrl ? labels.waiting : labels.connecting}
+                          </BlurMorph>
+                        </div>
+                      )}
+                    </BlurMorph>
+                    <div className="mt-4 flex flex-wrap justify-end gap-2">
+                      {showQrCode ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => onStart()}
+                          disabled={busy}
+                        >
+                          <RefreshCw
+                            className={cn(
+                              "mr-1.5 h-3.5 w-3.5 transition-transform",
+                              busy && "motion-safe:animate-spin",
+                            )}
+                            aria-hidden
+                          />
+                          {tx("common.refresh", "Refresh")}
+                        </Button>
+                      ) : null}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => onCancel()}
+                        disabled={busy}
+                      >
+                        {tx("settings.actions.cancel", "Cancel")}
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()
+          ) : stageKey === "succeeded" ? (
+            <div role="status" className="flex items-center gap-2 text-caption text-emerald-700 dark:text-emerald-200">
+              {allowed ? (
+                <motion.span
+                  initial={{ scale: 0.45, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  transition={MOTION_SPRINGS.bouncy}
+                  className="inline-flex shrink-0"
                 >
-                  <RotateCcw className="mr-1.5 h-3.5 w-3.5" aria-hidden />
-                  {tx("common.refresh", "Refresh")}
-                </Button>
-              ) : null}
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => onCancel()}
-                disabled={busy}
-              >
-                {tx("settings.actions.cancel", "Cancel")}
-              </Button>
+                  <Check className="h-3.5 w-3.5" aria-hidden />
+                </motion.span>
+              ) : (
+                <Check className="h-3.5 w-3.5" aria-hidden />
+              )}
+              {displayMessage ?? labels.connected}
             </div>
+          ) : terminal ? (
+            <div role="status" className="flex items-center gap-2 text-caption text-muted-foreground">
+              <TerminalIcon className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              {displayMessage || labels.stopped}
+            </div>
+          ) : null}
+        </BlurMorph>
+      ) : null}
+
+      <AnimatedPresencePanel open={Boolean(terminal && succeeded && !suppressSucceeded)}>
+        {terminal && succeeded && !suppressSucceeded ? (
+          <div role="status" className="flex items-center gap-2 text-caption text-muted-foreground">
+            <TerminalIcon className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            {displayMessage || labels.stopped}
           </div>
-        </div>
-      ) : null}
+        ) : null}
+      </AnimatedPresencePanel>
 
-      {succeeded && !suppressSucceeded ? (
-        <div role="status" className="flex items-center gap-2 text-caption text-emerald-700 dark:text-emerald-200">
-          <Check className="h-3.5 w-3.5" aria-hidden />
-          {displayMessage ?? labels.connected}
-        </div>
-      ) : null}
-
-      {connect && ["expired", "failed", "cancelled"].includes(connect.status)
-        && !(connected && connect.status === "cancelled") ? (
-        <div role="status" className="flex items-center gap-2 text-caption text-muted-foreground">
-          <TerminalIcon className="h-3.5 w-3.5 shrink-0" aria-hidden />
-          {displayMessage || labels.stopped}
-        </div>
-      ) : null}
-
-      {error ? (
-        <div role="alert" className="flex items-center gap-2 text-caption text-destructive">
-          <CircleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden />
-          {error}
-        </div>
-      ) : null}
+      <AnimatedPresencePanel open={Boolean(error)}>
+        {error ? (
+          <div role="alert" className="flex items-center gap-2 text-caption text-destructive">
+            <CircleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            {error}
+          </div>
+        ) : null}
+      </AnimatedPresencePanel>
 
       {!pending && !(autoStart && busy && !connect) ? renderActionRow(
         <Button

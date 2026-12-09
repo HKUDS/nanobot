@@ -1,8 +1,10 @@
-import { useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { Check, ChevronDown, Clipboard } from "@/icons";
 import { useTranslation } from "react-i18next";
 
+import { DisclosureContent } from "@/components/ui/disclosure";
+import { BlurMorph, MorphCopyIcon } from "@/components/ui/motion-primitives";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import type { ChannelConfigField, ChannelProviderPreset, ChannelSetupPresentation } from "@/channel-plugins/catalog";
 import { ChannelFieldGroups } from "./ChannelCredentialFields";
@@ -65,6 +67,21 @@ export function ChannelSetupSurfaceView({
   // Keep feedback's footprint so blur-save updates cannot move the close target mid-click.
   const lastNotice = useRef(notice);
   if (notice) lastNotice.current = notice;
+  const [advancedVisible, setAdvancedVisible] = useState(advancedOpen);
+  const [commandCopied, setCommandCopied] = useState(false);
+  const copyTimer = useRef<number | null>(null);
+  useEffect(() => {
+    if (advancedOpen) setAdvancedVisible(true);
+  }, [advancedOpen]);
+  useEffect(() => () => {
+    if (copyTimer.current != null) window.clearTimeout(copyTimer.current);
+  }, []);
+  const handleCopyCommand = () => {
+    copyCommand();
+    setCommandCopied(true);
+    if (copyTimer.current != null) window.clearTimeout(copyTimer.current);
+    copyTimer.current = window.setTimeout(() => setCommandCopied(false), 1600);
+  };
   const hasAdvanced = advancedFields.length > 0 || savedSecretFields.length > 0;
   const advancedFormProps = {
     fields: advancedFields,
@@ -130,17 +147,22 @@ export function ChannelSetupSurfaceView({
               !autoSaving && autoSaveState !== "saved" && "sr-only",
             )}
           >
-            {autoSaving ? (
-              <>
-                <LoadingRing className="h-3 w-3" />
-                {tx("settings.actions.saving", "Saving")}
-              </>
-            ) : autoSaveState === "saved" ? (
-              <>
-                <Check className="h-3 w-3" aria-hidden />
-                {tx("settings.channels.savedSettings", "Settings saved.")}
-              </>
-            ) : null}
+            <BlurMorph
+              contentKey={autoSaving ? "saving" : autoSaveState === "saved" ? "saved" : "idle"}
+              className="gap-1.5"
+            >
+              {autoSaving ? (
+                <>
+                  <LoadingRing className="h-3 w-3" />
+                  {tx("settings.actions.saving", "Saving")}
+                </>
+              ) : autoSaveState === "saved" ? (
+                <>
+                  <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" aria-hidden />
+                  {tx("settings.channels.savedSettings", "Settings saved.")}
+                </>
+              ) : null}
+            </BlurMorph>
           </span>
         {hasAdvanced ? (
           <button
@@ -206,9 +228,9 @@ export function ChannelSetupSurfaceView({
                     size="sm"
                     variant="secondary"
                     className="h-8 rounded-full px-3.5 text-[12px] font-semibold"
-                    onClick={copyCommand}
+                    onClick={handleCopyCommand}
                   >
-                    <Clipboard className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                    <MorphCopyIcon copied={commandCopied} icon={Clipboard} className="mr-1.5 h-3.5 w-3.5" />
                     {tx("common.copyCommand", "Copy command")}
                   </Button>
                 ) : null}
@@ -252,29 +274,38 @@ export function ChannelSetupSurfaceView({
         </section>
 
         {hasAdvanced ? (
-          <div id={advancedPanelId} hidden={!advancedOpen} className="min-w-0 w-full space-y-3 text-[12px] leading-5 text-muted-foreground">
-            <div className="space-y-2">
-              {savedSecretFields.filter((field) => !(fieldValues[field.key] ?? "").trim()).map((field) => (
-                <div key={field.key} className="flex min-h-9 flex-wrap items-center justify-between gap-x-4 gap-y-1">
-                  <span>{field.label}</span>
-                  <button type="button" className="min-h-8 text-[12px] hover:text-foreground"
-                    onClick={() => setSecretCleared(field.key, !clearedSecrets.has(field.key))}>
-                    {clearedSecrets.has(field.key)
-                      ? tx("settings.channels.keepSavedSecret", "Keep saved credential")
-                      : tx("settings.channels.removeSavedSecret", "Remove saved credential")}
-                  </button>
+          <div className={cn("min-w-0 w-full", !advancedOpen && !advancedVisible && "order-last -mt-4")}>
+            <DisclosureContent
+              id={advancedPanelId}
+              open={advancedOpen}
+              onExitComplete={() => setAdvancedVisible(false)}
+              className="text-[12px] leading-5 text-muted-foreground"
+            >
+              <div hidden={!advancedOpen && !advancedVisible} className="space-y-3">
+                <div className="space-y-2">
+                  {savedSecretFields.filter((field) => !(fieldValues[field.key] ?? "").trim()).map((field) => (
+                    <div key={field.key} className="flex min-h-9 flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                      <span>{field.label}</span>
+                      <button type="button" className="min-h-8 text-[12px] hover:text-foreground"
+                        onClick={() => setSecretCleared(field.key, !clearedSecrets.has(field.key))}>
+                        {clearedSecrets.has(field.key)
+                          ? tx("settings.channels.keepSavedSecret", "Keep saved credential")
+                          : tx("settings.channels.removeSavedSecret", "Remove saved credential")}
+                      </button>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
-            {advancedFields.length ? (
-              <div>
-                {mode === "connect" ? (
-                  <ChannelFieldGroups {...advancedFormProps} requirements={[]} sectionLabels={setup.sectionLabels} />
-                ) : (
-                  <CredentialForm {...advancedFormProps} compact />
-                )}
+                {advancedFields.length ? (
+                  <div>
+                    {mode === "connect" ? (
+                      <ChannelFieldGroups {...advancedFormProps} requirements={[]} sectionLabels={setup.sectionLabels} />
+                    ) : (
+                      <CredentialForm {...advancedFormProps} compact />
+                    )}
+                  </div>
+                ) : null}
               </div>
-            ) : null}
+            </DisclosureContent>
           </div>
         ) : null}
         {credentialActions}

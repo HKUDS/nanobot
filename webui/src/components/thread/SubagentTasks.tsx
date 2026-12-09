@@ -13,6 +13,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { FloatingPortalContext } from "@/components/ui/floating-portal";
 import { LoadingRing } from "@/components/ui/loading-ring";
+import { BlurMorph, RollingNumber } from "@/components/ui/motion-primitives";
 import { HoverHint } from "@/components/ui/hover-hint";
 import { SubagentThread } from "@/components/thread/SubagentThread";
 import { ComposerActionIcon } from "@/components/thread/ComposerActionIcon";
@@ -238,7 +239,7 @@ export function SubagentTasksProvider({ client, sessionKey, token, enabled, live
           if (!active || !paneVisible) return;
           const target = trigger.current?.isConnected ? trigger.current
             : buttons.current.get(`${trigger.current?.dataset.subagentSurface}:${trigger.current?.dataset.subagentId}`);
-          const focusTarget = target?.closest("[hidden]")
+          const focusTarget = target?.closest("[hidden], [inert]")
             ? target.closest("[data-subagent-results]")?.querySelector<HTMLButtonElement>("[aria-expanded]") : target;
           focusTarget?.focus({ preventScroll: true });
         }}>
@@ -274,15 +275,27 @@ export function SubagentTasksProvider({ client, sessionKey, token, enabled, live
 
 function TaskStateIcon({ task }: { task: SubagentTaskSnapshot }) {
   const className = "h-3.5 w-3.5 shrink-0";
-  if (task.state === "running") return <LoadingRing className={`${className} text-muted-foreground`} />;
-  if (task.state === "done") return <span className={`${className} block`} aria-hidden />;
-  const Icon = {
-    queued: QueuedTaskIcon, stopping: StoppingTaskIcon,
-    cancelled: CancelledTaskIcon, incomplete: IncompleteTaskIcon,
-    interrupted: InterruptedTaskIcon, error: ErrorTaskIcon,
-  }[task.state];
-  const tone = task.state === "error" || task.state === "incomplete" ? "text-destructive" : "text-muted-foreground";
-  return <Icon key={task.state} className={`${className} ${tone} animate-in fade-in-0 duration-200 motion-reduce:animate-none`} aria-hidden />;
+  let icon: ReactNode;
+  if (task.state === "running") {
+    icon = <LoadingRing className={`${className} text-muted-foreground`} />;
+  } else if (task.state === "done") {
+    icon = <span className={`${className} block`} aria-hidden />;
+  } else {
+    const Icon = {
+      queued: QueuedTaskIcon, stopping: StoppingTaskIcon,
+      cancelled: CancelledTaskIcon, incomplete: IncompleteTaskIcon,
+      interrupted: InterruptedTaskIcon, error: ErrorTaskIcon,
+    }[task.state];
+    const tone = task.state === "error" || task.state === "incomplete" ? "text-destructive" : "text-muted-foreground";
+    icon = <Icon className={`${className} ${tone}`} aria-hidden />;
+  }
+  return (
+    <span aria-hidden className="inline-flex shrink-0 items-center justify-center">
+      <BlurMorph contentKey={task.state} variant="icon" className="shrink-0">
+        {icon}
+      </BlurMorph>
+    </span>
+  );
 }
 
 function TaskElapsed({ task }: { task: ObservedSubagentTask }) {
@@ -296,7 +309,8 @@ function TaskElapsed({ task }: { task: ObservedSubagentTask }) {
     const timer = window.setInterval(() => setNow(performance.now()), 1000);
     return () => window.clearInterval(timer);
   }, [running, pageVisible, paneVisible]);
-  return <>{Math.round(task.elapsed_seconds + (running ? Math.max(0, now - task.observedAtMs) / 1000 : 0))}s</>;
+  const seconds = Math.round(task.elapsed_seconds + (running ? Math.max(0, now - task.observedAtMs) / 1000 : 0));
+  return <RollingNumber value={`${seconds}s`} numericValue={seconds} />;
 }
 
 export function SubagentTaskButton({ task, surface = "archive" }: { task: ObservedSubagentTask; surface?: "activity" | "archive" }) {

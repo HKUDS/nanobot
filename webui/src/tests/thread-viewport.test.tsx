@@ -1,5 +1,6 @@
 import { createRef, Profiler, useRef } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MotionGlobalConfig } from "motion/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PromptNavigator } from "@/components/thread/PromptNavigator";
@@ -1613,43 +1614,49 @@ describe("ThreadViewport", () => {
       expect(onLoadOlder).not.toHaveBeenCalled();
     }
 
-    resetViewportScenario();
-    {
-      const onRender = vi.fn();
-      const { container } = render(<Profiler id="history" onRender={onRender}>
-        <ThreadViewport messages={messages} isStreaming={false} />
-      </Profiler>);
-      await flushAnimationFrame();
-      await flushAnimationFrame();
-      fireEvent.wheel(getScroller(container), { deltaY: -100 });
-      await flushAnimationFrame();
-      onRender.mockClear();
-      await flushAnimationFrame();
-      await flushAnimationFrame();
-      expect(historyPull(getScroller(container))).toBeGreaterThan(0);
-      expect(onRender).not.toHaveBeenCalled();
-    }
+    const previousSkipAnimations = MotionGlobalConfig.skipAnimations;
+    MotionGlobalConfig.skipAnimations = false;
+    try {
+      resetViewportScenario();
+      {
+        const onRender = vi.fn();
+        const { container } = render(<Profiler id="history" onRender={onRender}>
+          <ThreadViewport messages={messages} isStreaming={false} />
+        </Profiler>);
+        await flushAnimationFrame();
+        await flushAnimationFrame();
+        fireEvent.wheel(getScroller(container), { deltaY: -100 });
+        await flushAnimationFrame();
+        onRender.mockClear();
+        await flushAnimationFrame();
+        await flushAnimationFrame();
+        expect(historyPull(getScroller(container))).toBeGreaterThan(0);
+        expect(onRender).not.toHaveBeenCalled();
+      }
 
-    resetViewportScenario();
-    {
-      const onLoadOlder = vi.fn();
-      const props = { messages, isStreaming: false, onLoadOlder };
-      const { container, rerender } = render(<ThreadViewport {...props} conversationKey="a" />);
-      const scroller = getScroller(container);
-      expect(screen.queryByText("No earlier messages")).not.toBeInTheDocument();
-      fireEvent.wheel(scroller, { deltaY: -100 });
-      expect(screen.getByText("hello")).toBeVisible();
-      expect(screen.getByText("No earlier messages")).toBeVisible();
-      await waitFor(() => expect(historyPull(scroller)).toBeGreaterThan(0));
-      await waitFor(() => expect(screen.queryByText("No earlier messages")).not.toBeInTheDocument());
-      expect(historyPull(scroller)).toBe(0);
-      expect(scroller.scrollTop).toBe(0);
-      fireEvent.wheel(scroller, { deltaY: -100 });
-      expect(screen.getByText("No earlier messages")).toBeVisible();
-      rerender(<ThreadViewport {...props} conversationKey="b" />);
-      expect(screen.queryByText("No earlier messages")).not.toBeInTheDocument();
-      expect(historyPull(scroller)).toBe(0);
-      expect(onLoadOlder).not.toHaveBeenCalled();
+      resetViewportScenario();
+      {
+        const onLoadOlder = vi.fn();
+        const props = { messages, isStreaming: false, onLoadOlder };
+        const { container, rerender } = render(<ThreadViewport {...props} conversationKey="a" />);
+        const scroller = getScroller(container);
+        expect(screen.queryByText("No earlier messages")).not.toBeInTheDocument();
+        fireEvent.wheel(scroller, { deltaY: -100 });
+        expect(screen.getByText("hello")).toBeVisible();
+        expect(screen.getByText("No earlier messages")).toBeVisible();
+        await waitFor(() => expect(historyPull(scroller)).toBeGreaterThan(0));
+        await waitFor(() => expect(screen.queryByText("No earlier messages")).not.toBeInTheDocument());
+        expect(historyPull(scroller)).toBe(0);
+        expect(scroller.scrollTop).toBe(0);
+        fireEvent.wheel(scroller, { deltaY: -100 });
+        expect(screen.getByText("No earlier messages")).toBeVisible();
+        rerender(<ThreadViewport {...props} conversationKey="b" />);
+        expect(screen.queryByText("No earlier messages")).not.toBeInTheDocument();
+        expect(historyPull(scroller)).toBe(0);
+        expect(onLoadOlder).not.toHaveBeenCalled();
+      }
+    } finally {
+      MotionGlobalConfig.skipAnimations = previousSkipAnimations;
     }
   });
 

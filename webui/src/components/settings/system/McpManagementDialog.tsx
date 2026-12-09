@@ -25,12 +25,15 @@ import {
 } from "@/components/ui/dialog";
 import { HoverHint } from "@/components/ui/hover-hint";
 import { Input } from "@/components/ui/input";
+import { AnimatedPresencePanel, BlurMorph, RollingNumber, SlideSwap } from "@/components/ui/motion-primitives";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { LocalToastViewport } from "@/components/ui/toast";
 import type { McpPresetInfo } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export type McpManagementTab = "overview" | "tools" | "connection";
+
+const MCP_TAB_ORDER: McpManagementTab[] = ["overview", "tools", "connection"];
 
 type McpAction = "enable" | "disable" | "remove" | "test" | "reconnect" | "proxy";
 
@@ -84,6 +87,16 @@ export function McpManagementDialog({
   const [draftEnabledTools, setDraftEnabledTools] = useState<string[]>(
     preset.enabled_tools ?? ["*"],
   );
+  const [tabNav, setTabNav] = useState<{ tab: McpManagementTab; direction: number }>({
+    tab,
+    direction: 1,
+  });
+  if (tabNav.tab !== tab) {
+    setTabNav({
+      tab,
+      direction: MCP_TAB_ORDER.indexOf(tab) >= MCP_TAB_ORDER.indexOf(tabNav.tab) ? 1 : -1,
+    });
+  }
   const testBusy = actionKey === `test:${preset.name}`;
   const reconnectBusy = actionKey === `reconnect:${preset.name}`;
   const removeBusy = actionKey === `remove:${preset.name}`;
@@ -125,7 +138,7 @@ export function McpManagementDialog({
                   : "bg-foreground/[0.06] text-muted-foreground dark:bg-white/[0.08]",
               )}
             >
-              {knownToolCount}
+              <RollingNumber value={knownToolCount} />
             </span>
           ) : null}
         </span>
@@ -240,58 +253,64 @@ export function McpManagementDialog({
           className={cn(
             "min-h-0 flex-1 px-5 sm:px-6",
             toolsPinnedLayout
-              ? "flex flex-col overflow-hidden py-4"
+              ? "flex flex-col overflow-hidden py-4 [&>div]:flex [&>div]:min-h-0 [&>div]:flex-1 [&>div]:flex-col"
               : "overflow-y-auto overscroll-contain py-5 inset-scrollbar",
           )}
         >
-          {tab === "overview" ? (
-            <OverviewPanel
-              preset={preset}
-              description={description}
-              statusLabel={statusLabel}
-              knownToolCount={knownToolCount}
-              selectedToolCount={selectedToolCount}
-            />
-          ) : tab === "tools" ? (
-            <ToolsPanel
-              preset={preset}
-              toolNames={toolNames}
-              toolDescriptions={toolDescriptions}
-              query={toolQuery}
-              selectedTools={selectedTools}
-              selectedToolCount={selectedToolCount}
-              toolsBusy={toolsBusy}
-              testBusy={testBusy}
-              configuredInstalled={configuredInstalled}
-              onQueryChange={setToolQuery}
-              onToggleTool={toggleTool}
-              onSelectAll={() => setDraftEnabledTools(["*"])}
-              onClear={() => setDraftEnabledTools([])}
-              onTest={inspectTools}
-              onOpenConnection={() => onTabChange("connection")}
-            />
-          ) : (
-            <ConnectionPanel
-              onConfigureProxy={onConfigureProxy}
-              preset={preset}
-              values={values}
-              busy={busy}
-              proxyBusy={proxyBusy}
-              onApplyProxy={(checked) => onAction("proxy", preset.name, { use_proxy: String(checked) })}
-              connectBusy={reconnectBusy || enableBusy || oauthBusy}
-              removeBusy={removeBusy}
-              missingFields={missingFields.map(field => field.label)}
-              onFieldChange={onFieldChange}
-              onConnect={connect}
-              onRemove={() => {
-                onOpenChange(false);
-                onAction("remove", preset.name);
-              }}
-            />
-          )}
+          <SlideSwap
+            contentKey={tab}
+            direction={tabNav.direction}
+            className={cn(toolsPinnedLayout && "flex min-h-0 flex-1 flex-col")}
+          >
+            {tab === "overview" ? (
+              <OverviewPanel
+                preset={preset}
+                description={description}
+                statusLabel={statusLabel}
+                knownToolCount={knownToolCount}
+                selectedToolCount={selectedToolCount}
+              />
+            ) : tab === "tools" ? (
+              <ToolsPanel
+                preset={preset}
+                toolNames={toolNames}
+                toolDescriptions={toolDescriptions}
+                query={toolQuery}
+                selectedTools={selectedTools}
+                selectedToolCount={selectedToolCount}
+                toolsBusy={toolsBusy}
+                testBusy={testBusy}
+                configuredInstalled={configuredInstalled}
+                onQueryChange={setToolQuery}
+                onToggleTool={toggleTool}
+                onSelectAll={() => setDraftEnabledTools(["*"])}
+                onClear={() => setDraftEnabledTools([])}
+                onTest={inspectTools}
+                onOpenConnection={() => onTabChange("connection")}
+              />
+            ) : (
+              <ConnectionPanel
+                onConfigureProxy={onConfigureProxy}
+                preset={preset}
+                values={values}
+                busy={busy}
+                proxyBusy={proxyBusy}
+                onApplyProxy={(checked) => onAction("proxy", preset.name, { use_proxy: String(checked) })}
+                connectBusy={reconnectBusy || enableBusy || oauthBusy}
+                removeBusy={removeBusy}
+                missingFields={missingFields.map(field => field.label)}
+                onFieldChange={onFieldChange}
+                onConnect={connect}
+                onRemove={() => {
+                  onOpenChange(false);
+                  onAction("remove", preset.name);
+                }}
+              />
+            )}
+          </SlideSwap>
         </div>
 
-        {tab === "tools" && toolsDirty ? (
+        <AnimatedPresencePanel open={tab === "tools" && toolsDirty} className="shrink-0">
           <div className="flex shrink-0 items-center justify-between gap-3 border-t border-foreground/[0.07] bg-foreground/[0.025] px-5 py-3 dark:border-white/[0.08] dark:bg-white/[0.025] sm:px-6">
             <span className="inline-flex min-w-0 items-center gap-2 text-[12.5px] font-medium text-muted-foreground">
               <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-blue-500 dark:bg-blue-400" aria-hidden />
@@ -323,7 +342,7 @@ export function McpManagementDialog({
               </Button>
             </div>
           </div>
-        ) : null}
+        </AnimatedPresencePanel>
       </DialogContent>
     </Dialog>
   );
@@ -373,7 +392,7 @@ function OverviewPanel({
         {knownToolCount ? (
           <MetricCard
             label={tx("settings.mcp.toolScope", "Tools")}
-            value={`${selectedToolCount} / ${knownToolCount}`}
+            value={<><RollingNumber value={selectedToolCount} /> / {knownToolCount}</>}
           />
         ) : null}
       </dl>
@@ -577,11 +596,20 @@ function ToolsPanel({
               )}
             />
             <span className="truncate text-[12.5px] font-medium tabular-nums text-muted-foreground">
-              {tx("settings.mcp.selectedCount", "{{count}} enabled").replace("{{count}}", String(selectedToolCount))}
+              <RollingNumber
+                value={t("settings.mcp.selectedCount", {
+                  count: selectedToolCount,
+                  defaultValue: "{{count}} enabled",
+                })}
+                numericValue={selectedToolCount}
+              />
             </span>
             {normalizedQuery ? (
               <span className="shrink-0 rounded-full bg-foreground/[0.06] px-2 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground dark:bg-white/[0.08]">
-                {filteredTools.length} / {toolNames.length}
+                <RollingNumber
+                  value={`${filteredTools.length} / ${toolNames.length}`}
+                  numericValue={filteredTools.length}
+                />
               </span>
             ) : null}
           </div>
@@ -678,7 +706,7 @@ function ToolsPanel({
                   >
                     <span
                       className={cn(
-                        "h-3.5 w-3.5 rounded-full bg-background shadow-sm transition-transform duration-200 ease-out motion-reduce:transition-none",
+                        "h-3.5 w-3.5 rounded-full bg-background shadow-sm transition-transform duration-200 [transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)] motion-reduce:transition-none",
                         selected ? "translate-x-3.5" : "translate-x-0",
                       )}
                     />
@@ -912,7 +940,7 @@ function ConnectionPanel({
   );
 }
 
-function MetricCard({ label, value }: { label: string; value: string }) {
+function MetricCard({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="min-w-0 rounded-control bg-muted/45 px-3.5 py-3">
       <dt className="text-[12px] font-medium text-muted-foreground">{label}</dt>
@@ -922,17 +950,18 @@ function MetricCard({ label, value }: { label: string; value: string }) {
 }
 
 function StatusPill({ children, tone }: { children: ReactNode; tone: "success" | "warning" | "neutral" }) {
+  const contentKey = `${tone}:${typeof children === "string" || typeof children === "number" ? children : "node"}`;
   return (
     <span
       className={cn(
-        "inline-flex shrink-0 items-center gap-1.5 rounded-full ps-2.5 pe-3 py-1 text-[12px] font-medium ring-1 ring-inset",
+        "inline-flex shrink-0 items-center gap-1.5 rounded-full ps-2.5 pe-3 py-1 text-[12px] font-medium ring-1 ring-inset transition-colors duration-200",
         tone === "success" && "bg-emerald-500/10 text-emerald-700 ring-emerald-500/20 dark:text-emerald-300 dark:ring-emerald-400/20",
         tone === "warning" && "bg-destructive/10 text-destructive ring-destructive/20",
         tone === "neutral" && "bg-foreground/[0.05] text-muted-foreground ring-foreground/[0.08] dark:bg-white/[0.07] dark:ring-white/[0.1]",
       )}
     >
       <span className={cn("h-1.5 w-1.5 rounded-full bg-current", tone === "neutral" && "opacity-55")} aria-hidden />
-      {children}
+      <BlurMorph contentKey={contentKey} inline>{children}</BlurMorph>
     </span>
   );
 }

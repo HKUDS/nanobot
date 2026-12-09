@@ -15,6 +15,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { SettingsSaveButton } from "@/components/settings/shared/SettingsSaveButton";
 import { SettingsHint } from "@/components/settings/shared/SettingsHint";
+import { BlurMorph } from "@/components/ui/motion-primitives";
 import { isNativeRuntime } from "@/lib/runtime";
 import type { NanobotFeatureInfo } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -33,11 +34,13 @@ export function CapabilityInstallNotice({
 }) {
   return (
     <div className="flex items-start gap-3 rounded-control border border-border/55 bg-muted/22 px-3.5 py-3">
-      {installing ? (
-        <LoadingRing className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-      ) : (
-        <CircleAlert className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-      )}
+      <BlurMorph contentKey={installing ? "installing" : "idle"} variant="icon" className="mt-0.5 shrink-0">
+        {installing ? (
+          <LoadingRing className="h-4 w-4 text-muted-foreground" />
+        ) : (
+          <CircleAlert className="h-4 w-4 text-muted-foreground" aria-hidden />
+        )}
+      </BlurMorph>
       <div className="min-w-0">
         <p className="text-[12.5px] font-medium text-foreground">{title}</p>
         <p className="mt-0.5 text-[12px] leading-5 text-muted-foreground">{description}</p>
@@ -338,27 +341,30 @@ export function SettingsStatusMessage({
   tone?: "accent" | "danger";
 }) {
   if (!children) return null;
+  const contentKey = `${tone ?? "neutral"}:${typeof children === "string" || typeof children === "number" ? children : "node"}`;
   return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-2",
-        tone === "accent" && "font-medium text-blue-600 dark:text-blue-300",
-        tone === "danger" && "font-medium text-destructive",
-      )}
-    >
-      {tone ? (
-        <span
-          className={cn(
-            "h-1.5 w-1.5 shrink-0 rounded-full",
-            tone === "accent" &&
-              "bg-blue-500 dark:bg-blue-400",
-            tone === "danger" && "bg-destructive/70",
-          )}
-          aria-hidden
-        />
-      ) : null}
-      <span>{children}</span>
-    </span>
+    <BlurMorph contentKey={contentKey} inline>
+      <span
+        className={cn(
+          "inline-flex items-center gap-2",
+          tone === "accent" && "font-medium text-blue-600 dark:text-blue-300",
+          tone === "danger" && "font-medium text-destructive",
+        )}
+      >
+        {tone ? (
+          <span
+            className={cn(
+              "h-1.5 w-1.5 shrink-0 rounded-full",
+              tone === "accent" &&
+                "bg-blue-500 dark:bg-blue-400",
+              tone === "danger" && "bg-destructive/70",
+            )}
+            aria-hidden
+          />
+        ) : null}
+        <span>{children}</span>
+      </span>
+    </BlurMorph>
   );
 }
 
@@ -369,16 +375,19 @@ export function StatusPill({
   children: ReactNode;
   tone?: "neutral" | "success" | "warning";
 }) {
+  const contentKey = `${tone}:${typeof children === "string" || typeof children === "number" ? children : "node"}`;
   return (
     <span
       className={cn(
-        "inline-flex max-w-[260px] select-none items-center rounded-full px-3 py-1 text-[12px] font-medium",
+        "inline-flex max-w-[260px] select-none items-center rounded-full px-3 py-1 text-[12px] font-medium transition-colors duration-200",
         tone === "success" && "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
         tone === "warning" && "bg-amber-500/10 text-amber-700 dark:text-amber-300",
         tone === "neutral" && "bg-muted text-muted-foreground",
       )}
     >
-      <span className="truncate">{children}</span>
+      <BlurMorph contentKey={contentKey} inline className="min-w-0 max-w-full">
+        <span className="truncate">{children}</span>
+      </BlurMorph>
     </span>
   );
 }

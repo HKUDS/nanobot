@@ -1,17 +1,53 @@
-import { useId, type Dispatch, type SetStateAction } from "react";
+import { useId, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { LayoutGroup, motion } from "motion/react";
 import { Check, Monitor, Moon, Sun } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { SettingsGroup, SettingsRow, SettingsSectionTitle } from "@/components/settings/shared/SettingsControls";
 import { SettingsHint } from "@/components/settings/shared/SettingsHint";
+import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
+import { BlurMorph, SegmentedHighlight, useMotionAllowed } from "@/components/ui/motion-primitives";
 import { ToggleButton } from "@/components/ui/toggle-button";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { BackgroundSettings } from "./BackgroundSettings";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import type { ThemePreference } from "@/hooks/useTheme";
 import type { FileEditDisplayMode, LocalActivityMode, LocalPreferences } from "@/lib/local-preferences";
 import { ReadingSettings } from "./ReadingSettings";
 import "./appearance-settings.css";
+
+function AnimatedSettingsHint({
+  children,
+  description,
+  contentKey,
+}: {
+  children: ReactNode;
+  description: string;
+  contentKey: string;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <TooltipProvider>
+      <Tooltip open={open} onOpenChange={setOpen}>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            onClick={(event) => { event.preventDefault(); setOpen(true); }}
+            className="touch-target-48 inline-flex max-w-full cursor-help items-center justify-center rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {children}
+          </button>
+        </TooltipTrigger>
+        <TooltipContent side="top" className="max-w-[min(22rem,calc(100vw-2rem))] select-none whitespace-normal text-pretty leading-5">
+          <BlurMorph contentKey={contentKey} inline>
+            {description}
+          </BlurMorph>
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  );
+}
 
 export function AppearanceSettingsView({ themePreference, onChangeTheme, localPrefs, onChangeLocalPrefs }: {
   themePreference: ThemePreference;
@@ -21,6 +57,7 @@ export function AppearanceSettingsView({ themePreference, onChangeTheme, localPr
 }) {
   const { t } = useTranslation();
   const themeId = useId();
+  const motionAllowed = useMotionAllowed();
   const themes = [
     { value: "system", label: t("settings.appearance.system"), icon: Monitor },
     { value: "light", label: t("settings.values.light"), icon: Sun },
@@ -33,26 +70,44 @@ export function AppearanceSettingsView({ themePreference, onChangeTheme, localPr
       <SettingsSectionTitle>{t("settings.rows.theme")}</SettingsSectionTitle>
       <fieldset>
         <legend className="sr-only">{t("settings.rows.theme")}</legend>
-        <div className="appearance-theme-grid">
-          {themes.map(({ value, label, icon: Icon }) => <label key={value} className="appearance-theme-option">
-            <input className="appearance-theme-input" type="radio" name={themeId} value={value}
-              checked={themePreference === value} onChange={() => onChangeTheme(value)} />
-            <span className="appearance-theme-card">
-              <span className="appearance-theme-miniature" data-mode={value} aria-hidden>
-                <span className="appearance-mini-topbar">
-                  <span className="appearance-mini-brand" />
-                  <span className="appearance-mini-pill" />
+        <LayoutGroup id={themeId}>
+          <div className="appearance-theme-grid">
+            {themes.map(({ value, label, icon: Icon }) => {
+              const active = themePreference === value;
+              return <label key={value} className="group appearance-theme-option">
+                <input className="appearance-theme-input" type="radio" name={themeId} value={value}
+                  checked={active} onChange={() => onChangeTheme(value)} />
+                <span className="appearance-theme-card relative">
+                  {active ? (
+                    <SegmentedHighlight
+                      layoutId={`appearance-theme-ring-${themeId}`}
+                      className="pointer-events-none absolute -inset-px rounded-[var(--radius-panel)] ring-1 ring-inset ring-foreground/50"
+                    />
+                  ) : null}
+                  <span className="appearance-theme-miniature transition-transform duration-200 ease-out motion-safe:group-hover:-translate-y-0.5" data-mode={value} aria-hidden>
+                    <span className="appearance-mini-topbar">
+                      <span className="appearance-mini-brand" />
+                      <span className="appearance-mini-pill" />
+                    </span>
+                    <span className="appearance-mini-main"><span /><span /><span /><span /></span>
+                    <span className="appearance-mini-sky"><Sun /><Moon /></span>
+                  </span>
+                  <span className="appearance-theme-label text-ui-label">
+                    <span className="flex min-w-0 items-center gap-1.5"><Icon className="h-3.5 w-3.5 shrink-0" aria-hidden /><span>{label}</span></span>
+                    <motion.span
+                      className="inline-flex shrink-0"
+                      initial={false}
+                      animate={motionAllowed ? { scale: active ? 1 : 0.55 } : undefined}
+                      transition={MOTION_SPRINGS.bouncy}
+                    >
+                      <Check className="appearance-theme-check h-3.5 w-3.5 shrink-0" aria-hidden />
+                    </motion.span>
+                  </span>
                 </span>
-                <span className="appearance-mini-main"><span /><span /><span /><span /></span>
-                <span className="appearance-mini-sky"><Sun /><Moon /></span>
-              </span>
-              <span className="appearance-theme-label text-ui-label">
-                <span className="flex min-w-0 items-center gap-1.5"><Icon className="h-3.5 w-3.5 shrink-0" aria-hidden /><span>{label}</span></span>
-                <Check className="appearance-theme-check h-3.5 w-3.5 shrink-0" aria-hidden />
-              </span>
-            </span>
-          </label>)}
-        </div>
+              </label>;
+            })}
+          </div>
+        </LayoutGroup>
       </fieldset>
     </section>
 
@@ -90,16 +145,32 @@ export function AppearanceSettingsView({ themePreference, onChangeTheme, localPr
         <SettingsHint description={t("settings.appearance.processHelp")}>{t("settings.appearance.process")}</SettingsHint>
       </SettingsSectionTitle>
       <SettingsGroup>
-        <SettingsRow title={t("settings.rows.activityMode")}
-          description={t(`settings.appearance.${localPrefs.activityMode === "auto" ? "autoHelp" : "expandedHelp"}`)}>
+        <SettingsRow
+          title={
+            <AnimatedSettingsHint
+              contentKey={localPrefs.activityMode}
+              description={t(`settings.appearance.${localPrefs.activityMode === "auto" ? "autoHelp" : "expandedHelp"}`)}
+            >
+              {t("settings.rows.activityMode")}
+            </AnimatedSettingsHint>
+          }
+        >
           <SegmentedControl<LocalActivityMode> value={localPrefs.activityMode}
             ariaLabel={t("settings.rows.activityMode")}
             options={[{ value: "auto", label: t("settings.values.collapsed") }, { value: "expanded", label: t("settings.values.expanded") }]}
             onChange={(activityMode) => onChangeLocalPrefs((previous) => ({ ...previous, activityMode }))} />
         </SettingsRow>
         <div className="settings-group-divider">
-          <SettingsRow title={t("settings.rows.fileEditDisplay")}
-            description={t(`settings.appearance.${editHelp[localPrefs.fileEditDisplayMode]}`)}>
+          <SettingsRow
+            title={
+              <AnimatedSettingsHint
+                contentKey={localPrefs.fileEditDisplayMode}
+                description={t(`settings.appearance.${editHelp[localPrefs.fileEditDisplayMode]}`)}
+              >
+                {t("settings.rows.fileEditDisplay")}
+              </AnimatedSettingsHint>
+            }
+          >
             <SegmentedControl<FileEditDisplayMode> value={localPrefs.fileEditDisplayMode}
               ariaLabel={t("settings.rows.fileEditDisplay")}
               options={[

@@ -2,6 +2,7 @@ import { useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 import { CodexSpeedControl } from "@/components/ui/codex-speed-control";
+import { BlurMorph } from "@/components/ui/motion-primitives";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip-primitives";
 import type { ModelOptionsCapability, SessionModelOptions } from "@/lib/types";
@@ -113,7 +114,7 @@ function ReasoningEffortControl({ options, selected, mode, onChange }: {
                     <span ref={thumbRef} className="reasoning-effort-thumb" />
                   </TooltipTrigger>
                   <TooltipContent side="top" sideOffset={6} updatePositionStrategy="always" className="pointer-events-none">
-                    {previewLabel}
+                    <BlurMorph contentKey={previewLabel}>{previewLabel}</BlurMorph>
                   </TooltipContent>
                 </Tooltip>
               </TooltipProvider>

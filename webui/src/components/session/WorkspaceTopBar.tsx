@@ -46,6 +46,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { HoverHint } from "@/components/ui/hover-hint";
+import { RollingNumber, SegmentedHighlight } from "@/components/ui/motion-primitives";
 import {
   type EnrichedSession,
   isChannelWorkspace,
@@ -250,13 +251,19 @@ export function WorkspaceTopBar({
         <div
           key={key}
           className={cn(
-            "group/pane host-no-drag inline-flex h-7 max-w-[10.5rem] min-w-0 items-center gap-0.5 rounded-full transition-colors xl:max-w-[13.5rem]",
+            "group/pane host-no-drag relative isolate inline-flex h-7 max-w-[10.5rem] min-w-0 items-center gap-0.5 rounded-full transition-colors xl:max-w-[13.5rem]",
             onDetachPane ? "ps-3 pe-1" : "px-3",
             current
-              ? "bg-foreground/[0.075] text-foreground dark:bg-white/[0.11]"
+              ? "text-foreground"
               : "text-muted-foreground/75 hover:bg-foreground/[0.045] hover:text-foreground dark:hover:bg-white/[0.06]",
           )}
         >
+          {current ? (
+            <SegmentedHighlight
+              layoutId="topbar-split-pill"
+              className="pointer-events-none absolute inset-0 -z-[1] rounded-full bg-foreground/[0.075] dark:bg-white/[0.11]"
+            />
+          ) : null}
           <HoverHint content={t("chat.doubleClickRename")} side="bottom" enabled={current}>
             <button
               type="button"
@@ -292,7 +299,7 @@ export function WorkspaceTopBar({
                   onDetachPane(key);
                 }}
                 className={cn(
-                  "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-muted-foreground/70 transition-opacity hover:bg-foreground/[0.08] hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none dark:hover:bg-white/[0.12]",
+                  "icon-action inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-muted-foreground/70 transition-[opacity,background-color,color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.08] hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none dark:hover:bg-white/[0.12]",
                   current ? "opacity-80" : "opacity-0 group-hover/pane:opacity-100",
                 )}
               >
@@ -617,7 +624,10 @@ export function WorkspaceTopBar({
                     className="host-no-drag inline-flex h-7 shrink-0 items-center gap-1 rounded-full bg-foreground/[0.06] ps-2 pe-2.5 text-[11.5px] font-medium tabular-nums text-foreground/85 transition-colors hover:bg-foreground/[0.1] dark:bg-white/[0.09]"
                   >
                     <Columns2 className="h-3 w-3 shrink-0" aria-hidden />
-                    <span>{activeGroupIndex + 1}/{activeGroupPanes.length}</span>
+                    <RollingNumber
+                      value={`${activeGroupIndex + 1}/${activeGroupPanes.length}`}
+                      numericValue={activeGroupIndex + 1}
+                    />
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" sideOffset={8} className="w-60">
@@ -735,9 +745,9 @@ export function WorkspaceTopBar({
             data-testid="topbar-back-to-chat"
             onClick={onBackToChat}
             aria-label={t("settings.backToChat")}
-            className="liquid-glass-capsule host-no-drag pointer-events-auto inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full text-[13px] font-medium leading-[1.25] text-foreground/85 transition-colors hover:text-foreground max-sm:w-9 max-sm:px-0 sm:ps-2.5 sm:pe-3.5"
+            className="group liquid-glass-capsule host-no-drag pointer-events-auto inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full text-[13px] font-medium leading-[1.25] text-foreground/85 transition-[color,transform] duration-150 hover:text-foreground motion-safe:active:scale-[0.97] motion-reduce:transition-none max-sm:w-9 max-sm:px-0 sm:ps-2.5 sm:pe-3.5"
           >
-            <ArrowLeft className="h-3.5 w-3.5 shrink-0 rtl:rotate-180" aria-hidden />
+            <ArrowLeft className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-safe:group-hover:-translate-x-0.5 motion-reduce:transition-none rtl:rotate-180 motion-safe:rtl:group-hover:translate-x-0.5" aria-hidden />
             <span className="hidden sm:inline">{t("settings.backToChat")}</span>
           </button>
         ) : null}

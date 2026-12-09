@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { MarkdownText } from "@/components/MarkdownText";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { BlurMorph } from "@/components/ui/motion-primitives";
 import type { SessionAutomationJob } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -72,22 +73,27 @@ export function AutomationRunDialogView({ job, run, locale, open, result, onRetr
             ) : null}
           </dl>
           {run.error ? <p className={cn("whitespace-pre-wrap break-words [overflow-wrap:anywhere]", failed && "text-destructive")}>{run.error}</p> : null}
-          {result.status === "loading" ? (
-            <p role="status" className="text-muted-foreground">{t("settings.automations.runDetails.loading")}</p>
-          ) : result.status === "error" ? (
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p role="alert" className="text-muted-foreground">{t("settings.automations.runDetails.loadError")}</p>
-              <Button variant="ghost" size="sm" onClick={onRetry}>
-                {t("settings.automations.runDetails.retry")}
-              </Button>
-            </div>
-          ) : result.response?.trim() ? (
-            <MarkdownText className="min-w-0 [overflow-wrap:anywhere]">{result.response}</MarkdownText>
-          ) : (
-            <p className="text-muted-foreground">{t(result.response === null
-              ? "settings.automations.runDetails.noOutput"
-              : "settings.automations.runDetails.emptyOutput")}</p>
-          )}
+          <BlurMorph
+            contentKey={result.status === "loaded" ? (result.response?.trim() ? "response" : "empty") : result.status}
+            variant="block"
+          >
+            {result.status === "loading" ? (
+              <p role="status" className="text-muted-foreground">{t("settings.automations.runDetails.loading")}</p>
+            ) : result.status === "error" ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p role="alert" className="text-muted-foreground">{t("settings.automations.runDetails.loadError")}</p>
+                <Button variant="ghost" size="sm" onClick={onRetry}>
+                  {t("settings.automations.runDetails.retry")}
+                </Button>
+              </div>
+            ) : result.response?.trim() ? (
+              <MarkdownText className="min-w-0 [overflow-wrap:anywhere]">{result.response}</MarkdownText>
+            ) : (
+              <p className="text-muted-foreground">{t(result.response === null
+                ? "settings.automations.runDetails.noOutput"
+                : "settings.automations.runDetails.emptyOutput")}</p>
+            )}
+          </BlurMorph>
         </div>
         {chatHref ? (
           <div className="flex shrink-0 justify-end border-t border-border/45 px-6 py-3">

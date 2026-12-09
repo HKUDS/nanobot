@@ -1,5 +1,9 @@
+import { useId, useState } from "react";
+import { LayoutGroup, motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 
+import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
+import { BlurMorph, RollingNumber, SegmentedHighlight, useMotionAllowed } from "@/components/ui/motion-primitives";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import type { SettingsPayload } from "@/lib/types";
 import { usageFormats } from "@/lib/usage-number";
@@ -55,6 +59,10 @@ export function TokenUsageCard({ usage, timeZone, onDetailsOpenChange, detailsLo
   onDetailsOpenChange?: (open: boolean) => void;
 }) {
   const { t, i18n } = useTranslation();
+  const chartId = useId();
+  const motionAllowed = useMotionAllowed();
+  const [hoveredDayIndex, setHoveredDayIndex] = useState<number | null>(null);
+  const [hoveredSegment, setHoveredSegment] = useState<number | null>(null);
   const today = todayInTimeZone(timeZone);
   const byDate = new Map(usage?.days.map(day => [day.date, day]));
   const days = Array.from({ length: 30 }, (_, index) => {
@@ -107,6 +115,8 @@ export function TokenUsageCard({ usage, timeZone, onDetailsOpenChange, detailsLo
     sources.set("other", (sources.get("other") ?? 0) + remainder);
   }
   const breakdown = [...sources].filter(([, tokens]) => tokens > 0).sort((a, b) => b[1] - a[1]);
+  const activeDay = hoveredDayIndex !== null ? days[hoveredDayIndex] : null;
+  const activeTotal = activeDay ? (activeDay.usage?.total_tokens ?? 0) : total;
 
   return (
     <div className="min-w-0 select-none space-y-5">
@@ -114,10 +124,16 @@ export function TokenUsageCard({ usage, timeZone, onDetailsOpenChange, detailsLo
         <div>
           <h3 className="flex items-baseline gap-2 text-sm font-medium">
             {t("settings.usage.shortTitle", { defaultValue: "Token usage" })}
-            {usage && <span className="text-[11px] font-normal leading-none text-muted-foreground">{t("settings.usage.last30Days", { defaultValue: "Last 30 days" })}</span>}
+            {usage && (
+              <BlurMorph contentKey={activeDay ? activeDay.date : "30d"} inline>
+                <span className="text-[11px] font-normal leading-none text-muted-foreground">
+                  {activeDay ? formatDate(activeDay.date) : t("settings.usage.last30Days", { defaultValue: "Last 30 days" })}
+                </span>
+              </BlurMorph>
+            )}
           </h3>
           <p className="mt-2 text-3xl font-semibold tracking-tight tabular-nums" aria-label={usage ? `${exact(total)} tokens in the last 30 days` : undefined}>
-            {usage ? compact(total) : "-"}
+            <RollingNumber value={usage ? compact(activeTotal) : "-"} numericValue={usage ? activeTotal : undefined} />
           </p>
         </div>
         {usage && <TokenUsageDetails days={days} models={usage.providers_30d} modelDays={usage.model_days_30d} onOpenChange={onDetailsOpenChange} loading={detailsLoading} />}
@@ -135,9 +151,29 @@ export function TokenUsageCard({ usage, timeZone, onDetailsOpenChange, detailsLo
             <div className="relative pl-11">
               <div className="relative h-28">
                 <UsageAxis ticks={ticks} format={compact} gridlineAttribute="data-usage-gridline" />
-                <div className="relative grid h-full grid-cols-[repeat(30,minmax(0,1fr))]" role="group" aria-label={t("settings.usage.dailyTrend", { defaultValue: "Daily token usage" })}>
+                <LayoutGroup id={chartId}>
+                  <div className="pointer-events-none absolute inset-0 grid grid-cols-[repeat(30,minmax(0,1fr))]" aria-hidden>
+                    {days.map((day, dayIndex) => (
+                      <div key={day.date} className="relative h-full pr-1">
+                        {hoveredDayIndex === dayIndex ? (
+                          <SegmentedHighlight
+                            layoutId={`usage-day-highlight-${chartId}`}
+                            transition={MOTION_SPRINGS.snappy}
+                            className="absolute inset-y-0 left-0 right-1 rounded-t-sm bg-foreground/[0.06] dark:bg-foreground/[0.09]"
+                          />
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+                </LayoutGroup>
+                <div
+                  className="relative grid h-full grid-cols-[repeat(30,minmax(0,1fr))]"
+                  role="group"
+                  aria-label={t("settings.usage.dailyTrend", { defaultValue: "Daily token usage" })}
+                  onPointerLeave={() => setHoveredDayIndex(null)}
+                >
                   <TooltipProvider delayDuration={0} disableHoverableContent>
-                    {days.map(day => {
+                    {days.map((day, dayIndex) => {
                       const tokens = day.usage?.total_tokens ?? 0;
                       const segments = tokenSegments(day.usage);
                       const label = t("settings.usage.cellTitle", {
@@ -145,13 +181,49 @@ export function TokenUsageCard({ usage, timeZone, onDetailsOpenChange, detailsLo
                         date: day.date, tokens: exact(tokens), requests: day.usage?.requests ?? 0,
                       });
                       if (tokens === 0) return <span key={day.date} role="img" aria-label={label} />;
+                      const isHovered = hoveredDayIndex === dayIndex;
+                      const isDimmed = hoveredDayIndex !== null && !isHovered;
                       return (
                         <Tooltip key={day.date}>
                           <TooltipTrigger asChild>
-                            <span tabIndex={0} role="img" aria-label={`${label}; ${segments.map((value, index) => `${segmentLabels[index]}: ${exact(value)}`).join(", ")}`} className="group flex h-full min-w-0 items-end pr-1 rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600 dark:focus-visible:outline-orange-400">
-                              <span className="flex w-full flex-col-reverse overflow-hidden rounded-t-sm group-hover:brightness-95" style={{ height: `${tokens / peak * 100}%` }}>
-                                {segments.map((value, index) => value > 0 && <span key={index} className={cn("w-full shrink-0", SEGMENT_CLASSES[index])} style={{ height: `${value / tokens * 100}%`, ...(index === 0 ? CACHE_PATTERN : {}) }} />)}
-                              </span>
+                            <span
+                              tabIndex={0}
+                              role="img"
+                              aria-label={`${label}; ${segments.map((value, index) => `${segmentLabels[index]}: ${exact(value)}`).join(", ")}`}
+                              onPointerEnter={() => setHoveredDayIndex(dayIndex)}
+                              onFocus={() => setHoveredDayIndex(dayIndex)}
+                              onBlur={() => setHoveredDayIndex((current) => (current === dayIndex ? null : current))}
+                              className={cn(
+                                "group flex h-full min-w-0 items-end pr-1 rounded-sm transition-opacity duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600 dark:focus-visible:outline-orange-400",
+                                isDimmed && "opacity-45",
+                              )}
+                            >
+                              <motion.span
+                                initial={motionAllowed ? { scaleY: 0, opacity: 0.45 } : false}
+                                animate={motionAllowed ? { scaleY: 1, scaleX: isHovered ? 1.06 : 1, opacity: 1 } : undefined}
+                                transition={{
+                                  scaleY: { ...MOTION_SPRINGS.gentle, delay: Math.min(dayIndex * 0.01, 0.3) },
+                                  opacity: { duration: 0.25, delay: Math.min(dayIndex * 0.01, 0.3) },
+                                  scaleX: MOTION_SPRINGS.snappy,
+                                }}
+                                className={cn(
+                                  "flex w-full origin-bottom flex-col-reverse overflow-hidden rounded-t-sm transition-[filter] duration-150 group-hover:brightness-95",
+                                  isHovered && "brightness-105",
+                                )}
+                                style={{ height: `${tokens / peak * 100}%` }}
+                              >
+                                {segments.map((value, index) => value > 0 && (
+                                  <span
+                                    key={index}
+                                    className={cn(
+                                      "w-full shrink-0 transition-opacity duration-150",
+                                      SEGMENT_CLASSES[index],
+                                      hoveredSegment !== null && hoveredSegment !== index && "opacity-25",
+                                    )}
+                                    style={{ height: `${value / tokens * 100}%`, ...(index === 0 ? CACHE_PATTERN : {}) }}
+                                  />
+                                ))}
+                              </motion.span>
                             </span>
                           </TooltipTrigger>
                           <TooltipContent className="min-w-56 select-none p-3">
@@ -182,8 +254,24 @@ export function TokenUsageCard({ usage, timeZone, onDetailsOpenChange, detailsLo
               </div>
               <UsageDateAxis start={days[0].date} end={today} peak={peakDay?.date ?? days[0].date} peakCenter={peakCenter} format={formatDate} />
             </div>
-            <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-[11px] text-muted-foreground">
-              {segmentLabels.map((label, index) => segmentTotals[index] > 0 && <span key={label} className="flex items-center gap-1.5"><span aria-hidden className={cn("size-2.5 rounded-sm", SEGMENT_CLASSES[index])} style={index === 0 ? CACHE_PATTERN : undefined} />{label}</span>)}
+            <div
+              className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-[11px] text-muted-foreground"
+              onPointerLeave={() => setHoveredSegment(null)}
+            >
+              {segmentLabels.map((label, index) => segmentTotals[index] > 0 && (
+                <span
+                  key={label}
+                  onPointerEnter={() => setHoveredSegment(index)}
+                  onPointerLeave={() => setHoveredSegment((current) => (current === index ? null : current))}
+                  className={cn(
+                    "flex cursor-default items-center gap-1.5 rounded-sm transition-opacity duration-150",
+                    hoveredSegment !== null && hoveredSegment !== index && "opacity-45",
+                  )}
+                >
+                  <span aria-hidden className={cn("size-2.5 rounded-sm", SEGMENT_CLASSES[index])} style={index === 0 ? CACHE_PATTERN : undefined} />
+                  {label}
+                </span>
+              ))}
             </div>
           </div>
           <dl className="flex flex-wrap gap-x-8 gap-y-2 text-xs" aria-label={t("settings.usage.bySource", { defaultValue: "Usage by source" })}>

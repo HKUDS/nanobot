@@ -6,6 +6,7 @@ import type { AutomationRunRecord } from "@/components/settings/system/Automatio
 import { SkeletonStatus } from "@/components/settings/shared/SkeletonStatus";
 import { Button } from "@/components/ui/button";
 import { formControlFocusClassName } from "@/components/ui/form-control";
+import { SlideSwap } from "@/components/ui/motion-primitives";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { SessionAutomationJob } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -241,6 +242,11 @@ export function AutomationCalendar({ jobs, loadingLabel, month, locale, copy, on
     setRunOpen(true);
   };
   const [wideCalendar, setWideCalendar] = useState(true);
+  const monthKey = `${month.getFullYear()}-${month.getMonth()}`;
+  const [monthNav, setMonthNav] = useState(() => ({ time: month.getTime(), direction: 1 }));
+  if (month.getTime() !== monthNav.time) {
+    setMonthNav({ time: month.getTime(), direction: month.getTime() >= monthNav.time ? 1 : -1 });
+  }
   const today = startOfDay(new Date());
   const gridStart = addDays(month, -mondayIndex(month));
   const daysInMonth = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
@@ -282,91 +288,93 @@ export function AutomationCalendar({ jobs, loadingLabel, month, locale, copy, on
         </div> : null}
       </div>
 
-      {formatDayLabel ? <div className="automation-calendar-grid" aria-label={monthLabel}>
-        <div className="automation-calendar-month">
-          {days.map((day) => {
-            const entries = entriesByDay.get(dateKey(day)) ?? [];
-            const currentMonth = day.getMonth() === month.getMonth();
-            const currentDay = isSameDay(day, today);
-            const dayLabel = formatDayLabel(day);
-            return (
-              <div
-                key={dateKey(day)}
-                className={cn("automation-calendar-day", !currentMonth && "bg-muted/15")}
-                aria-label={dayLabel}
-              >
-                <div className="flex h-8 items-center justify-end px-2 pt-1">
-                  <time
-                    dateTime={`${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`}
-                    aria-current={currentDay ? "date" : undefined}
-                    className={cn(
-                      "inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[11px] tabular-nums",
-                      currentDay ? "bg-foreground font-medium text-background" : currentMonth ? "text-foreground" : "text-muted-foreground/55",
-                    )}
-                  >
-                    {dayFormatter.format(day)}
-                  </time>
+      <SlideSwap contentKey={`${monthKey}:${wideCalendar ? "grid" : "agenda"}`} direction={monthNav.direction}>
+        {formatDayLabel ? <div className="automation-calendar-grid" aria-label={monthLabel}>
+          <div className="automation-calendar-month">
+            {days.map((day) => {
+              const entries = entriesByDay.get(dateKey(day)) ?? [];
+              const currentMonth = day.getMonth() === month.getMonth();
+              const currentDay = isSameDay(day, today);
+              const dayLabel = formatDayLabel(day);
+              return (
+                <div
+                  key={dateKey(day)}
+                  className={cn("automation-calendar-day", !currentMonth && "bg-muted/15")}
+                  aria-label={dayLabel}
+                >
+                  <div className="flex h-8 items-center justify-end px-2 pt-1">
+                    <time
+                      dateTime={`${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`}
+                      aria-current={currentDay ? "date" : undefined}
+                      className={cn(
+                        "inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[11px] tabular-nums",
+                        currentDay ? "bg-foreground font-medium text-background" : currentMonth ? "text-foreground" : "text-muted-foreground/55",
+                      )}
+                    >
+                      {dayFormatter.format(day)}
+                    </time>
+                  </div>
+                  <div className="space-y-0.5 px-1 pb-1">
+                    {loadingLabel ? <div className="flex h-7 items-center px-2"><div className="h-2.5 w-3/4 rounded bg-muted-foreground/15" /></div> : null}
+                    {entries.slice(0, 3).map((entry) => (
+                      <CalendarEntryRow
+                        key={entry.id}
+                        entry={entry}
+                        formatTime={formatTime}
+                        copy={copy}
+                        onInspect={inspectEntry}
+                      />
+                    ))}
+                    {entries.length > 3 ? (
+                      <CalendarOverflowEntries
+                        entries={entries}
+                        dayLabel={dayLabel}
+                        formatTime={formatTime}
+                        copy={copy}
+                        onInspect={inspectEntry}
+                      />
+                    ) : null}
+                  </div>
                 </div>
-                <div className="space-y-0.5 px-1 pb-1">
-                  {loadingLabel ? <div className="flex h-7 items-center px-2"><div className="h-2.5 w-3/4 rounded bg-muted-foreground/15" /></div> : null}
-                  {entries.slice(0, 3).map((entry) => (
-                    <CalendarEntryRow
-                      key={entry.id}
-                      entry={entry}
-                      formatTime={formatTime}
-                      copy={copy}
-                      onInspect={inspectEntry}
-                    />
-                  ))}
-                  {entries.length > 3 ? (
-                    <CalendarOverflowEntries
-                      entries={entries}
-                      dayLabel={dayLabel}
-                      formatTime={formatTime}
-                      copy={copy}
-                      onInspect={inspectEntry}
-                    />
-                  ) : null}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div> : null}
+              );
+            })}
+          </div>
+        </div> : null}
 
-      {!wideCalendar ? <div className="automation-calendar-agenda px-3 py-2 sm:px-4">
-        {loadingLabel ? <div>
-          {[0, 1, 2].map((index) => <div key={index} data-agenda-skeleton-row className="grid grid-cols-[5.25rem_minmax(0,1fr)] gap-2 py-2.5">
-            <div className="pt-2"><div className="mt-1 h-2.5 w-16 rounded bg-muted-foreground/15" /></div>
-            <div className="px-2 py-2">
-              <div className="flex h-4 items-center"><div className="h-3 w-2/3 rounded bg-muted-foreground/20" /></div>
-              <div className="mt-1 flex h-4 items-center"><div className="h-2.5 w-1/2 rounded bg-muted-foreground/15" /></div>
-            </div>
-          </div>)}
-        </div> : visibleEntries.length ? (
-          <ol>
-            {days.filter((day) => entriesByDay.has(dateKey(day))).map((day) => (
-              <li key={dateKey(day)} className="grid grid-cols-[5.25rem_minmax(0,1fr)] gap-2 py-2.5">
-                <time className={cn("pt-2 text-[11px] leading-4 text-muted-foreground", isSameDay(day, today) && "font-semibold text-foreground")}>{agendaDateFormatter.format(day)}</time>
-                <div className="min-w-0 space-y-1">
-                  {(entriesByDay.get(dateKey(day)) ?? []).map((entry) => (
-                    <CalendarEntryRow
-                      key={entry.id}
-                      entry={entry}
-                      formatTime={formatTime}
-                      copy={copy}
-                      onInspect={inspectEntry}
-                      compact
-                    />
-                  ))}
-                </div>
-              </li>
-            ))}
-          </ol>
-        ) : (
-          <div className="flex min-h-28 items-center justify-center text-[13px] text-muted-foreground">{copy.noEntries}</div>
-        )}
-      </div> : null}
+        {!wideCalendar ? <div className="automation-calendar-agenda px-3 py-2 sm:px-4">
+          {loadingLabel ? <div>
+            {[0, 1, 2].map((index) => <div key={index} data-agenda-skeleton-row className="grid grid-cols-[5.25rem_minmax(0,1fr)] gap-2 py-2.5">
+              <div className="pt-2"><div className="mt-1 h-2.5 w-16 rounded bg-muted-foreground/15" /></div>
+              <div className="px-2 py-2">
+                <div className="flex h-4 items-center"><div className="h-3 w-2/3 rounded bg-muted-foreground/20" /></div>
+                <div className="mt-1 flex h-4 items-center"><div className="h-2.5 w-1/2 rounded bg-muted-foreground/15" /></div>
+              </div>
+            </div>)}
+          </div> : visibleEntries.length ? (
+            <ol>
+              {days.filter((day) => entriesByDay.has(dateKey(day))).map((day) => (
+                <li key={dateKey(day)} className="grid grid-cols-[5.25rem_minmax(0,1fr)] gap-2 py-2.5">
+                  <time className={cn("pt-2 text-[11px] leading-4 text-muted-foreground", isSameDay(day, today) && "font-semibold text-foreground")}>{agendaDateFormatter.format(day)}</time>
+                  <div className="min-w-0 space-y-1">
+                    {(entriesByDay.get(dateKey(day)) ?? []).map((entry) => (
+                      <CalendarEntryRow
+                        key={entry.id}
+                        entry={entry}
+                        formatTime={formatTime}
+                        copy={copy}
+                        onInspect={inspectEntry}
+                        compact
+                      />
+                    ))}
+                  </div>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <div className="flex min-h-28 items-center justify-center text-[13px] text-muted-foreground">{copy.noEntries}</div>
+          )}
+        </div> : null}
+      </SlideSwap>
     </>;
 
   return (

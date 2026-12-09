@@ -1,12 +1,47 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
+import { motion } from "motion/react";
 import { ChevronLeft, ChevronRight, X } from "@/icons";
 import { useTranslation } from "react-i18next";
 
+import { MOTION_EASE } from "@/components/ui/motion-presets";
+import { RollingNumber, useMotionAllowed } from "@/components/ui/motion-primitives";
 import { useOverlaySurfaceRef } from "@/lib/dom-overlays";
 import { cn } from "@/lib/utils";
 import type { UIImage } from "@/lib/types";
 import { ZoomableImage } from "@/components/ZoomableImage";
+
+function LightboxSlideStage({
+  slideKey,
+  direction,
+  children,
+}: {
+  slideKey: string;
+  direction: number;
+  children: ReactNode;
+}) {
+  const allowed = useMotionAllowed();
+  const mountedRef = useRef(false);
+  const shouldAnimate = allowed && mountedRef.current;
+  useEffect(() => {
+    mountedRef.current = true;
+  }, []);
+  if (!shouldAnimate) {
+    return <div className="relative size-full">{children}</div>;
+  }
+  const shift = direction >= 0 ? 24 : -24;
+  return (
+    <motion.div
+      key={slideKey}
+      initial={{ opacity: 0, x: shift, filter: "blur(2px)" }}
+      animate={{ opacity: 1, x: 0, filter: "blur(0px)" }}
+      transition={{ duration: 0.18, ease: MOTION_EASE }}
+      className="relative size-full"
+    >
+      {children}
+    </motion.div>
+  );
+}
 
 interface ImageLightboxProps {
   images: UIImage[];
@@ -48,10 +83,12 @@ export function ImageLightbox({
   }, [selected]);
   const opener = useRef<HTMLElement | null>(null);
   const surfaceRef = useOverlaySurfaceRef<HTMLDivElement>("dialog");
+  const [direction, setDirection] = useState(1);
 
   const go = useCallback(
     (delta: number) => {
       if (index === null || total <= 1) return;
+      setDirection(delta >= 0 ? 1 : -1);
       const next = (index + delta + total) % total;
       onIndexChange(next);
     },
@@ -69,9 +106,11 @@ export function ImageLightbox({
         go(1);
       } else if (e.key === "Home") {
         e.preventDefault();
+        setDirection(-1);
         onIndexChange(0);
       } else if (e.key === "End") {
         e.preventDefault();
+        setDirection(1);
         onIndexChange(total - 1);
       }
     };
@@ -89,7 +128,6 @@ export function ImageLightbox({
   const current = selected ?? lastView.current;
   if (!current) return null;
   const hasMany = current.total > 1;
-  const counter = hasMany ? `${current.index + 1} / ${current.total}` : null;
 
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
@@ -126,7 +164,14 @@ export function ImageLightbox({
             {current.name ?? t("lightbox.title")}
           </DialogPrimitive.Title>
 
-          <ZoomableImage key={`${current.index}:${current.url}`} src={current.url} alt={current.name ?? ""} />
+          <div className="size-full [&>*]:size-full">
+            <LightboxSlideStage
+              slideKey={`${current.index}:${current.url}`}
+              direction={direction}
+            >
+              <ZoomableImage key={`${current.index}:${current.url}`} src={current.url} alt={current.name ?? ""} />
+            </LightboxSlideStage>
+          </div>
 
           {hasMany ? (
             <>
@@ -147,7 +192,7 @@ export function ImageLightbox({
                 }}
               />
               <div className="pointer-events-none absolute left-4 top-5 rounded-full bg-black/55 px-3 py-1 text-xs font-medium text-[color:var(--media-paper)] tabular-nums">
-                {counter}
+                <RollingNumber value={`${current.index + 1} / ${current.total}`} numericValue={current.index + 1} />
               </div>
             </>
           ) : null}
@@ -192,7 +237,7 @@ function NavButton({ side, label, onClick }: NavButtonProps) {
         "absolute top-1/2 -translate-y-1/2 grid h-11 w-11 place-items-center rounded-full",
         "bg-black/55 text-[color:var(--media-paper)] hover:bg-black/70",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70",
-        "transition-colors motion-reduce:transition-none",
+        "transition-[background-color,transform] duration-150 motion-safe:active:scale-95 motion-reduce:transition-none",
         side === "left" ? "left-4" : "right-4",
       )}
     >

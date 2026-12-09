@@ -37,7 +37,7 @@ export const ToggleButton = forwardRef<HTMLButtonElement, ToggleButtonProps>(fun
       }}
       className={cn(
         footprint,
-        "[@media(pointer:coarse)]:after:size-12 relative inline-flex items-center p-0.5",
+        "group/toggle [@media(pointer:coarse)]:after:size-12 relative inline-flex items-center p-0.5",
         "after:absolute after:left-1/2 after:top-1/2 after:h-11 after:w-11 after:-translate-x-1/2 after:-translate-y-1/2 after:content-['']",
         "transition-colors duration-200 ease-out motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
         checked
@@ -51,8 +51,10 @@ export const ToggleButton = forwardRef<HTMLButtonElement, ToggleButtonProps>(fun
         aria-hidden
         className={cn(
           "h-4 w-4 rounded-full bg-background shadow-sm",
-          "transition-transform duration-200 ease-out motion-reduce:transition-none",
-          checked ? "translate-x-[16px]" : "translate-x-0",
+          "transition-transform duration-200 [transition-timing-function:cubic-bezier(0.34,1.35,0.64,1)] motion-reduce:transition-none",
+          checked
+            ? "origin-right translate-x-[16px] motion-safe:group-enabled/toggle:group-active/toggle:scale-x-110"
+            : "origin-left translate-x-0 motion-safe:group-enabled/toggle:group-active/toggle:scale-x-110",
         )}
       />
       <span className="sr-only">{label}</span>

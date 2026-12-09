@@ -5,6 +5,7 @@ import { channelUiOwner, channelUiPresentation } from "@/channel-plugins/registr
 import { channelTranslator } from "@/channel-plugins/i18n";
 import { Button } from "@/components/ui/button";
 import { DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { AnimatedPresencePanel, BlurMorph } from "@/components/ui/motion-primitives";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import type { AutomationChat, AutomationChatsPayload, AutomationChatUpdate, NanobotFeatureInfo, SessionAutomationJob } from "@/lib/types";
@@ -121,66 +122,73 @@ export function AutomationChatBindingView({ job, data, loadError, chatNames, sho
       setError(tx(cause instanceof Error ? reasons[cause.message] ?? "failed" : "failed"));
     } finally { setSaving(false); }
   };
-  if (!draft) return children(<div className="space-y-2">
-    <p className="text-[13px] font-medium">{tx("label")}</p>
-    {picker(false)}
-    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-      <p role={saved ? "status" : undefined} className="text-[12px] leading-5 text-muted-foreground">
-        {job.state.pending ? tx("busy") : saved ? tx("saved", { chat: chatTitle(saved.target) }) : tx("hint")}
-      </p>
-      {saved && current?.id === saved.target.id && data?.chats.some(chat => chat.id === saved.previous.id && !chat.unavailable) ? (
-        <Button variant="link" size="sm" className="h-11 justify-start whitespace-normal p-0 text-start text-[12px] sm:h-auto" disabled={pickerDisabled}
-          onClick={() => {
-            setError("");
-            setDraft({ target: saved.previous, previous: current, revision: data.revision, message: job.payload.message });
-          }}>{tx("changeBack", { chat: chatTitle(saved.previous) })}</Button>
-      ) : null}
-    </div>
-    {loadError ? <Button variant="link" size="sm" onClick={onReload}>{tx("retry")}</Button> : null}
-    {data && data.chats.length <= (current ? 1 : 0) ? <p className="text-[12px] leading-5 text-muted-foreground">{tx("available")}</p> : null}
-  </div>);
-  return <>
-    <DialogHeader className="shrink-0 px-6 pb-4 pr-12 pt-5 text-left">
-      <DialogTitle ref={heading} tabIndex={-1} className="break-words text-lg font-medium leading-snug tracking-normal outline-none">{tx("change")}</DialogTitle>
-    </DialogHeader>
-    <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain px-6 [text-wrap:pretty]">
-      <div className="space-y-3">
-        <div role="group" aria-label={tx("previous")} className="flex min-w-0 items-center gap-3 pb-1 text-muted-foreground">
-          <span className="shrink-0 text-[12px]">{tx("previous")}</span>
-          {identity(draft.previous)}
+  return (
+    <BlurMorph contentKey={draft ? "review" : "detail"} variant="block" className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      {!draft ? children(<div className="space-y-2">
+        <p className="text-[13px] font-medium">{tx("label")}</p>
+        {picker(false)}
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <p role={saved ? "status" : undefined} className="text-[12px] leading-5 text-muted-foreground">
+            {job.state.pending ? tx("busy") : saved ? tx("saved", { chat: chatTitle(saved.target) }) : tx("hint")}
+          </p>
+          {saved && current?.id === saved.target.id && data?.chats.some(chat => chat.id === saved.previous.id && !chat.unavailable) ? (
+            <Button variant="link" size="sm" className="h-11 justify-start whitespace-normal p-0 text-start text-[12px] sm:h-auto" disabled={pickerDisabled}
+              onClick={() => {
+                setError("");
+                setDraft({ target: saved.previous, previous: current, revision: data.revision, message: job.payload.message });
+              }}>{tx("changeBack", { chat: chatTitle(saved.previous) })}</Button>
+          ) : null}
         </div>
-        <div className="space-y-2">
-          <p className="text-[13px] font-medium">{tx("new")}</p>
-          {picker(true)}
+        {loadError ? <Button variant="link" size="sm" onClick={onReload}>{tx("retry")}</Button> : null}
+        {data && data.chats.length <= (current ? 1 : 0) ? <p className="text-[12px] leading-5 text-muted-foreground">{tx("available")}</p> : null}
+      </div>) : <>
+        <DialogHeader className="shrink-0 px-6 pb-4 pr-12 pt-5 text-left">
+          <DialogTitle ref={heading} tabIndex={-1} className="break-words text-lg font-medium leading-snug tracking-normal outline-none">{tx("change")}</DialogTitle>
+        </DialogHeader>
+        <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain px-6 [text-wrap:pretty]">
+          <div className="space-y-3">
+            <div role="group" aria-label={tx("previous")} className="flex min-w-0 items-center gap-3 pb-1 text-muted-foreground">
+              <span className="shrink-0 text-[12px]">{tx("previous")}</span>
+              {identity(draft.previous)}
+            </div>
+            <div className="space-y-2">
+              <p className="text-[13px] font-medium">{tx("new")}</p>
+              {picker(true)}
+            </div>
+          </div>
+          <div className="space-y-1">
+            <p className="text-[13px] leading-5">{tx("effect")}</p>
+            <p className="text-[12px] leading-5 text-muted-foreground">{tx("history")}</p>
+          </div>
+          <div className="space-y-2 rounded-2xl bg-muted/50 px-4 pb-4 pt-2">
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-[12px] text-muted-foreground">{tx("message")}</p>
+              {!draft.editingMessage ? <Button variant="link" size="sm" disabled={saving}
+                className="h-11 shrink-0 p-0 text-[12px] sm:h-9"
+                onClick={() => setDraft({ ...draft, editingMessage: true })}>{tx("editInstructions")}</Button> : null}
+            </div>
+            <BlurMorph contentKey={draft.editingMessage ? "edit" : "preview"} variant="block">
+              {draft.editingMessage ? <>
+                <Textarea autoFocus aria-label={tx("message")} rows={3} value={draft.message} disabled={saving}
+                  onChange={event => setDraft({ ...draft, message: event.target.value })}
+                  className="min-h-20 resize-y text-base leading-6 sm:text-[13px] sm:leading-5" />
+                <p className="mt-2 text-[12px] leading-5 text-muted-foreground">{tx("editInstructionsHint")}</p>
+              </> : <p className="whitespace-pre-wrap break-words text-[13px] leading-5 [overflow-wrap:anywhere]">{draft.message}</p>}
+            </BlurMorph>
+          </div>
+          <p className="text-[12px] leading-5 text-muted-foreground">{tx("review")}</p>
+          <AnimatedPresencePanel open={Boolean(error || targetUnavailable)}>
+            {error || targetUnavailable ? <p role="alert" className="text-[12px] leading-5 text-destructive">{error || tx("unavailable")}</p> : null}
+          </AnimatedPresencePanel>
         </div>
-      </div>
-      <div className="space-y-1">
-        <p className="text-[13px] leading-5">{tx("effect")}</p>
-        <p className="text-[12px] leading-5 text-muted-foreground">{tx("history")}</p>
-      </div>
-      <div className="space-y-2 rounded-2xl bg-muted/50 px-4 pb-4 pt-2">
-        <div className="flex items-center justify-between gap-3">
-          <p className="text-[12px] text-muted-foreground">{tx("message")}</p>
-          {!draft.editingMessage ? <Button variant="link" size="sm" disabled={saving}
-            className="h-11 shrink-0 p-0 text-[12px] sm:h-9"
-            onClick={() => setDraft({ ...draft, editingMessage: true })}>{tx("editInstructions")}</Button> : null}
-        </div>
-        {draft.editingMessage ? <>
-          <Textarea autoFocus aria-label={tx("message")} rows={3} value={draft.message} disabled={saving}
-            onChange={event => setDraft({ ...draft, message: event.target.value })}
-            className="min-h-20 resize-y text-base leading-6 sm:text-[13px] sm:leading-5" />
-          <p className="text-[12px] leading-5 text-muted-foreground">{tx("editInstructionsHint")}</p>
-        </> : <p className="whitespace-pre-wrap break-words text-[13px] leading-5 [overflow-wrap:anywhere]">{draft.message}</p>}
-      </div>
-      <p className="text-[12px] leading-5 text-muted-foreground">{tx("review")}</p>
-      {error || targetUnavailable ? <p role="alert" className="text-[12px] leading-5 text-destructive">{error || tx("unavailable")}</p> : null}
-    </div>
-    <DialogFooter className="mt-4 shrink-0 flex-row justify-end gap-2 border-t border-border/45 px-6 py-3">
-      <Button variant="ghost" size="sm" disabled={saving} className="h-auto min-h-11 min-w-0 whitespace-normal font-normal text-muted-foreground sm:min-h-9" onClick={back}>{t("settings.automations.cancel")}</Button>
-      <Button size="sm" className="grid h-auto min-h-11 min-w-0 whitespace-normal sm:min-h-9" disabled={locked || targetUnavailable || !draft.message.trim()} aria-busy={saving} onClick={() => void save()}>
-        <span className="col-start-1 row-start-1" aria-hidden={saving || undefined} style={saving ? { visibility: "hidden" } : undefined}>{tx(draft.editingMessage ? "saveAndChange" : "confirm")}</span>
-        <span className="col-start-1 row-start-1" aria-hidden={!saving || undefined} style={!saving ? { visibility: "hidden" } : undefined}>{tx("saving")}</span>
-      </Button>
-    </DialogFooter>
-  </>;
+        <DialogFooter className="mt-4 shrink-0 flex-row justify-end gap-2 border-t border-border/45 px-6 py-3">
+          <Button variant="ghost" size="sm" disabled={saving} className="h-auto min-h-11 min-w-0 whitespace-normal font-normal text-muted-foreground sm:min-h-9" onClick={back}>{t("settings.automations.cancel")}</Button>
+          <Button size="sm" className="grid h-auto min-h-11 min-w-0 whitespace-normal sm:min-h-9" disabled={locked || targetUnavailable || !draft.message.trim()} aria-busy={saving} onClick={() => void save()}>
+            <span className="col-start-1 row-start-1" aria-hidden={saving || undefined} style={saving ? { visibility: "hidden" } : undefined}>{tx(draft.editingMessage ? "saveAndChange" : "confirm")}</span>
+            <span className="col-start-1 row-start-1" aria-hidden={!saving || undefined} style={!saving ? { visibility: "hidden" } : undefined}>{tx("saving")}</span>
+          </Button>
+        </DialogFooter>
+      </>}
+    </BlurMorph>
+  );
 }

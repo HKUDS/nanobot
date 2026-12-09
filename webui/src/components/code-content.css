@@ -3,3 +3,38 @@
   --code-background: hsl(var(--background));
   color: hsl(var(--foreground));
 }
+
+@keyframes code-copy-sweep {
+  0% {
+    opacity: 0;
+    transform: translateY(-100%);
+  }
+  20% {
+    opacity: 1;
+  }
+  75% {
+    opacity: 0.7;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+}
+
+.code-copy-sweep {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .code-copy-sweep {
+    background: linear-gradient(
+      180deg,
+      transparent 0%,
+      hsl(var(--primary) / 0.11) 42%,
+      hsl(var(--primary) / 0.16) 54%,
+      transparent 100%
+    );
+    animation: code-copy-sweep 380ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    will-change: transform, opacity;
+  }
+}

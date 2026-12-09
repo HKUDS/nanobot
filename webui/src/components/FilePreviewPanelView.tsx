@@ -1,5 +1,6 @@
-import { useContext, useState } from "react";
+import { useContext, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { BlurMorph } from "@/components/ui/motion-primitives";
 import { SidebarPanelActionsContext } from "@/components/ui/sidebar-panel";
 import { useTranslation } from "react-i18next";
 import { AlertCircle } from "@/icons";
@@ -26,6 +27,10 @@ export function FilePreviewPanelView({ path, state, imageOpen, onImageOpenChange
   const { t } = useTranslation();
   const actionsHost = useContext(SidebarPanelActionsContext);
   const [mode, setMode] = useState<"preview" | "source">("preview");
+  const scrollRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [mode]);
   const previewKind = fileKindForPath(path);
   const markdown = state.status === "ready" && state.payload.kind !== "image"
     && state.payload.language === "markdown";
@@ -42,15 +47,17 @@ export function FilePreviewPanelView({ path, state, imageOpen, onImageOpenChange
 
   const modeLabel = t(mode === "preview" ? "filePreview.source" : "filePreview.preview");
   const modeControl = <button type="button" onClick={() => setMode(value => value === "preview" ? "source" : "preview")}
-    className="touch-target inline-flex h-8 items-center justify-center rounded-control px-3 text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-    {modeLabel}
+    className="touch-target inline-flex h-8 items-center justify-center rounded-control px-3 text-xs text-muted-foreground transition-[color,background-color,transform] duration-150 hover:bg-muted/60 hover:text-foreground motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+    <BlurMorph contentKey={mode}>{modeLabel}</BlurMorph>
   </button>;
+  const contentKey = state.status === "ready" ? `${state.status}:${mode}` : state.status;
 
   return (
     <section aria-label={t("filePreview.aria")} data-testid="file-preview-panel" className="flex min-h-0 flex-1 flex-col">
           {markdown && (actionsHost ? createPortal(modeControl, actionsHost) : <div className="flex shrink-0 justify-end px-4 py-2">{modeControl}</div>)}
-          <div key={mode} data-file-preview-scroll tabIndex={0}
+          <div ref={scrollRef} data-file-preview-scroll tabIndex={0}
             className="min-h-0 flex-1 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60">
+            <BlurMorph contentKey={contentKey} variant="block" className="min-h-full">
             {state.status === "loading" ? (
               <div role="status" aria-label={t("filePreview.loading", { defaultValue: "Loading preview..." })}
                 className="h-full" aria-busy="true">
@@ -128,6 +135,7 @@ export function FilePreviewPanelView({ path, state, imageOpen, onImageOpenChange
                 />}
               </div>
             )}
+            </BlurMorph>
           </div>
     </section>
   );

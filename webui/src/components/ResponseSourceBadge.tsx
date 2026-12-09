@@ -62,7 +62,7 @@ function ResponseSourceBadge({
               )}>
                 {logoUrl ? <img src={logoUrl} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"
                   onLoad={onLogoLoad} onError={onLogoError}
-                  className={cn("object-contain", tile ? "size-4" : "size-3", !logoLoaded && "opacity-0")} /> : null}
+                  className={cn("object-contain transition-opacity duration-150", tile ? "size-4" : "size-3", logoLoaded ? "opacity-100" : "opacity-0")} /> : null}
                 {!logoLoaded ? <Hexagon className="absolute size-3.5" /> : null}
               </span>
               <span className="min-w-0 max-w-48 truncate">{source.preset}</span>

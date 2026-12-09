@@ -474,7 +474,7 @@ function remarkInlineLinkPreviews() {
 
 function InlineLinkPreviewRow({ link }: { link: InlineLinkPreview }) {
   const { t } = useTranslation();
-  const { favicon, onFaviconError, onFaviconLoad } = useFaviconFallback(link.host);
+  const { favicon, faviconLoaded, onFaviconError, onFaviconLoad } = useFaviconFallback(link.host);
   const label = link.prefix
     ? `${link.prefix} - ${link.title}`
     : link.title;
@@ -501,7 +501,10 @@ function InlineLinkPreviewRow({ link }: { link: InlineLinkPreview }) {
           <img
             src={favicon}
             alt=""
-            className="h-3 w-3 rounded-mark object-contain"
+            className={cn(
+              "h-3 w-3 rounded-mark object-contain transition-opacity duration-150",
+              faviconLoaded ? "opacity-100" : "opacity-0",
+            )}
             decoding="async"
             loading="lazy"
             referrerPolicy="no-referrer"
@@ -522,10 +525,11 @@ function InlineLinkPreviewRow({ link }: { link: InlineLinkPreview }) {
 
 function useFaviconFallback(host: string) {
   const faviconCandidates = useMemo(() => browserSafeFaviconUrls(host), [host]);
-  const { logoUrl, onLogoError, onLogoLoad } = useLogoFallback(faviconCandidates);
+  const { logoUrl, logoLoaded, onLogoError, onLogoLoad } = useLogoFallback(faviconCandidates);
 
   return {
     favicon: logoUrl ?? null,
+    faviconLoaded: logoLoaded,
     onFaviconError: onLogoError,
     onFaviconLoad: onLogoLoad,
   };
@@ -861,6 +865,7 @@ export default function MarkdownTextRenderer({
       components={components}
       className={cn(
         "markdown-content prose max-w-none dark:prose-invert",
+        streaming && "markdown-streaming",
         "prose-blockquote:my-3 prose-blockquote:border-l-2 prose-blockquote:font-normal",
         "prose-blockquote:not-italic prose-blockquote:text-foreground/80",
         "prose-a:text-content-link prose-a:underline-offset-2 hover:prose-a:text-content-link-hover",

@@ -191,29 +191,34 @@ export function AssistantSelectionAction({
           width={r.width} height={r.height} rx={4} />)}
       </svg>, ink.block,
     )}
-    <button
-      ref={actionRef}
-      type="button"
-      data-selection-follow-up="true"
-      className={cn(
-        "liquid-glass-capsule text-popover-foreground",
-        "fixed z-[80] inline-flex h-9 max-w-[calc(100vw-24px)] items-center gap-1.5 rounded-full ps-3 pe-4 text-[13px] font-medium leading-[1.25] transition-transform duration-150 motion-reduce:transition-none motion-safe:active:scale-[0.98]",
-      )}
+    <div
+      className="fixed z-[80]"
       style={{
         left: action.left,
         top: action.top,
         transform: action.above ? "translate(-50%, -100%)" : "translateX(-50%)",
       }}
-      onPointerDown={(event) => event.preventDefault()}
-      onClick={() => {
-        onQuoteSelection?.(action.text);
-        window.getSelection()?.removeAllRanges();
-        setAction(null);
-      }}
     >
-      <MessageCircleMore className="h-3.5 w-3.5" aria-hidden />
-      <span className="truncate">{t("message.askAboutSelection")}</span>
-    </button>
+      <button
+        ref={actionRef}
+        type="button"
+        data-selection-follow-up="true"
+        className={cn(
+          "liquid-glass-capsule text-popover-foreground",
+          "inline-flex h-9 max-w-[calc(100vw-24px)] items-center gap-1.5 rounded-full ps-3 pe-4 text-[13px] font-medium leading-[1.25] transition-transform duration-150 motion-reduce:transition-none motion-safe:active:scale-[0.98]",
+          "motion-safe:animate-in fade-in-0 zoom-in-95 slide-in-from-bottom-1 duration-150",
+        )}
+        onPointerDown={(event) => event.preventDefault()}
+        onClick={() => {
+          onQuoteSelection?.(action.text);
+          window.getSelection()?.removeAllRanges();
+          setAction(null);
+        }}
+      >
+        <MessageCircleMore className="h-3.5 w-3.5" aria-hidden />
+        <span className="truncate">{t("message.askAboutSelection")}</span>
+      </button>
+    </div>
   </>, document.body,
   );
 }

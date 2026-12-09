@@ -22,16 +22,25 @@
     .inline-disclosure {
       transition:
         grid-template-rows var(--inline-disclosure-duration)
-          cubic-bezier(0.4, 0, 0.2, 1),
-        opacity var(--inline-disclosure-duration) ease-in-out;
+          cubic-bezier(0.22, 1, 0.36, 1),
+        opacity var(--inline-disclosure-duration)
+          cubic-bezier(0.22, 1, 0.36, 1);
     }
     .inline-disclosure-content {
       transform: translateY(-6px);
-      transition: transform var(--inline-disclosure-duration)
-        cubic-bezier(0.4, 0, 0.2, 1);
+      filter: blur(2px);
+      transition:
+        transform var(--inline-disclosure-duration)
+          cubic-bezier(0.22, 1, 0.36, 1),
+        filter var(--inline-disclosure-duration)
+          cubic-bezier(0.22, 1, 0.36, 1);
     }
     .inline-disclosure[data-state="open"] .inline-disclosure-content {
       transform: translateY(0);
+      filter: none;
+    }
+    .expandable-text {
+      transition: height 220ms cubic-bezier(0.22, 1, 0.36, 1);
     }
   }
 }

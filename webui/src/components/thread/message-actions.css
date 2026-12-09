@@ -23,17 +23,21 @@
   align-items: center;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 120ms ease-out;
+  transition:
+    opacity 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .message-side-actions[data-side="right"] {
   left: calc(100% + 0.25rem);
+  transform: translateX(4px);
 }
 
 .message-side-actions[data-side="left"] {
   right: calc(100% + 0.25rem);
   width: max-content;
   max-width: calc(var(--message-actions-width) + 0.5rem);
+  transform: translateX(-4px);
 }
 
 @container thread-viewport (width > 59rem) {
@@ -52,6 +56,7 @@
 .message-side-actions:has(:focus-visible) {
   pointer-events: auto;
   opacity: 1;
+  transform: translateX(0);
 }
 
 [data-block-context-rail] {
@@ -69,6 +74,12 @@
 @media (prefers-reduced-motion: reduce) {
   .message-side-actions {
     transition: none;
+    transform: none;
+  }
+
+  .message-side-actions[data-side="right"],
+  .message-side-actions[data-side="left"] {
+    transform: none;
   }
 
   [data-block-context-rail] {

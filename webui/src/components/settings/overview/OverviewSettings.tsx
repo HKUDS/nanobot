@@ -215,7 +215,7 @@ function OverviewListRow({
     <button
       type="button"
       onClick={onClick}
-      className="group flex min-h-[68px] w-full select-none items-center gap-3 px-4 py-3.5 text-left transition-colors settings-hover sm:px-5"
+      className="group flex min-h-[68px] w-full select-none items-center gap-3 px-4 py-3.5 text-left transition-[background-color,transform] duration-150 settings-hover motion-safe:active:scale-[0.995] sm:px-5"
     >
       <OverviewRowIcon icon={Icon} />
       <span className="min-w-0 flex-1">
@@ -228,7 +228,7 @@ function OverviewListRow({
           {value}
         </span>
         <ChevronRight
-          className="h-4 w-4 shrink-0 text-muted-foreground/60"
+          className="h-4 w-4 shrink-0 text-muted-foreground/60 transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none"
           aria-hidden
         />
       </span>

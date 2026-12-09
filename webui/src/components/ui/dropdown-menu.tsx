@@ -88,7 +88,7 @@ const DropdownMenuRadioItem = React.forwardRef<
   >
     {indicatorPosition === "start" && (
       <span className="absolute left-2.5 flex h-3.5 w-3.5 items-center justify-center">
-        <DropdownMenuPrimitive.ItemIndicator>
+        <DropdownMenuPrimitive.ItemIndicator className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-50 motion-safe:duration-150">
           <Circle className="h-2 w-2 fill-current" />
         </DropdownMenuPrimitive.ItemIndicator>
       </span>
@@ -96,7 +96,7 @@ const DropdownMenuRadioItem = React.forwardRef<
     {children}
     {indicatorPosition === "end" && (
       <span className="absolute end-2.5 flex h-3.5 w-3.5 items-center justify-center">
-        <DropdownMenuPrimitive.ItemIndicator>
+        <DropdownMenuPrimitive.ItemIndicator className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-50 motion-safe:duration-150">
           <Circle className="h-2 w-2 fill-current" />
         </DropdownMenuPrimitive.ItemIndicator>
       </span>
@@ -153,7 +153,7 @@ const DropdownMenuSubTrigger = React.forwardRef<
   >
     {children}
     <ChevronRight
-      className="ml-auto h-3.5 w-3.5 text-muted-foreground/50 transition-colors group-focus/subtrigger:text-muted-foreground group-data-[state=open]/subtrigger:text-foreground/75"
+      className="ml-auto h-3.5 w-3.5 text-muted-foreground/50 transition-[color,transform] duration-150 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none group-focus/subtrigger:text-muted-foreground motion-safe:group-focus/subtrigger:translate-x-0.5 group-data-[state=open]/subtrigger:text-foreground/75 motion-safe:group-data-[state=open]/subtrigger:translate-x-0.5"
       aria-hidden
     />
   </DropdownMenuPrimitive.SubTrigger>

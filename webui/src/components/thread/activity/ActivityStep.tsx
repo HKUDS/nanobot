@@ -1,6 +1,9 @@
 import { useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { motion } from "motion/react";
 import type { IconComponent } from "@/icons";
 
+import { MOTION_EASE } from "@/components/ui/motion-presets";
+import { useMotionAllowed } from "@/components/ui/motion-primitives";
 import { StreamingLabelSheen } from "@/components/ui/streaming-label-sheen";
 import { formControlFocusClassName } from "@/components/ui/form-control";
 import { HoverHint, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -25,6 +28,9 @@ export interface ActivityStepProps {
   contentClassName?: string;
   labelClassName?: string;
   markerClassName?: string;
+  trailing?: ReactNode;
+  animateEnter?: boolean;
+  enterDelay?: number;
   style?: CSSProperties;
 }
 
@@ -45,10 +51,14 @@ export function ActivityStep({
   contentClassName,
   labelClassName,
   markerClassName,
+  trailing,
+  animateEnter = false,
+  enterDelay = 0,
   style,
 }: ActivityStepProps) {
   const lineRef = useRef<HTMLDivElement>(null);
   const [hintOpen, setHintOpen] = useState(false);
+  const motionAllowed = useMotionAllowed();
   const textLabel = typeof label === "string" ? [label, detail].filter(Boolean).join("\n") : undefined;
   const activityMarker = (
     <span
@@ -105,20 +115,17 @@ export function ActivityStep({
           </>
         ) : null}
       </span>
+      {trailing}
     </div>
   );
 
-  return (
-    <div
-      data-testid="activity-step"
-      aria-label={ariaLabel}
-      className={cn(
-        "relative grid min-w-0 py-0.5 text-[13px] leading-5",
-        showMarker ? "grid-cols-[1.125rem_minmax(0,1fr)] gap-2" : "grid-cols-1",
-        className,
-      )}
-      style={style}
-    >
+  const rootClassName = cn(
+    "relative grid min-w-0 py-0.5 text-[13px] leading-5",
+    showMarker ? "grid-cols-[1.125rem_minmax(0,1fr)] gap-2" : "grid-cols-1",
+    className,
+  );
+  const content = (
+    <>
       {showMarker ? markerLabel ? (
         <HoverHint content={markerLabel}>{activityMarker}</HoverHint>
       ) : activityMarker : null}
@@ -138,6 +145,33 @@ export function ActivityStep({
           </TooltipProvider>
         ) : line}
       </div>
+    </>
+  );
+
+  if (animateEnter && motionAllowed) {
+    return (
+      <motion.div
+        data-testid="activity-step"
+        aria-label={ariaLabel}
+        initial={{ opacity: 0, y: 4, filter: "blur(2px)" }}
+        animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+        transition={{ duration: 0.22, delay: enterDelay, ease: MOTION_EASE }}
+        className={rootClassName}
+        style={style}
+      >
+        {content}
+      </motion.div>
+    );
+  }
+
+  return (
+    <div
+      data-testid="activity-step"
+      aria-label={ariaLabel}
+      className={rootClassName}
+      style={style}
+    >
+      {content}
     </div>
   );
 }

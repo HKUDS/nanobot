@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { AnimatedPresencePanel, ShakeBox } from "@/components/ui/motion-primitives";
 
 interface RenameDialogProps {
   open: boolean;
@@ -37,12 +38,14 @@ export function RenameDialog({
   const fieldId = useId();
   const input = useRef<HTMLInputElement>(null);
   const [attempted, setAttempted] = useState(false);
+  const [shakeCount, setShakeCount] = useState(0);
 
   useEffect(() => {
-    if (open) { setValue(title); setAttempted(false); }
+    if (open) { setValue(title); setAttempted(false); setShakeCount(0); }
   }, [open, title]);
 
   const trimmed = value.trim();
+  const error = attempted && !trimmed ? t("common.nameRequired", "Enter a name.") : null;
 
   return (
     <Dialog open={open} onOpenChange={(next) => {
@@ -53,7 +56,12 @@ export function RenameDialog({
           className="grid gap-4"
           onSubmit={(event) => {
             event.preventDefault();
-            if (!trimmed) { setAttempted(true); input.current?.focus(); return; }
+            if (!trimmed) {
+              setAttempted(true);
+              setShakeCount((count) => count + 1);
+              input.current?.focus();
+              return;
+            }
             if (trimmed === title.trim()) { onCancel(); return; }
             onConfirm(trimmed);
           }}
@@ -64,15 +72,19 @@ export function RenameDialog({
           </DialogHeader>
           <div className="space-y-1.5">
             <label htmlFor={fieldId} className="block text-xs font-medium text-foreground">{placeholder}</label>
-            <Input id={fieldId} ref={input} aria-invalid={attempted && !trimmed}
-              aria-describedby={attempted && !trimmed ? `${fieldId}-error` : undefined}
-              value={value}
-              onChange={(event) => setValue(event.target.value)}
-              placeholder={placeholder}
-              autoFocus
-              maxLength={160}
-            />
-            {attempted && !trimmed && <p role="alert" id={`${fieldId}-error`} className="text-xs leading-5 text-destructive">{t("common.nameRequired", "Enter a name.")}</p>}
+            <ShakeBox trigger={shakeCount}>
+              <Input id={fieldId} ref={input} aria-invalid={Boolean(error)}
+                aria-describedby={error ? `${fieldId}-error` : undefined}
+                value={value}
+                onChange={(event) => setValue(event.target.value)}
+                placeholder={placeholder}
+                autoFocus
+                maxLength={160}
+              />
+            </ShakeBox>
+            <AnimatedPresencePanel open={Boolean(error)}>
+              {error ? <p role="alert" id={`${fieldId}-error`} className="text-xs leading-5 text-destructive">{error}</p> : null}
+            </AnimatedPresencePanel>
           </div>
           <DialogFooter>
             <Button

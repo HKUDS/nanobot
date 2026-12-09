@@ -10,10 +10,8 @@ import {
 } from "react";
 import {
   Activity,
-  Check,
   ChevronRight,
   CircleAlert,
-  Copy,
   EditIcon,
   ForkArrow,
   Quote,
@@ -22,6 +20,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { DisclosureContent } from "@/components/ui/disclosure";
 import { LoadingRing } from "@/components/ui/loading-ring";
+import { BlurMorph, MorphCopyIcon } from "@/components/ui/motion-primitives";
 
 import { AttachmentTile } from "@/components/AttachmentTile";
 import { CodeBlock } from "@/components/CodeBlock";
@@ -89,12 +88,11 @@ export function MessageCopyButton({ message, className }: { message: UIMessage; 
     onClick={onCopy} aria-label={label}
     className={cn(
       "icon-action relative inline-flex h-[var(--message-block-control-size)] w-[var(--message-block-action-width)] items-center justify-center rounded-control",
-      "text-muted-foreground transition-[color] hover:text-foreground",
+      "text-muted-foreground transition-[color,transform] duration-150 hover:text-foreground motion-safe:active:scale-90",
       "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transform-none",
       className,
     )}>
-    {copied ? <Check className="h-3.5 w-3.5" aria-hidden />
-      : <Copy className="h-3.5 w-3.5" aria-hidden />}
+    <MorphCopyIcon copied={copied} className="h-3.5 w-3.5" />
   </button></HoverHint>;
 }
 
@@ -736,7 +734,9 @@ function UserTextBubble({
                 "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               )}
             >
-              {isCollapsed ? t("message.expandUserMessage") : t("message.collapseUserMessage")}
+              <BlurMorph contentKey={isCollapsed ? "expand" : "collapse"}>
+                {isCollapsed ? t("message.expandUserMessage") : t("message.collapseUserMessage")}
+              </BlurMorph>
             </button>
           </div>
         </>
@@ -890,7 +890,7 @@ function ThinkingState() {
   return (
     <span
       aria-label={t("message.assistantTyping")}
-      className="inline-flex min-h-7 items-center py-1 text-[13px]"
+      className="inline-flex min-h-7 items-center py-1 text-[13px] motion-safe:animate-in fade-in-0 duration-200"
     >
       <StreamingLabelSheen active>
         {t("message.reasoningStreaming", { defaultValue: "Thinking…" })}
@@ -958,7 +958,7 @@ function TraceGroup({ message }: TraceGroupProps) {
         <ChevronRight
           aria-hidden
           className={cn(
-            "ml-auto h-3.5 w-3.5 transition-transform duration-200 motion-reduce:transition-none",
+            "ml-auto h-3.5 w-3.5 transition-transform duration-150 motion-reduce:transition-none",
             open && "rotate-90",
           )}
         />

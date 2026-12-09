@@ -15,6 +15,7 @@ import {
 } from "@/components/settings/shared/SettingsControls";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { Button } from "@/components/ui/button";
+import { AnimatedPresencePanel } from "@/components/ui/motion-primitives";
 import type { SettingsPayload, TranscriptionSettingsUpdate } from "@/lib/types";
 
 export const DEFAULT_TRANSCRIPTION_FORM: TranscriptionSettingsUpdate = {
@@ -107,7 +108,7 @@ export function TranscriptionSettings({
           />
         </SettingsRow>
         ) : null}
-        {embedded || form.enabled ? <>
+        <AnimatedPresencePanel open={embedded || form.enabled}>
         <SettingsRow title={tx("settings.rows.transcriptionProvider", "Provider")}>
           <ProviderPicker
             providers={transcription.providers}
@@ -175,7 +176,7 @@ export function TranscriptionSettings({
             />
         </SettingsRow>
         </SettingsAdvancedOptions>
-        </> : null}
+        </AnimatedPresencePanel>
         <RestartSettingsFooter
           error={Boolean(error)}
           message={error}

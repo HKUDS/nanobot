@@ -1,8 +1,9 @@
 import "./code-content.css";
 
 import { Component, Suspense, lazy, memo, startTransition, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Check, Copy } from "@/icons";
 import { useTranslation } from "react-i18next";
+
+import { MorphCopyIcon } from "@/components/ui/motion-primitives";
 
 import { useThemeValue } from "@/hooks/useTheme";
 import { hasAnsi, parseAnsiSegments, stripAnsi } from "@/lib/ansi";
@@ -228,6 +229,12 @@ export const CodeBlock = memo(function CodeBlock({
           </Suspense>
         </CodeHighlightBoundary>
       ) : plainBlock}
+      {hasChrome && copied && withinHighlightBudget ? (
+        <span
+          aria-hidden
+          className="code-copy-sweep pointer-events-none absolute inset-0 rounded-[inherit]"
+        />
+      ) : null}
       {hasChrome ? (
         <div className="absolute right-2.5 top-2.5 z-10 flex items-center gap-1">
           {copyAdjacentAction}
@@ -236,17 +243,14 @@ export const CodeBlock = memo(function CodeBlock({
             onClick={onCopy}
             className={cn(
               "inline-flex h-8 w-8 items-center justify-center rounded-full",
-              "text-muted-foreground transition-colors hover:text-foreground",
+              "text-muted-foreground transition-[color,transform] duration-150 hover:text-foreground",
+              "motion-safe:active:scale-90",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
             )}
             aria-label={copyLabel}
             title={copyLabel}
           >
-            {copied ? (
-              <Check className="h-4 w-4" aria-hidden />
-            ) : (
-              <Copy className="h-4 w-4" aria-hidden />
-            )}
+            <MorphCopyIcon copied={copied} className="h-4 w-4" />
           </button>
         </div>
       ) : null}

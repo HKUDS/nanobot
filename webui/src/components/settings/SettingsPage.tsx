@@ -13,7 +13,7 @@ import { SharedProxySetupDialog } from "@/components/settings/shared/SharedProxy
 import { SettingsSectionSkeleton } from "@/components/settings/shared/SettingsSectionSkeleton";
 
 import { SkillsCatalogPage, useSkillsCatalogSearch } from "@/components/settings/SkillsCatalogSettings";
-import { CatalogSearch } from "@/components/settings/shared/CatalogToolbar";
+import { CatalogSearch, CatalogSectionTransitionContext } from "@/components/settings/shared/CatalogToolbar";
 import { ImageGenerationSettings } from "@/components/settings/capabilities/ImageGenerationSettings";
 import { AdvancedSettings } from "@/components/settings/capabilities/SecuritySettings";
 import { TranscriptionSettings } from "@/components/settings/capabilities/TranscriptionSettings";
@@ -697,6 +697,16 @@ export function SettingsPage({
   const sectionKey = appsSection ? "apps" : activeSection;
   const initialSectionKeyRef = useRef(sectionKey);
   const animateSectionSwitch = sectionKey !== initialSectionKeyRef.current;
+  const [appsSwitchState, setAppsSwitchState] = useState<{ section: SettingsSectionKey; switched: boolean }>({
+    section: activeSection,
+    switched: false,
+  });
+  if (appsSwitchState.section !== activeSection) {
+    setAppsSwitchState({
+      section: activeSection,
+      switched: isAppsSection(activeSection) && isAppsSection(appsSwitchState.section),
+    });
+  }
 
   const sidebarNode = showSidebar ? (
     <GatewaySettingsSidebar
@@ -935,7 +945,9 @@ export function SettingsPage({
                 />
               ) : null}
               {catalogSearch && <CatalogSearch inputRef={catalogSearchRef} {...catalogSearch} />}
-              {renderSection(isCapabilitySection(activeSection) ? "capabilities" : activeSection)}
+              <CatalogSectionTransitionContext.Provider value={appsSwitchState.switched}>
+                {renderSection(isCapabilitySection(activeSection) ? "capabilities" : activeSection)}
+              </CatalogSectionTransitionContext.Provider>
             </div>
           ) : null}
         </div>

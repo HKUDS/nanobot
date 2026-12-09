@@ -1,3 +1,16 @@
+/* Calm breathing halo for sessions waiting on user recovery. */
+@keyframes zen-recovery-breathe {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.18);
+  }
+}
+
 /* Tactile completion circle pop. */
 @keyframes zen-done-pop {
   0% {
@@ -193,8 +206,11 @@
 @media (hover: hover) and (pointer: fine) {
   .session-crumb-region .session-crumb-detail {
     opacity: 0;
+    transform: translateX(-4px);
     pointer-events: none;
-    transition: opacity 120ms ease-in 200ms;
+    transition:
+      opacity 120ms ease-in 200ms,
+      transform 160ms cubic-bezier(0.22, 1, 0.36, 1) 200ms;
   }
 
   .session-crumb-region:hover,
@@ -204,12 +220,16 @@
 
   .session-crumb-region:hover .session-crumb-detail {
     opacity: 1;
+    transform: translateX(0);
     pointer-events: auto;
-    transition: opacity 150ms ease-out 80ms;
+    transition:
+      opacity 150ms ease-out 80ms,
+      transform 180ms cubic-bezier(0.22, 1, 0.36, 1) 80ms;
   }
 
   .session-crumb-region:is(:has(:focus-visible), [data-menu-open]) .session-crumb-detail {
     opacity: 1;
+    transform: translateX(0);
     pointer-events: auto;
     transition: none;
   }
@@ -218,6 +238,7 @@
 @media (prefers-reduced-motion: reduce) {
   .session-crumb-region .session-crumb-detail,
   .session-crumb-region:hover .session-crumb-detail {
+    transform: none;
     transition: none;
   }
 }

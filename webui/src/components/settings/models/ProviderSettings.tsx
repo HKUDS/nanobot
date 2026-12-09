@@ -25,6 +25,7 @@ import { ToggleButton } from "@/components/ui/toggle-button";
 import { ModelAPIControl } from "@/components/settings/models/ModelAPIControl";
 import { ProviderAPIControl } from "@/components/settings/models/ProviderAPIControl";
 import { Button } from "@/components/ui/button";
+import { AnimatedPresencePanel, BlurMorph, MorphCopyIcon, SlideSwap } from "@/components/ui/motion-primitives";
 import { SettingsHint } from "@/components/settings/shared/SettingsHint";
 import { ProxySettingsControl } from "@/components/settings/shared/ProxySettingsControl";
 import {
@@ -330,8 +331,10 @@ export function ProviderOAuthLoginDialog({
                     setCopiedCode(flow.flow_id);
                   }
                 }}>
-                  <Clipboard className="mr-2 h-4 w-4" aria-hidden />
-                  {copiedCode === flow?.flow_id ? t("code.copied") : t("code.copy")}
+                  <MorphCopyIcon icon={Clipboard} copied={copiedCode === flow?.flow_id} className="mr-2 h-4 w-4" />
+                  <BlurMorph contentKey={copiedCode === flow?.flow_id ? "copied" : "copy"} inline>
+                    {copiedCode === flow?.flow_id ? t("code.copied") : t("code.copy")}
+                  </BlurMorph>
                 </Button>
               </div>
             </div>
@@ -660,6 +663,11 @@ export function ProvidersSettings({
   const [view, setView] = useState<ProviderSettingsView>(() => entry.kind === "edit"
     ? { kind: "provider", name: entry.provider, adding: false }
     : { kind: entry.kind === "manage" ? "list" : "picker" });
+  const [stepDirection, setStepDirection] = useState(1);
+  const navigateView = (next: ProviderSettingsView, direction: number) => {
+    setStepDirection(direction);
+    setView(next);
+  };
   const lastProvider = useRef<string | null>(null);
   const [providerSearch, setProviderSearch] = useState("");
   const [customProviderKeyVisible, setCustomProviderKeyVisible] = useState(false);
@@ -737,7 +745,7 @@ export function ProvidersSettings({
   };
   const returnToOrigin = () => {
     clearTestResult();
-    if (entry.kind === "manage") setView({ kind: "list" });
+    if (entry.kind === "manage") navigateView({ kind: "list" }, -1);
     else onClose();
   };
   const returnFromEditor = () => {
@@ -748,14 +756,14 @@ export function ProvidersSettings({
   const goBack = () => {
     clearTestResult();
     if (view.kind === "provider") onResetProviderDraft(view.name);
-    setView({ kind: view.kind === "custom" || (view.kind === "provider" && view.adding)
-      ? "picker" : "list" });
+    navigateView({ kind: view.kind === "custom" || (view.kind === "provider" && view.adding)
+      ? "picker" : "list" }, -1);
   };
   const editProvider = (provider: string, adding: boolean) => {
     clearTestResult();
     lastProvider.current = provider;
     onResetProviderDraft(provider);
-    setView({ kind: "provider", name: provider, adding });
+    navigateView({ kind: "provider", name: provider, adding }, 1);
   };
   const saveProvider = async (provider: string) => {
     if (await onSaveProvider(provider)) {
@@ -768,7 +776,7 @@ export function ProvidersSettings({
     clearTestResult();
     setCustomProviderDraft(emptyCustomProviderDraft());
     setCustomProviderKeyVisible(false);
-    setView({ kind: "custom" });
+    navigateView({ kind: "custom" }, 1);
   };
   const saveCustomProvider = async () => {
     if (customProviderSaving) return;
@@ -1004,9 +1012,11 @@ export function ProvidersSettings({
                     />
                   ))}
                 </ProviderAdvancedOptions>
-                {providerTestResult?.target === provider.name ? (
-                  <ProviderConnectionResultBanner result={providerTestResult} />
-                ) : null}
+                <AnimatedPresencePanel open={providerTestResult?.target === provider.name}>
+                  {providerTestResult?.target === provider.name ? (
+                    <ProviderConnectionResultBanner result={providerTestResult} />
+                  ) : null}
+                </AnimatedPresencePanel>
                 <div className="flex flex-wrap items-center justify-end gap-2">
                   {onTestProvider && (
                     provider.model_catalog !== "unsupported"
@@ -1124,9 +1134,11 @@ export function ProvidersSettings({
             />
           )}
         </ProviderAdvancedOptions>
-        {providerTestResult?.target === CUSTOM_PROVIDER_CREATION_KEY ? (
-          <ProviderConnectionResultBanner result={providerTestResult} />
-        ) : null}
+        <AnimatedPresencePanel open={providerTestResult?.target === CUSTOM_PROVIDER_CREATION_KEY}>
+          {providerTestResult?.target === CUSTOM_PROVIDER_CREATION_KEY ? (
+            <ProviderConnectionResultBanner result={providerTestResult} />
+          ) : null}
+        </AnimatedPresencePanel>
         <div className="flex flex-wrap items-center justify-end gap-2">
           {onTestProvider ? (
             <ProviderTestConnectionButton
@@ -1172,9 +1184,12 @@ export function ProvidersSettings({
   const canGoBack = view.kind === "custom"
     || (view.kind === "provider" && (view.adding || entry.kind === "manage"))
     || (view.kind === "picker" && entry.kind === "manage");
+  const viewKey = view.kind === "provider" ? `provider:${view.name}` : view.kind;
   return (
     <ProviderSetupPanel
       view={view.kind}
+      viewKey={viewKey}
+      direction={stepDirection}
       title={title}
       busy={Boolean(providerSaving)}
       onClose={closePanel}
@@ -1205,7 +1220,7 @@ export function ProvidersSettings({
               className="h-11 gap-2 text-[13px] font-normal sm:h-9"
               data-provider-add onClick={() => {
                 setProviderSearch("");
-                setView({ kind: "picker" });
+                navigateView({ kind: "picker" }, 1);
               }}>
               <Plus className="h-4 w-4 text-muted-foreground" aria-hidden />
               {t("settings.providers.addProvider")}
@@ -1226,8 +1241,10 @@ export function ProvidersSettings({
   );
 }
 
-function ProviderSetupPanel({ view, onClose, onCloseAutoFocus, title, busy, onBack, children }: {
+function ProviderSetupPanel({ view, viewKey, direction, onClose, onCloseAutoFocus, title, busy, onBack, children }: {
   view: ProviderSettingsView["kind"];
+  viewKey: string;
+  direction: number;
   onClose: () => void;
   onCloseAutoFocus: (event: Event) => void;
   title: string;
@@ -1239,14 +1256,16 @@ function ProviderSetupPanel({ view, onClose, onCloseAutoFocus, title, busy, onBa
   const mobile = useMediaQuery("(max-width: 639px)");
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
+    const scope = Array.from(container?.querySelectorAll<HTMLElement>("[data-provider-view]") ?? [])
+      .find((element) => element.dataset.providerView === viewKey) ?? container;
     const target = view === "list"
-      ? container?.querySelector<HTMLElement>("[data-provider-return-focus]")
-        ?? container?.querySelector<HTMLElement>("[data-provider-add]")
+      ? scope?.querySelector<HTMLElement>("[data-provider-return-focus]")
+        ?? scope?.querySelector<HTMLElement>("[data-provider-add]")
       : (view === "picker" && !mobile) || view === "custom"
-        ? container?.querySelector<HTMLInputElement>("input")
+        ? scope?.querySelector<HTMLInputElement>("input")
         : null;
     (target ?? container)?.focus({ preventScroll: true });
-  }, [view, title, container, mobile]);
+  }, [view, viewKey, title, container, mobile]);
   const content = <>
     <div className="flex h-16 shrink-0 items-center gap-2 px-5 pr-12">
       {onBack ? <Button type="button" variant="ghost" size="icon" onClick={onBack} disabled={busy}
@@ -1254,9 +1273,17 @@ function ProviderSetupPanel({ view, onClose, onCloseAutoFocus, title, busy, onBa
         className="-ml-2 h-9 w-9 shrink-0 rounded-full">
         <ChevronLeft className="h-4 w-4" aria-hidden />
       </Button> : null}
-      <DialogTitle className="truncate text-base font-semibold">{title}</DialogTitle>
+      <DialogTitle className="truncate text-base font-semibold">
+        <BlurMorph contentKey={title} inline>{title}</BlurMorph>
+      </DialogTitle>
     </div>
-    {children}
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden [&>div]:flex [&>div]:min-h-0 [&>div]:flex-1 [&>div]:flex-col">
+      <SlideSwap contentKey={viewKey} direction={direction} className="flex min-h-0 flex-1 flex-col">
+        <div data-provider-view={viewKey} className="flex min-h-0 flex-1 flex-col">
+          {children}
+        </div>
+      </SlideSwap>
+    </div>
   </>;
   const onEscapeKeyDown = (event: KeyboardEvent) => {
     if (onBack) {

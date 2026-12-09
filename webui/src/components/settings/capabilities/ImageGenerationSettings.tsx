@@ -17,6 +17,7 @@ import {
 } from "@/components/settings/shared/SettingsControls";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { Button } from "@/components/ui/button";
+import { AnimatedPresencePanel, BlurMorph } from "@/components/ui/motion-primitives";
 import type { ImageGenerationSettingsUpdate, SettingsPayload } from "@/lib/types";
 
 const IMAGE_ASPECT_RATIO_OPTIONS = ["1:1", "3:4", "9:16", "4:3", "16:9", "3:2", "2:3", "21:9"];
@@ -126,7 +127,7 @@ export function ImageGenerationSettings({
             />
           </SettingsRow>
           ) : null}
-          {embedded || form.enabled ? <>
+          <AnimatedPresencePanel open={embedded || form.enabled}>
           <SettingsRow title={tx("settings.rows.imageProvider", "Image provider")}
             description={selectedProvider?.uses_images_api ? t("settings.image.imagesApiHint") : undefined}>
             <ProviderPicker
@@ -155,9 +156,11 @@ export function ImageGenerationSettings({
             </div>
           </SettingsRow>
           <SettingsRow title={tx("settings.rows.imageProviderBase", "Provider URL")}>
-            <span className="max-w-[320px] truncate text-right text-[13px] text-muted-foreground">
-              {selectedProvider?.api_base || selectedProvider?.default_api_base || selectedProvider?.name || tx("settings.values.notAvailable", "Not available")}
-            </span>
+            <BlurMorph contentKey={selectedProvider?.name ?? "none"} inline className="max-w-[320px]">
+              <span className="max-w-[320px] truncate text-right text-[13px] text-muted-foreground">
+                {selectedProvider?.api_base || selectedProvider?.default_api_base || selectedProvider?.name || tx("settings.values.notAvailable", "Not available")}
+              </span>
+            </BlurMorph>
           </SettingsRow>
           <SettingsRow title={tx("settings.rows.imageModel", "Image model")}>
             <ModelIdPicker
@@ -228,7 +231,7 @@ export function ImageGenerationSettings({
           ) : null}
           {children}
           </SettingsAdvancedOptions>
-          </> : null}
+          </AnimatedPresencePanel>
           <RestartSettingsFooter
             error={missingCredential || Boolean(error)}
             autoSave

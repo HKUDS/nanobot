@@ -10,6 +10,7 @@ import {
 } from "@/components/settings/channels/ChannelQrConnectFlowView";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { BlurMorph, ShakeBox } from "@/components/ui/motion-primitives";
 import type { ChannelConnectPayload } from "@/lib/types";
 
 import { isVerificationChallenge, WEIXIN_AUTH_EXPIRED_MESSAGE } from "./presentation";
@@ -68,6 +69,7 @@ export function WeixinConnectFlowView(props: WeixinConnectFlowViewProps) {
   const { t } = useTranslation();
   const tx = channelTranslator(t, "weixin");
   const [verificationCode, setVerificationCode] = useState("");
+  const [failNonce, setFailNonce] = useState(0);
   const verificationTitleId = useId();
   const verificationMessageId = useId();
 
@@ -78,49 +80,59 @@ export function WeixinConnectFlowView(props: WeixinConnectFlowViewProps) {
   }: ChannelQrConnectPendingContext) => {
     if (!isVerificationChallenge(connect)) return null;
     return (
-      <form
-        className="mt-3 space-y-2"
-        aria-labelledby={verificationTitleId}
-        onSubmit={(event) => {
-          event.preventDefault();
-          const code = verificationCode.trim();
-          if (busy || !/^\d+$/.test(code)) return;
-          void poll({ verify_code: code }).then((payload) => {
-            if (payload && !isVerificationChallenge(payload)) {
-              setVerificationCode("");
-            }
-          });
-        }}
-      >
-        <div id={verificationTitleId} className="text-[12px] font-semibold text-foreground">
-          {tx("custom.verifyTitle", "Verification required")}
-        </div>
-        <p id={verificationMessageId} role={connect.verification_failed ? "alert" : undefined} className="text-[12px] leading-5 text-muted-foreground">
-          {weixinConnectMessage(connect, tx)}
-        </p>
-        <div className="flex gap-2">
-          <Input
-            value={verificationCode}
-            onChange={(event) => setVerificationCode(event.target.value)}
-            required pattern="\s*[0-9]+\s*"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            placeholder={tx("custom.verifyPlaceholder", "Code")}
-            aria-label={tx("custom.verifyPlaceholder", "Code")}
-            aria-describedby={verificationMessageId}
-            className="h-8 max-w-40"
-            aria-invalid={connect.verification_failed || undefined}
-          />
-          <Button
-            type="submit"
-            size="sm"
-            className="h-8 rounded-full px-3 text-[12px] font-semibold"
-            disabled={busy}
-          >
-            {tx("custom.verifySubmit", "Verify")}
-          </Button>
-        </div>
-      </form>
+      <ShakeBox trigger={connect.verification_failed ? `fail-${failNonce}` : false}>
+        <form
+          className="mt-3 space-y-2"
+          aria-labelledby={verificationTitleId}
+          onSubmit={(event) => {
+            event.preventDefault();
+            const code = verificationCode.trim();
+            if (busy || !/^\d+$/.test(code)) return;
+            void poll({ verify_code: code }).then((payload) => {
+              if (!payload) return;
+              if (!isVerificationChallenge(payload)) {
+                setVerificationCode("");
+              } else if (payload.verification_failed) {
+                setFailNonce((count) => count + 1);
+              }
+            });
+          }}
+        >
+          <div id={verificationTitleId} className="text-[12px] font-semibold text-foreground">
+            {tx("custom.verifyTitle", "Verification required")}
+          </div>
+          <p id={verificationMessageId} role={connect.verification_failed ? "alert" : undefined} className="text-[12px] leading-5 text-muted-foreground">
+            <BlurMorph
+              contentKey={connect.verification_failed ? "mismatch" : "prompt"}
+              className="justify-start"
+            >
+              {weixinConnectMessage(connect, tx)}
+            </BlurMorph>
+          </p>
+          <div className="flex gap-2">
+            <Input
+              value={verificationCode}
+              onChange={(event) => setVerificationCode(event.target.value)}
+              required pattern="\s*[0-9]+\s*"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              placeholder={tx("custom.verifyPlaceholder", "Code")}
+              aria-label={tx("custom.verifyPlaceholder", "Code")}
+              aria-describedby={verificationMessageId}
+              className="h-8 max-w-40"
+              aria-invalid={connect.verification_failed || undefined}
+            />
+            <Button
+              type="submit"
+              size="sm"
+              className="h-8 rounded-full px-3 text-[12px] font-semibold"
+              disabled={busy}
+            >
+              {tx("custom.verifySubmit", "Verify")}
+            </Button>
+          </div>
+        </form>
+      </ShakeBox>
     );
   };
 

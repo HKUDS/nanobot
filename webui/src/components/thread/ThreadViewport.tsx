@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import { ArrowDown } from "@/icons";
+import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 
@@ -28,6 +29,8 @@ import {
   type ThreadMotionGeometry,
 } from "@/components/thread/thread-motion";
 import { Button } from "@/components/ui/button";
+import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
+import { useMotionAllowed } from "@/components/ui/motion-primitives";
 import {
   findPromptElement,
   promptTop,
@@ -1469,7 +1472,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
         />
       ) : null}
 
-      {showScrollToBottomButton && (historyWindow || (contentBelowViewport && !navigatingToBottom)) && (
+      {showScrollToBottomButton && (historyWindow || (contentBelowViewport && !navigatingToBottom)) ? (
         <ScrollToBottomGlassButton
           bottom={scrollButtonBottom}
           label={t("thread.scrollToBottom")}
@@ -1481,7 +1484,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
             } else scrollToBottom(true, { force: true });
           }}
         />
-      )}
+      ) : null}
     </div>
   );
 });
@@ -1496,26 +1499,39 @@ function ScrollToBottomGlassButton({
   onClick: () => void;
 }) {
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const motionAllowed = useMotionAllowed();
   useLiquidGlass(buttonRef, { rim: "along", refract: true });
+  const button = (
+    <Button
+      ref={buttonRef}
+      variant="ghost"
+      size="icon"
+      onClick={onClick}
+      className={cn(
+        "liquid-glass-capsule h-9 w-9 rounded-full text-foreground/80",
+        "transition-[color,transform] duration-150 hover:text-foreground",
+        "motion-safe:active:scale-90 motion-reduce:transition-none",
+      )}
+      aria-label={label}
+    >
+      <ArrowDown className="h-4 w-4" />
+    </Button>
+  );
   return (
     <div
       className="absolute left-1/2 z-20 mb-[var(--pane-composer-overlap,0px)] -translate-x-1/2"
       style={{ bottom }}
     >
-      <Button
-        ref={buttonRef}
-        variant="ghost"
-        size="icon"
-        onClick={onClick}
-        className={cn(
-          "liquid-glass-capsule h-9 w-9 rounded-full text-foreground/80",
-          "transition-colors duration-150 hover:text-foreground",
-          "motion-safe:animate-in fade-in-0 zoom-in-95 motion-reduce:transition-none",
-        )}
-        aria-label={label}
-      >
-        <ArrowDown className="h-4 w-4" />
-      </Button>
+      {motionAllowed ? (
+        <motion.div
+          initial={{ scale: 0.85, y: 8, opacity: 0 }}
+          animate={{ scale: 1, y: 0, opacity: 1 }}
+          exit={{ scale: 0.85, y: 8, opacity: 0 }}
+          transition={MOTION_SPRINGS.snappy}
+        >
+          {button}
+        </motion.div>
+      ) : button}
     </div>
   );
 }

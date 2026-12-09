@@ -20,11 +20,13 @@ import {
   floatingPanelTitleClassName,
 } from "@/components/ui/floating-surface";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { DisclosureContent } from "@/components/ui/disclosure";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { HoverHint } from "@/components/ui/hover-hint";
 import { LoadingRing } from "@/components/ui/loading-ring";
+import { RollingNumber, SlideSwap } from "@/components/ui/motion-primitives";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useHasOpenSidebarPanel } from "@/components/ui/sidebar-panel";
 import type { ActiveDialogue } from "@/hooks/use-active-dialogues";
@@ -156,10 +158,10 @@ function FilterSection({ title, options }: {
             opt.checked ? "bg-foreground/[0.05] font-medium text-foreground" : "text-foreground/80 hover:text-foreground",
           )}>
           <span aria-hidden className={cn(
-            "inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[4px] border transition-colors",
+            "inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[4px] border transition-[background-color,border-color,color,transform] duration-150 motion-reduce:transition-none",
             opt.checked ? "border-foreground/70 bg-foreground text-background" : "border-foreground/25 bg-transparent",
           )}>
-            {opt.checked && <Check className="h-2.5 w-2.5" aria-hidden />}
+            {opt.checked && <Check className="h-2.5 w-2.5 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-50 motion-safe:duration-150" aria-hidden />}
           </span>
           <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center" aria-hidden>{opt.icon}</span>
           <span className="min-w-0 flex-1 truncate">{opt.label}</span>
@@ -206,7 +208,7 @@ function ToolbarControls({ controls, tabIndex, mobile = false, showGroupBy = tru
                 aria-label={groupLabel} onPointerDown={(e) => e.stopPropagation()} className={cn(control, sizeClass, "relative",
                   controls.groupBy !== "none" && "bg-foreground/[0.08] text-foreground hover:bg-foreground/[0.11]")}>
                 <GroupByIcon size={13.5} aria-hidden />
-                {controls.groupBy !== "none" && <span aria-hidden className="pointer-events-none absolute right-[2px] top-[2px] h-[5px] w-[5px] rounded-full bg-foreground/75" />}
+                {controls.groupBy !== "none" && <span aria-hidden className="pointer-events-none absolute right-[2px] top-[2px] h-[5px] w-[5px] rounded-full bg-foreground/75 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-50 motion-safe:duration-150" />}
               </button>
             </DropdownMenuTrigger>
           </HoverHint>
@@ -232,7 +234,7 @@ function ToolbarControls({ controls, tabIndex, mobile = false, showGroupBy = tru
               aria-label={filterLabel} onPointerDown={(e) => e.stopPropagation()} className={cn(control, sizeClass, "relative",
                 filterCount > 0 && "bg-[#d97742]/14 text-[#b85620] hover:bg-[#d97742]/20 hover:text-[#9f4716] dark:bg-[#ea8c55]/18 dark:text-[#f29e6d] dark:hover:bg-[#ea8c55]/24 dark:hover:text-[#f7b187]")}>
               <ListFilter size={13.5} aria-hidden />
-              {filterCount > 0 && <span aria-hidden className="pointer-events-none absolute right-[2px] top-[2px] h-[5px] w-[5px] rounded-full bg-[#d97742] dark:bg-[#ea8c55]" />}
+              {filterCount > 0 && <span aria-hidden className="pointer-events-none absolute right-[2px] top-[2px] h-[5px] w-[5px] rounded-full bg-[#d97742] dark:bg-[#ea8c55] motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-50 motion-safe:duration-150" />}
             </button>
           </PopoverTrigger>
         </HoverHint>
@@ -433,11 +435,9 @@ function GroupCascadingRow({
             <ChevronRight className={cn("h-3.5 w-3.5 transition-transform duration-150 ease-out motion-reduce:transition-none", open && "rotate-90")} aria-hidden />
           </button>
         </div>
-        {open ? (
-          <div className="mt-0.5 mb-1 ml-3.5 space-y-0.5 pl-2">
-            {entry.items.map(renderChildButton)}
-          </div>
-        ) : null}
+        <DisclosureContent open={open} className="mt-0.5 mb-1 ml-3.5 space-y-0.5 pl-2">
+          {entry.items.map(renderChildButton)}
+        </DisclosureContent>
       </li>
     );
   }
@@ -492,7 +492,7 @@ function GroupCascadingRow({
             </span>
             <span className="flex shrink-0 items-center gap-1">
               <StatusGlyph reason={entry.reason} />
-              <ChevronRight className="h-3.5 w-3.5 text-muted-foreground/65" aria-hidden />
+              <ChevronRight className="h-3.5 w-3.5 text-muted-foreground/65 transition-transform duration-150 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-safe:group-hover/row:translate-x-0.5 motion-reduce:transition-none" aria-hidden />
             </span>
           </button>
         </PopoverTrigger>
@@ -602,7 +602,7 @@ function GroupRowSummary({ group }: { group: ActiveDialogueGroup }) {
     <span className="min-w-0 flex-1 truncate">{group.label}</span>
     <span className="shrink-0 text-xs font-normal tabular-nums text-muted-foreground">{group.items.length}</span>
     <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center" aria-hidden>
-      <ChevronRight className="h-3.5 w-3.5 text-muted-foreground/65" aria-hidden />
+      <ChevronRight className="h-3.5 w-3.5 text-muted-foreground/65 transition-transform duration-150 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-safe:group-hover/row:translate-x-0.5 motion-reduce:transition-none" aria-hidden />
     </span>
   </>;
 }
@@ -781,7 +781,7 @@ function DimensionGroupCascadingRow({
             data-pane-state={hasActive ? "active" : hasVisible ? "visible" : undefined}
             data-needs-attention={group.kind === "project" && group.needsAttention ? "true" : undefined}
             className={cn(
-              floatingPanelRowClassName, alignedToGrip ? "gap-2 px-1" : "gap-2 px-0 ps-2.5 pe-1",
+              floatingPanelRowClassName, "group/row", alignedToGrip ? "gap-2 px-1" : "gap-2 px-0 ps-2.5 pe-1",
               hasActive ? "bg-foreground/[0.06] font-medium text-foreground" : "text-foreground/85 hover:text-foreground",
               open && !hasActive && "bg-foreground/[0.05] text-foreground",
             )}
@@ -865,7 +865,7 @@ function PanelList({ controls, mobileGroupId, onSelectMobileGroup, alignedToGrip
                 data-pane-state={hasActive ? "active" : hasVisible ? "visible" : undefined}
                 data-needs-attention={group.kind === "project" && group.needsAttention ? "true" : undefined}
                 onClick={() => onSelectMobileGroup?.(group.id)}
-                className={cn(floatingPanelRowClassName, "min-h-11 gap-2",
+                className={cn(floatingPanelRowClassName, "group/row min-h-11 gap-2",
                   hasActive ? "bg-foreground/[0.06] font-medium text-foreground" : "text-foreground/85 hover:text-foreground")}>
                 <GroupRowSummary group={group} />
               </button>
@@ -1034,9 +1034,13 @@ export function ActiveDialoguesPanel({ items, activeKey, visibleKeys, allowAutoP
     : "bg-foreground/45 dark:bg-foreground/50";
   const trigger = <button type="button" ref={triggerRef} data-testid="live-pulse-trigger" aria-label={count}
     className="liquid-glass-capsule host-no-drag inline-flex h-9 items-center gap-1.5 rounded-full ps-2.5 pe-3 text-[12px] font-medium leading-[1.25] text-foreground/80 transition-colors duration-150 hover:text-foreground data-[state=open]:text-foreground lg:ps-3 lg:pe-4">
-    <span aria-hidden className={cn("h-1.5 w-1.5 shrink-0 rounded-full", dot)} />
-    <span className={cn("tabular-nums", !mobile && "lg:hidden")}>{items.length}</span>
-    {!mobile && <span className="hidden max-w-[14rem] truncate tabular-nums lg:inline">{count}</span>}
+    <span aria-hidden className={cn("h-1.5 w-1.5 shrink-0 rounded-full transition-colors duration-200 motion-reduce:transition-none", dot)} />
+    <RollingNumber value={items.length} className={cn(!mobile && "lg:hidden")} />
+    {!mobile && (
+      <span className="hidden max-w-[14rem] truncate tabular-nums lg:inline">
+        <RollingNumber value={count} numericValue={items.length} />
+      </span>
+    )}
   </button>;
 
   // Explicit tab stops keep the desktop popover's actions reachable in WebKit.
@@ -1080,7 +1084,15 @@ export function ActiveDialoguesPanel({ items, activeKey, visibleKeys, allowAutoP
               </>
             )}
           </header>
-          {list}
+          <div className="min-h-0 overflow-x-hidden">
+            <SlideSwap
+              contentKey={mobileGroupId ?? "root"}
+              direction={mobileGroupId ? 1 : -1}
+              className="flex min-h-0 flex-col"
+            >
+              {list}
+            </SlideSwap>
+          </div>
         </DialogContent>
       </Dialog>
     );
