@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 
 import { finishSessionTransition, transitionSession } from "@/components/thread/session-transition";
 
@@ -96,30 +96,37 @@ it("applies and clears data-shell-transition markers for settings and view switc
   expect(document.documentElement).not.toHaveAttribute("data-transition-phase");
 });
 
-it("keeps transition markers alive until in-DOM enter animations finish", async () => {
+it.each([
+  ["switch-view", "stage", "zen-view-in"],
+  ["enter-settings", "stage", "zen-settings-bloom"],
+  ["exit-settings", "stage", "zen-stage-surface"],
+  ["session", "thread-message-viewport", "session-thread-in"],
+  ["session", "thread-empty-region", "session-thread-in"],
+] as const)("%s waits only for the enter animation on the %s", async (kind, target, animationName) => {
   const { captures } = nativeCaptures();
+  const root = document.documentElement;
+  const rootAnimations = vi.spyOn(root, "getAnimations");
+  const surface = document.createElement("div");
+  if (target === "stage") surface.dataset.workspaceStage = "";
+  else surface.className = target;
+  onTestFinished(() => surface.remove());
+
   let finishAnim!: () => void;
-  const animFinished = new Promise<void>(resolve => { finishAnim = resolve; });
-  const originalGetAnimations = Object.getOwnPropertyDescriptor(Element.prototype, "getAnimations");
-  Object.defineProperty(Element.prototype, "getAnimations", {
-    configurable: true,
-    value: () => [{ animationName: "zen-view-in", playState: "running", finished: animFinished }],
-  });
-  try {
-    transitionSession(() => {}, true, "switch-view");
-    captures[0].update();
-    captures[0].finish();
-    await Promise.resolve();
-    expect(document.documentElement).toHaveAttribute("data-shell-transition", "switch-view");
-    expect(document.documentElement).toHaveAttribute("data-transition-phase", "enter");
-    finishAnim();
-    await animFinished;
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(document.documentElement).not.toHaveAttribute("data-shell-transition");
-    expect(document.documentElement).not.toHaveAttribute("data-transition-phase");
-  } finally {
-    if (originalGetAnimations) Object.defineProperty(Element.prototype, "getAnimations", originalGetAnimations);
-    else Reflect.deleteProperty(Element.prototype, "getAnimations");
-  }
+  const finished = new Promise<void>(resolve => { finishAnim = resolve; });
+  const getAnimations = vi.fn(() => [{ animationName, playState: "running", finished }]);
+  Object.defineProperty(surface, "getAnimations", { value: getAnimations });
+
+  transitionSession(() => document.body.append(surface), true, kind);
+  captures[0].update();
+  captures[0].finish();
+  await Promise.resolve();
+  expect(rootAnimations).not.toHaveBeenCalled();
+  expect(getAnimations).toHaveBeenCalledWith();
+  const marker = kind === "session" ? "data-session-transition" : "data-shell-transition";
+  expect(root).toHaveAttribute(marker, kind === "session" ? "" : kind);
+  expect(root).toHaveAttribute("data-transition-phase", "enter");
+
+  finishAnim();
+  await expect.poll(() => root.dataset.transitionPhase).toBeUndefined();
+  expect(root).not.toHaveAttribute(marker);
 });
