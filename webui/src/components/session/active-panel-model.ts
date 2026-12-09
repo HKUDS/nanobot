@@ -122,9 +122,8 @@ export function buildActiveDialogueGroups(
       });
     }
   }
-  // Topics only needs a group row when there is a named project alongside it.
   const general = map.get(NO_PROJECT_KEY);
-  if (general && groups.length > 0) {
+  if (general) {
     groups.push({
       id: `project:${NO_PROJECT_KEY}`,
       kind: "project",

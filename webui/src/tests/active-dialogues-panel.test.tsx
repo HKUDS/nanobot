@@ -188,7 +188,7 @@ it("groups by project or status via cascading submenus, preserves identical titl
   }
 });
 
-it.each([false, true])("opens standalone topics directly without clearing project grouping (mobile=%s)", async (mobile) => {
+it.each([false, true])("keeps the Topics group even without any named projects (mobile=%s)", async (mobile) => {
   const user = userEvent.setup();
   const p = props();
   localStorage.setItem("nanobot-webui.active-dialogues-panel", JSON.stringify({ pinned: false, groupBy: "project" }));
@@ -196,7 +196,7 @@ it.each([false, true])("opens standalone topics directly without clearing projec
   await user.click(trigger());
   const dialog = within(screen.getByRole("dialog", { name: label("title") }));
   const list = within(dialog.getByRole("list"));
-  expect(list.getAllByRole("button")).toEqual([list.getByRole("button", { name: /Report/ }), list.getByRole("button", { name: /Review/ })]);
+  expect(list.getAllByRole("button")).toEqual([list.getByRole("button", { name: `${topicsLabel()} 2` })]);
   expect(groupTrigger()).toHaveAttribute("data-group-by", "project");
 
   const projectItem: ActiveDialogue = { key: "release", title: "Release", reason: "recent", projectName: "Core" };
@@ -205,11 +205,10 @@ it.each([false, true])("opens standalone topics directly without clearing projec
   const topics = list.getByRole("button", { name: `${topicsLabel()} 2` });
   await user.click(topics);
 
-  // If the last named project leaves while Topics is open, return to the root, not a stale submenu.
+  // Removing the last named project doesn't interrupt navigation inside Topics.
   view.rerender(<ActiveDialoguesPanel {...p} mobile={mobile} />);
-  expect(screen.queryByTestId("active-dialogues-mobile-back")).toBeNull();
-  expect(screen.queryByTestId("active-dialogue-dimension-menu-project:")).toBeNull();
-  await user.click(list.getByRole("button", { name: /Review/ }));
+  const topicList = mobile ? dialog.getByRole("list", { name: topicsLabel() }) : screen.getByTestId("active-dialogue-dimension-menu-project:");
+  await user.click(within(topicList).getByRole("button", { name: /Review/ }));
   expect(p.onSelectSession).toHaveBeenCalledWith("b");
 });
 
@@ -314,7 +313,7 @@ it("filters independently with same-dimension union, cross-dimension intersectio
   await chooseGroupBy(user, label("groupByProject"));
   await user.click(filterTrigger());
   await toggleFilter(user, label("project"), new RegExp(topicsLabel()));
-  expect(within(list).getAllByRole("button")).toEqual([within(list).getByRole("button", { name: "Inbox scratch" })]);
+  expect(within(list).getAllByRole("button")).toEqual([within(list).getByRole("button", { name: `${topicsLabel()} 1` })]);
   await toggleFilter(user, label("project"), /Beacon/);
   await toggleFilter(user, label("project"), new RegExp(topicsLabel()));
   expect(within(list).getAllByRole("button")).toEqual([within(list).getByRole("button", { name: /Beacon 2/ })]);
