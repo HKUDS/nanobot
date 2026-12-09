@@ -2,9 +2,10 @@ import sqlite3
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from agent.session_helpers import attach_delivery_router
 
 from nanobot.agent.tools.context import RequestContext, request_context
-from nanobot.agent.turn_delivery import TurnDeliveryFactory
+from nanobot.agent.turn_events import TurnEventEmitter
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.outbound_events import (
     GoalStatusEvent,
@@ -225,13 +226,14 @@ async def test_turn_retry_cause_survives_only_actual_exhaustion(tmp_path) -> Non
         case_dir = tmp_path / f"case_{idx}"
         case_dir.mkdir()
         bus = MessageBus()
+        attach_delivery_router(bus)
         coordinator = wth.WebuiTurnCoordinator(bus=bus, sessions=SessionManager(case_dir))
         with coordinator.connected():
             msg = InboundMessage(
                 channel="websocket", sender_id="user", chat_id="chat-retry", content="hello",
                 metadata={"webui": True, "webui_turn_id": "turn-1"},
             )
-            delivery = TurnDeliveryFactory(bus).create(msg, msg.session_key)
+            delivery = TurnEventEmitter.for_turn(bus, msg, msg.session_key)
             for state in states:
                 await delivery.events.emit(RetryStatusEvent(
                     state=state, attempt=4, max_attempts=4, error_kind="connection",

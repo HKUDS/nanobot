@@ -77,7 +77,7 @@ def test_import_boundary_rules_reject_forbidden_dependencies() -> None:
         ("nanobot.session.manager", "session-storage"),
         ("nanobot.session.recovery", "session-storage"),
         ("nanobot.security.workspace_policy", "security-primitives"),
-        ("nanobot.agent.turn_delivery", "core-execution"),
+        ("nanobot.agent.turn_events", "core-execution"),
         ("nanobot.channels.notification_routes", "channel-routing-contracts"),
         ("nanobot.config.schema", "configuration-contracts"),
         ("nanobot.agent.tools.cli_apps_config", "tool-configuration-contracts"),
@@ -134,10 +134,15 @@ def test_allowed_runtime_and_configuration_dependencies() -> None:
         ("nanobot.cli.gateway_runtime", "from nanobot.agent.loop import AgentLoop"),
         ("nanobot.channels.websocket.runtime", "from nanobot.webui import inbound_commands"),
         ("nanobot.agent.tools.cli_apps_config", "from nanobot.config_base import Base"),
-        ("nanobot.agent.turn_delivery", "from nanobot.channels.notification_routes import notification_metadata"),
     ]
     for module, source in allowed_cases:
         assert find_violations(source, module) == [], f"{module}: {source}"
+    assert find_violations(
+        "from nanobot.channels.notification_routes import notification_metadata",
+        "nanobot.agent.turn_events",
+    ) == [
+        Violation("core-execution", "nanobot.channels.notification_routes.notification_metadata", 1),
+    ]
 
 
 def test_cli_reports_violations_and_accepts_valid_config_imports(tmp_path: Path) -> None:
@@ -163,8 +168,8 @@ def test_cli_reports_violations_and_accepts_valid_config_imports(tmp_path: Path)
         ),
         (
             "nanobot/channels/notification_routes.py",
-            "from nanobot.agent.turn_delivery import TurnRoute",
-            "channel-routing-contracts", "nanobot.agent.turn_delivery.TurnRoute", 1,
+            "from nanobot.channels.delivery_router import TurnRoute",
+            "channel-routing-contracts", "nanobot.channels.delivery_router.TurnRoute", 1,
         ),
         ("nanobot/security/__init__.py", "from ..cli import gateway", "security-primitives", "nanobot.cli.gateway", 1),
         (

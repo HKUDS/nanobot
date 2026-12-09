@@ -13,6 +13,7 @@ from nanobot.agent.context import TranscriptInput
 from nanobot.agent.loop import AgentLoop, TurnContext, TurnKind
 from nanobot.agent.tools.context import RequestContext
 from nanobot.agent.tools.filesystem import ReadFileTool
+from nanobot.agent.turn_events import TurnEventEmitter
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.queue import MessageBus
 from nanobot.providers.base import LLMResponse
@@ -41,7 +42,7 @@ def _turn_context(loop: AgentLoop, msg: InboundMessage) -> TurnContext:
         turn_id="turn-1",
         runtime=loop.llm_runtime(),
         kind=TurnKind.USER,
-        delivery=loop.turn_delivery_factory.create(msg, f"{msg.channel}:{msg.chat_id}"),
+        delivery=TurnEventEmitter.for_turn(loop.bus, msg, f"{msg.channel}:{msg.chat_id}"),
     )
 
 

@@ -20,10 +20,11 @@ from nanobot.agent.memory import MemoryStore
 from nanobot.agent.subagent import SubagentManager
 from nanobot.agent.tools.mcp_metadata import MCPRuntimeSnapshot
 from nanobot.agent.tools.registry import ToolRegistry
-from nanobot.agent.turn_delivery import TurnDeliveryFactory
+from nanobot.agent.turn_events import TurnEventEmitter
 from nanobot.bus.events import InboundMessage, OutboundMessage
 from nanobot.bus.outbound_events import TurnFailureNotice
 from nanobot.bus.queue import MessageBus
+from nanobot.channels.delivery_router import SessionDeliveryRouter
 from nanobot.cli import commands as cli_commands
 from nanobot.cli import gateway_runtime as cli_gateway_runtime
 from nanobot.cli import provider as provider_commands
@@ -3023,6 +3024,7 @@ def test_gateway_local_trigger_queue_submits_agent_turns(monkeypatch, tmp_path: 
 
         async def _fake_run_local_trigger_queue(**kwargs):
             seen["local_trigger_queue_kwargs"] = kwargs
+            seen["delivery_router"] = bus.delivery_port
             raise _StopGatewayError("stop")
 
         with monkeypatch.context() as mp:
@@ -3060,29 +3062,39 @@ def test_gateway_local_trigger_queue_submits_agent_turns(monkeypatch, tmp_path: 
             assert kwargs["submit_turn"] is agent.submit_automation_turn
             assert kwargs["is_channel_enabled"]("websocket") is True
             assert kwargs["is_channel_enabled"]("telegram") is False
-            turn_delivery_factory = agent_kwargs["turn_delivery_factory"]
-            assert isinstance(turn_delivery_factory, TurnDeliveryFactory)
-            assert turn_delivery_factory.bus is bus
+            assert "turn_delivery_factory" not in agent_kwargs
+            assert bus.delivery_port is None
+            router = seen["delivery_router"]
+            assert isinstance(router, SessionDeliveryRouter)
+            assert router.bus is bus
             assert seen["cron_reconciliation"] == ["remove:dream", "remove:heartbeat", "status"]
-            websocket_delivery = turn_delivery_factory.create(
-                InboundMessage(
-                    channel="websocket", sender_id="user", chat_id="chat", content="Hello",
-                    metadata={"webui": True, "webui_turn_id": "turn-1"},
-                ),
-                "websocket:chat",
-            )
-            assert websocket_delivery.route.turn_id == "turn-1"
-            assert websocket_delivery.route.metadata["_websocket_turn_owner"]
-            slack_delivery = turn_delivery_factory.create(
-                InboundMessage(channel="system", sender_id="subagent", chat_id="slack:C1", content="Done"),
-                "slack:C1:1234.5678",
-            )
-            assert slack_delivery.route.metadata["slack"] == {"thread_ts": "1234.5678"}
-            session_metadata: dict[str, object] = {}
-            slack_delivery.remember_session_route(session_metadata)
-            assert session_metadata["_compaction_route"] == {
-                "channel": "slack", "chat_id": "C1", "metadata": {"slack": {"thread_ts": "1234.5678"}},
-            }
+            with router.connected():
+                websocket_turn = TurnEventEmitter.for_turn(
+                    bus,
+                    InboundMessage(
+                        channel="websocket", sender_id="user", chat_id="chat", content="Hello",
+                        metadata={"webui": True, "webui_turn_id": "turn-1"},
+                    ),
+                    "websocket:chat",
+                )
+                websocket_route = router.get_turn_route(websocket_turn.run_id)
+                assert websocket_route is not None
+                assert websocket_route.turn_id == "turn-1"
+                assert websocket_route.metadata["_websocket_turn_owner"]
+                slack_turn = TurnEventEmitter.for_turn(
+                    bus,
+                    InboundMessage(channel="system", sender_id="subagent", chat_id="slack:C1", content="Done"),
+                    "slack:C1:1234.5678",
+                )
+                slack_route = router.get_turn_route(slack_turn.run_id)
+                assert slack_route is not None
+                assert slack_route.metadata["slack"] == {"thread_ts": "1234.5678"}
+                slack_turn.remember_session_route()
+                stored = router.route_store.primary_route("slack:C1:1234.5678")
+                assert stored is not None
+                assert (stored.channel, stored.chat_id, stored.metadata) == (
+                    "slack", "C1", {"slack": {"thread_ts": "1234.5678"}},
+                )
 
 
 def test_gateway_health_endpoint_binds_and_serves_expected_responses(

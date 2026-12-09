@@ -210,7 +210,11 @@ class TestMessageToolSuppressLogic:
         msg = InboundMessage(channel=channel, sender_id="user", chat_id="chat", content="Start")
         completed: list[TurnCompleted] = []
         loop.bus.subscribe(completed.append, TurnCompleted)
-        delivery = loop.turn_delivery_factory.create(msg, msg.session_key)
+        from nanobot.agent.turn_events import TurnEventEmitter
+
+        delivery = TurnEventEmitter.for_turn(
+            loop.bus, msg, msg.session_key, runtime_event_publisher=loop.runtime_event_publisher,
+        )
         with WebuiTurnCoordinator(loop.bus, loop.sessions).connected():
             result = await loop._process_message(msg, delivery=delivery)
             await delivery.complete(result, publish_completion=True)

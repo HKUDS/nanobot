@@ -2,8 +2,9 @@ import asyncio
 from dataclasses import dataclass
 
 import pytest
+from agent.session_helpers import attach_delivery_router
 
-from nanobot.agent.turn_delivery import TurnDeliveryFactory, TurnRoute
+from nanobot.agent.turn_events import TurnEventEmitter
 from nanobot.bus.events import InboundMessage, OutboundMessage
 from nanobot.bus.notification_delivery import NOTIFICATION_AUDIENCES
 from nanobot.bus.outbound_events import (
@@ -13,6 +14,7 @@ from nanobot.bus.outbound_events import (
     StreamEndEvent,
 )
 from nanobot.bus.queue import MessageBus
+from nanobot.channels.delivery_router import TurnRoute
 from nanobot.events import AgentEvent, ContextCompactionEvent, EventSink, RetryWaitEvent
 from nanobot.utils.progress_events import output_events
 from nanobot.webui.outbound_wire import project_notification
@@ -33,7 +35,9 @@ async def test_event_sink_and_scoped_delivery_lifecycle():
 
     # Scoped output preserves routing, origin metadata, and stream segment ownership.
     bus = MessageBus()
-    delivery = TurnDeliveryFactory(bus).create(
+    attach_delivery_router(bus)
+    delivery = TurnEventEmitter.for_turn(
+        bus,
         InboundMessage(
             channel="websocket",
             sender_id="u",
@@ -68,7 +72,9 @@ async def test_event_sink_and_scoped_delivery_lifecycle():
 
     # Consumer capability survives callback adaptation.
     bus2 = MessageBus()
-    quiet = TurnDeliveryFactory(bus2, lambda *_: TurnRoute("websocket", "chat")).create(
+    attach_delivery_router(bus2, route_policy=lambda *_: TurnRoute("websocket", "chat"))
+    quiet = TurnEventEmitter.for_turn(
+        bus2,
         InboundMessage(channel="system", sender_id="job", chat_id="websocket:chat", content=""),
         "websocket:chat",
     )
@@ -90,8 +96,10 @@ async def test_event_sink_and_scoped_delivery_lifecycle():
 
     # Scope snapshots route metadata and queues events in order even if caller mutates input dict.
     bus3 = MessageBus()
+    attach_delivery_router(bus3)
     metadata = {"slack": {"thread_ts": "original"}}
-    delivery3 = TurnDeliveryFactory(bus3).create(
+    delivery3 = TurnEventEmitter.for_turn(
+        bus3,
         InboundMessage(channel="slack", sender_id="u", chat_id="chat", content="", metadata=metadata),
         "slack:chat",
     )
@@ -113,7 +121,9 @@ async def test_event_audience_and_compaction_delivery(monkeypatch):
         attempt: int = 1
 
     bus = MessageBus()
-    delivery = TurnDeliveryFactory(bus).create(
+    attach_delivery_router(bus)
+    delivery = TurnEventEmitter.for_turn(
+        bus,
         InboundMessage(channel="websocket", sender_id="u", chat_id="chat", content=""),
         "websocket:chat",
     )
@@ -130,7 +140,9 @@ async def test_event_audience_and_compaction_delivery(monkeypatch):
 
     # Background scope keeps retry quiet while still delivering compaction events.
     bg_bus = MessageBus()
-    bg_delivery = TurnDeliveryFactory(bg_bus, lambda *_: TurnRoute("websocket", "chat")).create(
+    attach_delivery_router(bg_bus, route_policy=lambda *_: TurnRoute("websocket", "chat"))
+    bg_delivery = TurnEventEmitter.for_turn(
+        bg_bus,
         InboundMessage(channel="system", sender_id="job", chat_id="websocket:chat", content=""),
         "websocket:chat",
     )
@@ -143,7 +155,9 @@ async def test_event_audience_and_compaction_delivery(monkeypatch):
     # Automatic and manual compaction events are delivered across all channel types.
     for channel in ("websocket", "cli", "slack", "custom"):
         ch_bus = MessageBus()
-        ch_delivery = TurnDeliveryFactory(ch_bus).create(
+        attach_delivery_router(ch_bus)
+        ch_delivery = TurnEventEmitter.for_turn(
+            ch_bus,
             InboundMessage(channel=channel, sender_id="u", chat_id="chat", content=""),
             f"{channel}:chat",
         )

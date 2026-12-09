@@ -715,7 +715,13 @@ async def test_early_user_turn_persistence_media_routes_dedup_and_usage(tmp_path
         assert public_history_message(persisted.messages[0])["content"] == "persist me"
         assert persisted.metadata.get(AgentLoop._PENDING_USER_TURN_KEY) is True
         assert persisted.updated_at >= persisted.created_at
-        assert persisted.metadata["_compaction_route"] == {"channel": "feishu", "chat_id": "oc_123", "metadata": {}}
+        assert "_compaction_route" not in persisted.metadata
+        from nanobot.channels.delivery_router import SessionDeliveryRouter
+
+        assert isinstance(loop1.bus.delivery_port, SessionDeliveryRouter)
+        saved_route = loop1.bus.delivery_port.route_store.primary_route("feishu:oc_123")
+        assert saved_route is not None
+        assert (saved_route.channel, saved_route.chat_id, saved_route.metadata) == ("feishu", "oc_123", {})
 
         # 2. Persists media paths for text+media and media-only turns
         img_a = tmp_path / "uuid-1.png"

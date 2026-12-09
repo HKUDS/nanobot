@@ -192,33 +192,42 @@ class RuntimeEventPublisher:
 
     async def session_turn_started(
         self,
-        msg: InboundMessage,
-        session_key: str,
+        msg: InboundMessage | None = None,
+        session_key: str = "",
+        *,
+        context: RuntimeEventContext | None = None,
     ) -> None:
-        await self.bus.publish(SessionTurnStarted(context=self._inbound_context(msg, session_key)))
+        event_context = context if context is not None else self._inbound_context(self._require_msg(msg), session_key)
+        await self.bus.publish(SessionTurnStarted(context=event_context))
 
     async def turn_runtime_admitted(
         self,
-        msg: InboundMessage,
-        session_key: str,
-        runtime: LLMRuntime,
-        *, run_id: str | None = None,
+        msg: InboundMessage | None = None,
+        session_key: str = "",
+        runtime: LLMRuntime | None = None,
+        *,
+        run_id: str | None = None,
+        context: RuntimeEventContext | None = None,
     ) -> None:
         """Record and publish the runtime selected for one turn."""
-        self.record_turn_runtime(session_key, runtime, run_id=run_id)
-        await self.bus.publish(TurnRuntimeAdmitted(context=self._inbound_context(msg, session_key), runtime=runtime))
+        assert runtime is not None
+        event_context = context if context is not None else self._inbound_context(self._require_msg(msg), session_key)
+        self.record_turn_runtime(event_context.session_key, runtime, run_id=run_id)
+        await self.bus.publish(TurnRuntimeAdmitted(context=event_context, runtime=runtime))
 
     async def run_status_changed(
         self,
-        msg: InboundMessage,
-        session_key: str,
-        status: str,
+        msg: InboundMessage | None = None,
+        session_key: str = "",
+        status: str = "",
         *,
         started_at: float | None = None,
+        context: RuntimeEventContext | None = None,
     ) -> None:
+        event_context = context if context is not None else self._inbound_context(self._require_msg(msg), session_key)
         await self.bus.publish(
             TurnRunStatusChanged(
-                context=self._inbound_context(msg, session_key),
+                context=event_context,
                 status=status,
                 started_at=started_at,
             )
@@ -231,10 +240,12 @@ class RuntimeEventPublisher:
         *,
         turn_id: str,
         attributes: dict[str, Any] | None = None,
+        context: RuntimeEventContext | None = None,
     ) -> None:
+        event_context = context if context is not None else self._inbound_context(msg, session_key, attributes)
         await self.bus.publish(
             SessionTurnPersisted(
-                context=self._inbound_context(msg, session_key, attributes),
+                context=event_context,
                 turn_id=turn_id,
                 sender_id=msg.sender_id,
             )
@@ -243,10 +254,11 @@ class RuntimeEventPublisher:
     async def turn_completed(
         self,
         *,
-        channel: str,
-        chat_id: str,
-        session_key: str,
-        metadata: dict[str, Any] | None,
+        channel: str = "",
+        chat_id: str = "",
+        session_key: str = "",
+        metadata: dict[str, Any] | None = None,
+        context: RuntimeEventContext | None = None,
         outcome: str = "completed",
         failure_kind: str | None = None,
         failure_error_kind: str | None = None,
@@ -254,11 +266,15 @@ class RuntimeEventPublisher:
         failure_message: str | None = None,
         run_id: str | None = None,
     ) -> None:
-        context = self._context(channel=channel, chat_id=chat_id, session_key=session_key, metadata=metadata)
-        facts = self._turns.pop((session_key, run_id), None) or _TurnFacts()
+        event_context = (
+            context
+            if context is not None
+            else self._context(channel=channel, chat_id=chat_id, session_key=session_key, metadata=metadata)
+        )
+        facts = self._turns.pop((event_context.session_key, run_id), None) or _TurnFacts()
         await self.bus.publish(
             TurnCompleted(
-                context=context,
+                context=event_context,
                 latency_ms=facts.latency_ms,
                 runtime=facts.runtime,
                 usage=facts.usage,
@@ -270,6 +286,12 @@ class RuntimeEventPublisher:
                 failure_message=failure_message,
             )
         )
+
+    @staticmethod
+    def _require_msg(msg: InboundMessage | None) -> InboundMessage:
+        if msg is None:
+            raise ValueError("Either msg or context must be provided")
+        return msg
 
     def runtime_model_changed(self, model: str, model_preset: str | None) -> None:
         self.bus.publish_nowait(

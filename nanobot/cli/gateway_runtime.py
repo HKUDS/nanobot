@@ -86,7 +86,7 @@ async def _deliver_to_channel(
     )
     key = session_key or (raw_key if isinstance(raw_key, str) else None)
     if msg.channel == "websocket":
-        from nanobot.agent.turn_delivery import TurnRoute
+        from nanobot.channels.delivery_router import TurnRoute
         from nanobot.session.display_history import HISTORY_GENERATION_METADATA_KEY
         from nanobot.session.webui_turns import WebuiTurnRoutePolicy
         from nanobot.webui.session_identity import webui_display_session_key
@@ -474,9 +474,14 @@ def _run_claimed_gateway(
 ) -> None:
     from nanobot.agent.model_presets import load_model_preset_catalog
     from nanobot.agent.tools.message import MessageTool
-    from nanobot.agent.turn_delivery import TurnDeliveryFactory
     from nanobot.bus.queue import MessageBus
+    from nanobot.channels.delivery_router import (
+        CliDeliveryPolicy,
+        DefaultChannelDeliveryPolicy,
+        SessionDeliveryRouter,
+    )
     from nanobot.channels.manager import ChannelManager
+    from nanobot.channels.route_store import SessionRouteStore
     from nanobot.config.watcher import watch_config_file
     from nanobot.cron.bound_runner import run_bound_cron_job
     from nanobot.cron.service import CronJobSkippedError, CronService
@@ -603,11 +608,21 @@ def _run_claimed_gateway(
     cron = CronService(cron_store_path, admission=bus.admission)
     trigger_store = LocalTriggerStore(config.workspace_path, gateway_workspace=gateway_instance.workspace)
 
+    delivery_data_dir = (
+        config.runtime_data_dir
+        or Path(config_path).expanduser().resolve(strict=False).parent
+    )
+    route_store = SessionRouteStore(delivery_data_dir / "delivery" / "routes.sqlite3")
     webui_route_policy = WebuiTurnRoutePolicy(session_manager)
-    turn_delivery_factory = TurnDeliveryFactory(
+    delivery_router = SessionDeliveryRouter(
         bus,
-        route_policy=webui_route_policy,
-        route_admission=webui_route_policy.admit,
+        route_store=route_store,
+        policies=[
+            webui_route_policy,
+            CliDeliveryPolicy(),
+            DefaultChannelDeliveryPolicy(),
+        ],
+        legacy_session_metadata=getattr(session_manager.state, "peek_metadata", None),
     )
 
     tools = ToolRegistry()
@@ -628,7 +643,6 @@ def _run_claimed_gateway(
         session_manager=session_manager,
         provider_snapshot_loader=_load_gateway_provider_snapshot,
         preset_catalog_loader=load_model_preset_catalog,
-        turn_delivery_factory=turn_delivery_factory,
         local_trigger_store=trigger_store,
         hooks=[_MCPReadinessHook(mcp_provider)],
         hook_factories=[create_file_edit_activity_hook, create_context_source_hook],
@@ -1163,7 +1177,7 @@ def _run_claimed_gateway(
                 startup_gate.close()
                 restore_shutdown_handlers()
 
-    with webui_turn_coordinator.connected():
+    with delivery_router.connected(), webui_turn_coordinator.connected():
         if health_server_enabled:
             gateway_runtime.publish_health_host(
                 health_host,

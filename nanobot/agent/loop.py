@@ -43,11 +43,11 @@ from nanobot.agent.tools.file_state import FileStateStore, bind_file_states, res
 from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.agent.tools.runtime_control import AgentRuntimeControl
 from nanobot.agent.tools.tool_search import mcp_server_directory, tool_view
-from nanobot.agent.turn_delivery import (
-    TurnDelivery,
-    TurnDeliveryFactory,
+from nanobot.agent.turn_events import (
+    TurnEventEmitter,
+    delivery_port_for,
+    session_event_sink,
 )
-from nanobot.agent.turn_delivery import TurnRoute as TurnRoute
 from nanobot.agent.turn_hooks import AgentTurnHookSpec, build_agent_turn_hook
 from nanobot.bus.events import (
     INBOUND_META_MODEL_OPTIONS,
@@ -63,6 +63,7 @@ from nanobot.bus.outbound_events import (
     StreamEndEvent,
 )
 from nanobot.bus.queue import MessageBus
+from nanobot.bus.runtime_events import RuntimeEventPublisher
 from nanobot.command import CommandContext, CommandRouter
 from nanobot.command.builtin import register_core_commands
 from nanobot.command.results import as_text_message, message_text
@@ -157,7 +158,7 @@ class TurnContext:
     turn_id: str
     runtime: LLMRuntime | None
     kind: TurnKind
-    delivery: TurnDelivery
+    delivery: TurnEventEmitter
     original_user_text: str | None = None
     session: Session | None = None
 
@@ -291,7 +292,6 @@ class AgentLoop:
         cron_service: CronService | None = None,
         hooks: list[AgentHook] | None = None,
         hook_factories: list[AgentTurnHookFactory] | None = None,
-        turn_delivery_factory: TurnDeliveryFactory | None = None,
         runtime_model_publisher: Callable[[str, str | None], None] | None = None,
         restart_mode: str = "auto",
         local_trigger_store: LocalTriggerStore | None = None,
@@ -302,13 +302,7 @@ class AgentLoop:
         self.bus = bus
         self.execution_policy: ExecutionPolicy | None = None
         self._recovery_admission = recovery_admission
-        if turn_delivery_factory is not None:
-            if turn_delivery_factory.bus is not bus:
-                raise ValueError("turn delivery factory must use the agent message bus")
-            self.turn_delivery_factory = turn_delivery_factory
-        else:
-            self.turn_delivery_factory = TurnDeliveryFactory(bus)
-        self.runtime_event_publisher = self.turn_delivery_factory.runtime_event_publisher
+        self.runtime_event_publisher = RuntimeEventPublisher(bus)
         self.settings_store = SettingsStore.from_defaults(settings, restart_mode=restart_mode)
         self._runtime_model_publisher = runtime_model_publisher
         self.context = context_builder
@@ -409,7 +403,6 @@ class AgentLoop:
         local_trigger_store: LocalTriggerStore | None = None,
         hooks: list[AgentHook] | None = None,
         hook_factories: list[AgentTurnHookFactory] | None = None,
-        turn_delivery_factory: TurnDeliveryFactory | None = None,
         runtime_model_publisher: Callable[[str, str | None], None] | None = None,
         recovery_admission: RecoveryAdmission | None = None,
         builtin_assembly: Callable[[SessionManager, MessageBus, ToolRegistry, CommandRouter], ExecutionPolicy] | None = None,
@@ -430,7 +423,7 @@ class AgentLoop:
             runtime_resolver=runtime_resolver, session_manager=session_manager, tool_registry=tool_registry,
             settings=config.agents.defaults, tools_config=config.tools, network_config=config.network,
             restart_mode=config.gateway.restart_mode,
-            hooks=hooks, hook_factories=hook_factories, turn_delivery_factory=turn_delivery_factory,
+            hooks=hooks, hook_factories=hook_factories,
             runtime_model_publisher=runtime_model_publisher, recovery_admission=recovery_admission,
             cron_service=cron_service, local_trigger_store=local_trigger_store, builtin_assembly=builtin_assembly,
             provider_snapshot_loader=provider_snapshot_loader,
@@ -700,7 +693,7 @@ class AgentLoop:
         assert ctx.session is not None
         origin: RequestOrigin = {
             "message_id": ctx.msg.metadata.get("message_id"),
-            "turn_id": ctx.delivery.route.turn_id or ctx.turn_id,
+            "turn_id": ctx.delivery.binding.public_turn_id or ctx.turn_id,
         }
         if turn_continuation.internal_continuation_inbound(ctx.msg.metadata):
             origin = request_origin_from_metadata(ctx.msg.metadata) or origin
@@ -714,8 +707,8 @@ class AgentLoop:
                     expected_generation=ctx.session.generation,
                 )
         return RequestContext(
-            channel=ctx.delivery.route.channel,
-            chat_id=ctx.delivery.route.chat_id,
+            channel=ctx.delivery.binding.channel,
+            chat_id=ctx.delivery.binding.chat_id,
             message_id=origin["message_id"],
             session_key=ctx.session_key,
             session_generation=ctx.session.generation,
@@ -817,7 +810,12 @@ class AgentLoop:
             if isinstance(result, InboundMessage):
                 await self._enqueue_session_message(result)
             elif result is not None:
-                await self.bus.publish_outbound(result)
+                await TurnEventEmitter.emit_inline_reply(
+                    self.bus,
+                    ctx.key,
+                    result,
+                    session_generation=msg.session_generation,
+                )
                 if ctx.after_reply:
                     ctx.after_reply()
 
@@ -923,16 +921,17 @@ class AgentLoop:
         session = self.sessions.state.peek_header(session_key)
         if session is None:
             return NO_EVENTS
-        return self.turn_delivery_factory.session_events(
-            session_key, session.metadata, generation=session.generation,
+        return session_event_sink(
+            self.bus,
+            session_key,
+            generation=session.generation,
         )
 
     def _remember_session_route(
         self,
-        session: Session,
         msg: InboundMessage,
         *,
-        delivery: TurnDelivery,
+        delivery: TurnEventEmitter,
         is_user_turn: bool,
     ) -> None:
         if (
@@ -944,7 +943,7 @@ class AgentLoop:
         _, automation_metadata = automation_history_overrides(msg.metadata)
         if automation_metadata:
             return
-        delivery.remember_session_route(session.metadata)
+        delivery.remember_session_route()
 
     async def _prepare_injected_input(
         self,
@@ -980,7 +979,10 @@ class AgentLoop:
         metadata = message.metadata if isinstance(metadata_value, dict) else {}
         if message.is_user_input:
             active_session_key = session.key if session is not None else request.session_key
-            route = self.turn_delivery_factory.input_route(message, active_session_key or message.session_key)
+            route = delivery_port_for(self.bus).input_route_info(
+                message,
+                active_session_key or message.session_key,
+            )
             # Replies only go to the entry that started the turn; leave inputs from
             # another channel or destination for the FIFO worker as a separate turn.
             if (route.channel, route.chat_id) != (request.channel, request.chat_id):
@@ -1349,8 +1351,11 @@ class AgentLoop:
                         key = msg.session_key
                         logger.warning("Session input rejected for {}: {}", key, exc)
                         if msg.is_user_input:
-                            delivery = self.turn_delivery_factory.unrouted(msg, key)
-                            await delivery.fail(publish_completion=key not in self._pending_queues)
+                            delivery = self._create_turn_emitter(msg, key, unrouted=True)
+                            try:
+                                await delivery.fail(publish_completion=key not in self._pending_queues)
+                            finally:
+                                delivery.release()
         finally:
             await self.aclose()
 
@@ -1500,8 +1505,11 @@ class AgentLoop:
         for item in pending.drain():
             self._automation_turns.complete(item, error=error)
             if item.channel != "system" and self.commands.requires_session_queue(command_text(item)):
-                delivery = self.turn_delivery_factory.unrouted(item, session_key)
-                await delivery.complete(None, publish_completion=True)
+                delivery = self._create_turn_emitter(item, session_key, unrouted=True)
+                try:
+                    await delivery.complete(None, publish_completion=True)
+                finally:
+                    delivery.release()
 
     async def _dispatch_one(
         self,
@@ -1521,7 +1529,7 @@ class AgentLoop:
         lock = self._get_session_lock(session_key)
         gate = self._concurrency_gate or nullcontext()
 
-        delivery = self.turn_delivery_factory.unrouted(msg, session_key)
+        delivery = self._create_turn_emitter(msg, session_key, unrouted=True)
         processing = False
         skip_idle = False
         try:
@@ -1546,7 +1554,8 @@ class AgentLoop:
                         skip_idle = True
                         return
                     processing = True
-                    delivery = self.turn_delivery_factory.create(
+                    delivery.release()
+                    delivery = self._create_turn_emitter(
                         msg,
                         session_key,
                         enable_stream=True,
@@ -1587,11 +1596,11 @@ class AgentLoop:
                         or self._preserve_inflight_turns_on_shutdown
                     ):
                         raise exc
-                    generation = delivery.delivery_message.session_generation
+                    generation = delivery.session_generation
                     try:
                         session = await self.sessions.state.read_replay(session_key)
                         if session is None or (generation is not None and session.generation != generation):
-                            self.runtime_event_publisher.clear_turn(session_key, run_id=delivery.run_id)
+                            delivery.release()
                             skip_idle = True
                             raise exc
                         restore_runtime_checkpoint(session)
@@ -1600,7 +1609,7 @@ class AgentLoop:
                     except SessionConflictError:
                         current = await self.sessions.state.read_header(session_key)
                         if current is None or (generation is not None and current.generation != generation):
-                            self.runtime_event_publisher.clear_turn(session_key, run_id=delivery.run_id)
+                            delivery.release()
                             skip_idle = True
                             raise asyncio.CancelledError() from None
                         logger.opt(exception=log_content).debug(
@@ -1616,9 +1625,9 @@ class AgentLoop:
                 except Exception as exc:
                     if isinstance(exc, SessionConflictError):
                         current = await self.sessions.state.read_header(session_key)
-                        generation = delivery.delivery_message.session_generation
+                        generation = delivery.session_generation
                         if current is None or (generation is not None and current.generation != generation):
-                            self.runtime_event_publisher.clear_turn(session_key, run_id=delivery.run_id)
+                            delivery.release()
                             skip_idle = True
                             return
                     logger.opt(exception=log_content).error(
@@ -1632,6 +1641,8 @@ class AgentLoop:
                 finally:
                     if (processing or delivery.completed) and not skip_idle:
                         await delivery.idle()
+                    else:
+                        delivery.release()
         finally:
             if (
                 recovery_task_registered
@@ -1750,7 +1761,7 @@ class AgentLoop:
         hook_factories: list[AgentTurnHookFactory] | None = None,
         tools: ToolRegistry | None = None,
         runtime: LLMRuntime | None = None,
-        delivery: TurnDelivery | None = None,
+        delivery: TurnEventEmitter | None = None,
         on_runtime_admitted: Callable[[LLMRuntime], Awaitable[None]] | None = None,
         attributes: Mapping[str, Any] | None = None,
         session: Session | None = None,
@@ -1776,8 +1787,9 @@ class AgentLoop:
             session is None or session.generation != msg.session_generation
         ):
             raise RuntimeError("required session generation was replaced")
+        owns_delivery = delivery is None
         if delivery is None:
-            delivery = self.turn_delivery_factory.create(msg, key)
+            delivery = self._create_turn_emitter(msg, key)
         elif delivery.session_key != key:
             raise ValueError("turn delivery session does not match the processing session")
         t0 = time.time()
@@ -1832,35 +1844,39 @@ class AgentLoop:
 
             ctx.events = EventSink(track_output, ctx.events.accepts)
 
-        with logger.contextualize(turn_id=ctx.turn_id, session_key=ctx.session_key):
-            await self._run_turn_stage(ctx, "restore", self._restore_turn)
-            await self._run_turn_stage(ctx, "compact", self._compact_session)
-            if await self._run_turn_stage(ctx, "command", self._dispatch_command):
-                self._log_turn_completion(ctx, outcome="command")
+        try:
+            with logger.contextualize(turn_id=ctx.turn_id, session_key=ctx.session_key):
+                await self._run_turn_stage(ctx, "restore", self._restore_turn)
+                await self._run_turn_stage(ctx, "compact", self._compact_session)
+                if await self._run_turn_stage(ctx, "command", self._dispatch_command):
+                    self._log_turn_completion(ctx, outcome="command")
+                    return ctx.outbound
+                scope = await self.runner.prepare_prompt(
+                    self.workspace_scopes.for_turn,
+                    channel=ctx.delivery.binding.channel,
+                    message_metadata=_prompt_scope_metadata(ctx.msg.metadata),
+                    session_metadata=_prompt_scope_metadata(ctx.require_session().metadata),
+                )
+                with self.context.prompt_scope(scope.project_path):
+                    await self._run_turn_stage(ctx, "build", partial(self._build_turn, scope=scope))
+                    try:
+                        await self._run_turn_stage(ctx, "run", self._run_turn)
+                    except (ArchiveError, ContextWindowExceededError):
+                        # A rejected context ends this run. Materialize its durable progress;
+                        # storage failures and shutdown retain their recovery checkpoints.
+                        if ctx.commit_session and not ctx.ephemeral:
+                            failed = await self.sessions.state.read(ctx.session_key)
+                            if failed is not None and failed.generation == ctx.require_session().generation:
+                                if restore_runtime_checkpoint(failed) or restore_pending_interruption(failed):
+                                    await self.sessions.state.finish_turn(failed)
+                        raise
+                await self._run_turn_stage(ctx, "save", self._persist_turn)
+                await self._run_turn_stage(ctx, "respond", self._prepare_outbound)
+                self._log_turn_completion(ctx)
                 return ctx.outbound
-            scope = await self.runner.prepare_prompt(
-                self.workspace_scopes.for_turn,
-                channel=ctx.delivery.route.channel,
-                message_metadata=_prompt_scope_metadata(ctx.msg.metadata),
-                session_metadata=_prompt_scope_metadata(ctx.require_session().metadata),
-            )
-            with self.context.prompt_scope(scope.project_path):
-                await self._run_turn_stage(ctx, "build", partial(self._build_turn, scope=scope))
-                try:
-                    await self._run_turn_stage(ctx, "run", self._run_turn)
-                except (ArchiveError, ContextWindowExceededError):
-                    # A rejected context ends this run. Materialize its durable progress;
-                    # storage failures and shutdown retain their recovery checkpoints.
-                    if ctx.commit_session and not ctx.ephemeral:
-                        failed = await self.sessions.state.read(ctx.session_key)
-                        if failed is not None and failed.generation == ctx.require_session().generation:
-                            if restore_runtime_checkpoint(failed) or restore_pending_interruption(failed):
-                                await self.sessions.state.finish_turn(failed)
-                    raise
-            await self._run_turn_stage(ctx, "save", self._persist_turn)
-            await self._run_turn_stage(ctx, "respond", self._prepare_outbound)
-            self._log_turn_completion(ctx)
-            return ctx.outbound
+        finally:
+            if owns_delivery:
+                delivery.release()
 
     async def _run_turn_stage(
         self,
@@ -1945,22 +1961,22 @@ class AgentLoop:
 
     def _assemble_outbound(
         self,
-        msg: InboundMessage,
+        delivery: TurnEventEmitter,
         final_content: str,
         streamed_content: bool,
         *,
         turn_latency_ms: int | None = None,
     ) -> OutboundMessage | None:
         event = None
-        meta = dict(msg.metadata or {})
+        meta = dict(delivery.binding.metadata)
         if streamed_content:
             event = StreamedResponseEvent()
         if turn_latency_ms is not None:
             meta["latency_ms"] = int(turn_latency_ms)
 
         return OutboundMessage(
-            channel=msg.channel,
-            chat_id=msg.chat_id,
+            channel=delivery.binding.channel,
+            chat_id=delivery.binding.chat_id,
             content=final_content,
             event=event,
             metadata=meta,
@@ -2006,7 +2022,6 @@ class AgentLoop:
             logger.info("Processing message from {}:{}: [content hidden]", msg.channel, msg.sender_id)
 
         self._remember_session_route(
-            session,
             msg,
             delivery=ctx.delivery,
             is_user_turn=ctx.original_user_text is not None,
@@ -2312,7 +2327,7 @@ class AgentLoop:
             return
         else:
             ctx.outbound = self._assemble_outbound(
-                ctx.delivery.delivery_message,
+                ctx.delivery,
                 cast(str, ctx.final_content),
                 ctx.streamed_content,
                 turn_latency_ms=ctx.turn_latency_ms,
@@ -2530,7 +2545,7 @@ class AgentLoop:
         lock = self._get_session_lock(session_key)
         with self.bus.admission.activity():
             temporary_parent = False
-            delivery: TurnDelivery | None = None
+            delivery: TurnEventEmitter | None = None
             try:
                 async with lock:
                     kwargs: dict[str, Any] = {
@@ -2568,7 +2583,7 @@ class AgentLoop:
                         kwargs["on_runtime_admitted"] = on_runtime_admitted
                     if attributes is not None:
                         kwargs["attributes"] = dict(attributes)
-                    delivery = self.turn_delivery_factory.create(msg, session_key)
+                    delivery = self._create_turn_emitter(msg, session_key)
                     kwargs["delivery"] = delivery
                     try:
                         response = await self._process_message(msg, **kwargs)
@@ -2581,9 +2596,27 @@ class AgentLoop:
                             if parent is not None and not parent.policy.persist:
                                 await self.sessions.state.delete(session_key, expected_generation=parent.generation)
             finally:
-                await self.runtime_event_publisher.run_status_changed(msg, session_key, "idle")
                 if delivery is not None:
-                    self.runtime_event_publisher.clear_turn(session_key, run_id=delivery.run_id)
+                    await delivery.idle()
+                else:
+                    await self.runtime_event_publisher.run_status_changed(msg, session_key, "idle")
+
+    def _create_turn_emitter(
+        self,
+        msg: InboundMessage,
+        session_key: str,
+        *,
+        enable_stream: bool = False,
+        unrouted: bool = False,
+    ) -> TurnEventEmitter:
+        return TurnEventEmitter.for_turn(
+            self.bus,
+            msg,
+            session_key,
+            runtime_event_publisher=self.runtime_event_publisher,
+            enable_stream=enable_stream,
+            unrouted=unrouted,
+        )
 
     def _get_session_lock(self, session_key: str) -> asyncio.Lock:
         lock = self._session_locks.get(session_key)

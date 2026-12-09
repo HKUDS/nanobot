@@ -78,9 +78,8 @@ IMPORT_RULES = (
     ),
     ImportRule(
         "core-execution",
-        ("nanobot.agent.loop", "nanobot.agent.runner", "nanobot.agent.turn_delivery"),
+        ("nanobot.agent.loop", "nanobot.agent.runner", "nanobot.agent.turn_events"),
         _ADAPTERS,
-        allowed_targets=("nanobot.channels.notification_routes",),
     ),
     ImportRule(
         "process-execution",

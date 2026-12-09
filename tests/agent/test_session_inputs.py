@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from agent.session_helpers import make_agent_loop
+from agent.session_helpers import attach_delivery_router, make_agent_loop
 from nanobot.agent.loop import AgentLoop
 from nanobot.agent.tools.context import RequestContext, request_context
 from nanobot.agent.tools.session_messages import SendSessionMessageTool
@@ -22,7 +22,7 @@ from nanobot.session.display_history import HISTORY_GENERATION_METADATA_KEY
 from nanobot.session.recovery import PENDING_FOLLOWUPS_KEY
 from nanobot.session.session_handles import SessionHandleResolver
 from nanobot.session.session_messages import SESSION_MESSAGE_METADATA_KEY
-from nanobot.session.webui_turns import WebuiTurnCoordinator, WebuiTurnRoutePolicy
+from nanobot.session.webui_turns import WebuiTurnCoordinator
 from nanobot.webui.gateway_services import build_gateway_services
 from nanobot.webui.history import record_from_fact
 from nanobot.webui.transcript import build_prompt_index, build_webui_thread_response
@@ -285,9 +285,7 @@ async def test_busy_cross_session_input_uses_target_scope_and_keeps_its_answer(l
         await ChannelManager._send_once(channel, msg)
 
     loop.bus.publish_outbound = AsyncMock(side_effect=deliver)
-    policy = WebuiTurnRoutePolicy(loop.sessions)
-    loop.turn_delivery_factory.route_policy = policy
-    loop.turn_delivery_factory.route_admission = policy.admit
+    attach_delivery_router(loop.bus, sessions=loop.sessions)
     loop.runner.run = AsyncMock(wraps=loop.runner.run)
     metadata = {"webui": True, "webui_turn_id": "original", "_wants_stream": True,
                 HISTORY_GENERATION_METADATA_KEY: (await loop.sessions.state.get(target_key)).generation}

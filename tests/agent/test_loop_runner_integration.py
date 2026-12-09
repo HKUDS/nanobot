@@ -392,6 +392,7 @@ async def test_retry_status_model_failure_and_turn_boundary_recovery(tmp_path):
 
     async def chat_retry_status(**kwargs):
         captured.update(kwargs)
+        captured["accepts_retry_status"] = kwargs["provider_context"].events.accepts(RetryStatusEvent)
         retry_status = kwargs["provider_context"].events.emit
         assert retry_status is not None
         await retry_status(RetryStatusEvent(
@@ -409,7 +410,7 @@ async def test_retry_status_model_failure_and_turn_boundary_recovery(tmp_path):
         ephemeral=True,
     )
     assert result is not None
-    assert captured["provider_context"].events.accepts(RetryStatusEvent)
+    assert captured["accepts_retry_status"] is True
     outbound = [bus.outbound.get_nowait() for _ in range(bus.outbound_size)]
     assert [type(message.event) for message in outbound] == [
         ModelRequestEvent, RetryStatusEvent, ModelRequestEvent,

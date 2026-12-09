@@ -3,6 +3,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
+from copy import deepcopy
 from dataclasses import dataclass, replace
 from typing import Any, cast
 from uuid import uuid4
@@ -10,7 +11,6 @@ from uuid import uuid4
 from loguru import logger
 
 from nanobot.agent.tools.context import current_request_context
-from nanobot.agent.turn_delivery import TurnRoute
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.outbound_events import (
     GoalStateSyncEvent,
@@ -34,6 +34,9 @@ from nanobot.bus.runtime_events import (
     TurnRuntimeAdmitted,
     UserInputAccepted,
 )
+from nanobot.bus.session_events import TurnReplyEvent
+from nanobot.channels.delivery_router import DefaultChannelDeliveryPolicy, TurnRoute
+from nanobot.channels.route_store import SessionRoute
 from nanobot.providers.base import LLMUsage
 from nanobot.providers.fallback_provider import FallbackModelObserver, FallbackModelSelection
 from nanobot.session.display_history import HISTORY_GENERATION_METADATA_KEY
@@ -251,10 +254,24 @@ async def publish_turn_run_status(
     )
 
 @dataclass(frozen=True)
-class WebuiTurnRoutePolicy:
-    """Expose independently dispatched agent turns to WebUI sessions."""
+class WebuiTurnRoutePolicy(DefaultChannelDeliveryPolicy):
+    """WebSocket/WebUI delivery policy: turn ownership, generation admission, interactive events."""
 
-    sessions: SessionManager
+    sessions: SessionManager | None = None
+
+    def matches(self, channel: str) -> bool:
+        return channel == "websocket"
+
+    def is_interactive(self, route: TurnRoute) -> bool:
+        return route.channel == "websocket"
+
+    def enrich_route(
+        self,
+        msg: InboundMessage,
+        session_key: str,
+        route: TurnRoute,
+    ) -> TurnRoute:
+        return self(msg, session_key, route)
 
     def __call__(
         self,
@@ -266,7 +283,8 @@ class WebuiTurnRoutePolicy:
         routed = route
         internal_user_input = msg.channel == "system" and msg.is_user_input
         if (
-            (
+            self.sessions is not None
+            and (
                 (
                     msg.channel == "system"
                     and msg.sender_id == "subagent"
@@ -287,7 +305,7 @@ class WebuiTurnRoutePolicy:
                 })
                 routed = replace(route, metadata=metadata, publish_lifecycle=True)
 
-        if routed.channel == "websocket" and routed.publish_lifecycle:
+        if self.sessions is not None and routed.channel == "websocket" and routed.publish_lifecycle:
             metadata = dict(routed.metadata)
             turn_id = metadata.get(WEBUI_TURN_METADATA_KEY)
             current_turn_id = turn_id if isinstance(turn_id, str) and turn_id else None
@@ -318,6 +336,25 @@ class WebuiTurnRoutePolicy:
 
         return routed
 
+    async def admit_route(
+        self,
+        route: TurnRoute,
+        session_key: str,
+        generation: str,
+        *,
+        previous_generation: str | None = None,
+    ) -> TurnRoute:
+        if route.channel != "websocket":
+            return route
+        metadata = dict(route.metadata)
+        stored_generation = metadata.get(HISTORY_GENERATION_METADATA_KEY)
+        if stored_generation is None or stored_generation == previous_generation:
+            metadata[HISTORY_GENERATION_METADATA_KEY] = generation
+        updated = replace(route, metadata=metadata)
+        if self.sessions is None:
+            return updated
+        return await self.admit(updated, session_key, generation)
+
     async def admit(self, route: TurnRoute, session_key: str, generation: str | None) -> TurnRoute:
         """Bind replies to the display destination's admitted lifetime."""
         if route.channel != "websocket":
@@ -326,6 +363,8 @@ class WebuiTurnRoutePolicy:
         metadata = dict(route.metadata)
         if target_key == session_key and generation is not None:
             metadata.setdefault(HISTORY_GENERATION_METADATA_KEY, generation)
+            return replace(route, metadata=metadata)
+        if self.sessions is None:
             return replace(route, metadata=metadata)
         revision = await self.sessions.state.project_history(target_key, lambda history: history.revision)
         if revision is None:
@@ -336,6 +375,48 @@ class WebuiTurnRoutePolicy:
             raise SessionConflictError("display destination generation was replaced")
         metadata[HISTORY_GENERATION_METADATA_KEY] = revision[0]
         return replace(route, metadata=metadata)
+
+    def should_publish_reply(
+        self,
+        route: TurnRoute,
+        reply: TurnReplyEvent,
+    ) -> bool:
+        # A websocket turn_end already carries the failure. A standalone notice
+        # has no such lifecycle event and must reach the destination.
+        return not (reply.failure is not None and route.channel == "websocket" and reply.publish_completion)
+
+    def default_session_route_from_key(
+        self,
+        session_key: str,
+        generation: str | None,
+    ) -> SessionRoute | None:
+        parts = session_key.split(":", 1)
+        if len(parts) == 2 and parts[0] == "websocket":
+            return SessionRoute(
+                channel="websocket",
+                chat_id=parts[1],
+                metadata={},
+                generation=generation,
+                interactive=True,
+            )
+        return None
+
+    def prepare_session_notification_route(
+        self,
+        route: SessionRoute,
+        generation: str | None,
+    ) -> TurnRoute:
+        metadata = deepcopy(route.metadata)
+        effective_generation = route.generation if route.generation is not None else generation
+        if effective_generation is not None:
+            metadata.setdefault(HISTORY_GENERATION_METADATA_KEY, effective_generation)
+        return TurnRoute(
+            channel=route.channel,
+            chat_id=route.chat_id,
+            metadata=metadata,
+            publish_lifecycle=False,
+            interactive=True,
+        )
 
 
 def build_webui_fallback_model_observer(bus: MessageBus) -> FallbackModelObserver:

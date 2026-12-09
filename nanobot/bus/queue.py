@@ -2,7 +2,7 @@ import asyncio
 import contextlib
 import inspect
 from collections.abc import Awaitable, Callable, Mapping
-from typing import Any, TypeVar, overload
+from typing import TYPE_CHECKING, Any, TypeVar, overload
 
 from loguru import logger
 
@@ -10,6 +10,9 @@ from nanobot.bus.events import InboundMessage, OutboundMessage
 from nanobot.bus.outbound_events import outbound_message_for_event
 from nanobot.events import AgentEvent
 from nanobot.runtime_admission import RuntimeAdmission
+
+if TYPE_CHECKING:
+    from nanobot.bus.session_events import TurnDeliveryPort
 
 _EventT = TypeVar("_EventT", bound=AgentEvent)
 EventHandler = Callable[[AgentEvent], Awaitable[None] | None]
@@ -31,9 +34,10 @@ class MessageBus:
         self.admission = admission if admission is not None else RuntimeAdmission()
         self.inbound: asyncio.Queue[InboundMessage] = asyncio.Queue()
         self.outbound: asyncio.Queue[OutboundMessage] = asyncio.Queue()
-        self._handlers: list[EventHandler] = []
+        self._handlers: list[tuple[type[AgentEvent] | None, EventHandler]] = []
         self._pending: set[asyncio.Task[None]] = set()
         self.prepare_outbound: Callable[[OutboundMessage], OutboundMessage] | None = None
+        self.delivery_port: TurnDeliveryPort | None = None
 
     async def publish_inbound(self, msg: InboundMessage) -> None:
         """Publish a message from a channel to the agent."""
@@ -115,19 +119,27 @@ class MessageBus:
             if active and (event_type is None or isinstance(event, event_type)):
                 return handler(event)
             return None
-        self._handlers.append(entry)
+        record = (event_type, entry)
+        self._handlers.append(record)
 
         def _unsubscribe() -> None:
             nonlocal active
             active = False
             with contextlib.suppress(ValueError):
-                self._handlers.remove(entry)
+                self._handlers.remove(record)
 
         return _unsubscribe
 
+    def has_subscribers(self, event_type: type[AgentEvent]) -> bool:
+        """Return whether at least one local subscriber matches *event_type*."""
+        return any(
+            subscribed is None or issubclass(event_type, subscribed)
+            for subscribed, _ in self._handlers
+        )
+
     async def publish(self, event: AgentEvent) -> None:
         """Await local subscribers in registration order, without channel delivery."""
-        for handler in list(self._handlers):
+        for _, handler in list(self._handlers):
             try:
                 result = handler(event)
                 if inspect.isawaitable(result):

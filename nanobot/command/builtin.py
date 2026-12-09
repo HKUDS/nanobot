@@ -169,10 +169,17 @@ async def cmd_new(ctx: CommandContext) -> OutboundMessage:
 
 async def cmd_compact(ctx: CommandContext) -> OutboundMessage | None:
     """Compact the current session without resetting the conversation."""
+    from nanobot.agent.turn_events import TurnEventEmitter
+
     loop = ctx.loop
     session = ctx.session or await loop.sessions.state.get_header(ctx.key)
     runtime = ctx.runtime or await loop.runtime_for_session(session)
-    delivery = loop.turn_delivery_factory.create(ctx.msg, ctx.key)
+    delivery = TurnEventEmitter.for_turn(
+        loop.bus,
+        ctx.msg,
+        ctx.key,
+        runtime_event_publisher=loop.runtime_event_publisher,
+    )
 
     try:
         summary = await loop.consolidator.compact_idle_session(
@@ -185,6 +192,8 @@ async def cmd_compact(ctx: CommandContext) -> OutboundMessage | None:
     except Exception:
         logger.exception("Manual context compaction failed for {}", ctx.key)
         return None
+    finally:
+        delivery.release()
     if summary == "":
         # A no-op should not create new history or reset the archive's idle timer.
         ctx.record_exchange = False

@@ -11,7 +11,7 @@ from nanobot.channels.websocket.runtime import WebSocketChannel
 from nanobot.providers.base import GenerationSettings, LLMResponse
 from nanobot.session import webui_turns as wth
 from nanobot.session.manager import Session
-from nanobot.session.webui_turns import WebuiTurnCoordinator, WebuiTurnRoutePolicy
+from nanobot.session.webui_turns import WebuiTurnCoordinator
 from nanobot.webui.metadata import WEBSOCKET_TURN_OWNER_METADATA_KEY
 from nanobot.webui.transcript import WebUITranscriptRecorder
 
@@ -30,12 +30,12 @@ def _make_loop(tmp_path):
         provider=provider,
         workspace=tmp_path,
         model="test-model",
+        webui_delivery=True,
     )
     WebuiTurnCoordinator(
         bus=bus,
         sessions=loop.sessions,
     ).subscribe()
-    loop.turn_delivery_factory.route_policy = WebuiTurnRoutePolicy(loop.sessions)
     loop.tools.get_definitions = MagicMock(return_value=[])
     return loop
 
@@ -46,7 +46,6 @@ async def test_process_direct_websocket_clears_run_status(tmp_path, retire_desti
     loop = _make_loop(tmp_path)
     target_key = "websocket:chat-1"
     loop.sessions.save(Session(key=target_key))
-    loop.turn_delivery_factory.route_admission = WebuiTurnRoutePolicy(loop.sessions).admit
     gateway = MagicMock()
     gateway.session_manager = loop.sessions
     gateway.transcripts = WebUITranscriptRecorder(loop.sessions)

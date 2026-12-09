@@ -412,189 +412,200 @@ def _run_classic(runtime_config: Config, *, message: str | None, session_id: str
             signal.signal(signal.SIGPIPE, signal.SIG_IGN)
 
         async def run_interactive() -> None:
-            await mcp_provider.connect()
-            bus_task = asyncio.create_task(agent_loop.run())
-            turn_done = asyncio.Event()
-            turn_done.set()
-            stop_done = asyncio.Event()
-            turn_response: list[Any] = []
-            renderer: Any | None = None
-            reasoning_buffer = cli_terminal._ReasoningBuffer()
+            from nanobot.channels.delivery_router import (
+                CliDeliveryPolicy,
+                DefaultChannelDeliveryPolicy,
+                SessionDeliveryRouter,
+            )
 
-            async def _consume_outbound() -> None:
-                nonlocal renderer
-                while True:
-                    try:
-                        msg = as_text_message(await asyncio.wait_for(bus.consume_outbound(), timeout=1.0))
-                        event = msg.event
-                        if isinstance(event, CommandResultEvent) and msg.metadata.get("_classic_interrupt"):
-                            msg.confirm_sent()
-                            stop_done.set()
-                            continue
+            delivery_router = SessionDeliveryRouter(
+                bus,
+                policies=[CliDeliveryPolicy(), DefaultChannelDeliveryPolicy()],
+            )
+            with delivery_router.connected():
+                await mcp_provider.connect()
+                bus_task = asyncio.create_task(agent_loop.run())
+                turn_done = asyncio.Event()
+                turn_done.set()
+                stop_done = asyncio.Event()
+                turn_response: list[Any] = []
+                renderer: Any | None = None
+                reasoning_buffer = cli_terminal._ReasoningBuffer()
 
-                        if isinstance(event, TurnFailureNotice):
-                            if renderer:
-                                await renderer.close()
-                                renderer = None
-                            await cli_terminal._print_interactive_line(turn_failure_notice_text(event))
-                            turn_done.set()
-                            continue
+                async def _consume_outbound() -> None:
+                    nonlocal renderer
+                    while True:
+                        try:
+                            msg = as_text_message(await asyncio.wait_for(bus.consume_outbound(), timeout=1.0))
+                            event = msg.event
+                            if isinstance(event, CommandResultEvent) and msg.metadata.get("_classic_interrupt"):
+                                msg.confirm_sent()
+                                stop_done.set()
+                                continue
 
-                        if isinstance(event, StreamDeltaEvent):
-                            if renderer:
-                                await renderer.on_delta(msg.content)
-                            continue
-                        if isinstance(event, StreamEndEvent):
-                            if renderer:
-                                await renderer.on_end(
-                                    resuming=event.resuming,
-                                )
-                            continue
-                        if isinstance(event, StreamedResponseEvent):
-                            if msg.content and renderer and not renderer.streamed:
-                                await renderer.close()
-                                print_kwargs: dict[str, Any] = {}
-                                if renderer.header_printed:
-                                    print_kwargs["show_header"] = False
-                                cli_terminal._print_agent_response(
+                            if isinstance(event, TurnFailureNotice):
+                                if renderer:
+                                    await renderer.close()
+                                    renderer = None
+                                await cli_terminal._print_interactive_line(turn_failure_notice_text(event))
+                                turn_done.set()
+                                continue
+
+                            if isinstance(event, StreamDeltaEvent):
+                                if renderer:
+                                    await renderer.on_delta(msg.content)
+                                continue
+                            if isinstance(event, StreamEndEvent):
+                                if renderer:
+                                    await renderer.on_end(
+                                        resuming=event.resuming,
+                                    )
+                                continue
+                            if isinstance(event, StreamedResponseEvent):
+                                if msg.content and renderer and not renderer.streamed:
+                                    await renderer.close()
+                                    print_kwargs: dict[str, Any] = {}
+                                    if renderer.header_printed:
+                                        print_kwargs["show_header"] = False
+                                    cli_terminal._print_agent_response(
+                                        msg.content,
+                                        render_markdown=markdown,
+                                        metadata=msg.metadata,
+                                        **print_kwargs,
+                                    )
+                                turn_done.set()
+                                continue
+
+                            if await cli_terminal._maybe_print_interactive_progress(
+                                msg,
+                                None,
+                                runtime_config.channels,
+                                renderer,
+                                reasoning_buffer,
+                                tool_hint_max_length=runtime_config.agents.defaults.tool_hint_max_length,
+                            ):
+                                continue
+
+                            if not turn_done.is_set():
+                                if msg.content:
+                                    turn_response.append(msg)
+                                turn_done.set()
+                            elif msg.content:
+                                await cli_terminal._print_interactive_response(
                                     msg.content,
                                     render_markdown=markdown,
                                     metadata=msg.metadata,
-                                    **print_kwargs,
                                 )
-                            turn_done.set()
+                                msg.confirm_sent()
+
+                        except asyncio.TimeoutError:
                             continue
-
-                        if await cli_terminal._maybe_print_interactive_progress(
-                            msg,
-                            None,
-                            runtime_config.channels,
-                            renderer,
-                            reasoning_buffer,
-                            tool_hint_max_length=runtime_config.agents.defaults.tool_hint_max_length,
-                        ):
-                            continue
-
-                        if not turn_done.is_set():
-                            if msg.content:
-                                turn_response.append(msg)
-                            turn_done.set()
-                        elif msg.content:
-                            await cli_terminal._print_interactive_response(
-                                msg.content,
-                                render_markdown=markdown,
-                                metadata=msg.metadata,
-                            )
-                            msg.confirm_sent()
-
-                    except asyncio.TimeoutError:
-                        continue
-                    except asyncio.CancelledError:
-                        break
-
-            async def wait_for_turn() -> int:
-                interrupts = 0
-                loop = asyncio.get_running_loop()
-
-                def interrupt(_signum: int, _frame: FrameType | None) -> None:
-                    nonlocal interrupts
-                    interrupts += 1
-                    loop.call_soon_threadsafe(turn_done.set)
-
-                previous = signal.signal(signal.SIGINT, interrupt)
-                try:
-                    await turn_done.wait()
-                    if interrupts:
-                        stop_done.clear()
-                        await bus.publish_inbound(InboundMessage(
-                            channel=cli_channel, chat_id=cli_chat_id, sender_id="user",
-                            content="/stop", metadata={"_classic_interrupt": True},
-                        ))
-                        # A final reply can race the interrupt. Wait for /stop itself
-                        # before accepting input so it cannot cancel the next turn.
-                        await stop_done.wait()
-                    return interrupts
-                finally:
-                    signal.signal(signal.SIGINT, previous)
-
-            outbound_task = asyncio.create_task(_consume_outbound())
-
-            try:
-                while True:
-                    try:
-                        cli_terminal._flush_pending_tty_input()
-                        # Stop spinner before user input to avoid prompt_toolkit conflicts
-                        if renderer:
-                            renderer.stop_for_input()
-                        user_input = _sanitize_surrogates(
-                            await cli_terminal._read_interactive_input_async()
-                        )
-                        command = user_input.strip()
-                        if not command:
-                            continue
-
-                        if cli_terminal._is_exit_command(command):
+                        except asyncio.CancelledError:
                             break
 
-                        turn_done.clear()
-                        turn_response.clear()
-                        reasoning_buffer.clear()
-                        renderer = stream_renderer_class(
-                            render_markdown=markdown,
-                            bot_name=runtime_config.agents.defaults.bot_name,
-                            bot_icon=runtime_config.agents.defaults.bot_icon,
-                        )
+                async def wait_for_turn() -> int:
+                    interrupts = 0
+                    loop = asyncio.get_running_loop()
 
-                        await bus.publish_inbound(
-                            InboundMessage(
-                                channel=cli_channel,
-                                sender_id="user",
-                                chat_id=cli_chat_id,
-                                content=user_input,
-                                metadata={"_wants_stream": True},
-                            )
-                        )
+                    def interrupt(_signum: int, _frame: FrameType | None) -> None:
+                        nonlocal interrupts
+                        interrupts += 1
+                        loop.call_soon_threadsafe(turn_done.set)
 
-                        interrupts = await wait_for_turn()
+                    previous = signal.signal(signal.SIGINT, interrupt)
+                    try:
+                        await turn_done.wait()
                         if interrupts:
-                            if renderer:
-                                await renderer.close()
-                                renderer = None
-                            if interrupts > 1:
-                                break
-                            console.print("Press Ctrl+C again to exit, or type new instructions to continue.")
-                            continue
+                            stop_done.clear()
+                            await bus.publish_inbound(InboundMessage(
+                                channel=cli_channel, chat_id=cli_chat_id, sender_id="user",
+                                content="/stop", metadata={"_classic_interrupt": True},
+                            ))
+                            # A final reply can race the interrupt. Wait for /stop itself
+                            # before accepting input so it cannot cancel the next turn.
+                            await stop_done.wait()
+                        return interrupts
+                    finally:
+                        signal.signal(signal.SIGINT, previous)
 
-                        if turn_response:
-                            response_msg = turn_response[0]
-                            content = response_msg.content
-                            meta = response_msg.metadata
-                            if content and not isinstance(
-                                response_msg.event,
-                                StreamedResponseEvent,
-                            ):
+                outbound_task = asyncio.create_task(_consume_outbound())
+
+                try:
+                    while True:
+                        try:
+                            cli_terminal._flush_pending_tty_input()
+                            # Stop spinner before user input to avoid prompt_toolkit conflicts
+                            if renderer:
+                                renderer.stop_for_input()
+                            user_input = _sanitize_surrogates(
+                                await cli_terminal._read_interactive_input_async()
+                            )
+                            command = user_input.strip()
+                            if not command:
+                                continue
+
+                            if cli_terminal._is_exit_command(command):
+                                break
+
+                            turn_done.clear()
+                            turn_response.clear()
+                            reasoning_buffer.clear()
+                            renderer = stream_renderer_class(
+                                render_markdown=markdown,
+                                bot_name=runtime_config.agents.defaults.bot_name,
+                                bot_icon=runtime_config.agents.defaults.bot_icon,
+                            )
+
+                            await bus.publish_inbound(
+                                InboundMessage(
+                                    channel=cli_channel,
+                                    sender_id="user",
+                                    chat_id=cli_chat_id,
+                                    content=user_input,
+                                    metadata={"_wants_stream": True},
+                                )
+                            )
+
+                            interrupts = await wait_for_turn()
+                            if interrupts:
                                 if renderer:
                                     await renderer.close()
-                                print_kwargs: dict[str, Any] = {}
-                                if renderer and renderer.header_printed:
-                                    print_kwargs["show_header"] = False
-                                cli_terminal._print_agent_response(
-                                    content,
-                                    render_markdown=markdown,
-                                    metadata=meta,
-                                    **print_kwargs,
-                                )
-                                response_msg.confirm_sent()
-                        elif renderer and not renderer.streamed:
-                            await renderer.close()
-                    except (KeyboardInterrupt, EOFError):
-                        break
-                cli_terminal._restore_terminal()
-                console.print(f"\nSession: {session_id}\nGoodbye!", markup=False)
-            finally:
-                agent_loop.stop()
-                outbound_task.cancel()
-                await asyncio.gather(bus_task, outbound_task, return_exceptions=True)
-                await _close_runtime()
+                                    renderer = None
+                                if interrupts > 1:
+                                    break
+                                console.print("Press Ctrl+C again to exit, or type new instructions to continue.")
+                                continue
+
+                            if turn_response:
+                                response_msg = turn_response[0]
+                                content = response_msg.content
+                                meta = response_msg.metadata
+                                if content and not isinstance(
+                                    response_msg.event,
+                                    StreamedResponseEvent,
+                                ):
+                                    if renderer:
+                                        await renderer.close()
+                                    print_kwargs: dict[str, Any] = {}
+                                    if renderer and renderer.header_printed:
+                                        print_kwargs["show_header"] = False
+                                    cli_terminal._print_agent_response(
+                                        content,
+                                        render_markdown=markdown,
+                                        metadata=meta,
+                                        **print_kwargs,
+                                    )
+                                    response_msg.confirm_sent()
+                            elif renderer and not renderer.streamed:
+                                await renderer.close()
+                        except (KeyboardInterrupt, EOFError):
+                            break
+                    cli_terminal._restore_terminal()
+                    console.print(f"\nSession: {session_id}\nGoodbye!", markup=False)
+                finally:
+                    agent_loop.stop()
+                    outbound_task.cancel()
+                    await asyncio.gather(bus_task, outbound_task, return_exceptions=True)
+                    await _close_runtime()
 
         asyncio.run(run_interactive())
