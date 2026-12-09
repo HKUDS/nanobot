@@ -78,8 +78,6 @@ nanobot trigger --workspace ./bot-a/workspace trg_8K4P2Q9X "Nightly report"
 > [!NOTE]
 > nanobot does not host a public webhook. Have a trusted receiver verify the event and run the copied command on the gateway host. A trigger ID is not a credential; pausing the trigger does not stop the sender.
 
-In **Automations**, the trigger details preview the in-flight message first, then the oldest queued message. The copyable command stays separate.
-
 ## Heartbeat
 
 Use **Heartbeat** for recurring checks that should stay silent unless something needs your attention—for example, watching a repo for failures or scanning an inbox for urgent messages. (Use a scheduled automation instead when you want a reminder at a specific time every day.)

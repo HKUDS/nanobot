@@ -6,7 +6,7 @@ import json
 import os
 from contextlib import suppress
 from pathlib import Path
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -142,47 +142,6 @@ def test_trigger_store_lifecycle_and_atomic_fsync_fallback(
     assert not failed.exists()
     assert other_inbox.exists()
     assert delete_store.get(other.id) is not None
-
-
-def test_pending_previews_follow_live_queue_not_audit_status(tmp_path: Path) -> None:
-    reader = LocalTriggerStore(tmp_path)
-    writer = LocalTriggerStore(tmp_path)
-    target = writer.create(name="A", channel="websocket", chat_id="1", session_key="s1")
-    other = writer.create(name="B", channel="websocket", chat_id="2", session_key="s2")
-    assert reader.pending_delivery_previews([target.id]) == {}
-    writer.enqueue(other.id, "another session")
-    first = writer.enqueue(target.id, "a" * 200_000)
-    claimed = writer.claim_deliveries()
-    writer.enqueue(target.id, "next")
-    writer.write_delivery_run_record(first, status="ok", response="not the message")
-
-    with patch.object(Path, "open", autospec=True, side_effect=Path.open) as opened:
-        expected = {target.id: "a" * 4000 + "\n... (truncated)"}
-        assert reader.pending_delivery_previews([target.id]) == expected
-        with patch.object(Path, "glob", side_effect=AssertionError("unchanged queue was rescanned")):
-            assert reader.pending_delivery_previews([target.id]) == expected
-        assert [call.args[0] for call in opened.call_args_list] == [writer.runs_dir / f"{first.id}.json"]
-
-    for delivery in claimed:
-        writer.complete_delivery(delivery)
-    assert reader.pending_delivery_previews([target.id]) == {target.id: "next"}
-
-
-@pytest.mark.parametrize("has_old_record", [False, True])
-def test_pending_previews_for_large_legacy_delivery(tmp_path: Path, has_old_record: bool) -> None:
-    store = LocalTriggerStore(tmp_path)
-    trigger = store.create(name="Legacy", channel="websocket", chat_id="1", session_key="s")
-    content = "\x01🌿" * 50_000
-    delivery = store.enqueue(trigger.id, content)
-    assert delivery.path is not None
-    delivery.path.rename(store.inbox_dir / f"{delivery.created_at_ms}-{delivery.id}.json")
-    if has_old_record:  # Audit content was not always truncated on write.
-        store.write_run_record(delivery.id, {"delivery_id": delivery.id, "trigger_id": trigger.id, "content": content})
-    else:
-        (store.runs_dir / f"{delivery.id}.json").unlink()
-
-    assert store.pending_delivery_previews() == {trigger.id: content[:4000] + "\n... (truncated)"}
-    assert store.claim_deliveries()[0].content == content
 
 
 def test_trigger_store_enqueue_audit_truncation_and_rollback(

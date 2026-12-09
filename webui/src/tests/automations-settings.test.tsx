@@ -855,8 +855,7 @@ describe("Automation task list and detail sheet", () => {
     const command = 'nanobot trigger trg_build --workspace "/tmp/my app" "message"';
     const multilineView = render(<Harness payload={{ jobs: [{
       ...task, id: "trg_build", name: "Build watcher", kind: "local_trigger", schedule: { kind: "local" },
-      payload: { kind: "local_trigger", message: command, command },
-      state: { ...task.state, pending: true, pending_message: multiline },
+      payload: { kind: "local_trigger", message: multiline, command },
     }] }} />);
     await user.click(screen.getByRole("button", { name: /Build watcher/ }));
     const multiDialog = screen.getByRole("dialog", { name: "Build watcher" });

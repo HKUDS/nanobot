@@ -491,8 +491,8 @@ function AutomationDetailPanel({
     ? `#/chat/${encodeURIComponent(job.origin.session_key)}` : null;
   const localTrigger = isLocalTriggerAutomation(job);
   const command = automationTriggerCommand(job);
-  const message = localTrigger && job.state.pending_message ? job.state.pending_message : job.payload.message;
-  const hasMessage = typeof message === "string" && message.trim().length > 0;
+  const message = typeof job.payload.message === "string" ? job.payload.message : "";
+  const hasMessage = message.trim().length > 0;
   const timezone = job.schedule.kind === "cron" ? job.schedule.tz?.trim() || null : null;
   const [messageExpanded, setMessageExpanded] = useState(false);
   const messageId = useId();

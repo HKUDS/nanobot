@@ -31,8 +31,6 @@ class _CronServiceLike(Protocol):
 class _LocalTriggerStoreLike(Protocol):
     def command_for(self, trigger_id: str) -> str: ...
 
-    def pending_delivery_previews(self, trigger_ids: Collection[str]) -> dict[str, str]: ...
-
     def list_triggers(self, *, include_disabled: bool = False) -> list[LocalTrigger]: ...
 
     def list_for_session(
@@ -146,11 +144,6 @@ def serialize_automation_jobs(
     include_details: bool = False,
     session_manager: _SessionManagerLike | None = None,
 ) -> list[dict[str, Any]]:
-    trigger_ids = [job.id for job in jobs if isinstance(job, LocalTrigger)]
-    previews = (
-        local_trigger_store.pending_delivery_previews(trigger_ids)
-        if local_trigger_store is not None and trigger_ids else {}
-    )
     rows: list[dict[str, Any]] = []
     for job in jobs:
         pending = job.id in (pending_job_ids or ())
@@ -160,10 +153,7 @@ def serialize_automation_jobs(
                 if local_trigger_store is None:
                     raise ValueError("Local trigger details require their store")
                 command = local_trigger_store.command_for(job.id)
-            rows.append(_serialize_trigger(
-                job, command, pending=pending or job.id in previews,
-                pending_message=previews.get(job.id), session_manager=session_manager,
-            ))
+            rows.append(_serialize_trigger(job, command, pending=pending, session_manager=session_manager))
         else:
             rows.append(_serialize_cron_job(job, pending=pending, include_details=include_details,
                                             session_manager=session_manager))
@@ -233,7 +223,6 @@ def _serialize_trigger(
     command: str | None,
     *,
     pending: bool,
-    pending_message: str | None,
     session_manager: _SessionManagerLike | None,
 ) -> dict[str, Any]:
     payload: dict[str, Any] = {
@@ -258,8 +247,6 @@ def _serialize_trigger(
             "pending": pending,
         },
     }
-    if pending_message is not None:
-        payload["state"]["pending_message"] = pending_message
     if command is None:
         return payload
 

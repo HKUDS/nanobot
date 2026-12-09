@@ -5,15 +5,12 @@ import os
 import secrets
 import time
 import uuid
-from collections.abc import Collection
 from contextlib import suppress
-from itertools import chain
 from pathlib import Path
 from typing import Any, cast
 
 from filelock import FileLock
 from loguru import logger
-from pydantic_core import from_json
 
 from nanobot.triggers.invocation import trigger_command
 from nanobot.triggers.local_types import LocalTrigger, TriggerDelivery, TriggerRunRecord
@@ -24,7 +21,6 @@ _TRIGGER_ID_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 _MAX_RUN_HISTORY = 20
 _MAX_DELIVERY_ATTEMPTS = 10
 _RUN_RECORD_TEXT_MAX_CHARS = 4000
-_PREVIEW_READ_BYTES = 64 * 1024
 _PROCESSING_RECOVERY_ERROR = "delivery was recovered from interrupted processing"
 
 
@@ -53,8 +49,6 @@ class LocalTriggerStore:
         self.failed_dir = self.root / "failed"
         self.runs_dir = self.root / "runs"
         self._lock = FileLock(str(self.root / ".lock"))
-        self._preview_key: tuple[int, int, bool, frozenset[str] | None] | None = None
-        self._previews: dict[str, str] = {}
 
     def command_for(self, trigger_id: str) -> str:
         return trigger_command(trigger_id, self.workspace_path, gateway_workspace=self._gateway_workspace)
@@ -186,7 +180,7 @@ class LocalTriggerStore:
                 content=content,
                 created_at_ms=_now_ms(),
             )
-            path = self.inbox_dir / f"{delivery.created_at_ms}-{delivery.id}-{trigger_id}.json"
+            path = self.inbox_dir / f"{delivery.created_at_ms}-{delivery.id}.json"
             self._atomic_write(path, json.dumps(_delivery_payload(delivery), ensure_ascii=False))
             delivery.path = path
             run_record_path: Path | None = None
@@ -226,61 +220,6 @@ class LocalTriggerStore:
                 os.replace(path, cast(Path, delivery.path))
                 claimed.append(delivery)
         return claimed
-
-    def pending_delivery_previews(self, trigger_ids: Collection[str] | None = None) -> dict[str, str]:
-        """Preview the first processing or queued message for each selected trigger."""
-        targets = frozenset(key.strip() for key in trigger_ids if key.strip()) if trigger_ids is not None else None
-        if targets is not None and not targets:
-            return {}
-        self._ensure_dirs()
-        with self._lock:
-            processing = self.processing_dir.stat().st_mtime_ns
-            inbox = self.inbox_dir.stat().st_mtime_ns
-            # Recheck once after the coarsest common filesystem timestamp tick:
-            # two queue mutations in the same tick may share directory mtimes.
-            recent = time.time_ns() - max(processing, inbox) < 2_000_000_000
-            key = (processing, inbox, recent, targets)
-            if self._preview_key == key:
-                return self._previews.copy()
-
-            previews: dict[str, str] = {}
-            queues = (self.processing_dir, self.inbox_dir)
-            for path in chain.from_iterable(sorted(directory.glob("*.json")) for directory in queues):
-                _, _, identity = path.stem.partition("-")
-                delivery_id, _, hint = identity.partition("-")
-                if hint.startswith("trg_") and (hint in previews or (targets is not None and hint not in targets)):
-                    continue
-                preview = self._read_pending_preview(path, delivery_id)
-                if preview is not None and (targets is None or preview[0] in targets):
-                    previews.setdefault(*preview)
-                    if targets is not None and len(previews) == len(targets):
-                        break
-            self._preview_key, self._previews = key, previews
-            return previews.copy()
-
-    def _read_pending_preview(self, path: Path, delivery_id: str) -> tuple[str, str] | None:
-        # Enqueue writes a bounded audit message. Pre-audit queues (and interrupted
-        # enqueues) may have only the durable delivery; never read it in full to poll.
-        for source in (self.runs_dir / f"{delivery_id}.json", path):
-            try:
-                with source.open("rb") as handle:
-                    prefix = handle.read(_PREVIEW_READ_BYTES)
-                data = from_json(
-                    prefix, allow_partial="trailing-strings" if len(prefix) == _PREVIEW_READ_BYTES else False
-                )
-                if source == path:
-                    data = data.get("delivery", data)
-                    key = data.get("triggerId", data.get("trigger_id"))
-                else:
-                    if data.get("delivery_id") != delivery_id:
-                        continue
-                    key = data.get("trigger_id")
-                content = data.get("content")
-                if isinstance(key, str) and key and isinstance(content, str):
-                    return key, _run_record_text(content)
-            except (OSError, ValueError, AttributeError):
-                continue
-        return None
 
     def recover_processing_deliveries(self) -> int:
         """Requeue deliveries left in processing by an interrupted gateway."""
