@@ -1614,10 +1614,6 @@ class OpenAICompatProvider(LLMProvider):
                             if r_text:
                                 await _emit_chat_delta(on_thinking_delta, r_text)
                         if on_content_delta:
-                            # Mistral streams content as a list of {"type":"thinking",
-                            # ...} + {"type":"text",...} blocks. Extract just the
-                            # text portion before invoking the callback so callers
-                            # never see non-string content.
                             text = self._extract_text_content(raw_delta_content)
                             if text:
                                 await _emit_chat_delta(on_content_delta, text)
