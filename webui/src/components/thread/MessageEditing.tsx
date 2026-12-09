@@ -17,7 +17,7 @@ interface EditDraft {
   submitting: boolean;
   fieldError: string | null;
   sourceChanged: boolean;
-  reviewAfter?: number;
+  reviewAfter?: { version: number; lastMessage?: UIMessage };
 }
 
 interface EditActions {
@@ -54,9 +54,10 @@ function textRestriction(text: string): string | null {
 }
 
 /** Deliberately separate from Composer drafts, attachments and waiting input. */
-export function MessageEditingProvider({ chatId, busy, enabled, historyVersion, refreshHistory, onBegin, children }: {
+export function MessageEditingProvider({ chatId, busy, enabled, historyVersion, lastMessage, refreshHistory, onBegin, children }: {
   chatId: string | null;
   historyVersion: number;
+  lastMessage?: UIMessage;
   refreshHistory: () => void;
   busy: boolean;
   enabled: boolean;
@@ -98,8 +99,17 @@ export function MessageEditingProvider({ chatId, busy, enabled, historyVersion, 
     beginAttempt();
     setDraft(null);
   };
-  const canConfirm = enabled && !busy && draft && !draft.submitting && hasEditContent(draft.message, draft.text)
-    && (draft.reviewAfter === undefined || historyVersion > draft.reviewAfter);
+  const review = draft?.reviewAfter;
+  useLayoutEffect(() => {
+    if (!review || historyVersion <= review.version) return;
+    const notice = beginAttempt(); // Dismiss the refresh notice even when the transcript is unchanged.
+    const previous = review.lastMessage;
+    if (previous?.turnId !== lastMessage?.turnId || previous?.role !== lastMessage?.role || previous?.content !== lastMessage?.content) {
+      notice.show?.({ tone: "info", message: t("message.editErrors.edit_history_changed") });
+    }
+    setDraft((current) => current?.reviewAfter === review ? { ...current, reviewAfter: undefined } : current);
+  }, [beginAttempt, historyVersion, lastMessage, review, t]);
+  const canConfirm = enabled && !busy && draft && !draft.submitting && !review && hasEditContent(draft.message, draft.text);
   const confirm = (sourceMissing: boolean) => {
     const current = draft;
     if (!chatId || !current || submitting.current) return;
@@ -124,14 +134,14 @@ export function MessageEditingProvider({ chatId, busy, enabled, historyVersion, 
       if (submitting.current !== current.turnId) return;
       const code = error instanceof Error ? error.message : "edit_failed";
       const fieldError = code === "edit_text_too_large" ? code : null;
-      if (!fieldError) attempt.show?.({ tone: "error",
+      const review = code === "edit_session_busy";
+      if (!fieldError) attempt.show?.({ tone: review ? "info" : "error",
         message: t(`message.editErrors.${code}`, { defaultValue: t("message.editFailed") }),
       });
-      const review = code === "edit_session_busy";
       if (review) refreshHistory();
       setDraft((value) => value?.turnId === current.turnId ? {
         ...value, submitting: false, fieldError, sourceChanged: code === "edit_source_changed",
-        reviewAfter: review ? historyVersion : undefined,
+        reviewAfter: review ? { version: historyVersion, lastMessage } : undefined,
       } : value);
     }).finally(() => { if (submitting.current === current.turnId) submitting.current = null; });
   };

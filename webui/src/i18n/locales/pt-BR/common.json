@@ -2259,7 +2259,8 @@
     "editFailed": "O reenvio não foi confirmado. Verifique a conexão e tente novamente.",
     "editFinishCurrent": "Conclua ou cancele a edição atual primeiro.",
     "editErrors": {
-      "edit_session_busy": "As alterações não foram enviadas. Leia as mensagens mais recentes antes de reenviar o rascunho. O reenvio substitui tudo o que vem depois desta mensagem.",
+      "edit_session_busy": "Atualizando a conversa…",
+      "edit_history_changed": "A conversa mudou. Leia as mensagens mais recentes antes de reenviar.",
       "edit_source_changed": "A mensagem original não está mais disponível. Você pode copiar seu rascunho antes de cancelar.",
       "edit_special_message": "Não é possível editar mensagens enviadas por automações ou outras conversas.",
       "edit_attachments_unavailable": "Um anexo da mensagem original está indisponível. Você pode copiar seu rascunho antes de cancelar.",

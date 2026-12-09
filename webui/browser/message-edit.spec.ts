@@ -104,7 +104,7 @@ test("a reconnect that discovers an offline edit keeps the new socket's live rep
   await expect(page.getByText("Retired live reply", { exact: true })).toHaveCount(0);
 });
 
-test("a rejected edit waits for the latest conversation and an explicit resend", async ({ page }) => {
+for (const changed of [true, false]) test(`review a rejected edit after refresh: ${changed ? "new messages" : "same messages"}`, async ({ page }) => {
   const chat_id = "answer-order";
   const edits: unknown[] = [];
   await page.route("**/api/**", (route) => route.fulfill({ status: 404, json: {} }));
@@ -117,7 +117,7 @@ test("a rejected edit waits for the latest conversation and an explicit resend",
       schemaVersion: 3, projection: "events", page: { has_more_before: false }, events: [
         { event: "user_message", chat_id, turn_id: "original", turn_seq: 1, starts_turn: true, text: "Summarize the meeting notes." },
         { event: "turn_end", chat_id, turn_id: "original", turn_seq: 2 },
-        ...(updated ? [
+        ...(updated && changed ? [
           { event: "user_message", chat_id, turn_id: "new", turn_seq: 1, starts_turn: true, text: "Include the latest decisions." },
           { event: "turn_end", chat_id, turn_id: "new", turn_seq: 2 },
         ] : []),
@@ -142,13 +142,19 @@ test("a rejected edit waits for the latest conversation and an explicit resend",
   const resend = page.getByRole("button", { name: "Resend" });
   await editor.fill("Summarize the decisions and list the next steps.");
   await resend.click();
-  const notice = page.locator('[data-toast-viewport="thread"]').getByText(/Review the latest messages before resending your draft/);
-  await expect(notice).toBeVisible();
+  const toasts = page.locator('[data-toast-viewport="thread"]');
+  const notice = toasts.getByText(/The conversation has changed/);
+  await expect(toasts.getByText("Refreshing the conversation…")).toBeVisible();
   await expect(resend).toBeDisabled();
   await editor.press("Control+Enter");
   releaseRefresh();
-  await expect(page.getByText("Include the latest decisions.", { exact: true })).toBeVisible();
   await expect(resend).toBeEnabled();
+  if (changed) {
+    await expect(page.getByText("Include the latest decisions.", { exact: true })).toBeVisible();
+    await expect(notice).toBeVisible();
+  } else {
+    await expect(notice).toHaveCount(0);
+  }
   expect(edits).toHaveLength(1);
   await expect(editor).not.toHaveAttribute("aria-invalid", "true");
   await expect(editor).toHaveValue("Summarize the decisions and list the next steps.");

@@ -2259,7 +2259,8 @@
     "editFailed": "未收到重发确认，请检查连接后重试。",
     "editFinishCurrent": "请先完成或取消当前编辑。",
     "editErrors": {
-      "edit_session_busy": "修改未发送，草稿已保留。请先查看最新对话；重新发送会替换这条消息之后的内容。",
+      "edit_session_busy": "正在刷新对话记录…",
+      "edit_history_changed": "对话记录已更改，请查看最新内容后再发送。",
       "edit_source_changed": "原消息已不可用。你可以先复制草稿，再取消编辑。",
       "edit_special_message": "无法编辑自动化或跨会话发来的消息。",
       "edit_attachments_unavailable": "原消息的附件不可用。你可以先复制草稿，再取消编辑。",
