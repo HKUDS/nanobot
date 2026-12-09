@@ -66,7 +66,7 @@ from nanobot.bus.queue import MessageBus
 from nanobot.bus.runtime_events import RuntimeEventPublisher
 from nanobot.command import CommandContext, CommandRouter
 from nanobot.command.builtin import register_core_commands
-from nanobot.command.results import as_text_message, message_text
+from nanobot.command.results import CommandReply, as_text_message, message_text
 from nanobot.command.router import CommandExpansion, command_text
 from nanobot.config.live_settings import SettingsStore
 from nanobot.config.network import NetworkConfig
@@ -339,6 +339,7 @@ class AgentLoop:
             get_tool_definitions=lambda: tool_view(self.tools).get_definitions(),
             resolve_prompt_context=PersistedPromptContextResolver(
                 workspace_scopes=self.workspace_scopes,
+                resolve_session_capabilities=lambda key: delivery_port_for(self.bus).session_capabilities(key),
             ),
         )
         self.subagents = SubagentManager(
@@ -588,12 +589,14 @@ class AgentLoop:
         history: list[dict[str, Any]],
         current_message: str | None,
         channel: str | None = None,
+        reply_format: str | None = None,
         session_summary: SessionSummary | None = None,
         workspace: Path | None = None,
     ) -> list[dict[str, Any]]:
         return self.context.build_transcript(
             TranscriptInput(history=history, current_message=current_message, session_summary=session_summary),
             channel=channel,
+            reply_format=reply_format,
             workspace=workspace,
             has_cron=self.tools.has("cron"),
             mcp_servers=mcp_server_directory(tool_view(self.tools)),
@@ -765,7 +768,7 @@ class AgentLoop:
 
     async def _prepare_command_expansion(
         self, ctx: CommandContext, result: CommandExpansion,
-    ) -> InboundMessage | OutboundMessage:
+    ) -> InboundMessage | CommandReply:
         session = ctx.session
         if session is None:
             if ctx.msg.require_existing_session or ctx.msg.session_generation is not None:
@@ -787,7 +790,7 @@ class AgentLoop:
         msg: InboundMessage,
         raw: str,
         dispatch_fn: Callable[
-            [CommandContext], Awaitable[CommandExpansion | InboundMessage | OutboundMessage | None],
+            [CommandContext], Awaitable[CommandExpansion | InboundMessage | CommandReply | None],
         ],
     ) -> None:
         if self.commands.requires_session_queue(raw):
@@ -796,6 +799,7 @@ class AgentLoop:
 
         async def dispatch_and_publish() -> None:
             _, automation_metadata = automation_history_overrides(msg.metadata)
+            capabilities = delivery_port_for(self.bus).input_capabilities(msg, msg.session_key)
             ctx = CommandContext(
                 msg=msg, session=None, key=msg.session_key, raw=raw, loop=self,
                 is_user_turn=(
@@ -803,6 +807,7 @@ class AgentLoop:
                     and msg.sender_id != "subagent" and not automation_metadata
                     and not turn_continuation.internal_continuation_inbound(msg.metadata)
                 ),
+                capabilities=capabilities,
             )
             result = await dispatch_fn(ctx)
             if isinstance(result, CommandExpansion):
@@ -810,12 +815,17 @@ class AgentLoop:
             if isinstance(result, InboundMessage):
                 await self._enqueue_session_message(result)
             elif result is not None:
-                await TurnEventEmitter.emit_inline_reply(
-                    self.bus,
-                    ctx.key,
-                    result,
-                    session_generation=msg.session_generation,
-                )
+                inline_turn = self._create_turn_emitter(msg, ctx.key, unrouted=True)
+                try:
+                    await TurnEventEmitter.emit_command_reply(
+                        self.bus,
+                        ctx.key,
+                        result,
+                        run_id=inline_turn.run_id,
+                        session_generation=msg.session_generation,
+                    )
+                finally:
+                    inline_turn.release()
                 if ctx.after_reply:
                     ctx.after_reply()
 
@@ -992,6 +1002,7 @@ class AgentLoop:
                 channel=route.channel,
                 message_metadata=_prompt_scope_metadata(metadata),
                 session_metadata=_prompt_scope_metadata(session.metadata) if session is not None else None,
+                allow_custom_scope=route.capabilities.supports_workspace_scope,
             )
             # A follow-up cannot inherit another input's tool authority.
             # Leave it for the FIFO worker to run with its own scope.
@@ -1083,6 +1094,7 @@ class AgentLoop:
         provider_state: ProviderConversationState | None = None,
         initial_message: InboundMessage | None = None,
         input_persisted_early: bool = False,
+        reply_format: str | None = None,
         commit_session: bool = True,
     ) -> AgentRunResult:
         settings = self.settings_store.current
@@ -1147,6 +1159,7 @@ class AgentLoop:
             transcript_builder = partial(
                 self.context.build_transcript,
                 channel=request_ctx.channel,
+                reply_format=reply_format,
                 workspace=effective_scope.project_path,
                 include_memory=include_memory,
                 has_cron=has_cron,
@@ -1851,6 +1864,7 @@ class AgentLoop:
                     channel=ctx.delivery.binding.channel,
                     message_metadata=_prompt_scope_metadata(ctx.msg.metadata),
                     session_metadata=_prompt_scope_metadata(ctx.require_session().metadata),
+                    allow_custom_scope=ctx.delivery.binding.capabilities.supports_workspace_scope,
                 )
                 with self.context.prompt_scope(scope.project_path):
                     await self._run_turn_stage(ctx, "build", partial(self._build_turn, scope=scope))
@@ -2023,7 +2037,11 @@ class AgentLoop:
         )
         await ctx.delivery.started()
         if ctx.kind is TurnKind.USER:
-            self.workspace_scopes.persist_message_scope(session, msg)
+            self.workspace_scopes.persist_message_scope(
+                session,
+                msg,
+                allow_custom_scope=ctx.delivery.binding.capabilities.supports_workspace_scope,
+            )
 
         if restore_runtime_checkpoint(session) and ctx.commit_session:
             await self.sessions.state.restore_interruption(session)
@@ -2064,6 +2082,7 @@ class AgentLoop:
             loop=self,
             runtime=ctx.runtime,
             is_user_turn=is_user_turn,
+            capabilities=ctx.delivery.binding.capabilities,
         )
         command_matched = self.commands.command_name(raw) is not None
         result = await self.commands.dispatch(cmd_ctx)
@@ -2074,11 +2093,15 @@ class AgentLoop:
             result = None
             command_matched = False
         if result is not None:
-            ctx.outbound = result
             ctx.delivery.after_command_reply = cmd_ctx.after_reply
             if cmd_ctx.raw.lower() == "/new":
                 current = await self.sessions.state.get_header(ctx.session_key)
                 await ctx.delivery.bind_session_generation(current.generation)
+            ctx.outbound = result.to_outbound(
+                ctx.delivery.binding.channel,
+                ctx.delivery.binding.chat_id,
+                base_metadata=ctx.delivery.binding.metadata,
+            )
             # Shortcut commands skip BUILD and SAVE, so we must persist the
             # turn here so WebUI history hydration after turn_end sees the
             # message.  Mark messages with _command so get_history can filter
@@ -2235,6 +2258,7 @@ class AgentLoop:
             initial_message=ctx.msg,
             input_persisted_early=ctx.input_persisted_early,
             events=ctx.events,
+            reply_format=ctx.delivery.binding.capabilities.reply_format,
             commit_session=ctx.commit_session,
         )
         ctx.final_content = result.final_content

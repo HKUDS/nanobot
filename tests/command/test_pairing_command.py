@@ -26,13 +26,21 @@ async def test_pairing_command_notifies_after_persistence_without_a_file_watcher
     result = await cmd_pairing(ctx)
     await bus.drain()
     assert "Approved" in message_text(result) and approved == [True]
-    assert result.metadata == {**msg.metadata, PAIRING_COMMAND_META_KEY: True}
+    assert result.metadata == {PAIRING_COMMAND_META_KEY: True}
+    assert result.to_outbound(msg.channel, msg.chat_id, base_metadata=msg.metadata).metadata == {
+        **msg.metadata,
+        PAIRING_COMMAND_META_KEY: True,
+    }
     ctx.args = "approve invalid"
     msg.metadata["locale"] = "zh-TW"
     invalid = await cmd_pairing(ctx)
     assert isinstance(invalid.event, CommandResultEvent) and invalid.event.command == "/pairing"
     assert message_text(invalid) == "配對碼無效或已過期：`invalid`"
-    assert invalid.metadata == {**msg.metadata, PAIRING_COMMAND_META_KEY: True}
+    assert invalid.metadata == {PAIRING_COMMAND_META_KEY: True}
+    assert invalid.to_outbound(msg.channel, msg.chat_id, base_metadata=msg.metadata).metadata == {
+        **msg.metadata,
+        PAIRING_COMMAND_META_KEY: True,
+    }
     ctx.args = "list"
     await cmd_pairing(ctx)
     await bus.drain()

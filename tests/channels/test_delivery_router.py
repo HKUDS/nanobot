@@ -1,13 +1,15 @@
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 import pytest
 
 from nanobot.agent.turn_events import TurnEventEmitter, session_event_sink
 from nanobot.bus.delivery import DELIVERY_RUN_META
-from nanobot.bus.events import InboundMessage, OutboundMessage
+from nanobot.bus.events import INBOUND_META_USER_SHELL, InboundMessage, OutboundMessage
 from nanobot.bus.outbound_events import (
+    CommandResultEvent,
     ContextCompactionEvent,
     StreamDeltaEvent,
     StreamEndEvent,
@@ -20,6 +22,7 @@ from nanobot.channels.delivery_router import (
     SessionDeliveryRouter,
 )
 from nanobot.channels.route_store import SessionRoute, SessionRouteStore
+from nanobot.command.results import command_reply, line
 from nanobot.events import RetryStatusEvent
 from nanobot.session.webui_turns import WebuiTurnRoutePolicy
 
@@ -233,3 +236,132 @@ async def test_session_addressed_internal_input_resolves_channel_thread_from_rou
         assert out.metadata["origin_message_id"] == "orig-9"
         assert "sender_name" not in out.metadata
         await bg_turn.idle()
+
+
+@pytest.mark.asyncio
+async def test_command_reply_fanout_and_primary_sent_confirmation() -> None:
+    bus = MessageBus()
+    router = SessionDeliveryRouter(
+        bus,
+        policies=[WebuiTurnRoutePolicy(), CliDeliveryPolicy(), DefaultChannelDeliveryPolicy()],
+    )
+    session_key = "telegram:2002"
+    router.subscribe_session(
+        session_key,
+        SessionRoute(channel="websocket", chat_id="mirror-2002", interactive=True),
+    )
+
+    with router.connected():
+        inbound = InboundMessage(
+            channel="telegram",
+            sender_id="alice",
+            chat_id="2002",
+            content="/restart",
+            metadata={"message_thread_id": 9, "locale": "zh-CN"},
+        )
+        turn = TurnEventEmitter.for_turn(bus, inbound, session_key, unrouted=True)
+        reply = command_reply(inbound, "/restart", line("restart.started"), metadata={"_custom": True})
+        reply.sent = asyncio.get_running_loop().create_future()
+
+        await TurnEventEmitter.emit_command_reply(
+            bus,
+            session_key,
+            reply,
+            run_id=turn.run_id,
+            session_generation="gen-2",
+        )
+        turn.release()
+
+        primary = bus.outbound.get_nowait()
+        mirror = bus.outbound.get_nowait()
+        assert bus.outbound.empty()
+        assert (primary.channel, primary.chat_id) == ("telegram", "2002")
+        assert (mirror.channel, mirror.chat_id) == ("websocket", "mirror-2002")
+        assert isinstance(primary.event, CommandResultEvent) and primary.event.command == "/restart"
+        assert isinstance(mirror.event, CommandResultEvent) and mirror.event.command == "/restart"
+        assert primary.metadata["message_thread_id"] == 9
+        assert primary.metadata["_custom"] is True
+        assert primary.metadata["locale"] == "zh-CN"
+        assert mirror.metadata["_custom"] is True
+        assert primary.sent is reply.sent
+        assert mirror.sent is None
+
+
+@pytest.mark.asyncio
+async def test_capture_reply_scope_routes_deferred_command_reply() -> None:
+    bus = MessageBus()
+    router = SessionDeliveryRouter(
+        bus,
+        policies=[WebuiTurnRoutePolicy(), CliDeliveryPolicy(), DefaultChannelDeliveryPolicy()],
+    )
+    with router.connected():
+        inbound = InboundMessage(
+            channel="slack",
+            sender_id="bob",
+            chat_id="C123",
+            content="/dream",
+            metadata={"slack": {"thread_ts": "111.222"}, "locale": "ja"},
+        )
+        scope_id = router.capture_reply_scope(inbound, inbound.session_key)
+        deferred = command_reply(None, "/dream", "done", notification_id="command-result:1")
+        deferred.locale = "ja"
+
+        await TurnEventEmitter.emit_command_reply(
+            bus,
+            inbound.session_key,
+            deferred,
+            run_id=scope_id,
+        )
+        router.release_turn(scope_id)
+
+        out = bus.outbound.get_nowait()
+        assert bus.outbound.empty()
+        assert (out.channel, out.chat_id) == ("slack", "C123")
+        assert out.metadata["slack"] == {"thread_ts": "111.222"}
+        assert out.metadata["locale"] == "ja"
+        assert isinstance(out.event, CommandResultEvent)
+        assert out.event.notification_id == "command-result:1"
+
+
+def test_session_capabilities_from_policies_and_reply_format_resolver(tmp_path: Path) -> None:
+    store = SessionRouteStore(tmp_path / "delivery" / "routes.sqlite3")
+    bus = MessageBus()
+    router = SessionDeliveryRouter(
+        bus,
+        route_store=store,
+        policies=[WebuiTurnRoutePolicy(), CliDeliveryPolicy(), DefaultChannelDeliveryPolicy()],
+        reply_format_for=lambda ch: f"{ch}-fmt" if ch in {"telegram", "websocket"} else None,
+    )
+
+    webui_msg = InboundMessage(
+        channel="websocket",
+        sender_id="local",
+        chat_id="w1",
+        content="!pwd",
+        metadata={"webui": True, INBOUND_META_USER_SHELL: True},
+    )
+    webui_caps = router.input_capabilities(webui_msg, webui_msg.session_key)
+    assert webui_caps.supports_workspace_scope is True
+    assert webui_caps.supports_user_shell is True
+    assert webui_caps.chat_ui_surface is True
+    assert webui_caps.interactive is True
+    assert webui_caps.reply_format == "websocket-fmt"
+
+    tg_msg = InboundMessage(
+        channel="telegram",
+        sender_id="alice",
+        chat_id="1001",
+        content="/help",
+        metadata={INBOUND_META_USER_SHELL: True},
+    )
+    tg_caps = router.input_capabilities(tg_msg, tg_msg.session_key)
+    assert tg_caps.supports_workspace_scope is False
+    assert tg_caps.supports_user_shell is False
+    assert tg_caps.chat_ui_surface is False
+    assert tg_caps.interactive is False
+    assert tg_caps.reply_format == "telegram-fmt"
+
+    store.upsert("custom:session-1", SessionRoute(channel="telegram", chat_id="1001"))
+    persisted_caps = router.session_capabilities("custom:session-1")
+    assert persisted_caps.reply_format == "telegram-fmt"
+    assert persisted_caps.supports_workspace_scope is False

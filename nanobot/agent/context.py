@@ -13,6 +13,7 @@ from nanobot.agent.tools import mcp as mcp_tools
 from nanobot.agent.tools import sessions as session_tools
 from nanobot.agent.tools.mcp_metadata import MCPServerInfo
 from nanobot.apps.cli import utils as cli_app_utils
+from nanobot.bus.session_events import SessionCapabilities
 from nanobot.context_sources import record_source, system_source_scope
 from nanobot.runtime_context import (
     RUNTIME_CONTEXT_MESSAGE_META,
@@ -45,19 +46,39 @@ def session_extra(metadata: Mapping[str, Any] | None) -> dict[str, Any]:
 
 
 @dataclass(frozen=True, slots=True)
+class PersistedPromptContext:
+    """Resolved prompt formatting and workspace context for a persisted session."""
+
+    channel: str | None
+    workspace: Path
+    reply_format: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class PersistedPromptContextResolver:
-    """Restore prompt routing context when no inbound message is available."""
+    """Restore prompt formatting and workspace context without inspecting raw channels."""
 
     workspace_scopes: WorkspaceScopeResolver
+    resolve_session_capabilities: Callable[[str], SessionCapabilities] | None = None
 
-    def __call__(self, session: Session) -> tuple[str | None, Path]:
+    def __call__(self, session: Session) -> PersistedPromptContext:
+        caps = (
+            self.resolve_session_capabilities(session.key)
+            if self.resolve_session_capabilities is not None
+            else None
+        )
         channel = session.key.split(":", 1)[0] if ":" in session.key else None
         scope = self.workspace_scopes.for_turn(
             channel=channel,
             message_metadata=None,
             session_metadata=session.metadata,
+            allow_custom_scope=caps.supports_workspace_scope if caps is not None else None,
         )
-        return channel, scope.project_path
+        return PersistedPromptContext(
+            channel=channel,
+            workspace=scope.project_path,
+            reply_format=caps.reply_format if caps is not None else None,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,6 +130,7 @@ class ContextBuilder:
         self,
         *,
         channel: str | None = None,
+        reply_format: str | None = None,
         session_summary: SessionSummary | None = None,
         workspace: Path | None = None,
         include_memory: bool = True,
@@ -117,7 +139,14 @@ class ContextBuilder:
     ) -> str:
         """Build the system prompt from identity, bootstrap files, memory, and skills."""
         root = workspace or self.skills.project_workspace
-        parts = [self._get_identity(channel=channel, workspace=root, include_memory=include_memory)]
+        parts = [
+            self._get_identity(
+                channel=channel,
+                reply_format=reply_format,
+                workspace=root,
+                include_memory=include_memory,
+            )
+        ]
 
         bootstrap = self._load_bootstrap_files(root, include_memory=include_memory)
         if bootstrap:
@@ -164,13 +193,23 @@ class ContextBuilder:
         return "\n\n---\n\n".join(parts)
 
     def _get_identity(
-        self, channel: str | None = None, workspace: Path | None = None, *, include_memory: bool = True,
+        self,
+        channel: str | None = None,
+        workspace: Path | None = None,
+        *,
+        reply_format: str | None = None,
+        include_memory: bool = True,
     ) -> str:
         root = workspace or self.workspace
         workspace_path = str(root.expanduser().resolve())
         agent_workspace_path = str(self.workspace.expanduser().resolve())
         system = platform.system()
         runtime = f"{'macOS' if system == 'Darwin' else system} {platform.machine()}, Python {platform.python_version()}"
+        resolved_reply_format = (
+            reply_format
+            if reply_format is not None
+            else (self._reply_format_for(channel) if channel and self._reply_format_for else "")
+        )
 
         return render_template(
             "agent/identity.md",
@@ -180,7 +219,7 @@ class ContextBuilder:
             include_memory=include_memory,
             runtime=runtime,
             platform_policy=render_template("agent/platform_policy.md", system=system),
-            reply_format=self._reply_format_for(channel) if channel and self._reply_format_for else "",
+            reply_format=resolved_reply_format,
         )
 
     @staticmethod
@@ -237,6 +276,7 @@ class ContextBuilder:
         *,
         media: list[str] | None = None,
         channel: str | None = None,
+        reply_format: str | None = None,
         current_role: str = "user",
         session_summary: SessionSummary | None = None,
         runtime_context_blocks: Sequence[RuntimeContextBlock] | None = None,
@@ -255,6 +295,7 @@ class ContextBuilder:
                 runtime_context_blocks=runtime_context_blocks,
             ),
             channel=channel,
+            reply_format=reply_format,
             workspace=workspace,
             include_memory=include_memory,
             has_cron=has_cron,
@@ -282,6 +323,7 @@ class ContextBuilder:
         transcript: TranscriptInput,
         *,
         channel: str | None = None,
+        reply_format: str | None = None,
         workspace: Path | None = None,
         include_memory: bool = True,
         has_cron: bool = True,
@@ -293,6 +335,7 @@ class ContextBuilder:
             with system_source_scope():
                 system_prompt = self.build_system_prompt(
                     channel=channel,
+                    reply_format=reply_format,
                     session_summary=transcript.session_summary,
                     workspace=root,
                     include_memory=include_memory,

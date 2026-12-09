@@ -481,6 +481,7 @@ def _run_claimed_gateway(
         SessionDeliveryRouter,
     )
     from nanobot.channels.manager import ChannelManager
+    from nanobot.channels.registry import make_reply_format_resolver
     from nanobot.channels.route_store import SessionRouteStore
     from nanobot.config.watcher import watch_config_file
     from nanobot.cron.bound_runner import run_bound_cron_job
@@ -623,6 +624,7 @@ def _run_claimed_gateway(
             DefaultChannelDeliveryPolicy(),
         ],
         legacy_session_metadata=getattr(session_manager.state, "peek_metadata", None),
+        reply_format_for=make_reply_format_resolver(),
     )
 
     tools = ToolRegistry()

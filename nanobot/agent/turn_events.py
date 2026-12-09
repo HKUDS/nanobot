@@ -48,12 +48,13 @@ from nanobot.utils.cancellation import shield_and_drain
 from nanobot.utils.helpers import strip_think
 
 if TYPE_CHECKING:
+    from nanobot.command.results import CommandReply
     from nanobot.utils.llm_runtime import LLMRuntime
 
 
-def delivery_port_for(bus: MessageBus) -> TurnDeliveryPort:
+def delivery_port_for(bus: MessageBus | None) -> TurnDeliveryPort:
     """Return the active edge delivery port for *bus*, or a headless default."""
-    port = bus.delivery_port
+    port = getattr(bus, "delivery_port", None)
     return port if port is not None else NullTurnDeliveryPort(bus)
 
 
@@ -148,6 +149,33 @@ class TurnEventEmitter:
         )
 
     @staticmethod
+    async def emit_command_reply(
+        bus: MessageBus,
+        session_key: str,
+        reply: CommandReply,
+        *,
+        run_id: str | None = None,
+        session_generation: str | None = None,
+    ) -> None:
+        """Emit a transport-neutral slash-command reply onto the session event bus."""
+        reply_metadata = dict(reply.metadata)
+        if reply.locale is not None and "locale" not in reply_metadata:
+            reply_metadata["locale"] = reply.locale
+        await bus.publish(
+            TurnReplyEvent(
+                context=SessionEventContext(
+                    session_key=session_key,
+                    session_generation=session_generation,
+                    run_id=run_id,
+                ),
+                publish_completion=False,
+                command_event=reply.event,
+                reply_metadata=reply_metadata,
+                sent=reply.sent,
+            )
+        )
+
+    @staticmethod
     async def emit_inline_reply(
         bus: MessageBus,
         session_key: str,
@@ -155,7 +183,7 @@ class TurnEventEmitter:
         *,
         session_generation: str | None = None,
     ) -> None:
-        """Emit an inline reply (e.g. priority slash command) onto the session event bus."""
+        """Emit an inline reply onto the session event bus."""
         await bus.publish(
             TurnReplyEvent(
                 context=SessionEventContext(
@@ -330,17 +358,39 @@ class TurnEventEmitter:
 
     async def complete(
         self,
-        response: OutboundMessage | None,
+        response: OutboundMessage | CommandReply | None,
         *,
         publish_completion: bool,
     ) -> str | None:
         """Emit the terminal reply event and lifecycle completion independently."""
+        from nanobot.command.results import CommandReply
+
         failure = (
             response.event
-            if response is not None and isinstance(response.event, TurnFailureNotice)
+            if isinstance(response, OutboundMessage) and isinstance(response.event, TurnFailureNotice)
             else self._failure
         )
-        if response is not None:
+        if isinstance(response, CommandReply):
+            delivery = DeliveryRequest.from_context(
+                self.input_message.metadata,
+                self.session_key,
+                self.session_generation,
+            )
+            reply_metadata = dict(response.metadata)
+            if response.locale is not None and "locale" not in reply_metadata:
+                reply_metadata["locale"] = response.locale
+            await self.bus.publish(
+                TurnReplyEvent(
+                    context=self.event_context,
+                    delivery=delivery,
+                    response_input_ids=self._response_input_ids,
+                    publish_completion=publish_completion,
+                    command_event=response.event,
+                    reply_metadata=reply_metadata,
+                    sent=response.sent,
+                )
+            )
+        elif response is not None:
             attribution = self._attribution
             response_sources: tuple[ResponseSource, ...] | None = None
             if (
@@ -381,7 +431,7 @@ class TurnEventEmitter:
 
         if publish_completion:
             completion_context = self._runtime_context(for_lifecycle=True)
-            if response is not None:
+            if isinstance(response, OutboundMessage):
                 completion_context = dataclasses.replace(
                     completion_context,
                     channel=response.channel,

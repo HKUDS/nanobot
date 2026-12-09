@@ -11,7 +11,7 @@ from uuid import uuid4
 from loguru import logger
 
 from nanobot.agent.tools.context import current_request_context
-from nanobot.bus.events import InboundMessage
+from nanobot.bus.events import INBOUND_META_USER_SHELL, InboundMessage
 from nanobot.bus.outbound_events import (
     GoalStateSyncEvent,
     GoalStatusEvent,
@@ -34,7 +34,7 @@ from nanobot.bus.runtime_events import (
     TurnRuntimeAdmitted,
     UserInputAccepted,
 )
-from nanobot.bus.session_events import TurnReplyEvent
+from nanobot.bus.session_events import SessionCapabilities, TurnReplyEvent
 from nanobot.channels.delivery_router import DefaultChannelDeliveryPolicy, TurnRoute
 from nanobot.channels.route_store import SessionRoute
 from nanobot.providers.base import LLMUsage
@@ -410,6 +410,27 @@ class WebuiTurnRoutePolicy(DefaultChannelDeliveryPolicy):
             metadata=metadata,
             publish_lifecycle=False,
             interactive=True,
+        )
+
+    def capabilities_for(
+        self,
+        msg: InboundMessage | None,
+        session_key: str,
+        route: TurnRoute,
+    ) -> SessionCapabilities:
+        meta = route.metadata
+        is_webui = meta.get(WEBUI_SESSION_METADATA_KEY) is True
+        return SessionCapabilities(
+            supports_workspace_scope=(
+                route.channel == "websocket" and is_webui_session_key(session_key)
+            ),
+            supports_user_shell=(
+                route.channel == "websocket"
+                and is_webui
+                and meta.get(INBOUND_META_USER_SHELL) is True
+            ),
+            chat_ui_surface=route.channel == "websocket" and is_webui,
+            interactive=route.channel == "websocket",
         )
 
 

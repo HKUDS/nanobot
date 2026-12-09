@@ -3090,7 +3090,10 @@ async def test_deferred_dream_reply_is_delivered_and_replayed_after_command_turn
         return DreamResult(had_input=True, changed=True)
 
     monkeypatch.setattr("nanobot.agent.dream.run_dream", run_dream)
+    from nanobot.channels.delivery_router import SessionDeliveryRouter
+
     bus = MessageBus()
+    router = SessionDeliveryRouter(bus)
     channel = _ch(bus, session_manager=history.sessions)
     chat_id = "chat-dream"
     mock_ws = AsyncMock()
@@ -3100,15 +3103,16 @@ async def test_deferred_dream_reply_is_delivered_and_replayed_after_command_turn
     context = CommandContext(msg=msg, session=None, key=msg.session_key, raw=msg.content,
                              loop=cast(Any, SimpleNamespace(bus=bus, schedule_background=asyncio.create_task)))
 
-    acknowledgement = await cmd_dream(context)
-    try:
-        await channel.send(acknowledgement)
-        assert context.after_reply is not None
-        context.after_reply()
-        await channel.send(OutboundMessage("websocket", chat_id, "", metadata=metadata, event=TurnEndEvent()))
-    finally:
-        finish_dream.set()
-        completion = await asyncio.wait_for(bus.consume_outbound(), 2)
+    with router.connected():
+        acknowledgement = await cmd_dream(context)
+        try:
+            await channel.send(acknowledgement.to_outbound(msg.channel, msg.chat_id, base_metadata=msg.metadata))
+            assert context.after_reply is not None
+            context.after_reply()
+            await channel.send(OutboundMessage("websocket", chat_id, "", metadata=metadata, event=TurnEndEvent()))
+        finally:
+            finish_dream.set()
+            completion = await asyncio.wait_for(bus.consume_outbound(), 2)
     await channel.send(completion)
 
     replies, replayed = (
@@ -3158,7 +3162,11 @@ async def test_restart_waits_for_websocket_confirmation_write(monkeypatch) -> No
     context = CommandContext(msg=msg, session=None, key=msg.session_key, raw=msg.content,
                              loop=cast(Any, agent))
     try:
-        await ChannelManager._send_once(channel, await cmd_restart(context))
+        reply = await cmd_restart(context)
+        await ChannelManager._send_once(
+            channel,
+            reply.to_outbound(msg.channel, msg.chat_id, base_metadata=msg.metadata),
+        )
         await asyncio.wait_for(writing.wait(), 2)
         # The old timer fired even when the writer was still blocked on this frame.
         with pytest.raises(TimeoutError):

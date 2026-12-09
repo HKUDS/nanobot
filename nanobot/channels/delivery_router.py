@@ -17,6 +17,7 @@ from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any, Protocol, cast
+from uuid import uuid4
 
 from nanobot.bus.events import InboundMessage, OutboundMessage
 from nanobot.bus.notification_delivery import notification_is_deliverable
@@ -28,6 +29,7 @@ from nanobot.bus.outbound_events import (
 from nanobot.bus.queue import MessageBus
 from nanobot.bus.runtime_events import RuntimeEventContext
 from nanobot.bus.session_events import (
+    SessionCapabilities,
     SessionNotificationEvent,
     TurnBindingInfo,
     TurnDeliveryPort,
@@ -112,6 +114,13 @@ class ChannelDeliveryPolicy(Protocol):
         generation: str | None,
     ) -> TurnRoute: ...
 
+    def capabilities_for(
+        self,
+        msg: InboundMessage | None,
+        session_key: str,
+        route: TurnRoute,
+    ) -> SessionCapabilities: ...
+
 
 class DefaultChannelDeliveryPolicy:
     """Fallback delivery policy for standard IM and custom channels."""
@@ -184,6 +193,14 @@ class DefaultChannelDeliveryPolicy:
             interactive=route.interactive,
         )
 
+    def capabilities_for(
+        self,
+        msg: InboundMessage | None,
+        session_key: str,
+        route: TurnRoute,
+    ) -> SessionCapabilities:
+        return SessionCapabilities(interactive=self.is_interactive(route))
+
 
 class CliDeliveryPolicy(DefaultChannelDeliveryPolicy):
     """Delivery policy for interactive CLI sessions."""
@@ -251,6 +268,7 @@ class SessionDeliveryRouter(TurnDeliveryPort):
         route_policy: TurnRoutePolicy | None = None,
         route_admission: TurnRouteAdmission | None = None,
         legacy_session_metadata: Callable[[str], dict[str, Any] | None] | None = None,
+        reply_format_for: Callable[[str], str] | None = None,
     ) -> None:
         self.bus = bus
         self.route_store = route_store if route_store is not None else SessionRouteStore()
@@ -263,6 +281,7 @@ class SessionDeliveryRouter(TurnDeliveryPort):
         self.route_policy = route_policy
         self.route_admission = route_admission
         self._legacy_session_metadata = legacy_session_metadata
+        self._reply_format_for = reply_format_for
         self._turns: dict[str, _ActiveTurnBinding] = {}
         self._session_subscribers: dict[str, list[SessionRoute]] = {}
         self._scopes: OrderedDict[str, list[TurnRoute]] = OrderedDict()
@@ -427,12 +446,29 @@ class SessionDeliveryRouter(TurnDeliveryPort):
             metadata["origin_message_id"] = origin_message_id
         return TurnRoute(channel=channel, chat_id=chat_id, metadata=metadata)
 
+    def _capabilities_for_route(
+        self,
+        msg: InboundMessage | None,
+        session_key: str,
+        route: TurnRoute,
+    ) -> SessionCapabilities:
+        policy = self._policy_for(route.channel)
+        caps = policy.capabilities_for(msg, session_key, route)
+        if caps.reply_format is None and self._reply_format_for is not None and route.channel:
+            caps = dataclasses.replace(caps, reply_format=self._reply_format_for(route.channel))
+        return caps
+
     def _to_binding_info(self, binding: _ActiveTurnBinding) -> TurnBindingInfo:
         return TurnBindingInfo(
             run_id=binding.run_id,
             streaming=binding.streaming,
             publish_lifecycle=binding.route.publish_lifecycle,
             public_turn_id=binding.route.turn_id,
+            capabilities=self._capabilities_for_route(
+                binding.input_message,
+                binding.session_key,
+                binding.route,
+            ),
             channel=binding.route.channel,
             chat_id=binding.route.chat_id,
             metadata=dict(binding.route.metadata),
@@ -745,10 +781,57 @@ class SessionDeliveryRouter(TurnDeliveryPort):
             run_id="",
             publish_lifecycle=route.publish_lifecycle,
             public_turn_id=route.turn_id,
+            capabilities=self._capabilities_for_route(msg, session_key, route),
             channel=route.channel,
             chat_id=route.chat_id,
             metadata=dict(route.metadata),
         )
+
+    def input_capabilities(
+        self,
+        msg: InboundMessage,
+        session_key: str,
+    ) -> SessionCapabilities:
+        return self.input_route_info(msg, session_key).capabilities
+
+    def session_capabilities(
+        self,
+        session_key: str,
+    ) -> SessionCapabilities:
+        routes = self._resolve_session_routes(session_key, generation=None)
+        if routes:
+            return self._capabilities_for_route(None, session_key, routes[0])
+        if ":" in session_key:
+            channel, chat_id = session_key.split(":", 1)
+            return self._capabilities_for_route(
+                None,
+                session_key,
+                TurnRoute(channel=channel, chat_id=chat_id),
+            )
+        return SessionCapabilities()
+
+    def capture_reply_scope(
+        self,
+        msg: InboundMessage,
+        session_key: str,
+    ) -> str:
+        run_id = uuid4().hex
+        self.bind_turn(run_id, msg, session_key, unrouted=True)
+        return run_id
+
+    def restart_notice_target(
+        self,
+        session_key: str,
+        *,
+        fallback_msg: InboundMessage | None = None,
+    ) -> tuple[str, str, dict[str, Any]] | None:
+        if fallback_msg is not None and fallback_msg.channel:
+            return (fallback_msg.channel, fallback_msg.chat_id, deepcopy(fallback_msg.metadata or {}))
+        routes = self._resolve_session_routes(session_key, generation=None)
+        if routes:
+            primary = routes[0]
+            return (primary.channel, primary.chat_id, deepcopy(primary.metadata))
+        return None
 
     def get_turn_route(self, run_id: str) -> TurnRoute | None:
         """Inspect the active primary route bound to *run_id*."""
@@ -787,6 +870,9 @@ class SessionDeliveryRouter(TurnDeliveryPort):
 
     async def _handle_turn_reply(self, reply: TurnReplyEvent) -> None:
         binding = self._turns.get(reply.context.run_id) if reply.context.run_id else None
+        if reply.command_event is not None:
+            await self._deliver_command_reply(reply, binding)
+            return
         if reply.outbound_override is not None:
             await self._deliver_override_reply(reply, binding)
             return
@@ -824,6 +910,40 @@ class SessionDeliveryRouter(TurnDeliveryPort):
             if not policy.should_publish_reply(route, reply):
                 continue
             outbound = self._build_outbound_for_route(route, reply, is_primary=is_primary)
+            await self.bus.publish_outbound(outbound)
+
+    async def _deliver_command_reply(
+        self,
+        reply: TurnReplyEvent,
+        binding: _ActiveTurnBinding | None,
+    ) -> None:
+        assert reply.command_event is not None
+        targets: list[tuple[TurnRoute, bool]] = []
+        if binding is not None:
+            targets = self._turn_targets(binding)
+        else:
+            routes = self._resolve_session_routes(
+                reply.context.session_key,
+                reply.context.session_generation,
+            )
+            if routes:
+                targets = [(route, idx == 0) for idx, route in enumerate(routes)]
+        for route, is_primary in targets:
+            policy = self._policy_for(route.channel)
+            if not policy.should_publish_reply(route, reply):
+                continue
+            metadata = {**deepcopy(route.metadata), **reply.reply_metadata}
+            if is_primary and reply.response_input_ids is not None:
+                metadata["response_input_ids"] = list(reply.response_input_ids)
+            outbound = OutboundMessage(
+                channel=route.channel,
+                chat_id=route.chat_id,
+                content="",
+                metadata=metadata,
+                event=reply.command_event,
+                delivery=reply.delivery if is_primary else None,
+                sent=reply.sent if is_primary else None,
+            )
             await self.bus.publish_outbound(outbound)
 
     async def _deliver_override_reply(

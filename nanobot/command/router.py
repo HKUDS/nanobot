@@ -4,8 +4,9 @@ import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Awaitable, Callable
 
-from nanobot.bus.events import InboundMessage, OutboundMessage
-from nanobot.command.results import command_reply, line
+from nanobot.bus.events import InboundMessage
+from nanobot.bus.session_events import NullTurnDeliveryPort, SessionCapabilities
+from nanobot.command.results import CommandReply, command_reply, line
 from nanobot.command.spec import BuiltinCommandSpec
 
 if TYPE_CHECKING:
@@ -13,8 +14,8 @@ if TYPE_CHECKING:
     from nanobot.session.manager import Session
     from nanobot.utils.llm_runtime import LLMRuntime
 
-Handler = Callable[["CommandContext"], Awaitable["CommandExpansion | InboundMessage | OutboundMessage | None"]]
-InputHandler = Callable[["CommandInput"], Awaitable["CommandExpansion | OutboundMessage"]]
+Handler = Callable[["CommandContext"], Awaitable["CommandExpansion | InboundMessage | CommandReply | None"]]
+InputHandler = Callable[["CommandInput"], Awaitable["CommandExpansion | CommandReply"]]
 _BOT_SUFFIX_RE = re.compile(r"@[A-Za-z0-9_]+$")
 
 
@@ -32,7 +33,7 @@ class CommandExpansion:
     """A transformed input whose original command is persisted by the runtime."""
 
     message: InboundMessage
-    temporary_session_error: OutboundMessage | None = None
+    temporary_session_error: CommandReply | None = None
 
 
 def command_text(message: InboundMessage) -> str:
@@ -72,6 +73,31 @@ class CommandContext:
     record_exchange: bool = True
     # Start deferred work only once the command acknowledgement has been delivered.
     after_reply: Callable[[], None] | None = None
+    capabilities: SessionCapabilities | None = None
+
+    def __post_init__(self) -> None:
+        if self.capabilities is None:
+            bus = getattr(self.loop, "bus", None)
+            port = getattr(bus, "delivery_port", None)
+            input_capabilities = getattr(port, "input_capabilities", None)
+            resolved = (
+                input_capabilities(self.msg, self.key)
+                if callable(input_capabilities)
+                else None
+            )
+            if isinstance(resolved, SessionCapabilities):
+                self.capabilities = resolved
+            else:
+                self.capabilities = NullTurnDeliveryPort._default_capabilities(  # pyright: ignore[reportPrivateUsage]
+                    self.msg.channel,
+                    dict(self.msg.metadata or {}),
+                    self.key,
+                )
+
+    @property
+    def effective_capabilities(self) -> SessionCapabilities:
+        assert self.capabilities is not None
+        return self.capabilities
 
 
 class CommandRouter:
@@ -102,7 +128,7 @@ class CommandRouter:
 
     def input_command(self, cmd: str, handler: InputHandler) -> None:
         """Register a command that receives only input facts and returns an expansion."""
-        async def invoke(ctx: CommandContext) -> CommandExpansion | OutboundMessage:
+        async def invoke(ctx: CommandContext) -> CommandExpansion | CommandReply:
             return await handler(CommandInput(ctx.msg, ctx.args, ctx.is_user_turn))
 
         self.exact(cmd, invoke)
@@ -158,7 +184,7 @@ class CommandRouter:
 
     async def dispatch_priority(
         self, ctx: CommandContext,
-    ) -> CommandExpansion | InboundMessage | OutboundMessage | None:
+    ) -> CommandExpansion | InboundMessage | CommandReply | None:
         """Dispatch a priority command. Called from run() without the lock."""
         ctx.raw = normalize_command_text(ctx.raw)
         handler = self._priority.get(ctx.raw.lower())
@@ -168,7 +194,7 @@ class CommandRouter:
 
     async def dispatch(
         self, ctx: CommandContext,
-    ) -> CommandExpansion | InboundMessage | OutboundMessage | None:
+    ) -> CommandExpansion | InboundMessage | CommandReply | None:
         """Try exact and prefix handlers, then validate registered commands."""
         if ctx.msg.metadata.get("original_command"):
             return None
@@ -185,7 +211,7 @@ class CommandRouter:
 
         return self._invalid_command_response(ctx)
 
-    def _invalid_command_response(self, ctx: CommandContext) -> OutboundMessage | None:
+    def _invalid_command_response(self, ctx: CommandContext) -> CommandReply | None:
         canonical = self.command_name(ctx.raw)
         if canonical is None:
             return None

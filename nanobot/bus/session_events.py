@@ -8,19 +8,32 @@ subscribe to these events and project them to one or more concrete channel targe
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
+from uuid import uuid4
 
 from nanobot.bus.delivery import DeliveryRequest
-from nanobot.bus.events import InboundMessage, OutboundMessage
+from nanobot.bus.events import INBOUND_META_USER_SHELL, InboundMessage, OutboundMessage
 from nanobot.bus.notification_delivery import notification_is_deliverable
-from nanobot.bus.outbound_events import TurnFailureNotice
+from nanobot.bus.outbound_events import CommandResultEvent, TurnFailureNotice
 from nanobot.bus.runtime_events import RuntimeEventContext
 from nanobot.events import AgentEvent, ContextCompactionEvent, ResponseSource
 from nanobot.session.keys import is_internal_session
 
 if TYPE_CHECKING:
     from nanobot.bus.queue import MessageBus
+
+
+@dataclass(frozen=True)
+class SessionCapabilities:
+    """Transport-neutral capability flags resolved by the edge router."""
+
+    supports_workspace_scope: bool = False
+    supports_user_shell: bool = False
+    chat_ui_surface: bool = False
+    interactive: bool = False
+    reply_format: str | None = None
 
 
 @dataclass(frozen=True)
@@ -59,8 +72,11 @@ class TurnReplyEvent(AgentEvent):
     empty_reply: bool = False
     publish_completion: bool = True
     is_background: bool = False
-    # Transition carrier while commands/direct replies still construct OutboundMessage;
-    # removed in Phase 3 once commands return transport-neutral domain replies.
+    # Structured slash-command receipt projected by the delivery router.
+    command_event: CommandResultEvent | None = None
+    reply_metadata: dict[str, Any] = field(default_factory=dict)
+    sent: asyncio.Future[None] | None = field(default=None, repr=False, compare=False)
+    # Transition carrier for direct/override OutboundMessage until Phase 4 completes.
     outbound_override: OutboundMessage | None = None
 
 
@@ -82,8 +98,8 @@ class TurnBindingInfo:
     streaming: bool = False
     publish_lifecycle: bool = False
     public_turn_id: str | None = None
-    # Transition fields consumed by RequestContext / WorkspaceScopeResolver / ContextBuilder
-    # until later phases replace them with capabilities and an injected DeliveryPort.
+    capabilities: SessionCapabilities = field(default_factory=SessionCapabilities)
+    # Transition fields consumed by RequestContext until Phase 4 replaces them.
     channel: str = ""
     chat_id: str = ""
     metadata: dict[str, Any] = field(default_factory=dict)
@@ -147,13 +163,52 @@ class TurnDeliveryPort(Protocol):
         session_key: str,
     ) -> TurnBindingInfo: ...
 
+    def input_capabilities(
+        self,
+        msg: InboundMessage,
+        session_key: str,
+    ) -> SessionCapabilities: ...
+
+    def session_capabilities(
+        self,
+        session_key: str,
+    ) -> SessionCapabilities: ...
+
+    def capture_reply_scope(
+        self,
+        msg: InboundMessage,
+        session_key: str,
+    ) -> str: ...
+
+    def restart_notice_target(
+        self,
+        session_key: str,
+        *,
+        fallback_msg: InboundMessage | None = None,
+    ) -> tuple[str, str, dict[str, Any]] | None: ...
+
 
 class NullTurnDeliveryPort:
     """Headless default port used when no channel delivery router is attached to the bus."""
 
-    def __init__(self, bus: MessageBus) -> None:
+    def __init__(self, bus: MessageBus | None = None) -> None:
         self._bus = bus
         self._turns: dict[str, tuple[InboundMessage, str, bool, str | None]] = {}
+
+    @staticmethod
+    def _default_capabilities(
+        channel: str,
+        metadata: dict[str, Any],
+        session_key: str = "",
+    ) -> SessionCapabilities:
+        is_ws = channel == "websocket"
+        is_webui = is_ws and metadata.get("webui") is True
+        return SessionCapabilities(
+            supports_workspace_scope=is_ws and (not session_key or session_key.startswith("websocket:")),
+            supports_user_shell=is_webui and metadata.get(INBOUND_META_USER_SHELL) is True,
+            chat_ui_surface=is_webui,
+            interactive=is_ws,
+        )
 
     def bind_turn(
         self,
@@ -167,13 +222,15 @@ class NullTurnDeliveryPort:
         publish_lifecycle = (not unrouted) and msg.is_external_user_turn
         self._turns[run_id] = (msg, session_key, publish_lifecycle, msg.session_generation)
         wants_stream = bool(enable_stream and msg.metadata.get("_wants_stream"))
+        metadata = dict(msg.metadata or {})
         return TurnBindingInfo(
             run_id=run_id,
             streaming=wants_stream,
             publish_lifecycle=publish_lifecycle,
+            capabilities=self._default_capabilities(msg.channel, metadata, session_key),
             channel=msg.channel,
             chat_id=msg.chat_id,
-            metadata=dict(msg.metadata or {}),
+            metadata=metadata,
         )
 
     async def admit_generation(
@@ -187,13 +244,15 @@ class NullTurnDeliveryPort:
             return TurnBindingInfo(run_id=run_id)
         msg, key, publish_lifecycle, _ = entry
         self._turns[run_id] = (msg, key, publish_lifecycle, generation)
+        metadata = dict(msg.metadata or {})
         return TurnBindingInfo(
             run_id=run_id,
             streaming=bool(msg.metadata.get("_wants_stream")),
             publish_lifecycle=publish_lifecycle,
+            capabilities=self._default_capabilities(msg.channel, metadata, session_key),
             channel=msg.channel,
             chat_id=msg.chat_id,
-            metadata=dict(msg.metadata or {}),
+            metadata=metadata,
         )
 
     def record_session_route(self, run_id: str, session_key: str) -> None:
@@ -210,7 +269,7 @@ class NullTurnDeliveryPort:
     ) -> bool:
         if is_internal_session(session_key) and issubclass(event_type, ContextCompactionEvent):
             return False
-        if not self._bus.has_subscribers(TurnOutputEvent):
+        if self._bus is None or not self._bus.has_subscribers(TurnOutputEvent):
             return False
         entry = self._turns.get(run_id)
         publish_lifecycle = entry[2] if entry is not None else False
@@ -230,7 +289,7 @@ class NullTurnDeliveryPort:
     ) -> bool:
         if is_internal_session(session_key):
             return False
-        if not self._bus.has_subscribers(SessionNotificationEvent):
+        if self._bus is None or not self._bus.has_subscribers(SessionNotificationEvent):
             return False
         return notification_is_deliverable(
             event_type,
@@ -266,6 +325,7 @@ class NullTurnDeliveryPort:
         msg: InboundMessage,
         session_key: str,
     ) -> TurnBindingInfo:
+        metadata = dict(msg.metadata or {})
         if msg.is_internal_input:
             raw = msg.chat_id or session_key
             channel, chat_id = (
@@ -273,14 +333,49 @@ class NullTurnDeliveryPort:
             )
             return TurnBindingInfo(
                 run_id="",
+                capabilities=self._default_capabilities(channel, metadata, session_key),
                 channel=channel,
                 chat_id=chat_id,
-                metadata=dict(msg.metadata or {}),
+                metadata=metadata,
             )
         return TurnBindingInfo(
             run_id="",
             publish_lifecycle=True,
+            capabilities=self._default_capabilities(msg.channel, metadata, session_key),
             channel=msg.channel,
             chat_id=msg.chat_id,
-            metadata=dict(msg.metadata or {}),
+            metadata=metadata,
         )
+
+    def input_capabilities(
+        self,
+        msg: InboundMessage,
+        session_key: str,
+    ) -> SessionCapabilities:
+        return self.input_route_info(msg, session_key).capabilities
+
+    def session_capabilities(
+        self,
+        session_key: str,
+    ) -> SessionCapabilities:
+        channel = session_key.split(":", 1)[0] if ":" in session_key else ""
+        return self._default_capabilities(channel, {}, session_key)
+
+    def capture_reply_scope(
+        self,
+        msg: InboundMessage,
+        session_key: str,
+    ) -> str:
+        run_id = uuid4().hex
+        self.bind_turn(run_id, msg, session_key, unrouted=True)
+        return run_id
+
+    def restart_notice_target(
+        self,
+        session_key: str,
+        *,
+        fallback_msg: InboundMessage | None = None,
+    ) -> tuple[str, str, dict[str, Any]] | None:
+        if fallback_msg is not None and fallback_msg.channel:
+            return (fallback_msg.channel, fallback_msg.chat_id, dict(fallback_msg.metadata or {}))
+        return None

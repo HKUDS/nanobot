@@ -417,10 +417,12 @@ def _run_classic(runtime_config: Config, *, message: str | None, session_id: str
                 DefaultChannelDeliveryPolicy,
                 SessionDeliveryRouter,
             )
+            from nanobot.channels.registry import make_reply_format_resolver
 
             delivery_router = SessionDeliveryRouter(
                 bus,
                 policies=[CliDeliveryPolicy(), DefaultChannelDeliveryPolicy()],
+                reply_format_for=make_reply_format_resolver(),
             )
             with delivery_router.connected():
                 await mcp_provider.connect()

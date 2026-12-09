@@ -8,7 +8,7 @@ from nanobot.command.application import (
     builtin_command_starts_agent_turn,
     register_builtin_commands,
 )
-from nanobot.command.results import message_text
+from nanobot.command.results import CommandReply, message_text
 from nanobot.command.router import CommandContext, CommandRouter
 
 
@@ -130,9 +130,7 @@ class TestMidTurnCommandDispatchedDirectly:
         fake_loop.commands = router
         help_ctx = CommandContext(msg=fake_msg, session=None, key="test:chat1", raw="/help", loop=fake_loop)
         help_res = await router.dispatch(help_ctx)
-        assert help_res is not None
-        assert help_res.channel == "test"
-        assert help_res.chat_id == "chat1"
+        assert isinstance(help_res, CommandReply)
         assert help_res.event.command == "/help"
         assert "/new" in message_text(help_res)
         assert "/goal <goal>" in message_text(help_res)

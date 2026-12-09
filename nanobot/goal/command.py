@@ -7,10 +7,9 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
-from nanobot.bus.events import OutboundMessage
 from nanobot.bus.runtime_events import GoalStateChanged, RuntimeEventContext
 from nanobot.command.builtin import cmd_stop
-from nanobot.command.results import command_reply, line
+from nanobot.command.results import CommandReply, command_reply, line
 from nanobot.command.router import CommandContext, CommandExpansion, CommandInput, CommandRouter
 from nanobot.command.spec import BuiltinCommandSpec
 from nanobot.session.goal_state import GOAL_COMMAND, GOAL_STATE_KEY, read_goal_state
@@ -27,10 +26,10 @@ GOAL_COMMAND_SPEC = BuiltinCommandSpec.localized(
 )
 
 
-async def cmd_goal(ctx: CommandInput) -> CommandExpansion | OutboundMessage:
+async def cmd_goal(ctx: CommandInput) -> CommandExpansion | CommandReply:
     """Expand an explicit goal command into model-only input."""
     goal = ctx.args.strip()
-    def reply(key: str) -> OutboundMessage:
+    def reply(key: str) -> CommandReply:
         return command_reply(ctx.msg, GOAL_COMMAND, line(key))
 
     if not goal:
@@ -54,9 +53,9 @@ async def cmd_goal(ctx: CommandInput) -> CommandExpansion | OutboundMessage:
     )
 
 
-async def cmd_cancel_goal(ctx: CommandContext) -> OutboundMessage:
+async def cmd_cancel_goal(ctx: CommandContext) -> CommandReply:
     """Cancel a user's saved goal, stopping active goal work before committing."""
-    def reply(key: str) -> OutboundMessage:
+    def reply(key: str) -> CommandReply:
         return command_reply(ctx.msg, "/cancel_goal", line(key))
 
     if not ctx.is_user_turn:

@@ -4,11 +4,13 @@ import asyncio
 from types import SimpleNamespace
 
 import pytest
+from agent.session_helpers import attach_delivery_router
 from dulwich import porcelain
 
 from nanobot.agent.memory import MemoryStore
 from nanobot.bus.events import InboundMessage, OutboundMessage
 from nanobot.bus.outbound_events import CommandResultEvent
+from nanobot.bus.queue import MessageBus
 from nanobot.command.application import build_help_text, builtin_command_palette
 from nanobot.command.builtin import (
     cmd_dream,
@@ -16,7 +18,7 @@ from nanobot.command.builtin import (
     cmd_dream_prompt,
     cmd_dream_restore,
 )
-from nanobot.command.results import message_text
+from nanobot.command.results import CommandReply, message_text
 from nanobot.command.router import CommandContext
 from nanobot.session.manager import SessionManager
 from nanobot.utils.gitstore import CommitInfo
@@ -99,12 +101,17 @@ class _FakeGit:
         return self._revert_result
 
 
-class _FakeBus:
-    def __init__(self):
-        self.outbound = []
+def _make_routed_bus() -> MessageBus:
+    bus = MessageBus()
+    attach_delivery_router(bus)
+    return bus
 
-    async def publish_outbound(self, message):
-        self.outbound.append(message)
+
+def _drain_outbound(bus: MessageBus) -> list[OutboundMessage]:
+    items: list[OutboundMessage] = []
+    while not bus.outbound.empty():
+        items.append(bus.outbound.get_nowait())
+    return items
 
 
 def _make_sessions(tmp_path) -> SessionManager:
@@ -121,10 +128,10 @@ def _make_ctx(raw: str, git: _FakeGit, *, args: str = "", last_dream_cursor: int
     return CommandContext(msg=msg, session=None, key=msg.session_key, raw=raw, args=args, loop=loop)
 
 
-def _make_dream_ctx(tmp_path) -> tuple[CommandContext, _FakeBus]:
+def _make_dream_ctx(tmp_path) -> tuple[CommandContext, MessageBus]:
     msg = InboundMessage(channel="cli", sender_id="u1", chat_id="direct", content="/dream")
     store = _FakeStore(_FakeGit(initialized=False), dream_prompt_result=None)
-    bus = _FakeBus()
+    bus = _make_routed_bus()
     loop = SimpleNamespace(
         bus=bus,
         context=SimpleNamespace(memory=store, timezone="UTC"),
@@ -140,7 +147,7 @@ def _make_dream_prompt_ctx(tmp_path, raw: str = "/dream-prompt", args: str = "")
     return CommandContext(msg=msg, session=None, key=msg.session_key, raw=raw, args=args, loop=loop)
 
 
-async def _run_dream_command(ctx: CommandContext) -> OutboundMessage:
+async def _run_dream_command(ctx: CommandContext) -> CommandReply:
     before = asyncio.all_tasks()
     ctx.loop.schedule_background = asyncio.create_task
     immediate = await cmd_dream(ctx)
@@ -163,10 +170,11 @@ async def test_dream_no_history_internal_run_and_outcome_versioning(tmp_path) ->
     immediate = await _run_dream_command(ctx)
 
     assert message_text(immediate) == "Dreaming..."
-    assert immediate.metadata == ctx.msg.metadata
+    assert isinstance(immediate, CommandReply)
+    assert immediate.to_outbound(ctx.msg.channel, ctx.msg.chat_id, base_metadata=ctx.msg.metadata).metadata == ctx.msg.metadata
     assert isinstance(immediate.event, CommandResultEvent)
     assert immediate.event.command == "/dream" and immediate.event.notification_id is None
-    [completion] = bus.outbound
+    [completion] = _drain_outbound(bus)
     assert completion.metadata == ctx.msg.metadata
     assert isinstance(completion.event, CommandResultEvent)
     assert completion.event.command == "/dream"
@@ -187,7 +195,7 @@ async def test_dream_no_history_internal_run_and_outcome_versioning(tmp_path) ->
     run_dir.mkdir()
     msg = InboundMessage(channel="feishu", sender_id="u1", chat_id="chat1", content="/dream")
     store = _FakeStore(_FakeGit(initialized=False), dream_prompt_result=("dream prompt", 123))
-    run_bus = _FakeBus()
+    run_bus = _make_routed_bus()
     calls = []
     progress_sentinel = "private Dream progress sentinel"
 
@@ -212,13 +220,14 @@ async def test_dream_no_history_internal_run_and_outcome_versioning(tmp_path) ->
     run_ctx = CommandContext(msg=msg, session=None, key=msg.session_key, raw="/dream", args="", loop=run_loop)
     run_immediate = await _run_dream_command(run_ctx)
     assert message_text(run_immediate) == "Dreaming..."
-    assert (run_immediate.channel, run_immediate.chat_id) == ("feishu", "chat1")
+    assert isinstance(run_immediate, CommandReply)
     assert len(calls) == 1
     assert calls[0][1]["runtime"] is dream_runtime
-    assert len(run_bus.outbound) == 1
-    assert (run_bus.outbound[0].channel, run_bus.outbound[0].chat_id) == ("feishu", "chat1")
-    assert message_text(run_bus.outbound[0]).startswith("Dream completed")
-    assert progress_sentinel not in message_text(run_bus.outbound[0])
+    run_outbound = _drain_outbound(run_bus)
+    assert len(run_outbound) == 1
+    assert (run_outbound[0].channel, run_outbound[0].chat_id) == ("feishu", "chat1")
+    assert message_text(run_outbound[0]).startswith("Dream completed")
+    assert progress_sentinel not in message_text(run_outbound[0])
 
     # Outcome reporting and versioning only real edits
     for completed in (True, False):
@@ -244,13 +253,14 @@ async def test_dream_no_history_internal_run_and_outcome_versioning(tmp_path) ->
         out_ctx.loop.process_direct = _pd
         out_ctx.loop.dream_runtime = lambda: None
         await _run_dream_command(out_ctx)
+        out_outbound = _drain_outbound(out_bus)
 
         if completed:
-            assert "no memory changes" in message_text(out_bus.outbound[0])
+            assert "no memory changes" in message_text(out_outbound[0])
             assert mem_store.get_last_dream_cursor() == cursor
             assert mem_store.git.log() == versions
         else:
-            assert "did not complete" in message_text(out_bus.outbound[0])
+            assert "did not complete" in message_text(out_outbound[0])
             assert mem_store.get_last_dream_cursor() == 0
             assert mem_store.read_memory() == "A partial update"
             assert mem_store.git.log()[0] != versions[0]
@@ -258,13 +268,14 @@ async def test_dream_no_history_internal_run_and_outcome_versioning(tmp_path) ->
 
 @pytest.mark.asyncio
 async def test_dream_log_formatting_localization_filtering_and_empty_states() -> None:
-    # Inspection replies preserve topic routing
+    # Inspection replies preserve topic routing when projected by the delivery edge
     for command, handler in (("/dream-log", cmd_dream_log), ("/dream-restore", cmd_dream_restore)):
         for initialized in (False, True):
             ctx = _make_ctx(command, _FakeGit(initialized=initialized))
             ctx.msg.metadata = {"message_thread_id": 12, "message_id": 34}
             reply = await handler(ctx)
-            assert reply.metadata == ctx.msg.metadata
+            projected = reply.to_outbound(ctx.msg.channel, ctx.msg.chat_id, base_metadata=ctx.msg.metadata)
+            assert projected.metadata == ctx.msg.metadata
 
     # Latest dream log user-friendly formatting
     commit = CommitInfo(sha="abcd1234", message="dream: 2026-04-04, 2 change(s)", timestamp="2026-04-04 12:00")

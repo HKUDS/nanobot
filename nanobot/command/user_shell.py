@@ -2,21 +2,17 @@
 
 from nanobot.agent.tools.context import RequestContext, bind_request_context, reset_request_context
 from nanobot.agent.tools.shell import ExecTool
-from nanobot.bus.events import INBOUND_META_USER_SHELL, OutboundMessage
-from nanobot.command.results import command_reply, line
+from nanobot.command.results import CommandReply, command_reply, line
 from nanobot.command.router import CommandContext
 from nanobot.security.workspace_access import bind_workspace_scope, reset_workspace_scope
 
 
-async def cmd_user_shell(ctx: CommandContext) -> OutboundMessage:
+async def cmd_user_shell(ctx: CommandContext) -> CommandReply:
     """Run a trusted local command to completion under its admitted policy."""
     metadata = dict(ctx.msg.metadata or {})
+    capabilities = ctx.effective_capabilities
     command = ctx.args.strip()
-    if (
-        ctx.msg.channel != "websocket"
-        or metadata.get("webui") is not True
-        or metadata.get(INBOUND_META_USER_SHELL) is not True
-    ):
+    if not capabilities.supports_user_shell:
         content = line("shell.trusted")
     elif not command:
         content = line("shell.usage")
@@ -28,6 +24,7 @@ async def cmd_user_shell(ctx: CommandContext) -> OutboundMessage:
             channel=ctx.msg.channel,
             message_metadata=metadata,
             session_metadata=session.metadata,
+            allow_custom_scope=capabilities.supports_workspace_scope,
         )
         request_token = bind_request_context(RequestContext(
             channel=ctx.msg.channel,

@@ -75,7 +75,13 @@ def test_interactive_agent_routes_a_complete_user_turn(
                 signal.raise_signal(signal.SIGINT)
                 stop = await self.bus.consume_inbound()
                 seen["stop"] = (stop.session_key, stop.content)
-                await self.bus.publish_outbound(command_reply(stop, "/stop", outcome="stopped"))
+                await self.bus.publish_outbound(
+                    command_reply(stop, "/stop", outcome="stopped").to_outbound(
+                        stop.channel,
+                        stop.chat_id,
+                        base_metadata=stop.metadata,
+                    )
+                )
                 followup = await self.bus.consume_inbound()
                 seen["followup"] = (followup.session_key, followup.content)
                 await self.bus.publish_outbound(OutboundMessage(message.channel, message.chat_id, "new answer"))

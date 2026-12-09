@@ -55,15 +55,18 @@ async def test_ui_silences_only_successful_stop(history, chat):
     ctx.msg.metadata.update(webui=True, locale="en")
     ctx.loop._cancel_active_tasks = AsyncMock()
     done = await cmd_stop(ctx)
-    await channel.send_command_result(done)
+    done_outbound = done.to_outbound(ctx.msg.channel, ctx.msg.chat_id, base_metadata=ctx.msg.metadata)
+    await channel.send_command_result(done_outbound)
     invalid = command_reply(ctx.msg, "/stop", line("invalid.args", command="/stop"))
-    await channel.send_command_result(invalid)
+    await channel.send_command_result(
+        invalid.to_outbound(ctx.msg.channel, ctx.msg.chat_id, base_metadata=ctx.msg.metadata)
+    )
 
     live, = _sent_ws_payloads(connection)
     replay, = history.build(ctx.key)["events"]
     assert live["text"] == replay["text"] == message_text(invalid)
 
-    await channel.send_command_result(replace(done, metadata={**done.metadata, "webui": False}))
+    await channel.send_command_result(replace(done_outbound, metadata={**done_outbound.metadata, "webui": False}))
     assert _sent_ws_payloads(connection)[-1]["text"] == "Stopped."
 
 
@@ -87,7 +90,10 @@ async def test_model_switch_confirms_canonical_preset_to_requester(history, chat
         model_preset="Fast", model="test-model", context_window_tokens=1000,
     ))
     ctx.loop.set_session_model_preset.return_value.generation.max_tokens = 100
-    await channel.send_command_result(await cmd_model(ctx))
+    model_reply = await cmd_model(ctx)
+    await channel.send_command_result(
+        model_reply.to_outbound(ctx.msg.channel, ctx.msg.chat_id, base_metadata=ctx.msg.metadata)
+    )
     reply, = _sent_ws_payloads(connection)
     assert reply["command_result"] == {"command": "/model", "switched_preset": "Fast"}
 
@@ -104,7 +110,11 @@ async def _deliver_trigger(chat, store, raw, turn_id, **fields):
     ctx.loop.local_trigger_store = store
     router = CommandRouter()
     register_builtin_commands(router)
-    await channel.send_command_result(await router.dispatch(ctx))
+    dispatched = await router.dispatch(ctx)
+    assert dispatched is not None
+    await channel.send_command_result(
+        dispatched.to_outbound(ctx.msg.channel, ctx.msg.chat_id, base_metadata=ctx.msg.metadata)
+    )
     live, = (e for e in _sent_ws_payloads(connection) if e["event"] == "message")
     return ctx, live
 
@@ -149,7 +159,7 @@ async def test_large_dream_log_delivers_and_replays_the_full_diff(history, chat)
     diff = "diff --git a/SOUL.md b/SOUL.md\n+" + "é" * count + "\n"
     git.show_commit_diff.return_value = commit, diff
     reply = await cmd_dream_log(ctx)
-    await channel.send(reply)
+    await channel.send(reply.to_outbound(ctx.msg.channel, ctx.msg.chat_id, base_metadata=ctx.msg.metadata))
 
     live, = _sent_ws_payloads(connection)
     replay, = history.build(ctx.key)["events"]
@@ -171,7 +181,7 @@ async def test_skill_image_is_signed_in_displayed_live_and_replayed_receipt(hist
     (history.sessions.workspace / "diagram.png").write_bytes(b"\x89PNG\r\n\x1a\nimage")
     monkeypatch.setattr("nanobot.webui.media_gateway.get_media_dir", _fake_media_dir(tmp_path / "media"))
     reply = await cmd_skill(ctx)
-    await channel.send(reply)
+    await channel.send(reply.to_outbound(ctx.msg.channel, ctx.msg.chat_id, base_metadata=ctx.msg.metadata))
 
     live, = _sent_ws_payloads(connection)
     source, = history.read(ctx.key)
