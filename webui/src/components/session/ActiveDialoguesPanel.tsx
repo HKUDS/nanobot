@@ -9,6 +9,7 @@ import {
 } from "@/icons";
 import { useTranslation } from "react-i18next";
 
+import { SessionHandleLabel } from "@/components/SessionHandleLabel";
 import {
   floatingPanelClassName,
   floatingPanelEmptyClassName,
@@ -385,9 +386,9 @@ function GroupCascadingRow({
         }}
       >
         {child.handle ? (
-          <span className="max-w-20 shrink-0 truncate font-mono text-[11px] font-normal text-muted-foreground/60">
+          <SessionHandleLabel id={child.handle.id} className="max-w-20 shrink-0 truncate font-mono text-[11px] font-normal">
             @{child.handle.name}
-          </span>
+          </SessionHandleLabel>
         ) : null}
         <span className="min-w-0 flex-1 truncate">{child.title}</span>
         <StatusGlyph reason={child.reason} />
@@ -479,10 +480,14 @@ function GroupCascadingRow({
               >
                 {entry.title}
               </span>
-              <span className={cn("flex min-w-0 items-center gap-1.5 text-[11.5px] leading-[1.3] text-muted-foreground/65", metaEmphasis)}>
-                <Columns2 className="h-3 w-3 shrink-0" aria-hidden />
-                <span className="shrink-0">{paneCountLabel}</span>
-                {anchor.handle ? <span className="min-w-0 truncate">@{anchor.handle.name}</span> : null}
+              <span className="flex min-w-0 items-center gap-1.5 text-[11.5px] leading-[1.3] text-muted-foreground/65">
+                <Columns2 className={cn("h-3 w-3 shrink-0", metaEmphasis)} aria-hidden />
+                <span className={cn("shrink-0", metaEmphasis)}>{paneCountLabel}</span>
+                {anchor.handle ? (
+                  <SessionHandleLabel id={anchor.handle.id} className="min-w-0 truncate font-normal">
+                    @{anchor.handle.name}
+                  </SessionHandleLabel>
+                ) : null}
               </span>
             </span>
             <span className="flex shrink-0 items-center gap-1">
@@ -577,10 +582,10 @@ function PanelEntries({
               {title}
             </span>
             {hasMeta && (
-              <span className={cn("flex min-w-0 items-center gap-2 text-[11.5px] leading-[1.3] text-muted-foreground/65", metaEmphasis)}>
-                {inSplit && <Columns2 className="h-3 w-3 shrink-0" aria-hidden />}
-                {!hideProject && projectName && <span className="min-w-0 truncate">{projectName}</span>}
-                {handle && <span className="shrink-0">@{handle.name}</span>}
+              <span className="flex min-w-0 items-center gap-2 text-[11.5px] leading-[1.3] text-muted-foreground/65">
+                {inSplit && <Columns2 className={cn("h-3 w-3 shrink-0", metaEmphasis)} aria-hidden />}
+                {!hideProject && projectName && <span className={cn("min-w-0 truncate", metaEmphasis)}>{projectName}</span>}
+                {handle && <SessionHandleLabel id={handle.id} className="shrink-0 font-normal">@{handle.name}</SessionHandleLabel>}
               </span>
             )}
           </span>

@@ -1,4 +1,5 @@
-import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
+import { expect, test, type Locator, type Page, type WebSocketRoute } from "@playwright/test";
+import { sessionHandleColor } from "../src/lib/session-handle";
 import type { ActiveDialogueRow } from "../src/lib/types";
 
 // This test serves its session history through Playwright routes, not the service worker.
@@ -14,7 +15,7 @@ type SeedSession = {
 };
 
 // Use the application shell, not a panel fixture: a visible running topic must count too.
-async function openChats(page: Page, width = 1440, sessionTitles: readonly (string | SeedSession)[] = titles) {
+async function openChats(page: Page, width = 1440, sessionTitles: readonly (string | SeedSession)[] = titles, split = false) {
   await page.setViewportSize({ width, height: 800 });
   await page.addInitScript(() => localStorage.setItem("nanobot.locale", "en"));
   const sessions = sessionTitles.map((entry, i) => {
@@ -54,7 +55,11 @@ async function openChats(page: Page, width = 1440, sessionTitles: readonly (stri
           usage: { context_tokens: 12_000, prompt_tokens: 12_000 }, context_window_tokens: 128_000 },
       ] } });
     }
-    if (url.pathname === "/api/webui/sidebar-state") return route.fulfill({ json: {} });
+    if (url.pathname === "/api/webui/sidebar-state") return route.fulfill({ json: split ? {
+      workbench: { version: 1, tabs: { [`tab:${sessions[0].key}`]: {
+        explicit: true, title: "Split tab", paneKeys: [sessions[0].key, sessions[1].key], layout: "columns",
+      } } },
+    } : {} });
     return route.fulfill({ status: 404, json: {} });
   });
   let socket: WebSocketRoute;
@@ -175,6 +180,44 @@ test("keeps a movable desktop list while switching conversations; mobile uses a 
   await expect(grip).toBeVisible();
   expect((await grip.boundingBox())!.y).toBeCloseTo(moved.y, 0);
 });
+
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`shows each session's handle color in Chats and the session menu (${colorScheme})`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme });
+    const start = await openChats(page, 1440, [
+      { title: titles[0], handle: "notes" },
+      { title: titles[1], handle: "layout" },
+      { title: titles[2], handle: "docs" },
+    ], true);
+    start(2);
+
+    async function expectHandleColor(surface: Locator, i: number, name: string) {
+      const color = await page.evaluate(value => {
+        const reference = document.body.appendChild(document.createElement("span"));
+        reference.style.color = value;
+        const resolved = getComputedStyle(reference).color;
+        reference.remove();
+        return resolved;
+      }, sessionHandleColor(`handle_${String(i).padStart(32, "0")}`));
+      await expect(surface.getByText(`@${name}`, { exact: true })).toHaveCSS("color", color);
+    }
+
+    await page.getByRole("button", { name: "Chats: 3" }).click();
+    const panel = page.getByRole("dialog", { name: "Chats" });
+    const splitRow = panel.getByTestId("active-dialogue-group-tab:websocket:topic-0");
+    await expectHandleColor(panel, 3, "docs");
+    await expectHandleColor(splitRow, 1, "notes");
+    await splitRow.hover();
+    const panes = page.getByTestId("active-dialogue-group-menu-tab:websocket:topic-0");
+    await expectHandleColor(panes, 1, "notes");
+    await expectHandleColor(panes, 2, "layout");
+
+    await page.getByTestId("topbar-session-switcher").press("ArrowDown");
+    const menu = page.getByTestId("topbar-session-switcher-popover");
+    await expectHandleColor(menu, 2, "layout");
+    await expectHandleColor(menu, 3, "docs");
+  });
+}
 
 test("yields automatic pinning on constrained views, narrow desktop, and open Context Inspector while honoring explicit Pin", async ({ page }) => {
   await openChats(page, 1440);
