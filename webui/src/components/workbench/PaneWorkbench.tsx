@@ -11,7 +11,6 @@ import {
   type IconComponent,
 } from "@/icons";
 import {
-  type CSSProperties,
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
@@ -881,10 +880,7 @@ export function PaneWorkbench({
                     chrome && displayedPanes.length > 1 && !active
                       && "bg-foreground/[0.024] dark:bg-black/[0.16] [&>:not([data-workbench-move-handle])]:opacity-[0.76] hover:[&>:not([data-workbench-move-handle])]:opacity-95 [&>:not([data-workbench-move-handle])]:transition-opacity [&>:not([data-workbench-move-handle])]:duration-200",
                   )}
-                  style={{
-                    ...layoutGeometry.paneStyles[index],
-                    "--session-thread-name": `session-thread-${CSS.escape(pane.key)}`,
-                  } as CSSProperties}
+                  style={layoutGeometry.paneStyles[index]}
                 >
                   {renderPane(pane, {
                     active,
