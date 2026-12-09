@@ -368,7 +368,7 @@ test("keeps channel names, local marks and click focus on a narrow viewport", as
   }
   const slackMark = page.getByTestId("channel-logo-slack");
   await slackMark.scrollIntoViewIfNeeded();
-  await expect(slackMark).toHaveText("SL");
+  await expect(slackMark.locator('svg[data-icon="message-more"]')).toBeVisible();
   const emailSwitch = page.getByRole("switch", { name: /Email/ });
   await emailSwitch.click();
   await expect(dialog).toBeFocused();

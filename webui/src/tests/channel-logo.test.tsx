@@ -35,7 +35,7 @@ describe("channel logos", () => {
     __clearLogoFallbackCacheForTests();
   }
 
-  it("loads bundled marks in stable tiles and shows initials without images when no bundled mark exists", () => {
+  it("loads bundled marks in stable tiles", () => {
     const channelsWithBrandMarks = registeredChannelUiContributions()
       .filter(({ contribution }) => contribution.presentation.logoUrl)
       .map(({ channel }) => channel);
@@ -68,15 +68,30 @@ describe("channel logos", () => {
       expect(icon).toHaveClass("bg-white");
       expect(image).toHaveClass("h-6", "w-6");
     }
+  });
 
-    for (const channel of ["dingtalk", "feishu", "lark", "mochat", "msteams", "napcat", "slack", "wecom"]) {
-      resetScenario();
-      const { container } = render(<ChannelLogo feature={feature(channel)} showBrandLogos />);
-      const icon = container.firstElementChild!;
-      expectFootprint(icon);
-      expect(icon, `initials ${channel}`).toHaveTextContent(channelUiPresentation(channel)!.initials!);
-      expect(icon.querySelector("img")).toBeNull();
-    }
+  it.each([
+    ["dingtalk", "bell-ring"],
+    ["feishu", "bot"],
+    ["lark", "bot"],
+    ["msteams", "delegation"],
+    ["napcat", "plug-zap"],
+    ["slack", "message-more"],
+    ["wecom", "building"],
+  ])("renders an inline icon for %s without loading an image", (channel, glyph) => {
+    const { container } = render(<ChannelLogo feature={feature(channel)} showBrandLogos />);
+    const tile = container.firstElementChild!;
+    expectFootprint(tile);
+    expect(tile.querySelector("svg")).toHaveAttribute("data-icon", glyph);
+    expect(tile.querySelector("img")).toBeNull();
+  });
+
+  it("keeps the MoChat initials without a logo", () => {
+    const { container } = render(<ChannelLogo feature={feature("mochat")} showBrandLogos />);
+    const tile = container.firstElementChild!;
+    expectFootprint(tile);
+    expect(tile).toHaveTextContent("MC");
+    expect(tile.querySelector("img, svg")).toBeNull();
   });
 
   it("falls back cleanly when a bundled SVG fails and respects the brand logo toggle for cached images", () => {
