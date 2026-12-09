@@ -39,6 +39,7 @@ from nanobot.utils.helpers import (
     truncate_text_to_tokens,
 )
 from nanobot.utils.prompt_templates import render_template
+from nanobot.utils.runtime import lower_reasoning_effort
 from nanobot.utils.workspace_prompts import (
     WORKSPACE_PROMPT_MAX_CHARS,
     has_workspace_prompt_override,
@@ -709,19 +710,6 @@ def _salvage_truncated_checkpoint(raw: str) -> str | None:
     return complete or None
 
 
-def _lower_archive_reasoning_effort(effort: str | None) -> str | None:
-    """Step down reasoning effort without disabling thinking outright.
-
-    Uses ``"low"`` rather than ``"none"`` so always-thinking models (e.g.
-    GLM-5.3, Kimi-K3, DeepSeek-Reasoner) remain valid and preserved-thinking
-    Anthropic models do not strip historical ``thinking_blocks``.
-    """
-    normalized = effort.strip().lower() if isinstance(effort, str) else ""
-    if normalized in {"none", "minimal", "minimum", "low"}:
-        return effort
-    return "low"
-
-
 class ArchiveError(RuntimeError):
     """The captured transcript could not be replaced by a complete checkpoint."""
 
@@ -968,7 +956,7 @@ class MemoryArchiver:
                     and (retry_budget is None or retry_budget.take())
                 ):
                     reduced_reasoning_recovery = True
-                    next_effort = _lower_archive_reasoning_effort(call_reasoning_effort)
+                    next_effort = lower_reasoning_effort(call_reasoning_effort)
                     logger.info(
                         "Memory archive exhausted output length without visible content for {}; "
                         "retrying with reasoning_effort={}",

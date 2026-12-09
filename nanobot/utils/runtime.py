@@ -7,31 +7,14 @@ from typing import Any, cast
 from loguru import logger
 
 from nanobot.utils.helpers import stringify_text_blocks
+from nanobot.utils.prompt_templates import render_template
 
 _MAX_REPEAT_EXTERNAL_LOOKUPS = 2
 
 # Third same-target workspace violation in a turn escalates to "stop retrying".
 _MAX_REPEAT_WORKSPACE_VIOLATIONS = 2
 _LENGTH_RECOVERY_TAIL_CHARS = 64
-
-FINALIZATION_RETRY_PROMPT = (
-    "Please provide your response to the user based on the conversation above."
-)
-
-BUDGET_EXHAUSTED_FINALIZATION_PROMPT = (
-    "The tool-call budget for this turn is exhausted. Based only on the "
-    "conversation and tool results above, provide a concise final response to "
-    "the user. Do not call or request tools. Do not claim the task is complete "
-    "unless the evidence above clearly shows it is complete. State what was "
-    "done, what remains, and the best next step if anything is incomplete."
-)
-
-LENGTH_RECOVERY_PROMPT = (
-    "The previous assistant response was cut off. Continue the same response from its "
-    "exact endpoint. Output only new continuation text in the same language and style. "
-    "Do not acknowledge this instruction, restart the response, repeat its title or any "
-    "existing text, recap, or apologize."
-)
+_LENGTH_RECOVERY_TEMPLATE = "agent/length_recovery.md"
 
 def empty_tool_result_message(tool_name: str) -> str:
     """Short prompt-safe marker for tools that completed without visible output."""
@@ -60,27 +43,89 @@ def is_blank_text(content: str | None) -> bool:
 
 def build_finalization_retry_message() -> dict[str, str]:
     """A short no-tools-allowed prompt for final answer recovery."""
-    return {"role": "user", "content": FINALIZATION_RETRY_PROMPT}
+    return {
+        "role": "user",
+        "content": render_template(
+            _LENGTH_RECOVERY_TEMPLATE,
+            part="finalization_retry",
+            strip=True,
+        ),
+    }
 
 
 def build_budget_exhausted_finalization_message() -> dict[str, str]:
     """Prompt the model for a no-tools final response after budget exhaustion."""
-    return {"role": "user", "content": BUDGET_EXHAUSTED_FINALIZATION_PROMPT}
+    return {
+        "role": "user",
+        "content": render_template(
+            _LENGTH_RECOVERY_TEMPLATE,
+            part="budget_exhausted_finalization",
+            strip=True,
+        ),
+    }
 
 
-def build_length_recovery_message(content: str) -> dict[str, str]:
+def build_length_recovery_message(
+    content: str,
+    *,
+    brief_reasoning: bool = False,
+) -> dict[str, str]:
     """Prompt the model to continue after hitting output token limit."""
     tail = content[-_LENGTH_RECOVERY_TAIL_CHARS:]
-    prompt = (
-        f"{LENGTH_RECOVERY_PROMPT}\n\n"
-        "The following tail was already delivered to the user. Treat it as immutable "
-        "context and do not output it again:\n"
-        "<already_delivered_tail>\n"
-        f"{tail}\n"
-        "</already_delivered_tail>\n"
-        "Begin with the text that belongs immediately after this tail."
-    )
-    return {"role": "user", "content": prompt}
+    return {
+        "role": "user",
+        "content": render_template(
+            _LENGTH_RECOVERY_TEMPLATE,
+            part="text",
+            tail=tail,
+            brief_reasoning=brief_reasoning,
+            strip=True,
+        ),
+    }
+
+
+def build_empty_length_recovery_message() -> dict[str, str]:
+    """Prompt the model to recover after hitting output limit with no visible content."""
+    return {
+        "role": "user",
+        "content": render_template(
+            _LENGTH_RECOVERY_TEMPLATE,
+            part="empty",
+            strip=True,
+        ),
+    }
+
+
+def build_truncated_tool_call_recovery_message(
+    tool_names: list[str],
+    *,
+    partial_content: str = "",
+) -> dict[str, str]:
+    """Prompt the model to recover after a tool call was truncated by max_tokens."""
+    unique_names = list(dict.fromkeys(name.strip() for name in tool_names if name and name.strip()))
+    return {
+        "role": "user",
+        "content": render_template(
+            _LENGTH_RECOVERY_TEMPLATE,
+            part="truncated_tool_call",
+            tool_names=unique_names,
+            has_partial_content=not is_blank_text(partial_content),
+            strip=True,
+        ),
+    }
+
+
+def lower_reasoning_effort(effort: str | None) -> str | None:
+    """Step down reasoning effort to ``"low"`` without disabling thinking outright.
+
+    Uses ``"low"`` rather than ``"none"`` so always-thinking models (e.g.
+    GLM-5.3, Kimi-K3, DeepSeek-Reasoner) remain valid and preserved-thinking
+    Anthropic models do not strip historical ``thinking_blocks``.
+    """
+    normalized = effort.strip().lower() if isinstance(effort, str) else ""
+    if normalized in {"none", "minimal", "minimum", "low"}:
+        return effort
+    return "low"
 
 
 def external_lookup_signature(tool_name: str, arguments: Any) -> str | None:
