@@ -270,7 +270,7 @@ class AgentRunSpec:
     provider_state: ProviderConversationState | None = None
     llm_usage_source: LLMUsageSource | None = None
     events: EventSink = NO_EVENTS
-    reply_target: tuple[str, str] | None = None
+    reply_session_key: str | None = None
 
 
 @dataclass(slots=True)
@@ -778,7 +778,7 @@ class AgentRunner:
                         messages,
                     )
 
-                with capture_message_reply(spec.reply_target, response_input_ids) as receipt:
+                with capture_message_reply(spec.reply_session_key, response_input_ids) as receipt:
                     await execute_tool_calls(
                         spec.tools,
                         response.tool_calls,

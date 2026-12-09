@@ -85,22 +85,42 @@ async def _deliver_to_channel(
         else raw_generation if isinstance(raw_generation, str) else None
     )
     key = session_key or (raw_key if isinstance(raw_key, str) else None)
+    from nanobot.channels.delivery_router import SessionDeliveryRouter, TurnRoute
+    from nanobot.session.display_history import HISTORY_GENERATION_METADATA_KEY
+
+    port = bus.delivery_port
     if msg.channel == "websocket":
-        from nanobot.channels.delivery_router import TurnRoute
-        from nanobot.session.display_history import HISTORY_GENERATION_METADATA_KEY
-        from nanobot.session.webui_turns import WebuiTurnRoutePolicy
         from nanobot.webui.session_identity import webui_display_session_key
 
         target_key = webui_display_session_key(msg.chat_id)
         key = key or target_key
-        route = await WebuiTurnRoutePolicy(session_manager).admit(
-            TurnRoute(msg.channel, msg.chat_id, metadata), key, expected_generation,
-        )
+        if isinstance(port, SessionDeliveryRouter):
+            route = await port.admit_outbound_route(
+                TurnRoute(msg.channel, msg.chat_id, metadata),
+                key,
+                expected_generation,
+            )
+        else:
+            from nanobot.session.webui_turns import WebuiTurnRoutePolicy
+
+            route = await WebuiTurnRoutePolicy(session_manager).admit(
+                TurnRoute(msg.channel, msg.chat_id, metadata),
+                key,
+                expected_generation,
+            )
         metadata = route.metadata
-        if key == target_key:
+        if key == target_key and HISTORY_GENERATION_METADATA_KEY in metadata:
             expected_generation = cast(str, metadata[HISTORY_GENERATION_METADATA_KEY])
-    elif key is None:
-        key = f"{msg.channel}:{msg.chat_id}"
+    else:
+        if key is None:
+            key = f"{msg.channel}:{msg.chat_id}"
+        if isinstance(port, SessionDeliveryRouter):
+            route = await port.admit_outbound_route(
+                TurnRoute(msg.channel, msg.chat_id, metadata),
+                key,
+                expected_generation,
+            )
+            metadata = route.metadata
     if metadata != (msg.metadata or {}):
         msg = replace(msg, metadata=metadata)
     if record and msg.channel != "cli" and msg.content.strip():
@@ -258,21 +278,28 @@ def _pick_heartbeat_target_from_sessions(
     enabled_channels: Iterable[str],
     sessions: Iterable[dict[str, Any]],
     archived_keys: Iterable[str],
-) -> tuple[str, str]:
+    resolve_session_route: Callable[[str], tuple[str, str, dict[str, Any]] | None] | None = None,
+) -> tuple[str, str, str, dict[str, Any]]:
     enabled = set(enabled_channels)
     archived = set(archived_keys)
     for item in sessions:
         key = item.get("key") or ""
-        if key in archived:
+        if not key or key in archived:
             continue
+        if resolve_session_route is not None:
+            resolved = resolve_session_route(key)
+            if resolved is not None:
+                channel, chat_id, metadata = resolved
+                if channel and channel != "cli" and channel in enabled and chat_id:
+                    return key, channel, chat_id, dict(metadata)
         if ":" not in key:
             continue
         channel, chat_id = key.split(":", 1)
         if channel in {"cli", "system"}:
             continue
         if channel in enabled and chat_id:
-            return channel, chat_id
-    return "cli", "direct"
+            return key, channel, chat_id, {}
+    return "cli:direct", "cli", "direct", {}
 
 
 _GATEWAY_HEALTH_MAX_CONNECTIONS = 64
@@ -699,10 +726,9 @@ def _run_claimed_gateway(
                 logger.debug("Heartbeat: HEARTBEAT.md has no active tasks")
                 return None
 
-            channel, chat_id = await _pick_heartbeat_target()
+            delivery_key, channel, chat_id, delivery_metadata = await _pick_heartbeat_target()
             if channel == "cli":
                 return None
-            delivery_key = f"{channel}:{chat_id}"
             delivery_session = await session_manager.state.read_header(delivery_key)
             if delivery_session is None:
                 return None
@@ -757,7 +783,12 @@ def _run_claimed_gateway(
             if should_notify:
                 logger.info("Heartbeat: completed, delivering response")
                 await deliver_to_channel(
-                    OutboundMessage(channel=channel, chat_id=chat_id, content=response),
+                    OutboundMessage(
+                        channel=channel,
+                        chat_id=chat_id,
+                        content=response,
+                        metadata=dict(delivery_metadata),
+                    ),
                     record=True,
                     session_key=delivery_key,
                     session_generation=delivery_generation,
@@ -766,8 +797,16 @@ def _run_claimed_gateway(
                 logger.info("Heartbeat: silenced by post-run evaluation")
             return response
 
-        if is_bound_cron_job(job):
-            return await run_bound_cron_job(job, agent=agent, cron=cron)
+        if is_bound_cron_job(
+            job,
+            has_session_route=lambda key: delivery_router.resolve_session_target(key) is not None,
+        ):
+            return await run_bound_cron_job(
+                job,
+                agent=agent,
+                cron=cron,
+                delivery_port=delivery_router,
+            )
 
         reason = "unbound agent cron job must be recreated from a chat session"
         logger.warning(
@@ -845,12 +884,13 @@ def _run_claimed_gateway(
             # configuration and the watcher so the next valid save can recover.
             logger.exception("Could not apply the changed gateway configuration")
 
-    async def _pick_heartbeat_target() -> tuple[str, str]:
+    async def _pick_heartbeat_target() -> tuple[str, str, str, dict[str, Any]]:
         archived_keys = await ensure_webui_session_archives(session_manager.state)
         return _pick_heartbeat_target_from_sessions(
             enabled_channels=channels.enabled_channels,
             sessions=await session_manager.state.list_sessions(),
             archived_keys=archived_keys,
+            resolve_session_route=delivery_router.resolve_session_target,
         )
 
     if channels.enabled_channels:
@@ -1083,6 +1123,7 @@ def _run_claimed_gateway(
                         submit_turn=agent.submit_automation_turn,
                         is_channel_enabled=lambda name: channels.get_channel(name) is not None,
                         admission=bus.admission,
+                        delivery_port=delivery_router,
                     ),
                     name="nanobot-local-triggers",
                 ),

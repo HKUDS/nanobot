@@ -121,6 +121,32 @@ class ChannelDeliveryPolicy(Protocol):
         route: TurnRoute,
     ) -> SessionCapabilities: ...
 
+    def validate_message_target(
+        self,
+        *,
+        default_channel: str,
+        default_chat_id: str,
+        target_channel: str,
+        explicit_chat_id: str | None,
+    ) -> str | None: ...
+
+    def prepare_automation_metadata(
+        self,
+        channel: str,
+        metadata: dict[str, Any],
+        *,
+        kind: str,
+        source_id: str,
+        source_label: str | None = None,
+    ) -> dict[str, Any]: ...
+
+    async def admit_outbound_route(
+        self,
+        route: TurnRoute,
+        session_key: str,
+        expected_generation: str | None,
+    ) -> TurnRoute: ...
+
 
 class DefaultChannelDeliveryPolicy:
     """Fallback delivery policy for standard IM and custom channels."""
@@ -200,6 +226,40 @@ class DefaultChannelDeliveryPolicy:
         route: TurnRoute,
     ) -> SessionCapabilities:
         return SessionCapabilities(interactive=self.is_interactive(route))
+
+    def validate_message_target(
+        self,
+        *,
+        default_channel: str,
+        default_chat_id: str,
+        target_channel: str,
+        explicit_chat_id: str | None,
+    ) -> str | None:
+        return None
+
+    def prepare_automation_metadata(
+        self,
+        channel: str,
+        metadata: dict[str, Any],
+        *,
+        kind: str,
+        source_id: str,
+        source_label: str | None = None,
+    ) -> dict[str, Any]:
+        out = dict(metadata)
+        if kind == "cron":
+            # External scheduled results need one recoverable final message, not a
+            # transient stream whose completion marker cannot be replayed safely.
+            out.pop("_wants_stream", None)
+        return out
+
+    async def admit_outbound_route(
+        self,
+        route: TurnRoute,
+        session_key: str,
+        expected_generation: str | None,
+    ) -> TurnRoute:
+        return route
 
 
 class CliDeliveryPolicy(DefaultChannelDeliveryPolicy):
@@ -832,6 +892,70 @@ class SessionDeliveryRouter(TurnDeliveryPort):
             primary = routes[0]
             return (primary.channel, primary.chat_id, deepcopy(primary.metadata))
         return None
+
+    def validate_message_target(
+        self,
+        *,
+        default_channel: str,
+        default_chat_id: str,
+        target_channel: str,
+        explicit_chat_id: str | None,
+    ) -> str | None:
+        return self._policy_for(target_channel).validate_message_target(
+            default_channel=default_channel,
+            default_chat_id=default_chat_id,
+            target_channel=target_channel,
+            explicit_chat_id=explicit_chat_id,
+        )
+
+    def resolve_session_target(
+        self,
+        session_key: str,
+    ) -> tuple[str, str, dict[str, Any]] | None:
+        if is_internal_session(session_key):
+            return None
+        stored = self.route_store.primary_route(session_key)
+        if stored is not None:
+            return (stored.channel, stored.chat_id, deepcopy(stored.metadata))
+        if self._legacy_session_metadata is not None:
+            legacy = self._legacy_session_metadata(session_key)
+            saved_route = legacy.get("_compaction_route") if isinstance(legacy, dict) else None
+            if isinstance(saved_route, dict):
+                saved = cast(dict[str, Any], saved_route)
+                channel, chat_id = saved.get("channel"), saved.get("chat_id")
+                metadata = saved.get("metadata", {})
+                if isinstance(channel, str) and isinstance(chat_id, str) and isinstance(metadata, dict):
+                    return (channel, chat_id, deepcopy(cast(dict[str, Any], metadata)))
+        return None
+
+    def prepare_automation_metadata(
+        self,
+        channel: str,
+        metadata: dict[str, Any],
+        *,
+        kind: str,
+        source_id: str,
+        source_label: str | None = None,
+    ) -> dict[str, Any]:
+        return self._policy_for(channel).prepare_automation_metadata(
+            channel,
+            metadata,
+            kind=kind,
+            source_id=source_id,
+            source_label=source_label,
+        )
+
+    async def admit_outbound_route(
+        self,
+        route: TurnRoute,
+        session_key: str,
+        expected_generation: str | None,
+    ) -> TurnRoute:
+        return await self._policy_for(route.channel).admit_outbound_route(
+            route,
+            session_key,
+            expected_generation,
+        )
 
     def get_turn_route(self, run_id: str) -> TurnRoute | None:
         """Inspect the active primary route bound to *run_id*."""

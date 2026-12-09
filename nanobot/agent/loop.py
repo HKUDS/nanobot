@@ -726,6 +726,7 @@ class AgentLoop:
             log_content=ctx.session.policy.log_content and not ctx.ephemeral,
             persist_session=ctx.session.policy.persist and not ctx.ephemeral,
             can_receive_background_results=self._running,
+            capabilities=ctx.delivery.binding.capabilities,
         )
 
     async def _resolve_runtime_context_for_turn(
@@ -1024,6 +1025,7 @@ class AgentLoop:
                 workspace_scope=request.workspace_scope,
                 log_content=request.log_content,
                 persist_session=request.persist_session,
+                capabilities=route.capabilities,
             )
             blocks = await self._resolve_runtime_context_for_request(
                 pending_request, tools, include_memory=session is None or session.policy.persist,
@@ -1224,8 +1226,8 @@ class AgentLoop:
             ))
             result = await self.runner.run(AgentRunSpec(
                 initial_messages=None,
-                reply_target=(
-                    (request_ctx.channel, request_ctx.chat_id)
+                reply_session_key=(
+                    active_session_key
                     if initial_message is not None and initial_message.is_user_input else None
                 ),
                 tools=effective_tools,

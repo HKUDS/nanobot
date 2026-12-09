@@ -14,7 +14,12 @@ from typing import TYPE_CHECKING, Any, Protocol
 from uuid import uuid4
 
 from nanobot.bus.delivery import DeliveryRequest
-from nanobot.bus.events import INBOUND_META_USER_SHELL, InboundMessage, OutboundMessage
+from nanobot.bus.events import (
+    INBOUND_META_TURN_ID,
+    INBOUND_META_USER_SHELL,
+    InboundMessage,
+    OutboundMessage,
+)
 from nanobot.bus.notification_delivery import notification_is_deliverable
 from nanobot.bus.outbound_events import CommandResultEvent, TurnFailureNotice
 from nanobot.bus.runtime_events import RuntimeEventContext
@@ -186,6 +191,30 @@ class TurnDeliveryPort(Protocol):
         *,
         fallback_msg: InboundMessage | None = None,
     ) -> tuple[str, str, dict[str, Any]] | None: ...
+
+    def validate_message_target(
+        self,
+        *,
+        default_channel: str,
+        default_chat_id: str,
+        target_channel: str,
+        explicit_chat_id: str | None,
+    ) -> str | None: ...
+
+    def resolve_session_target(
+        self,
+        session_key: str,
+    ) -> tuple[str, str, dict[str, Any]] | None: ...
+
+    def prepare_automation_metadata(
+        self,
+        channel: str,
+        metadata: dict[str, Any],
+        *,
+        kind: str,
+        source_id: str,
+        source_label: str | None = None,
+    ) -> dict[str, Any]: ...
 
 
 class NullTurnDeliveryPort:
@@ -379,3 +408,61 @@ class NullTurnDeliveryPort:
         if fallback_msg is not None and fallback_msg.channel:
             return (fallback_msg.channel, fallback_msg.chat_id, dict(fallback_msg.metadata or {}))
         return None
+
+    def validate_message_target(
+        self,
+        *,
+        default_channel: str,
+        default_chat_id: str,
+        target_channel: str,
+        explicit_chat_id: str | None,
+    ) -> str | None:
+        if (
+            default_channel == "websocket"
+            and target_channel == "websocket"
+            and explicit_chat_id is not None
+            and str(explicit_chat_id).strip() != ""
+            and str(explicit_chat_id).strip() != str(default_chat_id).strip()
+        ):
+            return (
+                "Error: chat_id does not match the active WebSocket conversation. "
+                "Omit chat_id (and usually channel) so delivery uses the current "
+                "conversation id from context — WebSocket client_id strings "
+                "(e.g. anon-…) are not chat ids."
+            )
+        return None
+
+    def resolve_session_target(
+        self,
+        session_key: str,
+    ) -> tuple[str, str, dict[str, Any]] | None:
+        return None
+
+    def prepare_automation_metadata(
+        self,
+        channel: str,
+        metadata: dict[str, Any],
+        *,
+        kind: str,
+        source_id: str,
+        source_label: str | None = None,
+    ) -> dict[str, Any]:
+        out = dict(metadata)
+        if channel == "websocket":
+            out.pop(INBOUND_META_TURN_ID, None)
+            if kind == "cron":
+                out["webui"] = True
+                out[INBOUND_META_TURN_ID] = f"cron:{source_id}:{uuid4().hex}"
+                source: dict[str, str] = {"kind": "cron"}
+                if source_label:
+                    source["label"] = source_label
+                out["_webui_message_source"] = source
+            elif kind == "local_trigger":
+                out[INBOUND_META_TURN_ID] = f"trigger:{source_id}:{uuid4().hex}"
+                source = {"kind": "local_trigger"}
+                if source_label:
+                    source["label"] = source_label
+                out["_webui_message_source"] = source
+        elif kind == "cron":
+            out.pop("_wants_stream", None)
+        return out

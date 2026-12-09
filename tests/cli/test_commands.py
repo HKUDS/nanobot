@@ -1581,7 +1581,24 @@ def test_heartbeat_task_detection_and_target_selection() -> None:
         archived_keys=["websocket:archived"],
         sessions=[{"key": "websocket:archived"}, {"key": "websocket:active"}],
     )
-    assert target == ("websocket", "active")
+    assert target == ("websocket:active", "websocket", "active", {})
+
+    routed_target = _pick_heartbeat_target_from_sessions(
+        enabled_channels=["telegram"],
+        archived_keys=[],
+        sessions=[{"key": "telegram:-100123:topic:42"}],
+        resolve_session_route=lambda key: (
+            ("telegram", "-100123", {"message_thread_id": 42})
+            if key == "telegram:-100123:topic:42"
+            else None
+        ),
+    )
+    assert routed_target == (
+        "telegram:-100123:topic:42",
+        "telegram",
+        "-100123",
+        {"message_thread_id": 42},
+    )
 
 
 def test_heartbeat_empty_response_is_not_evaluated(monkeypatch, tmp_path: Path) -> None:

@@ -365,3 +365,96 @@ def test_session_capabilities_from_policies_and_reply_format_resolver(tmp_path: 
     persisted_caps = router.session_capabilities("custom:session-1")
     assert persisted_caps.reply_format == "telegram-fmt"
     assert persisted_caps.supports_workspace_scope is False
+
+
+@pytest.mark.asyncio
+async def test_session_only_cron_job_resolves_route_and_metadata_via_delivery_router(
+    tmp_path: Path,
+) -> None:
+    from unittest.mock import AsyncMock, MagicMock
+
+    from nanobot.cron.bound_runner import run_bound_cron_job
+    from nanobot.cron.session_turns import is_bound_cron_job
+    from nanobot.cron.types import CronJob, CronPayload
+
+    store = SessionRouteStore(tmp_path / "delivery" / "routes.sqlite3")
+    store.upsert(
+        "opaque-session-42",
+        SessionRoute(
+            channel="telegram",
+            chat_id="-100999",
+            metadata={"message_thread_id": 77, "_wants_stream": True},
+        ),
+    )
+    bus = MessageBus()
+    router = SessionDeliveryRouter(
+        bus,
+        route_store=store,
+        policies=[WebuiTurnRoutePolicy(), CliDeliveryPolicy(), DefaultChannelDeliveryPolicy()],
+    )
+    job = CronJob(
+        id="job-1",
+        name="Morning digest",
+        payload=CronPayload(message="Send morning digest", session_key="opaque-session-42"),
+    )
+
+    assert not is_bound_cron_job(job)
+    assert is_bound_cron_job(
+        job,
+        has_session_route=lambda key: router.resolve_session_target(key) is not None,
+    )
+
+    agent = MagicMock(submit_automation_turn=AsyncMock(return_value=None))
+    cron = MagicMock()
+    await run_bound_cron_job(job, agent=agent, cron=cron, delivery_port=router)
+    submitted = agent.submit_automation_turn.await_args.args[0]
+    assert submitted.session_key == "opaque-session-42"
+    assert (submitted.channel, submitted.chat_id) == ("telegram", "-100999")
+    assert submitted.metadata["message_thread_id"] == 77
+    assert "_wants_stream" not in submitted.metadata
+
+
+def test_validate_message_target_and_automation_metadata_delegated_to_policies() -> None:
+    bus = MessageBus()
+    router = SessionDeliveryRouter(
+        bus,
+        policies=[WebuiTurnRoutePolicy(), CliDeliveryPolicy(), DefaultChannelDeliveryPolicy()],
+    )
+
+    err = router.validate_message_target(
+        default_channel="websocket",
+        default_chat_id="conv-1",
+        target_channel="websocket",
+        explicit_chat_id="anon-bad",
+    )
+    assert err is not None and "chat_id does not match" in err
+    assert (
+        router.validate_message_target(
+            default_channel="websocket",
+            default_chat_id="conv-1",
+            target_channel="telegram",
+            explicit_chat_id="12345",
+        )
+        is None
+    )
+
+    ws_cron = router.prepare_automation_metadata(
+        "websocket",
+        {"webui_turn_id": "stale"},
+        kind="cron",
+        source_id="j1",
+        source_label="Digest",
+    )
+    assert ws_cron["webui"] is True
+    assert ws_cron["webui_turn_id"].startswith("cron:j1:")
+    assert ws_cron["_webui_message_source"] == {"kind": "cron", "label": "Digest"}
+
+    ws_trigger = router.prepare_automation_metadata(
+        "websocket",
+        {"webui": True, "webui_turn_id": "stale"},
+        kind="local_trigger",
+        source_id="trg_1",
+        source_label="CI",
+    )
+    assert ws_trigger["webui_turn_id"].startswith("trigger:trg_1:")
+    assert ws_trigger["_webui_message_source"] == {"kind": "local_trigger", "label": "CI"}

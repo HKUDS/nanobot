@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from loguru import logger
 
@@ -13,15 +13,19 @@ from nanobot.agent.tools.base import Tool, ToolResult, tool_parameters
 from nanobot.agent.tools.context import ToolContext, current_request_context
 from nanobot.agent.tools.path_utils import resolve_workspace_path
 from nanobot.agent.tools.schema import ArraySchema, StringSchema, tool_parameters_schema
+from nanobot.agent.turn_events import delivery_port_for
 from nanobot.bus.delivery import DeliveryRequest
 from nanobot.bus.events import OutboundMessage
 from nanobot.config.paths import get_workspace_path
 from nanobot.security.workspace_access import current_tool_workspace
 
+if TYPE_CHECKING:
+    from nanobot.bus.queue import MessageBus
+
 
 @dataclass(slots=True)
 class MessageReplyReceipt:
-    target: tuple[str, str] | None
+    session_key: str | None
     input_ids: tuple[str, ...]
     delivered: bool = False
 
@@ -31,10 +35,10 @@ _CURRENT_REPLY: ContextVar[MessageReplyReceipt | None] = ContextVar("message_rep
 
 @contextmanager
 def capture_message_reply(
-    target: tuple[str, str] | None, input_ids: tuple[str, ...],
+    session_key: str | None, input_ids: tuple[str, ...],
 ) -> Generator[MessageReplyReceipt, None, None]:
     """Scope successful reply sends to the tool batch answering these inputs."""
-    receipt = MessageReplyReceipt(target, input_ids)
+    receipt = MessageReplyReceipt(session_key, input_ids)
     token = _CURRENT_REPLY.set(receipt)
     try:
         yield receipt
@@ -80,8 +84,10 @@ class MessageTool(Tool):
         default_message_id: str | None = None,
         workspace: str | Path | None = None,
         restrict_to_workspace: bool = False,
+        bus: MessageBus | None = None,
     ):
         self._send_callback = send_callback
+        self._bus = bus
         self._workspace = (
             Path(workspace).expanduser() if workspace is not None else get_workspace_path()
         )
@@ -102,6 +108,7 @@ class MessageTool(Tool):
             send_callback=send_callback,
             workspace=ctx.workspace,
             restrict_to_workspace=ctx.config.restrict_to_workspace,
+            bus=ctx.bus,
         )
 
     def set_send_callback(self, callback: Callable[[OutboundMessage], Awaitable[None]]) -> None:
@@ -189,19 +196,14 @@ class MessageTool(Tool):
         )
         channel = channel or default_channel
         explicit_chat_id = chat_id
-        if (
-            default_channel == "websocket"
-            and channel == "websocket"
-            and explicit_chat_id is not None
-            and str(explicit_chat_id).strip() != ""
-            and str(explicit_chat_id).strip() != str(default_chat_id).strip()
-        ):
-            return ToolResult.error(
-                "Error: chat_id does not match the active WebSocket conversation. "
-                "Omit chat_id (and usually channel) so delivery uses the current "
-                "conversation id from context — WebSocket client_id strings "
-                "(e.g. anon-…) are not chat ids."
-            )
+        target_error = delivery_port_for(self._bus).validate_message_target(
+            default_channel=default_channel,
+            default_chat_id=default_chat_id,
+            target_channel=channel,
+            explicit_chat_id=explicit_chat_id,
+        )
+        if isinstance(target_error, str) and target_error:
+            return ToolResult.error(target_error)
         chat_id = chat_id or default_chat_id
         # Only inherit default message_id when targeting the same channel+chat.
         # Cross-chat sends must not carry the original message_id, because
@@ -228,7 +230,18 @@ class MessageTool(Tool):
 
         metadata = dict(default_metadata) if same_target else {}
         receipt = _CURRENT_REPLY.get()
-        if receipt is not None and receipt.target == (channel, chat_id):
+        active_session_key = (
+            request_ctx.session_key or f"{default_channel}:{default_chat_id}"
+            if request_ctx is not None
+            else None
+        )
+        answers_current_turn = (
+            receipt is not None
+            and receipt.session_key is not None
+            and same_target
+            and active_session_key == receipt.session_key
+        )
+        if answers_current_turn and receipt is not None:
             metadata["response_input_ids"] = list(receipt.input_ids)
         if message_id:
             metadata["message_id"] = message_id
@@ -256,7 +269,7 @@ class MessageTool(Tool):
 
         try:
             await self._send_callback(msg)
-            if receipt is not None and receipt.target == (channel, chat_id):
+            if answers_current_turn and receipt is not None:
                 receipt.delivered = True
             media_info = f" with {len(media)} attachments" if media else ""
             button_info = (

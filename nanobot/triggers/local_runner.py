@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -9,11 +8,11 @@ from loguru import logger
 
 from nanobot.agent.automation_turns import AutomationTurnError
 from nanobot.bus.events import InboundMessage, OutboundMessage
+from nanobot.bus.session_events import NullTurnDeliveryPort, TurnDeliveryPort
 from nanobot.runtime_admission import RuntimeAdmission
 from nanobot.triggers.local_session_turns import LOCAL_TRIGGER_META
 from nanobot.triggers.local_store import LocalTriggerStore
 from nanobot.triggers.local_types import LocalTrigger, TriggerDelivery
-from nanobot.webui.metadata import WEBUI_MESSAGE_SOURCE_METADATA_KEY, WEBUI_TURN_METADATA_KEY
 
 
 async def run_local_trigger_queue(
@@ -24,11 +23,13 @@ async def run_local_trigger_queue(
     poll_interval_s: float = 0.5,
     batch_size: int = 20,
     admission: RuntimeAdmission | None = None,
+    delivery_port: TurnDeliveryPort | None = None,
 ) -> None:
     """Poll local trigger deliveries and submit them as session turns."""
     if submit_turn is None:
         raise ValueError("run_local_trigger_queue requires submit_turn")
     gate = admission if admission is not None else RuntimeAdmission()
+    port = delivery_port if delivery_port is not None else NullTurnDeliveryPort(None)
     logger.info("Local trigger queue started")
     await gate.wait_until_open()
     recovered = store.recover_processing_deliveries()
@@ -45,6 +46,7 @@ async def run_local_trigger_queue(
                 await _run_delivery(
                     store, delivery, submit_turn=submit_turn,
                     is_channel_enabled=is_channel_enabled,
+                    delivery_port=port,
                 )
         if not deliveries:
             await asyncio.sleep(poll_interval_s)
@@ -56,10 +58,13 @@ async def _run_delivery(
     *,
     submit_turn: Callable[[InboundMessage], Awaitable[OutboundMessage | None]],
     is_channel_enabled: Callable[[str], bool],
+    delivery_port: TurnDeliveryPort | None = None,
 ) -> None:
+    port = delivery_port if delivery_port is not None else NullTurnDeliveryPort(None)
     try:
         await _deliver_delivery(
             store, delivery, submit_turn=submit_turn, is_channel_enabled=is_channel_enabled,
+            delivery_port=port,
         )
         store.complete_delivery(delivery)
     except asyncio.CancelledError as exc:
@@ -113,22 +118,38 @@ async def _deliver_delivery(
     *,
     submit_turn: Callable[[InboundMessage], Awaitable[OutboundMessage | None]],
     is_channel_enabled: Callable[[str], bool],
+    delivery_port: TurnDeliveryPort | None = None,
 ) -> None:
+    port = delivery_port if delivery_port is not None else NullTurnDeliveryPort(None)
     trigger = store.get(delivery.trigger_id)
     if trigger is None:
         raise _TerminalDeliveryError("trigger not found")
     if not trigger.enabled:
         raise _TerminalDeliveryError("trigger is disabled")
-    if not is_channel_enabled(trigger.channel):
-        raise _TerminalDeliveryError(f"target channel is not enabled: {trigger.channel}")
+    channel = trigger.channel
+    chat_id = trigger.chat_id
+    origin_metadata = dict(trigger.origin_metadata or {})
+    if (not channel or not chat_id) and trigger.session_key:
+        resolved = port.resolve_session_target(trigger.session_key)
+        if resolved is not None:
+            channel, chat_id, resolved_meta = resolved
+            origin_metadata = {**resolved_meta, **origin_metadata}
+    if not is_channel_enabled(channel):
+        raise _TerminalDeliveryError(f"target channel is not enabled: {channel}")
 
     store.write_delivery_run_record(delivery, trigger=trigger, status="processing")
     msg = InboundMessage(
-        channel=trigger.channel,
+        channel=channel,
         sender_id=trigger.sender_id,
-        chat_id=trigger.chat_id,
+        chat_id=chat_id,
         content=delivery.content,
-        metadata=_delivery_metadata(trigger, delivery),
+        metadata=_delivery_metadata(
+            trigger,
+            delivery,
+            channel=channel,
+            origin_metadata=origin_metadata,
+            delivery_port=port,
+        ),
         session_key_override=trigger.session_key,
     )
     response = await submit_turn(msg)
@@ -170,8 +191,24 @@ def _write_delivery_run_record(
         )
 
 
-def _delivery_metadata(trigger: LocalTrigger, delivery: TriggerDelivery) -> dict[str, Any]:
-    metadata = dict(trigger.origin_metadata or {})
+def _delivery_metadata(
+    trigger: LocalTrigger,
+    delivery: TriggerDelivery,
+    *,
+    channel: str | None = None,
+    origin_metadata: dict[str, Any] | None = None,
+    delivery_port: TurnDeliveryPort | None = None,
+) -> dict[str, Any]:
+    port = delivery_port if delivery_port is not None else NullTurnDeliveryPort(None)
+    effective_channel = channel if channel is not None else trigger.channel
+    base_metadata = dict(origin_metadata if origin_metadata is not None else (trigger.origin_metadata or {}))
+    metadata = port.prepare_automation_metadata(
+        effective_channel,
+        base_metadata,
+        kind="local_trigger",
+        source_id=trigger.id,
+        source_label=trigger.name,
+    )
     metadata[LOCAL_TRIGGER_META] = {
         "trigger_id": trigger.id,
         "trigger_name": trigger.name,
@@ -179,13 +216,6 @@ def _delivery_metadata(trigger: LocalTrigger, delivery: TriggerDelivery) -> dict
         "created_at_ms": delivery.created_at_ms,
         "persist_content": _history_content(trigger, delivery),
     }
-    if trigger.channel == "websocket":
-        metadata.pop(WEBUI_TURN_METADATA_KEY, None)
-        metadata[WEBUI_TURN_METADATA_KEY] = f"trigger:{trigger.id}:{uuid.uuid4().hex}"
-        source: dict[str, str] = {"kind": "local_trigger"}
-        if trigger.name:
-            source["label"] = trigger.name
-        metadata[WEBUI_MESSAGE_SOURCE_METADATA_KEY] = source
     return metadata
 
 

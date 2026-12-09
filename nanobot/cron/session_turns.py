@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any, Mapping
 
 from nanobot.cron.types import CronJob
@@ -43,14 +44,18 @@ def is_cron_turn(metadata: Mapping[str, Any] | None) -> bool:
     return automation_trigger(metadata, CRON_AUTOMATION_SPEC) is not None
 
 
-def is_bound_cron_job(job: CronJob) -> bool:
+def is_bound_cron_job(
+    job: CronJob,
+    *,
+    has_session_route: Callable[[str], bool] | None = None,
+) -> bool:
     """True for session-bound cron jobs with complete delivery context."""
     payload = job.payload
-    if (
-        payload.kind != "agent_turn"
-        or not payload.session_key
-        or not payload.origin_channel
-        or not payload.origin_chat_id
+    if payload.kind != "agent_turn" or not payload.session_key:
+        return False
+    has_explicit_origin = bool(payload.origin_channel and payload.origin_chat_id)
+    if not has_explicit_origin and (
+        has_session_route is None or not has_session_route(payload.session_key)
     ):
         return False
     return not (

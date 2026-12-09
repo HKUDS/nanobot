@@ -500,10 +500,18 @@ async def cmd_trigger(ctx: CommandContext) -> CommandReply:
     if store is None:
         store = LocalTriggerStore(loop.workspace)
 
+    channel = ctx.msg.channel
+    chat_id = ctx.msg.chat_id
+    origin_metadata = dict(ctx.msg.metadata or {})
+    if not channel or not chat_id:
+        resolved = delivery_port_for(getattr(loop, "bus", None)).resolve_session_target(ctx.key)
+        if isinstance(resolved, tuple) and len(resolved) == 3:
+            channel, chat_id, resolved_meta = resolved
+            origin_metadata = {**resolved_meta, **origin_metadata}
     try:
         trigger = store.create(
-            name=name, channel=ctx.msg.channel, chat_id=ctx.msg.chat_id,
-            session_key=ctx.key, origin_metadata=ctx.msg.metadata,
+            name=name, channel=channel, chat_id=chat_id,
+            session_key=ctx.key, origin_metadata=origin_metadata,
         )
     except Exception:
         logger.exception("Could not save local trigger in {}", store.root)

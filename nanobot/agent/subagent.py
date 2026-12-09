@@ -608,7 +608,7 @@ class SubagentManager:
         # A failed cleanup owns admission even after its status has been evicted.
         if self._closed or len(self._tasks) + self._admitting >= self.MAX_ACTIVE:
             raise SubagentControlError("subagent manager is closed or at task capacity")
-        owner = session_key or f"{origin_channel}:{origin_chat_id}"
+        owner = session_key or f"{origin_channel or 'cli'}:{origin_chat_id or 'direct'}"
         task_id = str(uuid.uuid4())
         status = SubagentStatus(
             task_id=task_id,
@@ -673,8 +673,8 @@ class SubagentManager:
         self,
         task: str,
         label: str | None = None,
-        origin_channel: str = "cli",
-        origin_chat_id: str = "direct",
+        origin_channel: str = "",
+        origin_chat_id: str = "",
         session_key: str | None = None,
         origin_message_id: str | None = None,
         temperature: float | None = None,
@@ -702,8 +702,8 @@ class SubagentManager:
         self,
         task: str,
         label: str | None = None,
-        origin_channel: str = "cli",
-        origin_chat_id: str = "direct",
+        origin_channel: str = "",
+        origin_chat_id: str = "",
         session_key: str | None = None,
         origin_message_id: str | None = None,
         temperature: float | None = None,

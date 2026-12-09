@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Protocol, runtime_checkable
 
+from nanobot.bus.session_events import SessionCapabilities
 from nanobot.config.network import NetworkConfig
 
 if TYPE_CHECKING:
@@ -31,8 +32,8 @@ _CURRENT_REQUEST_CONTEXT: ContextVar["RequestContext | None"] = ContextVar(
 @dataclass(frozen=True)
 class RequestContext:
     """Per-request context injected into tools at message-processing time."""
-    channel: str
-    chat_id: str
+    channel: str = ""
+    chat_id: str = ""
     message_id: str | None = None
     session_key: str | None = None
     session_generation: str | None = field(default=None, kw_only=True)
@@ -49,6 +50,7 @@ class RequestContext:
     persist_session: bool = True
     # Effective tool scope; injected inputs retain the active run's scope.
     workspace_scope: WorkspaceScope | None = None
+    capabilities: SessionCapabilities = field(default_factory=SessionCapabilities)
 
 
 @runtime_checkable

@@ -50,6 +50,7 @@ from nanobot.session.sqlite_store import SessionConflictError
 from nanobot.webui.goal_state import goal_state_ws_blob
 from nanobot.webui.metadata import (
     WEBSOCKET_TURN_OWNER_METADATA_KEY,
+    WEBUI_MESSAGE_SOURCE_METADATA_KEY,
     WEBUI_TURN_METADATA_KEY,
 )
 from nanobot.webui.recovery import RecoveryCoordinator
@@ -432,6 +433,71 @@ class WebuiTurnRoutePolicy(DefaultChannelDeliveryPolicy):
             chat_ui_surface=route.channel == "websocket" and is_webui,
             interactive=route.channel == "websocket",
         )
+
+    def validate_message_target(
+        self,
+        *,
+        default_channel: str,
+        default_chat_id: str,
+        target_channel: str,
+        explicit_chat_id: str | None,
+    ) -> str | None:
+        if (
+            default_channel == "websocket"
+            and target_channel == "websocket"
+            and explicit_chat_id is not None
+            and str(explicit_chat_id).strip() != ""
+            and str(explicit_chat_id).strip() != str(default_chat_id).strip()
+        ):
+            return (
+                "Error: chat_id does not match the active WebSocket conversation. "
+                "Omit chat_id (and usually channel) so delivery uses the current "
+                "conversation id from context — WebSocket client_id strings "
+                "(e.g. anon-…) are not chat ids."
+            )
+        return None
+
+    def prepare_automation_metadata(
+        self,
+        channel: str,
+        metadata: dict[str, Any],
+        *,
+        kind: str,
+        source_id: str,
+        source_label: str | None = None,
+    ) -> dict[str, Any]:
+        if channel != "websocket":
+            return super().prepare_automation_metadata(
+                channel,
+                metadata,
+                kind=kind,
+                source_id=source_id,
+                source_label=source_label,
+            )
+        out = dict(metadata)
+        out.pop(WEBUI_TURN_METADATA_KEY, None)
+        if kind == "cron":
+            out[WEBUI_SESSION_METADATA_KEY] = True
+            out[WEBUI_TURN_METADATA_KEY] = f"cron:{source_id}:{uuid4().hex}"
+            source: dict[str, str] = {"kind": "cron"}
+            if source_label:
+                source["label"] = source_label
+            out[WEBUI_MESSAGE_SOURCE_METADATA_KEY] = source
+        elif kind == "local_trigger":
+            out[WEBUI_TURN_METADATA_KEY] = f"trigger:{source_id}:{uuid4().hex}"
+            source = {"kind": "local_trigger"}
+            if source_label:
+                source["label"] = source_label
+            out[WEBUI_MESSAGE_SOURCE_METADATA_KEY] = source
+        return out
+
+    async def admit_outbound_route(
+        self,
+        route: TurnRoute,
+        session_key: str,
+        expected_generation: str | None,
+    ) -> TurnRoute:
+        return await self.admit(route, session_key, expected_generation)
 
 
 def build_webui_fallback_model_observer(bus: MessageBus) -> FallbackModelObserver:
