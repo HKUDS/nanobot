@@ -195,7 +195,7 @@ test("keeps a movable desktop list while switching conversations; mobile uses a 
 });
 
 for (const colorScheme of ["light", "dark"] as const) {
-  test(`shows each session's handle at half chroma in Chats and the session menu (${colorScheme})`, async ({ page }) => {
+  test(`shows each session's handle color in Chats and the session menu (${colorScheme})`, async ({ page }) => {
     await page.emulateMedia({ colorScheme });
     const { start } = await openChats(page, 1440, [
       { title: titles[0], handle: "notes" },
@@ -207,8 +207,6 @@ for (const colorScheme of ["light", "dark"] as const) {
     async function expectHandleColor(surface: Locator, i: number, name: string) {
       const color = await page.evaluate(value => {
         const reference = document.body.appendChild(document.createElement("span"));
-        const chroma = Number(getComputedStyle(reference).getPropertyValue("--session-handle-chroma"));
-        reference.style.setProperty("--session-handle-chroma", String(chroma / 2));
         reference.style.color = value;
         const resolved = getComputedStyle(reference).color;
         reference.remove();

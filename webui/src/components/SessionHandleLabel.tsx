@@ -7,17 +7,14 @@ export function SessionHandleLabel({
   id,
   children,
   className,
-  muted = false,
 }: {
   id: string;
   children: ReactNode;
   className?: string;
-  muted?: boolean;
 }) {
-  const color = sessionHandleColor(id);
   return (
     <InlineTokenHighlight
-      color={muted ? `oklch(from ${color} l calc(c / 2) h)` : color}
+      color={sessionHandleColor(id)}
       className={className}
     >
       {children}

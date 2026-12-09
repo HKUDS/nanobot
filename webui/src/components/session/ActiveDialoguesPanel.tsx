@@ -386,7 +386,7 @@ function GroupCascadingRow({
         }}
       >
         {child.handle ? (
-          <SessionHandleLabel id={child.handle.id} muted className="max-w-20 shrink-0 truncate font-mono text-[11px] font-normal">
+          <SessionHandleLabel id={child.handle.id} className="max-w-20 shrink-0 truncate font-mono text-[11px] font-normal">
             @{child.handle.name}
           </SessionHandleLabel>
         ) : null}
@@ -484,7 +484,7 @@ function GroupCascadingRow({
                 <Columns2 className={cn("h-3 w-3 shrink-0", metaEmphasis)} aria-hidden />
                 <span className={cn("shrink-0", metaEmphasis)}>{paneCountLabel}</span>
                 {anchor.handle ? (
-                  <SessionHandleLabel id={anchor.handle.id} muted className="min-w-0 truncate font-normal">
+                  <SessionHandleLabel id={anchor.handle.id} className="min-w-0 truncate font-normal">
                     @{anchor.handle.name}
                   </SessionHandleLabel>
                 ) : null}
@@ -585,7 +585,7 @@ function PanelEntries({
               <span className="flex min-w-0 items-center gap-2 text-[11.5px] leading-[1.3] text-muted-foreground/65">
                 {inSplit && <Columns2 className={cn("h-3 w-3 shrink-0", metaEmphasis)} aria-hidden />}
                 {!hideProject && projectName && <span className={cn("min-w-0 truncate", metaEmphasis)}>{projectName}</span>}
-                {handle && <SessionHandleLabel id={handle.id} muted className="shrink-0 font-normal">@{handle.name}</SessionHandleLabel>}
+                {handle && <SessionHandleLabel id={handle.id} className="shrink-0 font-normal">@{handle.name}</SessionHandleLabel>}
               </span>
             )}
           </span>

@@ -69,7 +69,7 @@ function isApplePlatform(): boolean {
 function MenuSessionHandle({ handle }: { handle?: SessionHandle | null }) {
   if (!handle) return null;
   return (
-    <SessionHandleLabel id={handle.id} muted className="max-w-24 shrink-0 truncate font-mono text-[11px] font-normal">
+    <SessionHandleLabel id={handle.id} className="max-w-24 shrink-0 truncate font-mono text-[11px] font-normal">
       @{handle.name}
     </SessionHandleLabel>
   );
