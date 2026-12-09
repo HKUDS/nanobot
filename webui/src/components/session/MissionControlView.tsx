@@ -295,9 +295,9 @@ export function MissionControlView({
 
   const projectTabs = useMemo(
     () => intelligence.projects.filter((group) => {
-      if (group.project.id === projectFilter || isChannelWorkspace(group.project.id)) return true;
+      if (group.project.id === projectFilter) return true;
       if (tab === "done") return group.archivedSessionCount > 0;
-      return group.openSessions.length > 0;
+      return group.openSessions.length > 0 || isChannelWorkspace(group.project.id);
     }),
     [intelligence.projects, projectFilter, tab],
   );
@@ -709,7 +709,11 @@ export function MissionControlView({
                 <p className="text-[14px] text-muted-foreground/80">
                   {t("missionControl.noActiveSessions")}
                 </p>
-                {!isChannelWorkspace(projectFilter) && <button
+                {isChannelWorkspace(projectFilter) ? (
+                  <p className="max-w-xs text-[12.5px] text-muted-foreground/65">
+                    {t("missionControl.channelEmptyHint")}
+                  </p>
+                ) : <button
                   type="button"
                   onClick={handleEmptyNewChat}
                   className="inline-flex h-8 items-center gap-1.5 rounded-full bg-foreground/[0.06] ps-3 pe-3.5 text-[12.5px] font-medium text-foreground transition-colors hover:bg-foreground/[0.1]"

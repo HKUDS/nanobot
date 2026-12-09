@@ -425,7 +425,7 @@ function ThreadShellContent({
   const historyKey = temporary ? null : session?.key ?? openingHistoryKey;
   const channelSession = session?.kind === "channel";
   // Only native deep links can infer their stream ID before catalog hydration.
-  const streamChatId = chatId ?? openingHistoryKey?.slice("websocket:".length) ?? null;
+  const streamChatId = chatId ?? (openingHistoryKey?.startsWith("websocket:") ? openingHistoryKey.slice("websocket:".length) : null);
   const [visibleWindow, setVisibleWindow] = useState<{ key: string | null; turnIds: string[]; hasMessages: boolean } | null>(null);
   const reportVisibleMessages = useCallback((messages: UIMessage[]) => {
     // Saved results attach to turns, so only the rendered user turns matter here.
@@ -437,7 +437,7 @@ function ThreadShellContent({
       && current.turnIds.every((turnId, index) => turnId === turnIds[index])
       ? current : { key: historyKey, turnIds, hasMessages: messages.length > 0 });
   }, [historyKey]);
-  const previewSessionKey = session?.key ?? null;
+  const previewSessionKey = channelSession ? null : session?.key ?? null;
   const mentionSessions = useMemo(
     () => sessions.filter((candidate) => candidate.key !== historyKey).map((candidate) => {
       const renamedTitle = titleOverrides[candidate.key]?.trim();
@@ -943,7 +943,7 @@ function ThreadShellContent({
     () => temporary
       ? slashCommands.filter(({ command }) => command === "/model" || command === "/stop")
       : channelSession
-        ? slashCommands.filter(({ command }) => command !== "/new" && command !== "/restart")
+        ? slashCommands.filter(({ command }) => command !== "/new" && command !== "/restart" && command !== "/trigger")
         : slashCommands,
     [channelSession, slashCommands, temporary],
   );

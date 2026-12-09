@@ -75,7 +75,11 @@ from nanobot.webui.outbound_wire import (
     project_notification,
     project_tool_events,
 )
-from nanobot.webui.session_identity import channel_session_key, webui_display_session_key
+from nanobot.webui.session_identity import (
+    channel_session_key,
+    webui_display_session_key,
+    webui_session_key,
+)
 from nanobot.webui.session_projection import WebUISessionProjection
 from nanobot.webui.temporary_chats import WebUITemporaryChats
 from nanobot.webui.transcript import (
@@ -204,7 +208,7 @@ class WebUIOutboundDelivery:
 
     def discard(self, chat_id: str, *, complete: bool = False) -> None:
         """Forget unclosed streams when a turn ends or its chat is discarded."""
-        if not complete or self._temporary_chats.should_persist_transcript(chat_id):
+        if not complete or self._persists_transcript(chat_id):
             self._context_graph.discard(chat_id)
         for buffers in (self._stream_text_buffers, self._reasoning_text_buffers):
             for key in tuple(buffers):
@@ -481,7 +485,7 @@ class WebUIOutboundDelivery:
             return
         if isinstance(event, SubagentTaskChanged):
             if recipients:
-                task = self._session_projection.subagent_task(webui_display_session_key(msg.chat_id), event.task_id)
+                task = self._session_projection.subagent_task(webui_session_key(msg.chat_id), event.task_id)
                 if task is not None:
                     await self._send_payload(
                         msg.chat_id, {"event": "subagent_task", "chat_id": msg.chat_id, "task": task},

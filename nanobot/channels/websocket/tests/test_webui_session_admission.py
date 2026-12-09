@@ -632,7 +632,7 @@ async def test_shared_channel_web_stop_cancels_external_turn_without_reset(
         await runtime.channel._cleanup_connection(non_webui)
     header = await runtime.sessions.state.read_header(_TOPIC)
     assert header is not None
-    for command in ("/new", "/new@bot"):
+    for command in ("/new", "/new@bot", "/trigger monitor"):
         await runtime.frame("message", alias, content=command, webui=True)
         assert runtime.connection.sent[-1]["detail"] == "command_unavailable"
         assert runtime.bus.inbound_size == 0
@@ -641,3 +641,99 @@ async def test_shared_channel_web_stop_cancels_external_turn_without_reset(
     snapshot = await runtime.sessions.state.read(_TOPIC)
     assert snapshot is not None and snapshot.generation == header.generation
     assert "Keep this input" in public_history_message(snapshot.messages[0])["content"]
+
+
+@pytest.mark.parametrize("first_origin", ["telegram", "websocket"])
+async def test_shared_channel_tool_round_does_not_inject_other_channel_and_locks_retries(
+    channel_runtime: _Runtime, monkeypatch: pytest.MonkeyPatch, first_origin: str,
+) -> None:
+    runtime = channel_runtime
+    state = runtime.sessions.state
+    existing = await state.get(_TOPIC)
+    existing.add_message("user", "Earlier context")
+    await state.finish_turn(existing)
+    alias = channel_session_chat_id(_TOPIC)
+    assert alias is not None
+
+    # Concurrent duplicate retries on a channel alias must serialize on the per-chat lock.
+    first_check = asyncio.Event()
+    release_check = asyncio.Event()
+    original_check = runtime.channel._commands._channel_generation
+    calls_to_check = 0
+
+    async def slow_channel_generation(key: str) -> str | None:
+        nonlocal calls_to_check
+        calls_to_check += 1
+        if calls_to_check == 1:
+            first_check.set()
+            await release_check.wait()
+        return await original_check(key)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(runtime.channel._commands, "_channel_generation", slow_channel_generation)
+        retry_one = asyncio.create_task(runtime.frame("message", alias, content="Once", webui=True, turn_id="dup-1"))
+        await asyncio.wait_for(first_check.wait(), timeout=3)
+        retry_two = asyncio.create_task(runtime.frame("message", alias, content="Once", webui=True, turn_id="dup-1"))
+        await asyncio.sleep(0)
+        release_check.set()
+        await asyncio.gather(retry_one, retry_two)
+    dispatched = await asyncio.wait_for(runtime.bus.consume_inbound(), timeout=3)
+    assert dispatched.content == "Once"
+    assert runtime.bus.inbound_size == 0
+    clear_websocket_turns(alias)
+
+    # An input from another channel arriving during a tool round must wait as its own turn.
+    tool_entered, release_tool = asyncio.Event(), asyncio.Event()
+    list_dir_tool = runtime.loop.tools.get("list_dir")
+    assert list_dir_tool is not None
+
+    async def slow_list_dir(**_kwargs: Any) -> str:
+        tool_entered.set()
+        await release_tool.wait()
+        return "probe-ok"
+
+    monkeypatch.setattr(list_dir_tool, "execute", slow_list_dir)
+    web_text, external_text = "Web tool prompt", "Telegram tool prompt"
+    first_text, second_text = (external_text, web_text) if first_origin == "telegram" else (web_text, external_text)
+    round_inputs: list[list[str]] = []
+
+    async def generate(messages, **_kwargs):
+        users = [str(row["content"]) for row in messages if row["role"] == "user"]
+        round_inputs.append(users)
+        if len(round_inputs) == 1:
+            return LLMResponse(
+                content=None,
+                tool_calls=[ToolCallRequest(id="call-probe", name="list_dir", arguments={"path": "."})],
+                finish_reason="tool_calls",
+            )
+        if len(round_inputs) == 2:
+            return LLMResponse(content=f"Reply: {first_text}", finish_reason="stop")
+        return LLMResponse(content=f"Reply: {second_text}", finish_reason="stop")
+
+    monkeypatch.setattr(runtime.provider, "chat", generate)
+    telegram = _TelegramIngress({"allowFrom": ["user"]}, runtime.bus)
+    prompts = {
+        "websocket": lambda: runtime.message(alias, web_text, turn_id="web-tool-turn"),
+        "telegram": lambda: telegram.input(external_text),
+    }
+    second_origin = "websocket" if first_origin == "telegram" else "telegram"
+    await runtime.loop._dispatch_inbound(await prompts[first_origin]())
+    await asyncio.wait_for(tool_entered.wait(), timeout=3)
+    await runtime.loop._dispatch_inbound(await prompts[second_origin]())
+    tasks = tuple(runtime.loop._active_tasks[_TOPIC])
+    release_tool.set()
+    await asyncio.wait_for(asyncio.gather(*tasks), timeout=5)
+
+    assert len(round_inputs) == 3
+    # Round 2 completes the first turn without injecting the other channel's prompt.
+    assert all(second_text not in text for text in round_inputs[1])
+    assert any(second_text in text for text in round_inputs[2])
+    answers: dict[str, tuple[str, str]] = {}
+    while runtime.bus.outbound_size:
+        reply = await runtime.bus.consume_outbound()
+        if reply.content.startswith("Reply:"):
+            answers[reply.content] = (reply.channel, reply.chat_id)
+    assert answers == {
+        f"Reply: {web_text}": ("websocket", alias),
+        f"Reply: {external_text}": ("telegram", _TELEGRAM_CHAT),
+    }

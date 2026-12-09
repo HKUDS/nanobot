@@ -7,7 +7,7 @@ export function normalizeSessionHandle(value: unknown, channelSession: boolean):
   const rawName = typeof handle.name === "string" ? handle.name : "";
   const name = channelSession ? rawName : rawName.trim();
   if (!/^handle_[a-f0-9]{32}$/i.test(id)) return null;
-  if (channelSession ? !/^[a-z]{4}$/.test(name) : !/^[\p{L}\p{N}_-]+$/u.test(name)) return null;
+  if (channelSession ? !/^[a-z]{4,16}$/.test(name) : !/^[\p{L}\p{N}_-]+$/u.test(name)) return null;
   return { id, name };
 }
 

@@ -5,6 +5,8 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import App from "@/App";
 import i18n from "@/i18n";
 import { clearReloadCache } from "@/lib/reload-cache";
+import { normalizeSessionHandle } from "@/lib/session-handle";
+import { ThreadTranscript } from "@/lib/thread-transcript";
 import type { InboundEvent, Outbound, ThreadProjectionEvent } from "@/lib/types";
 import { webuiThreadCache } from "@/lib/webui-thread-cache";
 
@@ -269,6 +271,7 @@ it("keeps an archived-only channel filter across views and falls back to All whe
   expect(overview.queryByRole("region", telegram)).not.toBeInTheDocument();
   await user.click(await overview.findByRole("tab", telegram));
   expect(overview.getByText("No active sessions")).toBeInTheDocument();
+  expect(overview.getByText("Start a new conversation in the chat app to continue it here.")).toBeInTheDocument();
   expect(overview.queryByRole("button", { name: /new topic/i })).not.toBeInTheDocument();
   expect(overview.queryByText("Native topic")).not.toBeInTheDocument();
 
@@ -338,4 +341,65 @@ it("reattaches an inactive channel by alias and reconciles its missed history un
   await openChannel("Cat topic prompt");
   expect(await thread().findByText("Outage answer")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Stop response" })).not.toBeInTheDocument();
+});
+
+it("avoids attaching sliced keys on channel deep links, accepts 6-char handles, skips file-preview probes, and reconciles live tool activity without duplicates", async () => {
+  expect(normalizeSessionHandle({ id: "handle_00000000000000000000000000000001", name: "banana" }, true)).toEqual({
+    id: "handle_00000000000000000000000000000001",
+    name: "banana",
+  });
+  expect(normalizeSessionHandle({ id: "handle_00000000000000000000000000000001", name: "abc" }, true)).toBeNull();
+
+  // Live tool_hint + answer from a WebUI turn must not duplicate when canonical channel history reloads.
+  const transcript = new ThreadTranscript();
+  let seq = 0;
+  const projectLive = (event: ThreadProjectionEvent) => transcript.project(event, { createId: () => `live-${++seq}`, now: seq });
+  projectLive({ chat_id: CATS.id, event: "user_message", starts_turn: true, text: "Check README", turn_id: "web-tool", turn_seq: 0, input_id: "user:web-tool" });
+  projectLive({
+    chat_id: CATS.id, event: "message", kind: "tool_hint", text: "", turn_id: "web-tool", turn_seq: 1,
+    tool_events: [{ name: "read_file", call_id: "call-1", phase: "end" }],
+  });
+  projectLive({ chat_id: CATS.id, event: "delta", text: "Checked README.", turn_id: "web-tool", turn_seq: 2 });
+  projectLive({ chat_id: CATS.id, event: "stream_end", text: "Checked README.", turn_id: "web-tool", turn_seq: 3 });
+  projectLive({ chat_id: CATS.id, event: "turn_end", turn_id: "web-tool", turn_seq: 4 });
+
+  const read = transcript.begin("latest");
+  const canonicalEvents: ThreadProjectionEvent[] = [
+    { chat_id: CATS.id, event: "user_message", starts_turn: true, text: "Check README", input_id: "user:web-tool", turn_id: "web-tool", turn_phase: "user", projection_id: "canonical:0" },
+    {
+      chat_id: CATS.id, event: "message", kind: "tool_hint", text: "", turn_id: "web-tool", turn_phase: "activity",
+      tool_events: [{ name: "read_file", call_id: "call-1", phase: "end" }], projection_id: "canonical:1",
+    },
+    { chat_id: CATS.id, event: "message", text: "Checked README.", response_input_ids: ["user:web-tool"], turn_id: "web-tool", turn_phase: "answer", projection_id: "canonical:3" },
+  ];
+  expect(transcript.accept({
+    schemaVersion: 3, sessionKey: CATS.key, projection: "events", events: canonicalEvents,
+    completed_turn_ids: ["web-tool"], has_pending_tool_calls: false,
+  }, read)).toBe(true);
+  expect(transcript.messages.filter((row) => row.kind === "trace")).toHaveLength(1);
+  expect(transcript.messages.filter((row) => row.role === "assistant" && !row.kind)).toHaveLength(1);
+
+  // Deep-linking to a channel key before /api/sessions resolves must not attach a sliced key, nor probe file-preview.
+  const requestedUrls: string[] = [];
+  let releaseSessions!: () => void;
+  const sessionsGate = new Promise<void>((resolve) => { releaseSessions = resolve; });
+  recorded.set(CATS.key, channelTurn(CATS.id, "cats-file", "Inspect README.md", "See `src/app.ts` for details."));
+  const origFetch = globalThis.fetch;
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    requestedUrls.push(url);
+    if (url.split("?")[0] === "/api/sessions") await sessionsGate;
+    return origFetch(input, init);
+  }));
+  window.history.replaceState(null, "", `/#/chat/${encodeURIComponent(CATS.key)}`);
+  render(<App />);
+  await waitFor(() => expect(requestedUrls.some((url) => url.startsWith("/api/sessions"))).toBe(true));
+  act(() => TestSocket.current.open());
+  expect(TestSocket.current.sent.filter((frame) => frame.type === "attach")).toEqual([]);
+  releaseSessions();
+  await screen.findByText(/See/);
+  await waitFor(() => expect(TestSocket.current.sent).toContainEqual({ type: "attach", chat_id: CATS.id }));
+  const attachedIds = new Set(TestSocket.current.sent.filter((frame) => frame.type === "attach").map((frame) => frame.chat_id));
+  expect(attachedIds).toEqual(new Set([CATS.id]));
+  expect(requestedUrls.some((url) => url.includes("/file-preview"))).toBe(false);
 });

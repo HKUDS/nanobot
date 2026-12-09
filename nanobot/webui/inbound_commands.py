@@ -601,7 +601,9 @@ class WebUICommandRouter:
         envelope: dict[str, Any],
     ) -> None:
         chat_id = envelope.get("chat_id")
-        if not is_valid_webui_chat_id(chat_id):
+        if not isinstance(chat_id, str) or (
+            not is_valid_webui_chat_id(chat_id) and channel_session_key(chat_id) is None
+        ):
             await self._dispatch_message_once(connection, client_id, envelope)
             return
         async with self._message_lock(chat_id):
@@ -722,7 +724,7 @@ class WebUICommandRouter:
                 )
                 return
             parts = normalize_command_text(content).lower().split(maxsplit=1)
-            if (parts and parts[0] in {"/new", "/restart"}) or (
+            if (parts and parts[0] in {"/new", "/restart", "/trigger"}) or (
                 envelope.get("user_shell") is True and content.startswith("!")
             ):
                 await self._transport.webui_send_event(
