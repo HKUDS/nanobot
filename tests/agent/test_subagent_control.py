@@ -503,17 +503,24 @@ async def test_real_runner_followup_iteration_limit_and_error_reporting(tmp_path
     c2.mkdir()
     manager2, provider2, ctx2 = setup(c2, max_iterations=1)
     (c2 / "note.txt").write_text("evidence", encoding="utf-8")
-    provider2.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
+    lookup = LLMResponse(
         content="Found the relevant file; verification is still pending.",
         tool_calls=[ToolCallRequest("read", "read_file", {"path": "note.txt"})],
-    ))
+    )
+    handoff = "note.txt contains evidence; independent verification is pending."
+    provider2.chat_stream_with_retry = AsyncMock(side_effect=[
+        lookup, LLMResponse(content=handoff), lookup, LLMResponse(content=None, finish_reason="error"),
+    ])
     tid2 = await spawn(manager2, ctx2)
     await settled(manager2)
     status = json.loads(await control(manager2, ctx2, tid2))
     assert status["state"] == "incomplete"
     assert status["stop_reason"] == "max_iterations"
     assert status["partial"] is True
-    assert status["result"] == "Found the relevant file; verification is still pending."
+    assert status["result"] == handoff
+    final_request = provider2.chat_stream_with_retry.await_args.kwargs
+    assert not final_request["tools"]
+    assert any(m["role"] == "tool" and "evidence" in m["content"] for m in final_request["messages"])
     notice = await manager2.bus.consume_inbound()
     assert "completed successfully" not in notice.content
     assert notice.metadata["subagent_state"] == "incomplete"

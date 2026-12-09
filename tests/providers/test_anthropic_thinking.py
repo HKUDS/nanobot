@@ -33,10 +33,11 @@ def test_legacy_claude_thinking_and_budget_controls() -> None:
     kw_adaptive_tokens = _build(_make_provider(), "adaptive", max_tokens=2048)
     assert kw_adaptive_tokens["max_tokens"] == 2048
 
-    kw_high = _build(_make_provider(), "high", max_tokens=4096)
-    assert kw_high["thinking"]["type"] == "enabled"
-    assert kw_high["thinking"]["budget_tokens"] == max(8192, 4096)
-    assert kw_high["max_tokens"] >= kw_high["thinking"]["budget_tokens"] + 4096
+    for max_tokens in (4096, 16_384):
+        for effort in ("high", "xhigh", "max"):
+            kw = _build(_make_provider("claude-opus-4-5"), effort, max_tokens=max_tokens)
+            assert kw["thinking"] == {"type": "enabled", "budget_tokens": max(8192, max_tokens)}
+            assert kw["max_tokens"] >= kw["thinking"]["budget_tokens"] + 4096
 
     for model in ("claude-sonnet-4-6", "claude-haiku-4-5"):
         kw_low = _build(_make_provider(model), "low")

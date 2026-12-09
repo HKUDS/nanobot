@@ -908,8 +908,7 @@ class SubagentManager:
                 max_tool_result_chars=record.settings.max_tool_result_chars,
                 provider_retry_mode=record.settings.provider_retry_mode,
                 hook=hook,
-                max_iterations_message="Task stopped at its iteration limit before producing a final response.",
-                finalize_on_max_iterations=False,
+                finalize_on_max_iterations="handoff",
                 checkpoint_callback=_on_checkpoint,
                 injection_callback=partial(self._drain_inbox, record),
                 session_key=record.session.key,
@@ -940,7 +939,9 @@ class SubagentManager:
             final_result = result.error or "Error: subagent execution failed."
             return _SubagentOutcome("error", final_result, result.stop_reason, result.error)
         if result.stop_reason == "max_iterations":
-            return _SubagentOutcome("incomplete", result.final_content or "Iteration limit reached.", result.stop_reason)
+            if result.final_content:
+                status.result = result.final_content[:record.settings.max_tool_result_chars]
+            return _SubagentOutcome("incomplete", status.result or "Iteration limit reached.", result.stop_reason)
         final_result = result.final_content or "Task completed but no final response was generated."
         return _SubagentOutcome("done", final_result, result.stop_reason, result.error)
 

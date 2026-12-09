@@ -11,10 +11,10 @@ from nanobot.providers.base import LLMResponse, ToolCallRequest
 async def test_my_overrides_apply_to_next_child_without_an_intervening_main_turn(loop_factory) -> None:
     loop = loop_factory()
     tool = MyTool(runtime_control=AgentRuntimeControl(loop))
-    loop.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
-        content="Partial findings from the child.",
-        tool_calls=[ToolCallRequest("list", "list_dir", {"path": "."})],
-    ))
+    loop.provider.chat_stream_with_retry = AsyncMock(side_effect=[
+        LLMResponse(content=None, tool_calls=[ToolCallRequest("list", "list_dir", {"path": "."})]),
+        LLMResponse(content="Partial findings from the child."),
+    ])
     try:
         for key, value in [("max_iterations", 1), ("max_tool_result_chars", 8), ("provider_retry_mode", "persistent")]:
             result = await tool.execute(action="set", key=key, value=value)
@@ -22,8 +22,9 @@ async def test_my_overrides_apply_to_next_child_without_an_intervening_main_turn
 
         await loop.subagents.run_inline("Inspect the directory", runtime=loop.llm_runtime())
 
-        loop.provider.chat_stream_with_retry.assert_awaited_once()
-        assert loop.provider.chat_stream_with_retry.call_args.kwargs["retry_mode"] == "persistent"
+        lookup, handoff = loop.provider.chat_stream_with_retry.await_args_list
+        assert lookup.kwargs["tools"] and not handoff.kwargs["tools"]
+        assert lookup.kwargs["retry_mode"] == handoff.kwargs["retry_mode"] == "persistent"
         status, = loop.subagents.statuses_for_session("cli:direct").values()
         assert status.stop_reason == "max_iterations"
         assert status.result == "Partial "
