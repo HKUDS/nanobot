@@ -544,6 +544,7 @@ export interface ActiveDialogueIntent {
 export interface ChatSummary {
   archived?: boolean;
   kind?: "channel";
+  channelPlatformEnabled?: boolean;
   /** Canonical persisted key for HTTP, routing, and caches. */
   key: string;
   channel: string;

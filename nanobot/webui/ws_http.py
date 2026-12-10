@@ -464,6 +464,7 @@ class GatewayHTTPHandler:
         self.automation_routes = automation_routes
         self._log = log
         self._runtime_surface = runtime_surface
+        self._channel_runtime_status = channel_runtime_status
 
         from nanobot.webui.settings_api import runtime_capabilities as _rc
         from nanobot.webui.settings_routes import WebUISettingsRouter
@@ -1045,9 +1046,12 @@ class GatewayHTTPHandler:
         accept_encoding = _combined_list_header(request.headers, "Accept-Encoding")
 
         resolver = SessionHandleResolver(self.session_manager)
+        # Snapshot on the gateway loop, before the catalog is rendered on a storage worker.
+        runtimes = self._channel_runtime_status() if self._channel_runtime_status else {}
+        enabled_platforms = {row["owner"] for row in runtimes.values() if row.get("enabled")}
 
         def render(handles: dict[str, SessionHandle], stored: list[dict[str, Any]]) -> Response:
-            return _http_json_response(self._sessions_list_payload(handles, stored), accept_encoding=accept_encoding)
+            return _http_json_response(self._sessions_list_payload(handles, stored, enabled_platforms), accept_encoding=accept_encoding)
 
         def snapshot(stored: list[dict[str, Any]], headers: list[dict[str, Any]]) -> Response | None:
             handles = resolver.handles_from_metadata(stored, headers=headers)
@@ -1064,6 +1068,7 @@ class GatewayHTTPHandler:
         self,
         handles: dict[str, SessionHandle],
         stored_sessions: list[dict[str, Any]],
+        enabled_platforms: set[str],
     ) -> dict[str, Any]:
         assert self.session_manager is not None
         from nanobot.session.webui_turns import latest_live_websocket_turn
@@ -1090,6 +1095,7 @@ class GatewayHTTPHandler:
                 chat_id = channel_session_chat_id(key)
                 assert chat_id is not None
                 row["kind"] = "channel"
+                row["channel_platform_enabled"] = key.partition(":")[0].partition(".")[0] in enabled_platforms
                 row["chat_id"] = chat_id
                 preview = channel_catalog_text(row["preview"], key, chat_id)
                 row["preview"] = preview

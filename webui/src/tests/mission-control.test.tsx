@@ -223,6 +223,30 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     expect(screen.queryByText("Beta archived thread")).not.toBeInTheDocument();
   });
 
+  it("hides disabled archive-only channels in Active without losing their history", async () => {
+    const row = (channel: string, enabled: boolean): ChatSummary => ({
+      key: `${channel}:1`, channel, kind: "channel", channelPlatformEnabled: enabled,
+      chatId: `channel.${channel}`, title: `${channel} chat`, preview: "", createdAt: null, updatedAt: null,
+    });
+    const props = { ...missionProps(), intelligence: buildFixture([
+      row("wecom", false), row("feishu.work", true), row("qq", false),
+    ], { archivedKeys: ["wecom:1", "feishu.work:1"] }) };
+    const user = userEvent.setup();
+    const { rerender } = render(<MissionControlView {...props} />);
+    expect(screen.queryByRole("tab", { name: "wecom" })).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "feishu" })).toBeVisible();
+    expect(screen.getByRole("tab", { name: "qq" })).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    await user.click(screen.getByRole("menuitem", { name: "Archived" }));
+    await user.click(screen.getByRole("tab", { name: "wecom" }));
+    rerender(<MissionControlView {...props} scope={{ projectId: "workspace:channel:wecom" }} />);
+    expect(screen.getByText("wecom chat")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.queryByRole("tab", { name: "wecom" })).not.toBeInTheDocument();
+    expect(props.onScopeChange).toHaveBeenLastCalledWith("all");
+  });
+
   it("moves native focus across rows without stealing Enter and wraps across expanded lists", async () => {
     const user = userEvent.setup();
     const props = missionProps();

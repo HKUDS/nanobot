@@ -43,6 +43,7 @@ async def gateway(tmp_path, monkeypatch, request):
         default_restrict_to_workspace=getattr(request, "param", True),
         runtime_model_name=lambda: "test-model", runtime_surface="gateway",
         runtime_capabilities_overrides=None, config_path=tmp_path / "config.json",
+        channel_runtime_status=lambda: {"feishu.work": {"owner": "feishu", "enabled": True, "running": False}},
     )
     token = services.tokens.issue_api_token(60)
     connection = SimpleNamespace(remote_address=("127.0.0.1", 12345))
@@ -136,6 +137,17 @@ async def test_channel_catalog_titles_use_public_topic_text_before_channel_name(
     assert rows[other.key]["preview"] == ""
     assert rows[other.key]["title"] == "Telegram"
     assert rows[key]["chat_id"] != rows[other.key]["chat_id"]
+
+
+async def test_archived_channel_rows_report_whether_any_platform_instance_is_enabled(gateway):
+    sessions, _, get = gateway
+    expected = {"feishu.old:chat": True, "wecom:chat": False}
+    for key in expected:
+        _conversation(sessions, key)
+    await sessions.state.set_archived(list(expected), True)
+    response = await get("/api/sessions?archived=true")
+    rows = json.loads(response.body)["sessions"]
+    assert {row["key"]: row["channel_platform_enabled"] for row in rows} == expected
 
 
 @pytest.mark.parametrize("key", [
