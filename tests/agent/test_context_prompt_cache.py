@@ -27,7 +27,7 @@ def _make_workspace(tmp_path: Path, name: str = "workspace") -> Path:
 def test_system_prompt_stability_cache_prefix_and_bootstrap(tmp_path, monkeypatch) -> None:
     # 1. Bootstrap files are backed by templates
     template_dir = pkg_files("nanobot") / "templates"
-    for filename in ContextBuilder.BOOTSTRAP_FILES:
+    for filename in ("AGENTS.md", "SOUL.md", "USER.md"):
         assert (template_dir / filename).is_file(), f"missing bootstrap template: {filename}"
 
     # 2. System prompt stays stable when clock changes

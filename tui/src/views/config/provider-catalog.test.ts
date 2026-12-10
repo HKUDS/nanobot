@@ -84,16 +84,16 @@ describe("provider-catalog", () => {
     expect(providerStatusBadge(codex, "signin_required")).toEqual({ text: "Sign in again", tone: "error" })
     expect(providerStatusBadge(codex, "unreachable")).toEqual({ text: "Network error", tone: "warning" })
     expect(oauthStatusFromCatalog({
-      provider: "openai_codex", status: "available", catalogKind: "hybrid", source: "remote",
-      errorKind: null, models: [], modelCount: 1, message: null,
+      status: "available", source: "remote",
+      errorKind: null, models: [], message: null,
     })).toBe("available")
     expect(oauthStatusFromCatalog({
-      provider: "openai_codex", status: "available", catalogKind: "hybrid", source: "fallback",
-      errorKind: "auth_required", models: [], modelCount: 1, message: null,
+      status: "available", source: "fallback",
+      errorKind: "auth_required", models: [], message: null,
     })).toBe("signin_required")
     expect(oauthStatusFromCatalog({
-      provider: "openai_codex", status: "available", catalogKind: "hybrid", source: "fallback",
-      errorKind: "unavailable", models: [], modelCount: 1, message: null,
+      status: "available", source: "fallback",
+      errorKind: "unavailable", models: [], message: null,
     })).toBe("unreachable")
 
     const toggles = providerRequestToggles(codex)
@@ -120,7 +120,6 @@ describe("provider-catalog", () => {
       authorizationUrl: "https://github.com/login/device",
       completionInput: "device_code",
       userCode: "ABCD-1234",
-      expiresIn: 900,
     })
     expect(decodeOAuthAuthorization({
       status: "authorization_required",

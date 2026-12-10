@@ -7,7 +7,6 @@ import type {
 export type {
   WorkbenchLayout,
   WorkbenchState,
-  WorkbenchTabState,
 } from "@/lib/types";
 
 export const MAX_WORKBENCH_PANES = 4;

@@ -97,7 +97,6 @@ class InboundMedia:
     caption: str = ""
     filename: str = ""
     voice: bool = False
-    animated: bool = False
 
 
 @dataclass(frozen=True)
@@ -369,9 +368,7 @@ def _parse_media(kind: str, payload: Any) -> InboundMedia | None:
         sha256_base64=_text(media.get("sha256")),
         caption=_text(media.get("caption")),
         filename=_text(media.get("filename")),
-        # ``voice`` and ``animated`` appear only for the matching variant.
         voice=kind == "audio" and bool(media.get("voice")),
-        animated=bool(media.get("animated")),
     )
 
 
@@ -398,8 +395,8 @@ def normalize_mime(mime_type: str) -> str:
     return _MIME_ALIASES.get(base, base)
 
 
-def media_limit_for(mime_type: str, kind: str) -> int:
-    """Return the upload size cap for a kind/MIME pair."""
+def media_limit_for(kind: str) -> int:
+    """Return the upload size cap for a message kind."""
     if kind == "sticker":
         return MEDIA_LIMITS["sticker"]
     if kind == "image":

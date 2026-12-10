@@ -36,7 +36,6 @@ export function parseOptionalJsonObject(
 
 export function providerDraftFromRow(provider: SettingsProvider): ProviderDraft {
   return {
-    provider: provider.name,
     displayName: provider.label,
     apiKey: "",
     apiKeyEdited: false,
@@ -56,7 +55,6 @@ export function providerDraftFromRow(provider: SettingsProvider): ProviderDraft 
 
 export function emptyCustomProviderDraft(): ProviderDraft {
   return {
-    provider: "custom",
     displayName: "",
     apiKey: "",
     apiKeyEdited: true,
@@ -366,7 +364,6 @@ export function channelDraftFromFeature(channel: ChannelFeatureInfo): ChannelDra
     values[field.key] = channel.configValues[field.key] ?? field.defaultValue ?? ""
   }
   return {
-    channelName: channel.name,
     values,
     touched: new Set(),
     clearedSecrets: new Set(),

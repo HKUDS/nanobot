@@ -698,3 +698,29 @@ def test_serial_dispatch_lane_cleanup_and_baseline_recovery_chains(tmp_path, mon
             interpreters = {python for _, python in rows}
             assert len(interpreters) == 1
             assert Path(next(iter(interpreters))).is_relative_to(case_root.parent / "managed")
+
+
+def test_shared_pip_cache_lock_serializes_concurrent_processes(tmp_path):
+    cache_dir = tmp_path / "pip-cache"
+    script = textwrap.dedent("""\
+        import sys
+        from pathlib import Path
+
+        sys.path.insert(0, sys.argv[1])
+        from scripts.verify_packaged_update import _pip_cache_lock
+
+        cache = Path(sys.argv[2])
+        try:
+            with _pip_cache_lock(cache, timeout=0.1):
+                print("acquired")
+        except TimeoutError:
+            print("timed out")
+    """)
+    command = [sys.executable, "-c", script, str(Path(__file__).resolve().parents[1]), str(cache_dir)]
+
+    def try_lock_in_child():
+        return subprocess.run(command, check=True, capture_output=True, text=True, timeout=10).stdout.strip()
+
+    with probe._pip_cache_lock(cache_dir):
+        assert try_lock_in_child() == "timed out"
+    assert try_lock_in_child() == "acquired"

@@ -567,19 +567,6 @@ class WebSocketChannel(BaseChannel):
             is_allowed=self.is_allowed,
         )
 
-    def _authorize_websocket_handshake(
-        self,
-        connection: ServerConnection,
-        query: dict[str, list[str]],
-        headers: Any = None,
-    ) -> Any:
-        """Compatibility proxy for handshake tests and integrations."""
-        return self.gateway.endpoint.authorize_websocket_handshake(
-            connection,
-            query,
-            headers,
-        )
-
 
     @staticmethod
     def _socket_is_accepting(sock: socket.socket) -> bool:

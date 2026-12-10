@@ -22,7 +22,7 @@ from nanobot.utils.prompt_templates import render_template
 def _make_store(workspace):
     workspace.mkdir(parents=True, exist_ok=True)
     s = MemoryStore(workspace)
-    s.write_soul("# Soul\n- Helpful")
+    s.soul_file.write_text("# Soul\n- Helpful", encoding="utf-8")
     s.write_memory("# Memory\n- Project X active")
     return s
 
@@ -31,7 +31,7 @@ def _make_loop(workspace, *, hooks=None):
     """Build a minimal AgentLoop with mocked deps."""
     workspace.mkdir(parents=True, exist_ok=True)
     store = MemoryStore(workspace)
-    store.write_soul("# Soul")
+    store.soul_file.write_text("# Soul", encoding="utf-8")
     store.write_memory("# Memory")
 
     bus = MessageBus()
@@ -534,7 +534,7 @@ class TestDreamCommitMessage:
 
         # Bare prefix when no tracked changes exist.
         s = MemoryStore(tmp_path)
-        s.write_soul("# Soul")
+        s.soul_file.write_text("# Soul", encoding="utf-8")
         s.write_memory("# Memory")
         s.git.init()
         s.git.auto_commit("initial state")

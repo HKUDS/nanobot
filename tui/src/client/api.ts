@@ -660,7 +660,6 @@ export function decodeSettingsPayload(payload: unknown): SettingsPayloadSnapshot
   const webFetch = isRecord(web.fetch) ? web.fetch : {}
   const imageGen = isRecord(payload.image_generation) ? payload.image_generation : {}
   const transcription = isRecord(payload.transcription) ? payload.transcription : {}
-  const runtime = isRecord(payload.runtime) ? payload.runtime : {}
   const advanced = isRecord(payload.advanced) ? payload.advanced : {}
 
   return {
@@ -672,28 +671,18 @@ export function decodeSettingsPayload(payload: unknown): SettingsPayloadSnapshot
       maxTokens: asNumber(agent.max_tokens, 8192),
       contextWindowTokens: asNumber(agent.context_window_tokens, 200_000),
       temperature: asNumber(agent.temperature, 0.1),
-      supportsImages: agent.supports_images !== false,
-      reasoningEffort: asNullableString(agent.reasoning_effort),
-      timezone: asString(agent.timezone, "UTC"),
-      toolHintMaxLength: asNumber(agent.tool_hint_max_length, 40),
     },
     providers,
     modelPresets,
     modelCallOrder: asStringArray(payload.model_call_order),
     modelCallOrderEditable: payload.model_call_order_editable === true,
     modelConfigurationMigratable: payload.model_configuration_migratable === true,
-    modelApiResolutionSupported: payload.model_api_resolution_supported === true,
-    providerApiConfigurationSupported: payload.provider_api_configuration_supported === true,
     modelRequestOverridesSupported: payload.model_request_overrides_supported === true,
     requiresRestart: payload.requires_restart === true,
-    restartRequiredSections: asStringArray(payload.restart_required_sections),
-    restartRequiredReasons: asStringArray(payload.restart_required_reasons),
     webSearch: {
       provider: asString(webSearch.provider, "duckduckgo"),
       apiKeyHint: asNullableString(webSearch.api_key_hint),
       baseUrl: asNullableString(webSearch.base_url),
-      maxResults: asNumber(webSearch.max_results, 5),
-      timeout: asNumber(webSearch.timeout, 15),
       providers: Array.isArray(webSearch.providers)
         ? webSearch.providers.flatMap((item) => {
             if (!isRecord(item) || typeof item.name !== "string") return []
@@ -712,8 +701,6 @@ export function decodeSettingsPayload(payload: unknown): SettingsPayloadSnapshot
     },
     web: {
       enable: web.enable !== false,
-      useProxy: web.use_proxy === true,
-      userAgent: asNullableString(web.user_agent),
       useJinaReader: webFetch.use_jina_reader === true,
     },
     imageGeneration: {
@@ -722,9 +709,6 @@ export function decodeSettingsPayload(payload: unknown): SettingsPayloadSnapshot
       providerConfigured: imageGen.provider_configured === true,
       model: asString(imageGen.model),
       defaultAspectRatio: asString(imageGen.default_aspect_ratio, "1:1"),
-      defaultImageSize: asString(imageGen.default_image_size, "1K"),
-      maxImagesPerTurn: asNumber(imageGen.max_images_per_turn, 1),
-      saveDir: asString(imageGen.save_dir, "generated_images"),
       providers: Array.isArray(imageGen.providers)
         ? imageGen.providers.flatMap((item) => {
             if (!isRecord(item) || typeof item.name !== "string") return []
@@ -742,8 +726,6 @@ export function decodeSettingsPayload(payload: unknown): SettingsPayloadSnapshot
       enabled: transcription.enabled === true,
       provider: asString(transcription.provider),
       providerConfigured: transcription.provider_configured === true,
-      model: asString(transcription.model),
-      language: asString(transcription.language),
       providers: Array.isArray(transcription.providers)
         ? transcription.providers.flatMap((item) => {
             if (!isRecord(item) || typeof item.name !== "string") return []
@@ -756,25 +738,15 @@ export function decodeSettingsPayload(payload: unknown): SettingsPayloadSnapshot
         : [],
     },
     runtimeConfig: isRecord(payload.runtime_config) ? payload.runtime_config : {},
-    runtime: {
-      configPath: asString(runtime.config_path),
-      workspacePath: asString(runtime.workspace_path),
-      gatewayHost: asString(runtime.gateway_host, "127.0.0.1"),
-      gatewayPort: asNumber(runtime.gateway_port, 18790),
-    },
     advanced: {
       restrictToWorkspace: advanced.restrict_to_workspace === true,
       webuiDefaultAccessMode: advanced.webui_default_access_mode === "full" ? "full" : "restricted",
-      webuiAllowLocalServiceAccess: advanced.webui_allow_local_service_access === true,
-      mcpServerCount: asNumber(advanced.mcp_server_count, 0),
-      execEnabled: advanced.exec_enabled !== false,
       execSandbox: asNullableString(advanced.exec_sandbox),
     },
-    raw: payload,
   }
 }
 
-export function decodeProviderModelsPayload(payload: unknown): ProviderModelsResult {
+function decodeProviderModelsPayload(payload: unknown): ProviderModelsResult {
   if (!isRecord(payload)) throw new Error("Invalid provider models payload")
   const models: ProviderModelItem[] = Array.isArray(payload.models)
     ? payload.models.flatMap((raw): ProviderModelItem[] => {
@@ -789,23 +761,19 @@ export function decodeProviderModelsPayload(payload: unknown): ProviderModelsRes
           inputModalities: Array.isArray(raw.input_modalities) ? asStringArray(raw.input_modalities) : null,
           reasoningEfforts: asStringArray(raw.reasoning_efforts),
           defaultReasoningEffort: asNullableString(raw.default_reasoning_effort),
-          api: decodeModelApiConfig(raw.api),
         }]
       })
     : []
   return {
-    provider: asString(payload.provider),
     status: asString(payload.status, "error"),
-    catalogKind: asString(payload.catalog_kind, "unsupported"),
     source: asNullableString(payload.source),
     errorKind: asNullableString(payload.error_kind),
     models,
-    modelCount: asNumber(payload.model_count, models.length),
     message: asNullableString(payload.message),
   }
 }
 
-export function decodeChannelFeaturesPayload(payload: unknown): ChannelFeatureInfo[] {
+function decodeChannelFeaturesPayload(payload: unknown): ChannelFeatureInfo[] {
   if (!isRecord(payload) || !Array.isArray(payload.features)) return []
   return payload.features.flatMap((raw): ChannelFeatureInfo[] => {
     if (!isRecord(raw) || raw.type !== "channel" || typeof raw.name !== "string") return []
@@ -835,12 +803,10 @@ export function decodeChannelFeaturesPayload(payload: unknown): ChannelFeatureIn
       displayName: asString(raw.display_name, raw.name),
       enabled: raw.enabled === true,
       running: raw.running === true,
-      runtimeStatus: asNullableString(raw.runtime_status),
       runtimeError: asNullableString(raw.runtime_error),
       configured: raw.configured === true,
       installed: raw.installed !== false,
       installSupported: raw.install_supported === true,
-      requiresRestart: raw.requires_restart === true,
       restartPending: raw.restart_pending === true,
       settingsVisible: raw.settings_visible !== false,
       alwaysEnabled: capabilities.includes("always_enabled"),
@@ -854,7 +820,7 @@ export function decodeChannelFeaturesPayload(payload: unknown): ChannelFeatureIn
   })
 }
 
-export async function fetchSetupData(
+async function fetchSetupData(
   apiUrl: string,
   apiToken: string,
   path: string,
@@ -911,26 +877,4 @@ export async function fetchChannelFeatures(
     signal,
   )
   return decodeChannelFeaturesPayload(payload)
-}
-
-export async function fetchModelApiResolution(
-  apiUrl: string,
-  apiToken: string,
-  provider: string,
-  model: string,
-  reasoningEffort?: string,
-  reauthenticate?: ApiReauthenticator,
-  signal?: AbortSignal,
-): Promise<{ provider: string; api: string } | null> {
-  const params = new URLSearchParams({ provider, model })
-  if (reasoningEffort) params.set("reasoning_effort", reasoningEffort)
-  const payload = await fetchSetupData(
-    apiUrl,
-    apiToken,
-    `/api/settings/model-api?${params}`,
-    reauthenticate,
-    signal,
-  )
-  if (!isRecord(payload) || typeof payload.api !== "string") return null
-  return { provider: asString(payload.provider, provider), api: payload.api }
 }

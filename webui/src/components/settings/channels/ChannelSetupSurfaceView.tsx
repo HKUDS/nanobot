@@ -92,7 +92,6 @@ export function ChannelSetupSurfaceView({
     onToggleSecret: toggleSecret,
     errors: fieldErrors,
     clearedSecrets,
-    onClearSecret: setSecretCleared,
     disabled: actionPending,
   };
   const inlineActions = mode === "credentials" && primaryFields.length === 1
@@ -263,7 +262,6 @@ export function ChannelSetupSurfaceView({
                   onToggleSecret={toggleSecret}
                   errors={fieldErrors}
                   clearedSecrets={clearedSecrets}
-                  onClearSecret={setSecretCleared}
                   requirements={setup.requirements ?? []}
                   sectionLabels={setup.sectionLabels}
                   disabled={actionPending}

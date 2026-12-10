@@ -29,7 +29,6 @@ class JSONResponseMetrics:
 
     json_encode_ms: float = 0.0
     gzip_ms: float = 0.0
-    uncompressed_bytes: int = 0
     response_bytes: int = 0
     gzip_enabled: bool = False
 
@@ -130,7 +129,6 @@ def http_json_response(
     body = json.dumps(data, ensure_ascii=False).encode("utf-8")
     if metrics is not None:
         metrics.json_encode_ms = (time.perf_counter() - encode_started) * 1000
-        metrics.uncompressed_bytes = len(body)
     headers = [
         ("Date", email.utils.formatdate(usegmt=True)),
         ("Connection", "close"),

@@ -7,7 +7,6 @@ import smtplib
 import ssl
 from contextlib import suppress
 from dataclasses import dataclass
-from datetime import date
 from email import policy
 from email.errors import UndecodableBytesDefect
 from email.header import decode_header, make_header
@@ -116,20 +115,6 @@ class EmailChannel(BaseChannel):
     display_name = "Email"
     send_progress = False
     send_tool_hints = False
-    _IMAP_MONTHS = (
-        "Jan",
-        "Feb",
-        "Mar",
-        "Apr",
-        "May",
-        "Jun",
-        "Jul",
-        "Aug",
-        "Sep",
-        "Oct",
-        "Nov",
-        "Dec",
-    )
     _IMAP_RECONNECT_MARKERS = (
         "disconnected for inactivity",
         "eof occurred in violation of protocol",
@@ -454,33 +439,6 @@ class EmailChannel(BaseChannel):
             dedupe=True,
             limit=0,
         )
-
-    def fetch_messages_between_dates(
-        self,
-        start_date: date,
-        end_date: date,
-        limit: int = 20,
-    ) -> list[dict[str, Any]]:
-        """
-        Fetch messages in [start_date, end_date) by IMAP date search.
-
-        This is used for historical summarization tasks (e.g. "yesterday").
-        """
-        if end_date <= start_date:
-            return []
-
-        messages, _ = self._fetch_messages(
-            search_criteria=(
-                "SINCE",
-                self._format_imap_date(start_date),
-                "BEFORE",
-                self._format_imap_date(end_date),
-            ),
-            mark_seen=False,
-            dedupe=False,
-            limit=max(1, int(limit)),
-        )
-        return messages
 
     def _fetch_messages(
         self,
@@ -896,12 +854,6 @@ class EmailChannel(BaseChannel):
     def _is_missing_mailbox_error(cls, exc: Exception) -> bool:
         message = str(exc).lower()
         return any(marker in message for marker in cls._IMAP_MISSING_MAILBOX_MARKERS)
-
-    @classmethod
-    def _format_imap_date(cls, value: date) -> str:
-        """Format date for IMAP search (always English month abbreviations)."""
-        month = cls._IMAP_MONTHS[value.month - 1]
-        return f"{value.day:02d}-{month}-{value.year}"
 
     @staticmethod
     def _extract_message_bytes(fetched: list[Any]) -> bytes | None:

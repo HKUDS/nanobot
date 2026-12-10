@@ -19,8 +19,6 @@ import {
   type ChannelQrConnectPendingContext,
 } from "./ChannelQrConnectFlowView";
 
-export type { ChannelQrConnectLabels, ChannelQrConnectPendingContext } from "./ChannelQrConnectFlowView";
-
 export function ChannelQrConnectFlow({
   channelName,
   startParams = {},

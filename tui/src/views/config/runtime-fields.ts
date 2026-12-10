@@ -13,7 +13,6 @@ export interface RuntimeGroupSpec {
   id: string
   label: string
   description: string
-  enabledBy?: string
 }
 
 export interface RuntimeFieldSpec {
@@ -44,7 +43,6 @@ export const RUNTIME_GROUPS: readonly RuntimeGroupSpec[] = [
     id: "shell",
     label: "Shell & sandbox",
     description: "Shell execution, OS sandbox (bwrap/seatbelt), bind mounts, timeouts, and command filters.",
-    enabledBy: "tools.exec.enable",
   },
   {
     id: "network",

@@ -943,7 +943,7 @@ async def test_compaction_keeps_system_sources_and_rebuilt_prompt_in_graph(
         tools.get_definitions.return_value = []
         events = EventSink(send)
 
-        async def consolidate_history(_messages, _summary, _prefix, _soul=soul):
+        async def consolidate_history(_messages, _prefix, _soul=soul):
             _soul.write_text("Be precise. [Guide](guide.md)", encoding="utf-8")
             return "Summary of earlier work"
 

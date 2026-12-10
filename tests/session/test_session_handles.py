@@ -11,7 +11,7 @@ from nanobot.session.manager import SessionManager
 from nanobot.session.session_handles import (
     SESSION_HANDLE_METADATA_KEY,
     SessionHandleResolver,
-    _allocate_name,
+    allocate_session_handle_name,
     normalize_session_handle,
 )
 from nanobot.session.types import SESSION_TYPE_KEY, SessionType
@@ -32,7 +32,7 @@ def test_handle_allocation_normalization_stability_and_reuse(tmp_path: Path) -> 
     # Allocator produces distinct 4-char pronounceable names without doubled syllables.
     used: set[str] = set()
     for _ in range(100):
-        name = _allocate_name(used)
+        name = allocate_session_handle_name(used)
         assert name not in used
         assert name.isalpha()
         assert len(name) == 4

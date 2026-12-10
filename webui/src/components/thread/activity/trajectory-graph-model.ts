@@ -31,8 +31,6 @@ import {
 } from "./tool-event-utils";
 import { webSearchRunsByTraceLine, type WebSearchRunModel } from "./web-search-model";
 
-export type { BranchColorToken };
-
 type TrajectoryNodeKind =
   | "reasoning"
   | "command"

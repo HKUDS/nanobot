@@ -80,7 +80,6 @@ def get_github_copilot_login_status() -> OAuthToken | None:
 
 def login_github_copilot(
     print_fn: Callable[[str], None] | None = None,
-    prompt_fn: Callable[[str], str] | None = None,
     *,
     on_authorization: Callable[[str, str, int], None] | None = None,
     cancelled: threading.Event | None = None,
@@ -88,7 +87,6 @@ def login_github_copilot(
     persist: bool = True,
 ) -> OAuthToken:
     """Run GitHub device flow and persist the GitHub OAuth token used for Copilot."""
-    del prompt_fn
     printer = print_fn or print
 
     def check_cancelled() -> None:

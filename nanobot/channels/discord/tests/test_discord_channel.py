@@ -117,7 +117,6 @@ class _FakeChannel:
         self.parent = parent
         self.sent_payloads: list[dict] = []
         self.sent_messages: list[_FakeSentMessage] = []
-        self.trigger_typing_calls = 0
         self.typing_enter_hook = None
 
     async def send(self, **kwargs) -> None:
@@ -138,7 +137,6 @@ class _FakeChannel:
 
         class _TypingContext:
             async def __aenter__(self):
-                channel.trigger_typing_calls += 1
                 if channel.typing_enter_hook is not None:
                     await channel.typing_enter_hook()
 

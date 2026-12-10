@@ -225,7 +225,6 @@ describe("remote instance UX", () => {
     const dialog = await screen.findByRole("dialog", { name: i18n.t("remote.pair.route") });
     expect(within(dialog).getAllByText(i18n.t("remote.pair.routeHint").replace(/\s+/g, " ").trim())).toHaveLength(1);
     expect(dialog).toHaveAccessibleDescription(i18n.t("remote.pair.routeHint").replace(/\s+/g, " ").trim());
-    expect(within(dialog).queryByText(i18n.t("remote.pair.routeDescription"))).not.toBeInTheDocument();
     expect(within(dialog).getByRole("combobox", { name: i18n.t("remote.pair.route") })).toBeEnabled();
     expect(mocks.request).not.toHaveBeenCalled();
 

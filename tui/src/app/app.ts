@@ -430,7 +430,6 @@ export class NanobotTui {
           this.updateMeta()
         }
       },
-      onStatus: (message) => { this.status.content = message },
       onSettingsUpdated: (settings) => this.syncSettingsToRuntime(settings),
       onStartNewChat: () => this.startNewChat(),
     })

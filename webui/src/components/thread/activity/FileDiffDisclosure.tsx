@@ -84,7 +84,7 @@ export function FileDiffDisclosure({
       <div
         className={cn(
           "flex min-w-0 items-center gap-1",
-          available && "cursor-pointer rounded-compact transition-colors hover:bg-[var(--activity-row-hover,hsl(var(--muted)/0.4))]",
+          available && "cursor-pointer rounded-compact transition-colors hover:bg-[hsl(var(--muted)/0.4)]",
         )}
         onClick={available ? toggle : undefined}
       >

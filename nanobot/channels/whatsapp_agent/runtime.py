@@ -588,7 +588,7 @@ class WhatsAppAgentChannel(BaseChannel):
             return None
 
         limit = min(
-            media_limit_for(media.mime_type, message.kind),
+            media_limit_for(message.kind),
             self.config.max_media_mb * 1024 * 1024,
         )
         try:
@@ -785,7 +785,7 @@ class WhatsAppAgentChannel(BaseChannel):
             # outside the platform's list can only be generic documents.
             mime_type = "application/octet-stream"
         kind = outbound_kind_for_mime(mime_type)
-        limit = min(media_limit_for(mime_type, kind), self.config.max_media_mb * 1024 * 1024)
+        limit = min(media_limit_for(kind), self.config.max_media_mb * 1024 * 1024)
         if size > limit:
             self.logger.error(
                 "Skipping {} ({} bytes) for {}: exceeds the {}-byte limit",

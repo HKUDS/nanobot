@@ -592,6 +592,7 @@ describe("App layout", () => {
       render(<App />);
 
       await user.type(await screen.findByLabelText("WebUI password"), "draft-password");
+      await screen.findByRole("combobox", { name: "Change language" });
       await user.tab({ shift: true });
       await user.tab({ shift: true });
       expect(screen.getByRole("combobox", { name: "Change language" })).toHaveFocus();

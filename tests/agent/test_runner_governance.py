@@ -200,7 +200,7 @@ async def test_runner_history_summarization_and_governance_boundaries(monkeypatc
                 {"role": "user", "content": "old question"},
                 {"role": "assistant", "content": old_answer},
             ],
-            "existing checkpoint", None,
+            None,
         )
         assert requests[0][0] == [
             {"role": "system", "content": "fresh checkpoint"},
@@ -314,7 +314,7 @@ async def test_runner_history_summarization_and_governance_boundaries(monkeypatc
         ))
 
         consolidate.assert_awaited_once()
-        history, _, prefix = consolidate.await_args.args
+        history, prefix = consolidate.await_args.args
         assert history == prefix.messages == tool_requests[0]
         assert prefix.input_tokens == 100
         assert [m["role"] for m in history] == ["system", "user"]
@@ -381,8 +381,6 @@ async def test_runner_history_summarization_and_governance_boundaries(monkeypatc
         ))
 
         assert consolidate.await_count == 2
-        assert consolidate.await_args_list[0].args[1] is None
-        assert consolidate.await_args_list[1].args[1] == "checkpoint-1"
         second_prefix = consolidate.await_args_list[1].args[0]
         assert second_prefix[0]["content"] == "checkpoint-1"
         assert any(message.get("content") == "result-1" for message in second_prefix)
@@ -431,7 +429,7 @@ async def test_runner_rejects_unfit_context_windows_and_hook_mutations(monkeypat
 
         consolidate.assert_awaited_once_with(
             [{"role": "system", "content": "system"}],
-            None, None,
+            None,
         )
         provider.chat_stream_with_retry.assert_not_awaited()
 
@@ -665,7 +663,6 @@ async def test_native_provider_compaction_boundaries_and_failure_semantics(monke
             assert [
                 message["content"] for message in consolidate_native.await_args.args[1]
             ] == expected_contents, f"scope={scope}"
-            assert consolidate_native.await_args.args[2] is None
             assert result.summary_checkpoint is not None
             assert result.summary_checkpoint.transcript_boundary == expected_boundary
             checkpoints = [call.args[0] for call in save_checkpoint.await_args_list]

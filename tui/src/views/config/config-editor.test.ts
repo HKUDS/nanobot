@@ -337,12 +337,10 @@ function channelFixture(): ChannelFeatureInfo[] {
     displayName: "Telegram",
     enabled: false,
     running: false,
-    runtimeStatus: "stopped",
     runtimeError: null,
     configured: false,
     installed: true,
     installSupported: true,
-    requiresRestart: false,
     restartPending: false,
     settingsVisible: true,
     alwaysEnabled: false,
@@ -373,20 +371,15 @@ async function mountEditor(overrides: Partial<ConfigEditorOptions> = {}) {
       providerModelCalls.push({ provider, refresh })
       if (provider === "xai_grok") {
         return {
-          provider,
           status: "available",
-          catalogKind: "hybrid",
           source: "fallback",
           errorKind: "auth_required",
           models: [],
-          modelCount: 0,
           message: "OAuth session expired.",
         }
       }
       return {
-        provider,
         status: "available",
-        catalogKind: provider === "openai_codex" ? "hybrid" : "official",
         source: "remote",
         errorKind: null,
         models: [
@@ -400,10 +393,8 @@ async function mountEditor(overrides: Partial<ConfigEditorOptions> = {}) {
             inputModalities: ["text", "image"],
             reasoningEfforts: ["low", "medium", "high"],
             defaultReasoningEffort: "medium",
-            api: null,
           },
         ],
-        modelCount: 1,
         message: null,
       }
     },

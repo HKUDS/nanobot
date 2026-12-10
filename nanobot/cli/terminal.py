@@ -26,13 +26,11 @@ from nanobot.bus.outbound_events import (
     RetryWaitEvent,
 )
 from nanobot.cli.stream import StreamRenderer, ThinkingSpinner
-from nanobot.cli.tty import ensure_interactive_tty_mode as _ensure_interactive_tty_mode
 from nanobot.utils.helpers import sanitize_surrogates as _sanitize_surrogates
 from nanobot.utils.tool_hints import format_tool_event_hints
 
 __all__ = [
     "_ReasoningBuffer",
-    "_ensure_interactive_tty_mode",
     "_flush_cli_reasoning",
     "_flush_pending_tty_input",
     "_init_prompt_session",

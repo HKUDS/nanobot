@@ -178,10 +178,10 @@ def test_mime_normalization_outbound_kinds_and_media_limits():
     ]:
         assert outbound_kind_for_mime(mime_type) == kind, mime_type
 
-    assert media_limit_for("image/jpeg", "image") == 5 * 1024 * 1024
-    assert media_limit_for("image/webp", "sticker") == 500 * 1024
-    assert media_limit_for("video/mp4", "video") == 16 * 1024 * 1024
-    assert media_limit_for("audio/ogg", "unknown") == 16 * 1024 * 1024
+    assert media_limit_for("image") == 5 * 1024 * 1024
+    assert media_limit_for("sticker") == 500 * 1024
+    assert media_limit_for("video") == 16 * 1024 * 1024
+    assert media_limit_for("unknown") == 16 * 1024 * 1024
 
 
 def test_media_url_ssrf_guard():
