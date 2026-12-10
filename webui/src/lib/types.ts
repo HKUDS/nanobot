@@ -531,12 +531,14 @@ export interface ActiveDialogueRow {
   unread: boolean;
   running: boolean;
   recovery: boolean;
+  pinned: boolean;
 }
 
 export interface ActiveDialogueIntent {
   viewed?: true;
   queued?: boolean;
   unread?: boolean;
+  pinned?: boolean;
 }
 
 export interface ChatSummary {

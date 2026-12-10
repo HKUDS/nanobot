@@ -136,6 +136,7 @@ export interface WorkspaceTopBarProps {
   onOpenOverview: (scope: OverviewScope) => void;
   onBackToChat?: () => void;
   onSelectSession: (key: string) => void;
+  onTogglePinActiveDialogue?: (key: string, pinned: boolean) => void;
   onDetachPane?: (key: string) => void;
   onCloseTemporaryChat?: (key: string) => void;
   onRequestRename: (key: string, title: string) => Promise<void>;
@@ -175,6 +176,7 @@ export function WorkspaceTopBar({
   onOpenOverview,
   onBackToChat,
   onSelectSession,
+  onTogglePinActiveDialogue,
   onDetachPane,
   onCloseTemporaryChat,
   onRequestRename,
@@ -779,6 +781,7 @@ export function WorkspaceTopBar({
           activeKey={inChat ? (activeKey ?? activeTemporaryKey ?? null) : null}
           visibleKeys={inChat ? visibleSessionKeys : undefined}
           onSelectSession={onSelectSession}
+          onTogglePinTopic={onTogglePinActiveDialogue}
           onPinnedChange={setActiveDialoguesPinned}
           onOpenOverview={view === "overview" ? undefined : () => onOpenOverview("all")} />
 

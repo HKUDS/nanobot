@@ -2698,7 +2698,7 @@ describe("App layout", () => {
       await openArchiveTarget(topicKey("a"), {}, topics);
       const rows = ["other", "viewed", "c", "b"].map((id, i) => ({ key: topicKey(id), sequence: i + 1,
         active_until_ms: 0, viewed_until_ms: Date.now() + 60_000, unread: id === "c" || id === "b",
-        running: false, recovery: false, queued: false }));
+        running: false, recovery: false, queued: false, pinned: false }));
       act(() => activeDialogueHandlers.forEach(handler => handler(rows)));
       for (const expected of [topicKey("c"), topicKey("b"), topicKey("viewed"), topicKey("other"), null]) {
         fireEvent.click(await within(getTopBar()).findByRole("button", { name: "Archive session" }));
@@ -3711,7 +3711,7 @@ describe("App layout", () => {
       ]);
       act(() => activeDialogueHandlers.forEach(handler => handler([{
         key: "websocket:chat-b", sequence: 2, viewed_until_ms: Date.now() + 60_000, active_until_ms: 0,
-        running: false, queued: false, recovery: false, unread: false,
+        running: false, queued: false, recovery: false, unread: false, pinned: false,
       }])));
       expect(screen.queryByRole("region", { name: "Active topics" })).not.toBeInTheDocument();
       fireEvent.click(screen.getByTestId("live-pulse-trigger"));
@@ -3719,6 +3719,8 @@ describe("App layout", () => {
       const activeRow = within(activePanel).getByRole("button", { name: /Scheduled update target/ });
       expect(activeRow).toBeVisible();
       expect(within(activeRow).queryByRole("img")).toBeNull();
+      fireEvent.click(within(activePanel).getByTestId("active-dialogue-pin-websocket:chat-b"));
+      expect(updateActiveDialogueSpy).toHaveBeenLastCalledWith("websocket:chat-b", { pinned: true });
     }
 
     await resetAppScenario();
@@ -3751,7 +3753,7 @@ describe("App layout", () => {
         });
         act(() => activeDialogueHandlers.forEach(handler => handler([{
           key: "websocket:chat-b", sequence: 1, viewed_until_ms: Date.now() + 60_000, active_until_ms: 0,
-          running: true, queued: false, recovery: false, unread: false,
+          running: true, queued: false, recovery: false, unread: false, pinned: false,
         }])));
         // Wide single-pane chat auto-pins by default.
         expect(screen.getByRole("region", { name: "Active topics" })).toBeVisible();

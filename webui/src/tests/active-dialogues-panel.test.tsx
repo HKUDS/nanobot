@@ -532,3 +532,70 @@ it("yields automatic pinning on constrained contexts, while honoring an explicit
   view.rerender(<><ActiveDialoguesPanel {...p} /><SidebarPanel open={false} width={420} aria-label="Context" /></>);
   expect(within(panel()).getByRole("button", { name: label("move") })).toBeVisible();
 });
+
+it("pins durable topics in flat, status-grouped, and split-pane views while omitting temporary pins", async () => {
+  const user = userEvent.setup();
+  const select = vi.fn();
+  const togglePinTopic = vi.fn();
+  const items: readonly ActiveDialogue[] = [
+    { key: "p1", title: "Overnight bug", projectKey: "/core", projectName: "Core", reason: "pinned", pinned: true, pinnable: true },
+    { key: "t1", title: "Quick note", reason: "viewed", pinned: false, pinnable: true },
+    { key: "tmp", title: "Private scratch", reason: "viewed", pinned: false, pinnable: false },
+  ];
+  setViewport(1440);
+  const view = render(
+    <ActiveDialoguesPanel items={items} activeKey="t1" onSelectSession={select} onTogglePinTopic={togglePinTopic} mobile={false} />,
+  );
+
+  const list = within(panel()).getByRole("list");
+  expect(list.querySelectorAll('li[role="separator"]')).toHaveLength(1);
+  expect(within(list).queryByTestId("active-dialogue-pin-tmp")).toBeNull();
+
+  const unpinBtn = within(list).getByTestId("active-dialogue-pin-p1");
+  expect(unpinBtn).toHaveAttribute("aria-pressed", "true");
+  await user.click(unpinBtn);
+  expect(togglePinTopic).toHaveBeenCalledWith("p1", false);
+
+  const pinBtn = within(list).getByTestId("active-dialogue-pin-t1");
+  expect(pinBtn).toHaveAttribute("aria-pressed", "false");
+  await user.click(pinBtn);
+  expect(togglePinTopic).toHaveBeenLastCalledWith("t1", true);
+  expect(select).not.toHaveBeenCalled();
+
+  await user.click(filterTrigger());
+  await toggleFilter(user, label("status"), new RegExp(`${label("pinned")}.*1`));
+  await user.keyboard("{Escape}");
+  expect(within(list).getByRole("button", { name: /Overnight bug/ })).toBeVisible();
+  expect(within(list).queryByRole("button", { name: /Quick note/ })).toBeNull();
+  expect(list.querySelectorAll('li[role="separator"]')).toHaveLength(0);
+
+  await user.click(filterTrigger());
+  await user.click(within(screen.getByTestId("active-dialogues-filter-menu")).getByRole("button", { name: label("clearFilters") }));
+  await user.keyboard("{Escape}");
+  await chooseGroupBy(user, label("groupByStatus"));
+  expect(within(panel()).getByRole("button", { name: new RegExp(`${label("pinned")} 1`) })).toBeVisible();
+
+  // Mobile split-pane disclosure exposes per-pane pin controls without closing the sheet.
+  view.unmount();
+  localStorage.removeItem("nanobot-webui.active-dialogues-panel");
+  render(
+    <ActiveDialoguesPanel
+      items={[
+        { key: "s1", title: "Left pane", reason: "pinned", pinned: true, pinnable: true, workbenchTabKey: "tab-1", workbenchTabTitle: "Split tab" },
+        { key: "s2", title: "Right pane", reason: "viewed", pinned: false, pinnable: true, workbenchTabKey: "tab-1", workbenchTabTitle: "Split tab" },
+      ]}
+      activeKey="s1"
+      visibleKeys={new Set(["s1", "s2"])}
+      onSelectSession={select}
+      onTogglePinTopic={togglePinTopic}
+      mobile
+    />,
+  );
+  await user.click(trigger());
+  const sheet = screen.getByRole("dialog", { name: label("title") });
+  await user.click(within(sheet).getByRole("button", { name: i18n.t("workbench.panesInTab", { title: "Split tab" }) }));
+  await user.click(within(sheet).getByTestId("active-dialogue-pin-s2"));
+  expect(togglePinTopic).toHaveBeenLastCalledWith("s2", true);
+  expect(within(sheet).getByTestId("active-dialogue-pin-s1")).toHaveAttribute("aria-pressed", "true");
+  expect(select).not.toHaveBeenCalled();
+});
