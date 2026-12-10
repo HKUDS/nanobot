@@ -64,7 +64,7 @@ export function TokenUsagePage({
   }, [cache, getToken, pageVisible]);
 
   return (
-    <div className="settings-stack" data-testid="token-usage-page">
+    <div className="settings-stack select-none" data-testid="token-usage-page">
       <TokenUsageCard usage={usage} timeZone={timeZone} variant="studio" />
       <TokenUsageStudio usage={usage} timeZone={timeZone} loading={loading} />
     </div>

@@ -622,9 +622,9 @@ export function TokenUsageCard({
 
   const today = todayInTimeZone(timeZone);
   const isStudio = variant === "studio";
-  const heatmapWeeks = isStudio ? 52 : 32;
-  const weeklyCount = isStudio ? 32 : 20;
-  const cumulativeDays = isStudio ? 365 : 224;
+  const heatmapWeeks = 32;
+  const weeklyCount = 20;
+  const cumulativeDays = 224;
 
   const days30 = useMemo(() => buildDailyWindow(usage, today, 30), [usage, today]);
   const heatmap = useMemo(() => buildHeatmapGrid(usage, today, heatmapWeeks), [usage, today, heatmapWeeks]);
@@ -673,10 +673,6 @@ export function TokenUsageCard({
       activeValue = hoveredCell.tokens;
       captionKey = `day-${hoveredCell.date}`;
       captionText = formatDate(hoveredCell.date);
-    } else if (isStudio) {
-      activeValue = heatmap.windowTotal;
-      captionKey = "studio-year";
-      captionText = t("settings.usage.lastYear", { defaultValue: "Past 12 months" });
     }
   } else if (mode === "weekly") {
     if (hoveredWeek) {
@@ -701,9 +697,7 @@ export function TokenUsageCard({
     } else {
       activeValue = cumulativePoints[cumulativePoints.length - 1]?.cumulativeTokens ?? 0;
       captionKey = `cum-total-${cumulativeDays}`;
-      captionText = isStudio
-        ? t("settings.usage.cumulativeYear", { defaultValue: "12-month cumulative" })
-        : t("settings.usage.cumulativeWindow", { defaultValue: "Cumulative" });
+      captionText = t("settings.usage.cumulativeWindow", { defaultValue: "Cumulative" });
     }
   }
 

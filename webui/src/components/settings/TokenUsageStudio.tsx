@@ -52,7 +52,7 @@ function GlassSubcard({
   const ref = useRef<HTMLElement>(null);
   useLiquidGlass(ref, { rim: "diagonal" });
   return (
-    <section ref={ref} className={cn("token-glass-subcard p-5", className)}>
+    <section ref={ref} className={cn("token-glass-subcard select-none p-5 sm:p-6", className)}>
       {children}
     </section>
   );
@@ -76,7 +76,7 @@ function KpiCard({
   const ref = useRef<HTMLDivElement>(null);
   useLiquidGlass(ref, { rim: "diagonal" });
   return (
-    <div ref={ref} className="token-glass-subcard flex min-w-0 flex-col justify-between gap-2.5 p-4">
+    <div ref={ref} className="token-glass-subcard flex min-w-0 select-none flex-col justify-between gap-2.5 p-4 sm:p-5">
       <span className="text-[11.5px] font-medium text-muted-foreground">{label}</span>
       <div className="space-y-1.5">
         <p className="text-[22px] font-semibold leading-none tracking-tight tabular-nums text-foreground" title={title}>
@@ -90,7 +90,7 @@ function KpiCard({
             />
           </div>
         ) : null}
-        {meta ? <p className="truncate text-[11px] tabular-nums text-muted-foreground">{meta}</p> : null}
+        {meta ? <p className="text-[11.5px] leading-4 tabular-nums text-muted-foreground">{meta}</p> : null}
       </div>
     </div>
   );
@@ -321,75 +321,81 @@ function ModelLeaderboardSection({
             ) : null}
 
             {leaderboard.length > 0 && (
-              <div className="space-y-3 border-t token-glass-divider pt-5">
-                <div className="flex items-center justify-between text-[11px] font-medium text-muted-foreground">
+              <div className="border-t token-glass-divider pt-5">
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 pb-2.5 text-[11px] font-medium text-muted-foreground sm:grid-cols-[minmax(0,1fr)_3.25rem_3.5rem_3.75rem_5.25rem]">
                   <span>{t("settings.usage.modelRankingTitle", { defaultValue: "Model breakdown" })}</span>
-                  <span className="hidden sm:inline">
-                    {t("settings.usage.performanceColumnsHint", { defaultValue: "Speed, TTFT, Cache, Volume" })}
+                  <span className="hidden text-right sm:block" title={t("settings.usage.throughputLabel", { defaultValue: "Output throughput" })}>
+                    tok/s
+                  </span>
+                  <span className="hidden text-right sm:block" title={t("settings.usage.ttftLabel", { defaultValue: "Time to first token" })}>
+                    TTFT
+                  </span>
+                  <span className="hidden text-right sm:block" title={t("settings.usage.cacheHitRate", { defaultValue: "Cache hit rate" })}>
+                    {t("settings.usage.cacheShort", { defaultValue: "Cache" })}
+                  </span>
+                  <span className="text-right">
+                    {t("settings.usage.totalTokens", { defaultValue: "Total tokens" })}
                   </span>
                 </div>
-                <div className="space-y-2.5" role="list" aria-label={t("settings.usage.modelRankingTitle", { defaultValue: "Model breakdown" })}>
+                <div
+                  className="divide-y token-glass-divider"
+                  role="list"
+                  aria-label={t("settings.usage.modelRankingTitle", { defaultValue: "Model breakdown" })}
+                >
                   {leaderboard.map((row, index) => {
                     const dotColor = MODEL_DOT_CLASSES[Math.min(index, MODEL_DOT_CLASSES.length - 1)];
                     return (
                       <div
                         key={row.key}
                         role="listitem"
-                        className="rounded-control border border-foreground/[0.06] bg-foreground/[0.025] px-3.5 py-2.5 transition-colors hover:bg-foreground/[0.045]"
+                        className="-mx-2 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 rounded-control px-2 py-2.5 transition-colors hover:bg-foreground/[0.03] sm:grid-cols-[minmax(0,1fr)_3.25rem_3.5rem_3.75rem_5.25rem]"
                       >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0">
                           <div className="flex min-w-0 items-center gap-2">
                             <span aria-hidden className={cn("size-2 shrink-0 rounded-full", dotColor)} />
                             <span className="truncate text-[13px] font-medium text-foreground">{row.label}</span>
-                            <span className="shrink-0 text-[11px] text-muted-foreground">{row.provider}</span>
                           </div>
-                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] tabular-nums">
-                            {row.tokPerSec !== null && (
-                              <span className="text-muted-foreground" title={t("settings.usage.throughputLabel", { defaultValue: "Output throughput" })}>
-                                <strong className="font-medium text-foreground">{display(Math.round(row.tokPerSec))}</strong> tok/s
-                              </span>
-                            )}
-                            {row.ttftMs !== null && (
-                              <span className="text-muted-foreground" title={t("settings.usage.ttftLabel", { defaultValue: "Time to first token" })}>
-                                TTFT <strong className="font-medium text-foreground">{seconds(row.ttftMs)}s</strong>
-                              </span>
-                            )}
-                            {row.cacheHitRate !== null && (
-                              <span className="text-muted-foreground" title={t("settings.usage.cacheHitRate", { defaultValue: "Cache hit rate" })}>
-                                {t("settings.usage.cacheShort", { defaultValue: "Cache" })} <strong className="font-medium text-foreground">{percent(row.cacheHitRate)}</strong>
-                              </span>
-                            )}
-                            <span className="font-medium text-foreground" title={`${exact(row.totalTokens)} tokens`}>
-                              {display(row.totalTokens)}
-                              <span className="ml-1 font-normal text-muted-foreground">({percent(row.share)})</span>
-                            </span>
-                          </div>
-                        </div>
-                        <div className="mt-2 flex items-center gap-3">
-                          <div className="h-1 flex-1 overflow-hidden rounded-full bg-foreground/[0.07]" aria-hidden>
-                            <div
-                              className={cn("h-full rounded-full", dotColor)}
-                              style={{ width: `${Math.max(row.share * 100, 1.5)}%` }}
-                            />
-                          </div>
-                          {row.requests > 0 && (
-                            <span className="inline-flex shrink-0 items-baseline gap-2 text-[10.5px] tabular-nums text-muted-foreground">
+                          <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 pl-4 text-[11px] tabular-nums text-muted-foreground">
+                            <span>{row.provider}</span>
+                            {row.requests > 0 && (
                               <span>
                                 {t("settings.usage.requestsShort", {
                                   defaultValue: "{{count}} req",
                                   count: display(row.requests),
                                 })}
                               </span>
-                              {row.failedRequests > 0 ? (
-                                <span>
-                                  {t("settings.usage.failedRequests", {
-                                    defaultValue: "{{count}} failed",
-                                    count: display(row.failedRequests),
-                                  })}
-                                </span>
-                              ) : null}
-                            </span>
-                          )}
+                            )}
+                            {row.failedRequests > 0 && (
+                              <span>
+                                {t("settings.usage.failedRequests", {
+                                  defaultValue: "{{count}} failed",
+                                  count: display(row.failedRequests),
+                                })}
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-baseline gap-x-3 pl-4 text-[11px] tabular-nums text-muted-foreground sm:hidden">
+                            {row.tokPerSec !== null && <span>{display(Math.round(row.tokPerSec))} tok/s</span>}
+                            {row.ttftMs !== null && <span>TTFT {seconds(row.ttftMs)}s</span>}
+                            {row.cacheHitRate !== null && (
+                              <span>{t("settings.usage.cacheShort", { defaultValue: "Cache" })} {percent(row.cacheHitRate)}</span>
+                            )}
+                          </div>
+                        </div>
+
+                        <span className="hidden text-right text-[12.5px] tabular-nums text-foreground/85 sm:block">
+                          {row.tokPerSec !== null ? display(Math.round(row.tokPerSec)) : "-"}
+                        </span>
+                        <span className="hidden text-right text-[12.5px] tabular-nums text-foreground/85 sm:block">
+                          {row.ttftMs !== null ? `${seconds(row.ttftMs)}s` : "-"}
+                        </span>
+                        <span className="hidden text-right text-[12.5px] tabular-nums text-foreground/85 sm:block">
+                          {row.cacheHitRate !== null ? percent(row.cacheHitRate) : "-"}
+                        </span>
+
+                        <div className="text-right tabular-nums" title={`${exact(row.totalTokens)} tokens`}>
+                          <div className="text-[12.5px] font-medium text-foreground">{display(row.totalTokens)}</div>
+                          <div className="text-[11px] text-muted-foreground">{percent(row.share)}</div>
                         </div>
                       </div>
                     );
@@ -438,7 +444,7 @@ function SourcesSection({
         </h4>
       </div>
 
-      <div className="flex h-2 w-full overflow-hidden rounded-full bg-foreground/[0.08]" aria-hidden>
+      <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-foreground/[0.08]" aria-hidden>
         {sources.map((item) => (
           <span
             key={item.source}
@@ -448,15 +454,15 @@ function SourcesSection({
         ))}
       </div>
 
-      <dl className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+      <dl className="divide-y token-glass-divider">
         {sources.map((item) => (
           <div
             key={item.source}
-            className="flex items-center justify-between gap-3 rounded-control border border-foreground/[0.06] bg-foreground/[0.025] px-3 py-2 text-xs"
+            className="-mx-2 flex items-center justify-between gap-4 rounded-control px-2 py-2.5 text-[12.5px] transition-colors hover:bg-foreground/[0.03]"
           >
-            <dt className="flex min-w-0 items-center gap-2 text-muted-foreground">
+            <dt className="flex min-w-0 items-center gap-2.5 text-foreground/90">
               <span aria-hidden className={cn("size-2 shrink-0 rounded-full", SOURCE_BAR_CLASSES[item.source])} />
-              <span className="truncate">
+              <span>
                 {item.source === "system" ? (
                   <SettingsHint
                     description={t("settings.usage.systemHelp", {
@@ -468,9 +474,9 @@ function SourcesSection({
                 ) : sourceLabels[item.source]}
               </span>
             </dt>
-            <dd className="shrink-0 text-right tabular-nums" title={`${exact(item.tokens)} tokens`}>
+            <dd className="flex shrink-0 items-baseline gap-3 tabular-nums" title={`${exact(item.tokens)} tokens`}>
               <span className="font-medium text-foreground">{display(item.tokens)}</span>
-              <span className="ml-1.5 text-[11px] text-muted-foreground">
+              <span className="w-12 text-right text-[11.5px] text-muted-foreground">
                 {item.share < 0.001 ? `<${percent(0.001)}` : percent(item.share)}
               </span>
             </dd>
@@ -502,7 +508,7 @@ export function TokenUsageStudio({
 
   if (!usage) {
     return (
-      <p className="py-4 text-sm text-muted-foreground" role="status">
+      <p className="select-none py-4 text-sm text-muted-foreground" role="status">
         {t("settings.usage.unavailable", { defaultValue: "Usage data is unavailable." })}
       </p>
     );
@@ -532,9 +538,9 @@ export function TokenUsageStudio({
   );
 
   return (
-    <div className="space-y-4">
+    <div className="token-studio-root select-none space-y-4">
       {/* KPI Bento Strip */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="token-kpi-grid">
         <KpiCard
           label={t("settings.usage.volume30d", { defaultValue: "30-day volume" })}
           value={compact(total30d)}

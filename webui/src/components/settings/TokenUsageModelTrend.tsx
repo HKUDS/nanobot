@@ -98,7 +98,7 @@ export function TokenUsageModelTrend({ days, modelDays, models }: {
     value == null ? ["-", ""] : [seconds(value), "s"];
   const spoken = (stats: { speed: number | null; ttft: number | null; hit: number | null }) =>
     `${stats.speed == null ? "" : `, ${Math.round(stats.speed)} tok/s`}${stats.ttft == null ? "" : `, ${seconds(stats.ttft)}s to first token`}${stats.hit == null ? "" : `, ${percent(stats.hit)} cache hit`}`;
-  return <section className="mt-2">
+  return <section className="mt-2 select-none">
     <div className="relative pl-11">
       <div className="relative h-[clamp(144px,30vh,280px)]" data-model-usage-plot>
         <UsageAxis ticks={ticks} format={compact} gridlineAttribute="data-model-usage-gridline" />

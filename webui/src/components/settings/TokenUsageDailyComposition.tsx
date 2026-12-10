@@ -252,7 +252,7 @@ export function TokenUsageDailyComposition({
 
   if (embedded) return body;
   return (
-    <section ref={cardRef} className="token-glass-subcard p-5 sm:p-6">
+    <section ref={cardRef} className="token-glass-subcard select-none p-5 sm:p-6">
       {body}
     </section>
   );
