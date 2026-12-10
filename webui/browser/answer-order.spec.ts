@@ -435,6 +435,15 @@ test.describe("answer order", () => {
         await expect(diff.getByText("timeout = 30", { exact: true })).toBeVisible();
         await expect(diff.getByText("timeout = 5", { exact: true })).toBeVisible();
         await expect(page.getByTestId("activity-diff-pair")).toHaveText("+1-1");
+        const composer = (await page.locator(".thread-composer-surface").boundingBox())!;
+        const liveShell = (await page.locator(".activity-shell").boundingBox())!;
+        expect(Math.abs(liveShell.x - composer.x)).toBeLessThanOrEqual(1);
+        expect(Math.abs(liveShell.width - composer.width)).toBeLessThanOrEqual(1);
+        emit({ event: "turn_end", ...base, turn_seq: 6 });
+        await expect(page.locator("button[data-thread-disclosure]")).toHaveCount(0);
+        const pinnedShell = (await page.locator(".activity-shell").boundingBox())!;
+        expect(Math.abs(pinnedShell.x - composer.x)).toBeLessThanOrEqual(1);
+        expect(Math.abs(pinnedShell.width - composer.width)).toBeLessThanOrEqual(1);
         expect(errors).toEqual([]);
       } finally {
         await context.close();

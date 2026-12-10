@@ -300,7 +300,7 @@ export function ThinkingReasoningShell({
 
   return (
     <div
-      className="activity-shell flex w-full max-w-[45rem] animate-in flex-col fade-in duration-300 motion-reduce:animate-none"
+      className="activity-shell flex w-full animate-in flex-col fade-in duration-300 motion-reduce:animate-none"
       data-state={status === "active" ? "thinking" : status}
     >
       <div

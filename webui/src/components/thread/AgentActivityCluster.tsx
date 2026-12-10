@@ -313,7 +313,7 @@ function FoldedAgentActivity({
 
   if (hasOnlyFileActivity && pinFileCommitsBelow && !isTurnStreaming && expanded === undefined) {
     return (
-      <div className={cn("activity-shell w-full max-w-[45rem]", hasBodyBelow && "mb-1")}>
+      <div className={cn("activity-shell w-full", hasBodyBelow && "mb-1")}>
         <PinnedFileCommitsRail
           edits={fileEdits}
           active={false}
