@@ -1,5 +1,5 @@
 import {
-  useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
+  createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
   type KeyboardEvent, type MutableRefObject, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
@@ -35,12 +35,14 @@ import { cn } from "@/lib/utils";
 import {
   buildActiveDialogueGroups, countActiveFilters, createSubmenuGraceArea, EMPTY_ACTIVE_DIALOGUE_FILTER,
   filterActiveDialogues, getActiveDialogueFilterFacets, isPointInPolygon, toggleFilterValue,
-  type ActiveDialogueFilter, type ActiveDialogueGroup, type ActiveDialogueStatus, type SubmenuGraceIntent, type SubmenuSide,
+  type ActiveDialogueFilter, type ActiveDialogueGroup, type ActiveDialogueStatus, type ProjectActivity, type SubmenuGraceIntent, type SubmenuSide,
 } from "./active-panel-model";
 import {
   readPanelPreferences, useCanFloatPanel, usePanelPosition, writePanelPreferences,
   type ActiveDialogueGroupBy, type PanelPoint, type PanelPreferences,
 } from "./active-panel-position";
+
+import "./active-dialogues-panel.css";
 
 export interface ActiveDialoguesPanelProps {
   items: readonly ActiveDialogue[];
@@ -144,10 +146,13 @@ function TopicPinButton({ topicKey, pinned, mobile, tabIndex, onToggle }: {
   );
 }
 
-function ProjectGroupGlyph({ isGeneral, needsAttention = false }: { isGeneral: boolean; needsAttention?: boolean }) {
+function ProjectGroupGlyph({ isGeneral, needsAttention = false, activity = null }: {
+  isGeneral: boolean; needsAttention?: boolean; activity?: ProjectActivity;
+}) {
+  const fill = useContext(ProjectFolderFill);
   const Icon = isGeneral ? ConversationIcon : WorkspaceIcon;
-  return <Icon aria-hidden fill={needsAttention && !isGeneral ? "currentColor" : "none"}
-    className={cn("h-3.5 w-3.5 transition-colors", needsAttention ? "text-[#d97742] dark:text-[#ea8c55]" : "text-muted-foreground")} />;
+  return <Icon aria-hidden fill={!isGeneral && activity ? fill : "none"} data-activity={isGeneral ? undefined : activity ?? undefined}
+    className={cn("h-3.5 w-3.5 transition-colors", isGeneral && needsAttention ? "text-[#d97742] dark:text-[#ea8c55]" : "text-muted-foreground")} />;
 }
 
 function GroupIcon({ group }: { group: ActiveDialogueGroup }) {
@@ -159,7 +164,9 @@ function GroupIcon({ group }: { group: ActiveDialogueGroup }) {
       </span>
     );
   }
-  const attentionLabel = group.needsAttention ? t("chat.activePanel.recovery") : undefined;
+  const attentionLabel = group.isGeneral
+    ? (group.needsAttention ? t("chat.activePanel.recovery") : undefined)
+    : (group.activity ? t(`chat.activePanel.${group.activity}`) : undefined);
   return (
     <span
       role={attentionLabel ? "img" : undefined}
@@ -167,7 +174,7 @@ function GroupIcon({ group }: { group: ActiveDialogueGroup }) {
       aria-hidden={attentionLabel ? undefined : true}
       className="inline-flex h-4 w-4 shrink-0 items-center justify-center"
     >
-      <ProjectGroupGlyph isGeneral={group.isGeneral} needsAttention={group.needsAttention} />
+      <ProjectGroupGlyph isGeneral={group.isGeneral} needsAttention={group.needsAttention} activity={group.activity} />
     </span>
   );
 }
@@ -1019,7 +1026,23 @@ function FloatingPanel({ position, onMove, onUnpin, gripRef, controls, ...action
   );
 }
 
-export function ActiveDialoguesPanel({ items, activeKey, visibleKeys, allowAutoPin = true, onSelectSession, onTogglePinTopic, onOpenOverview, onPinnedChange, mobile }: ActiveDialoguesPanelProps) {
+const ProjectFolderFill = createContext("none");
+
+export function ActiveDialoguesPanel(props: ActiveDialoguesPanelProps) {
+  const id = useId();
+  return <ProjectFolderFill.Provider value={`url(#${id})`}>
+    <svg aria-hidden width="0" height="0" className="absolute pointer-events-none">
+      <linearGradient id={id} x1="4.5" y1="3" x2="9" y2="13" gradientUnits="userSpaceOnUse">
+        <stop stopColor="#ffa51a" stopOpacity=".42" />
+        <stop offset=".5" stopColor="#ff7300" stopOpacity=".46" />
+        <stop offset="1" stopColor="#fa5b00" stopOpacity=".65" />
+      </linearGradient>
+    </svg>
+    <Panel {...props} />
+  </ProjectFolderFill.Provider>;
+}
+
+function Panel({ items, activeKey, visibleKeys, allowAutoPin = true, onSelectSession, onTogglePinTopic, onOpenOverview, onPinnedChange, mobile }: ActiveDialoguesPanelProps) {
   const { t } = useTranslation();
   const [prefs, setPrefs] = useState(readPanelPreferences);
   const [filter, setFilter] = useState<ActiveDialogueFilter>(EMPTY_ACTIVE_DIALOGUE_FILTER);
@@ -1056,7 +1079,7 @@ export function ActiveDialoguesPanel({ items, activeKey, visibleKeys, allowAutoP
   }, [items]);
   const groups = useMemo(() => (prefs.groupBy === "none" ? [] : buildActiveDialogueGroups(filteredItems, prefs.groupBy, {
     statusLabel: (status) => t(`chat.activePanel.${status}`), generalLabel: t("chat.groups.all"),
-  })), [filteredItems, prefs.groupBy, t]);
+  }, items)), [filteredItems, items, prefs.groupBy, t]);
 
   useEffect(() => {
     if (!mobile || !open || prefs.groupBy === "none") setMobileGroupId(null);
