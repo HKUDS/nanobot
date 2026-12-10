@@ -212,64 +212,101 @@ it.each([false, true])("keeps the Topics group even without any named projects (
   expect(p.onSelectSession).toHaveBeenCalledWith("b");
 });
 
-it("highlights the Topics bubble and project folders when any session needs attention", async () => {
+it.each([false, true])("shows project activity without changing folder outlines (mobile=%s)", async (mobile) => {
   const user = userEvent.setup();
   const items: readonly ActiveDialogue[] = [
     { key: "u1", title: "Finished task", projectKey: "/nanobot", projectName: "nanobot", reason: "updated" },
     { key: "u2", title: "Still running", projectKey: "/nanobot", projectName: "nanobot", reason: "running" },
     { key: "r1", title: "Stuck task", projectKey: "/recovery-proj", projectName: "recovery-proj", reason: "recovery" },
     { key: "i1", title: "Busy only", projectKey: "/busy", projectName: "busy", reason: "running" },
-    { key: "i2", title: "Queued only", projectKey: "/busy", projectName: "busy", reason: "queued" },
+    { key: "i2", title: "Queued only", projectKey: "/queued", projectName: "queued", reason: "queued" },
+    { key: "f1", title: "Another reply", projectKey: "/finished", projectName: "finished", reason: "updated" },
     { key: "i3", title: "Read already", projectKey: "/quiet", projectName: "quiet", reason: "recent" },
     { key: "g1", title: "General reply", reason: "updated" },
   ];
   setViewport(1440);
-  const view = render(<ActiveDialoguesPanel items={items} onSelectSession={vi.fn()} mobile={false} />);
+  const select = vi.fn();
+  const view = render(<ActiveDialoguesPanel items={items} onSelectSession={select} mobile={mobile} />);
+  if (mobile) await user.click(trigger());
   await chooseGroupBy(user, label("groupByProject"));
 
   const folderOf = (row: HTMLElement) => row.querySelector<SVGSVGElement>('svg[data-icon="folder"]')!;
-  const nanobotRow = screen.getByTestId("active-dialogue-dimension-group-project:/nanobot");
-  const recoveryRow = screen.getByTestId("active-dialogue-dimension-group-project:/recovery-proj");
-  const busyRow = screen.getByTestId("active-dialogue-dimension-group-project:/busy");
-  const quietRow = screen.getByTestId("active-dialogue-dimension-group-project:/quiet");
-  const generalRow = screen.getByTestId("active-dialogue-dimension-group-project:");
+  const groupRow = (project: string) => screen.getByTestId(
+    `active-dialogue-${mobile ? "mobile" : "dimension"}-group-project:${project}`,
+  );
+  const nanobotRow = groupRow("/nanobot");
+  const recoveryRow = groupRow("/recovery-proj");
+  const busyRow = groupRow("/busy");
+  const finishedRow = groupRow("/finished");
+  const generalRow = groupRow("");
 
   expect(generalRow).toHaveAttribute("data-needs-attention", "true");
   const bubble = within(generalRow).getByRole("img", { name: label("recovery") }).querySelector('svg[data-icon="conversation"]');
   expect(bubble).toHaveClass("text-[#d97742]");
   expect(folderOf(generalRow)).toBeNull();
-  for (const row of [nanobotRow, recoveryRow]) {
-    expect(row).toHaveAttribute("data-needs-attention", "true");
-    expect(within(row).getByRole("img", { name: label("recovery") })).toBeVisible();
-    expect(folderOf(row)).toHaveAttribute("fill", "currentColor");
-    expect(folderOf(row)).toHaveClass("text-[#d97742]");
-    expect(folderOf(row)).not.toHaveClass("opacity-55");
+  const fills = new Set<string>();
+  for (const row of [nanobotRow, busyRow, finishedRow]) {
+    const folder = folderOf(row);
+    expect(folder).toHaveAttribute("stroke", "currentColor");
+    expect(folder).toHaveAttribute("stroke-width", "1.25");
+    expect(folder).toHaveClass("h-3.5", "w-3.5", "text-muted-foreground");
+    expect(folder).toHaveAttribute("fill", `url(#${folder.querySelector("pattern")!.id})`);
+    fills.add(folder.querySelector("pattern")!.id);
   }
-  for (const row of [busyRow, quietRow]) {
-    expect(row).not.toHaveAttribute("data-needs-attention");
-    expect(within(row).queryByRole("img")).toBeNull();
+  expect(fills.size).toBe(3);
+  expect(folderOf(nanobotRow)).toHaveAttribute("data-activity", "running");
+  expect(folderOf(busyRow)).toHaveAttribute("data-activity", "running");
+  expect(folderOf(finishedRow)).toHaveAttribute("data-activity", "updated");
+  for (const row of [recoveryRow, groupRow("/queued"), groupRow("/quiet")]) {
     expect(folderOf(row)).toHaveAttribute("fill", "none");
-    expect(folderOf(row)).toHaveClass("text-muted-foreground");
+    expect(folderOf(row).querySelector("defs")).toBeNull();
   }
 
-  // Clearing unread / recovery restores the neutral folder and bubble.
-  view.rerender(
-    <ActiveDialoguesPanel
-      items={[
-        { key: "u1", title: "Finished task", projectKey: "/nanobot", projectName: "nanobot", reason: "viewed" },
-        { key: "u2", title: "Still running", projectKey: "/nanobot", projectName: "nanobot", reason: "running" },
-        { key: "g1", title: "General reply", reason: "recent" },
-      ]}
-      onSelectSession={vi.fn()}
-      mobile={false}
-    />,
+  // Opening a project is not a visit to a conversation.
+  await user.click(nanobotRow);
+  expect(select).not.toHaveBeenCalled();
+  const detail = mobile ? screen.getByRole("list", { name: "nanobot" })
+    : screen.getByTestId("active-dialogue-dimension-menu-project:/nanobot");
+  expect(detail).toBeVisible();
+  if (mobile) await user.click(screen.getByTestId("active-dialogues-mobile-back"));
+  else await user.keyboard("{Escape}");
+
+  const update = (first: ActiveDialogue["reason"], second: ActiveDialogue["reason"]) => view.rerender(
+    <ActiveDialoguesPanel items={[
+      { ...items[0], reason: first }, { ...items[1], reason: second },
+      { key: "g1", title: "General reply", reason: "recent" },
+    ]} onSelectSession={select} mobile={mobile} />,
   );
-  const updatedNanobot = screen.getByTestId("active-dialogue-dimension-group-project:/nanobot");
-  const updatedGeneral = screen.getByTestId("active-dialogue-dimension-group-project:");
-  expect(updatedNanobot).not.toHaveAttribute("data-needs-attention");
-  expect(folderOf(updatedNanobot)).toHaveAttribute("fill", "none");
-  expect(updatedGeneral).not.toHaveAttribute("data-needs-attention");
-  expect(updatedGeneral.querySelector('svg[data-icon="conversation"]')).toHaveClass("text-muted-foreground");
+  update("viewed", "running");
+  expect(folderOf(groupRow("/nanobot"))).toHaveAttribute("data-activity", "running");
+  update("updated", "updated");
+  expect(folderOf(groupRow("/nanobot"))).toHaveAttribute("data-activity", "updated");
+  update("viewed", "updated");
+  expect(folderOf(groupRow("/nanobot"))).toHaveAttribute("data-activity", "updated");
+  update("viewed", "viewed");
+  expect(folderOf(groupRow("/nanobot"))).toHaveAttribute("fill", "none");
+  expect(folderOf(groupRow("/nanobot")).querySelector("defs")).toBeNull();
+  expect(groupRow("").querySelector('svg[data-icon="conversation"]')).toHaveClass("text-muted-foreground");
+});
+
+it("keeps project activity when a status filter hides running or unread conversations", async () => {
+  const user = userEvent.setup();
+  setViewport(1440);
+  const items: ActiveDialogue[] = [
+    { key: "a", title: "Running", projectKey: "/core", projectName: "Core", reason: "running" },
+    { key: "b", title: "Read", projectKey: "/core", projectName: "Core", reason: "viewed" },
+    { key: "c", title: "Reply", projectKey: "/core", projectName: "Core", reason: "updated" },
+  ];
+  const view = render(<ActiveDialoguesPanel items={items} mobile={false} onSelectSession={vi.fn()} />);
+  await chooseGroupBy(user, label("groupByProject"));
+  await user.click(filterTrigger());
+  await toggleFilter(user, label("status"), new RegExp(label("viewed")));
+  await user.keyboard("{Escape}");
+  const folder = () => screen.getByTestId("active-dialogue-dimension-group-project:/core").querySelector('svg[data-icon="folder"]');
+  expect(screen.getByRole("button", { name: /Core 1/ })).toBeVisible();
+  expect(folder()).toHaveAttribute("data-activity", "running");
+  view.rerender(<ActiveDialoguesPanel items={items.slice(1)} mobile={false} onSelectSession={vi.fn()} />);
+  expect(folder()).toHaveAttribute("data-activity", "updated");
 });
 
 it("filters independently with same-dimension union, cross-dimension intersection, and overlays on both grouping directions", async () => {

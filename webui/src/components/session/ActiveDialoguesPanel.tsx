@@ -1,5 +1,5 @@
 import {
-  useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
+  useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
   type KeyboardEvent, type MutableRefObject, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
@@ -35,12 +35,14 @@ import { cn } from "@/lib/utils";
 import {
   buildActiveDialogueGroups, countActiveFilters, createSubmenuGraceArea, EMPTY_ACTIVE_DIALOGUE_FILTER,
   filterActiveDialogues, getActiveDialogueFilterFacets, isPointInPolygon, toggleFilterValue,
-  type ActiveDialogueFilter, type ActiveDialogueGroup, type ActiveDialogueStatus, type SubmenuGraceIntent, type SubmenuSide,
+  type ActiveDialogueFilter, type ActiveDialogueGroup, type ActiveDialogueStatus, type ProjectActivity, type SubmenuGraceIntent, type SubmenuSide,
 } from "./active-panel-model";
 import {
   readPanelPreferences, useCanFloatPanel, usePanelPosition, writePanelPreferences,
   type ActiveDialogueGroupBy, type PanelPoint, type PanelPreferences,
 } from "./active-panel-position";
+
+import "./active-dialogues-panel.css";
 
 export interface ActiveDialoguesPanelProps {
   items: readonly ActiveDialogue[];
@@ -144,10 +146,43 @@ function TopicPinButton({ topicKey, pinned, mobile, tabIndex, onToggle }: {
   );
 }
 
-function ProjectGroupGlyph({ isGeneral, needsAttention = false }: { isGeneral: boolean; needsAttention?: boolean }) {
-  const Icon = isGeneral ? ConversationIcon : WorkspaceIcon;
-  return <Icon aria-hidden fill={needsAttention && !isGeneral ? "currentColor" : "none"}
-    className={cn("h-3.5 w-3.5 transition-colors", needsAttention ? "text-[#d97742] dark:text-[#ea8c55]" : "text-muted-foreground")} />;
+function ProjectGroupGlyph({ isGeneral, needsAttention = false, activity = null }: {
+  isGeneral: boolean; needsAttention?: boolean; activity?: ProjectActivity;
+}) {
+  const gradientId = useId();
+  if (isGeneral) {
+    return <ConversationIcon aria-hidden className={cn(
+      "h-3.5 w-3.5 transition-colors", needsAttention ? "text-[#d97742] dark:text-[#ea8c55]" : "text-muted-foreground",
+    )} />;
+  }
+  const body = `${gradientId}-body`, rim = `${gradientId}-rim`, fill = `${gradientId}-fill`;
+  return (
+    <WorkspaceIcon aria-hidden fill={activity ? `url(#${fill})` : "none"} data-activity={activity ?? undefined}
+      className="h-3.5 w-3.5 text-muted-foreground transition-colors">
+      {activity && (
+        <defs>
+          <linearGradient id={body} x1="4.5" y1="3" x2="9" y2="13" gradientUnits="userSpaceOnUse">
+            <stop offset="0" stopColor="#ffa51a" stopOpacity="0.38" />
+            <stop offset="0.38" stopColor="#ff7300" stopOpacity="0.46" />
+            <stop offset="0.68" stopColor="#ff7300" stopOpacity="0.46" />
+            <stop offset="1" stopColor="#ff5700" stopOpacity="0.60" />
+          </linearGradient>
+          <radialGradient id={rim} cx="48%" cy="42%" r="66%">
+            <stop offset="0" stopColor="#ff9100" stopOpacity="0" />
+            <stop offset="0.58" stopColor="#ff9100" stopOpacity="0" />
+            <stop offset="0.82" stopColor="#ff7800" stopOpacity="0.08" />
+            <stop offset="1" stopColor="#f55f00" stopOpacity="0.22" />
+          </radialGradient>
+          <pattern id={fill} width="16" height="16" patternUnits="userSpaceOnUse">
+            <g className={activity === "running" ? "project-folder-breathe" : undefined}>
+              <rect width="16" height="16" fill={`url(#${body})`} stroke="none" />
+              <rect x="2.5" y="3" width="11" height="10" fill={`url(#${rim})`} stroke="none" />
+            </g>
+          </pattern>
+        </defs>
+      )}
+    </WorkspaceIcon>
+  );
 }
 
 function GroupIcon({ group }: { group: ActiveDialogueGroup }) {
@@ -159,7 +194,9 @@ function GroupIcon({ group }: { group: ActiveDialogueGroup }) {
       </span>
     );
   }
-  const attentionLabel = group.needsAttention ? t("chat.activePanel.recovery") : undefined;
+  const attentionLabel = group.isGeneral
+    ? (group.needsAttention ? t("chat.activePanel.recovery") : undefined)
+    : (group.activity ? t(`chat.activePanel.${group.activity}`) : undefined);
   return (
     <span
       role={attentionLabel ? "img" : undefined}
@@ -167,7 +204,7 @@ function GroupIcon({ group }: { group: ActiveDialogueGroup }) {
       aria-hidden={attentionLabel ? undefined : true}
       className="inline-flex h-4 w-4 shrink-0 items-center justify-center"
     >
-      <ProjectGroupGlyph isGeneral={group.isGeneral} needsAttention={group.needsAttention} />
+      <ProjectGroupGlyph isGeneral={group.isGeneral} needsAttention={group.needsAttention} activity={group.activity} />
     </span>
   );
 }
@@ -1056,7 +1093,7 @@ export function ActiveDialoguesPanel({ items, activeKey, visibleKeys, allowAutoP
   }, [items]);
   const groups = useMemo(() => (prefs.groupBy === "none" ? [] : buildActiveDialogueGroups(filteredItems, prefs.groupBy, {
     statusLabel: (status) => t(`chat.activePanel.${status}`), generalLabel: t("chat.groups.all"),
-  })), [filteredItems, prefs.groupBy, t]);
+  }, items)), [filteredItems, items, prefs.groupBy, t]);
 
   useEffect(() => {
     if (!mobile || !open || prefs.groupBy === "none") setMobileGroupId(null);

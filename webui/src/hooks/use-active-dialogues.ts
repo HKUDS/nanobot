@@ -11,6 +11,9 @@ export interface ActiveDialogue {
   projectKey?: string;
   projectName?: string;
   reason: "running" | "queued" | "recovery" | "updated" | "pinned" | "recent" | "viewed";
+  // Recovery and queue labels can mask these independent feed signals.
+  running?: boolean;
+  unread?: boolean;
   pinned?: boolean;
   pinnable?: boolean;
   workbenchTabKey?: string | null;
@@ -190,6 +193,8 @@ export function useActiveDialogues(client: DialogueClient, { catalog, temporary,
         projectKey: info?.project.key ?? undefined,
         projectName: info && !info.project.isGeneral ? info.project.name : undefined,
         reason,
+        running: row.running,
+        unread: row.unread,
         pinned: row.pinned,
         pinnable: true,
         workbenchTabKey: info?.workbenchTabKey ?? null,

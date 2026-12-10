@@ -1,0 +1,10 @@
+@keyframes project-folder-breathe {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .project-folder-breathe {
+    animation: project-folder-breathe 4s ease-in-out infinite;
+  }
+}
