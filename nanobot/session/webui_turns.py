@@ -10,7 +10,6 @@ from uuid import uuid4
 from loguru import logger
 
 from nanobot.agent.tools.context import current_request_context
-from nanobot.agent.turn_delivery import TurnRoute
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.outbound_events import (
     GoalStateSyncEvent,
@@ -34,6 +33,7 @@ from nanobot.bus.runtime_events import (
     TurnRuntimeAdmitted,
     UserInputAccepted,
 )
+from nanobot.channels.notification_routes import TurnRoute
 from nanobot.providers.base import LLMUsage
 from nanobot.providers.fallback_provider import FallbackModelObserver, FallbackModelSelection
 from nanobot.session.display_history import HISTORY_GENERATION_METADATA_KEY

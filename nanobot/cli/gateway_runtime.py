@@ -86,7 +86,7 @@ async def _deliver_to_channel(
     )
     key = session_key or (raw_key if isinstance(raw_key, str) else None)
     if msg.channel == "websocket":
-        from nanobot.agent.turn_delivery import TurnRoute
+        from nanobot.channels.notification_routes import TurnRoute
         from nanobot.session.display_history import HISTORY_GENERATION_METADATA_KEY
         from nanobot.session.webui_turns import WebuiTurnRoutePolicy
         from nanobot.webui.session_identity import webui_display_session_key

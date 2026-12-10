@@ -20,7 +20,8 @@ from nanobot.bus.outbound_events import (
 )
 from nanobot.bus.queue import MessageBus
 from nanobot.bus.runtime_events import RuntimeEventPublisher
-from nanobot.channels.notification_routes import notification_metadata, system_reply_metadata
+from nanobot.channels.notification_routes import TurnRoute as TurnRoute
+from nanobot.channels.notification_routes import input_route, notification_metadata
 from nanobot.events import (
     AgentEvent,
     ContextCompactionEvent,
@@ -38,19 +39,6 @@ from nanobot.utils.helpers import strip_think
 
 if TYPE_CHECKING:
     from nanobot.utils.llm_runtime import LLMRuntime
-
-
-@dataclass(frozen=True)
-class TurnRoute:
-    """Turn delivery destination and lifecycle policy, separate from execution input."""
-
-    channel: str
-    chat_id: str
-    metadata: dict[str, Any] = field(default_factory=dict)
-    publish_lifecycle: bool = False
-    # Public turn identity supplied by the owning channel adapter.
-    turn_id: str | None = None
-    persist_notification_route: bool = True
 
 
 TurnRoutePolicy = Callable[[InboundMessage, str, TurnRoute], TurnRoute]
@@ -168,21 +156,7 @@ class TurnDeliveryFactory:
     @staticmethod
     def input_route(msg: InboundMessage, session_key: str) -> TurnRoute:
         """Resolve the input's destination without acquiring a turn lifecycle owner."""
-        if msg.channel != "system":
-            return TurnRoute(
-                channel=msg.channel,
-                chat_id=msg.chat_id,
-                metadata=dict(msg.metadata or {}),
-                publish_lifecycle=True,
-            )
-
-        channel, chat_id = (
-            msg.chat_id.split(":", 1) if ":" in msg.chat_id else ("cli", msg.chat_id)
-        )
-        metadata = system_reply_metadata(channel, session_key)
-        if origin_message_id := msg.metadata.get("origin_message_id"):
-            metadata["origin_message_id"] = origin_message_id
-        return TurnRoute(channel=channel, chat_id=chat_id, metadata=metadata)
+        return input_route(msg.channel, msg.chat_id, msg.metadata, session_key)
 
 
 @dataclass
