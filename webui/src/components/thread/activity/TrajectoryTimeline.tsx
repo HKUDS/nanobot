@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { splitFilePath } from "@/components/FileReferenceChip";
 import { MarkdownText } from "@/components/MarkdownText";
-import { TaskElapsed } from "@/components/thread/SubagentTasks";
+import { TaskElapsed } from "@/components/thread/SubagentTaskElapsed";
 import { useSubagentTasks } from "@/components/thread/subagent-tasks-context";
 import { DisclosureContent } from "@/components/ui/disclosure";
 import { formControlFocusClassName } from "@/components/ui/form-control";

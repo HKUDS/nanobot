@@ -13,8 +13,9 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { FloatingPortalContext } from "@/components/ui/floating-portal";
 import { LoadingRing } from "@/components/ui/loading-ring";
-import { BlurMorph, RollingNumber } from "@/components/ui/motion-primitives";
+import { BlurMorph } from "@/components/ui/motion-primitives";
 import { HoverHint } from "@/components/ui/hover-hint";
+import { TaskElapsed } from "@/components/thread/SubagentTaskElapsed";
 import {
   SubagentTasksContext,
   useSubagentTasks,
@@ -286,21 +287,6 @@ function TaskStateIcon({ task }: { task: SubagentTaskSnapshot }) {
       </BlurMorph>
     </span>
   );
-}
-
-export function TaskElapsed({ task }: { task: ObservedSubagentTask }) {
-  const pageVisible = usePageVisibility();
-  const paneVisible = useThreadVisibility();
-  const [now, setNow] = useState(() => performance.now());
-  const running = isActiveSubagentTask(task);
-  useEffect(() => {
-    if (!running || !pageVisible || !paneVisible) return;
-    setNow(performance.now());
-    const timer = window.setInterval(() => setNow(performance.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [running, pageVisible, paneVisible]);
-  const seconds = Math.round(task.elapsed_seconds + (running ? Math.max(0, now - task.observedAtMs) / 1000 : 0));
-  return <RollingNumber value={`${seconds}s`} numericValue={seconds} />;
 }
 
 export function SubagentTaskButton({ task, surface = "archive" }: { task: ObservedSubagentTask; surface?: "activity" | "archive" }) {
