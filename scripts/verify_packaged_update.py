@@ -14,6 +14,7 @@ import argparse
 import asyncio
 import base64
 import csv
+import errno
 import hashlib
 import importlib.util
 import io
@@ -909,32 +910,27 @@ def _pip_cache_lock(cache_dir: Path, *, timeout: float = 600.0):
     cache_dir.mkdir(parents=True, exist_ok=True)
     lock_path = cache_dir / ".verify-packaged-update.lock"
     with lock_path.open("a+b") as handle:
-        if sys.platform == "win32":
-            import msvcrt
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                if sys.platform == "win32":
+                    import msvcrt
 
-            deadline = time.monotonic() + timeout
-            while True:
-                try:
                     handle.seek(0)
                     msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-                    break
-                except OSError:
-                    if time.monotonic() >= deadline:
-                        raise TimeoutError(f"Timed out waiting for pip cache lock: {lock_path}") from None
-                    time.sleep(0.05)
-            try:
-                yield
-            finally:
-                handle.seek(0)
-                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
-        else:
-            import fcntl
+                else:
+                    import fcntl
 
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-            try:
-                yield
-            finally:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError as exc:
+                if exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK):
+                    raise
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError(f"Timed out waiting for pip cache lock: {lock_path}") from None
+                time.sleep(min(0.05, remaining))
+        yield  # Closing the handle releases the lock on both platforms.
 
 
 def run_serial(args, root: Path, target: Path, version: str, original_hash: str,

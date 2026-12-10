@@ -710,22 +710,17 @@ def test_shared_pip_cache_lock_serializes_concurrent_processes(tmp_path):
         from scripts.verify_packaged_update import _pip_cache_lock
 
         cache = Path(sys.argv[2])
-        with _pip_cache_lock(cache, timeout=10):
-            Path(sys.argv[3]).write_text("acquired", encoding="utf-8")
+        try:
+            with _pip_cache_lock(cache, timeout=0.1):
+                print("acquired")
+        except TimeoutError:
+            print("timed out")
     """)
-    marker = tmp_path / "child-acquired"
-    repo_root = str(Path(__file__).resolve().parents[1])
+    command = [sys.executable, "-c", script, str(Path(__file__).resolve().parents[1]), str(cache_dir)]
+
+    def try_lock_in_child():
+        return subprocess.run(command, check=True, capture_output=True, text=True, timeout=10).stdout.strip()
+
     with probe._pip_cache_lock(cache_dir):
-        child = subprocess.Popen(
-            [sys.executable, "-c", script, repo_root, str(cache_dir), str(marker)],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
-        # Child must block until parent releases the shared pip-cache lock.
-        with pytest.raises(subprocess.TimeoutExpired):
-            child.wait(timeout=0.5)
-        assert not marker.exists()
-    stdout, stderr = child.communicate(timeout=10)
-    assert child.returncode == 0, stdout + stderr
-    assert marker.read_text(encoding="utf-8") == "acquired"
+        assert try_lock_in_child() == "timed out"
+    assert try_lock_in_child() == "acquired"
