@@ -1125,6 +1125,8 @@ describe("MessageBubble", () => {
       expect(toggle).toHaveAttribute("aria-expanded", "false");
       expect(toggle).toHaveAttribute("data-thread-disclosure", "");
       expect(toggle.getAttribute("aria-controls")).toBe(container.querySelector("[data-user-message-body]")?.id);
+      expect(toggle.querySelector("[data-user-message-stack]")).toHaveAttribute("data-state", "visible");
+      expect(toggle.querySelector("[data-user-message-pull-tab]")).toBeInTheDocument();
       expect(chevron).toHaveAttribute("aria-hidden", "true");
       expect(chevron).not.toHaveClass("rotate-180");
       expect(clip).toHaveClass("user-message-collapsible-masked");
@@ -1134,6 +1136,7 @@ describe("MessageBubble", () => {
       expect(wrapper).not.toHaveAttribute("data-user-message-collapsed");
       const collapseToggle = screen.getByRole("button", { name: "Show less" });
       expect(collapseToggle).toHaveAttribute("aria-expanded", "true");
+      expect(collapseToggle.querySelector("[data-user-message-stack]")).toHaveAttribute("data-state", "hidden");
       expect(collapseToggle.querySelector("svg")).toHaveClass("rotate-180");
       expect(clip).not.toHaveClass("user-message-collapsible-masked");
       expect(clip.style.height).toBe("620px");

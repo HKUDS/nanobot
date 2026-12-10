@@ -32,31 +32,32 @@ for (const theme of ["light", "dark"] as const) {
         const pill = longRow.querySelector<HTMLElement>(":scope > [data-user-message-body]")!;
         const clip = pill.querySelector<HTMLElement>("[data-user-message-clip]")!;
         const stackEl = longRow.querySelector<HTMLElement>("[data-user-message-stack]")!;
+        const sheet2El = stackEl.querySelector<HTMLElement>(".user-message-stack-sheet-second")!;
         const toggleEl = longRow.querySelector<HTMLElement>("[data-user-message-toggle]")!;
+        const pullTabEl = toggleEl.querySelector<HTMLElement>("[data-user-message-pull-tab]")!;
         const mobileActionsEl = longRow
           .closest<HTMLElement>("[data-thread-display-unit]")
           ?.querySelector<HTMLElement>("[data-message-mobile-actions]") ?? null;
+        const nextRow = longRow.closest<HTMLElement>("[data-thread-display-unit]")?.nextElementSibling as HTMLElement | null;
         const scrollerRect = scroller.getBoundingClientRect();
-        const longRowRect = longRow.getBoundingClientRect();
         const pillRect = pill.getBoundingClientRect();
         const stackRect = stackEl.getBoundingClientRect();
         const toggleRect = toggleEl.getBoundingClientRect();
+        const pullTabRect = pullTabEl.getBoundingClientRect();
         const clipStyle = getComputedStyle(clip);
         const pillStyle = getComputedStyle(pill);
-        const toggleStyle = getComputedStyle(toggleEl);
         return {
           scrollerHeight: scrollerRect.height,
           pillHeight: pillRect.height,
           pillPaddingBottom: Number.parseFloat(pillStyle.paddingBottom) || 0,
           stackHeight: stackRect.height,
+          sheet2Bottom: sheet2El.getBoundingClientRect().bottom,
+          nextRowTop: nextRow?.getBoundingClientRect().top ?? 0,
           clipHeight: clip.getBoundingClientRect().height,
           naturalTextHeight: clip.firstElementChild!.getBoundingClientRect().height,
           maskImage: clipStyle.maskImage || clipStyle.webkitMaskImage,
-          toggleHeight: toggleRect.height,
-          toggleStraddlesBottomEdge: toggleRect.top < pillRect.bottom && toggleRect.bottom > pillRect.bottom,
-          toggleInsideWrapper: toggleRect.top >= pillRect.top && toggleRect.bottom <= longRowRect.bottom + 1,
-          toggleBackground: toggleStyle.backgroundColor,
-          toggleBorderWidth: Number.parseFloat(toggleStyle.borderTopWidth) || 0,
+          toggleBelowPill: toggleRect.top >= pillRect.bottom - 1,
+          pullTabHeight: pullTabRect.height,
           clearsMobileActions: mobileActionsEl
             ? toggleRect.bottom <= mobileActionsEl.getBoundingClientRect().top + 1
             : true,
@@ -67,17 +68,35 @@ for (const theme of ["light", "dark"] as const) {
       expect(collapsedMetrics.pageOverflows).toBe(false);
       expect(collapsedMetrics.naturalTextHeight).toBeGreaterThan(collapsedMetrics.scrollerHeight * 0.5);
       expect(collapsedMetrics.pillHeight).toBeLessThanOrEqual(collapsedMetrics.scrollerHeight * 0.5);
-      expect(collapsedMetrics.pillPaddingBottom).toBeLessThanOrEqual(16);
+      expect(collapsedMetrics.pillPaddingBottom).toBeLessThanOrEqual(10);
       expect(collapsedMetrics.stackHeight).toBeGreaterThan(6);
       expect(collapsedMetrics.clipHeight).toBeLessThan(collapsedMetrics.naturalTextHeight - 60);
       expect(collapsedMetrics.maskImage).toContain("linear-gradient");
-      expect(collapsedMetrics.toggleHeight).toBeLessThanOrEqual(26);
-      expect(collapsedMetrics.toggleStraddlesBottomEdge).toBe(true);
-      expect(collapsedMetrics.toggleInsideWrapper).toBe(true);
-      expect(collapsedMetrics.toggleBackground).not.toBe("rgba(0, 0, 0, 0)");
-      expect(collapsedMetrics.toggleBorderWidth).toBeGreaterThan(0);
+      expect(collapsedMetrics.toggleBelowPill).toBe(true);
+      expect(collapsedMetrics.pullTabHeight).toBeLessThanOrEqual(22);
       expect(collapsedMetrics.clearsMobileActions).toBe(true);
       await expect(toggle.locator("svg")).toBeVisible();
+
+      if (width >= 1024) {
+        await toggle.hover();
+        await expect.poll(async () => {
+          return longBubble.evaluate((el, baselineBottom) => {
+            const sheet2El = el.querySelector<HTMLElement>(".user-message-stack-sheet-second")!;
+            const labelWrap = el.querySelector<HTMLElement>(".user-message-pull-label-wrap")!;
+            return (
+              sheet2El.getBoundingClientRect().bottom > baselineBottom + 4
+              && (Number.parseFloat(getComputedStyle(labelWrap).opacity) || 0) > 0.95
+              && labelWrap.getBoundingClientRect().width > 20
+            );
+          }, collapsedMetrics.sheet2Bottom);
+        }).toBe(true);
+
+        const nextRowTop = await longBubble.evaluate((el) => {
+          const nextRow = el.closest<HTMLElement>("[data-thread-display-unit]")?.nextElementSibling as HTMLElement | null;
+          return nextRow?.getBoundingClientRect().top ?? 0;
+        });
+        expect(Math.abs(nextRowTop - collapsedMetrics.nextRowTop)).toBeLessThan(1);
+      }
 
       await toggle.click();
       // Read the first layout after the click, without polling through a height transition.
@@ -97,7 +116,6 @@ for (const theme of ["light", "dark"] as const) {
         const pill = el.querySelector<HTMLElement>(":scope > [data-user-message-body]")!;
         const clip = pill.querySelector<HTMLElement>("[data-user-message-clip]")!;
         const toggleEl = el.querySelector<HTMLElement>("[data-user-message-toggle]")!;
-        const elRect = el.getBoundingClientRect();
         const pillRect = pill.getBoundingClientRect();
         const clipRect = clip.getBoundingClientRect();
         const toggleRect = toggleEl.getBoundingClientRect();
@@ -106,8 +124,7 @@ for (const theme of ["light", "dark"] as const) {
           pillHeight: pillRect.height,
           maskImage: clipStyle.maskImage || clipStyle.webkitMaskImage,
           textClearsToggle: clipRect.bottom <= toggleRect.top + 1,
-          toggleStraddlesBottomEdge: toggleRect.top < pillRect.bottom && toggleRect.bottom > pillRect.bottom,
-          toggleInsideWrapper: toggleRect.bottom <= elRect.bottom + 1,
+          toggleBelowPill: toggleRect.top >= pillRect.bottom - 1,
           pageOverflows: document.documentElement.scrollWidth > innerWidth,
         };
       });
@@ -116,8 +133,7 @@ for (const theme of ["light", "dark"] as const) {
       expect(expandedMetrics.pillHeight).toBeGreaterThan(collapsedMetrics.pillHeight + 100);
       expect(expandedMetrics.maskImage).toBe("none");
       expect(expandedMetrics.textClearsToggle).toBe(true);
-      expect(expandedMetrics.toggleStraddlesBottomEdge).toBe(true);
-      expect(expandedMetrics.toggleInsideWrapper).toBe(true);
+      expect(expandedMetrics.toggleBelowPill).toBe(true);
 
       await toggle.click();
       await expect(longBubble).toHaveAttribute("data-user-message-collapsed", "true");
