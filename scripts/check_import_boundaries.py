@@ -78,41 +78,9 @@ IMPORT_RULES = (
     ),
     ImportRule(
         "core-execution",
-        (
-            "nanobot.agent.loop",
-            "nanobot.agent.runner",
-            "nanobot.agent.turn_events",
-            "nanobot.agent.subagent",
-            "nanobot.agent.context",
-            "nanobot.agent.memory",
-            "nanobot.agent.tools.message",
-            "nanobot.agent.tools.cron",
-        ),
+        ("nanobot.agent.loop", "nanobot.agent.runner", "nanobot.agent.turn_delivery"),
         _ADAPTERS,
-    ),
-    ImportRule(
-        "command-core",
-        (
-            "nanobot.command.router",
-            "nanobot.command.builtin",
-            "nanobot.command.user_shell",
-            "nanobot.goal.command",
-        ),
-        (*_ADAPTERS, "nanobot.bus.events.OutboundMessage"),
-    ),
-    ImportRule(
-        "bus-session-contracts",
-        ("nanobot.bus.session_events", "nanobot.bus.events", "nanobot.bus.queue"),
-        _ADAPTERS,
-    ),
-    ImportRule(
-        "automation-runners",
-        (
-            "nanobot.cron.bound_runner",
-            "nanobot.cron.session_delivery",
-            "nanobot.triggers.local_runner",
-        ),
-        _ADAPTERS,
+        allowed_targets=("nanobot.channels.notification_routes",),
     ),
     ImportRule(
         "process-execution",

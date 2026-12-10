@@ -35,19 +35,16 @@ NOTIFICATION_AUDIENCES: dict[type[AgentEvent], NotificationAudience] = {
 
 
 def notification_is_deliverable(
-    event_type: type[AgentEvent],
-    *,
-    publish_lifecycle: bool,
-    interactive: bool = False,
+    event_type: type[AgentEvent], *, channel: str, publish_lifecycle: bool,
 ) -> bool:
-    """Admit operation notifications only by explicit audience policy."""
+    """Admit operation notifications to a channel only by explicit policy."""
     audience = NOTIFICATION_AUDIENCES.get(event_type)
     if audience is None:
         return False
     if audience == "lifecycle":
         return publish_lifecycle
     if audience == "interactive":
-        return interactive and (
+        return channel == "websocket" and (
             event_type is not RetryStatusEvent or publish_lifecycle
         )
     return True

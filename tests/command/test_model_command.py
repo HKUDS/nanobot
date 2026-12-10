@@ -6,7 +6,7 @@ from agent.session_helpers import make_agent_loop
 
 from nanobot.agent.goal_permission import goal_mutation_allowed
 from nanobot.agent.loop import AgentLoop
-from nanobot.bus.events import InboundMessage
+from nanobot.bus.events import InboundMessage, OutboundMessage
 from nanobot.bus.queue import MessageBus
 from nanobot.command.application import (
     build_help_text,
@@ -14,7 +14,7 @@ from nanobot.command.application import (
     register_builtin_commands,
 )
 from nanobot.command.builtin import cmd_model
-from nanobot.command.results import CommandReply, message_text
+from nanobot.command.results import message_text
 from nanobot.command.router import CommandContext, CommandExpansion, CommandInput, CommandRouter
 from nanobot.config.schema import ModelPresetConfig
 from nanobot.goal.command import cmd_goal, register_goal_command
@@ -141,8 +141,9 @@ async def test_model_command_listing_switching_and_session_isolation(tmp_path) -
     register_builtin_commands(router)
     router_loop = _make_loop(router_dir)
     dispatched = await router.dispatch(_ctx(router_loop, "/model fast"))
-    assert isinstance(dispatched, CommandReply)
-    assert dispatched.event.command == "/model"
+    assert dispatched is not None
+    assert dispatched.channel == "cli"
+    assert dispatched.chat_id == "direct"
     assert dispatched.metadata == {}
     assert message_text(dispatched) == "\n".join([
         "Switched model preset to `fast`.",
@@ -248,8 +249,8 @@ async def test_goal_command_expansion_and_router_registration(tmp_path) -> None:
         loop = _make_loop(case_dir)
 
         usage = await router.dispatch(_ctx(loop, "/goal"))
-        assert isinstance(usage, CommandReply), label
-        assert usage.event.command == "/goal"
+        assert isinstance(usage, OutboundMessage), label
+        assert (usage.channel, usage.chat_id) == ("cli", "direct")
         assert message_text(usage) == "Usage: /goal <long-running task description>"
         assert usage.metadata == {}
 
@@ -285,12 +286,12 @@ async def test_goal_command_rejects_transient_session_and_internal_turn(tmp_path
                 assert isinstance(expansion, CommandExpansion), f"with_session={with_session}"
                 out = await loop._prepare_command_expansion(ctx, expansion)
 
-                assert isinstance(out, CommandReply), f"with_session={with_session}"
+                assert isinstance(out, OutboundMessage), f"with_session={with_session}"
                 assert (
                     message_text(out)
                     == "Goals can't start in a temporary session. Use a persistent session for `/goal`."
                 )
-                assert out.to_outbound(ctx.msg.channel, ctx.msg.chat_id, base_metadata=ctx.msg.metadata).metadata == {"request_id": "request-1"}
+                assert out.metadata == {"request_id": "request-1"}
                 prepare_input.assert_not_awaited()
                 assert [row["content"] for row in session.messages] == ["Earlier private message"]
                 current = await loop.sessions.state.read(ctx.key)
@@ -319,7 +320,7 @@ async def test_goal_command_rejects_transient_session_and_internal_turn(tmp_path
         is_user_turn=False,
     )
     out = await cmd_goal(CommandInput(ctx.msg, ctx.args, ctx.is_user_turn))
-    assert isinstance(out, CommandReply)
+    assert isinstance(out, OutboundMessage)
     assert "only be started by a user" in message_text(out)
 
 

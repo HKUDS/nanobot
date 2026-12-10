@@ -5,11 +5,10 @@ from dataclasses import asdict
 from unittest.mock import AsyncMock, MagicMock
 
 from agent.runner_helpers import failed_test_consolidator
-from agent.session_helpers import attach_delivery_router
 from nanobot.agent.progress_hook import AgentProgressHook
 from nanobot.agent.runner import AgentRunner, AgentRunSpec
 from nanobot.agent.tools.registry import ToolRegistry
-from nanobot.agent.turn_events import TurnEventEmitter
+from nanobot.agent.turn_delivery import TurnDeliveryFactory
 from nanobot.bus.events import InboundMessage, OutboundMessage
 from nanobot.bus.outbound_events import StreamDeltaEvent, StreamEndEvent
 from nanobot.bus.queue import MessageBus
@@ -48,16 +47,10 @@ class AnswerProvider(LLMProvider):
 
 def delivery(chat="chat", *, streaming=True):
     bus = MessageBus()
-    attach_delivery_router(bus)
-    turn = TurnEventEmitter.for_turn(
-        bus,
-        InboundMessage(
-            channel="websocket", sender_id="user", chat_id=chat, content="hello",
-            metadata={"_wants_stream": streaming, "webui_turn_id": f"turn-{chat}"},
-        ),
-        f"websocket:{chat}",
-        enable_stream=streaming,
-    )
+    turn = TurnDeliveryFactory(bus).create(InboundMessage(
+        channel="websocket", sender_id="user", chat_id=chat, content="hello",
+        metadata={"_wants_stream": streaming, "webui_turn_id": f"turn-{chat}"},
+    ), f"websocket:{chat}", enable_stream=streaming)
     return bus, turn
 
 

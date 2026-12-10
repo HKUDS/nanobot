@@ -309,9 +309,10 @@ class SubagentManager:
         self._publish_status(status)
 
     def _publish_status(self, status: SubagentStatus) -> None:
+        origin = self._tasks[status.task_id].origin
         self.bus.publish_nowait(SubagentTaskChanged(
             context=RuntimeEventContext(
-                channel="", chat_id="", session_key=status.owner,
+                channel=origin["channel"], chat_id=origin["chat_id"], session_key=status.owner,
             ),
             task_id=status.task_id,
         ))
@@ -608,7 +609,7 @@ class SubagentManager:
         # A failed cleanup owns admission even after its status has been evicted.
         if self._closed or len(self._tasks) + self._admitting >= self.MAX_ACTIVE:
             raise SubagentControlError("subagent manager is closed or at task capacity")
-        owner = session_key or f"{origin_channel or 'cli'}:{origin_chat_id or 'direct'}"
+        owner = session_key or f"{origin_channel}:{origin_chat_id}"
         task_id = str(uuid.uuid4())
         status = SubagentStatus(
             task_id=task_id,
@@ -673,8 +674,8 @@ class SubagentManager:
         self,
         task: str,
         label: str | None = None,
-        origin_channel: str = "",
-        origin_chat_id: str = "",
+        origin_channel: str = "cli",
+        origin_chat_id: str = "direct",
         session_key: str | None = None,
         origin_message_id: str | None = None,
         temperature: float | None = None,
@@ -702,8 +703,8 @@ class SubagentManager:
         self,
         task: str,
         label: str | None = None,
-        origin_channel: str = "",
-        origin_chat_id: str = "",
+        origin_channel: str = "cli",
+        origin_chat_id: str = "direct",
         session_key: str | None = None,
         origin_message_id: str | None = None,
         temperature: float | None = None,
@@ -997,18 +998,19 @@ class SubagentManager:
             announce_content += "\nMessage receipts: " + json.dumps(receipts)
         if origin_message_id:
             metadata["origin_message_id"] = origin_message_id
-        msg = InboundMessage.for_session(
-            session_key=override,
-            content=announce_content,
-            input_kind="subagent_result",
+        msg = InboundMessage(
+            channel="system",
             sender_id="subagent",
+            chat_id=f"{origin['channel']}:{origin['chat_id']}",
+            content=announce_content,
+            session_key_override=override,
             session_generation=origin.get("session_generation"),
             require_existing_session=True,
             metadata=metadata,
         )
 
         await self.bus.publish_inbound(msg)
-        logger.debug("Subagent [{}] announced result to session {}", task_id, override)
+        logger.debug("Subagent [{}] announced result to {}:{}", task_id, origin['channel'], origin['chat_id'])
 
     def _build_subagent_prompt(self, workspace: Path | None = None) -> str:
         from nanobot.agent.skills import SkillsLoader

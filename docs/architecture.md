@@ -9,16 +9,14 @@ For the product-level mental model, read [`concepts.md`](./concepts.md) first.
 ```mermaid
 flowchart LR
     Channel["Channel<br/>CLI, WebUI, chat apps"] --> Bus["MessageBus<br/>InboundMessage"]
-    Bus --> Loop["AgentLoop + TurnEventEmitter<br/>session, workspace, context"]
+    Bus --> Loop["AgentLoop<br/>session, workspace, context"]
     Loop --> Runner["AgentRunner<br/>provider/tool loop"]
     Runner --> Provider["Provider<br/>LLM backend"]
     Provider --> Runner
     Runner --> Tools["Tools<br/>files, shell, web, MCP, cron"]
     Tools --> Runner
     Runner --> Loop
-    Loop --> Events["MessageBus<br/>Session / Turn Events"]
-    Events --> Router["SessionDeliveryRouter<br/>ChannelDeliveryPolicy + SessionRouteStore"]
-    Router --> Outbound["MessageBus<br/>OutboundMessage (1:N fan-out)"]
+    Loop --> Outbound["MessageBus<br/>OutboundMessage"]
     Outbound --> Channel
 
     Loop -. reads/writes .-> State["Session, memory,<br/>hooks, skills, templates"]
@@ -28,29 +26,22 @@ Main files:
 
 | Area | Files |
 |---|---|
-| Message events, session events, and queue | `nanobot/bus/events.py`, `nanobot/bus/session_events.py`, `nanobot/bus/queue.py` |
-| Session-centric turn orchestration and event emission | `nanobot/agent/loop.py`, `nanobot/agent/turn_events.py` |
-| Edge delivery routing and persistent route store | `nanobot/channels/delivery_router.py`, `nanobot/channels/route_store.py` |
+| Message events and queue | `nanobot/bus/events.py`, `nanobot/bus/queue.py` |
+| Turn orchestration | `nanobot/agent/loop.py` |
 | Provider/tool conversation loop | `nanobot/agent/runner.py` |
 | Context construction | `nanobot/agent/context.py` |
 | Session storage and compaction | `nanobot/session/manager.py` |
 | Long-term memory and Dream | `nanobot/agent/memory.py` |
 
-## Agent Loop vs Agent Runner vs Delivery Router
+## Agent Loop vs Agent Runner
 
-`AgentLoop` owns session-centric turn execution:
+`AgentLoop` owns the channel-facing turn:
 
-- receives `InboundMessage` inputs (user turns and session-addressed internal inputs classified by `InputKind`);
-- determines the effective session and workspace scope using edge-resolved `SessionCapabilities`;
-- builds context and dispatches transport-neutral slash commands (`CommandReply`);
-- emits typed session/turn domain events (`TurnOutputEvent`, `TurnReplyEvent`, `SessionNotificationEvent`) through `TurnEventEmitter` without importing channel adapters or publishing channel-routed `OutboundMessage` envelopes directly.
-
-`SessionDeliveryRouter` (at the bus/channel edge) owns channel routing and outbound projection:
-
-- binds each active turn (`run_id`) to its originating route and applies per-channel `ChannelDeliveryPolicy` rules (such as `WebuiTurnRoutePolicy` and `CliDeliveryPolicy`);
-- persists session-to-channel routes in `<data-dir>/delivery/routes.sqlite3` (`SessionRouteStore`) separately from `sessions.sqlite3`;
-- resolves session capabilities (`supports_workspace_scope`, `supports_user_shell`, `chat_ui_surface`, `interactive`, `reply_format`), automation metadata, and session-addressed internal inputs (subagents, cross-session messages, scheduled jobs);
-- projects turn events and replies onto `OutboundMessage` with 1:N fan-out to subscribed channels/observers.
+- receives inbound messages;
+- determines the effective session and workspace scope;
+- builds context;
+- wires hooks, progress, and channel metadata;
+- publishes outbound messages.
 
 `AgentRunner` owns the model-facing loop:
 
@@ -60,11 +51,11 @@ Main files:
 - feeds tool results back into the model;
 - stops when a final answer is produced or runtime limits are hit.
 
-The gateway, SDK, and classic CLI supply a `ContextBuilder` to `AgentLoop.from_config()`. The gateway and classic CLI attach a `SessionDeliveryRouter` (with `reply_format_for` and channel policies) to `MessageBus`. `ModelRuntimeResolver` assembles the initial model and preset selection from configuration or a gateway provider snapshot. Direct `AgentLoop` callers supply the builder, resolver, session manager, tool registry and settings; headless callers operate through `NullTurnDeliveryPort` without requiring `ChannelManager`.
+The gateway, SDK, and classic CLI supply a `ContextBuilder` to `AgentLoop.from_config()`. The builder owns the prompt workspace and knows how to look up the medium’s reply format. `ModelRuntimeResolver` assembles the initial model and preset selection from configuration or a gateway provider snapshot. Direct `AgentLoop` callers supply the builder, resolver, session manager, tool registry and settings; the loop owns its run queues, locks, and execution lifecycle.
 
 MCP connections are application-owned infrastructure. Composition roots create an `MCPProvider`, share its `ToolRegistry` with `AgentLoop`, await `connect()` before use, and guarantee `aclose()` during shutdown; the loop does not manage that lifecycle. `AgentLoop.from_config()` therefore requires a caller-owned `ToolRegistry`; callers using MCP share it with their application-owned `MCPProvider`.
 
-Keep this split in mind when debugging. If a problem is about channel routing, route persistence, 1:N fan-out, or channel-specific delivery policy, start in `channels/delivery_router.py` and `channels/route_store.py`. If it is about session scheduling, commands, or turn orchestration, start in `agent/loop.py` and `agent/turn_events.py`. If it is about provider calls, tool calls, streaming, or iteration limits, start in `agent/runner.py`.
+Keep this split in mind when debugging. If a problem is about channel routing, session keys, workspace selection, or outbound delivery, start in `agent/loop.py`. If it is about provider calls, tool calls, streaming, or iteration limits, start in `agent/runner.py`.
 
 After a terminal tool-iteration limit, the next ordinary turn receives a short runtime-context note to follow the current request and resume unfinished work only when asked. `session/turn_continuation.py` owns this budget-stop context; a queued Goal continuation is not a terminal stop. The note is stored with that input for stable model-history replay but is hidden from display history. Tool calls and results remain intact. New or forked histories do not inherit the pending note. This is model guidance, not a tool-execution ban or a fix for sudo authentication.
 
@@ -171,7 +162,6 @@ Defaults:
 | Config | `~/.nanobot/config.json` |
 | Workspace | `~/.nanobot/workspace/` |
 | Sessions | `<config-dir>/sessions/<workspace-id>/sessions.sqlite3` (default: `~/.nanobot/sessions/...`) |
-| Delivery routes | `<config-dir>/delivery/routes.sqlite3` |
 | Memory | `<workspace>/memory/` |
 | Cron store | `<workspace>/cron/jobs.json` |
 | WebUI/media/log runtime data | config directory subdirectories such as `webui/`, `media/`, and `logs/` |

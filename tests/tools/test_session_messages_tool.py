@@ -83,12 +83,9 @@ async def test_schema_send_validation_and_recycled_handle(tmp_path: Path) -> Non
     inbound = await bus.consume_inbound()
     envelope = session_message_envelope(inbound.metadata)
     assert sent_to == f"@{target.name}"
-    assert inbound.effective_input_kind == "session_message"
-    assert inbound.is_internal_input
-    assert inbound.channel == ""
-    assert inbound.chat_id == ""
+    assert inbound.channel == "system"
+    assert inbound.chat_id == "telegram:target"
     assert inbound.session_key_override == "telegram:target"
-    assert inbound.session_key == "telegram:target"
     assert inbound.is_user_input
     assert inbound.content == "Please review this."
     assert envelope is not None
@@ -166,8 +163,7 @@ async def test_schema_send_validation_and_recycled_handle(tmp_path: Path) -> Non
         )
     assert result == f"Sent to @{source.name}."
     reply = await bus.consume_inbound()
-    assert reply.session_key == replacement.session_key
-    assert reply.effective_input_kind == "session_message"
+    assert reply.chat_id == replacement.session_key
 
 
 @pytest.mark.asyncio
@@ -292,8 +288,7 @@ async def test_reply_timeout_delivery_failure_and_reverse_cancellation(
     timer.fire()
     await asyncio.sleep(0)
     timeout = await bus.consume_inbound()
-    assert timeout.session_key == "websocket:source"
-    assert timeout.effective_input_kind == "session_message"
+    assert timeout.chat_id == "websocket:source"
     assert timeout.is_user_input
     assert timeout.content == f"No reply from @{target.name} after 5 seconds."
 

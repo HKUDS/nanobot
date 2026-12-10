@@ -97,12 +97,11 @@ async def test_maintenance_admission_direct_turns_and_dispatch_ownership(loop_fa
 
             original = agent.runtime_event_publisher.run_status_changed
 
-            async def notify(*args, _n=notifying, _nd=notified, _o=original, **kwargs):
-                status = kwargs.get("status") if "status" in kwargs else (args[2] if len(args) > 2 else None)
+            async def notify(msg, key, status, *args, _n=notifying, _nd=notified, _o=original, **kwargs):
                 if status == "idle":
                     _n.set()
                     await _nd.wait()
-                await _o(*args, **kwargs)
+                await _o(msg, key, status, *args, **kwargs)
 
             agent.provider.chat_stream_with_retry.side_effect = reply
             agent.runtime_event_publisher.run_status_changed = notify
@@ -204,11 +203,7 @@ async def test_maintenance_admission_direct_turns_and_dispatch_ownership(loop_fa
 
         with monkeypatch.context() as mp:
             mp.setattr(agent, "_dispatch_inbound", reject)
-            mp.setattr(
-                agent,
-                "_create_turn_emitter",
-                lambda *args, **kwargs: SimpleNamespace(fail=fail, release=lambda: None),
-            )
+            mp.setattr(agent.turn_delivery_factory, "unrouted", lambda *args: SimpleNamespace(fail=fail))
             await agent.bus.publish_inbound(message())
             consumer = asyncio.create_task(agent.run())
             try:

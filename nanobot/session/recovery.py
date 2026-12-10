@@ -125,15 +125,12 @@ def pending_followups(session: Session) -> list[InboundMessage]:
             or not isinstance(sender_id, str)
             or not sender_id
             or not isinstance(chat_id, str)
+            or not chat_id
         ):
             continue
         if not isinstance(content, str) or not isinstance(metadata_value, dict):
             continue
         metadata = cast(dict[str, Any], metadata_value)
-        envelope = session_message_envelope(metadata)
-        is_session_input = envelope is not None and envelope["target_session_key"] == session.key
-        if not is_session_input and not chat_id:
-            continue
         media_value = cast(object, record.get("media"))
         media = (
             [item for item in cast(list[object], media_value) if isinstance(item, str)]
@@ -143,34 +140,22 @@ def pending_followups(session: Session) -> list[InboundMessage]:
         timestamp = record.get("timestamp")
         # Older journals did not retain admission time; retain their existing recovery policy.
         received_at = datetime.fromisoformat(timestamp) if isinstance(timestamp, str) else datetime.now()
-        if is_session_input:
-            messages.append(
-                InboundMessage.for_session(
-                    session_key=session.key,
-                    content=content,
-                    input_kind="session_message",
-                    sender_id=sender_id,
-                    timestamp=received_at,
-                    media=media,
-                    metadata={**metadata, PENDING_FOLLOWUP_ID_KEY: followup_id},
-                    require_existing_session=True,
-                    input_role="user",
-                )
+        envelope = session_message_envelope(metadata)
+        is_session_input = envelope is not None and envelope["target_session_key"] == session.key
+        messages.append(
+            InboundMessage(
+                channel="system" if is_session_input else "websocket",
+                input_role="user" if is_session_input else None,
+                sender_id=sender_id,
+                chat_id=chat_id,
+                content=content,
+                timestamp=received_at,
+                media=media,
+                metadata={**metadata, PENDING_FOLLOWUP_ID_KEY: followup_id},
+                session_key_override=session.key,
+                require_existing_session=True,
             )
-        else:
-            messages.append(
-                InboundMessage(
-                    channel="websocket",
-                    sender_id=sender_id,
-                    chat_id=chat_id,
-                    content=content,
-                    timestamp=received_at,
-                    media=media,
-                    metadata={**metadata, PENDING_FOLLOWUP_ID_KEY: followup_id},
-                    session_key_override=session.key,
-                    require_existing_session=True,
-                )
-            )
+        )
     return messages
 
 

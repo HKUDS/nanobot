@@ -4,18 +4,12 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from agent.session_helpers import (
-    attach_delivery_router,
-    make_agent_loop,
-    run_session,
-    save_completed_subagent,
-)
+from agent.session_helpers import make_agent_loop, run_session, save_completed_subagent
 from nanobot.agent.context import TranscriptInput
 from nanobot.agent.hooks import create_file_edit_activity_hook
 from nanobot.agent.loop import AgentLoop
 from nanobot.agent.tools.context import current_request_context
 from nanobot.agent.tools.filesystem import WriteFileTool
-from nanobot.agent.turn_events import TurnEventEmitter
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.outbound_events import (
     GoalStatusEvent,
@@ -27,7 +21,7 @@ from nanobot.bus.outbound_events import (
 )
 from nanobot.bus.queue import MessageBus
 from nanobot.providers.base import LLMResponse, ToolCallRequest
-from nanobot.session.webui_turns import WebuiTurnCoordinator
+from nanobot.session.webui_turns import WebuiTurnCoordinator, WebuiTurnRoutePolicy
 from nanobot.utils.progress_events import output_events
 from nanobot.webui.metadata import (
     WEBSOCKET_TURN_OWNER_METADATA_KEY,
@@ -49,7 +43,7 @@ def _make_loop(tmp_path: Path) -> AgentLoop:
 
 
 def _attach_webui_runtime_events(loop: AgentLoop, bus: MessageBus) -> None:
-    attach_delivery_router(bus, sessions=loop.sessions)
+    loop.turn_delivery_factory.route_policy = WebuiTurnRoutePolicy(loop.sessions)
     coordinator = WebuiTurnCoordinator(
         bus=bus,
         sessions=loop.sessions,
@@ -286,7 +280,7 @@ class TestToolEventProgress:
         bus2 = MessageBus()
         provider2 = MagicMock()
         provider2.get_default_model.return_value = "test-model"
-        make_agent_loop(
+        loop2 = make_agent_loop(
             bus=bus2, provider=provider2, workspace=_case_dir(tmp_path, "bus_edit"), model="test-model"
         )
         edit_events = [{
@@ -300,7 +294,7 @@ class TestToolEventProgress:
             "status": "editing",
         }]
         msg = InboundMessage(channel="telegram", sender_id="u1", chat_id="chat1", content="edit")
-        events = TurnEventEmitter.for_turn(bus2, msg, msg.session_key).events
+        events = loop2.turn_delivery_factory.create(msg, msg.session_key).events
         await events.emit(ProgressEvent(file_edit_events=edit_events))
         forwarded = await bus2.consume_outbound()
         assert forwarded.channel == "telegram"

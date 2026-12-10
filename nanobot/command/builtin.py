@@ -15,13 +15,13 @@ from loguru import logger
 
 from nanobot import __version__
 from nanobot.agent.model_presets import UnknownModelPresetError
-from nanobot.agent.turn_events import TurnEventEmitter, delivery_port_for
 from nanobot.bus.events import (
     INBOUND_META_MODEL_CONTROL,
     INBOUND_META_TRIGGER_CONTROL,
+    OutboundMessage,
 )
 from nanobot.bus.outbound_events import CommandLine
-from nanobot.command.results import CommandReply, command_reply, line, render
+from nanobot.command.results import command_reply, line, render
 from nanobot.command.router import CommandContext, CommandRouter, Handler
 from nanobot.command.spec import BuiltinCommandSpec
 from nanobot.command.spec import CommandLifecycle as CommandLifecycle
@@ -42,7 +42,7 @@ USER_SHELL_COMMAND = "/__shell"
 CHAT_UI_COMMAND_REPLACEMENTS = {"/skill": "$"}
 
 
-async def cmd_stop(ctx: CommandContext) -> CommandReply:
+async def cmd_stop(ctx: CommandContext) -> OutboundMessage:
     """Cancel all active tasks and subagents for the session."""
     loop = ctx.loop
     msg = ctx.msg
@@ -50,15 +50,10 @@ async def cmd_stop(ctx: CommandContext) -> CommandReply:
     return command_reply(msg, "/stop", line("stop.done"), outcome="stopped")
 
 
-async def cmd_restart(ctx: CommandContext) -> CommandReply:
+async def cmd_restart(ctx: CommandContext) -> OutboundMessage:
     """Restart the process."""
     msg = ctx.msg
     restart_mode = ctx.loop.settings_store.current.restart_mode or "auto"
-    notice_target = (
-        (msg.channel, msg.chat_id, dict(msg.metadata or {}))
-        if msg.channel
-        else delivery_port_for(getattr(ctx.loop, "bus", None)).resolve_session_target(ctx.key)
-    )
 
     def _do_restart(confirmed: bool) -> None:
         if deadline.cancelled():
@@ -66,11 +61,7 @@ async def cmd_restart(ctx: CommandContext) -> CommandReply:
         deadline.cancel()
         if not confirmed:
             logger.warning("Restarting without send confirmation after {}s", _RESTART_ACK_TIMEOUT_S)
-        if notice_target is not None:
-            channel, chat_id, target_meta = notice_target
-            set_restart_notice_to_env(channel=channel, chat_id=chat_id, metadata=target_meta)
-        else:
-            set_restart_notice_to_env(channel=msg.channel, chat_id=msg.chat_id, metadata=msg.metadata)
+        set_restart_notice_to_env(channel=msg.channel, chat_id=msg.chat_id, metadata=msg.metadata)
         argv = [sys.executable, "-m", "nanobot"] + sys.argv[1:]
         mode = restart_mode
         if mode == "auto":
@@ -97,7 +88,7 @@ async def cmd_restart(ctx: CommandContext) -> CommandReply:
     return reply
 
 
-async def cmd_status(ctx: CommandContext) -> CommandReply:
+async def cmd_status(ctx: CommandContext) -> OutboundMessage:
     """Build an outbound status message for a session."""
     loop = ctx.loop
     session = ctx.session or await loop.sessions.state.get_replay(ctx.key)
@@ -142,7 +133,7 @@ async def cmd_status(ctx: CommandContext) -> CommandReply:
     ))
 
 
-async def cmd_new(ctx: CommandContext) -> CommandReply:
+async def cmd_new(ctx: CommandContext) -> OutboundMessage:
     """Stop active task and start a fresh session."""
     loop = ctx.loop
     await loop._cancel_active_tasks(ctx.key)  # pyright: ignore[reportPrivateUsage]
@@ -176,17 +167,12 @@ async def cmd_new(ctx: CommandContext) -> CommandReply:
     return command_reply(ctx.msg, "/new", line("new.done"), outcome="session_reset")
 
 
-async def cmd_compact(ctx: CommandContext) -> CommandReply | None:
+async def cmd_compact(ctx: CommandContext) -> OutboundMessage | None:
     """Compact the current session without resetting the conversation."""
     loop = ctx.loop
     session = ctx.session or await loop.sessions.state.get_header(ctx.key)
     runtime = ctx.runtime or await loop.runtime_for_session(session)
-    delivery = TurnEventEmitter.for_turn(
-        loop.bus,
-        ctx.msg,
-        ctx.key,
-        runtime_event_publisher=loop.runtime_event_publisher,
-    )
+    delivery = loop.turn_delivery_factory.create(ctx.msg, ctx.key)
 
     try:
         summary = await loop.consolidator.compact_idle_session(
@@ -199,8 +185,6 @@ async def cmd_compact(ctx: CommandContext) -> CommandReply | None:
     except Exception:
         logger.exception("Manual context compaction failed for {}", ctx.key)
         return None
-    finally:
-        delivery.release()
     if summary == "":
         # A no-op should not create new history or reset the archive's idle timer.
         ctx.record_exchange = False
@@ -222,7 +206,7 @@ def _command_error_message(exc: Exception) -> str:
     return str(exc.args[0]) if isinstance(exc, KeyError) and exc.args else str(exc)
 
 
-async def cmd_model(ctx: CommandContext) -> CommandReply:
+async def cmd_model(ctx: CommandContext) -> OutboundMessage:
     if ctx.msg.metadata.get(INBOUND_META_MODEL_CONTROL) is True:
         ctx.record_exchange = False
     loop = ctx.loop
@@ -255,58 +239,42 @@ async def cmd_model(ctx: CommandContext) -> CommandReply:
     return command_reply(ctx.msg, "/model", *parts, switched_preset=switched_preset)
 
 
-async def cmd_dream(ctx: CommandContext) -> CommandReply:
+async def cmd_dream(ctx: CommandContext) -> OutboundMessage:
     """Manually trigger a Dream consolidation run."""
     import time
 
     loop = ctx.loop
-    reply_turn = TurnEventEmitter.for_turn(loop.bus, ctx.msg, ctx.key, unrouted=True)
-    locale = (ctx.msg.metadata or {}).get("locale")
-    session_key = ctx.key
-    session_generation = ctx.msg.session_generation
+    msg = replace(ctx.msg, metadata=dict(ctx.msg.metadata))
 
     async def _run_dream() -> None:
         from nanobot.agent.dream import run_dream
 
-        try:
-            t0 = time.monotonic()
-            result = await run_dream(loop, commit_prefix="dream: manual run")
-            elapsed = f"{time.monotonic() - t0:.1f}"
-            if result.error:
-                outcome = line("dream.failed", elapsed=elapsed, error=result.error)
-            elif not result.had_input:
-                outcome = line("dream.no_input")
-            elif result.changed:
-                outcome = line("dream.completed", elapsed=elapsed)
-            else:
-                outcome = line("dream.unchanged", elapsed=elapsed)
-            parts = [outcome]
-            if result.commit_sha:
-                parts.append(line("dream.commit", sha=result.commit_sha))
-            completion_reply = command_reply(
-                None,
-                "/dream",
-                *parts,
-                notification_id=f"command-result:{uuid4().hex}",
-            )
-            completion_reply.locale = locale
-            await TurnEventEmitter.emit_command_reply(
-                loop.bus,
-                session_key,
-                completion_reply,
-                run_id=reply_turn.run_id,
-                session_generation=session_generation,
-            )
-        finally:
-            reply_turn.release()
+        t0 = time.monotonic()
+        result = await run_dream(loop, commit_prefix="dream: manual run")
+        elapsed = f"{time.monotonic() - t0:.1f}"
+        if result.error:
+            outcome = line("dream.failed", elapsed=elapsed, error=result.error)
+        elif not result.had_input:
+            outcome = line("dream.no_input")
+        elif result.changed:
+            outcome = line("dream.completed", elapsed=elapsed)
+        else:
+            outcome = line("dream.unchanged", elapsed=elapsed)
+        parts = [outcome]
+        if result.commit_sha:
+            parts.append(line("dream.commit", sha=result.commit_sha))
+        await loop.bus.publish_outbound(command_reply(
+            msg, "/dream", *parts,
+            notification_id=f"command-result:{uuid4().hex}",
+        ))
 
     ctx.after_reply = lambda: loop.schedule_background(_run_dream())
-    return command_reply(ctx.msg, "/dream", line("dream.started"))
+    return command_reply(msg, "/dream", line("dream.started"))
 
 
 def _workspace_prompt_reply(
     ctx: CommandContext, name: str, path: Path, default_prompt: Callable[[], str], has_override: Callable[[], bool],
-) -> CommandReply:
+) -> OutboundMessage:
     command = f"/{name}-prompt"
     display_path = path.relative_to(ctx.loop.context.memory.workspace).as_posix()
     args = ctx.args.strip().lower()
@@ -319,7 +287,7 @@ def _workspace_prompt_reply(
     return command_reply(ctx.msg, command, line(f"{name}.prompt.{status}", path=display_path))
 
 
-async def cmd_dream_prompt(ctx: CommandContext) -> CommandReply:
+async def cmd_dream_prompt(ctx: CommandContext) -> OutboundMessage:
     """Show or set up the workspace Dream memory instructions."""
     store = ctx.loop.context.memory
     return _workspace_prompt_reply(
@@ -327,7 +295,7 @@ async def cmd_dream_prompt(ctx: CommandContext) -> CommandReply:
     )
 
 
-async def cmd_evaluator_prompt(ctx: CommandContext) -> CommandReply:
+async def cmd_evaluator_prompt(ctx: CommandContext) -> OutboundMessage:
     """Show or set up the workspace heartbeat evaluator prompt."""
     from nanobot.utils.evaluator import (
         default_evaluator_prompt,
@@ -364,7 +332,7 @@ def _extract_changed_files(diff: str) -> list[str]:
 _DREAM_COMMIT_PREFIX = "dream:"
 
 
-async def cmd_dream_log(ctx: CommandContext) -> CommandReply:
+async def cmd_dream_log(ctx: CommandContext) -> OutboundMessage:
     """Show the diff for the latest Dream commit, or for the requested SHA."""
     store = ctx.loop.consolidator.store
     git = store.git
@@ -401,7 +369,7 @@ async def cmd_dream_log(ctx: CommandContext) -> CommandReply:
     return command_reply(ctx.msg, "/dream-log", *parts)
 
 
-async def cmd_dream_restore(ctx: CommandContext) -> CommandReply:
+async def cmd_dream_restore(ctx: CommandContext) -> OutboundMessage:
     """List recent Dream versions or revert the selected Dream change."""
     store = ctx.loop.consolidator.store
     git = store.git
@@ -446,7 +414,7 @@ async def cmd_dream_restore(ctx: CommandContext) -> CommandReply:
     return command_reply(ctx.msg, "/dream-restore", *parts)
 
 
-async def cmd_pairing(ctx: CommandContext) -> CommandReply:
+async def cmd_pairing(ctx: CommandContext) -> OutboundMessage:
     """List, approve, deny or revoke pairing requests."""
     from nanobot.pairing import PAIRING_COMMAND_META_KEY
     from nanobot.pairing.command import pairing_command_lines
@@ -459,20 +427,17 @@ async def cmd_pairing(ctx: CommandContext) -> CommandReply:
     return command_reply(ctx.msg, "/pairing", *parts, metadata={PAIRING_COMMAND_META_KEY: True})
 
 
-async def cmd_skill(ctx: CommandContext) -> CommandReply:
+async def cmd_skill(ctx: CommandContext) -> OutboundMessage:
     """List all enabled skills (name and description only)."""
     loop = ctx.loop
     session = ctx.session
-    allow_custom_scope = ctx.effective_capabilities.supports_workspace_scope
-    if session is None and allow_custom_scope:
+    if session is None and ctx.msg.channel == loop.workspace_scopes.scoped_channel:
         session = await loop.sessions.state.read_header(ctx.key)
 
-    def list_reply() -> CommandReply:
+    def list_reply() -> OutboundMessage:
         scope = loop.workspace_scopes.for_turn(
-            channel=ctx.msg.channel,
-            message_metadata=ctx.msg.metadata,
+            channel=ctx.msg.channel, message_metadata=ctx.msg.metadata,
             session_metadata=session.metadata if session else None,
-            allow_custom_scope=allow_custom_scope,
         )
         loader = loop.context.skills
         with loader.snapshot(scope.project_path):
@@ -487,7 +452,7 @@ async def cmd_skill(ctx: CommandContext) -> CommandReply:
     return await asyncio.to_thread(list_reply)
 
 
-async def cmd_trigger(ctx: CommandContext) -> CommandReply:
+async def cmd_trigger(ctx: CommandContext) -> OutboundMessage:
     """Create a local trigger bound to the current session."""
     name = ctx.args.strip()
     if not name:
@@ -500,18 +465,10 @@ async def cmd_trigger(ctx: CommandContext) -> CommandReply:
     if store is None:
         store = LocalTriggerStore(loop.workspace)
 
-    channel = ctx.msg.channel
-    chat_id = ctx.msg.chat_id
-    origin_metadata = dict(ctx.msg.metadata or {})
-    if not channel or not chat_id:
-        resolved = delivery_port_for(getattr(loop, "bus", None)).resolve_session_target(ctx.key)
-        if isinstance(resolved, tuple) and len(resolved) == 3:
-            channel, chat_id, resolved_meta = resolved
-            origin_metadata = {**resolved_meta, **origin_metadata}
     try:
         trigger = store.create(
-            name=name, channel=channel, chat_id=chat_id,
-            session_key=ctx.key, origin_metadata=origin_metadata,
+            name=name, channel=ctx.msg.channel, chat_id=ctx.msg.chat_id,
+            session_key=ctx.key, origin_metadata=ctx.msg.metadata,
         )
     except Exception:
         logger.exception("Could not save local trigger in {}", store.root)
@@ -539,9 +496,9 @@ def _help_parts(specs: tuple[BuiltinCommandSpec, ...]) -> list[CommandLine | str
     return parts
 
 
-async def cmd_help(ctx: CommandContext) -> CommandReply:
+async def cmd_help(ctx: CommandContext) -> OutboundMessage:
     specs = ctx.loop.commands.specs
-    if ctx.effective_capabilities.chat_ui_surface:
+    if ctx.msg.channel == "websocket" and ctx.msg.metadata.get("webui") is True:
         specs = tuple(spec for spec in specs if spec.command not in CHAT_UI_COMMAND_REPLACEMENTS)
     return command_reply(ctx.msg, "/help", *_help_parts(specs))
 

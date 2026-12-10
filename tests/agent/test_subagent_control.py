@@ -12,7 +12,7 @@ import pytest
 from loguru import logger
 
 from agent.conftest import make_provider
-from agent.session_helpers import attach_delivery_router, make_agent_loop
+from agent.session_helpers import make_agent_loop
 from nanobot.agent.context import ContextBuilder
 from nanobot.agent.loop import AgentLoop
 from nanobot.agent.memory import Consolidator
@@ -30,6 +30,7 @@ from nanobot.config import Config
 from nanobot.nanobot import Nanobot
 from nanobot.providers.base import GenerationSettings, LLMProvider, LLMResponse, ToolCallRequest
 from nanobot.session.manager import SESSION_CACHE_MAX_SIZE, SessionManager
+from nanobot.session.webui_turns import WebuiTurnRoutePolicy
 from nanobot.utils.llm_runtime import LLMRuntime
 
 
@@ -106,7 +107,7 @@ async def test_direct_turn_child_origin_and_ephemeral_delegation(tmp_path):
     c2.mkdir()
     loop2 = _make_isolated_loop(c2)
     loop2.provider.provider_name = "test"
-    attach_delivery_router(loop2.bus, sessions=loop2.sessions)
+    loop2.turn_delivery_factory.route_policy = WebuiTurnRoutePolicy(loop2.sessions)
     loop2.provider.chat_stream_with_retry = AsyncMock(side_effect=[
         LLMResponse(content=None, tool_calls=[ToolCallRequest(
             id="delegate", name="subagent", arguments={"action": "create", "task": "Inspect config"},
@@ -234,10 +235,6 @@ async def test_default_loop_keeps_slack_thread_for_late_subagent_result(tmp_path
                 "workspace": str(workspace), "model": "test-model", "sessionTtlMinutes": 0,
             }}})
             bus = MessageBus()
-            from nanobot.channels.route_store import SessionRouteStore
-
-            route_store = SessionRouteStore(case_dir / "delivery" / "routes.sqlite3")
-            router = attach_delivery_router(bus, sessions=sessions, route_store=route_store)
             loop = AgentLoop.from_config(
                 config, bus, context_builder=ContextBuilder(workspace), provider=Provider(),
                 session_manager=sessions, tool_registry=ToolRegistry(),
@@ -271,9 +268,7 @@ async def test_default_loop_keeps_slack_thread_for_late_subagent_result(tmp_path
                 await asyncio.wait_for(parent_idle.wait(), timeout=timeout)
                 saved = SessionManager(workspace, sessions_root=sessions_root).get_existing(session_key)
                 assert saved is not None
-                assert "_compaction_route" not in saved.metadata
-                saved_route = SessionRouteStore(case_dir / "delivery" / "routes.sqlite3").primary_route(session_key)
-                assert saved_route is not None
+                saved_route = saved.metadata["_compaction_route"]
                 if cache_invalidation == "handles":
                     await sessions.state.ensure_session_handles()
                 else:
@@ -284,13 +279,10 @@ async def test_default_loop_keeps_slack_thread_for_late_subagent_result(tmp_path
 
                 assert (initial_reply.channel, initial_reply.chat_id) == ("slack", "C1")
                 assert initial_reply.metadata["slack"] == slack_route
-                assert (saved_route.channel, saved_route.chat_id, saved_route.metadata) == (
-                    "slack", "C1", thread_metadata,
-                )
+                assert saved_route == {"channel": "slack", "chat_id": "C1", "metadata": thread_metadata}
                 assert (late_reply.channel, late_reply.chat_id) == ("slack", "C1")
                 assert late_reply.metadata == {**thread_metadata, "response_input_ids": []}
             finally:
-                router.disconnect()
                 release_child.set()
                 loop.stop()
                 try:

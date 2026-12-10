@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from nanobot.agent.tools.base import Tool, ToolResult, tool_parameters
 from nanobot.agent.tools.context import ToolContext, current_request_context
@@ -14,13 +14,9 @@ from nanobot.agent.tools.schema import (
     StringSchema,
     tool_parameters_schema,
 )
-from nanobot.agent.turn_events import delivery_port_for
 from nanobot.cron.service import CronService
 from nanobot.cron.session_turns import is_bound_cron_job, is_cron_turn
 from nanobot.cron.types import CronJob, CronJobState, CronSchedule
-
-if TYPE_CHECKING:
-    from nanobot.bus.queue import MessageBus
 
 _CRON_PARAMETERS = tool_parameters_schema(
     action=StringSchema(
@@ -63,15 +59,9 @@ _CRON_PARAMETERS = tool_parameters_schema(
 class CronTool(Tool):
     """Tool to schedule reminders and recurring tasks."""
 
-    def __init__(
-        self,
-        cron_service: CronService,
-        default_timezone: str = "UTC",
-        bus: MessageBus | None = None,
-    ):
+    def __init__(self, cron_service: CronService, default_timezone: str = "UTC"):
         self._cron = cron_service
         self._default_timezone = default_timezone
-        self._bus = bus
 
     @classmethod
     def enabled(cls, ctx: ToolContext) -> bool:
@@ -82,23 +72,15 @@ class CronTool(Tool):
         cron_service = ctx.cron_service
         if cron_service is None:
             raise RuntimeError("CronTool requires an initialized cron service")
-        return cls(cron_service=cron_service, default_timezone=ctx.timezone, bus=ctx.bus)
+        return cls(cron_service=cron_service, default_timezone=ctx.timezone)
 
-    def _request_route(self) -> tuple[str, str, str, dict[str, Any]]:
-        """Return routing from the authoritative request snapshot or edge route store."""
+    @staticmethod
+    def _request_route() -> tuple[str, str, str, dict[str, Any]]:
+        """Return routing from the authoritative request snapshot."""
         ctx = current_request_context()
         if ctx is None:
             return "", "", "", {}
-        session_key = ctx.session_key or ""
-        channel = ctx.channel or ""
-        chat_id = ctx.chat_id or ""
-        metadata = dict(ctx.metadata or {})
-        if session_key and (not channel or not chat_id):
-            resolved = delivery_port_for(self._bus).resolve_session_target(session_key)
-            if isinstance(resolved, tuple) and len(resolved) == 3:
-                channel, chat_id, resolved_meta = resolved
-                metadata = {**resolved_meta, **metadata}
-        return session_key, channel, chat_id, metadata
+        return ctx.session_key or "", ctx.channel or "", ctx.chat_id or "", dict(ctx.metadata or {})
 
     @staticmethod
     def _validate_timezone(tz: str) -> str | None:
@@ -352,13 +334,7 @@ class CronTool(Tool):
             return ToolResult.error(f"Error: job {job_id} not found")
         if job.payload.kind == "system_event":
             return ToolResult.error("Error: system-managed cron jobs are protected; change their configuration instead")
-        if enabled and not is_bound_cron_job(
-            job,
-            has_session_route=lambda key: isinstance(
-                delivery_port_for(self._bus).resolve_session_target(key),
-                tuple,
-            ),
-        ):
+        if enabled and not is_bound_cron_job(job):
             return ToolResult.error("Error: job has no linked chat; recreate it from a chat session")
         self._cron.enable_job(job_id, enabled=enabled)
         return f"{'Enabled' if enabled else 'Disabled'} job {job_id}"

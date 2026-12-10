@@ -9,10 +9,10 @@ from typing import Any, Protocol
 from nanobot.agent.automation_turns import AutomationTurnError
 from nanobot.bus.delivery import DELIVERY_RUN_META
 from nanobot.bus.events import InboundMessage, OutboundMessage
-from nanobot.bus.session_events import NullTurnDeliveryPort, TurnDeliveryPort
 from nanobot.cron.session_delivery import origin_delivery_context
 from nanobot.cron.session_turns import CRON_DEFER_UNTIL_IDLE_META, CRON_TRIGGER_META
 from nanobot.cron.types import CronJob, CronRunResult
+from nanobot.cron.webui_metadata import cron_proactive_delivery_metadata
 from nanobot.utils.prompt_templates import render_template
 
 
@@ -37,20 +37,26 @@ def _cron_prompt_ref(prompt: str) -> dict[str, Any]:
 def _bound_session_delivery_context(
     job: CronJob,
     *,
-    delivery_port: TurnDeliveryPort,
+    turn_seed: str,
     source_label: str | None,
 ) -> tuple[str, str, dict[str, Any]]:
-    channel, chat_id, metadata = origin_delivery_context(
-        job,
-        resolve_session_route=delivery_port.resolve_session_target,
-    )
-    metadata = delivery_port.prepare_automation_metadata(
-        channel,
-        metadata,
-        kind="cron",
-        source_id=job.id,
-        source_label=source_label,
-    )
+    channel, chat_id, metadata = origin_delivery_context(job)
+
+    if channel == "websocket":
+        metadata["webui"] = True
+        metadata.update(
+            cron_proactive_delivery_metadata(
+                "websocket",
+                metadata,
+                turn_seed=turn_seed,
+                source_label=source_label,
+            )
+        )
+    else:
+        # External scheduled results need one recoverable final message, not a
+        # transient stream whose completion marker cannot be replayed safely.
+        metadata.pop("_wants_stream", None)
+
     return channel, chat_id, metadata
 
 
@@ -59,14 +65,12 @@ async def run_bound_cron_job(
     *,
     agent: BoundCronAgent,
     cron: CronRunRecorder,
-    delivery_port: TurnDeliveryPort | None = None,
 ) -> CronRunResult:
     """Execute a session-bound cron job as a normal agent session turn."""
     session_key = job.payload.session_key
     if not session_key:
         raise ValueError(f"cron job {job.id} is missing payload.session_key")
 
-    port = delivery_port if delivery_port is not None else NullTurnDeliveryPort(None)
     prompt = render_template(
         "agent/cron_reminder.md",
         strip=True,
@@ -76,7 +80,7 @@ async def run_bound_cron_job(
     run_id = f"{job.id}:{int(time.time() * 1000)}:{uuid.uuid4().hex[:8]}"
     channel, chat_id, metadata = _bound_session_delivery_context(
         job,
-        delivery_port=port,
+        turn_seed=f"cron:{job.id}",
         source_label=job.name,
     )
     metadata[CRON_TRIGGER_META] = {

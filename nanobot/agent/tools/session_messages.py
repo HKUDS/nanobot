@@ -209,12 +209,13 @@ class SendSessionMessageTool(Tool):
                     f"session message rate limit reached ({self._max_messages_per_minute}/minute)",
                 )
 
-            await self._bus.publish_inbound(InboundMessage.for_session(
-                session_key=target.session_key,
-                content=content,
-                input_kind="session_message",
+            await self._bus.publish_inbound(InboundMessage(
+                channel="system",
                 sender_id="session",
+                chat_id=target.session_key,
+                content=content,
                 metadata={SESSION_MESSAGE_METADATA_KEY: envelope},
+                session_key_override=target.session_key,
                 require_existing_session=True,
                 input_role="user",
             ))
@@ -305,13 +306,14 @@ class SendSessionMessageTool(Tool):
                 return
             self._pending_replies.pop(key, None)
             source_session_key = expected.request["source_session_key"]
-            await self._bus.publish_inbound(InboundMessage.for_session(
-                session_key=source_session_key,
+            await self._bus.publish_inbound(InboundMessage(
+                channel="system",
+                sender_id="session_timeout",
+                chat_id=source_session_key,
                 content=(
                     f"No reply from @{expected.target_handle} after "
                     f"{expected.timeout_seconds} seconds."
                 ),
-                input_kind="session_message",
-                sender_id="session_timeout",
+                session_key_override=source_session_key,
                 input_role="user",
             ))

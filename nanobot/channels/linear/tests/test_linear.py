@@ -19,7 +19,7 @@ from urllib.parse import parse_qs, urlparse
 import httpx
 import pytest
 
-from nanobot.agent.turn_events import TurnEventEmitter, session_event_sink
+from nanobot.agent.turn_delivery import TurnDeliveryFactory
 from nanobot.bus.events import OutboundMessage
 from nanobot.bus.outbound_events import (
     ContextCompactionEvent,
@@ -27,7 +27,6 @@ from nanobot.bus.outbound_events import (
     outbound_message_for_event,
 )
 from nanobot.bus.queue import MessageBus
-from nanobot.channels.delivery_router import SessionDeliveryRouter
 from nanobot.channels.linear import client as linear_client
 from nanobot.channels.linear import connect as linear_connect
 from nanobot.channels.linear import runtime as linear_runtime
@@ -1286,20 +1285,20 @@ async def test_compaction_context_restoration_and_activity_lifecycle(tmp_path: P
     channel, client = _runtime(idle_dir)
     await channel._process_webhook("delivery-1", _agent_webhook())  # pyright: ignore[reportPrivateUsage]
     inbound = await channel.bus.consume_inbound()
-    router = SessionDeliveryRouter(channel.bus)
-    with router.connected():
-        TurnEventEmitter.for_turn(channel.bus, inbound, inbound.session_key).remember_session_route()
-        await channel.send(OutboundMessage(
-            channel="linear", chat_id=inbound.chat_id, content="Done", metadata=inbound.metadata,
-        ))
-        activity_count = len(client.activities)
+    factory = TurnDeliveryFactory(channel.bus)
+    session_metadata: dict[str, Any] = {}
+    factory.create(inbound, inbound.session_key).remember_session_route(session_metadata)
+    await channel.send(OutboundMessage(
+        channel="linear", chat_id=inbound.chat_id, content="Done", metadata=inbound.metadata,
+    ))
+    activity_count = len(client.activities)
 
-        idle_events = session_event_sink(
-            channel.bus, inbound.session_key, generation="generation",
-        )
-        for idle_phase in ("started", "succeeded"):
-            await idle_events.emit(ContextCompactionEvent(compaction_id="idle-1", phase=idle_phase))
-            await channel.send(await channel.bus.consume_outbound())
+    idle_events = factory.session_events(
+        inbound.session_key, session_metadata, generation="generation",
+    )
+    for idle_phase in ("started", "succeeded"):
+        await idle_events.emit(ContextCompactionEvent(compaction_id="idle-1", phase=idle_phase))
+        await channel.send(await channel.bus.consume_outbound())
 
     assert len(client.activities) == activity_count
     assert client.activities[-1]["content"] == {"type": "response", "body": "Done"}

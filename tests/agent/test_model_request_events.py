@@ -336,5 +336,6 @@ async def test_tool_call_progress_concurrency_and_cancellation():
 def test_model_requests_are_optional_for_non_webui_channels():
     from nanobot.bus.notification_delivery import notification_is_deliverable
 
-    assert not notification_is_deliverable(ModelRequestEvent, publish_lifecycle=True, interactive=False)
-    assert notification_is_deliverable(ModelRequestEvent, publish_lifecycle=True, interactive=True)
+    for channel in ("telegram", "slack", "cli", "discord"):
+        assert not notification_is_deliverable(ModelRequestEvent, channel=channel, publish_lifecycle=True)
+    assert notification_is_deliverable(ModelRequestEvent, channel="websocket", publish_lifecycle=True)

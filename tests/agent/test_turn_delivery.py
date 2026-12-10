@@ -3,13 +3,11 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from agent.session_helpers import attach_delivery_router
-from nanobot.agent.turn_events import TurnEventEmitter, session_event_sink
+from nanobot.agent.turn_delivery import TurnDeliveryFactory
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.outbound_events import ContextCompactionEvent
 from nanobot.bus.queue import MessageBus
 from nanobot.bus.runtime_events import TurnCompleted
-from nanobot.channels.delivery_router import TurnRoute
 from nanobot.events import RetryStatusEvent
 from nanobot.providers.base import LLMProvider, LLMResponse, ProviderCallContext
 from nanobot.session.keys import HEARTBEAT_SESSION_KEY
@@ -25,44 +23,41 @@ async def test_internal_compaction_suppression_and_legacy_websocket_delivery() -
     for key in (HEARTBEAT_SESSION_KEY, "dream:20260602-155256"):
         for legacy_route in (False, True):
             for channel in ("telegram", "discord", "websocket", "cli", "custom"):
-                bus = MessageBus()
-                legacy_meta = (
+                factory = TurnDeliveryFactory(MessageBus())
+                msg = InboundMessage(channel=channel, sender_id="user", chat_id="chat", content="check")
+                delivery = factory.create(msg, key)
+                metadata = (
                     {"_compaction_route": {"channel": channel, "chat_id": "chat"}}
                     if legacy_route else {}
                 )
-                router = attach_delivery_router(bus)
-                router._legacy_session_metadata = lambda _k, m=legacy_meta: m
-                msg = InboundMessage(channel=channel, sender_id="user", chat_id="chat", content="check")
-                delivery = TurnEventEmitter.for_turn(bus, msg, key)
-                idle_events = session_event_sink(bus, key, generation="generation")
+                idle_events = factory.session_events(key, metadata, generation="generation")
                 for sink in (delivery.events, idle_events):
                     assert not sink.accepts(ContextCompactionEvent), (channel, legacy_route, key)
                     for phase in ("started", "succeeded", "failed", "cancelled"):
                         await sink.emit(ContextCompactionEvent("internal-compact", phase))
-                assert bus.outbound.empty(), (channel, legacy_route, key)
+                assert factory.bus.outbound.empty(), (channel, legacy_route, key)
 
-                delivery.remember_session_route()
-                assert router.route_store.list_routes(key) == [], (channel, legacy_route, key)
+                delivery.remember_session_route(metadata)
+                assert "_compaction_route" not in metadata, (channel, legacy_route, key)
 
-                user_delivery = TurnEventEmitter.for_turn(bus, msg, f"{channel}:chat")
-                user_delivery.remember_session_route()
+                user_delivery = factory.create(msg, f"{channel}:chat")
+                user_delivery.remember_session_route(metadata)
                 for sink in (
                     user_delivery.events,
-                    session_event_sink(bus, f"{channel}:chat", generation="generation"),
+                    factory.session_events(f"{channel}:chat", metadata, generation="generation"),
                 ):
                     await sink.emit(ContextCompactionEvent("user-compact", "succeeded"))
-                    assert bus.outbound.get_nowait().event == ContextCompactionEvent(
+                    assert factory.bus.outbound.get_nowait().event == ContextCompactionEvent(
                         "user-compact", "succeeded",
                     )
 
     # Automatic compaction reaches a legacy websocket session without saved route metadata
-    legacy_bus = MessageBus()
-    attach_delivery_router(legacy_bus)
+    legacy_factory = TurnDeliveryFactory(MessageBus())
     event = ContextCompactionEvent(compaction_id="compact-1", phase="succeeded")
-    sink = session_event_sink(legacy_bus, "websocket:chat", generation="generation")
+    sink = legacy_factory.session_events("websocket:chat", {}, generation="generation")
     assert sink.publish is not None
     await sink.emit(event)
-    assert legacy_bus.outbound.get_nowait().event is event
+    assert legacy_factory.bus.outbound.get_nowait().event is event
 
 
 async def test_session_route_compaction_delivery_and_route_stickiness() -> None:
@@ -79,8 +74,7 @@ async def test_session_route_compaction_delivery_and_route_stickiness() -> None:
         ("dingtalk:group:conversation:user", "dingtalk", "group:conversation", {}),
     ]
     for key, channel, chat_id, metadata in route_cases:
-        bus = MessageBus()
-        attach_delivery_router(bus)
+        factory = TurnDeliveryFactory(MessageBus())
         automatic = ContextCompactionEvent(compaction_id="auto-1", phase="started")
         notified = ContextCompactionEvent(compaction_id="notified-1", phase="started", notify=True)
         msg = InboundMessage(
@@ -90,40 +84,41 @@ async def test_session_route_compaction_delivery_and_route_stickiness() -> None:
                 "message_id": "received-1", "thread_id": "received-thread", **metadata,
             },
         )
-        delivery = TurnEventEmitter.for_turn(bus, msg, key)
-        delivery.remember_session_route()
+        delivery = factory.create(msg, key)
+        session_metadata: dict = {}
+        delivery.remember_session_route(session_metadata)
 
-        sink = session_event_sink(bus, key, generation="generation")
+        sink = factory.session_events(key, session_metadata, generation="generation")
         assert sink.publish is not None, key
         await sink.emit(automatic)
         await sink.emit(notified)
 
-        outbounds = [bus.outbound.get_nowait() for _ in range(2)]
+        outbounds = [factory.bus.outbound.get_nowait() for _ in range(2)]
         assert [(outbound.channel, outbound.chat_id, outbound.metadata) for outbound in outbounds] == [
             (channel, chat_id, metadata),
         ] * 2, key
         assert [outbound.event for outbound in outbounds] == [automatic, notified], key
 
     # Idle compaction keeps its original route even when the saved session route changes
-    sticky_bus = MessageBus()
-    attach_delivery_router(sticky_bus)
+    sticky_factory = TurnDeliveryFactory(MessageBus())
     sticky_key = "sdk:workflow"
+    sticky_metadata: dict = {}
     original = InboundMessage(
         channel="slack", sender_id="user", chat_id="C123", content="hello",
         metadata={"slack": {"thread_ts": "1700000000.000100"}},
     )
-    TurnEventEmitter.for_turn(sticky_bus, original, sticky_key).remember_session_route()
-    sticky_sink = session_event_sink(sticky_bus, sticky_key, generation="generation")
+    sticky_factory.create(original, sticky_key).remember_session_route(sticky_metadata)
+    sticky_sink = sticky_factory.session_events(sticky_key, sticky_metadata, generation="generation")
     assert sticky_sink.publish is not None
     await sticky_sink.emit(ContextCompactionEvent("compact-1", "started", notify=True))
 
     latest = InboundMessage(
         channel="telegram", sender_id="user", chat_id="42", content="next question",
     )
-    TurnEventEmitter.for_turn(sticky_bus, latest, sticky_key).remember_session_route()
+    sticky_factory.create(latest, sticky_key).remember_session_route(sticky_metadata)
     await sticky_sink.emit(ContextCompactionEvent("compact-1", "succeeded", notify=True))
 
-    events = [sticky_bus.outbound.get_nowait() for _ in range(2)]
+    events = [sticky_factory.bus.outbound.get_nowait() for _ in range(2)]
     assert [(msg.channel, msg.chat_id, msg.metadata) for msg in events] == [
         ("slack", "C123", {"slack": {"thread_ts": "1700000000.000100"}}),
     ] * 2
@@ -133,7 +128,6 @@ async def test_session_route_compaction_delivery_and_route_stickiness() -> None:
 async def test_retry_status_delivery_and_turn_completion_isolation() -> None:
     # Scoped channel retry event delivery
     scoped_bus = MessageBus()
-    attach_delivery_router(scoped_bus)
     scoped_msg = InboundMessage(
         channel="websocket",
         sender_id="user",
@@ -141,7 +135,7 @@ async def test_retry_status_delivery_and_turn_completion_isolation() -> None:
         content="hello",
         metadata={WEBUI_TURN_METADATA_KEY: "turn-1"},
     )
-    scoped_delivery = TurnEventEmitter.for_turn(scoped_bus, scoped_msg, scoped_msg.session_key)
+    scoped_delivery = TurnDeliveryFactory(scoped_bus).create(scoped_msg, scoped_msg.session_key)
     await scoped_delivery.events.emit(RetryStatusEvent(
         state="waiting",
         attempt=1,
@@ -158,24 +152,21 @@ async def test_retry_status_delivery_and_turn_completion_isolation() -> None:
 
     # Background retry status is suppressed across channels
     for channel in ("telegram", "cli", "websocket"):
-        bg_bus = MessageBus()
-        attach_delivery_router(bg_bus)
-        bg_delivery = TurnEventEmitter.for_turn(
-            bg_bus,
+        bg_factory = TurnDeliveryFactory(MessageBus())
+        bg_delivery = bg_factory.create(
             InboundMessage(channel="system", sender_id="job", chat_id=f"{channel}:chat", content=""),
             f"{channel}:chat",
         )
         assert not bg_delivery.events.accepts(RetryStatusEvent), channel
         await bg_delivery.events.emit(RetryStatusEvent("waiting", 1, 4, "connection"))
-        assert bg_bus.outbound.empty(), channel
+        assert bg_factory.bus.outbound.empty(), channel
 
     # Model error maps to failed TurnCompleted without outbound message
     err_bus = MessageBus()
-    attach_delivery_router(err_bus)
     err_seen: list[TurnCompleted] = []
     err_bus.subscribe(err_seen.append, TurnCompleted)
     err_msg = InboundMessage(channel="websocket", sender_id="user", chat_id="chat-a", content="hello")
-    err_delivery = TurnEventEmitter.for_turn(err_bus, err_msg, err_msg.session_key)
+    err_delivery = TurnDeliveryFactory(err_bus).create(err_msg, err_msg.session_key)
     err_delivery.record_stop_reason("error", failure_error_kind="billing")
     await err_delivery.complete(None, publish_completion=True)
     assert len(err_seen) == 1
@@ -186,12 +177,11 @@ async def test_retry_status_delivery_and_turn_completion_isolation() -> None:
 
     # Retry exhaustion completion is isolated between turns in one session
     iso_bus = MessageBus()
-    attach_delivery_router(iso_bus)
     iso_seen: list[TurnCompleted] = []
     iso_bus.subscribe(iso_seen.append, TurnCompleted)
+    iso_factory = TurnDeliveryFactory(iso_bus)
     deliveries = [
-        TurnEventEmitter.for_turn(
-            iso_bus,
+        iso_factory.create(
             InboundMessage(
                 channel="websocket", sender_id="user", chat_id="chat", content="",
                 metadata={WEBUI_TURN_METADATA_KEY: turn},
@@ -218,11 +208,10 @@ async def test_retry_status_delivery_and_turn_completion_isolation() -> None:
             return "test"
 
     clear_bus = MessageBus()
-    attach_delivery_router(clear_bus)
     completed: list[TurnCompleted] = []
     clear_bus.subscribe(completed.append, TurnCompleted)
     clear_msg = InboundMessage(channel="websocket", sender_id="user", chat_id="chat", content="")
-    clear_delivery = TurnEventEmitter.for_turn(clear_bus, clear_msg, clear_msg.session_key)
+    clear_delivery = TurnDeliveryFactory(clear_bus).create(clear_msg, clear_msg.session_key)
     await clear_delivery.events.emit(RetryStatusEvent("exhausted", 4, 4, "connection"))
     with patch("nanobot.providers.base.asyncio.sleep", new_callable=AsyncMock):
         response = await Provider(provider_name="test").chat_stream_with_retry(
@@ -240,9 +229,9 @@ async def test_websocket_turn_ownership_and_active_projection_stack(tmp_path: Pa
     from nanobot.session import webui_turns as wth
 
     # Distinct internal owners replace spoofed metadata
-    distinct_bus = MessageBus()
-    distinct_router = attach_delivery_router(
-        distinct_bus, sessions=SessionManager(tmp_path / "distinct" / "sessions"),
+    distinct_factory = TurnDeliveryFactory(
+        MessageBus(),
+        route_policy=WebuiTurnRoutePolicy(SessionManager(tmp_path / "distinct" / "sessions")),
     )
     first_spoofed = InboundMessage(
         channel="websocket",
@@ -258,17 +247,15 @@ async def test_websocket_turn_ownership_and_active_projection_stack(tmp_path: Pa
         content="second",
         metadata={WEBSOCKET_TURN_OWNER_METADATA_KEY: "attacker-reused-owner"},
     )
-    first_del = TurnEventEmitter.for_turn(distinct_bus, first_spoofed, first_spoofed.session_key)
-    second_del = TurnEventEmitter.for_turn(distinct_bus, second_spoofed, second_spoofed.session_key)
-    first_route = distinct_router.get_turn_route(first_del.run_id)
-    second_route = distinct_router.get_turn_route(second_del.run_id)
-    assert first_route is not None and second_route is not None
-    first_owner = first_route.metadata[WEBSOCKET_TURN_OWNER_METADATA_KEY]
-    second_owner = second_route.metadata[WEBSOCKET_TURN_OWNER_METADATA_KEY]
+    first_del = distinct_factory.create(first_spoofed, first_spoofed.session_key)
+    second_del = distinct_factory.create(second_spoofed, second_spoofed.session_key)
+    first_owner = first_del.lifecycle_message.metadata[WEBSOCKET_TURN_OWNER_METADATA_KEY]
+    second_owner = second_del.lifecycle_message.metadata[WEBSOCKET_TURN_OWNER_METADATA_KEY]
+    assert first_owner == first_del.delivery_message.metadata[WEBSOCKET_TURN_OWNER_METADATA_KEY]
     assert first_owner != second_owner
     assert first_owner != "attacker-reused-owner"
     assert second_owner != "attacker-reused-owner"
-    assert WEBUI_TURN_METADATA_KEY not in first_route.metadata
+    assert WEBUI_TURN_METADATA_KEY not in first_del.lifecycle_message.metadata
     assert first_spoofed.metadata[WEBSOCKET_TURN_OWNER_METADATA_KEY] == first_owner
     assert second_spoofed.metadata[WEBSOCKET_TURN_OWNER_METADATA_KEY] == second_owner
 
@@ -285,23 +272,21 @@ async def test_websocket_turn_ownership_and_active_projection_stack(tmp_path: Pa
             WEBUI_TURN_METADATA_KEY: "turn-queued",
         },
     )
-    reused_bus = MessageBus()
-    reused_router = attach_delivery_router(
-        reused_bus, sessions=SessionManager(tmp_path / "reused" / "sessions"),
+    reused_factory = TurnDeliveryFactory(
+        MessageBus(),
+        route_policy=WebuiTurnRoutePolicy(SessionManager(tmp_path / "reused" / "sessions")),
     )
     try:
-        reused_delivery = TurnEventEmitter.for_turn(reused_bus, queued_msg, queued_msg.session_key)
-        reused_route = reused_router.get_turn_route(reused_delivery.run_id)
-        assert reused_route is not None
-        assert reused_route.metadata[WEBSOCKET_TURN_OWNER_METADATA_KEY] == queued_owner
+        reused_delivery = reused_factory.create(queued_msg, queued_msg.session_key)
+        assert reused_delivery.lifecycle_message.metadata[WEBSOCKET_TURN_OWNER_METADATA_KEY] == queued_owner
         assert queued_msg.metadata[WEBSOCKET_TURN_OWNER_METADATA_KEY] == queued_owner
     finally:
         wth.clear_websocket_turn_if_current("chat-queued", queued_owner)
 
     # Same chat across different sessions restores previous active projection on pop
-    proj_bus = MessageBus()
-    proj_router = attach_delivery_router(
-        proj_bus, sessions=SessionManager(tmp_path / "projection" / "sessions"),
+    proj_factory = TurnDeliveryFactory(
+        MessageBus(),
+        route_policy=WebuiTurnRoutePolicy(SessionManager(tmp_path / "projection" / "sessions")),
     )
     first_proj_msg = InboundMessage(
         channel="websocket",
@@ -319,21 +304,18 @@ async def test_websocket_turn_ownership_and_active_projection_stack(tmp_path: Pa
         metadata={WEBUI_TURN_METADATA_KEY: "turn-second"},
         session_key_override="websocket:session-second",
     )
-    first_proj = TurnEventEmitter.for_turn(proj_bus, first_proj_msg, first_proj_msg.session_key)
-    second_proj = TurnEventEmitter.for_turn(proj_bus, second_proj_msg, second_proj_msg.session_key)
-    proj_first_route = proj_router.get_turn_route(first_proj.run_id)
-    proj_second_route = proj_router.get_turn_route(second_proj.run_id)
-    assert proj_first_route is not None and proj_second_route is not None
-    proj_first_owner = proj_first_route.metadata[WEBSOCKET_TURN_OWNER_METADATA_KEY]
-    proj_second_owner = proj_second_route.metadata[WEBSOCKET_TURN_OWNER_METADATA_KEY]
+    first_proj = proj_factory.create(first_proj_msg, first_proj_msg.session_key)
+    second_proj = proj_factory.create(second_proj_msg, second_proj_msg.session_key)
+    proj_first_owner = first_proj.lifecycle_message.metadata[WEBSOCKET_TURN_OWNER_METADATA_KEY]
+    proj_second_owner = second_proj.lifecycle_message.metadata[WEBSOCKET_TURN_OWNER_METADATA_KEY]
     mock_bus = MagicMock()
     mock_bus.publish_outbound = AsyncMock()
     try:
         await wth.publish_turn_run_status(
-            mock_bus, first_proj_msg, "running", started_at=100.0,
+            mock_bus, first_proj.lifecycle_message, "running", started_at=100.0,
         )
         await wth.publish_turn_run_status(
-            mock_bus, second_proj_msg, "running", started_at=200.0,
+            mock_bus, second_proj.lifecycle_message, "running", started_at=200.0,
         )
         assert wth.websocket_turn_wall_started_at("shared-chat") == 200.0
         assert wth.websocket_turn_id("shared-chat") == "turn-second"
@@ -364,8 +346,10 @@ async def test_webui_route_policy_internal_inputs_subagents_and_stale_generation
     target_session.metadata["webui"] = True
     internal_sessions.save(target_session)
     await internal_sessions.state.read(target_session.key)
-    internal_bus = MessageBus()
-    internal_router = attach_delivery_router(internal_bus, sessions=internal_sessions)
+    internal_factory = TurnDeliveryFactory(
+        MessageBus(),
+        route_policy=WebuiTurnRoutePolicy(internal_sessions),
+    )
     internal_msg = InboundMessage(
         channel="system",
         sender_id="session",
@@ -374,14 +358,12 @@ async def test_webui_route_policy_internal_inputs_subagents_and_stale_generation
         session_key_override="websocket:target",
         input_role="user",
     )
-    internal_delivery = TurnEventEmitter.for_turn(internal_bus, internal_msg, internal_msg.session_key)
-    internal_route = internal_router.get_turn_route(internal_delivery.run_id)
-    assert internal_route is not None
-    assert (internal_route.channel, internal_route.chat_id) == ("websocket", "target")
-    assert internal_route.publish_lifecycle
-    assert internal_route.metadata["_wants_stream"] is True
+    internal_delivery = internal_factory.create(internal_msg, internal_msg.session_key)
+    assert (internal_delivery.route.channel, internal_delivery.route.chat_id) == ("websocket", "target")
+    assert internal_delivery.route.publish_lifecycle
+    assert internal_delivery.route.metadata["_wants_stream"] is True
     wth.clear_websocket_turn_if_current(
-        "target", internal_route.metadata[WEBSOCKET_TURN_OWNER_METADATA_KEY],
+        "target", internal_delivery.route.metadata[WEBSOCKET_TURN_OWNER_METADATA_KEY],
     )
     await internal_sessions.state.aclose()
 
@@ -389,8 +371,10 @@ async def test_webui_route_policy_internal_inputs_subagents_and_stale_generation
     subagent_dir = tmp_path / "late_subagent"
     subagent_dir.mkdir()
     subagent_sessions = SessionManager(subagent_dir)
-    subagent_bus = MessageBus()
-    subagent_router = attach_delivery_router(subagent_bus, sessions=subagent_sessions)
+    subagent_factory = TurnDeliveryFactory(
+        MessageBus(),
+        route_policy=WebuiTurnRoutePolicy(subagent_sessions),
+    )
     session_key = "websocket:chat-a"
     sub_msg = InboundMessage(
         channel="system",
@@ -403,9 +387,7 @@ async def test_webui_route_policy_internal_inputs_subagents_and_stale_generation
             "subagent_task_id": "sub-1",
         },
     )
-    hidden_turn = TurnEventEmitter.for_turn(subagent_bus, sub_msg, session_key)
-    hidden_route = subagent_router.get_turn_route(hidden_turn.run_id)
-    assert hidden_route is not None
+    hidden_route = subagent_factory.create(sub_msg, session_key).route
     assert hidden_route.channel == "websocket"
     assert hidden_route.chat_id == "chat-a"
     assert hidden_route.metadata == {}
@@ -415,11 +397,8 @@ async def test_webui_route_policy_internal_inputs_subagents_and_stale_generation
     owned_session.metadata["webui"] = True
     subagent_sessions.save(owned_session)
     await subagent_sessions.state.read(session_key)
-    first_turn = TurnEventEmitter.for_turn(subagent_bus, sub_msg, session_key)
-    second_turn = TurnEventEmitter.for_turn(subagent_bus, sub_msg, session_key)
-    first_visible_route = subagent_router.get_turn_route(first_turn.run_id)
-    second_visible_route = subagent_router.get_turn_route(second_turn.run_id)
-    assert first_visible_route is not None and second_visible_route is not None
+    first_visible_route = subagent_factory.create(sub_msg, session_key).route
+    second_visible_route = subagent_factory.create(sub_msg, session_key).route
     assert first_visible_route.publish_lifecycle is True
     assert set(first_visible_route.metadata) == {
         "webui",
@@ -451,22 +430,17 @@ async def test_webui_route_policy_internal_inputs_subagents_and_stale_generation
     target = await stale_sessions.state.get_header("websocket:chat")
     source = await stale_sessions.state.get_header("heartbeat")
     policy = WebuiTurnRoutePolicy(stale_sessions)
-    stale_bus = MessageBus()
-    stale_router = attach_delivery_router(stale_bus, sessions=stale_sessions)
+    stale_factory = TurnDeliveryFactory(
+        MessageBus(), route_policy=policy, route_admission=policy.admit,
+    )
     cron_msg = InboundMessage(channel="system", sender_id="cron", chat_id="websocket:chat", content="notice")
-    cron_delivery = TurnEventEmitter.for_turn(stale_bus, cron_msg, source.key)
+    cron_delivery = stale_factory.create(cron_msg, source.key)
     await cron_delivery.bind_session_generation(source.generation)
-    cron_route = stale_router.get_turn_route(cron_delivery.run_id)
-    assert cron_route is not None
-    assert cron_route.metadata[HISTORY_GENERATION_METADATA_KEY] == target.generation
-    assert cron_delivery.session_generation == source.generation
+    assert cron_delivery.route.metadata[HISTORY_GENERATION_METADATA_KEY] == target.generation
+    assert cron_delivery.delivery_message.session_generation == source.generation
     response = cron_delivery.background_response("done", streamed=False, latency_ms=1)
     assert response.metadata[HISTORY_GENERATION_METADATA_KEY] == target.generation
     await stale_sessions.state.reset(target.key)
     with pytest.raises(SessionConflictError):
-        await policy.admit(
-            TurnRoute(cron_route.channel, cron_route.chat_id, cron_route.metadata),
-            source.key,
-            source.generation,
-        )
+        await policy.admit(cron_delivery.route, source.key, source.generation)
     await stale_sessions.state.aclose()

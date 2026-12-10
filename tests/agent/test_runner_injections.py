@@ -897,9 +897,7 @@ async def test_inbound_routing_to_pending_queue_admission_and_subagent_route(tmp
     dir_sub.mkdir()
     loop3 = _make_loop(dir_sub)
     route_policy = MagicMock(side_effect=lambda _msg, _key, route: route)
-    from agent.session_helpers import attach_delivery_router
-
-    attach_delivery_router(loop3.bus, route_policy=route_policy)
+    loop3.turn_delivery_factory.route_policy = route_policy
     session_key = "websocket:chat-1"
     pending3 = SessionInbox(maxsize=20)
     loop3._pending_queues.install(session_key, pending3)
@@ -1312,11 +1310,10 @@ async def test_session_inbox_worker_ordering_leftovers_and_burst_logging(tmp_pat
 
 @pytest.mark.asyncio
 async def test_injection_recovery_on_tool_llm_empty_and_uncapped_errors():
-    from agent.session_helpers import attach_delivery_router
     from nanobot.agent.hook import AgentHook
     from nanobot.agent.runner import _MAX_EMPTY_RETRIES, AgentRunner
     from nanobot.agent.tools.registry import ToolRegistry
-    from nanobot.agent.turn_events import TurnEventEmitter
+    from nanobot.agent.turn_delivery import TurnDeliveryFactory
     from nanobot.bus.events import InboundMessage, OutboundMessage
     from nanobot.bus.queue import MessageBus
     from nanobot.bus.runtime_events import TurnCompleted
@@ -1487,11 +1484,10 @@ async def test_injection_recovery_on_tool_llm_empty_and_uncapped_errors():
             hook=hook,
         ))
         bus = MessageBus()
-        attach_delivery_router(bus)
         completions: list[TurnCompleted] = []
         bus.subscribe(completions.append, TurnCompleted)
         msg = InboundMessage(channel="websocket", sender_id="user", chat_id="chat", content="hello")
-        delivery = TurnEventEmitter.for_turn(bus, msg, msg.session_key)
+        delivery = TurnDeliveryFactory(bus).create(msg, msg.session_key)
         delivery.record_stop_reason(rec_result.stop_reason, failure_error_kind=rec_result.failure_error_kind)
         await delivery.complete(
             OutboundMessage(channel="websocket", chat_id="chat", content=rec_result.final_content),

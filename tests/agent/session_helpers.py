@@ -15,16 +15,9 @@ from nanobot.agent.model_presets import PresetCatalogLoader, PresetSnapshotLoade
 from nanobot.agent.model_runtime import ModelRuntimeResolver
 from nanobot.agent.subagent_status import SubagentStatus
 from nanobot.agent.tools.registry import ToolRegistry
+from nanobot.agent.turn_delivery import TurnDeliveryFactory
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.queue import MessageBus
-from nanobot.channels.delivery_router import (
-    CliDeliveryPolicy,
-    DefaultChannelDeliveryPolicy,
-    SessionDeliveryRouter,
-    TurnRouteAdmission,
-    TurnRoutePolicy,
-)
-from nanobot.channels.route_store import SessionRouteStore
 from nanobot.command import CommandRouter
 from nanobot.config.network import NetworkConfig
 from nanobot.config.schema import AgentDefaults, ModelPresetConfig, ToolsConfig
@@ -38,7 +31,6 @@ from nanobot.runtime_context import (
 )
 from nanobot.session.manager import SessionManager
 from nanobot.session.recovery import RecoveryAdmission
-from nanobot.session.webui_turns import WebuiTurnRoutePolicy
 from nanobot.triggers.local_store import LocalTriggerStore
 
 
@@ -50,33 +42,7 @@ class _LoopServices(TypedDict, total=False):
     hooks: list[AgentHook] | None
     recovery_admission: RecoveryAdmission | None
     runtime_model_publisher: Callable[[str, str | None], None]
-
-
-def attach_delivery_router(
-    bus: MessageBus,
-    *,
-    sessions: SessionManager | None = None,
-    route_store: SessionRouteStore | None = None,
-    route_policy: TurnRoutePolicy | None = None,
-    route_admission: TurnRouteAdmission | None = None,
-    include_webui: bool = True,
-) -> SessionDeliveryRouter:
-    """Attach (replacing any existing) ``SessionDeliveryRouter`` onto *bus* for integration tests."""
-    if isinstance(bus.delivery_port, SessionDeliveryRouter):
-        bus.delivery_port.disconnect()
-    policies = [CliDeliveryPolicy(), DefaultChannelDeliveryPolicy()]
-    if include_webui:
-        policies.insert(0, WebuiTurnRoutePolicy(sessions))
-    router = SessionDeliveryRouter(
-        bus,
-        route_store=route_store,
-        policies=policies,
-        route_policy=route_policy,
-        route_admission=route_admission,
-        legacy_session_metadata=sessions.state.peek_metadata if sessions is not None else None,
-    )
-    router.connect()
-    return router
+    turn_delivery_factory: TurnDeliveryFactory
 
 
 def make_agent_loop(
@@ -90,8 +56,6 @@ def make_agent_loop(
     max_tool_iterations: int | None = None, session_ttl_minutes: int = 0, timezone: str = "UTC",
     tools_config: ToolsConfig | None = None, tool_registry: ToolRegistry | None = None,
     context_builder: ContextBuilder | None = None, session_manager: SessionManager | None = None,
-    attach_delivery_router_to_bus: bool = True,
-    webui_delivery: bool = False,
     **services: Unpack[_LoopServices],
 ) -> AgentLoop:
     """Compose a test loop with an isolated workspace and no background idle scan."""
@@ -109,13 +73,10 @@ def make_agent_loop(
         provider_snapshot_loader=provider_snapshot_loader, preset_catalog_loader=preset_catalog_loader,
         preset_snapshot_loader=preset_snapshot_loader,
     )
-    sessions = session_manager if session_manager is not None else SessionManager(workspace)
-    if attach_delivery_router_to_bus and bus.delivery_port is None:
-        attach_delivery_router(bus, sessions=sessions if webui_delivery else None)
     return AgentLoop(
         bus=bus, runtime_resolver=runtime, settings=settings,
         context_builder=context_builder if context_builder is not None else ContextBuilder(workspace, timezone=timezone),
-        session_manager=sessions,
+        session_manager=session_manager if session_manager is not None else SessionManager(workspace),
         tool_registry=tool_registry if tool_registry is not None else ToolRegistry(),
         tools_config=tools_config if tools_config is not None else ToolsConfig(),
         network_config=NetworkConfig(), provider_snapshot_loader=provider_snapshot_loader, **services,

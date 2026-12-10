@@ -188,56 +188,43 @@ async def test_message_tool_workspace_media_restriction(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_message_tool_websocket_target_isolation(tmp_path) -> None:
-    from nanobot.bus.queue import MessageBus
-    from nanobot.channels.delivery_router import (
-        DefaultChannelDeliveryPolicy,
-        SessionDeliveryRouter,
-    )
-    from nanobot.session.webui_turns import WebuiTurnRoutePolicy
-
-    bus = MessageBus()
-    router = SessionDeliveryRouter(
-        bus,
-        policies=[WebuiTurnRoutePolicy(), DefaultChannelDeliveryPolicy()],
-    )
     conv = "550e8400-e29b-41d4-a716-446655440000"
     f = tmp_path / "doc.md"
     f.write_text("hello", encoding="utf-8")
 
-    with router.connected():
-        # Websocket context rejects mismatched explicit websocket chat_id.
-        tool, sent = _make_tool(bus=bus)
-        with request_context(RequestContext(channel="websocket", chat_id=conv, metadata={})):
-            result = await tool.execute(
-                content="see file",
-                channel="websocket",
-                chat_id="anon-deadbeefcafe",
-                media=[str(f)],
-            )
-        assert result.startswith("Error: chat_id does not match")
-        assert sent == []
+    # Websocket context rejects mismatched explicit websocket chat_id.
+    tool, sent = _make_tool()
+    with request_context(RequestContext(channel="websocket", chat_id=conv, metadata={})):
+        result = await tool.execute(
+            content="see file",
+            channel="websocket",
+            chat_id="anon-deadbeefcafe",
+            media=[str(f)],
+        )
+    assert result.startswith("Error: chat_id does not match")
+    assert sent == []
 
-        # Websocket context allows explicit websocket chat_id matching current context.
-        tool, sent = _make_tool(bus=bus)
-        with request_context(RequestContext(channel="websocket", chat_id=conv, metadata={})):
-            result = await tool.execute(
-                content="see file",
-                channel="websocket",
-                chat_id=conv,
-                media=[str(f)],
-            )
-        assert result.startswith("Message sent")
-        assert sent[0].chat_id == conv
+    # Websocket context allows explicit websocket chat_id matching current context.
+    tool, sent = _make_tool()
+    with request_context(RequestContext(channel="websocket", chat_id=conv, metadata={})):
+        result = await tool.execute(
+            content="see file",
+            channel="websocket",
+            chat_id=conv,
+            media=[str(f)],
+        )
+    assert result.startswith("Message sent")
+    assert sent[0].chat_id == conv
 
-        # CLI context may target an explicit websocket chat_id.
-        tool, sent = _make_tool(bus=bus)
-        with request_context(RequestContext(channel="cli", chat_id="direct", metadata={})):
-            result = await tool.execute(
-                content="ping",
-                channel="websocket",
-                chat_id=conv,
-                media=[str(f)],
-            )
-        assert result.startswith("Message sent")
-        assert sent[0].channel == "websocket"
-        assert sent[0].chat_id == conv
+    # CLI context may target an explicit websocket chat_id.
+    tool, sent = _make_tool()
+    with request_context(RequestContext(channel="cli", chat_id="direct", metadata={})):
+        result = await tool.execute(
+            content="ping",
+            channel="websocket",
+            chat_id=conv,
+            media=[str(f)],
+        )
+    assert result.startswith("Message sent")
+    assert sent[0].channel == "websocket"
+    assert sent[0].chat_id == conv

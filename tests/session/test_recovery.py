@@ -335,24 +335,10 @@ async def test_followup_journal_and_restart_requeue(tmp_path: Path) -> None:
             "message_id": "source-message", "created_at_ms": 1, "expect_reply": False,
             "source_handle": "luma", "source_session_key": "websocket:source", "target_session_key": session.key,
         }} if cross_session else {"webui": True}
-        message = (
-            InboundMessage.for_session(
-                session_key=session.key,
-                content="/stop",
-                input_kind="session_message",
-                sender_id="session",
-                metadata=metadata,
-                input_role="user",
-            )
-            if cross_session
-            else InboundMessage(
-                channel="websocket",
-                sender_id="user",
-                chat_id="chat",
-                content="also check the logs",
-                metadata=metadata,
-                session_key_override=session.key,
-            )
+        message = InboundMessage(
+            channel="system" if cross_session else "websocket", sender_id="session" if cross_session else "user",
+            chat_id=session.key if cross_session else "chat", content="/stop" if cross_session else "also check the logs", metadata=metadata,
+            session_key_override=session.key, input_role="user" if cross_session else None,
         )
         followup_id = record_pending_followup(session, message)
         assert followup_id is not None
@@ -362,8 +348,8 @@ async def test_followup_journal_and_restart_requeue(tmp_path: Path) -> None:
         await coordinator.scan()
 
         queued = bus.inbound.get_nowait()
-        assert (queued.effective_input_kind, queued.content, queued.input_role, queued.timestamp) == (
-            message.effective_input_kind, message.content, message.input_role, message.timestamp,
+        assert (queued.channel, queued.content, queued.input_role, queued.timestamp) == (
+            message.channel, message.content, message.input_role, message.timestamp,
         ), cross_session
         assert queued.session_key == session.key
         assert queued.require_existing_session

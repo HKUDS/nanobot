@@ -48,12 +48,9 @@ from nanobot.utils.workspace_prompts import (
 )
 
 if TYPE_CHECKING:
-    from nanobot.agent.context import PersistedPromptContext
     from nanobot.agent.context_governance import MeasuredArchivePrefix
     from nanobot.agent.tools.registry import ToolRegistry
     from nanobot.utils.llm_runtime import LLMRuntime
-
-PromptContextResolver = Callable[["Session"], "PersistedPromptContext | tuple[str | None, Path | None]"]
 
 
 class MemoryStore:
@@ -730,7 +727,7 @@ class MemoryArchiver:
         store: MemoryStore,
         build_messages: Callable[..., list[dict[str, Any]]],
         get_tool_definitions: Callable[[], list[dict[str, Any]]],
-        resolve_prompt_context: PromptContextResolver | None = None,
+        resolve_prompt_context: Callable[[Session], tuple[str | None, Path | None]] | None = None,
     ) -> None:
         self.store = store
         self._build_messages = build_messages
@@ -1089,29 +1086,17 @@ class MemoryArchiver:
         history = await asyncio.to_thread(prefix.get_text_history)
         if not history:
             raise ArchiveError("Cannot replay the session prefix for archive")
-        channel: str | None = None
+        channel = session.key.split(":", 1)[0] if ":" in session.key else None
         workspace: Path | None = None
-        reply_format: str | None = None
         if self._resolve_prompt_context is not None:
-            resolved = self._resolve_prompt_context(session)
-            if isinstance(resolved, tuple):
-                channel, workspace = resolved
-            else:
-                channel = resolved.channel
-                workspace = resolved.workspace
-                reply_format = resolved.reply_format
-        elif ":" in session.key:
-            channel = session.key.split(":", 1)[0]
-        build_kwargs: dict[str, Any] = {
-            "history": history,
-            "current_message": None,
-            "channel": channel,
-            "session_summary": session_summary,
-            "workspace": workspace,
-        }
-        if reply_format is not None:
-            build_kwargs["reply_format"] = reply_format
-        history_messages = self._build_messages(**build_kwargs)
+            channel, workspace = self._resolve_prompt_context(session)
+        history_messages = self._build_messages(
+            history=history,
+            current_message=None,
+            channel=channel,
+            session_summary=session_summary,
+            workspace=workspace,
+        )
         tools = self._get_tool_definitions()
         return await self.archive(
             messages,
@@ -1133,13 +1118,12 @@ class Consolidator:
         sessions: SessionManager,
         build_messages: Callable[..., list[dict[str, Any]]],
         get_tool_definitions: Callable[[], list[dict[str, Any]]],
-        resolve_prompt_context: PromptContextResolver | None = None,
+        resolve_prompt_context: Callable[[Session], tuple[str | None, Path | None]] | None = None,
     ):
         self.store = store
         self.sessions = sessions
         self._build_messages = build_messages
         self._get_tool_definitions = get_tool_definitions
-        self._resolve_prompt_context = resolve_prompt_context
         self.archiver = MemoryArchiver(
             store=store,
             build_messages=build_messages,
@@ -1223,34 +1207,17 @@ class Consolidator:
     ) -> tuple[int, str]:
         """Estimate prompt size from the full replayable session history."""
         history = session.get_text_history()
-        channel: str | None = None
-        workspace: Path | None = None
-        reply_format: str | None = None
-        if self._resolve_prompt_context is not None:
-            resolved = self._resolve_prompt_context(session)
-            if isinstance(resolved, tuple):
-                channel, workspace = resolved
-            else:
-                channel = resolved.channel
-                workspace = resolved.workspace
-                reply_format = resolved.reply_format
-        elif ":" in session.key:
-            channel = session.key.split(":", 1)[0]
+        channel = session.key.split(":", 1)[0] if ":" in session.key else None
         summary = session_summary_from_metadata(
             session.metadata,
             fallback_last_active=session.updated_at,
         )
-        probe_kwargs: dict[str, Any] = {
-            "history": history,
-            "current_message": "[token-probe]",
-            "channel": channel,
-            "session_summary": summary,
-        }
-        if workspace is not None:
-            probe_kwargs["workspace"] = workspace
-        if reply_format is not None:
-            probe_kwargs["reply_format"] = reply_format
-        probe_messages = self._build_messages(**probe_kwargs)
+        probe_messages = self._build_messages(
+            history=history,
+            current_message="[token-probe]",
+            channel=channel,
+            session_summary=summary,
+        )
         return estimate_prompt_tokens_chain(
             runtime.provider,
             runtime.model,

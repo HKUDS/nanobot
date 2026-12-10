@@ -47,10 +47,7 @@ async def _send_restart_acknowledgement(channel, message, monkeypatch):
     reply = await cmd_restart(CommandContext(
         msg=message, session=None, key=message.session_key, raw=message.content, loop=agent,
     ))
-    await ChannelManager._send_once(
-        channel,
-        reply.to_outbound(message.channel, message.chat_id, base_metadata=message.metadata),
-    )
+    await ChannelManager._send_once(channel, reply)
     await asyncio.wait_for(restarted.wait(), 2)
 
 

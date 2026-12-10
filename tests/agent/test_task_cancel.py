@@ -766,11 +766,8 @@ class TestSubagentAnnounceSessionKey:
         await mgr._announce_result("sub-3", "label", "task", "result", origin, "ok")
         msg = await bus.consume_inbound()
         assert msg.session_key_override == "discord:333"
-        assert msg.session_key == "discord:333"
-        assert msg.effective_input_kind == "subagent_result"
-        assert msg.is_internal_input
-        assert msg.channel == ""
-        assert msg.chat_id == ""
+        assert msg.channel == "system"
+        assert msg.chat_id == "discord:333"
 
         # Spawn routes result to parent session
         mgr, bus = self._make_mgr()

@@ -126,17 +126,11 @@ class WorkspaceScopeResolver:
     def for_turn(
         self,
         *,
-        channel: str | None = None,
+        channel: str | None,
         message_metadata: Any,
         session_metadata: Any,
-        allow_custom_scope: bool | None = None,
     ) -> WorkspaceScope:
-        allowed = (
-            allow_custom_scope
-            if allow_custom_scope is not None
-            else channel == self.scoped_channel
-        )
-        if not allowed:
+        if channel != self.scoped_channel:
             return self.default()
         return resolve_effective_workspace_scope(
             message_metadata=message_metadata,
@@ -146,22 +140,9 @@ class WorkspaceScopeResolver:
             source_channel=channel,
         )
 
-    def persist_message_scope(
-        self,
-        session: Any,
-        msg: Any,
-        *,
-        allow_custom_scope: bool | None = None,
-    ) -> None:
-        allowed = (
-            allow_custom_scope
-            if allow_custom_scope is not None
-            else (
-                getattr(msg, "channel", None) == self.scoped_channel
-                and session.key.startswith(f"{self.scoped_channel}:")
-            )
-        )
-        if not allowed:
+    def persist_message_scope(self, session: Any, msg: Any) -> None:
+        if (getattr(msg, "channel", None) != self.scoped_channel
+                or not session.key.startswith(f"{self.scoped_channel}:")):
             return
         metadata = getattr(msg, "metadata", None)
         if not isinstance(metadata, dict):

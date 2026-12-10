@@ -5,7 +5,7 @@ import pytest
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.outbound_events import CommandResultEvent
 from nanobot.command.builtin import cmd_stop
-from nanobot.command.results import CommandReply, message_text
+from nanobot.command.results import message_text
 from nanobot.command.router import CommandContext
 
 
@@ -23,7 +23,6 @@ async def test_cmd_stop_feedback_by_channel(count, channel, metadata, expected):
     result = await cmd_stop(ctx)
 
     loop._cancel_active_tasks.assert_awaited_once_with(msg.session_key)
-    assert isinstance(result, CommandReply)
     assert result.content == ""
     assert isinstance(result.event, CommandResultEvent) and result.event.command == "/stop"
-    assert message_text(result) == expected
+    assert (result.channel, result.chat_id, message_text(result)) == (msg.channel, msg.chat_id, expected)

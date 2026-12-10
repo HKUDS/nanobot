@@ -9,9 +9,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from agent.session_helpers import attach_delivery_router, make_agent_loop
+from agent.session_helpers import make_agent_loop
 
 from nanobot.agent.loop import AgentLoop
+from nanobot.agent.turn_delivery import TurnDeliveryFactory
 from nanobot.bus.events import InboundMessage, OutboundMessage
 from nanobot.bus.outbound_events import SessionUpdatedEvent
 from nanobot.bus.queue import MessageBus
@@ -24,6 +25,7 @@ from nanobot.runtime_context import RUNTIME_CONTEXT_INPUT_META, public_history_m
 from nanobot.session.manager import SessionManager
 from nanobot.session.webui_turns import (
     WebuiTurnCoordinator,
+    WebuiTurnRoutePolicy,
     clear_websocket_turns,
     register_queued_websocket_turn_if_idle,
 )
@@ -96,10 +98,11 @@ async def _open_runtime(root: Path) -> AsyncIterator[_Runtime]:
     bus = MessageBus()
     sessions = SessionManager(workspace)
     provider = _Provider()
-    attach_delivery_router(bus, sessions=sessions)
+    routing = WebuiTurnRoutePolicy(sessions)
     loop = make_agent_loop(
         bus=bus, provider=provider, workspace=workspace,
         session_manager=sessions, model_presets={"default": ModelPresetConfig(model=provider.get_default_model())},
+        turn_delivery_factory=TurnDeliveryFactory(bus, route_policy=routing, route_admission=routing.admit),
     )
     manager = ChannelManager(
         config, bus, session_manager=sessions, webui_static_dist=False,
