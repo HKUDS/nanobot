@@ -15,12 +15,34 @@
 }
 
 .user-message-collapsible {
-  padding-bottom: 2.5rem;
+  padding-bottom: 1.25rem;
+}
+
+[data-user-text-bubble][data-user-message-collapsed="true"] .user-message-collapsible {
+  padding-bottom: 0.875rem;
 }
 
 .user-message-collapsible-masked {
-  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 2.75rem), transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 2.75rem), transparent 100%);
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    #000 0%,
+    #000 calc(100% - 2.5rem),
+    rgb(0 0 0 / 0.28) calc(100% - 0.75rem),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    #000 0%,
+    #000 calc(100% - 2.5rem),
+    rgb(0 0 0 / 0.28) calc(100% - 0.75rem),
+    transparent 100%
+  );
+}
+
+[data-user-text-bubble][data-user-message-collapsible="true"] {
+  --user-message-toggle-overhang: 12px;
+  --user-message-stack-height: 0px;
+  padding-bottom: calc(var(--user-message-toggle-overhang) - var(--user-message-stack-height));
 }
 
 [data-user-text-bubble][data-user-message-collapsed="true"] {
@@ -28,7 +50,49 @@
 }
 
 .user-message-toggle-bar {
-  bottom: var(--user-message-stack-height, 0px);
+  bottom: 0;
+}
+
+.user-message-toggle {
+  --user-message-toggle-shadow-color: 240 10% 16%;
+  border: 1px solid hsl(var(--foreground) / 0.2);
+  background-color: hsl(var(--background));
+  color: hsl(var(--foreground));
+  box-shadow:
+    inset 0 1px 0 hsl(0 0% 100% / 0.9),
+    0 1px 2px hsl(var(--user-message-toggle-shadow-color) / 0.1),
+    0 4px 10px -2px hsl(var(--user-message-toggle-shadow-color) / 0.18);
+}
+
+.dark .user-message-toggle {
+  --user-message-toggle-shadow-color: 240 12% 3%;
+  border-color: hsl(0 0% 100% / 0.2);
+  background-color: hsl(0 0% 27%);
+  color: hsl(var(--foreground));
+  box-shadow:
+    inset 0 1px 0 hsl(0 0% 100% / 0.12),
+    0 2px 8px -2px rgb(0 0 0 / 0.5),
+    0 1px 2px rgb(0 0 0 / 0.32);
+}
+
+@media (hover: hover) {
+  .user-message-toggle:hover {
+    border-color: hsl(var(--foreground) / 0.32);
+    background-color: hsl(var(--secondary));
+    box-shadow:
+      inset 0 1px 0 hsl(0 0% 100% / 0.92),
+      0 2px 4px hsl(var(--user-message-toggle-shadow-color) / 0.12),
+      0 6px 14px -3px hsl(var(--user-message-toggle-shadow-color) / 0.22);
+  }
+
+  .dark .user-message-toggle:hover {
+    border-color: hsl(0 0% 100% / 0.32);
+    background-color: hsl(0 0% 31%);
+    box-shadow:
+      inset 0 1px 0 hsl(0 0% 100% / 0.16),
+      0 3px 10px -2px rgb(0 0 0 / 0.58),
+      0 1px 3px rgb(0 0 0 / 0.38);
+  }
 }
 
 .user-message-stack {
@@ -101,11 +165,25 @@
   [data-user-text-bubble][data-user-message-collapsed="true"]:has([data-user-message-toggle]:hover) .user-message-stack-sheet-second {
     transform: translateY(2px);
   }
+  .user-message-toggle:hover .user-message-toggle-chevron {
+    transform: translateY(1px);
+  }
+  .user-message-toggle[aria-expanded="true"]:hover .user-message-toggle-chevron {
+    transform: rotate(180deg) translateY(1px);
+  }
 }
 
 @media (pointer: coarse) {
-  .user-message-collapsible {
-    padding-bottom: 3.25rem;
+  .user-message-toggle.touch-target {
+    min-height: 1.5rem;
+    min-width: 1.5rem;
+    height: 1.5rem;
+  }
+  .user-message-toggle.touch-target::before {
+    content: "";
+    position: absolute;
+    inset: -0.625rem -0.5rem;
+    border-radius: inherit;
   }
 }
 
@@ -117,10 +195,19 @@
   }
   [data-user-message-toggle] {
     border: 1px solid ButtonBorder;
+    background-color: ButtonFace;
+    color: ButtonText;
+    box-shadow: none;
   }
   .user-message-stack-sheet {
     border-color: CanvasText;
   }
+}
+
+html[data-custom-background] .user-message-toggle {
+  background-color: hsl(var(--popover) / 0.88);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
 }
 
 html[data-custom-background] .user-message-stack:not([data-temporary="true"]) .user-message-stack-sheet-first {

@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import {
+  ChevronDown,
   ChevronRight,
   CircleAlert,
   EditIcon,
@@ -494,7 +495,7 @@ const USER_MESSAGE_COLLAPSED_HEIGHT_RATIO = 0.38;
 const MIN_USER_MESSAGE_COLLAPSE_THRESHOLD_PX = 200;
 const MIN_USER_MESSAGE_COLLAPSED_BUBBLE_PX = 160;
 const MIN_USER_MESSAGE_COLLAPSED_TEXT_PX = 96;
-const DEFAULT_COLLAPSIBLE_PADDING_BOTTOM_PX = 40;
+const DEFAULT_COLLAPSIBLE_PADDING_BOTTOM_PX = 14;
 const COLLAPSE_SCROLL_TOP_INSET_PX = 48;
 
 interface UserTextCollapseLayout {
@@ -587,7 +588,8 @@ function UserTextBubble({
         setLayout(null);
         return;
       }
-      const collapsedPaddingY = content
+      const isBubbleCollapsed = currentBubble.parentElement?.hasAttribute("data-user-message-collapsed") ?? false;
+      const collapsedPaddingY = content && isBubbleCollapsed
         ? paddingTop + paddingBottom
         : paddingTop + DEFAULT_COLLAPSIBLE_PADDING_BOTTOM_PX;
       const targetBubbleHeight = Math.max(
@@ -698,7 +700,7 @@ function UserTextBubble({
           </div>
           <div
             data-user-message-toggle-bar
-            className="user-message-toggle-bar pointer-events-none absolute inset-x-0 z-[2] flex items-center justify-center px-3 pb-1.5 pt-1"
+            className="user-message-toggle-bar pointer-events-none absolute inset-x-0 z-[2] flex items-center justify-center"
           >
             <button
               type="button"
@@ -708,15 +710,23 @@ function UserTextBubble({
               aria-controls={contentId}
               onClick={toggleCollapsed}
               className={cn(
-                "pointer-events-auto touch-target inline-flex h-7 items-center rounded-full px-3.5",
-                "text-ui-label text-muted-foreground transition-colors",
-                "hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-foreground/[0.09]",
-                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "user-message-toggle pointer-events-auto touch-target relative inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-full ps-2.5 pe-2",
+                "text-ui-label transition-[color,background-color,border-color,box-shadow,transform] duration-150 motion-reduce:transition-none",
+                "motion-safe:active:scale-95",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
               )}
             >
               <BlurMorph contentKey={isCollapsed ? "expand" : "collapse"}>
                 {isCollapsed ? t("message.expandUserMessage") : t("message.collapseUserMessage")}
               </BlurMorph>
+              <ChevronDown
+                className={cn(
+                  "user-message-toggle-chevron h-3 w-3 shrink-0 transition-transform duration-200 motion-reduce:transition-none",
+                  !isCollapsed && "rotate-180",
+                )}
+                strokeWidth={2}
+                aria-hidden
+              />
             </button>
           </div>
         </>

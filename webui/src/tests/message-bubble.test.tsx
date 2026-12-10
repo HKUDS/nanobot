@@ -1118,23 +1118,29 @@ describe("MessageBubble", () => {
 
       const wrapper = container.querySelector("[data-user-text-bubble]")!;
       const toggle = screen.getByRole("button", { name: "Show more" });
+      const chevron = toggle.querySelector("svg");
       const clip = container.querySelector("[data-user-message-clip]") as HTMLElement;
       expect(wrapper).toHaveAttribute("data-user-message-collapsible", "true");
       expect(wrapper).toHaveAttribute("data-user-message-collapsed", "true");
       expect(toggle).toHaveAttribute("aria-expanded", "false");
       expect(toggle).toHaveAttribute("data-thread-disclosure", "");
       expect(toggle.getAttribute("aria-controls")).toBe(container.querySelector("[data-user-message-body]")?.id);
+      expect(chevron).toHaveAttribute("aria-hidden", "true");
+      expect(chevron).not.toHaveClass("rotate-180");
       expect(clip).toHaveClass("user-message-collapsible-masked");
       expect(clip.style.height).toBe("304px");
 
       fireEvent.click(toggle);
       expect(wrapper).not.toHaveAttribute("data-user-message-collapsed");
-      expect(screen.getByRole("button", { name: "Show less" })).toHaveAttribute("aria-expanded", "true");
+      const collapseToggle = screen.getByRole("button", { name: "Show less" });
+      expect(collapseToggle).toHaveAttribute("aria-expanded", "true");
+      expect(collapseToggle.querySelector("svg")).toHaveClass("rotate-180");
       expect(clip).not.toHaveClass("user-message-collapsible-masked");
       expect(clip.style.height).toBe("620px");
 
-      fireEvent.click(screen.getByRole("button", { name: "Show less" }));
+      fireEvent.click(collapseToggle);
       expect(wrapper).toHaveAttribute("data-user-message-collapsed", "true");
+      expect(toggle.querySelector("svg")).not.toHaveClass("rotate-180");
       expect(clip.style.height).toBe("304px");
 
       textHeight = 320;
