@@ -138,6 +138,29 @@ assert 'prompt_toolkit' not in sys.modules
     )
     assert gateway_result.returncode == 0, gateway_result.stderr
 
+    # 3) Version and gateway status answer without loading the agent runtime or HTTP clients.
+    inspect_script = """\
+import sys
+from typer.testing import CliRunner
+from nanobot.cli.commands import app
+
+runner = CliRunner()
+version = runner.invoke(app, ['--version'])
+assert version.exit_code == 0 and 'nanobot v' in version.stdout, version.output
+status = runner.invoke(app, ['--home', sys.argv[1], 'gateway', 'status'])
+assert status.exit_code == 0, status.output
+heavy = {'nanobot.cli.gateway_runtime', 'nanobot.agent.loop', 'nanobot.optional_features', 'httpx'}
+assert not heavy & set(sys.modules), sorted(heavy & set(sys.modules))
+"""
+    inspect_result = subprocess.run(
+        [sys.executable, "-c", inspect_script, str(tmp_path / "home")],
+        cwd=Path(__file__).parents[2],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert inspect_result.returncode == 0, inspect_result.stderr
+
 
 def test_installation_update_lock_and_recovery_gating(tmp_path, monkeypatch, capsys) -> None:
     # 1) Regular commands refuse dispatch during an active update.

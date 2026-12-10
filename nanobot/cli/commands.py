@@ -31,10 +31,8 @@ from rich.table import Table  # noqa: E402
 from rich.text import Text  # noqa: E402
 
 from nanobot import __logo__, __version__  # noqa: E402
-from nanobot import optional_features as feature_support  # noqa: E402
 from nanobot.cli.agent import agent  # noqa: E402
 from nanobot.cli.gateway import create_gateway_app  # noqa: E402
-from nanobot.cli.gateway_runtime import _run_gateway  # noqa: E402
 from nanobot.cli.log_control import _set_nanobot_logs  # noqa: E402
 from nanobot.cli.process_identity import set_cli_process_identity  # noqa: E402
 from nanobot.cli.provider import provider_app  # noqa: E402
@@ -71,6 +69,13 @@ def __getattr__(name: str) -> Any:
 
         return SafeFileHistory
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def _run_gateway(*args: Any, **kwargs: Any) -> None:
+    # Load the agent and channel runtime only for commands that start the gateway.
+    from nanobot.cli.gateway_runtime import _run_gateway as run_gateway
+
+    run_gateway(*args, **kwargs)
 
 
 class _DesktopAwareGroup(TyperGroup):
@@ -353,6 +358,8 @@ def _print_enable_options(
     channel_plugins: dict[str, Any],
     config: Config,
 ) -> None:
+    from nanobot import optional_features as feature_support
+
     table = Table(title="Available Features")
     table.add_column("Name", style="cyan")
     table.add_column("Type")
@@ -455,6 +462,7 @@ def channels_status(
     config: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
 ):
     """Show channel status."""
+    from nanobot import optional_features as feature_support
     from nanobot.channels.registry import discover_all
 
     _, loaded = _load_inspection_config(config=config)
@@ -512,6 +520,7 @@ def plugins_list(
     config_path: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
 ):
     """List optional nanobot features."""
+    from nanobot import optional_features as feature_support
     from nanobot.channels.registry import discover_plugins
     from nanobot.config.loader import load_config, set_config_path
 
@@ -534,6 +543,7 @@ def plugins_enable(
     logs: bool = typer.Option(False, "--logs/--no-logs", help="Show optional package install logs"),
 ):
     """Enable a nanobot feature."""
+    from nanobot import optional_features as feature_support
     from nanobot.config.loader import get_config_path, set_config_path
 
     config_path, _ = resolve_launch_selectors(config_path, None)
@@ -563,6 +573,7 @@ def plugins_disable(
     config_path: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
 ):
     """Disable a nanobot channel feature."""
+    from nanobot import optional_features as feature_support
     from nanobot.config.loader import get_config_path, set_config_path
 
     config_path, _ = resolve_launch_selectors(config_path, None)
