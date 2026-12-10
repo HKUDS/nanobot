@@ -259,16 +259,22 @@ function FileChangesCardItem({
             {action}
           </span>
         ) : null}
-        <span className="min-w-0 flex-1 truncate font-mono text-[12px] tracking-[-0.01em]" title={path}>
-          {edit.pending && !edit.path ? (
-            <span className="font-sans text-muted-foreground">{t("message.fileEditPreparing")}</span>
-          ) : (
-            <>
-              {directory ? <span className="text-muted-foreground/80">{directory}</span> : null}
-              <span className="font-medium text-foreground/90">{name}</span>
-            </>
-          )}
-        </span>
+        <HoverHint
+          content={path}
+          enabled={Boolean(path)}
+          contentClassName="font-mono text-[11.5px] leading-snug"
+        >
+          <span className="min-w-0 flex-1 truncate font-mono text-[12px] tracking-[-0.01em]">
+            {edit.pending && !edit.path ? (
+              <span className="font-sans text-muted-foreground">{t("message.fileEditPreparing")}</span>
+            ) : (
+              <>
+                {directory ? <span className="text-muted-foreground/80">{directory}</span> : null}
+                <span className="font-medium text-foreground/90">{name}</span>
+              </>
+            )}
+          </span>
+        </HoverHint>
         {hasStats ? (
           <span className="shrink-0 text-[11.5px] font-medium">
             <DiffPair added={edit.added} deleted={edit.deleted} live={edit.live} />
@@ -349,12 +355,13 @@ function FileEditTimelineRow({
 
   return (
     <ActivityStep
-      icon={fileIconForPath(path)}
-      markerLabel={action}
+      showMarker={false}
       active={editing}
       tone={edit.status === "error" ? "error" : editing ? "active" : "success"}
+      className="text-[12px]"
       ariaLabel={formatActivityTarget(t, action, edit.path)}
       label={action}
+      labelClassName={edit.status === "error" ? "font-normal text-destructive/85" : "font-normal text-muted-foreground"}
       target={edit.pending && !edit.path ? t("message.fileEditPreparing") : (
         <FileReferenceChip
           path={edit.path}
@@ -366,7 +373,7 @@ function FileEditTimelineRow({
           active={editing}
           className="min-w-0 max-w-full"
           truncateFromStart
-          textClassName="font-mono text-[11.5px]"
+          textClassName="font-mono text-[11.5px] text-foreground/85"
           testId="activity-file-reference"
         />
       )}

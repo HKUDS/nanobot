@@ -19,8 +19,6 @@
   --traj-stopped: var(--inline-token-highlight);    /* #AD450B */
   --traj-error: hsl(var(--destructive));
   --traj-halo: hsl(var(--background));
-  --traj-row-hover: hsl(var(--accent) / 0.75);
-  --traj-trigger-hover: hsl(var(--accent));
 }
 
 .dark .activity-shell {
@@ -41,11 +39,7 @@ html[data-custom-background] .activity-shell {
 
 .activity-shell-trigger {
   background-color: transparent;
-  transition: background-color 140ms ease-out, color 140ms ease-out;
-}
-
-.activity-shell-trigger:hover {
-  background-color: var(--traj-trigger-hover);
+  transition: color 140ms ease-out;
 }
 
 .trajectory-rail-layer {
@@ -58,11 +52,7 @@ html[data-custom-background] .activity-shell {
 }
 
 .trajectory-row-line {
-  transition: background-color 110ms ease-out;
-}
-
-.trajectory-row-line:hover {
-  background-color: var(--traj-row-hover);
+  background-color: transparent;
 }
 
 .trajectory-shell-scrollport {
@@ -159,12 +149,13 @@ html[data-custom-background] .trajectory-inline-diff {
 
 /* Frameless in-place thought prose unfolding directly along the ○ git rail (zero card box / second border). */
 .trajectory-thought-prose {
-  color: hsl(var(--muted-foreground));
+  color: hsl(var(--muted-foreground) / 0.8);
 }
 
 .trajectory-thought-prose .markdown-content {
+  font-family: inherit;
   font-size: 12px;
-  line-height: 1.62;
+  line-height: 20px;
   color: inherit;
 }
 
@@ -257,8 +248,7 @@ html[data-custom-background] .trajectory-inline-diff {
   border-radius: 0;
 }
 
-[data-testid="latest-activity-wheel"] .activity-step-row:hover,
-[data-testid="latest-activity-wheel"] .trajectory-row-line:hover {
+[data-testid="latest-activity-wheel"] .activity-step-row:hover {
   background-color: transparent;
 }
 

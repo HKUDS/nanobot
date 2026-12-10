@@ -7,7 +7,7 @@ import { splitFilePath } from "@/components/FileReferenceChip";
 import { MarkdownText } from "@/components/MarkdownText";
 import { DisclosureContent } from "@/components/ui/disclosure";
 import { formControlFocusClassName } from "@/components/ui/form-control";
-import { HoverHint, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { HoverHint } from "@/components/ui/tooltip";
 import { useLogoFallback } from "@/hooks/useLogoFallback";
 import { ArrowUpRight, Check, ChevronRight, Copy, ExternalLink, Terminal } from "@/icons";
 import { hasRenderableFileDiff } from "@/lib/file-diff";
@@ -261,8 +261,7 @@ function CommitRowLine({
   trailing?: ReactNode;
   onClick?: () => void;
 }) {
-  const lineRef = useRef<HTMLDivElement>(null);
-  const [hintOpen, setHintOpen] = useState(false);
+  const textGroupRef = useRef<HTMLSpanElement>(null);
   const hasTarget = target !== undefined && target !== null && target !== "";
   const hasAside = aside !== undefined && aside !== null && aside !== "";
   const textTooltip = tooltip
@@ -270,9 +269,15 @@ function CommitRowLine({
       ? [action, typeof target === "string" ? target : "", typeof aside === "string" ? aside : ""].filter(Boolean).join("\n")
       : undefined);
 
+  const isTruncated = useCallback(() => {
+    const container = textGroupRef.current;
+    if (!container) return false;
+    return Array.from(container.querySelectorAll<HTMLElement>(".truncate"))
+      .some((el) => el.scrollWidth > el.clientWidth);
+  }, []);
+
   const row = (
     <div
-      ref={lineRef}
       data-trajectory-anchor={anchorIndex}
       data-testid="activity-line"
       onClick={onClick}
@@ -286,7 +291,7 @@ function CommitRowLine({
           {prefix}
         </span>
       ) : null}
-      <span className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden whitespace-nowrap">
+      <span ref={textGroupRef} className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden whitespace-nowrap">
         <span
           data-sheen-text={active && typeof action === "string" ? action : undefined}
           className={cn(
@@ -342,24 +347,13 @@ function CommitRowLine({
   if (!textTooltip) return row;
 
   return (
-    <TooltipProvider>
-      <Tooltip
-        open={hintOpen}
-        onOpenChange={(open) => {
-          const truncated = Array.from(lineRef.current?.querySelectorAll<HTMLElement>(".truncate") ?? [])
-            .some((el) => el.scrollWidth > el.clientWidth);
-          setHintOpen(open && (truncated || tooltip !== undefined));
-        }}
-      >
-        <TooltipTrigger asChild>{row}</TooltipTrigger>
-        <TooltipContent
-          side="top"
-          className="max-w-[min(34rem,calc(100vw-2rem))] whitespace-pre-wrap break-words font-mono text-[11.5px] leading-relaxed"
-        >
-          {textTooltip}
-        </TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
+    <HoverHint
+      content={textTooltip}
+      shouldOpen={tooltip !== undefined ? undefined : isTruncated}
+      contentClassName="max-w-[min(34rem,calc(100vw-2rem))] font-mono text-[11.5px] leading-relaxed"
+    >
+      {row}
+    </HoverHint>
   );
 }
 
@@ -475,17 +469,22 @@ function TrajectoryRowItem({
         {run.sources.length > 0 ? (
           <div className="mb-1 ms-1.5 mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5">
             {run.sources.map((source) => (
-              <a
+              <HoverHint
                 key={source.href}
-                href={source.href}
-                target="_blank"
-                rel="noreferrer noopener"
-                title={source.href}
-                className="group/link inline-flex max-w-[22rem] items-center gap-0.5 text-[12px] font-normal leading-5 text-muted-foreground transition-colors hover:text-content-link hover:underline hover:underline-offset-2"
+                content={source.href}
+                enabled={Boolean(source.href)}
+                contentClassName="font-mono text-[11.5px] leading-snug"
               >
-                <span className="truncate">{source.title || source.host}</span>
-                <ArrowUpRight className="h-3 w-3 shrink-0 opacity-55 transition-opacity group-hover/link:opacity-95" aria-hidden />
-              </a>
+                <a
+                  href={source.href}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className="group/link inline-flex max-w-[22rem] items-center gap-0.5 text-[12px] font-normal leading-5 text-muted-foreground transition-colors hover:text-content-link hover:underline hover:underline-offset-2"
+                >
+                  <span className="truncate">{source.title || source.host}</span>
+                  <ArrowUpRight className="h-3 w-3 shrink-0 opacity-55 transition-opacity group-hover/link:opacity-95" aria-hidden />
+                </a>
+              </HoverHint>
             ))}
           </div>
         ) : null}
@@ -586,16 +585,21 @@ function TrajectoryRowItem({
         >
           {webActionLabel}
         </span>
-        <a
-          href={trace.url}
-          target="_blank"
-          rel="noreferrer noopener"
-          title={trace.url}
-          className="group/link inline-flex min-w-0 max-w-full items-center gap-0.5 text-[12px] font-normal leading-5 text-foreground/85 transition-colors hover:text-content-link hover:underline hover:underline-offset-2"
+        <HoverHint
+          content={trace.url}
+          enabled={Boolean(trace.url)}
+          contentClassName="font-mono text-[11.5px] leading-snug"
         >
-          <span className="truncate">{webLinkText}</span>
-          <ArrowUpRight className="h-3 w-3 shrink-0 text-muted-foreground/55 transition-colors group-hover/link:text-content-link" aria-hidden />
-        </a>
+          <a
+            href={trace.url}
+            target="_blank"
+            rel="noreferrer noopener"
+            className="group/link inline-flex min-w-0 max-w-full items-center gap-0.5 text-[12px] font-normal leading-5 text-foreground/85 transition-colors hover:text-content-link hover:underline hover:underline-offset-2"
+          >
+            <span className="truncate">{webLinkText}</span>
+            <ArrowUpRight className="h-3 w-3 shrink-0 text-muted-foreground/55 transition-colors group-hover/link:text-content-link" aria-hidden />
+          </a>
+        </HoverHint>
       </div>
     );
   }
@@ -624,10 +628,16 @@ function splitThoughtLead(trimmed: string): { lead?: string; body: string } {
   return { lead, body };
 }
 
+const MAX_INLINE_THOUGHT_HEIGHT_PX = 240;
+const COLLAPSED_THOUGHT_HEIGHT_PX = 20;
+
 /**
  * Frameless in-place thought view attached directly to a ○ reasoning node:
- * reuses the exact same DisclosureContent expand/collapse motion and right chevron
- * rotation as file-edit diffs, with zero card box and zero duplicate left border.
+ * - When a thought opens with a concise lead line + body, keeps the lead on row 1
+ *   and smoothly unfolds the body via DisclosureContent.
+ * - When a thought has no separate lead line (single paragraph / long opening line),
+ *   unfolds directly in place on row 1 with no placeholder "Thinking" heading and
+ *   uses the shared `.expandable-text` ease-out height transition in both directions.
  */
 function TrajectoryReasoningRow({
   anchorIndex,
@@ -646,38 +656,147 @@ function TrajectoryReasoningRow({
   const id = useId();
   const [open, setOpen] = useState(false);
   const [closing, setClosing] = useState(false);
+  const previewRef = useRef<HTMLSpanElement>(null);
+  const inlineBoxRef = useRef<HTMLDivElement>(null);
+  const animFromHeightRef = useRef<number | null>(null);
+  const collapsedHeightRef = useRef<number>(COLLAPSED_THOUGHT_HEIGHT_PX);
   const trimmed = text.trim();
   const preview = compactReasoningPreview(trimmed)
     || (streaming ? t("message.reasoningStreaming", { defaultValue: "Thinking" }) : t("message.reasoning", { defaultValue: "Thinking" }));
   const canExpand = trimmed.length > 0 && (trimmed.includes("\n") || trimmed.length > 56);
   const { lead, body } = useMemo(() => splitThoughtLead(trimmed), [trimmed]);
-  const openHeading = lead
-    ? compactReasoningPreview(lead)
-    : t("message.reasoning", { defaultValue: "Thinking" });
+  const openLead = lead ? compactReasoningPreview(lead) : "";
+  const hasSplitLead = Boolean(openLead);
+  const inlineMounted = canExpand && !hasSplitLead && (open || closing);
 
   const release = useCallback(() => {
     setClosing(false);
     requestAnimationFrame(onLayoutChange);
   }, [onLayoutChange]);
 
+  useLayoutEffect(() => {
+    if (!inlineMounted) return;
+    const el = inlineBoxRef.current;
+    const fromH = animFromHeightRef.current;
+    animFromHeightRef.current = null;
+    if (!el || fromH === null) return;
+
+    const reducedMotion = typeof window.matchMedia === "function"
+      && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reducedMotion) {
+      el.style.height = "";
+      el.style.overflowY = "";
+      if (!open) release();
+      return;
+    }
+
+    let targetH: number;
+    if (open) {
+      el.style.transition = "none";
+      el.style.height = "auto";
+      targetH = Math.min(MAX_INLINE_THOUGHT_HEIGHT_PX, el.scrollHeight);
+    } else {
+      targetH = collapsedHeightRef.current;
+    }
+
+    if (!targetH || Math.abs(targetH - fromH) <= 1) {
+      el.style.transition = "";
+      el.style.height = "";
+      el.style.overflowY = "";
+      if (!open) release();
+      return;
+    }
+
+    el.style.transition = "none";
+    el.style.height = `${fromH}px`;
+    el.style.overflowY = "hidden";
+    void el.offsetHeight;
+    el.style.transition = "";
+    el.style.height = `${targetH}px`;
+
+    const animations = el.getAnimations?.() ?? [];
+    if (!animations.length) {
+      if (open) {
+        el.style.height = "";
+        el.style.overflowY = "";
+      } else {
+        release();
+      }
+      return;
+    }
+
+    let cancelled = false;
+    void Promise.allSettled(animations.map((animation) => animation.finished)).then(() => {
+      if (cancelled) return;
+      if (open) {
+        el.style.height = "";
+        el.style.overflowY = "";
+        requestAnimationFrame(onLayoutChange);
+      } else {
+        // Keep height clamped at collapsedHeight until React unmounts the closing container
+        // so there is never a 1-frame flash back to full height before switching to the preview.
+        release();
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [inlineMounted, open, onLayoutChange, release]);
+
   const toggle = () => {
     if (!canExpand) return;
+    if (!hasSplitLead) {
+      if (!open) {
+        const currentH = inlineBoxRef.current?.getBoundingClientRect().height
+          || previewRef.current?.getBoundingClientRect().height
+          || COLLAPSED_THOUGHT_HEIGHT_PX;
+        if (!closing && previewRef.current) {
+          const measured = previewRef.current.getBoundingClientRect().height;
+          if (measured > 0) collapsedHeightRef.current = measured;
+        }
+        animFromHeightRef.current = currentH;
+        setClosing(false);
+        setOpen(true);
+      } else {
+        const currentH = inlineBoxRef.current?.getBoundingClientRect().height
+          || collapsedHeightRef.current;
+        animFromHeightRef.current = currentH;
+        setClosing(true);
+        setOpen(false);
+      }
+      requestAnimationFrame(onLayoutChange);
+      return;
+    }
     setClosing(open);
     setOpen((v) => !v);
     requestAnimationFrame(onLayoutChange);
   };
 
+  const handleRowClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (!canExpand) return;
+    if (inlineMounted && open) {
+      const target = event.target as Element | null;
+      if (target?.closest("a, button")) return;
+      if (window.getSelection()?.toString()) return;
+    }
+    toggle();
+  };
+
   return (
-    <div className="min-w-0">
-      <div
+    <div className="relative min-w-0">
+      <span
+        aria-hidden
         data-trajectory-anchor={anchorIndex}
+        className="pointer-events-none absolute start-0 top-0 h-[26px] w-0"
+      />
+      <div
         data-testid="trajectory-reasoning-row"
         data-thread-disclosure={canExpand ? "" : undefined}
         role={canExpand ? "button" : undefined}
         tabIndex={canExpand ? 0 : undefined}
         aria-expanded={canExpand ? open : undefined}
         aria-controls={canExpand ? id : undefined}
-        onClick={canExpand ? toggle : undefined}
+        onClick={canExpand ? handleRowClick : undefined}
         onKeyDown={canExpand ? (event) => {
           if (event.key === "Enter" || event.key === " ") {
             event.preventDefault();
@@ -685,25 +804,47 @@ function TrajectoryReasoningRow({
           }
         } : undefined}
         className={cn(
-          "trajectory-row-line group/thought flex min-h-[26px] min-w-0 items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[12px] leading-5",
+          "trajectory-row-line group/thought flex min-h-[26px] min-w-0 gap-1.5 rounded-md px-1.5 py-0.5 text-[12px] leading-5",
+          inlineMounted ? "items-start" : "items-center",
           canExpand && "cursor-pointer",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         )}
       >
-        <span
-          data-sheen-text={streaming ? preview : undefined}
-          className={cn(
-            "block min-w-0 flex-1 truncate font-normal leading-5",
-            streaming ? "streaming-text-sheen" : "text-muted-foreground/80",
-          )}
-        >
-          {open ? openHeading : preview}
-        </span>
+        {inlineMounted ? (
+          <div
+            ref={inlineBoxRef}
+            id={id}
+            data-testid="trajectory-thought-drawer"
+            data-state={open ? "open" : "closed"}
+            className="expandable-text trajectory-thought-prose trajectory-scrollport max-h-60 min-w-0 flex-1 overflow-y-auto pt-px"
+          >
+            <MarkdownText
+              className="text-[12px] leading-5 [&_li]:my-0.5 [&_ol]:my-1 [&_p]:my-1 [&_ul]:my-1"
+              streaming={streaming}
+              onOpenFilePreview={onOpenFilePreview}
+            >
+              {body}
+            </MarkdownText>
+          </div>
+        ) : (
+          <span
+            ref={previewRef}
+            data-sheen-text={streaming ? preview : undefined}
+            className={cn(
+              "block min-w-0 flex-1 truncate font-normal leading-5 transition-colors duration-150",
+              streaming ? "streaming-text-sheen" : "text-muted-foreground/80",
+              canExpand && !streaming && "group-hover/thought:text-foreground/90",
+            )}
+          >
+            {open && hasSplitLead ? openLead : preview}
+          </span>
+        )}
         {canExpand ? (
           <ChevronRight
             data-testid="trajectory-thought-toggle"
             className={cn(
               "h-3 w-3 shrink-0 text-muted-foreground/55 transition-transform duration-200 motion-reduce:transition-none",
+              inlineMounted && "mt-[5px]",
               "group-hover/thought:text-foreground/80",
               open && "rotate-90 text-foreground/75",
             )}
@@ -711,7 +852,7 @@ function TrajectoryReasoningRow({
           />
         ) : null}
       </div>
-      {canExpand ? (
+      {canExpand && hasSplitLead ? (
         <DisclosureContent id={id} open={open} onExitComplete={release}>
           {(open || closing) ? (
             <div
@@ -719,7 +860,7 @@ function TrajectoryReasoningRow({
               className="trajectory-thought-prose trajectory-scrollport max-h-60 overflow-y-auto px-1.5 pb-1 pt-0.5"
             >
               <MarkdownText
-                className="text-[12px] leading-[1.6] [&_li]:my-0.5 [&_ol]:my-1 [&_p]:my-1 [&_ul]:my-1"
+                className="text-[12px] leading-5 [&_li]:my-0.5 [&_ol]:my-1 [&_p]:my-1 [&_ul]:my-1"
                 streaming={streaming}
                 onOpenFilePreview={onOpenFilePreview}
               >
@@ -863,19 +1004,35 @@ function TrajectoryFileReadRow({
           {presentation.label}
         </span>
         {only ? (
-          <button
-            type="button"
-            disabled={!onOpenFilePreview}
-            onClick={() => onOpenFilePreview?.(only.fullPath)}
-            title={only.fullPath}
-            className={cn(
-              "min-w-0 truncate text-left text-[12px] font-normal leading-5 text-muted-foreground transition-colors",
-              onOpenFilePreview && "cursor-pointer hover:text-foreground",
-            )}
+          <HoverHint
+            content={only.fullPath}
+            enabled={Boolean(only.fullPath)}
+            contentClassName="font-mono text-[11.5px] leading-snug"
           >
-            {only.directory ? <span className="text-muted-foreground/70">{only.directory}</span> : null}
-            <span className="text-foreground/85">{only.name}</span>
-          </button>
+            {onOpenFilePreview ? (
+              <button
+                type="button"
+                onClick={() => onOpenFilePreview(only.fullPath)}
+                className="group/file min-w-0 cursor-pointer truncate text-left text-[12px] font-normal leading-5 text-muted-foreground transition-colors"
+              >
+                {only.directory ? (
+                  <span className="text-muted-foreground/70 transition-colors duration-150 group-hover/file:text-muted-foreground">
+                    {only.directory}
+                  </span>
+                ) : null}
+                <span className="text-foreground/85 transition-colors duration-150 group-hover/file:text-foreground">
+                  {only.name}
+                </span>
+              </button>
+            ) : (
+              <span className="min-w-0 truncate text-left text-[12px] font-normal leading-5 text-muted-foreground">
+                {only.directory ? (
+                  <span className="text-muted-foreground/70">{only.directory}</span>
+                ) : null}
+                <span className="text-foreground/85">{only.name}</span>
+              </span>
+            )}
+          </HoverHint>
         ) : null}
       </div>
     );
@@ -936,19 +1093,26 @@ function TrajectoryFileReadRow({
       </span>
       <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
         {visibleFiles.map((file) => (
-          <button
+          <HoverHint
             key={file.fullPath}
-            type="button"
-            disabled={!onOpenFilePreview}
-            onClick={() => onOpenFilePreview?.(file.fullPath)}
-            title={file.fullPath}
-            className={cn(
-              "max-w-[14rem] shrink-0 truncate rounded-mark bg-foreground/[0.045] px-1.5 py-px text-[12px] font-normal leading-4 text-foreground/85 transition-colors",
-              onOpenFilePreview && "cursor-pointer hover:bg-foreground/[0.08] hover:text-foreground",
-            )}
+            content={file.fullPath}
+            enabled={Boolean(file.fullPath)}
+            contentClassName="font-mono text-[11.5px] leading-snug"
           >
-            {file.name}
-          </button>
+            {onOpenFilePreview ? (
+              <button
+                type="button"
+                onClick={() => onOpenFilePreview(file.fullPath)}
+                className="max-w-[14rem] shrink-0 cursor-pointer truncate rounded-mark bg-foreground/[0.045] px-1.5 py-px text-[12px] font-normal leading-4 text-foreground/85 transition-colors hover:bg-foreground/[0.08] hover:text-foreground"
+              >
+                {file.name}
+              </button>
+            ) : (
+              <span className="max-w-[14rem] shrink-0 truncate rounded-mark bg-foreground/[0.045] px-1.5 py-px text-[12px] font-normal leading-4 text-foreground/85">
+                {file.name}
+              </span>
+            )}
+          </HoverHint>
         ))}
         {hiddenCount > 0 ? (
           <div
@@ -1137,12 +1301,12 @@ function TrajectoryMiniTerminalRow({
         <span
           aria-hidden
           className={cn(
-            "shrink-0 select-none font-mono text-[11.5px] font-normal leading-5",
+            "shrink-0 select-none font-mono text-[11.5px] font-normal leading-5 transition-colors duration-150",
             error
               ? "text-destructive/80"
               : active
                 ? "text-[var(--traj-active)]"
-                : "text-muted-foreground/60",
+                : cn("text-muted-foreground/60", canExpand && "group-hover/term:text-muted-foreground"),
           )}
         >
           $
@@ -1151,9 +1315,11 @@ function TrajectoryMiniTerminalRow({
           ref={commandRef}
           data-sheen-text={active && !prefixVerb ? command : undefined}
           className={cn(
-            "block min-w-0 flex-1 truncate font-mono text-[11.5px] font-normal leading-5 tracking-[-0.01em]",
+            "block min-w-0 flex-1 truncate font-mono text-[11.5px] font-normal leading-5 tracking-[-0.01em] transition-colors duration-150",
             active && !prefixVerb && "streaming-text-sheen",
-            error ? "text-destructive/85" : "text-foreground/85",
+            error
+              ? "text-destructive/85"
+              : cn("text-foreground/85", canExpand && "group-hover/term:text-foreground"),
           )}
         >
           {command}
@@ -1181,7 +1347,7 @@ function TrajectoryMiniTerminalRow({
             onClick={(event) => void copyCmd(event)}
             aria-label={t("message.agentActivity.copyCommand", { defaultValue: "Copy command" })}
             className={cn(
-              "shrink-0 rounded-mark p-0.5 text-muted-foreground/60 transition-opacity hover:bg-foreground/[0.06] hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "shrink-0 rounded-mark p-0.5 text-muted-foreground/60 transition-[color,opacity] duration-150 hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               open || copied ? "opacity-100" : "opacity-0 group-hover/term:opacity-100",
             )}
           >
@@ -1357,67 +1523,89 @@ function TrajectorySubagentRow({
     canOpenSheet ? t("message.agentActivity.viewSubtaskDetail", { defaultValue: "Open subtask thread" }) : "",
   ].filter(Boolean).join(" ");
 
+  const rowBody = (
+    <>
+      <span
+        className="inline-flex shrink-0 items-center"
+        style={{ color: branchTint }}
+      >
+        <NanoSubagentIcon active={taskRunning} className="h-3.5 w-3.5" />
+      </span>
+      {labelText ? (
+        <>
+          <span className="sr-only">{presentation.label}</span>
+          <span
+            data-sheen-text={taskRunning ? labelText : undefined}
+            className={cn(
+              "min-w-0 truncate font-normal leading-5 transition-colors",
+              taskRunning && "streaming-text-sheen",
+              isError
+                ? "text-destructive/85"
+                : row.kind === "subagent-merge"
+                  ? "text-muted-foreground"
+                  : "text-foreground/85",
+              canOpenSheet && "group-hover/sub:text-foreground",
+            )}
+          >
+            {labelText}
+          </span>
+        </>
+      ) : (
+        <span
+          data-sheen-text={taskRunning ? presentation.label : undefined}
+          className={cn(
+            "block min-w-0 truncate font-normal leading-5 transition-colors duration-150",
+            taskRunning && "streaming-text-sheen",
+            isError ? "text-destructive/85" : "text-foreground/85",
+            canOpenSheet && !isError && "group-hover/sub:text-foreground",
+          )}
+        >
+          {presentation.label}
+        </span>
+      )}
+      {elapsedLabel ? (
+        <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground/70">
+          {elapsedLabel}
+        </span>
+      ) : null}
+    </>
+  );
+
   return (
     <div
       data-trajectory-anchor={anchorIndex}
       data-testid="trajectory-subagent-row"
       className="trajectory-row-line group/sub flex min-h-[26px] min-w-0 items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[12px] leading-5"
     >
-      <button
-        ref={buttonRef}
-        type="button"
-        disabled={!canOpenSheet}
-        data-subagent-id={matchedTask?.task_id}
-        title={accessibleTitle || undefined}
-        onClick={handleRowClick}
-        className={cn(
-          "flex min-w-0 flex-1 items-center gap-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          canOpenSheet && "cursor-pointer",
-        )}
-      >
-        <span
-          className="inline-flex shrink-0 items-center"
-          style={{ color: branchTint }}
+      {canOpenSheet ? (
+        <HoverHint
+          content={accessibleTitle}
+          enabled={Boolean(accessibleTitle)}
+          triggerRef={buttonRef}
         >
-          <NanoSubagentIcon active={taskRunning} className="h-3.5 w-3.5" />
-        </span>
-        {labelText ? (
-          <>
-            <span className="sr-only">{presentation.label}</span>
-            <span
-              data-sheen-text={taskRunning ? labelText : undefined}
-              className={cn(
-                "min-w-0 truncate font-normal leading-5 transition-colors",
-                taskRunning && "streaming-text-sheen",
-                isError
-                  ? "text-destructive/85"
-                  : row.kind === "subagent-merge"
-                    ? "text-muted-foreground"
-                    : "text-foreground/85",
-                canOpenSheet && "group-hover/sub:text-foreground",
-              )}
-            >
-              {labelText}
-            </span>
-          </>
-        ) : (
-          <span
-            data-sheen-text={taskRunning ? presentation.label : undefined}
-            className={cn(
-              "block min-w-0 truncate font-normal leading-5",
-              taskRunning && "streaming-text-sheen",
-              isError ? "text-destructive/85" : "text-foreground/85",
-            )}
+          <button
+            type="button"
+            data-subagent-id={matchedTask?.task_id}
+            aria-label={accessibleTitle || undefined}
+            onClick={handleRowClick}
+            className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            {presentation.label}
+            {rowBody}
+          </button>
+        </HoverHint>
+      ) : (
+        <HoverHint
+          content={accessibleTitle}
+          enabled={Boolean(accessibleTitle)}
+        >
+          <span
+            data-subagent-id={matchedTask?.task_id}
+            className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+          >
+            {rowBody}
           </span>
-        )}
-        {elapsedLabel ? (
-          <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground/70">
-            {elapsedLabel}
-          </span>
-        ) : null}
-      </button>
+        </HoverHint>
+      )}
 
       {matchedTask && taskRunning && subagents?.onStopTask ? (
         <button
@@ -1517,20 +1705,41 @@ function TrajectoryFileEditRow({
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         )}
       >
-        <span
-          data-testid={edit.path ? "activity-file-reference" : undefined}
-          className="min-w-0 flex-1 truncate text-[12px] font-normal leading-5"
-          title={path}
+        <HoverHint
+          content={path}
+          enabled={Boolean(path)}
+          contentClassName="font-mono text-[11.5px] leading-snug"
         >
-          {edit.pending && !edit.path ? (
-            <span className="text-muted-foreground">{t("message.fileEditPreparing")}</span>
-          ) : (
-            <>
-              {directory ? <span className="text-muted-foreground/70">{directory}</span> : null}
-              <span className="text-foreground/85">{name}</span>
-            </>
-          )}
-        </span>
+          <span
+            data-testid={edit.path ? "activity-file-reference" : undefined}
+            className="min-w-0 flex-1 truncate text-[12px] font-normal leading-5"
+          >
+            {edit.pending && !edit.path ? (
+              <span className="text-muted-foreground">{t("message.fileEditPreparing")}</span>
+            ) : (
+              <>
+                {directory ? (
+                  <span
+                    className={cn(
+                      "text-muted-foreground/70 transition-colors duration-150",
+                      (available || (onOpenFilePreview && edit.path)) && "group-hover/file-commit:text-muted-foreground",
+                    )}
+                  >
+                    {directory}
+                  </span>
+                ) : null}
+                <span
+                  className={cn(
+                    "text-foreground/85 transition-colors duration-150",
+                    (available || (onOpenFilePreview && edit.path)) && "group-hover/file-commit:text-foreground",
+                  )}
+                >
+                  {name}
+                </span>
+              </>
+            )}
+          </span>
+        </HoverHint>
         {opBadge ? (
           <span
             className={cn(
@@ -1561,7 +1770,7 @@ function TrajectoryFileEditRow({
                 event.stopPropagation();
                 onOpenFilePreview(path);
               }}
-              className="shrink-0 rounded-mark p-0.5 text-muted-foreground/60 opacity-0 transition-opacity hover:bg-foreground/[0.06] hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover/file-commit:opacity-100"
+              className="shrink-0 rounded-mark p-0.5 text-muted-foreground/60 opacity-0 transition-[color,opacity] duration-150 hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover/file-commit:opacity-100"
             >
               <ExternalLink className="h-3 w-3" aria-hidden />
             </button>
@@ -1628,6 +1837,7 @@ function TrajectoryCliRow({
     `message.${failed ? "cliActivityFailedOne" : rowActive ? "cliActivityRunningOne" : "cliActivityRanOne"}`,
     { name: displayName },
   );
+  const showMonogram = !logoUrl && Boolean(app);
 
   return (
     <CommitRowLine
@@ -1642,16 +1852,21 @@ function TrajectoryCliRow({
         <span
           data-testid={`activity-cli-logo-${name.toLowerCase()}`}
           className={cn(
-            "grid h-4 w-4 shrink-0 place-items-center overflow-hidden rounded-mark text-[7px] font-semibold text-white",
+            "grid h-4 w-4 shrink-0 place-items-center overflow-hidden rounded-mark",
+            showMonogram
+              ? "text-[7px] font-semibold text-white"
+              : failed
+                ? "text-destructive/85"
+                : "text-muted-foreground",
             rowActive && "animate-pulse motion-reduce:animate-none",
           )}
-          style={{ backgroundColor: logoUrl ? "transparent" : color }}
+          style={{ backgroundColor: showMonogram ? color : "transparent" }}
           aria-hidden
         >
           {logoUrl ? (
             <img src={logoUrl} alt="" className="h-full w-full object-contain" onLoad={onLogoLoad} onError={onLogoError} />
           ) : app ? capabilityInitials(app).slice(0, 2) : (
-            <Terminal className="h-3 w-3" aria-hidden />
+            <Terminal className="h-3.5 w-3.5" aria-hidden />
           )}
         </span>
       )}

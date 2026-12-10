@@ -1,11 +1,4 @@
-import {
-  Clock3,
-  CompletedTaskIcon,
-  Layers,
-  Terminal,
-  ToolRunIcon,
-  WebSearchIcon,
-} from "@/icons";
+import { Terminal } from "@/icons";
 import {
   memo,
   useCallback,
@@ -43,7 +36,6 @@ import {
 } from "@/components/thread/activity/generic-tool-model";
 import { LatestActivityWheel } from "@/components/thread/activity/LatestActivityWheel";
 import { NanoSubagentIcon } from "@/components/thread/activity/NanoSubagentIcon";
-import { ReasoningRow } from "@/components/thread/activity/ReasoningRow";
 import { compactReasoningPreview } from "@/components/thread/activity/reasoning-preview";
 import { describeMcpActivity } from "@/components/thread/activity/mcp-activity-model";
 import {
@@ -525,10 +517,36 @@ function latestActivityRow(
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
     if (isReasoningOnlyAssistant(message)) {
-      return <ReasoningRow key={message.id} text={message.reasoning ?? ""} streaming={!!message.reasoningStreaming} />;
+      const previewText = compactReasoningPreview(message.reasoning ?? "");
+      const truncated = previewText.length > 512;
+      const label = truncated
+        ? `${previewText.slice(0, 512).replace(/[\uD800-\uDBFF]$/, "")}…`
+        : previewText;
+      if (!label) continue;
+      return (
+        <ActivityStep
+          key={message.id}
+          showMarker={false}
+          active={!!message.reasoningStreaming}
+          animateLabel={!truncated}
+          tone={message.reasoningStreaming ? "active" : "neutral"}
+          className="text-[12px]"
+          label={label}
+          labelClassName="font-normal text-muted-foreground/80"
+          contentClassName="overflow-hidden"
+        />
+      );
     }
     if (message.activityKind === "model" && message.content.trim()) {
-      return <ActivityStep key={message.id} icon={Layers} label={safeActivityDetail(compactReasoningPreview(message.content))} />;
+      return (
+        <ActivityStep
+          key={message.id}
+          showMarker={false}
+          className="text-[12px]"
+          label={safeActivityDetail(compactReasoningPreview(message.content))}
+          labelClassName="font-normal text-muted-foreground/80"
+        />
+      );
     }
     if (message.kind !== "trace") continue;
     const edit = fileEditsByMessage.get(message.id)?.at(-1);
@@ -592,9 +610,9 @@ function buildTrajectorySummary(
     parts.push(
       <span
         key="subagents"
-        className="inline-flex items-center gap-1 tabular-nums"
+        className="inline-flex items-baseline gap-1 tabular-nums"
       >
-        <NanoSubagentIcon className="h-3.5 w-3.5 text-muted-foreground/80" />
+        <NanoSubagentIcon className="h-3.5 w-3.5 self-center text-muted-foreground/80" />
         <span aria-hidden="true">{subagents}</span>
         <span className="sr-only">
           {t("message.activitySummarySubagents", { count: subagents, defaultValue: "{{count}} subtasks" })}
@@ -604,7 +622,7 @@ function buildTrajectorySummary(
   }
   if (edits > 0 && !hasPinnedEditsBelow) {
     parts.push(
-      <span key="edits" className="inline-flex items-center gap-1.5">
+      <span key="edits" className="inline-flex items-baseline gap-1.5">
         <span>{t("message.activitySummaryEdits", { count: edits, defaultValue: "{{count}} files" })}</span>
         {totalAdded > 0 || totalDeleted > 0 ? (
           <DiffPair added={totalAdded} deleted={totalDeleted} />
@@ -726,18 +744,28 @@ function ExecSessionRow({
     ? "$"
     : (!model.interactionKind && model.detail ? "$" : model.label);
   const promptOnly = label === "$";
+  const failed = model.tone === "error";
   const aside = model.statusChip || [model.observation, model.aside].filter(Boolean).join(" ");
   return (
     <ActivityStep
-      icon={promptOnly ? undefined : Terminal}
-      showMarker={!promptOnly}
+      showMarker={false}
       active={model.active}
       animateLabel={!promptOnly}
       tone={model.tone}
+      className="text-[12px]"
       label={label}
-      labelClassName={promptOnly ? "font-mono text-muted-foreground/75" : undefined}
+      labelClassName={
+        failed
+          ? "font-normal text-destructive/85"
+          : promptOnly
+            ? "font-mono text-[11.5px] font-normal text-muted-foreground/60"
+            : model.detail
+              ? "font-normal text-muted-foreground"
+              : "font-normal text-foreground/85"
+      }
       target={model.detail || undefined}
       targetMono
+      targetClassName={failed ? "text-destructive/85" : "text-foreground/85"}
       aside={aside || undefined}
       tooltipContent={model.fullCommand ? model.fullCommand : undefined}
     />
@@ -757,41 +785,49 @@ function ActivityTraceRow({
   const status = state?.status ?? (active ? "running" : "done");
   const trace = describeTraceLine(line, status, t, state?.result);
   const rowActive = status === "running" && active;
-  const Icon = trace.icon === "clock"
-    ? Clock3
-    : trace.icon === "terminal"
-      ? Terminal
-      : (trace.kind === "search"
-        ? WebSearchIcon
-        : trace.kind === "done"
-          ? CompletedTaskIcon
-          : trace.kind === "tool"
-            ? ToolRunIcon
-            : Layers);
+  const failed = status === "error";
   if (trace.url && trace.host) {
+    const webActionLabel = trace.pageTitle
+      ? failed
+        ? t("message.agentActivity.readFailed")
+        : rowActive
+          ? t("message.agentActivity.reading")
+          : t("message.agentActivity.read")
+      : trace.label;
+    const webLinkText = trace.pageTitle || trace.detail || trace.host || trace.url;
     return (
       <WebActivityRow
-        title={trace.label}
+        action={webActionLabel}
+        title={webLinkText}
         href={trace.url}
         host={trace.host}
         displayUrl={trace.detail}
         active={rowActive}
-        tone={status === "error" ? "error" : status === "done" ? "success" : "active"}
+        tone={failed ? "error" : status === "done" ? "success" : "active"}
       />
     );
   }
   const promptOnly = trace.icon === "terminal" && !!trace.detail;
   return (
     <ActivityStep
-      icon={promptOnly ? undefined : Icon}
-      showMarker={!promptOnly}
+      showMarker={false}
       active={rowActive && trace.kind !== "done"}
       animateLabel={!promptOnly}
-      tone={status === "error" ? "error" : status === "done" ? "success" : "active"}
+      tone={failed ? "error" : status === "done" ? "success" : "active"}
+      className="text-[12px]"
       label={promptOnly ? "$" : trace.label}
-      labelClassName={promptOnly ? "font-mono text-muted-foreground/75" : undefined}
+      labelClassName={
+        failed
+          ? "font-normal text-destructive/85"
+          : promptOnly
+            ? "font-mono text-[11.5px] font-normal text-muted-foreground/60"
+            : trace.detail
+              ? "font-normal text-muted-foreground"
+              : "font-normal text-foreground/85"
+      }
       target={trace.detail || undefined}
       targetMono={trace.monoTarget}
+      targetClassName={failed ? "text-destructive/85" : "text-foreground/85"}
       aside={trace.aside || undefined}
       tooltipContent={trace.fullDetail ? trace.fullDetail : undefined}
     />
@@ -1082,22 +1118,31 @@ function CliRunRow({ run, active, app }: {
     `message.${failed ? "cliActivityFailedOne" : rowActive ? "cliActivityRunningOne" : "cliActivityRanOne"}`,
     { name: displayName },
   );
+  const showMonogram = !logoUrl && Boolean(app);
 
   return (
     <ActivityStep
       active={rowActive}
       tone={failed ? "error" : rowActive ? "active" : run.status === "done" ? "success" : "neutral"}
+      className="text-[12px]"
       label={label}
+      labelClassName={failed ? "font-normal text-destructive/85" : "font-normal text-foreground/85"}
       target={args || undefined}
       targetMono
+      targetClassName="text-muted-foreground"
       marker={(
         <span
           data-testid={`activity-cli-logo-${run.name.toLowerCase()}`}
           className={cn(
-            "grid h-4 w-4 shrink-0 place-items-center overflow-hidden rounded-mark text-[6.5px] font-semibold text-white",
+            "grid h-4 w-4 shrink-0 place-items-center overflow-hidden rounded-mark",
+            showMonogram
+              ? "text-[6.5px] font-semibold text-white"
+              : failed
+                ? "text-destructive/85"
+                : "text-muted-foreground",
             rowActive && "motion-safe:animate-pulse",
           )}
-          style={{ backgroundColor: logoUrl ? "transparent" : color }}
+          style={{ backgroundColor: showMonogram ? color : "transparent" }}
           aria-hidden
         >
           {logoUrl ? (
@@ -1116,7 +1161,7 @@ function CliRunRow({ run, active, app }: {
           ) : app ? (
             capabilityInitials(app).slice(0, 2)
           ) : (
-            <Terminal className="h-3 w-3" aria-hidden />
+            <Terminal className="h-3.5 w-3.5" aria-hidden />
           )}
         </span>
       )}
@@ -1152,8 +1197,11 @@ function McpRunRow({ run, active, presets }: {
     <ActivityStep
       active={rowActive}
       tone={failed ? "error" : rowActive ? "active" : run.status === "done" ? "success" : "neutral"}
+      className="text-[12px]"
       label={activity.action}
+      labelClassName={failed ? "font-normal text-destructive/85" : "font-normal text-foreground/85"}
       target={activity.target || undefined}
+      targetClassName="text-muted-foreground"
       aside={displayName}
       marker={<McpActivityIcon name={name} icons={preset?.icons} />}
     />

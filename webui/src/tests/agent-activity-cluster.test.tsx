@@ -614,9 +614,15 @@ describe("AgentActivityCluster", () => {
 
     fireEvent.click(thoughtRow);
     expect(thoughtRow).toHaveAttribute("aria-expanded", "true");
+    expect(thoughtRow).not.toHaveTextContent(/^Thinking/);
     const thoughtDrawer = screen.getByTestId("trajectory-thought-drawer");
     await waitFor(() => expect(thoughtDrawer.querySelector("strong")).not.toBeNull());
     expect(thoughtDrawer.querySelector("strong")).toHaveTextContent("Planning");
+
+    // Clicking again collapses cleanly back to the single-line preview.
+    fireEvent.click(thoughtRow);
+    expect(thoughtRow).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByTestId("trajectory-thought-drawer")).not.toBeInTheDocument();
 
     const lines = within(screen.getByTestId("agent-activity-content")).getAllByTestId("activity-line");
     expect(lines).toHaveLength(2);
@@ -898,7 +904,8 @@ describe("AgentActivityCluster", () => {
       expect(screen.queryByText("Edited files")).not.toBeInTheDocument();
       const fileRef = screen.getByTestId("activity-file-reference");
       expect(fileRef).toHaveTextContent("src/app.tsx");
-      expect(fileRef).toHaveAttribute("title", "/Users/renxubin/project/src/app.tsx");
+      expect(fileRef).not.toHaveAttribute("title");
+      expect(fileRef).toHaveAttribute("data-hover-hint-trigger", "");
       expect(screen.queryByTestId("file-edit-diff")).not.toBeInTheDocument();
       for (const diffPair of screen.getAllByTestId("activity-diff-pair")) {
         expect(diffPair).toHaveClass("items-baseline");

@@ -23,9 +23,9 @@ test("the collapsed row rolls with its icon and a burst lands on the latest acti
   const wheelBox = (await wheel.boundingBox())!;
   expect(wheelBox.x).toBeGreaterThan(headerBox.x + headerBox.width);
   expect(wheelBox.y + wheelBox.height / 2).toBeCloseTo(headerBox.y + headerBox.height / 2, 0);
-  const icon = (await wheel.locator("[data-activity-marker] svg").boundingBox())!;
+  const line = (await wheel.getByTestId("activity-line").boundingBox())!;
   const label = (await toggle.locator("[data-sheen-text]").boundingBox())!;
-  expect(Math.abs(icon.y + icon.height / 2 - (label.y + label.height / 2))).toBeLessThan(0.2);
+  expect(Math.abs(line.y + line.height / 2 - (label.y + label.height / 2))).toBeLessThan(0.2);
   const height = (await toggle.boundingBox())!.height;
 
   // This is a status update on the same tool, not a new row.
