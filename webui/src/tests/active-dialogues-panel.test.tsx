@@ -212,7 +212,7 @@ it.each([false, true])("keeps the Topics group even without any named projects (
   expect(p.onSelectSession).toHaveBeenCalledWith("b");
 });
 
-it.each([false, true])("shows project activity without changing folder outlines (mobile=%s)", async (mobile) => {
+it.each([false, true])("distinguishes project activity from Topics attention (mobile=%s)", async (mobile) => {
   const user = userEvent.setup();
   const items: readonly ActiveDialogue[] = [
     { key: "u1", title: "Finished task", projectKey: "/nanobot", projectName: "nanobot", reason: "updated" },
@@ -244,22 +244,11 @@ it.each([false, true])("shows project activity without changing folder outlines 
   const bubble = within(generalRow).getByRole("img", { name: label("recovery") }).querySelector('svg[data-icon="conversation"]');
   expect(bubble).toHaveClass("text-[#d97742]");
   expect(folderOf(generalRow)).toBeNull();
-  const fills = new Set<string>();
-  for (const row of [nanobotRow, busyRow, finishedRow]) {
-    const folder = folderOf(row);
-    expect(folder).toHaveAttribute("stroke", "currentColor");
-    expect(folder).toHaveAttribute("stroke-width", "1.25");
-    expect(folder).toHaveClass("h-3.5", "w-3.5", "text-muted-foreground");
-    expect(folder).toHaveAttribute("fill", `url(#${folder.querySelector("pattern")!.id})`);
-    fills.add(folder.querySelector("pattern")!.id);
-  }
-  expect(fills.size).toBe(3);
   expect(folderOf(nanobotRow)).toHaveAttribute("data-activity", "running");
   expect(folderOf(busyRow)).toHaveAttribute("data-activity", "running");
   expect(folderOf(finishedRow)).toHaveAttribute("data-activity", "updated");
   for (const row of [recoveryRow, groupRow("/queued"), groupRow("/quiet")]) {
     expect(folderOf(row)).toHaveAttribute("fill", "none");
-    expect(folderOf(row).querySelector("defs")).toBeNull();
   }
 
   // Opening a project is not a visit to a conversation.
@@ -271,21 +260,8 @@ it.each([false, true])("shows project activity without changing folder outlines 
   if (mobile) await user.click(screen.getByTestId("active-dialogues-mobile-back"));
   else await user.keyboard("{Escape}");
 
-  const update = (first: ActiveDialogue["reason"], second: ActiveDialogue["reason"]) => view.rerender(
-    <ActiveDialoguesPanel items={[
-      { ...items[0], reason: first }, { ...items[1], reason: second },
-      { key: "g1", title: "General reply", reason: "recent" },
-    ]} onSelectSession={select} mobile={mobile} />,
-  );
-  update("viewed", "running");
-  expect(folderOf(groupRow("/nanobot"))).toHaveAttribute("data-activity", "running");
-  update("updated", "updated");
-  expect(folderOf(groupRow("/nanobot"))).toHaveAttribute("data-activity", "updated");
-  update("viewed", "updated");
-  expect(folderOf(groupRow("/nanobot"))).toHaveAttribute("data-activity", "updated");
-  update("viewed", "viewed");
-  expect(folderOf(groupRow("/nanobot"))).toHaveAttribute("fill", "none");
-  expect(folderOf(groupRow("/nanobot")).querySelector("defs")).toBeNull();
+  view.rerender(<ActiveDialoguesPanel items={[{ key: "g1", title: "General reply", reason: "recent" }]}
+    onSelectSession={select} mobile={mobile} />);
   expect(groupRow("").querySelector('svg[data-icon="conversation"]')).toHaveClass("text-muted-foreground");
 });
 

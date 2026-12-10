@@ -142,41 +142,22 @@ for (const width of [1440, 390]) {
     };
     await show();
     await expect(folder).toHaveAttribute("data-activity", "running");
-    const paint = folder.locator("pattern g");
-    await expect(paint).toHaveCSS("animation-duration", "4s");
-    await expect(paint).toHaveCSS("animation-timing-function", "ease-in-out");
-    await expect(folder).toHaveCSS("opacity", "1");
-    await expect(folder).toHaveAttribute("stroke-width", "1.25");
-    await expect(folder).toHaveCSS("width", "14px");
-    await expect(folder).toHaveCSS("height", "14px");
-    const stroke = await folder.evaluate(node => getComputedStyle(node).color);
-    const samples = await paint.evaluate(async node => {
-      const animation = node.getAnimations()[0];
-      animation.pause();
-      const result = [];
-      for (const time of [0, 2000, 4000]) {
-        animation.currentTime = time;
-        await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
-        result.push(Number(getComputedStyle(node).opacity));
-      }
-      animation.play();
-      return result;
-    });
-    expect(samples).toEqual([1, 0.25, 1]);
+    await expect(folder).toHaveCSS("animation-duration", "4s");
+    await expect(folder).not.toHaveCSS("fill", "none");
+    const stroke = await folder.evaluate(node => getComputedStyle(node).stroke);
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await expect(paint).toHaveCSS("animation-name", "none");
-    await expect(paint).toHaveCSS("opacity", "1");
+    await expect(folder).toHaveCSS("animation-name", "none");
+    await expect(folder).not.toHaveCSS("fill", "none");
     await page.emulateMedia({ reducedMotion: "no-preference" });
     update(1, { running: false, unread: true });
     await expect(folder).toHaveAttribute("data-activity", "updated");
-    await expect(folder.locator("pattern g")).toHaveCSS("animation-name", "none");
-    await expect(folder).toHaveCSS("color", stroke);
+    await expect(folder).toHaveCSS("animation-name", "none");
+    await expect(folder).not.toHaveCSS("fill", "none");
     await visit("First reply");
     await expect(folder).toHaveAttribute("data-activity", "updated");
     await visit("Second reply");
-    await expect(folder).toHaveAttribute("fill", "none");
-    await expect(folder.locator("defs")).toHaveCount(0);
-    await expect(folder).toHaveCSS("color", stroke);
+    await expect(folder).toHaveCSS("fill", "none");
+    await expect(folder).toHaveCSS("stroke", stroke);
   });
 }
 

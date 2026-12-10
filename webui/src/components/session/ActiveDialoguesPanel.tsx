@@ -1,5 +1,5 @@
 import {
-  useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
+  createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
   type KeyboardEvent, type MutableRefObject, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
@@ -149,40 +149,10 @@ function TopicPinButton({ topicKey, pinned, mobile, tabIndex, onToggle }: {
 function ProjectGroupGlyph({ isGeneral, needsAttention = false, activity = null }: {
   isGeneral: boolean; needsAttention?: boolean; activity?: ProjectActivity;
 }) {
-  const gradientId = useId();
-  if (isGeneral) {
-    return <ConversationIcon aria-hidden className={cn(
-      "h-3.5 w-3.5 transition-colors", needsAttention ? "text-[#d97742] dark:text-[#ea8c55]" : "text-muted-foreground",
-    )} />;
-  }
-  const body = `${gradientId}-body`, rim = `${gradientId}-rim`, fill = `${gradientId}-fill`;
-  return (
-    <WorkspaceIcon aria-hidden fill={activity ? `url(#${fill})` : "none"} data-activity={activity ?? undefined}
-      className="h-3.5 w-3.5 text-muted-foreground transition-colors">
-      {activity && (
-        <defs>
-          <linearGradient id={body} x1="4.5" y1="3" x2="9" y2="13" gradientUnits="userSpaceOnUse">
-            <stop offset="0" stopColor="#ffa51a" stopOpacity="0.38" />
-            <stop offset="0.38" stopColor="#ff7300" stopOpacity="0.46" />
-            <stop offset="0.68" stopColor="#ff7300" stopOpacity="0.46" />
-            <stop offset="1" stopColor="#ff5700" stopOpacity="0.60" />
-          </linearGradient>
-          <radialGradient id={rim} cx="48%" cy="42%" r="66%">
-            <stop offset="0" stopColor="#ff9100" stopOpacity="0" />
-            <stop offset="0.58" stopColor="#ff9100" stopOpacity="0" />
-            <stop offset="0.82" stopColor="#ff7800" stopOpacity="0.08" />
-            <stop offset="1" stopColor="#f55f00" stopOpacity="0.22" />
-          </radialGradient>
-          <pattern id={fill} width="16" height="16" patternUnits="userSpaceOnUse">
-            <g className={activity === "running" ? "project-folder-breathe" : undefined}>
-              <rect width="16" height="16" fill={`url(#${body})`} stroke="none" />
-              <rect x="2.5" y="3" width="11" height="10" fill={`url(#${rim})`} stroke="none" />
-            </g>
-          </pattern>
-        </defs>
-      )}
-    </WorkspaceIcon>
-  );
+  const fill = useContext(ProjectFolderFill);
+  const Icon = isGeneral ? ConversationIcon : WorkspaceIcon;
+  return <Icon aria-hidden fill={!isGeneral && activity ? fill : "none"} data-activity={isGeneral ? undefined : activity ?? undefined}
+    className={cn("h-3.5 w-3.5 transition-colors", isGeneral && needsAttention ? "text-[#d97742] dark:text-[#ea8c55]" : "text-muted-foreground")} />;
 }
 
 function GroupIcon({ group }: { group: ActiveDialogueGroup }) {
@@ -1056,7 +1026,23 @@ function FloatingPanel({ position, onMove, onUnpin, gripRef, controls, ...action
   );
 }
 
-export function ActiveDialoguesPanel({ items, activeKey, visibleKeys, allowAutoPin = true, onSelectSession, onTogglePinTopic, onOpenOverview, onPinnedChange, mobile }: ActiveDialoguesPanelProps) {
+const ProjectFolderFill = createContext("none");
+
+export function ActiveDialoguesPanel(props: ActiveDialoguesPanelProps) {
+  const id = useId();
+  return <ProjectFolderFill.Provider value={`url(#${id})`}>
+    <svg aria-hidden width="0" height="0" className="absolute pointer-events-none">
+      <linearGradient id={id} x1="4.5" y1="3" x2="9" y2="13" gradientUnits="userSpaceOnUse">
+        <stop stopColor="#ffa51a" stopOpacity=".42" />
+        <stop offset=".5" stopColor="#ff7300" stopOpacity=".46" />
+        <stop offset="1" stopColor="#fa5b00" stopOpacity=".65" />
+      </linearGradient>
+    </svg>
+    <Panel {...props} />
+  </ProjectFolderFill.Provider>;
+}
+
+function Panel({ items, activeKey, visibleKeys, allowAutoPin = true, onSelectSession, onTogglePinTopic, onOpenOverview, onPinnedChange, mobile }: ActiveDialoguesPanelProps) {
   const { t } = useTranslation();
   const [prefs, setPrefs] = useState(readPanelPreferences);
   const [filter, setFilter] = useState<ActiveDialogueFilter>(EMPTY_ACTIVE_DIALOGUE_FILTER);
