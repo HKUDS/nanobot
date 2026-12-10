@@ -9,6 +9,8 @@ test.beforeEach(async ({ page }) => {
     body: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" rx="3" fill="#17624c"/></svg>',
   }));
   await page.goto(path);
+  // Navigation can finish before the fixture's components and locale are ready.
+  await page.getByRole("main").waitFor();
 });
 
 test("the collapsed row rolls with its icon and a burst lands on the latest activity", async ({ page }) => {
@@ -128,6 +130,7 @@ test("the elapsed label keeps a compact gap before the collapsed activity", asyn
   await page.clock.install({ time: start });
   await page.clock.pauseAt(new Date(start.getTime() + 60_000));
   await page.reload();
+  await page.getByRole("main").waitFor();
   const toggle = page.getByRole("button", { name: /^读取中/ });
   const wheel = page.getByTestId("latest-activity-wheel");
   await expect(wheel).toBeVisible();
