@@ -1,152 +1,159 @@
 /* Liquid Glass Token Activity & Telemetry Surfaces.
  * Built natively on nanobot's optical Liquid Glass engine (useLiquidGlass + liquid-glass.css)
- * so specular diagonal rims, Chromium Snell's-law capsule refraction, light/dark themes,
- * custom wallpapers, and reduced-transparency accessibility all compose seamlessly. */
+ * with zero-blue-cast neutral glass and nanobot's official 3-column brand palette
+ * (webui/docs/color/nanobot-mesh-components-en.png & styles/tokens.css):
+ *   Amber : #FBCB89 · #F4A949 · #EF8E30 · #C6681B · #AD450B
+ *   Teal  : #D9EBE9 · #91D6DE · #207781 · #1B636E · #164F58
+ *   Indigo: #E8E8F3 · #C6C9E4 · #646CA4 · #50598E · #3F477C
+ */
 
 :root {
+  /* Warm-neutral translucent frosted glass matching --settings-surface (zero cool/blue cast). */
   --token-glass-tint: linear-gradient(
     154deg,
-    rgb(252 252 255 / 0.90) 0%,
-    rgb(241 243 249 / 0.82) 56%,
-    rgb(247 248 253 / 0.88) 100%
+    rgb(255 255 255 / 0.88) 0%,
+    hsl(var(--settings-surface) / 0.86) 56%,
+    rgb(255 255 255 / 0.90) 100%
   );
   --token-glass-sub-tint: linear-gradient(
     158deg,
-    rgb(253 253 255 / 0.84) 0%,
-    rgb(244 245 250 / 0.78) 100%
+    rgb(255 255 255 / 0.82) 0%,
+    hsl(var(--settings-surface) / 0.80) 100%
   );
   --token-glass-caustic:
-    radial-gradient(65% 58% at 92% 108%, rgb(255 255 255 / 0.85) 0%, rgb(203 213 225 / 0.16) 44%, transparent 74%),
-    radial-gradient(50% 42% at 6% -10%, rgb(255 255 255 / 0.52) 0%, transparent 64%);
+    radial-gradient(64% 56% at 92% 108%, rgb(255 255 255 / 0.88) 0%, rgb(251 203 137 / 0.12) 42%, transparent 74%),
+    radial-gradient(50% 42% at 6% -10%, rgb(255 255 255 / 0.62) 0%, transparent 64%);
   --token-glass-ridge: linear-gradient(
     148deg,
     transparent 74%,
-    rgb(255 255 255 / 0.34) 86%,
-    rgb(148 163 184 / 0.08) 91%,
+    rgb(255 255 255 / 0.48) 86%,
+    rgb(24 24 27 / 0.04) 91%,
     transparent 98%
   );
-  --token-glass-edge: rgb(15 23 42 / 0.10);
+  --token-glass-edge: hsl(var(--foreground) / 0.09);
   --token-glass-specular: rgb(255 255 255 / 0.94);
-  --token-glass-rim-shine: 0.52;
+  --token-glass-rim-shine: 0.50;
   --token-glass-shadow:
-    0 14px 36px -14px rgb(15 23 42 / 0.14),
-    0 2px 8px -2px rgb(15 23 42 / 0.06);
+    0 14px 36px -14px rgb(24 24 27 / 0.12),
+    0 2px 8px -2px rgb(24 24 27 / 0.05);
   --token-glass-sub-shadow:
-    0 8px 24px -12px rgb(15 23 42 / 0.10),
-    0 1px 4px rgb(15 23 42 / 0.04);
+    0 8px 24px -12px rgb(24 24 27 / 0.09),
+    0 1px 4px rgb(24 24 27 / 0.04);
 
-  --token-pill-track-bg: rgb(15 23 42 / 0.055);
+  --token-pill-track-bg: hsl(var(--foreground) / 0.055);
   --token-pill-active-bg: rgb(255 255 255 / 0.92);
   --token-pill-active-shadow:
-    0 2px 8px -2px rgb(15 23 42 / 0.14),
-    inset 0 1px 0 rgb(255 255 255 / 0.95),
-    inset 0 0 0 0.5px rgb(15 23 42 / 0.08);
-  --token-divider: rgb(15 23 42 / 0.075);
+    0 2px 8px -2px rgb(24 24 27 / 0.12),
+    inset 0 1px 0 rgb(255 255 255 / 0.96),
+    inset 0 0 0 0.5px hsl(var(--foreground) / 0.08);
+  --token-divider: hsl(var(--foreground) / 0.08);
 
-  /* Monochrome etched-crystal to obsidian-ink heatmap steps (light mode). */
-  --token-cell-0: rgb(15 23 42 / 0.055);
-  --token-cell-1: rgb(15 23 42 / 0.15);
-  --token-cell-2: rgb(15 23 42 / 0.29);
-  --token-cell-3: rgb(15 23 42 / 0.49);
-  --token-cell-4: rgb(15 23 42 / 0.72);
-  --token-cell-5: rgb(15 23 42 / 0.92);
-  --token-cell-5-glow: 0 0 8px rgb(15 23 42 / 0.20), inset 0 0.5px 0 rgb(255 255 255 / 0.32);
-  --token-cell-ring: rgb(15 23 42 / 0.45);
+  /* Official Amber heatmap scale (light mode: #FBCB89 -> #F4A949 -> #EF8E30 -> #C6681B -> #AD450B). */
+  --token-cell-0: hsl(var(--foreground) / 0.055);
+  --token-cell-1: rgb(251 203 137 / 0.52);
+  --token-cell-2: rgb(244 169 73 / 0.68);
+  --token-cell-3: rgb(239 142 48 / 0.86);
+  --token-cell-4: #c6681b;
+  --token-cell-5: #ad450b;
+  --token-cell-5-glow: 0 0 8px rgb(239 142 48 / 0.28), inset 0 0.5px 0 rgb(251 203 137 / 0.48);
+  --token-cell-ring: rgb(173 69 11 / 0.68);
 
-  --token-curve-stroke: rgb(24 24 27 / 0.88);
-  --token-curve-glow: drop-shadow(0 0 6px rgb(15 23 42 / 0.16));
-  --token-curve-fill-top: rgb(24 24 27 / 0.18);
-  --token-curve-fill-bottom: rgb(24 24 27 / 0.01);
-  --token-bar-primary: linear-gradient(to top, rgb(24 24 27 / 0.54), rgb(24 24 27 / 0.86));
-  --token-bar-secondary: rgb(15 23 42 / 0.22);
-  --token-bar-accent: rgb(239 142 48 / 0.82);
+  /* Weekly bars, cumulative growth curve, and 24-hour rhythm accents. */
+  --token-curve-stroke: #c6681b;
+  --token-curve-glow: drop-shadow(0 0 6px rgb(239 142 48 / 0.22));
+  --token-curve-fill-top: rgb(239 142 48 / 0.24);
+  --token-curve-fill-bottom: rgb(251 203 137 / 0.02);
+  --token-bar-primary: linear-gradient(to top, rgb(239 142 48 / 0.62), #ef8e30 58%, #c6681b);
+  --token-bar-hover-glow: 0 0 12px rgb(239 142 48 / 0.34);
+  --token-bar-accent: linear-gradient(to top, rgb(32 119 129 / 0.72), var(--content-link));
 }
 
 .dark {
+  /* Pure neutral smoked-quartz Liquid Glass over #303030 canvas (zero blue/purple cast). */
   --token-glass-tint: linear-gradient(
     152deg,
-    rgb(38 39 48 / 0.82) 0%,
-    rgb(24 25 32 / 0.88) 58%,
-    rgb(33 35 45 / 0.82) 100%
+    rgb(66 66 66 / 0.62) 0%,
+    rgb(46 46 46 / 0.72) 58%,
+    rgb(58 58 58 / 0.64) 100%
   );
   --token-glass-sub-tint: linear-gradient(
     156deg,
-    rgb(44 45 54 / 0.72) 0%,
-    rgb(30 31 38 / 0.78) 100%
+    rgb(62 62 62 / 0.56) 0%,
+    rgb(48 48 48 / 0.66) 100%
   );
   --token-glass-caustic:
-    radial-gradient(66% 60% at 90% 112%, rgb(168 178 228 / 0.18) 0%, rgb(110 120 174 / 0.07) 42%, transparent 72%),
-    radial-gradient(48% 42% at 10% -10%, rgb(255 255 255 / 0.05) 0%, transparent 62%);
+    radial-gradient(64% 56% at 90% 112%, rgb(251 203 137 / 0.085) 0%, rgb(255 255 255 / 0.045) 40%, transparent 72%),
+    radial-gradient(48% 42% at 10% -10%, rgb(255 255 255 / 0.06) 0%, transparent 62%);
   --token-glass-ridge: linear-gradient(
     148deg,
     transparent 74%,
-    rgb(218 226 255 / 0.085) 86%,
-    rgb(255 255 255 / 0.03) 90%,
+    rgb(255 255 255 / 0.08) 86%,
+    rgb(255 255 255 / 0.025) 90%,
     transparent 98%
   );
   --token-glass-edge: rgb(255 255 255 / 0.09);
-  --token-glass-specular: rgb(255 255 255 / 0.16);
-  --token-glass-rim-shine: 0.16;
+  --token-glass-specular: rgb(255 255 255 / 0.15);
+  --token-glass-rim-shine: 0.15;
   --token-glass-shadow:
-    0 18px 42px -12px rgb(0 0 0 / 0.46),
-    0 2px 8px -1px rgb(0 0 0 / 0.24);
+    0 18px 42px -12px rgb(0 0 0 / 0.44),
+    0 2px 8px -1px rgb(0 0 0 / 0.22);
   --token-glass-sub-shadow:
-    0 10px 28px -10px rgb(0 0 0 / 0.34),
-    0 1px 4px rgb(0 0 0 / 0.18);
+    0 10px 28px -10px rgb(0 0 0 / 0.32),
+    0 1px 4px rgb(0 0 0 / 0.16);
 
   --token-pill-track-bg: rgb(255 255 255 / 0.065);
-  --token-pill-active-bg: rgb(255 255 255 / 0.19);
+  --token-pill-active-bg: rgb(255 255 255 / 0.17);
   --token-pill-active-shadow:
-    0 2px 10px -2px rgb(0 0 0 / 0.34),
-    inset 0 1px 0 rgb(255 255 255 / 0.26),
-    inset 0 0 0 0.5px rgb(255 255 255 / 0.12);
+    0 2px 10px -2px rgb(0 0 0 / 0.32),
+    inset 0 1px 0 rgb(255 255 255 / 0.24),
+    inset 0 0 0 0.5px rgb(255 255 255 / 0.11);
   --token-divider: rgb(255 255 255 / 0.08);
 
-  /* Reference-inspired obsidian-to-luminous-white heatmap steps (dark mode). */
+  /* Luminous translucent Amber heatmap scale (dark mode: #C6681B -> #EF8E30 -> #F4A949 -> #FBCB89). */
   --token-cell-0: rgb(255 255 255 / 0.055);
-  --token-cell-1: rgb(255 255 255 / 0.15);
-  --token-cell-2: rgb(255 255 255 / 0.30);
-  --token-cell-3: rgb(255 255 255 / 0.52);
-  --token-cell-4: rgb(255 255 255 / 0.76);
-  --token-cell-5: rgb(255 255 255 / 0.96);
-  --token-cell-5-glow: 0 0 11px rgb(255 255 255 / 0.40), inset 0 0.5px 0 rgb(255 255 255 / 1);
-  --token-cell-ring: rgb(255 255 255 / 0.72);
+  --token-cell-1: rgb(198 104 27 / 0.32);
+  --token-cell-2: rgb(239 142 48 / 0.50);
+  --token-cell-3: rgb(239 142 48 / 0.78);
+  --token-cell-4: #f4a949;
+  --token-cell-5: #fbcb89;
+  --token-cell-5-glow: 0 0 11px rgb(244 169 73 / 0.42), inset 0 0.5px 0 rgb(255 243 223 / 0.75);
+  --token-cell-ring: rgb(251 203 137 / 0.85);
 
-  --token-curve-stroke: rgb(255 255 255 / 0.92);
-  --token-curve-glow: drop-shadow(0 0 8px rgb(255 255 255 / 0.32));
-  --token-curve-fill-top: rgb(255 255 255 / 0.24);
-  --token-curve-fill-bottom: rgb(255 255 255 / 0.01);
-  --token-bar-primary: linear-gradient(to top, rgb(255 255 255 / 0.38), rgb(255 255 255 / 0.88));
-  --token-bar-secondary: rgb(255 255 255 / 0.18);
-  --token-bar-accent: rgb(244 169 73 / 0.86);
+  --token-curve-stroke: #f4a949;
+  --token-curve-glow: drop-shadow(0 0 8px rgb(244 169 73 / 0.38));
+  --token-curve-fill-top: rgb(244 169 73 / 0.26);
+  --token-curve-fill-bottom: rgb(244 169 73 / 0.01);
+  --token-bar-primary: linear-gradient(to top, rgb(239 142 48 / 0.38), #f4a949 62%, #fbcb89);
+  --token-bar-hover-glow: 0 0 12px rgb(244 169 73 / 0.40);
+  --token-bar-accent: linear-gradient(to top, rgb(145 214 222 / 0.58), var(--content-link));
 }
 
-/* Over custom wallpapers, dial back opacity so the artwork refracts vividly through the glass. */
+/* Over custom wallpapers, dial back opacity so the artwork refracts vividly through pure neutral glass. */
 html[data-custom-background] {
   --token-glass-tint: linear-gradient(
     154deg,
-    rgb(255 255 255 / 0.60) 0%,
-    rgb(245 247 252 / 0.50) 58%,
-    rgb(252 253 255 / 0.58) 100%
+    rgb(255 255 255 / 0.56) 0%,
+    rgb(248 248 246 / 0.46) 58%,
+    rgb(255 255 255 / 0.54) 100%
   );
   --token-glass-sub-tint: linear-gradient(
     158deg,
-    rgb(255 255 255 / 0.54) 0%,
-    rgb(246 247 252 / 0.46) 100%
+    rgb(255 255 255 / 0.50) 0%,
+    rgb(248 248 246 / 0.42) 100%
   );
 }
 
 html[data-custom-background].dark {
   --token-glass-tint: linear-gradient(
     152deg,
-    rgb(32 33 42 / 0.62) 0%,
-    rgb(20 21 28 / 0.70) 58%,
-    rgb(28 30 39 / 0.62) 100%
+    rgb(58 58 58 / 0.50) 0%,
+    rgb(44 44 44 / 0.58) 58%,
+    rgb(54 54 54 / 0.50) 100%
   );
   --token-glass-sub-tint: linear-gradient(
     156deg,
-    rgb(38 39 48 / 0.56) 0%,
-    rgb(26 27 34 / 0.62) 100%
+    rgb(56 56 56 / 0.46) 0%,
+    rgb(46 46 46 / 0.54) 100%
   );
 }
 
@@ -205,7 +212,7 @@ html[data-custom-background].dark {
     z-index: 1;
   }
 
-  /* Floating pill switcher with Liquid Glass capsule refraction (每天 | 每周 | 累计). */
+  /* Floating pill switcher with Liquid Glass capsule refraction (Daily | Weekly | Cumulative). */
   .token-glass-switcher {
     --lg-blur: var(--liquid-glass-blur);
     --lg-gain: var(--liquid-glass-capsule-gain);
@@ -275,7 +282,7 @@ html[data-custom-background].dark {
 
   @keyframes token-today-pulse {
     0%, 100% { filter: brightness(1); }
-    50% { filter: brightness(1.18); }
+    50% { filter: brightness(1.16); }
   }
 
   @media (prefers-reduced-motion: no-preference) {
@@ -290,6 +297,11 @@ html[data-custom-background].dark {
 
   .token-weekly-bar {
     background: var(--token-bar-primary);
+  }
+
+  .token-weekly-bar[data-hovered="true"] {
+    box-shadow: var(--token-bar-hover-glow);
+    filter: brightness(1.08);
   }
 
   .token-rhythm-bar-interactive {

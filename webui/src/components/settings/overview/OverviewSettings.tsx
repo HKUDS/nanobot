@@ -74,7 +74,7 @@ export function OverviewSettings({
     : tx("settings.values.disabled", "Disabled");
   return (
     <div className="settings-stack">
-      <section>
+      <section className="rounded-panel">
         {usageCard ?? (
           <TokenUsageCard
             usage={settings.usage}

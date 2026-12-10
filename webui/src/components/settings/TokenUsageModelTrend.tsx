@@ -14,10 +14,10 @@ type Usage = NonNullable<SettingsPayload["usage"]>;
 const COLORS = [
   "bg-[var(--usage-series-first)]",
   "bg-[var(--usage-series-second)]",
-  "bg-stone-700 dark:bg-stone-300",
-  "bg-orange-300 dark:bg-orange-200",
-  "bg-zinc-500 dark:bg-neutral-500",
-  "bg-neutral-400 dark:bg-neutral-600",
+  "bg-[var(--content-link)]",
+  "bg-[#f4a949] dark:bg-[#fbcb89]",
+  "bg-[#50598e] dark:bg-[#c6c9e4]",
+  "bg-[var(--code-comment)]",
 ];
 
 export function TokenUsageModelTrend({ days, modelDays, models }: {

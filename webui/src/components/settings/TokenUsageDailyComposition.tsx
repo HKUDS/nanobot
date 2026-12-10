@@ -12,12 +12,12 @@ import { UsageAxis, UsageDateAxis, usageAxisTicks, usagePeakCenter } from "@/com
 import { tokenSegments, type DailySlot } from "@/components/settings/usage-activity";
 
 const SEGMENT_CLASSES = [
-  "bg-orange-100 text-orange-500 dark:bg-orange-400/20 dark:text-orange-300",
-  "bg-orange-300 dark:bg-orange-400/45",
-  "bg-neutral-400 dark:bg-neutral-500",
-  "bg-neutral-200 dark:bg-neutral-700",
-  "bg-neutral-700 dark:bg-neutral-200",
-  "bg-neutral-500 dark:bg-neutral-300",
+  "bg-[#fbcb89]/35 text-[#ef8e30] dark:bg-[#f4a949]/20 dark:text-[#f4a949]",
+  "bg-[#f4a949]/80 dark:bg-[#ef8e30]/60",
+  "bg-[var(--code-comment)]",
+  "bg-foreground/15",
+  "bg-[var(--content-link)]",
+  "bg-[var(--usage-series-second)]",
 ];
 const CACHE_PATTERN = {
   backgroundImage: "repeating-linear-gradient(135deg, transparent, transparent 3px, currentColor 3px, currentColor 4px)",
@@ -137,7 +137,7 @@ export function TokenUsageDailyComposition({
                           onFocus={() => setHoveredDayIndex(dayIndex)}
                           onBlur={() => setHoveredDayIndex((current) => (current === dayIndex ? null : current))}
                           className={cn(
-                            "group flex h-full min-w-0 items-end rounded-sm pr-1 transition-opacity duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600 dark:focus-visible:outline-orange-400",
+                            "group flex h-full min-w-0 items-end rounded-sm pr-1 transition-opacity duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--usage-series-first)]",
                             isDimmed && "opacity-45",
                           )}
                         >

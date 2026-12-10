@@ -27,19 +27,19 @@ type Usage = NonNullable<SettingsPayload["usage"]>;
 const MODEL_DOT_CLASSES = [
   "bg-[var(--usage-series-first)]",
   "bg-[var(--usage-series-second)]",
-  "bg-stone-700 dark:bg-stone-300",
-  "bg-orange-300 dark:bg-orange-200",
-  "bg-zinc-500 dark:bg-neutral-500",
-  "bg-neutral-400 dark:bg-neutral-600",
+  "bg-[var(--content-link)]",
+  "bg-[#f4a949] dark:bg-[#fbcb89]",
+  "bg-[#50598e] dark:bg-[#c6c9e4]",
+  "bg-[var(--code-comment)]",
 ];
 
 const SOURCE_BAR_CLASSES: Record<KnownSourceKey, string> = {
-  user: "bg-foreground/45",
-  dream: "bg-orange-400/85 dark:bg-orange-300/85",
-  cron: "bg-[var(--usage-series-second)]/85",
-  api: "bg-foreground/30",
-  system: "bg-foreground/22",
-  other: "bg-foreground/15",
+  user: "bg-[var(--usage-series-first)] dark:bg-[var(--inline-reference-highlight)]",
+  dream: "bg-[var(--content-link)]",
+  cron: "bg-[var(--usage-series-second)] dark:bg-[var(--mcp-badge-fg)]",
+  api: "bg-[#c6681b] dark:bg-[#fbcb89]",
+  system: "bg-[var(--code-comment)]",
+  other: "bg-foreground/25",
 };
 
 function GlassSubcard({
@@ -85,7 +85,7 @@ function KpiCard({
         {accentBar !== undefined && accentBar !== null ? (
           <div className="h-1 w-full overflow-hidden rounded-full bg-foreground/[0.08]" aria-hidden>
             <div
-              className="h-full rounded-full bg-orange-500/85 transition-[width] duration-300 dark:bg-orange-400/85"
+              className="h-full rounded-full bg-[var(--content-link)] transition-[width] duration-300"
               style={{ width: `${Math.min(100, Math.max(0, accentBar * 100))}%` }}
             />
           </div>

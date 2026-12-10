@@ -31,12 +31,12 @@ type Usage = NonNullable<SettingsPayload["usage"]>;
 export type UsageActivityMode = "daily" | "weekly" | "cumulative";
 
 const SOURCE_DOT_CLASSES: Record<KnownSourceKey, string> = {
-  user: "bg-foreground/45",
-  dream: "bg-orange-400/85 dark:bg-orange-300/85",
-  cron: "bg-[var(--usage-series-second)]/85",
-  api: "bg-foreground/30",
-  system: "bg-foreground/22",
-  other: "bg-foreground/15",
+  user: "bg-[var(--usage-series-first)] dark:bg-[var(--inline-reference-highlight)]",
+  dream: "bg-[var(--content-link)]",
+  cron: "bg-[var(--usage-series-second)] dark:bg-[var(--mcp-badge-fg)]",
+  api: "bg-[#c6681b] dark:bg-[#fbcb89]",
+  system: "bg-[var(--code-comment)]",
+  other: "bg-foreground/25",
 };
 
 function ModeSwitcher({
@@ -375,10 +375,8 @@ function WeeklyPulseStage({
                         initial={motionAllowed ? { scaleY: 0, opacity: 0.4 } : false}
                         animate={motionAllowed ? { scaleY: 1, opacity: 1 } : undefined}
                         transition={{ ...MOTION_SPRINGS.gentle, delay: Math.min(index * 0.012, 0.25) }}
-                        className={cn(
-                          "token-weekly-bar block w-full origin-bottom rounded-t-[4px] transition-shadow duration-150",
-                          isHovered && "shadow-[0_0_12px_hsl(var(--foreground)/0.28)] brightness-110",
-                        )}
+                        data-hovered={isHovered ? "true" : undefined}
+                        className="token-weekly-bar block w-full origin-bottom rounded-t-[4px] transition-[box-shadow,filter] duration-150"
                         style={{ height: `${heightPct}%` }}
                       />
                     </span>
@@ -576,8 +574,7 @@ function CumulativeCurveStage({
                 cx={activeCoord.x}
                 cy={activeCoord.y}
                 r="4"
-                fill="currentColor"
-                className="text-foreground"
+                style={{ fill: "var(--token-curve-stroke)" }}
               />
             </>
           )}
@@ -721,26 +718,24 @@ export function TokenUsageCard({
     <div
       ref={cardRef}
       data-testid="token-usage-card"
-      className="token-glass-card min-w-0 select-none p-5 sm:p-6"
+      className="token-glass-card min-w-0 select-none p-6"
     >
       <div className="space-y-5">
         {/* Header: Title + Hero metric on left, Liquid Glass mode capsule & Details trigger on right */}
-        <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className={cn("flex items-start justify-between gap-3", hasAnyActivity && "flex-wrap")}>
           <div className="min-w-0">
-            <div className="flex flex-wrap items-baseline gap-2">
-              <h3 className="text-[14.5px] font-medium tracking-[-0.01em] text-foreground">
-                {t("settings.usage.shortTitle", { defaultValue: "Token usage" })}
-              </h3>
+            <h3 className="flex flex-wrap items-baseline gap-2 text-sm font-medium leading-5 text-foreground">
+              {t("settings.usage.shortTitle", { defaultValue: "Token usage" })}
               {usage && (
                 <BlurMorph contentKey={captionKey} inline>
-                  <span className="text-[11.5px] font-normal leading-none text-muted-foreground">
+                  <span className="text-[11px] font-normal leading-none text-muted-foreground">
                     {captionText}
                   </span>
                 </BlurMorph>
               )}
-            </div>
+            </h3>
             <p
-              className="mt-1.5 text-[28px] font-semibold leading-none tracking-tight tabular-nums text-foreground sm:text-[32px]"
+              className="mt-2 text-3xl font-semibold tracking-tight tabular-nums text-foreground"
               aria-label={usage ? `${exact(total30d)} tokens in the last 30 days` : undefined}
             >
               <RollingNumber value={usage ? compact(activeValue) : "-"} numericValue={usage ? activeValue : undefined} />
@@ -774,7 +769,7 @@ export function TokenUsageCard({
 
         {/* Visualization stage */}
         {!usage || !hasAnyActivity ? (
-          <p className="py-4 text-sm text-muted-foreground" role="status">
+          <p className="pb-2 text-sm text-muted-foreground" role="status">
             {!usage
               ? t("settings.usage.unavailable", { defaultValue: "Usage data is unavailable." })
               : t("settings.usage.noActivity", { defaultValue: "No token usage in the last 30 days." })}
