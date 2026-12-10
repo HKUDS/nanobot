@@ -28,7 +28,7 @@ import struct
 import subprocess
 import sys
 import time
-from contextlib import ExitStack, closing, contextmanager, suppress
+from contextlib import ExitStack, closing, contextmanager, nullcontext, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
 from unittest.mock import patch
@@ -903,6 +903,40 @@ def run_parallel(args, root: Path, target: Path, version: str, original_hash: st
         return [results[scenario] for scenario in scenarios]
 
 
+@contextmanager
+def _pip_cache_lock(cache_dir: Path, *, timeout: float = 600.0):
+    """Serialize concurrent pip installs sharing one HTTP/wheel cache."""
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    lock_path = cache_dir / ".verify-packaged-update.lock"
+    with lock_path.open("a+b") as handle:
+        if sys.platform == "win32":
+            import msvcrt
+
+            deadline = time.monotonic() + timeout
+            while True:
+                try:
+                    handle.seek(0)
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError(f"Timed out waiting for pip cache lock: {lock_path}") from None
+                    time.sleep(0.05)
+            try:
+                yield
+            finally:
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
 def run_serial(args, root: Path, target: Path, version: str, original_hash: str,
                scenarios: list[str], timings: Timings) -> list[dict]:
     from packaging.utils import parse_wheel_filename
@@ -933,11 +967,15 @@ def run_serial(args, root: Path, target: Path, version: str, original_hash: str,
         subprocess.run([sys.executable, "-I", "-B", "-m", "venv", str(environment)], check=True, env=system, timeout=90)
     if not args.baseline_wheel:
         install_env = dict(system)
-        if pip_cache_dir := getattr(args, "pip_cache_dir", None):
-            install_env["PIP_CACHE_DIR"] = str(pip_cache_dir.resolve())
+        pip_cache_dir = getattr(args, "pip_cache_dir", None)
+        resolved_cache = pip_cache_dir.resolve() if pip_cache_dir else None
+        if resolved_cache is not None:
+            install_env["PIP_CACHE_DIR"] = str(resolved_cache)
         with timings.measure("initial_dependency_install"):
-            subprocess.run([str(python), "-I", "-m", "pip", "install", "--only-binary=:all:", str(target)],
-                           check=True, env=install_env, timeout=600, stdout=subprocess.DEVNULL)
+            lock = _pip_cache_lock(resolved_cache) if resolved_cache is not None else nullcontext()
+            with lock:
+                subprocess.run([str(python), "-I", "-m", "pip", "install", "--only-binary=:all:", str(target)],
+                               check=True, env=install_env, timeout=600, stdout=subprocess.DEVNULL)
     write(environment / "nanobot-install.json", {"schema_version": 1, "owner": "nanobot-installer",
                                                "environment": str(environment), "extras": []})
     for scenario in scenarios:

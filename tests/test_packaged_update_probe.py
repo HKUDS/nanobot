@@ -698,3 +698,34 @@ def test_serial_dispatch_lane_cleanup_and_baseline_recovery_chains(tmp_path, mon
             interpreters = {python for _, python in rows}
             assert len(interpreters) == 1
             assert Path(next(iter(interpreters))).is_relative_to(case_root.parent / "managed")
+
+
+def test_shared_pip_cache_lock_serializes_concurrent_processes(tmp_path):
+    cache_dir = tmp_path / "pip-cache"
+    script = textwrap.dedent("""\
+        import sys
+        from pathlib import Path
+
+        sys.path.insert(0, sys.argv[1])
+        from scripts.verify_packaged_update import _pip_cache_lock
+
+        cache = Path(sys.argv[2])
+        with _pip_cache_lock(cache, timeout=10):
+            Path(sys.argv[3]).write_text("acquired", encoding="utf-8")
+    """)
+    marker = tmp_path / "child-acquired"
+    repo_root = str(Path(__file__).resolve().parents[1])
+    with probe._pip_cache_lock(cache_dir):
+        child = subprocess.Popen(
+            [sys.executable, "-c", script, repo_root, str(cache_dir), str(marker)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        # Child must block until parent releases the shared pip-cache lock.
+        with pytest.raises(subprocess.TimeoutExpired):
+            child.wait(timeout=0.5)
+        assert not marker.exists()
+    stdout, stderr = child.communicate(timeout=10)
+    assert child.returncode == 0, stdout + stderr
+    assert marker.read_text(encoding="utf-8") == "acquired"

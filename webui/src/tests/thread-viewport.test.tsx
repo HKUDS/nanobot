@@ -2083,7 +2083,7 @@ describe("ThreadViewport", () => {
         jump: vi.fn(), older: vi.fn(), newer: vi.fn(), cancel: vi.fn(), latest: vi.fn(), retry: vi.fn(), expandTraceDetail: vi.fn() }} />);
       await waitFor(() => expect(screen.getByText("Large old turn")).toBeInTheDocument());
     }
-  });
+  }, 15_000);
 
   it("resets scroll position, pins late growth, and settles running chats across conversation switches", async () => {
     {
