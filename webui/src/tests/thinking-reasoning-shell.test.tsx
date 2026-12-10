@@ -181,4 +181,33 @@ describe("ThinkingReasoningShell", () => {
       cafSpy.mockRestore();
     }
   });
+
+  it("contains vertical overscroll only while expanded with overflow and forwards wheel input on the rail", () => {
+    const shell = (expanded: boolean, count: number) => (
+      <ThinkingReasoningShell active={false} expanded={expanded} label="Worked" onToggle={vi.fn()}>
+        {Array.from({ length: count }, (_, i) => <div key={i}>Step {i + 1}</div>)}
+      </ThinkingReasoningShell>
+    );
+    const view = render(shell(true, 4));
+    const scrollport = view.container.querySelector(".trajectory-shell-scrollport") as HTMLDivElement;
+    let mockScrollHeight = 120;
+    Object.defineProperty(scrollport, "clientHeight", { configurable: true, get: () => 300 });
+    Object.defineProperty(scrollport, "scrollHeight", { configurable: true, get: () => mockScrollHeight });
+
+    view.rerender(shell(true, 5));
+    expect(scrollport).not.toHaveClass("overscroll-y-contain");
+
+    mockScrollHeight = 720;
+    scrollport.scrollTop = 200;
+    view.rerender(shell(true, 20));
+    expect(scrollport).toHaveClass("overscroll-y-contain");
+
+    const wheel = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -80 });
+    act(() => { screen.getByTestId("trajectory-scroll-rail").dispatchEvent(wheel); });
+    expect(wheel.defaultPrevented).toBe(true);
+    expect(scrollport.scrollTop).toBe(120);
+
+    view.rerender(shell(false, 20));
+    expect(scrollport).not.toHaveClass("overscroll-y-contain");
+  });
 });
