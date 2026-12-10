@@ -364,7 +364,10 @@ export function ThinkingReasoningShell({
           <div className="relative min-h-0 overflow-hidden">
             <div
               ref={setScrollContainer}
-              className="trajectory-scrollport trajectory-shell-scrollport mt-0.5 overflow-y-auto"
+              className={cn(
+                "trajectory-scrollport trajectory-shell-scrollport mt-0.5 overflow-y-auto",
+                expanded && hasScrollOverflow && "overscroll-y-contain",
+              )}
             >
               <div
                 ref={contentElRef}

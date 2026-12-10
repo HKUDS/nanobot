@@ -1520,6 +1520,88 @@ test("bounded navigation retains three pages and reclaims each completed wheel o
 });
 
 
+test("scrolling inside an overflowing activity shell isolates the thread viewport while short shells still scroll the thread", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const events = [
+    { event: "user_message", chat_id: "boundary-a", projection_id: "u0", turn_id: "t0", turn_seq: 0, turn_phase: "user", text: "Inspect long activity", starts_turn: true },
+    ...Array.from({ length: 36 }, (_, i) => ({
+      event: "message", chat_id: "boundary-a", projection_id: `trace-${i}`, turn_id: "t0", turn_seq: i + 1, turn_phase: "activity", kind: "tool_hint", text: `exec({"command":"echo step-${i + 1}"})`,
+    })),
+    { event: "message", chat_id: "boundary-a", projection_id: "a0", turn_id: "t0", turn_seq: 40, turn_phase: "answer", text: "First turn complete.\n\n".repeat(6) },
+    { event: "turn_end", chat_id: "boundary-a", projection_id: "end-t0", turn_id: "t0", turn_seq: 41, turn_phase: "complete" },
+    { event: "user_message", chat_id: "boundary-a", projection_id: "u1", turn_id: "t1", turn_seq: 0, turn_phase: "user", text: "Inspect short activity", starts_turn: true },
+    { event: "message", chat_id: "boundary-a", projection_id: "short-0", turn_id: "t1", turn_seq: 1, turn_phase: "activity", kind: "tool_hint", text: 'exec({"command":"echo short-1"})' },
+    { event: "message", chat_id: "boundary-a", projection_id: "a1", turn_id: "t1", turn_seq: 2, turn_phase: "answer", text: "Second turn complete.\n\n".repeat(12) },
+    { event: "turn_end", chat_id: "boundary-a", projection_id: "end-t1", turn_id: "t1", turn_seq: 3, turn_phase: "complete" },
+  ];
+  await page.route("**/api/sessions/**", (route) => {
+    const pathname = new URL(route.request().url()).pathname;
+    if (pathname.endsWith("/prompts")) return route.fulfill({ json: { prompts: [] } });
+    if (!pathname.endsWith("/webui-thread")) return route.fulfill({ json: {} });
+    return route.fulfill({ json: { schemaVersion: 3, projection: "events", events, completed_turn_ids: ["t0", "t1"],
+      page: { before_cursor: "0", after_cursor: "2", user_message_offset: 0, has_more_before: false, has_more_after: false } } });
+  });
+
+  await page.goto("/browser/fixture.html?case=history-boundary");
+  const body = page.getByTestId("thread-message-region");
+  const disclosures = body.locator("button[data-thread-disclosure]");
+  await expect(body.getByText("Inspect long activity", { exact: true })).toBeVisible();
+  await stableLayout(body);
+  await positionAtTop(body);
+  await expect(disclosures.first()).toContainText("36");
+  await disclosures.first().click();
+
+  const longShell = body.locator(".trajectory-shell-scrollport").first();
+  const longRail = body.locator('[data-testid="trajectory-scroll-rail"]').first();
+  await expect(longRail).toBeVisible();
+  await stableLayout(body);
+  await positionAtTop(body);
+  await longShell.evaluate((n) => { n.scrollTop = n.scrollHeight; });
+  const startTop = await longShell.evaluate((n) => n.scrollTop);
+  const longBox = (await longShell.boundingBox())!;
+
+  // Wheel up mid-scroll and past top, then down past bottom: outer thread must stay at top with no pull.
+  await page.mouse.move(longBox.x + longBox.width / 2, longBox.y + longBox.height / 2);
+  await page.mouse.wheel(0, -80);
+  await expect.poll(() => longShell.evaluate((n) => n.scrollTop)).toBeLessThan(startTop);
+  expect(await displacement(body)).toBe(0);
+  await expect(page.getByText("No earlier messages", { exact: true })).toHaveCount(0);
+
+  await page.mouse.wheel(0, -2000);
+  await page.mouse.wheel(0, -160);
+  await stableLayout(body);
+  expect(await displacement(body)).toBe(0);
+  expect(await body.evaluate((n) => n.scrollTop)).toBe(0);
+
+  await page.mouse.wheel(0, 2000);
+  await page.mouse.wheel(0, 240);
+  await stableLayout(body);
+  expect(await body.evaluate((n) => n.scrollTop)).toBe(0);
+
+  // Wheeling on the custom rail scrolls the shell, not the thread.
+  const railBox = (await longRail.boundingBox())!;
+  const beforeRail = await longShell.evaluate((n) => n.scrollTop);
+  await page.mouse.move(railBox.x + railBox.width / 2, railBox.y + railBox.height / 2);
+  await page.mouse.wheel(0, -120);
+  await expect.poll(() => longShell.evaluate((n) => n.scrollTop)).toBeLessThan(beforeRail);
+  expect(await body.evaluate((n) => n.scrollTop)).toBe(0);
+
+  // Short non-overflowing shell still allows wheeling the outer thread.
+  await body.evaluate((n) => { n.scrollTop = 650; n.dispatchEvent(new Event("scroll")); });
+  await expect(disclosures).toHaveCount(2);
+  await disclosures.nth(1).click();
+  const shortShell = body.locator(".trajectory-shell-scrollport").nth(1);
+  await expect.poll(() => shortShell.evaluate((n) => n.clientHeight)).toBeGreaterThan(20);
+  await shortShell.scrollIntoViewIfNeeded();
+  await stableLayout(body);
+  const beforeShort = await body.evaluate((n) => n.scrollTop);
+  const shortBox = (await shortShell.boundingBox())!;
+  await page.mouse.move(shortBox.x + shortBox.width / 2, shortBox.y + shortBox.height / 2);
+  await page.mouse.wheel(0, 160);
+  await expect.poll(() => body.evaluate((n) => n.scrollTop)).toBeGreaterThan(beforeShort);
+});
+
+
 async function historyBoundarySpacing(body: Locator, boundaryText: string, referenceText: string) {
   return body.evaluate((node, texts) => {
     const units = Array.from(node.querySelectorAll<HTMLElement>("[data-thread-display-unit]"));

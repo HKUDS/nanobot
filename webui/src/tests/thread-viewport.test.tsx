@@ -2529,4 +2529,42 @@ describe("ThreadViewport", () => {
       await waitFor(() => expect(scroller.scrollTop).toBe(1800));
     }
   });
+
+  it("ignores nested vertical scroll input inside descendants while preserving non-overflowing passthrough", () => {
+    const onLoadOlder = vi.fn();
+    const { container } = render(
+      <ThreadViewport
+        messages={[
+          { id: "u1", role: "user", content: "Check tools", createdAt: 1 },
+          { id: "t1", role: "tool", kind: "trace", content: 'exec({"command":"echo 1"})', traces: ['exec({"command":"echo 1"})'], createdAt: 2 },
+        ]}
+        isStreaming={false}
+        hasMoreBefore
+        onLoadOlder={onLoadOlder}
+      />,
+    );
+    const scroller = getScroller(container);
+    mockScrollGeometry(scroller, 1_400, 600, 0);
+    fireEvent.click(screen.getByRole("button", { name: /^Worked/ }));
+    const nested = container.querySelector(".trajectory-shell-scrollport") as HTMLDivElement;
+    const child = nested.firstElementChild as HTMLElement;
+    nested.style.overflowY = "auto";
+    mockScrollGeometry(nested, 900, 300, 120);
+
+    for (const input of ["wheel", "touch", "keyboard"] as const) dispatchHistoryInput(child, input);
+    expect(onLoadOlder).not.toHaveBeenCalled();
+    expect(historyPull(scroller)).toBe(0);
+
+    nested.scrollTop = 0;
+    nested.style.overscrollBehaviorY = "contain";
+    dispatchHistoryInput(child, "wheel");
+    dispatchHistoryInput(child, "touch");
+    expect(onLoadOlder).not.toHaveBeenCalled();
+
+    nested.style.overscrollBehaviorY = "";
+    nested.style.overscrollBehavior = "contain auto";
+    mockScrollGeometry(nested, 300, 300, 0);
+    dispatchHistoryInput(child, "wheel");
+    expect(onLoadOlder).toHaveBeenCalledTimes(1);
+  });
 });
