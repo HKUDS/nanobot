@@ -150,7 +150,22 @@ export function normalizeActivityTimeline(
     if (projected.length) {
       projected[0].sourceMessageCount += leadingNoopSourceMessageCount;
       leadingNoopSourceMessageCount = 0;
-      units.push(...projected);
+      const previous = units.at(-1);
+      if (previous?.type === "activity" && projected[0].type === "activity") {
+        // Merge directly adjacent activity runs across turn boundaries (e.g.
+        // interrupted + continued turns without an intermediate prompt/reply)
+        // so the UI never stacks two adjacent activity shells.
+        units[units.length - 1] = {
+          type: "activity",
+          messages: [...previous.messages, ...projected[0].messages],
+          sourceMessageCount: previous.sourceMessageCount + projected[0].sourceMessageCount,
+          startedAtMs: previous.startedAtMs ?? projected[0].startedAtMs,
+          turnLatencyMs: projected[0].turnLatencyMs ?? previous.turnLatencyMs,
+        };
+        units.push(...projected.slice(1));
+      } else {
+        units.push(...projected);
+      }
     } else if (units.length) {
       // A turn containing only transport placeholders has no display surface.
       // Keep its source count on the preceding prompt so

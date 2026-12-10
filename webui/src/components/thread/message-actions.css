@@ -59,18 +59,6 @@
   transform: translateX(0);
 }
 
-[data-block-context-rail] {
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 120ms ease-out;
-}
-
-[data-context-block-active] [data-block-context-rail],
-[data-block-context-rail][data-block-context-expanded] {
-  pointer-events: auto;
-  opacity: 1;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .message-side-actions {
     transition: none;
@@ -80,10 +68,6 @@
   .message-side-actions[data-side="right"],
   .message-side-actions[data-side="left"] {
     transform: none;
-  }
-
-  [data-block-context-rail] {
-    transition: none;
   }
 }
 

@@ -366,10 +366,10 @@ describe("ThreadViewport", () => {
     fireEvent.keyDown(disclosure, { key: " " });
     expect(takeUserControl).toHaveBeenCalledTimes(1);
 
-    for (const noHover of [true, false]) {
+    {
       resetViewportScenario();
       vi.spyOn(window, "matchMedia").mockImplementation(query => ({
-        matches: noHover && query === "(hover: none)", media: query, onchange: null,
+        matches: query === "(hover: none)", media: query, onchange: null,
         addEventListener: vi.fn(), removeEventListener: vi.fn(), addListener: vi.fn(), removeListener: vi.fn(), dispatchEvent: vi.fn(),
       }));
       const activityControl = vi.spyOn(ThreadMotionCoordinator.prototype, "takeUserControl");
@@ -384,18 +384,71 @@ describe("ThreadViewport", () => {
         />,
       );
       const region = screen.getByTestId("thread-message-region");
-      let actions = region;
-      if (noHover) {
-        expect(within(region).queryByRole("button", { name: "Worked" })).not.toBeInTheDocument();
-        fireEvent.click(within(region).getByRole("button", { name: "Message actions" }));
-        actions = screen.getByRole("dialog", { name: "Message actions" });
-        expect(region).not.toContainElement(actions);
-      }
-      const activityDisclosure = within(actions).getByRole("button", { name: "Worked" });
+      const activityDisclosure = within(region).getByRole("button", { name: "Worked" });
+      expect(activityDisclosure).toHaveAttribute("data-thread-disclosure");
+      fireEvent.click(within(region).getByRole("button", { name: "Message actions" }));
+      const actions = screen.getByRole("dialog", { name: "Message actions" });
+      expect(region).not.toContainElement(actions);
+      expect(within(actions).queryByRole("button", { name: "Worked" })).not.toBeInTheDocument();
+      fireEvent.keyDown(actions, { key: "Escape" });
       activityControl.mockClear();
+      fireEvent.pointerDown(activityDisclosure, { button: 0 });
       fireEvent.click(activityDisclosure);
       expect(activityControl).toHaveBeenCalledTimes(1);
-      expect(screen.getByRole("button", { name: /Collapse activity details/ })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Collapse activity/ })).toBeInTheDocument();
+    }
+
+    // Expanding an activity disclosure must keep the disclosure anchored instead of
+    // letting a stale history anchor below it yank scrollTop once height crosses clientHeight.
+    resetViewportScenario();
+    {
+      const resizeObserver = stubResizeObserver();
+      let expandedHeight = 0;
+      const { container } = render(
+        <ThreadViewport
+          messages={[
+            { id: "user-1", role: "user", content: "What is the weather?", createdAt: 0 },
+            { id: "reasoning-1", role: "assistant", content: "", reasoning: "Checking weather skill", createdAt: 1 },
+            { id: "answer-1", role: "assistant", content: "Beijing weather report", createdAt: 2 },
+          ]}
+          isStreaming={false}
+          composer={<div>composer</div>}
+        />,
+      );
+      const scroller = getScroller(container);
+      Object.defineProperties(scroller, {
+        clientHeight: { configurable: true, value: 938 },
+        scrollHeight: { configurable: true, get: () => expandedHeight > 0 ? 943 : 938 },
+        scrollTop: { configurable: true, writable: true, value: 0 },
+      });
+      const userUnit = screen.getByText("What is the weather?").closest<HTMLElement>("[data-thread-display-unit]")!;
+      const activityDisclosure = within(scroller).getByRole("button", { name: /^Worked/ });
+      const activityUnit = activityDisclosure.closest<HTMLElement>("[data-thread-display-unit]")!;
+      const answerUnit = screen.getByText("Beijing weather report").closest<HTMLElement>("[data-thread-display-unit]")!;
+      const originalRect = HTMLElement.prototype.getBoundingClientRect;
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+        if (this === scroller) return DOMRect.fromRect({ width: 800, height: 938 });
+        if (this === userUnit) return DOMRect.fromRect({ y: 48 - scroller.scrollTop, width: 800, height: 40 });
+        if (this === activityUnit) return DOMRect.fromRect({ y: 110 - scroller.scrollTop, width: 800, height: 28 + expandedHeight });
+        if (this === answerUnit) return DOMRect.fromRect({ y: 150 + expandedHeight - scroller.scrollTop, width: 800, height: 500 });
+        return originalRect.call(this);
+      });
+      // Even when hit-testing previously anchored on the answer below the disclosure,
+      // toggling the disclosure re-anchors to the disclosure's own unit so expanding it
+      // downward never yanks scrollTop.
+      const hitTest = stubElementsFromPoint(() => [answerUnit]);
+      try {
+        act(() => dispatchUserScroll(scroller));
+        fireEvent.pointerDown(activityDisclosure, { button: 0 });
+        fireEvent.click(activityDisclosure);
+        expandedHeight = 214;
+        resizeObserver.notify(scroller.firstElementChild as Element);
+        expect(scroller.scrollTop).toBe(0);
+        expect(activityUnit.getBoundingClientRect().top).toBe(110);
+      } finally {
+        hitTest.restore();
+        resizeObserver.restore();
+      }
     }
   });
 

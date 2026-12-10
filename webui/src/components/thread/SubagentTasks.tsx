@@ -7,14 +7,20 @@ import {
   StopIcon,
   StoppingTaskIcon,
 } from "@/icons";
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
 import { FloatingPortalContext } from "@/components/ui/floating-portal";
 import { LoadingRing } from "@/components/ui/loading-ring";
-import { BlurMorph, RollingNumber } from "@/components/ui/motion-primitives";
+import { BlurMorph } from "@/components/ui/motion-primitives";
 import { HoverHint } from "@/components/ui/hover-hint";
+import { TaskElapsed } from "@/components/thread/SubagentTaskElapsed";
+import {
+  SubagentTasksContext,
+  useSubagentTasks,
+  type SubagentTasksContextValue,
+} from "@/components/thread/subagent-tasks-context";
 import { SubagentThread } from "@/components/thread/SubagentThread";
 import { ComposerActionIcon } from "@/components/thread/ComposerActionIcon";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
@@ -25,22 +31,7 @@ import type { NanobotClient } from "@/lib/nanobot-client";
 import { isActiveSubagentTask, isSubagentTask, mergeSubagentTasks, type ObservedSubagentTask } from "@/lib/subagent-tasks";
 import type { SubagentTaskSnapshot } from "@/lib/types";
 
-interface TaskContext {
-  sessionKey: string | null;
-  available: boolean;
-  detailOpen: boolean;
-  tasks: ObservedSubagentTask[];
-  stopError: string | null;
-  stoppingId: string | null;
-  open: (task: SubagentTaskSnapshot, trigger: HTMLButtonElement) => void;
-  stop: (task: SubagentTaskSnapshot) => Promise<void>;
-  register: (key: string, button: HTMLButtonElement | null, previous: HTMLButtonElement | null) => void;
-}
-const TasksContext = createContext<TaskContext | null>(null);
-
-export function useSubagentTasks() {
-  return useContext(TasksContext);
-}
+export { useSubagentTasks };
 
 interface SubagentTasksProviderProps {
   client: Pick<NanobotClient, "requestMutation" | "onChat" | "onStatus">;
@@ -212,7 +203,7 @@ export function SubagentTasksProvider({ client, sessionKey, token, enabled, live
   const detailOpen = !!selected;
   const visibleTasks = useMemo(() => (enabled ? tasks : []), [enabled, tasks]);
   const visibleStopError = enabled ? stopError : null;
-  const value = useMemo<TaskContext>(() => ({
+  const value = useMemo<SubagentTasksContextValue>(() => ({
     sessionKey,
     available,
     detailOpen,
@@ -224,7 +215,7 @@ export function SubagentTasksProvider({ client, sessionKey, token, enabled, live
     register: registerButton,
   }), [sessionKey, available, detailOpen, visibleTasks, visibleStopError, stoppingId, openTask, stop, registerButton]);
 
-  return <TasksContext.Provider value={value}>
+  return <SubagentTasksContext.Provider value={value}>
       {children}
       <Sheet open={!!selected} onOpenChange={(open) => { if (!open) setSelectedId(null); }}>
         <SheetContent ref={setDetailPanel} tabIndex={-1}
@@ -270,7 +261,7 @@ export function SubagentTasksProvider({ client, sessionKey, token, enabled, live
           </div> : null}
         </SheetContent>
       </Sheet>
-  </TasksContext.Provider>;
+  </SubagentTasksContext.Provider>;
 }
 
 function TaskStateIcon({ task }: { task: SubagentTaskSnapshot }) {
@@ -298,23 +289,8 @@ function TaskStateIcon({ task }: { task: SubagentTaskSnapshot }) {
   );
 }
 
-function TaskElapsed({ task }: { task: ObservedSubagentTask }) {
-  const pageVisible = usePageVisibility();
-  const paneVisible = useThreadVisibility();
-  const [now, setNow] = useState(() => performance.now());
-  const running = isActiveSubagentTask(task);
-  useEffect(() => {
-    if (!running || !pageVisible || !paneVisible) return;
-    setNow(performance.now());
-    const timer = window.setInterval(() => setNow(performance.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [running, pageVisible, paneVisible]);
-  const seconds = Math.round(task.elapsed_seconds + (running ? Math.max(0, now - task.observedAtMs) / 1000 : 0));
-  return <RollingNumber value={`${seconds}s`} numericValue={seconds} />;
-}
-
 export function SubagentTaskButton({ task, surface = "archive" }: { task: ObservedSubagentTask; surface?: "activity" | "archive" }) {
-  const context = useContext(TasksContext);
+  const context = useSubagentTasks();
   const { t } = useTranslation("common");
   const button = useRef<HTMLButtonElement | null>(null);
   const activity = surface === "activity";

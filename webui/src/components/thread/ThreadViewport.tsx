@@ -543,7 +543,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     updateContentVisibility();
   }, [updateContentVisibility]);
 
-  const captureHistoryScrollAnchor = useCallback(() => {
+  const captureHistoryScrollAnchor = useCallback((preferredUnit?: HTMLElement | null) => {
     const scroller = scrollRef.current;
     const content = messageContentRef.current;
     if (!scroller || !content) {
@@ -551,7 +551,9 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
       return false;
     }
     const viewport = scroller.getBoundingClientRect();
-    const element = visibleHistoryUnit(content, viewport);
+    const element = preferredUnit && content.contains(preferredUnit)
+      ? preferredUnit
+      : visibleHistoryUnit(content, viewport);
     const identity = element ? historyRows.get(element) : undefined;
     if (!element || !identity || (identity.sources.length === 0 && !identity.fallback)) {
       historyScrollAnchorRef.current = null;
@@ -1161,12 +1163,24 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
       }
       handleDirectionalInput(directionFromDelta(event.deltaY));
     };
+    const anchorDisclosureTarget = (target: EventTarget | null) => {
+      const unit = target instanceof Element
+        ? target.closest<HTMLElement>(THREAD_DISPLAY_UNIT_SELECTOR)
+        : null;
+      if (unit) {
+        scrollEffectDepsRef.current.captureHistoryScrollAnchor(unit);
+      } else {
+        historyScrollAnchorRef.current = null;
+      }
+    };
     const handlePointerDown = (event: PointerEvent) => {
+      const isDisclosure = isThreadDisclosureTarget(event.target);
       if (
         event.button === 0
-        && (event.target === el || isThreadDisclosureTarget(event.target))
+        && (event.target === el || isDisclosure)
       ) {
         scrollEffectDepsRef.current.yieldCameraToUser();
+        if (isDisclosure) anchorDisclosureTarget(event.target);
       }
     };
     const handleTouchCancel = () => {
@@ -1264,6 +1278,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
         && isThreadDisclosureTarget(event.target)
       ) {
         scrollEffectDepsRef.current.yieldCameraToUser();
+        anchorDisclosureTarget(event.target);
         return;
       }
       if (isKeyboardControl(event.target as Element | null)) return;

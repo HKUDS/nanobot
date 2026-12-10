@@ -5,14 +5,17 @@ import { safeActivityDetail, summarizeShellCommand } from "./activity-text";
 import { presentWebSearchAction } from "./web-search-model";
 import { displayWebHost, formatCompactWebUrl, parseSafeActivityHttpUrl } from "./web-url";
 
-export interface TraceDescription {
+interface TraceDescription {
   kind: "search" | "tool" | "done" | "trace";
   label: string;
   detail: string;
+  fullDetail?: string;
   aside?: string;
-  icon?: "clock";
+  icon?: "terminal";
+  monoTarget?: boolean;
   url?: string;
   host?: string;
+  pageTitle?: string;
 }
 
 export function describeTraceLine(
@@ -48,6 +51,7 @@ export function describeTraceLine(
         : safeActivityDetail(rawTarget)),
       url: parsedUrl?.href,
       host: parsedUrl ? displayWebHost(parsedUrl.hostname) : undefined,
+      ...(pageTitle ? { pageTitle } : {}),
     };
   }
   if (isShellTraceName(name)) return describeShellTrace(args, trimmed, status, t);
@@ -102,13 +106,17 @@ function describeShellTrace(
       kind: "tool",
       label: activityStatus(t, status, "checkingCurrentTime", "checkedCurrentTime", "checkCurrentTimeFailed"),
       detail: "",
-      icon: "clock",
     };
   }
+  const summary = summarizeShellCommand(command, t);
   return {
     kind: "tool",
+    icon: "terminal",
+    monoTarget: true,
     label: activityStatus(t, status, "runningCommand", "ranCommand", "commandFailed"),
-    ...summarizeShellCommand(command, t),
+    detail: summary.detail,
+    ...(summary.fullCommand ? { fullDetail: summary.fullCommand } : {}),
+    ...(summary.aside ? { aside: summary.aside } : {}),
   };
 }
 
@@ -123,6 +131,7 @@ function describeFileMutationTrace(
   const path = traceFieldFromArgs(args, ["path", "file_path"]);
   return {
     kind: "tool",
+    monoTarget: true,
     label: activityStatus(t, status, running, done, failed),
     detail: path ? safeActivityDetail(path) : "",
   };

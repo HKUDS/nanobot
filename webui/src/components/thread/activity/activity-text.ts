@@ -59,15 +59,30 @@ export function formatActivityTarget(t: TFunction, action: string, target: strin
     : action;
 }
 
-export function summarizeShellCommand(command: string, t: TFunction): { detail: string; aside?: string } {
+const LEADING_ENV_ASSIGNMENT_RE = /^(?:(?:\$env:[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|"[^"]*"|\S+)\s*;\s*)+|(?:(?:export|set)\s+)?(?:[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|"[^"]*"|\S+)\s*(?:&&|;|\s)\s*)+)/;
+
+/** Strip repetitive leading environment assignments for the compact single-line preview when a real command follows. */
+function stripLeadingEnvAssignments(command: string): string {
+  const trimmed = command.trim();
+  const stripped = trimmed.replace(LEADING_ENV_ASSIGNMENT_RE, "").trim();
+  return stripped.length > 0 ? stripped : trimmed;
+}
+
+export function summarizeShellCommand(
+  command: string,
+  t: TFunction,
+): { detail: string; fullCommand?: string; aside?: string } {
   const lines = redactShellCommand(command.replace(/\r\n/g, "\n"))
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean);
-  const firstLine = compactActivityPath(lines[0] || t("message.agentActivity.command"));
-  const firstPreview = truncateMiddle(firstLine, 92);
+  const rawFirstLine = compactActivityPath(lines[0] || t("message.agentActivity.command"));
+  const focusedFirstLine = stripLeadingEnvAssignments(rawFirstLine);
+  const firstPreview = truncateMiddle(focusedFirstLine, 92);
+  const fullCommand = lines.length > 1 ? lines.join("\n") : rawFirstLine;
   return {
     detail: firstPreview,
+    ...(fullCommand !== firstPreview ? { fullCommand } : {}),
     ...(lines.length > 1 ? { aside: t("message.agentActivity.scriptLines", { count: lines.length }) } : {}),
   };
 }

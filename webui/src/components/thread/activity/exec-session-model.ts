@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
 
 import type { ToolProgressEvent, UIMessage } from "@/lib/types";
-import { summarizeShellCommand } from "./activity-text";
+import { redactActivityText, summarizeShellCommand } from "./activity-text";
 import type { ActivityStepTone } from "./ActivityStep";
 
 interface SessionObservation {
@@ -10,11 +10,18 @@ interface SessionObservation {
   waitTimedOut?: boolean;
 }
 
-export interface ExecSessionPresentation {
+interface ExecSessionPresentation {
   label: string;
   detail: string;
+  fullCommand?: string;
   aside?: string;
   observation?: string;
+  /** Cleaned terminal stdout/stderr body for inline mini-terminal inspection. */
+  terminalOutput?: string;
+  /** Structured exit badge (e.g. "exit 1", "超时") when abnormal or non-zero. */
+  statusChip?: string;
+  /** Interactive sub-action (input / close_stdin / terminate) vs passive check/wait. */
+  interactionKind?: "send" | "close" | "sendClose" | "stop";
   active: boolean;
   tone: ActivityStepTone;
 }
@@ -75,6 +82,35 @@ function parseSessionObservation(value: unknown, expectedId?: string): SessionOb
     return { kind: "terminated", exitCode };
   }
   return { kind: "exited", exitCode };
+}
+
+/** Whether an exec_session event only observes/waits on a session (so it can fold onto its originating exec row). */
+export function passiveSessionFollowupId(event: ToolProgressEvent): string | undefined {
+  if (toolEventName(event) !== "exec_session") return undefined;
+  const args = toolEventArguments(event);
+  if (typeof args.session_id !== "string" || !args.session_id) return undefined;
+  if (args.input != null || args.close_stdin || args.terminate) return undefined;
+  return args.session_id;
+}
+
+/** Extract shell command text from an exec tool event's arguments. */
+export function execEventCommand(event: ToolProgressEvent): string | undefined {
+  if (toolEventName(event) !== "exec") return undefined;
+  const args = toolEventArguments(event);
+  const command = typeof args.command === "string" && args.command.trim()
+    ? args.command
+    : typeof args.cmd === "string" ? args.cmd : "";
+  return command.trim() ? command : undefined;
+}
+
+/** Whether an exec_session result indicates an error, non-zero exit, or timeout. */
+export function isExecSessionError(event: ToolProgressEvent): boolean {
+  if (event.phase === "error") return true;
+  if (event.phase !== "end") return false;
+  const obs = parseSessionObservation(event.result);
+  return obs.kind === "timeout"
+    || obs.kind === "idle-timeout"
+    || (obs.kind === "exited" && obs.exitCode !== 0);
 }
 
 /** Only routine, successful running checks can be folded without hiding another action. */
@@ -143,6 +179,24 @@ function observationLabel(observation: SessionObservation, t: TFunction): { labe
   }
 }
 
+/** Extract human-readable terminal stdout/stderr by trimming footer metadata lines. */
+export function extractTerminalOutput(value: unknown): string | undefined {
+  if (typeof value !== "string" || !value.trim()) return undefined;
+  let body = value.replace(/\r\n/g, "\n");
+  if (body.endsWith(ERROR_HINT)) body = body.slice(0, -ERROR_HINT.length);
+  if (body.endsWith(INITIAL_WAIT)) body = body.slice(0, -INITIAL_WAIT.length);
+  body = body.replace(WAIT_TIMEOUT, "").replace(WAIT_NOT_OBSERVED, "").replace(ELAPSED, "");
+  body = body.replace(/(?:^|\n)Process (?:running|stopping)\. session_id: [a-f0-9]{12}\n(?:Output silent for \d+(?:\.\d+)?s;[^\n]*\n)?Runtime remaining: (?:unlimited|\d+(?:\.\d+)?s)$/, "");
+  body = body.replace(/(?:^|\n)Exit code: -?\d+$/, "");
+  body = body.replace(/(?:^|\n)Stdin closed\.$/, "");
+  body = body.replace(/(?:^|\n)Output collection ended before EOF; output may be incomplete\.$/, "");
+  body = body.replace(/(?:^|\n)Error: Command timed out; session was terminated\. Reason: max_runtime\.$/, "");
+  body = body.replace(/(?:^|\n)Error: Output silence limit reached; session was terminated\. Reason: idle_timeout\.$/, "");
+  body = body.replace(/(?:^|\n)Session terminated\. Reason: (?:cancelled|owner_closed|shutdown)\.$/, "");
+  const trimmed = body.trim();
+  return trimmed ? redactActivityText(trimmed).replaceAll("<redacted>", "••••") : undefined;
+}
+
 export function describeExecSession(
   event: ToolProgressEvent,
   turnActive: boolean,
@@ -154,8 +208,11 @@ export function describeExecSession(
   const closeInput = args.close_stdin === true;
   const stop = args.terminate === true;
   const action = stop ? "stop" : hasInput && closeInput ? "sendClose" : hasInput ? "send" : closeInput ? "close" : "check";
+  const interactionKind = action === "check" ? undefined : action;
   const copy = (key: string) => t(`message.agentActivity.${key}`);
   const preview = command ? summarizeShellCommand(command, t) : { detail: "" };
+  const rawOutput = event.phase === "error" ? (event.error ?? event.result) : event.result;
+  const terminalOutput = extractTerminalOutput(rawOutput);
 
   if (event.phase === "start" || !event.phase) {
     const labels = {
@@ -165,13 +222,22 @@ export function describeExecSession(
     return {
       ...preview,
       label: copy(turnActive ? labels[action] : "commandStatusUnknown"),
+      interactionKind,
+      terminalOutput,
       active: turnActive,
       tone: turnActive ? "active" : "neutral",
     };
   }
 
   if (event.phase !== "end" && event.phase !== "error") {
-    return { ...preview, label: copy("commandStatusUnknown"), active: false, tone: "neutral" };
+    return {
+      ...preview,
+      label: copy("commandStatusUnknown"),
+      interactionKind,
+      terminalOutput,
+      active: false,
+      tone: "neutral",
+    };
   }
 
   let observation = parseSessionObservation(
@@ -189,8 +255,23 @@ export function describeExecSession(
       stop: "stopCommandError", sendClose: "sendCloseInputError", send: "sendInputError",
       close: "closeInputError", check: "checkCommandError",
     };
-    return { ...preview, label: copy(errors[action]), active: false, tone: "error" };
+    return {
+      ...preview,
+      label: copy(errors[action]),
+      statusChip: copy(errors[action]),
+      interactionKind,
+      active: false,
+      tone: "error",
+    };
   }
+
+  const abnormalChip = observation.kind === "exited" && observation.exitCode !== 0
+    ? observed?.label
+    : observation.kind === "timeout" || observation.kind === "idle-timeout" || observation.kind === "terminated"
+      ? observed?.label
+      : observation.kind === "running" && observation.waitTimedOut
+        ? observed?.label
+        : undefined;
 
   const completed = {
     sendClose: "sentClosedInput", send: "sentCommandInput", close: "closedCommandInput",
@@ -200,6 +281,9 @@ export function describeExecSession(
       ...preview,
       label: copy(completed[action]),
       observation: observed?.label ?? copy("commandStatusUnknown"),
+      statusChip: abnormalChip,
+      interactionKind,
+      terminalOutput,
       active: false,
       tone: observed?.tone ?? "neutral",
     };
@@ -207,6 +291,9 @@ export function describeExecSession(
   return {
     ...preview,
     label: observed?.label ?? copy("commandCheckedUnknown"),
+    statusChip: abnormalChip,
+    interactionKind,
+    terminalOutput,
     active: false,
     tone: observed?.tone ?? "neutral",
   };

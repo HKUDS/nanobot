@@ -9,7 +9,6 @@ import {
   type ReactNode,
 } from "react";
 import {
-  Activity,
   ChevronRight,
   CircleAlert,
   EditIcon,
@@ -96,20 +95,12 @@ export function MessageCopyButton({ message, className }: { message: UIMessage; 
   </button></HoverHint>;
 }
 
-interface MessageBlockMenuActivity {
-  label: string;
-  expanded: boolean;
-  controls: string;
-  onToggle: () => void;
-}
-
 interface MessageBlockMenuActionsProps {
   message: UIMessage;
   isTurnStreaming?: boolean;
   onForkFromHere?: () => void;
   onEdit?: () => void;
   editDisabledReason?: string | null;
-  activity?: MessageBlockMenuActivity;
   sheet?: boolean;
 }
 
@@ -119,7 +110,6 @@ export function MessageBlockMenuActions({
   onForkFromHere,
   onEdit,
   editDisabledReason,
-  activity,
   sheet = false,
 }: MessageBlockMenuActionsProps) {
   const { t } = useTranslation();
@@ -161,15 +151,6 @@ export function MessageBlockMenuActions({
       {timestampLabel}
     </time>
   );
-  const activityAction = activity && (
-    <button type="button" data-message-block-activity-action onClick={activity.onToggle}
-      aria-expanded={activity.expanded} aria-controls={activity.controls} aria-label={activity.label}
-      className={cn("inline-flex h-[var(--message-block-control-size)] w-[var(--message-block-action-width)] items-center justify-center rounded-control text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        sheet && "w-full justify-start gap-2 px-2 text-sm hover:bg-muted/70")}>
-      <Activity className="h-3.5 w-3.5" aria-hidden />
-      {sheet ? activity.label : null}
-    </button>
-  );
   return (
     <div className={sheet ? "flex w-full flex-col gap-1" : "flex min-w-0 flex-col items-start"}>
       <div className={sheet ? "flex flex-col items-stretch gap-1" : "flex max-w-full items-center"}>
@@ -205,7 +186,6 @@ export function MessageBlockMenuActions({
             </button>
           </HoverHint>
         ) : null}
-        {activityAction && !sheet ? <HoverHint content={activity.label}>{activityAction}</HoverHint> : activityAction}
       </div>
       {sheet && fallbackSources}
       {(time || automation) && (

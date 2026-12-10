@@ -33,12 +33,12 @@ describe("exec session activity", () => {
 
   it("describes in-flight operations, inactive turns, and observed completion states without leaking private arguments", () => {
     const inFlightCases: [Record<string, unknown>, string][] = [
-      [{}, "Waiting for command"],
-      [{ wait_for: "private output" }, "Waiting for command output"],
+      [{}, "Waiting"],
+      [{ wait_for: "private output" }, "Waiting"],
       [{ input: "private input" }, "Sending input"],
-      [{ close_stdin: true }, "Closing command input"],
-      [{ input: "private input", close_stdin: true }, "Sending and closing input"],
-      [{ terminate: true }, "Stopping command"],
+      [{ close_stdin: true }, "Closing stdin"],
+      [{ input: "private input", close_stdin: true }, "Sending input"],
+      [{ terminate: true }, "Stopping"],
     ];
     for (const [args, label] of inFlightCases) {
       const model = present(event(args, "start"));
@@ -47,42 +47,42 @@ describe("exec session activity", () => {
       expect(JSON.stringify(model)).not.toMatch(/012345abcdef|private input|private output/);
     }
 
-    expect(present(event({}, "start"), false)).toMatchObject({ label: "Command status unknown", active: false });
+    expect(present(event({}, "start"), false)).toMatchObject({ label: "Unknown status", active: false });
 
-    const observedStateCases: [string, string][] = [
-      [running, "Command still running"],
-      [`${running}\nWait timed out after 1s; session remains active.`, "Wait timed out (still running)"],
-      [exit(0), "Command completed"],
-      [exit(7), "Command failed (exit 7)"],
-      ["Session terminated. Reason: cancelled.\nExit code: -15\nElapsed: 3.0s", "Command exited (exit -15)"],
+    const observedStateCases: [string, string, "neutral" | "success" | "error"][] = [
+      [running, "Running", "neutral"],
+      [`${running}\nWait timed out after 1s; session remains active.`, "Wait timed out", "neutral"],
+      [exit(0), "Done", "success"],
+      [exit(7), "exit 7", "error"],
+      ["Session terminated. Reason: cancelled.\nExit code: -15\nElapsed: 3.0s", "exit -15", "neutral"],
     ];
-    for (const [result, label] of observedStateCases) {
-      expect(present(event({}, "end", result)), `observed ${label}`).toMatchObject({ label, active: false });
+    for (const [result, label, tone] of observedStateCases) {
+      expect(present(event({}, "end", result)), `observed ${label}`).toMatchObject({ label, tone, active: false });
     }
 
-    expect(present(event({ terminate: true }, "end", exit(0))).label).toBe("Command completed");
+    expect(present(event({ terminate: true }, "end", exit(0))).label).toBe("Done");
 
     const waitNotObserved = `${exit(0)}\nWait target not observed: 'private output'`;
     const waitModel = present(event({ wait_for: "private output" }, "end", waitNotObserved));
-    expect(waitModel.label).toBe("Command completed");
+    expect(waitModel.label).toBe("Done");
     expect(JSON.stringify(waitModel)).not.toContain("private output");
   });
 
   it("distinguishes timeout errors from operation errors without leaking error content", () => {
     const timeoutCases: [string, string][] = [
-      ["Error: Command timed out; session was terminated. Reason: max_runtime.\nExit code: -9\nElapsed: 3.0s", "Command timed out (stopped)"],
-      ["Error: Output silence limit reached; session was terminated. Reason: idle_timeout.\nExit code: -9\nElapsed: 3.0s", "Command stopped (no output)"],
+      ["Error: Command timed out; session was terminated. Reason: max_runtime.\nExit code: -9\nElapsed: 3.0s", "Timed out"],
+      ["Error: Output silence limit reached; session was terminated. Reason: idle_timeout.\nExit code: -9\nElapsed: 3.0s", "Idle timeout"],
     ];
     for (const [result, label] of timeoutCases) {
       expect(present(event({}, "error", result)).label, `timeout ${label}`).toBe(label);
     }
 
     const opErrorCases: [Record<string, unknown>, string][] = [
-      [{}, "Could not check command"],
-      [{ input: "private" }, "Could not send input"],
-      [{ close_stdin: true }, "Could not close command input"],
-      [{ input: "private", close_stdin: true }, "Could not send or close input"],
-      [{ terminate: true }, "Could not stop command"],
+      [{}, "Check failed"],
+      [{ input: "private" }, "Input failed"],
+      [{ close_stdin: true }, "Close stdin failed"],
+      [{ input: "private", close_stdin: true }, "Input failed"],
+      [{ terminate: true }, "Stop failed"],
     ];
     for (const [args, label] of opErrorCases) {
       const model = present(event(args, "error", `Error: exec session not found: '${id}'`));
@@ -106,19 +106,21 @@ describe("exec session activity", () => {
     }
 
     const inputModel = present(event({ input: "private input", close_stdin: true }, "end", exit(7)));
-    expect(inputModel.label).toBe("Sent and closed input");
-    expect(inputModel.observation).toBe("Command failed (exit 7)");
+    expect(inputModel.label).toBe("Sent input");
+    expect(inputModel.observation).toBe("exit 7");
+    expect(inputModel.tone).toBe("error");
+    expect(inputModel.interactionKind).toBe("sendClose");
     expect(JSON.stringify(inputModel)).not.toContain("private input");
 
     const fakeTermination = "Session terminated. Reason: cancelled.\nExit code: 7\nElapsed: 3.0s";
-    expect(present(event({}, "end", fakeTermination)).label).toBe("Command exited (exit 7)");
+    expect(present(event({}, "end", fakeTermination))).toMatchObject({ label: "exit 7", tone: "neutral" });
     const fakeTimeout = "Error: Command timed out; session was terminated. Reason: max_runtime.\nExit code: 0\nElapsed: 3.0s";
-    expect(present(event({}, "end", fakeTimeout)).label).toBe("Command completed");
+    expect(present(event({}, "end", fakeTimeout)).label).toBe("Done");
 
     expect(present(event({}, "end", `Exit code: 0\nElapsed: 1.0s\n${running}`)).label)
-      .toBe("Command still running");
-    expect(present(event({}, "end", "output\nExit code: 0")).label).toBe("Checked command (status unknown)");
+      .toBe("Running");
+    expect(present(event({}, "end", "output\nExit code: 0")).label).toBe("Unknown");
     expect(present(event({}, "end", "Process running. session_id: deadbeefdead\nRuntime remaining: 2.0s\nElapsed: 1.0s")).label)
-      .toBe("Checked command (status unknown)");
+      .toBe("Unknown");
   });
 });

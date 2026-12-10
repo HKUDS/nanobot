@@ -1091,7 +1091,7 @@ describe("Settings models", () => {
       ),
     );
     fireEvent.keyDown(screen.getByTestId("model-call-order-row-backup"), { key: "ArrowUp" });
-    expect(await screen.findByRole("alert")).toHaveTextContent("Could not update agent settings");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Update settings failed");
     expect(
       screen.getAllByTestId(/^model-call-order-row-/).map((row) => row.getAttribute("data-testid")),
     ).toEqual(["model-call-order-row-primary", "model-call-order-row-backup"]);

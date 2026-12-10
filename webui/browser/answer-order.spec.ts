@@ -60,8 +60,8 @@ async function expectAnswerOrder(page: Page) {
 
 test("shows retry progress in the live thread across locales and widths", async ({ context }, info) => {
   for (const scenario of [
-    { locale: "en", width: 1440, working: /^Working for \d/, waiting: /Connection failed\. Retrying in [1-9][0-9]*s/, retrying: "Connection failed. Retrying" },
-    { locale: "zh-CN", width: 390, working: "正在处理", waiting: /连接失败，[1-9][0-9]* 秒后重试/, retrying: "连接失败，正在重试" },
+    { locale: "en", width: 1440, working: /^Thinking(?: \d.*)?$/, waiting: /Connection failed Retry in [1-9][0-9]*s/, retrying: "Connection failed Retrying" },
+    { locale: "zh-CN", width: 390, working: "思考中", waiting: /连接失败 [1-9][0-9]*s 后重试/, retrying: "连接失败 重试中" },
   ]) {
     const page = await context.newPage();
     try {
@@ -183,12 +183,8 @@ test.describe("answer order", () => {
         await expect(first).toHaveCount(1);
         await expect(last).toHaveCount(1);
         await expect(page.getByRole("button", { name: "Stop response" })).toHaveCount(0);
-        const lastBlock = last.locator("xpath=ancestor::*[@data-thread-display-unit]");
-        await lastBlock.hover();
-        if (width === 390) await lastBlock.getByRole("button", { name: "Message actions" }).click();
-        const controls = width === 390 ? page.locator("[data-message-mobile-sheet]") : lastBlock;
-        await controls.locator("[data-message-block-activity-action]").click();
-        const tool = page.getByText(/Searched the web/).first();
+        await page.getByRole("button", { name: /^Worked/ }).click();
+        const tool = page.getByText(/Searched web/).first();
         await expect(tool).toBeVisible();
         const [firstNode, lastNode] = await Promise.all([first.elementHandle(), last.elementHandle()]);
         expect(await tool.evaluate((node, [before, after]) => (
@@ -249,15 +245,15 @@ test.describe("answer order", () => {
         await expect(wheel).toContainText("beta");
         await expect(page.getByTestId("agent-activity-content")).toHaveCount(0);
         await expect(page.getByText("思考过程", { exact: true })).toHaveCount(0);
-        await expect(page.getByTestId("activity-reasoning-marker")).toHaveCount(0);
+        await expect(page.getByTestId("trajectory-reasoning-row")).toHaveCount(0);
         await page.getByRole("button", { name: "Switch topic" }).click();
         await expect(page.getByText("检查工具", { exact: true })).toHaveCount(0);
         await page.getByRole("button", { name: "Switch topic" }).click();
         await expect(wheel).toContainText("beta");
-        await expect(page.getByTestId("activity-reasoning-marker")).toHaveCount(0);
+        await expect(page.getByTestId("trajectory-reasoning-row")).toHaveCount(0);
         await dropAndReconnect();
         await expect(wheel).toContainText("beta");
-        await expect(page.getByTestId("activity-reasoning-marker")).toHaveCount(0);
+        await expect(page.getByTestId("trajectory-reasoning-row")).toHaveCount(0);
 
         emit(
           { event: "delta", ...base, stream_id: "empty", turn_seq: 6, text: "过期内容" },
@@ -267,13 +263,13 @@ test.describe("answer order", () => {
         );
         await expect(page.getByText("最终答案", { exact: true })).toHaveCount(1);
         await expect(wheel).toContainText("真正的推理");
-        await page.getByRole("button", { name: /^处理中/ }).click();
+        await page.getByRole("button", { name: /^思考中/ }).click();
         await expect(page.getByText("真正的推理", { exact: true })).toHaveCount(1);
         const activity = await page.getByTestId("agent-activity-content").textContent();
         expect(activity).toContain("网页");
         expect(activity).toContain("真正的推理");
         expect(activity!.indexOf("网页")).toBeLessThan(activity!.indexOf("真正的推理"));
-        await expect(page.getByTestId("activity-reasoning-marker")).toHaveCount(1);
+        await expect(page.getByTestId("trajectory-reasoning-row")).toHaveCount(1);
         await expect(page.getByText("过期内容", { exact: true })).toHaveCount(0);
         expect(errors).toEqual([]);
       } finally {
@@ -295,24 +291,23 @@ test.describe("answer order", () => {
         const answer = page.getByRole("paragraph").filter({ hasText: /^Previous automation answer$/ });
         await expect(answer).toBeVisible();
         const answerLeft = (await answer.boundingBox())!.x;
-        await answer.hover();
         await page.getByRole("button", { name: /^Worked/ }).click();
-        const completed = page.getByRole("button", { name: /Collapse activity details/ });
-        const icon = (await completed.locator("svg").boundingBox())!;
+        const completed = page.getByRole("button", { name: /Collapse activity/ });
+        const icon = (await completed.locator('svg[data-icon="trajectory-mini-graph"]').boundingBox())!;
         expect(icon.x).toBeCloseTo(answerLeft, 0);
-        const guide = (await page.locator("[data-contextual-activity-guide]").boundingBox())!;
-        expect(guide.x).toBeCloseTo(icon.x + icon.width / 2, 0);
+        const rail = (await page.getByTestId("trajectory-graph-svg").boundingBox())!;
+        expect(rail.x).toBeGreaterThanOrEqual(answerLeft - 2);
         await completed.click();
         emit({ event: "goal_status", ...base, status: "running", started_at: Date.now() / 1000 });
-        const working = page.getByRole("status", { name: /^Working for / });
+        const working = page.getByRole("status", { name: /^Thinking/ });
         await expect(working).toBeVisible();
         expect((await working.locator("svg").boundingBox())!.x).toBeCloseTo(answerLeft, 0);
-        await expect(page.getByTestId("activity-reasoning-marker")).toHaveCount(0);
+        await expect(page.getByTestId("trajectory-reasoning-row")).toHaveCount(0);
         emit({ event: "message", ...base, turn_seq: 2, kind: "tool_hint", text: "web_search({\"query\":\"alpha\"})" });
         await expect(page.getByTestId("latest-activity-wheel")).toContainText("alpha");
-        await page.getByRole("button", { name: /^Working for / }).click();
+        await page.getByRole("button", { name: /^Searching web/ }).click();
         await expect(page.getByTestId("agent-activity-content")).toContainText("web");
-        await expect(page.getByTestId("activity-reasoning-marker")).toHaveCount(0);
+        await expect(page.getByTestId("trajectory-reasoning-row")).toHaveCount(0);
         expect(errors).toEqual([]);
       } finally {
         await page.close();
@@ -330,10 +325,10 @@ test.describe("answer order", () => {
         await page.getByRole("button", { name: "已处理" }).click();
         await expect(page.getByTestId("agent-activity-content")).toContainText("网页");
         await expect(page.getByText("思考过程", { exact: true })).toHaveCount(0);
-        await expect(page.getByTestId("activity-reasoning-marker")).toHaveCount(0);
+        await expect(page.getByTestId("trajectory-reasoning-row")).toHaveCount(0);
         await page.getByRole("button", { name: "Rebuild subscription" }).click();
         await expect(page.getByTestId("agent-activity-content")).toContainText("网页");
-        await expect(page.getByTestId("activity-reasoning-marker")).toHaveCount(0);
+        await expect(page.getByTestId("trajectory-reasoning-row")).toHaveCount(0);
         emit(
           { event: "goal_status", ...base, status: "running", started_at: 100 },
           { event: "delta", ...base, stream_id: "empty", turn_seq: 4, text: "过期内容" },
@@ -341,7 +336,7 @@ test.describe("answer order", () => {
         );
         await expect(page.getByText("恢复后的答案", { exact: true })).toHaveCount(1);
         await expect(page.getByText("过期内容", { exact: true })).toHaveCount(0);
-        await expect(page.getByTestId("activity-reasoning-marker")).toHaveCount(0);
+        await expect(page.getByTestId("trajectory-reasoning-row")).toHaveCount(0);
         expect(errors).toEqual([]);
       } finally {
         await page.close();
@@ -401,7 +396,7 @@ test.describe("answer order", () => {
         const units = page.locator("[data-thread-display-unit]");
         const imageIndex = await units.evaluateAll((elements) => elements.findIndex((element) => element.querySelector('img[alt="plot"]')));
         const texts = await units.allTextContents();
-        const toolIndex = texts.findIndex((text) => text.includes("Searching the web"));
+        const toolIndex = texts.findIndex((text) => text.includes("Searching web"));
         expect(imageIndex).toBeLessThan(toolIndex);
         expect(toolIndex).toBeLessThan(texts.findIndex((text) => text.includes("After tool.")));
         await page.screenshot({ path: info.outputPath("hosted-tool-image.png") });

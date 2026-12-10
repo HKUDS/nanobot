@@ -28,7 +28,7 @@ describe("file edit row", () => {
     rerender(show({ ...row, status: "editing", history: [first, pending], diff: { ...first.diff! } }));
     const failed = { ...pending, status: "error" as const, error: "target not found" };
     rerender(show({ ...row, status: "error", history: [first, failed], diff: { ...first.diff! } }));
-    expect(screen.getByRole("img", { name: "Could not edit" })).toBeVisible();
+    expect(screen.getByRole("img", { name: "Edit failed" })).toBeVisible();
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByTestId("file-edit-diff")).toBe(body);
     expect(vi.mocked(DiffSyntaxHighlight).mock.calls).toHaveLength(initialRenders);
@@ -58,7 +58,7 @@ describe("file edit row", () => {
     expect(screen.getByText("No net changes")).toBeVisible();
     const openFile = vi.fn();
     rerender(<FileEditGroup edits={[{ ...reverted, netUnavailable: true }]} displayMode="collapsed_diff" onOpenFilePreview={openFile} />);
-    expect(screen.getByText("Combined diff unavailable")).toBeVisible();
+    expect(screen.getByText("Diff unavailable")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "test.ts" }));
     expect(openFile).toHaveBeenCalledWith("test.ts");
   });

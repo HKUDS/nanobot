@@ -183,10 +183,11 @@ test("oversized turn fragments restore, recover canonically, and preserve readin
       await expect(body.getByText("First answer segment.", { exact: true })).toHaveCount(1);
       await expect(body.getByText("Final answer segment.", { exact: true })).toHaveCount(1);
       await expectBefore(body, "Long-turn question", "Final answer segment.");
-      const answer = body.locator("[data-thread-display-unit]").filter({ has: page.getByText("Final answer segment.", { exact: true }) });
-      await answer.hover();
-      await answer.locator("[data-message-block-activity-action]").click();
-      await expect(answer.getByText("Completed step Inspecting long history", { exact: true })).toBeVisible();
+      const activity = body.getByRole("button", { name: /^Worked/ });
+      await activity.click();
+      await expect(body.getByTestId("agent-activity-content")).toContainText("Inspecting long history");
+      await expectBefore(body, "First answer segment.", "Inspecting long history");
+      await expectBefore(body, "Inspecting long history", "Final answer segment.");
       backend.healthy();
     } finally {
       await page.close();
@@ -739,24 +740,20 @@ test("context graph compaction, sidebar slot, file edits, and fork activity disc
       await page.getByRole("button", { name: "Conversation A", exact: true }).click();
       await backend.read(A, null, 1);
       await expect(body.getByText("Source answer.", { exact: true })).toBeVisible();
-      const sharedBlock = body.locator("[data-thread-display-unit]").filter({ has: page.getByText("Shared answer.", { exact: true }) });
-      await sharedBlock.hover();
-      const activity = sharedBlock.locator("[data-message-block-activity-action]");
+      const activity = body.getByRole("button", { name: /^Worked/ });
       await expect(activity).toHaveAttribute("aria-expanded", "false");
       await activity.click();
-      await expect(sharedBlock.getByTestId("agent-activity-content")).toBeVisible();
+      await expect(body.getByTestId("agent-activity-content")).toBeVisible();
 
       await page.getByRole("button", { name: "Conversation B", exact: true }).click();
       const forkRead = await backend.read(B, null, 1);
       await expect(body.getByText("Fork answer.", { exact: true })).toBeVisible();
-      await sharedBlock.hover();
       await expect(activity).toHaveAttribute("aria-expanded", "false");
       await backend.release(forkRead, fork);
 
       await page.getByRole("button", { name: "Conversation A", exact: true }).click();
       await backend.release(await backend.read(A, null, 2), source);
       await expect(body.getByText("Source answer.", { exact: true })).toBeVisible();
-      await sharedBlock.hover();
       await expect(activity).toHaveAttribute("aria-expanded", "false");
       backend.healthy();
     } finally {

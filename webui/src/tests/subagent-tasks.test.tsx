@@ -532,7 +532,7 @@ describe("session-owned task UI", () => {
     const prefDetail = screen.getByRole("dialog", { name: "Config check" });
     expect(await within(prefDetail).findByText("Configuration verified")).toBeVisible();
     expect(within(prefDetail).getByTestId("agent-activity-content")).toBeVisible();
-    await user.click(within(prefDetail).getByRole("button", { name: /Collapse activity details/ }));
+    await user.click(within(prefDetail).getByRole("button", { name: /Collapse activity/ }));
     expect(within(prefDetail).queryByTestId("agent-activity-content")).not.toBeInTheDocument();
 
     act(() => { writeLocalPreferences(DEFAULT_LOCAL_PREFS); });
@@ -890,6 +890,30 @@ describe("session-owned task UI", () => {
     expect(taskIds(await openTaskList(user))).toEqual(["task-1"]);
     expect(taskIds(screen.getByTestId("messages"))).toEqual([]);
     expect(requestMutation).not.toHaveBeenCalled();
+
+    await resetSubagentState();
+    vi.mocked(fetch).mockImplementation(async () => response([
+      task({ state: "done", completed_at: 102, result: "Verified in trajectory" }),
+    ]));
+    render(layout({
+      threadMessages: [
+        messages[0],
+        {
+          id: "subagent-trace",
+          role: "tool",
+          kind: "trace",
+          content: 'subagent({"action":"create","label":"Config check"})',
+          traces: ['subagent({"action":"create","label":"Config check"})'],
+          turnId: "turn-a",
+          createdAt: 100_500,
+          toolEvents: [{ call_id: "sub-1", name: "subagent", phase: "end", arguments: { action: "create", label: "Config check" } }],
+        },
+        messages[1],
+      ],
+    }));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    expect(within(screen.getByTestId("messages")).queryByRole("region", { name: "Subtasks" })).not.toBeInTheDocument();
+    expect(within(screen.getByTestId("messages")).getByRole("button", { name: /^Worked/ })).toHaveTextContent(/1 subtask/);
   });
 
   it("merges pre-read live events, tracks independent elapsed clocks, recovers on reconnect, and reads without live events", async () => {
@@ -926,15 +950,15 @@ describe("session-owned task UI", () => {
     fireEvent.click(clockRow);
     const clockDetail = screen.getByRole("dialog", { name: "Config check" });
     expect(clockDetail).toHaveAccessibleDescription("Running");
-    const activity = within(clockDetail).getByRole("status", { name: "Working for 1m 12s" });
-    expect(activity).toHaveTextContent(/^Working for 1m 12s$/);
+    const activity = within(clockDetail).getByRole("status", { name: "Thinking 1m 12s" });
+    expect(activity).toHaveTextContent(/^Thinking 1m 12s$/);
     const duplicateElapsed = (elapsed: string) => within(clockDetail).queryByText((text, element) =>
       new RegExp(`\\b${elapsed}\\b`).test(text) && !activity.contains(element));
     expect(duplicateElapsed("12s")).not.toBeInTheDocument();
     await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
     expect(within(clockRow).getByText("13s", { exact: true })).toBeVisible();
-    expect(activity).toHaveAccessibleName("Working for 1m 13s");
-    expect(activity).toHaveTextContent(/^Working for 1m 13s$/);
+    expect(activity).toHaveAccessibleName("Thinking 1m 13s");
+    expect(activity).toHaveTextContent(/^Thinking 1m 13s$/);
     expect(duplicateElapsed("13s")).not.toBeInTheDocument();
     expect(fetch).toHaveBeenCalledTimes(1);
     vi.mocked(performance.now).mockRestore();
