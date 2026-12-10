@@ -191,6 +191,15 @@ def test_usage_payload_aggregation_and_cache_partitioning(tmp_path: Path) -> Non
         ("openai", "gpt-5"),
         ("anthropic", "claude-sonnet-4"),
     }
+    assert len(payload["hourly_30d"]) == 24
+    # 23:30 UTC -> 07:30 Asia/Shanghai; 01:00 UTC -> 09:00; 02:00 UTC -> 10:00; 03:00 UTC -> 11:00.
+    assert payload["hourly_30d"][7]["total_tokens"] == 120
+    assert payload["hourly_30d"][7]["sources"] == {"user": 120}
+    assert payload["hourly_30d"][9]["total_tokens"] == 55
+    assert payload["hourly_30d"][9]["sources"] == {"api": 55}
+    assert payload["hourly_30d"][10]["total_tokens"] == 40
+    assert payload["hourly_30d"][10]["sources"] == {"dream": 40}
+    assert payload["hourly_30d"][11]["requests"] == 1
 
     # Partitions cache tokens before aggregation (write-only and mixed-observation).
     for with_read_call in (False, True):
@@ -355,3 +364,22 @@ def test_usage_payload_caching_invalidation_and_concurrency(
         assert next_day["days"] == refreshed["days"]
         assert next_day["range_end"] == "2026-06-04"
         assert next_day["revision"] != refreshed["revision"]
+
+        activity = dash_store.usage_payload(view="activity", **dash_kwargs)
+        studio = dash_store.usage_payload(view="studio", **dash_kwargs)
+        assert activity["total_tokens"] == 117
+        assert activity["total_tokens_30d"] == 17
+        assert activity["total_tokens_365d"] == 117
+        assert activity["peak_day_tokens"] == 100
+        assert activity["current_streak_days"] == 1
+        assert activity["longest_streak_days"] == 1
+        assert "providers_30d" not in activity
+        assert "hourly_30d" not in activity
+        assert studio["days"] == activity["days"]
+        assert studio["providers_30d"][0]["total_tokens"] == 17
+        assert studio["model_days_30d"][0]["total_tokens"] == 17
+        assert len(studio["hourly_30d"]) == 24
+        assert studio["hourly_30d"][12]["total_tokens"] == 12
+        assert studio["hourly_30d"][13]["total_tokens"] == 5
+        assert studio["hourly_30d"][12]["sources"] == {"user": 12}
+        assert studio["revision"] != activity["revision"]

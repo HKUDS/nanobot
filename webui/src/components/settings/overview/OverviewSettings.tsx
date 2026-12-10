@@ -74,8 +74,14 @@ export function OverviewSettings({
     : tx("settings.values.disabled", "Disabled");
   return (
     <div className="settings-stack">
-      <section className="rounded-panel bg-settings-surface p-6">
-        {usageCard ?? <TokenUsageCard usage={settings.usage} timeZone={settings.agent.timezone} />}
+      <section>
+        {usageCard ?? (
+          <TokenUsageCard
+            usage={settings.usage}
+            timeZone={settings.agent.timezone}
+            onOpenUsagePage={() => onSelectSection("usage")}
+          />
+        )}
       </section>
 
       <section>

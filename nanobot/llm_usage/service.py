@@ -32,6 +32,8 @@ def empty_usage_payload() -> dict[str, Any]:
         "requests_30d": 0,
         "failed_requests_30d": 0,
         "providers_30d": [],
+        "model_days_30d": [],
+        "hourly_30d": [],
         "updated_at": None,
     }
 
@@ -61,7 +63,7 @@ def record_llm_call(call: LLMCallRecord) -> None:
 def llm_usage_payload(
     *,
     days: int = 371,
-    view: Literal["history", "overview", "models"] = "history",
+    view: Literal["history", "overview", "models", "activity", "studio"] = "history",
     timezone_name: str | None = None,
 ) -> dict[str, Any]:
     try:

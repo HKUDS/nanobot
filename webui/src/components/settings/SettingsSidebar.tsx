@@ -1,5 +1,6 @@
 import {
   AboutIcon,
+  Activity,
   AdvancedIcon,
   AppearanceIcon,
   Bell,
@@ -40,6 +41,7 @@ const SIDEBAR_ROW = "touch-target flex h-9 w-full items-center justify-start gap
 
 const SETTINGS_NAV_ITEMS: Array<{ key: SettingsSectionKey; icon: IconComponent; fallback: string }> = [
   { key: "overview", icon: OverviewIcon, fallback: "Overview" },
+  { key: "usage", icon: Activity, fallback: "Usage" },
   { key: "appearance", icon: AppearanceIcon, fallback: "Appearance" },
   { key: "notifications", icon: Bell, fallback: "Notifications" },
   { key: "models", icon: ModelsIcon, fallback: "Models" },

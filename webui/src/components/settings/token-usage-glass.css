@@ -1,0 +1,345 @@
+/* Liquid Glass Token Activity & Telemetry Surfaces.
+ * Built natively on nanobot's optical Liquid Glass engine (useLiquidGlass + liquid-glass.css)
+ * so specular diagonal rims, Chromium Snell's-law capsule refraction, light/dark themes,
+ * custom wallpapers, and reduced-transparency accessibility all compose seamlessly. */
+
+:root {
+  --token-glass-tint: linear-gradient(
+    154deg,
+    rgb(252 252 255 / 0.90) 0%,
+    rgb(241 243 249 / 0.82) 56%,
+    rgb(247 248 253 / 0.88) 100%
+  );
+  --token-glass-sub-tint: linear-gradient(
+    158deg,
+    rgb(253 253 255 / 0.84) 0%,
+    rgb(244 245 250 / 0.78) 100%
+  );
+  --token-glass-caustic:
+    radial-gradient(65% 58% at 92% 108%, rgb(255 255 255 / 0.85) 0%, rgb(203 213 225 / 0.16) 44%, transparent 74%),
+    radial-gradient(50% 42% at 6% -10%, rgb(255 255 255 / 0.52) 0%, transparent 64%);
+  --token-glass-ridge: linear-gradient(
+    148deg,
+    transparent 74%,
+    rgb(255 255 255 / 0.34) 86%,
+    rgb(148 163 184 / 0.08) 91%,
+    transparent 98%
+  );
+  --token-glass-edge: rgb(15 23 42 / 0.10);
+  --token-glass-specular: rgb(255 255 255 / 0.94);
+  --token-glass-rim-shine: 0.52;
+  --token-glass-shadow:
+    0 14px 36px -14px rgb(15 23 42 / 0.14),
+    0 2px 8px -2px rgb(15 23 42 / 0.06);
+  --token-glass-sub-shadow:
+    0 8px 24px -12px rgb(15 23 42 / 0.10),
+    0 1px 4px rgb(15 23 42 / 0.04);
+
+  --token-pill-track-bg: rgb(15 23 42 / 0.055);
+  --token-pill-active-bg: rgb(255 255 255 / 0.92);
+  --token-pill-active-shadow:
+    0 2px 8px -2px rgb(15 23 42 / 0.14),
+    inset 0 1px 0 rgb(255 255 255 / 0.95),
+    inset 0 0 0 0.5px rgb(15 23 42 / 0.08);
+  --token-divider: rgb(15 23 42 / 0.075);
+
+  /* Monochrome etched-crystal to obsidian-ink heatmap steps (light mode). */
+  --token-cell-0: rgb(15 23 42 / 0.055);
+  --token-cell-1: rgb(15 23 42 / 0.15);
+  --token-cell-2: rgb(15 23 42 / 0.29);
+  --token-cell-3: rgb(15 23 42 / 0.49);
+  --token-cell-4: rgb(15 23 42 / 0.72);
+  --token-cell-5: rgb(15 23 42 / 0.92);
+  --token-cell-5-glow: 0 0 8px rgb(15 23 42 / 0.20), inset 0 0.5px 0 rgb(255 255 255 / 0.32);
+  --token-cell-ring: rgb(15 23 42 / 0.45);
+
+  --token-curve-stroke: rgb(24 24 27 / 0.88);
+  --token-curve-glow: drop-shadow(0 0 6px rgb(15 23 42 / 0.16));
+  --token-curve-fill-top: rgb(24 24 27 / 0.18);
+  --token-curve-fill-bottom: rgb(24 24 27 / 0.01);
+  --token-bar-primary: linear-gradient(to top, rgb(24 24 27 / 0.54), rgb(24 24 27 / 0.86));
+  --token-bar-secondary: rgb(15 23 42 / 0.22);
+  --token-bar-accent: rgb(239 142 48 / 0.82);
+}
+
+.dark {
+  --token-glass-tint: linear-gradient(
+    152deg,
+    rgb(38 39 48 / 0.82) 0%,
+    rgb(24 25 32 / 0.88) 58%,
+    rgb(33 35 45 / 0.82) 100%
+  );
+  --token-glass-sub-tint: linear-gradient(
+    156deg,
+    rgb(44 45 54 / 0.72) 0%,
+    rgb(30 31 38 / 0.78) 100%
+  );
+  --token-glass-caustic:
+    radial-gradient(66% 60% at 90% 112%, rgb(168 178 228 / 0.18) 0%, rgb(110 120 174 / 0.07) 42%, transparent 72%),
+    radial-gradient(48% 42% at 10% -10%, rgb(255 255 255 / 0.05) 0%, transparent 62%);
+  --token-glass-ridge: linear-gradient(
+    148deg,
+    transparent 74%,
+    rgb(218 226 255 / 0.085) 86%,
+    rgb(255 255 255 / 0.03) 90%,
+    transparent 98%
+  );
+  --token-glass-edge: rgb(255 255 255 / 0.09);
+  --token-glass-specular: rgb(255 255 255 / 0.16);
+  --token-glass-rim-shine: 0.16;
+  --token-glass-shadow:
+    0 18px 42px -12px rgb(0 0 0 / 0.46),
+    0 2px 8px -1px rgb(0 0 0 / 0.24);
+  --token-glass-sub-shadow:
+    0 10px 28px -10px rgb(0 0 0 / 0.34),
+    0 1px 4px rgb(0 0 0 / 0.18);
+
+  --token-pill-track-bg: rgb(255 255 255 / 0.065);
+  --token-pill-active-bg: rgb(255 255 255 / 0.19);
+  --token-pill-active-shadow:
+    0 2px 10px -2px rgb(0 0 0 / 0.34),
+    inset 0 1px 0 rgb(255 255 255 / 0.26),
+    inset 0 0 0 0.5px rgb(255 255 255 / 0.12);
+  --token-divider: rgb(255 255 255 / 0.08);
+
+  /* Reference-inspired obsidian-to-luminous-white heatmap steps (dark mode). */
+  --token-cell-0: rgb(255 255 255 / 0.055);
+  --token-cell-1: rgb(255 255 255 / 0.15);
+  --token-cell-2: rgb(255 255 255 / 0.30);
+  --token-cell-3: rgb(255 255 255 / 0.52);
+  --token-cell-4: rgb(255 255 255 / 0.76);
+  --token-cell-5: rgb(255 255 255 / 0.96);
+  --token-cell-5-glow: 0 0 11px rgb(255 255 255 / 0.40), inset 0 0.5px 0 rgb(255 255 255 / 1);
+  --token-cell-ring: rgb(255 255 255 / 0.72);
+
+  --token-curve-stroke: rgb(255 255 255 / 0.92);
+  --token-curve-glow: drop-shadow(0 0 8px rgb(255 255 255 / 0.32));
+  --token-curve-fill-top: rgb(255 255 255 / 0.24);
+  --token-curve-fill-bottom: rgb(255 255 255 / 0.01);
+  --token-bar-primary: linear-gradient(to top, rgb(255 255 255 / 0.38), rgb(255 255 255 / 0.88));
+  --token-bar-secondary: rgb(255 255 255 / 0.18);
+  --token-bar-accent: rgb(244 169 73 / 0.86);
+}
+
+/* Over custom wallpapers, dial back opacity so the artwork refracts vividly through the glass. */
+html[data-custom-background] {
+  --token-glass-tint: linear-gradient(
+    154deg,
+    rgb(255 255 255 / 0.60) 0%,
+    rgb(245 247 252 / 0.50) 58%,
+    rgb(252 253 255 / 0.58) 100%
+  );
+  --token-glass-sub-tint: linear-gradient(
+    158deg,
+    rgb(255 255 255 / 0.54) 0%,
+    rgb(246 247 252 / 0.46) 100%
+  );
+}
+
+html[data-custom-background].dark {
+  --token-glass-tint: linear-gradient(
+    152deg,
+    rgb(32 33 42 / 0.62) 0%,
+    rgb(20 21 28 / 0.70) 58%,
+    rgb(28 30 39 / 0.62) 100%
+  );
+  --token-glass-sub-tint: linear-gradient(
+    156deg,
+    rgb(38 39 48 / 0.56) 0%,
+    rgb(26 27 34 / 0.62) 100%
+  );
+}
+
+@layer components {
+  .token-glass-card,
+  .token-glass-subcard {
+    --lg-blur: var(--liquid-glass-panel-blur);
+    --lg-gain: var(--liquid-glass-gain);
+    --lg-saturate: var(--liquid-glass-saturate);
+    --lg-rim-shine: var(--token-glass-rim-shine);
+    --lg-edge: var(--token-glass-edge);
+    --lg-finish: brightness(var(--lg-gain)) saturate(var(--lg-saturate));
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    border-radius: var(--radius-panel);
+    background-image: var(--lg-rim, linear-gradient(transparent, transparent)), var(--token-glass-tint);
+    background-size: 100% 100%, 100% 100%;
+    -webkit-backdrop-filter: blur(var(--lg-blur)) var(--lg-finish);
+    backdrop-filter: blur(var(--lg-blur)) var(--lg-finish);
+    box-shadow:
+      inset 0 1px 0 var(--token-glass-specular),
+      inset 0 0 0 0.5px var(--token-glass-edge),
+      var(--token-glass-shadow);
+  }
+
+  .token-glass-subcard {
+    background-image: var(--lg-rim, linear-gradient(transparent, transparent)), var(--token-glass-sub-tint);
+    box-shadow:
+      inset 0 1px 0 var(--token-glass-specular),
+      inset 0 0 0 0.5px var(--token-glass-edge),
+      var(--token-glass-sub-shadow);
+  }
+
+  /* When useLiquidGlass paints the exact superellipse rim, drop redundant CSS border shadow. */
+  .token-glass-card[data-lg-rim] {
+    box-shadow: var(--token-glass-shadow);
+  }
+
+  .token-glass-subcard[data-lg-rim] {
+    box-shadow: var(--token-glass-sub-shadow);
+  }
+
+  /* Curved optical caustic glow + diagonal glass crease behind the data layer. */
+  .token-glass-card::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background-image: var(--token-glass-caustic), var(--token-glass-ridge);
+  }
+
+  .token-glass-card > * {
+    position: relative;
+    z-index: 1;
+  }
+
+  /* Floating pill switcher with Liquid Glass capsule refraction (每天 | 每周 | 累计). */
+  .token-glass-switcher {
+    --lg-blur: var(--liquid-glass-blur);
+    --lg-gain: var(--liquid-glass-capsule-gain);
+    --lg-saturate: var(--liquid-glass-capsule-saturate);
+    --lg-rim-shine: var(--liquid-glass-capsule-shine);
+    --lg-edge: var(--token-glass-edge);
+    --lg-finish: brightness(var(--lg-gain)) saturate(var(--lg-saturate));
+    position: relative;
+    isolation: isolate;
+    background-color: var(--token-pill-track-bg);
+    background-image: var(--lg-rim, none);
+    background-size: 100% 100%;
+    -webkit-backdrop-filter: blur(var(--lg-blur)) var(--lg-filter, var(--lg-finish));
+    backdrop-filter: blur(var(--lg-blur)) var(--lg-filter, var(--lg-finish));
+    box-shadow:
+      inset 0 0 0 0.5px var(--token-glass-edge),
+      0 2px 10px -4px rgb(0 0 0 / 0.14);
+  }
+
+  .token-glass-switcher[data-lg-refract] {
+    --lg-blur: var(--liquid-glass-refract-blur);
+  }
+
+  .token-glass-switcher-pill {
+    background-color: var(--token-pill-active-bg);
+    box-shadow: var(--token-pill-active-shadow);
+  }
+
+  /* Soft left-edge alpha dissolve — lets any glass tint or custom wallpaper shine through seamlessly. */
+  .token-heatmap-viewport {
+    -webkit-mask-image: linear-gradient(to right, rgb(0 0 0 / 0.20) 0%, #000 11%, #000 100%);
+    mask-image: linear-gradient(to right, rgb(0 0 0 / 0.20) 0%, #000 11%, #000 100%);
+  }
+
+  .token-heatmap-cell {
+    background-color: var(--token-cell-0);
+    transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 160ms ease-out,
+      opacity 140ms ease-out,
+      background-color 180ms ease-out;
+  }
+
+  .token-heatmap-cell[data-level="1"] { background-color: var(--token-cell-1); }
+  .token-heatmap-cell[data-level="2"] { background-color: var(--token-cell-2); }
+  .token-heatmap-cell[data-level="3"] { background-color: var(--token-cell-3); }
+  .token-heatmap-cell[data-level="4"] { background-color: var(--token-cell-4); }
+  .token-heatmap-cell[data-level="5"] {
+    background-color: var(--token-cell-5);
+    box-shadow: var(--token-cell-5-glow);
+  }
+
+  .token-heatmap-cell[data-future="true"] {
+    opacity: 0.26;
+  }
+
+  .token-heatmap-cell[data-interactive="true"]:hover,
+  .token-heatmap-cell[data-interactive="true"]:focus-visible {
+    transform: scale(1.24);
+    box-shadow: 0 0 0 1.5px var(--token-cell-ring), var(--token-cell-5-glow);
+    z-index: 2;
+    outline: none;
+  }
+
+  .token-heatmap-cell[data-today="true"][data-level="0"] {
+    box-shadow: inset 0 0 0 1px var(--token-cell-ring);
+  }
+
+  @keyframes token-today-pulse {
+    0%, 100% { filter: brightness(1); }
+    50% { filter: brightness(1.18); }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .token-heatmap-cell[data-today="true"]:not([data-level="0"]) {
+      animation: token-today-pulse 3.4s ease-in-out infinite;
+    }
+  }
+
+  .token-glass-divider {
+    border-color: var(--token-divider);
+  }
+
+  .token-weekly-bar {
+    background: var(--token-bar-primary);
+  }
+
+  .token-rhythm-bar-interactive {
+    background: var(--token-bar-primary);
+  }
+
+  .token-rhythm-bar-background {
+    background: var(--token-bar-accent);
+  }
+
+  .token-curve-path {
+    stroke: var(--token-curve-stroke);
+    filter: var(--token-curve-glow);
+  }
+}
+
+/* Accessibility: honor reduced-transparency, high-contrast, and forced-colors consistently with liquid-glass.css. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .token-glass-card,
+  .token-glass-subcard,
+  .token-glass-switcher {
+    background-color: hsl(var(--card));
+    background-image: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .token-glass-card::before {
+    display: none;
+  }
+
+  .token-heatmap-viewport {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .token-glass-card,
+  .token-glass-subcard,
+  .token-glass-switcher {
+    outline: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+    outline-offset: -1px;
+  }
+}
+
+@media (forced-colors: active) {
+  .token-glass-card,
+  .token-glass-subcard,
+  .token-glass-switcher {
+    outline: 1px solid CanvasText;
+  }
+}

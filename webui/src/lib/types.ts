@@ -1066,6 +1066,15 @@ export interface SettingsPayload extends RestartState {
       cache_read_tokens?: number;
       cache_read_observed_input_tokens?: number;
     }>;
+    hourly_30d?: Array<{
+      hour: number;
+      total_tokens: number;
+      input_tokens: number;
+      output_tokens: number;
+      cache_read_tokens: number;
+      requests: number;
+      sources?: Record<string, number>;
+    }>;
     updated_at?: string | null;
   };
   advanced: {

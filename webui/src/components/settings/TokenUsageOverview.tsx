@@ -7,7 +7,15 @@ import { useClient } from "@/providers/ClientProvider";
 
 type Usage = NonNullable<SettingsPayload["usage"]>;
 
-export function TokenUsageOverview({ initialUsage, timeZone }: { initialUsage?: Usage; timeZone?: string }) {
+export function TokenUsageOverview({
+  initialUsage,
+  timeZone,
+  onOpenUsagePage,
+}: {
+  initialUsage?: Usage;
+  timeZone?: string;
+  onOpenUsagePage?: () => void;
+}) {
   const { client, getToken } = useClient();
   const pageVisible = usePageVisibility();
   const [details, setDetails] = useState(false);
@@ -52,5 +60,13 @@ export function TokenUsageOverview({ initialUsage, timeZone }: { initialUsage?: 
     };
   }, [cache, details, getToken, pageVisible]);
 
-  return <TokenUsageCard usage={usage} timeZone={timeZone} detailsLoading={modelsLoading} onDetailsOpenChange={setDetails} />;
+  return (
+    <TokenUsageCard
+      usage={usage}
+      timeZone={timeZone}
+      detailsLoading={modelsLoading}
+      onDetailsOpenChange={setDetails}
+      onOpenUsagePage={onOpenUsagePage}
+    />
+  );
 }

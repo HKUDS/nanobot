@@ -113,6 +113,29 @@ export function SettingsSectionSkeleton({ section, showRestart = false, sandboxS
         <Row control="switch" />
       </SettingsGroup></section>;
       break;
+    case "usage":
+      content = <>
+        <section className="rounded-panel bg-settings-surface p-6">
+          <div className="flex items-center justify-between gap-4">
+            <div className={cn(block, "h-4 w-28")} />
+            <div className={cn(block, "h-7 w-36 rounded-full")} />
+          </div>
+          <div className="mt-2.5 flex h-8 items-center"><div className={cn(block, "h-7 w-24")} /></div>
+          <div className="mt-5 grid grid-cols-12 gap-1.5">
+            {Array.from({ length: 24 }, (_, idx) => <div key={idx} className={cn(block, "aspect-square rounded-sm opacity-50")} />)}
+          </div>
+        </section>
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {[0, 1, 2, 3].map((idx) => (
+            <div key={idx} className="rounded-panel bg-settings-surface p-4 space-y-2.5">
+              <div className={cn(block, "h-3 w-16")} />
+              <div className={cn(block, "h-6 w-20")} />
+              <div className={cn(block, "h-2.5 w-24 opacity-60")} />
+            </div>
+          ))}
+        </div>
+      </>;
+      break;
     case "overview":
       content = <>
         <section className="rounded-panel bg-settings-surface p-6">
