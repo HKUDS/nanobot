@@ -81,7 +81,6 @@ export interface MorphCopyIconProps {
   copied: boolean;
   icon?: IconComponent;
   className?: string;
-  copiedClassName?: string;
 }
 
 /** Animated Copy/Clipboard <-> Check icon swap with crisp blur/scale confirmation. */
@@ -89,7 +88,6 @@ export function MorphCopyIcon({
   copied,
   icon: IdleIcon = Copy,
   className = "h-4 w-4",
-  copiedClassName,
 }: MorphCopyIconProps) {
   return (
     <BlurMorph
@@ -99,7 +97,7 @@ export function MorphCopyIcon({
     >
       {copied ? (
         <Check
-          className={cn(className, "text-emerald-600 dark:text-emerald-400", copiedClassName)}
+          className={cn(className, "text-emerald-600 dark:text-emerald-400")}
           aria-hidden
         />
       ) : (
@@ -299,7 +297,6 @@ export interface SlideSwapProps {
   direction?: number;
   children: ReactNode;
   className?: string;
-  offsetPx?: number;
 }
 
 /** Directional horizontal slide + subtle blur crossfade for stepped wizards, tabs, and calendars. */
@@ -308,13 +305,12 @@ export function SlideSwap({
   direction = 1,
   children,
   className,
-  offsetPx = 14,
 }: SlideSwapProps) {
   const allowed = useMotionAllowed();
   if (!allowed) {
     return <div className={className}>{children}</div>;
   }
-  const shift = direction >= 0 ? offsetPx : -offsetPx;
+  const shift = direction >= 0 ? 14 : -14;
   return (
     <div className="relative overflow-x-clip">
       <AnimatePresence mode="popLayout" initial={false}>

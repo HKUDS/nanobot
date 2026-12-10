@@ -51,7 +51,7 @@ class Gateway:
         connection.request = Request("/", Headers())
         if audience is not None:
             token = self.services.tokens.issue_token(60, audience=audience)
-            assert self.channel._authorize_websocket_handshake(connection, {"token": [token]}) is None
+            assert self.channel.gateway.endpoint.authorize_websocket_handshake(connection, {"token": [token]}) is None
         return connection
 
     @staticmethod

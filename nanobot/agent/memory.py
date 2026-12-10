@@ -225,25 +225,6 @@ class MemoryStore:
         self.memory_file.write_text(content, encoding="utf-8")
 
 
-    def read_soul(self) -> str:
-        return self.read_file(self.soul_file)
-
-    def write_soul(self, content: str) -> None:
-        self.soul_file.write_text(content, encoding="utf-8")
-
-
-    def read_user(self) -> str:
-        return self.read_file(self.user_file)
-
-    def write_user(self, content: str) -> None:
-        self.user_file.write_text(content, encoding="utf-8")
-
-    def get_memory_context(self) -> str:
-        """Return long-term memory formatted for context injection."""
-        long_term = self.read_memory()
-        return f"## Long-term Memory\n{long_term}" if long_term else ""
-
-
     def _normalize_history_entry(
         self,
         entry: str,
@@ -1141,7 +1122,6 @@ class Consolidator:
     async def summarize_transcript(
         self,
         accepted_messages: list[dict[str, Any]],
-        previous_summary: str | None,
         measured_prefix: MeasuredArchivePrefix | None = None,
         *,
         runtime: LLMRuntime,
@@ -1181,7 +1161,6 @@ class Consolidator:
         self,
         state: ProviderConversationState,
         fallback_messages: list[dict[str, Any]],
-        previous_summary: str | None,
         *,
         runtime: LLMRuntime,
         session_key: str,
@@ -1191,7 +1170,6 @@ class Consolidator:
         """Prompt a native compacted state without replaying its raw history."""
         return await self.summarize_transcript(
             fallback_messages,
-            previous_summary,
             runtime=runtime,
             session_key=session_key,
             tools=tools,

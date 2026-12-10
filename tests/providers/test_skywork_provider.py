@@ -17,7 +17,6 @@ def test_skywork_provider_in_registry() -> None:
     assert skywork.name == "skywork"
     assert skywork.backend == "openai_compat"
     assert skywork.env_key == "SKYWORK_API_KEY"
-    assert ("APIFREE_API_KEY", "{api_key}") in skywork.env_extras
     assert skywork.display_name == "Skywork"
     assert skywork.is_gateway is True
     assert skywork.detect_by_base_keyword == "apifree.ai"

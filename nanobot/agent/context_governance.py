@@ -74,11 +74,11 @@ class MeasuredArchivePrefix:
 
 
 HistoryConsolidator = Callable[
-    [list[dict[str, Any]], str | None, MeasuredArchivePrefix | None],
+    [list[dict[str, Any]], MeasuredArchivePrefix | None],
     Awaitable[str | None],
 ]
 ProviderCompactionConsolidator = Callable[
-    [ProviderConversationState, list[dict[str, Any]], str | None],
+    [ProviderConversationState, list[dict[str, Any]]],
     Awaitable[str | None],
 ]
 
@@ -171,7 +171,6 @@ class ContextCompactionState:
     raw_messages: list[dict[str, Any]]
     accepted_messages: list[dict[str, Any]]
     raw_accepted_boundary: int
-    active_summary: str | None
     summary_transcript_builder: SummaryTranscriptBuilder
     consolidate_history: HistoryConsolidator
     consolidate_provider_compaction: ProviderCompactionConsolidator | None
@@ -208,11 +207,6 @@ class ContextCompactionState:
             raw_messages=messages,
             accepted_messages=deepcopy(messages[:accepted_history_boundary]),
             raw_accepted_boundary=accepted_history_boundary,
-            active_summary=(
-                transcript_input.session_summary["text"]
-                if transcript_input.session_summary is not None
-                else None
-            ),
             summary_transcript_builder=build_summary_transcript,
             consolidate_history=consolidate_history,
             consolidate_provider_compaction=consolidate_provider_compaction,
@@ -251,7 +245,6 @@ class ContextCompactionState:
             raw_messages=raw_messages,
             accepted_messages=deepcopy(raw_messages),
             raw_accepted_boundary=len(raw_messages),
-            active_summary=None,
             summary_transcript_builder=build_summary_transcript,
             consolidate_history=consolidate_history,
             consolidate_provider_compaction=consolidate_provider_compaction,
@@ -605,11 +598,9 @@ class ContextGovernor:
         summary = await compaction.consolidate_provider_compaction(
             response.provider_compaction_state,
             await self.prepare_in_background(deepcopy, accepted_messages),
-            compaction.active_summary,
         )
         if not summary:
             return
-        compaction.active_summary = summary
         await state.commit_summary(summary, transcript_boundary)
 
     async def _compact_request_history(
@@ -646,7 +637,7 @@ class ContextGovernor:
                 )
             summary = await compaction.consolidate_history(
                 await self.prepare_in_background(deepcopy, consolidation_prefix),
-                compaction.active_summary, prefix,
+                prefix,
             )
             if not summary:
                 raise ContextWindowExceededError(
@@ -656,7 +647,6 @@ class ContextGovernor:
                     source=_source,
                 )
 
-            compaction.active_summary = summary
             # Fresh user input defines the next task. Only ongoing work without
             # new user input needs a temporary instruction to resume after H is replaced.
             continuation = (

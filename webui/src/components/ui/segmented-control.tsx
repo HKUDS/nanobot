@@ -25,7 +25,6 @@ interface SegmentedControlProps<T extends string> {
   className?: string;
   itemClassName?: string;
   indicatorClassName?: string;
-  animateIndicator?: boolean;
 }
 
 interface IndicatorGeometry {
@@ -56,7 +55,6 @@ export function SegmentedControl<T extends string>({
   className,
   itemClassName,
   indicatorClassName,
-  animateIndicator = true,
 }: SegmentedControlProps<T>) {
   const tabs = mode === "tabs";
   const radio = mode === "radio";
@@ -147,7 +145,7 @@ export function SegmentedControl<T extends string>({
         <span
           aria-hidden
           data-segmented-control-indicator
-          data-animate={indicator.animate && animateIndicator ? "true" : "false"}
+          data-animate={indicator.animate ? "true" : "false"}
           className={cn(
             "segmented-control-indicator pointer-events-none absolute left-0 z-0 rounded-full bg-background shadow-[0_1px_2px_hsl(var(--foreground)/0.08)] ring-1 ring-inset ring-border/25",
             indicatorClassName,

@@ -18,17 +18,14 @@ function setGeometry(
 
 function Example({
   mode = "buttons",
-  animateIndicator = true,
 }: {
   mode?: "buttons" | "tabs" | "radio";
-  animateIndicator?: boolean;
 }) {
   const [value, setValue] = useState("summary");
   return (
     <SegmentedControl
       value={value}
       mode={mode}
-      animateIndicator={animateIndicator}
       ariaLabel="File edit display"
       options={[
         { value: "summary", label: "Summary" },
@@ -125,20 +122,5 @@ describe("SegmentedControl", () => {
     fireEvent.keyDown(diff, { key: "Home" });
     expect(summary).toBeChecked();
     expect(summary).toHaveFocus();
-  });
-
-  it("can disable motion when the set of segments is dynamic", () => {
-    const { container } = render(<Example animateIndicator={false} />);
-    const summary = screen.getByRole("button", { name: "Summary" });
-    const diff = screen.getByRole("button", { name: "Diff" });
-    setGeometry(summary, { left: 4, width: 64 });
-    setGeometry(diff, { left: 72, width: 48 });
-
-    fireEvent(window, new Event("resize"));
-    fireEvent.click(diff);
-
-    expect(
-      container.querySelector("[data-segmented-control-indicator]"),
-    ).toHaveAttribute("data-animate", "false");
   });
 });

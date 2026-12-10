@@ -23,7 +23,6 @@ export interface ConnectionStatusInfo {
   endpoint: string
   attempt: number
   elapsedMs: number
-  retryInMs?: number
   health?: GatewayHealthStatus
 }
 
@@ -423,28 +422,18 @@ export interface SettingsPayloadSnapshot {
     maxTokens: number
     contextWindowTokens: number
     temperature: number
-    supportsImages: boolean
-    reasoningEffort: string | null
-    timezone: string
-    toolHintMaxLength: number
   }
   providers: SettingsProvider[]
   modelPresets: SettingsModelPreset[]
   modelCallOrder: string[]
   modelCallOrderEditable: boolean
   modelConfigurationMigratable: boolean
-  modelApiResolutionSupported: boolean
-  providerApiConfigurationSupported: boolean
   modelRequestOverridesSupported: boolean
   requiresRestart: boolean
-  restartRequiredSections: string[]
-  restartRequiredReasons: string[]
   webSearch: {
     provider: string
     apiKeyHint: string | null
     baseUrl: string | null
-    maxResults: number
-    timeout: number
     providers: Array<{
       name: string
       label: string
@@ -454,8 +443,6 @@ export interface SettingsPayloadSnapshot {
   }
   web: {
     enable: boolean
-    useProxy: boolean
-    userAgent: string | null
     useJinaReader: boolean
   }
   imageGeneration: {
@@ -464,9 +451,6 @@ export interface SettingsPayloadSnapshot {
     providerConfigured: boolean
     model: string
     defaultAspectRatio: string
-    defaultImageSize: string
-    maxImagesPerTurn: number
-    saveDir: string
     providers: Array<{
       name: string
       label: string
@@ -479,26 +463,14 @@ export interface SettingsPayloadSnapshot {
     enabled: boolean
     provider: string
     providerConfigured: boolean
-    model: string
-    language: string
     providers: Array<{ name: string; label: string; configured: boolean }>
   }
   runtimeConfig: Record<string, unknown>
-  runtime: {
-    configPath: string
-    workspacePath: string
-    gatewayHost: string
-    gatewayPort: number
-  }
   advanced: {
     restrictToWorkspace: boolean
     webuiDefaultAccessMode: "restricted" | "full"
-    webuiAllowLocalServiceAccess: boolean
-    mcpServerCount: number
-    execEnabled: boolean
     execSandbox: string | null
   }
-  raw: Record<string, unknown>
 }
 
 export interface ProviderModelItem {
@@ -511,23 +483,17 @@ export interface ProviderModelItem {
   inputModalities: string[] | null
   reasoningEfforts: string[]
   defaultReasoningEffort: string | null
-  api: ModelAPIConfig | null
 }
 
 export interface ProviderModelsResult {
-  provider: string
   status: string
-  catalogKind: string
   source: string | null
   errorKind: string | null
   models: ProviderModelItem[]
-  modelCount: number
   message: string | null
 }
 
 export interface ProviderConnectionTestResult {
-  provider: string
-  status: string
   ok: boolean
   modelCount: number
   message: string | null
@@ -539,7 +505,6 @@ export interface OAuthAuthorizationFlow {
   authorizationUrl: string
   completionInput: "callback_url" | "device_code" | "authorization_code"
   userCode: string | null
-  expiresIn: number
 }
 
 export type OAuthAccessStatus = "checking" | "available" | "signin_required" | "unreachable" | "error"
@@ -564,12 +529,10 @@ export interface ChannelFeatureInfo {
   displayName: string
   enabled: boolean
   running: boolean
-  runtimeStatus: string | null
   runtimeError: string | null
   configured: boolean
   installed: boolean
   installSupported: boolean
-  requiresRestart: boolean
   restartPending: boolean
   settingsVisible: boolean
   alwaysEnabled: boolean
@@ -583,17 +546,6 @@ export interface ChannelFeatureInfo {
 
 export interface ChannelValidationResult {
   ok: boolean
-  status: string
   message: string
   fieldErrors: Record<string, string>
-}
-
-export interface ChannelConnectResult {
-  status: string
-  sessionId: string | null
-  message: string | null
-  qrUrl: string | null
-  qrText: string | null
-  userCode: string | null
-  error: string | null
 }

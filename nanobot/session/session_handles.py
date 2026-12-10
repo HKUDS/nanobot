@@ -140,10 +140,6 @@ def allocate_session_handle_name(used: set[str]) -> str:
             return name
 
 
-# Backward-compatible alias for callers that used the original private helper.
-_allocate_name = allocate_session_handle_name
-
-
 def _stored_names(rows: list[dict[str, Any]], types: SessionTypes) -> tuple[dict[str, str], list[str]]:
     used: set[str] = set()
     names: dict[str, str] = {}

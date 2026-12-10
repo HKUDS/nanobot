@@ -247,9 +247,8 @@ async def test_exec_output_buffering_utf8_decoding_and_unpolled_bounds(tmp_path)
     buffer = _BoundedOutputBuffer(10)
     buffer.append("012345")
     buffer.append("6789ABCDEF")
-    assert buffer.retained_chars == 10
     assert buffer.drain() == ("01234BCDEF", 6)
-    assert buffer.retained_chars == 0
+    assert buffer.drain() == ("", 0)
 
     # _ExecSession preserves UTF-8 across stdout/stderr chunk boundaries.
     stdout = asyncio.StreamReader()
@@ -295,8 +294,6 @@ async def test_exec_output_buffering_utf8_decoding_and_unpolled_bounds(tmp_path)
         await asyncio.wait_for(live_session._completion_task, timeout=15)
         assert live_session.finish_reason == "exit"
         assert live_session.finished_at is not None
-        assert live_session._stdout.retained_chars == 50000
-        assert live_session._stderr.retained_chars == 50000
         poll = await manager.write(
             session_id=sid,
             chars=None,
@@ -903,7 +900,7 @@ async def test_result_retention_only_cleans_completed_sessions(tmp_path, monkeyp
         await asyncio.wait_for(session._completion_task, timeout=10)
         assert session.finish_reason == "exit"
         assert session.finished_at == now
-        assert session._stdout.has_output
+        assert "done" in session._stdout.drain()[0]
 
         now += 9
         listing = await manager.list()

@@ -691,7 +691,6 @@ export interface WebUIIngressLimits {
 }
 
 export type RuntimeSurface = "browser" | "native";
-type RestartBehavior = "none" | "nextTurn" | "engineRestart" | "appRestart";
 type SettingsApplyStatus =
   | "idle"
   | "pending"
@@ -856,7 +855,6 @@ export interface SettingsPayload extends RestartState {
     status: SettingsApplyStatus;
     sections: string[];
   };
-  restart_behavior_by_section?: Record<string, RestartBehavior>;
   agent: {
     model: string;
     provider: string;
@@ -1869,7 +1867,6 @@ export interface PromptIndex {
 export interface WebuiThreadPersistedPayload {
   schemaVersion: number;
   sessionKey?: string;
-  savedAt?: string;
   /** Cheap server revision used for application-managed conditional revalidation. */
   revision?: string;
   /** Canonical transcript events projected by the same reducer as live events. */

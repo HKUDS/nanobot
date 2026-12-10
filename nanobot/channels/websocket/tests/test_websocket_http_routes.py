@@ -453,7 +453,7 @@ async def test_trusted_proxy_auth_validation_and_request_authorization(bus: Magi
         _LOCAL, _FakeReq({"Host": "nanobot.example", "Cf-Access-Jwt-Assertion": "present"}, path="/api/sessions"),
     )
     assert rest.status_code == 503
-    assert ch._authorize_websocket_handshake(_LOCAL, {}, {"Cf-Access-Jwt-Assertion": "present"}) is None
+    assert ch.gateway.endpoint.authorize_websocket_handshake(_LOCAL, {}, {"Cf-Access-Jwt-Assertion": "present"}) is None
     assert _LOCAL in ch._webui_connections
 
     # Bypasses bootstrap secret when trusted proxy auth is configured

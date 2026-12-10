@@ -99,14 +99,6 @@ class _BoundedOutputBuffer:
         self._total_chars = 0
         self._truncated = False
 
-    @property
-    def has_output(self) -> bool:
-        return self._total_chars > 0
-
-    @property
-    def retained_chars(self) -> int:
-        return len(self._content) + self._tail_chars
-
     def append(self, text: str) -> None:
         if not text:
             return

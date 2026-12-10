@@ -37,7 +37,7 @@ from nanobot.bus.runtime_events import (
 from nanobot.providers.base import LLMUsage
 from nanobot.providers.fallback_provider import FallbackModelObserver, FallbackModelSelection
 from nanobot.session.display_history import HISTORY_GENERATION_METADATA_KEY
-from nanobot.session.manager import Session, SessionManager
+from nanobot.session.manager import SessionManager
 from nanobot.session.session_messages import (
     SESSION_MESSAGE_METADATA_KEY,
     session_message_envelope,
@@ -98,14 +98,6 @@ def _sync_websocket_turn_projection(chat_id: str) -> None:
         _WEBSOCKET_TURN_IDS.pop(chat_id, None)
     else:
         _WEBSOCKET_TURN_IDS[chat_id] = turn.turn_id
-
-
-def mark_webui_session(session: Session, metadata: dict[str, Any]) -> bool:
-    """Persist a WebUI marker only when the inbound websocket frame opted in."""
-    if metadata.get(WEBUI_SESSION_METADATA_KEY) is not True:
-        return False
-    session.metadata[WEBUI_SESSION_METADATA_KEY] = True
-    return True
 
 
 def websocket_turn_wall_started_at(chat_id: str) -> float | None:

@@ -22,7 +22,6 @@ from nanobot.providers.xai_oauth import (
     _generate_pkce,
     _make_callback_server,
     _validate_xai_endpoint,
-    complete_xai_oauth_login,
     get_xai_oauth_login_status,
     get_xai_oauth_storage_path,
     get_xai_oauth_token,
@@ -178,7 +177,7 @@ def test_oauth_login_loopback_and_remote_code_flows(
         try:
             params = parse_qs(urlsplit(flow.authorization_url).query)
             callback_url = params["redirect_uri"][0]
-            token = complete_xai_oauth_login(flow, "remote-code")
+            token = flow.complete("remote-code")
         finally:
             flow.cancel()
 

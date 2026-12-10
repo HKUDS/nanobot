@@ -21,12 +21,6 @@ export const BLUR_MORPH_TRANSITION: Transition = {
   ease: MOTION_EASE,
 };
 
-/** Compact directional slide transition for view/tab/month transitions. */
-export const SLIDE_SWAP_TRANSITION: Transition = {
-  duration: 0.2,
-  ease: MOTION_EASE,
-};
-
 /** Horizontal spring-like shake keyframes for invalid input or blocked action feedback. */
 export const SHAKE_KEYFRAMES = [0, -6, 6, -4, 4, -2, 0] as const;
 

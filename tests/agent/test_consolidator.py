@@ -174,7 +174,6 @@ class TestTurnTranscriptSummary:
 
             result = await consolidator.summarize_transcript(
                 accepted,
-                "previous checkpoint",
                 runtime=runtime,
                 session_key="test:turn",
                 tools=tools,
@@ -197,7 +196,7 @@ class TestTurnTranscriptSummary:
 
         async def summarize():
             return await consolidator.summarize_transcript(
-                accepted, None, runtime=runtime, session_key="test:ephemeral-turn",
+                accepted, runtime=runtime, session_key="test:ephemeral-turn",
                 tools=[], persist=False,
             )
 
@@ -225,7 +224,6 @@ class TestTurnTranscriptSummary:
         result = await consolidator.summarize_provider_compaction(
             state,
             accepted,
-            "previous checkpoint",
             runtime=runtime,
             session_key="test:turn",
             tools=[{"type": "function", "function": {"name": "inspect"}}],
@@ -263,7 +261,6 @@ class TestTurnTranscriptSummary:
         recovered = await consolidator.summarize_provider_compaction(
             incoming_state,
             accepted,
-            "previous checkpoint",
             runtime=runtime,
             session_key="test:turn",
             tools=[{"type": "function", "function": {"name": "inspect"}}],
@@ -709,7 +706,6 @@ class TestConsolidatorArchiveErrorHandling:
         native_result = await consolidator.summarize_provider_compaction(
             incoming_state,
             [{"role": "system", "content": "stable system"}, *sample_messages],
-            None,
             runtime=high_effort_runtime,
             session_key="test:native-length",
             tools=tools,

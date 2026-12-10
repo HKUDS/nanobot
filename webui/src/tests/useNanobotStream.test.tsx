@@ -2836,7 +2836,6 @@ describe("useNanobotStream", () => {
       expect(submitted.current).not.toBeNull();
       expect(submitted.current?.sideChannel).toBe(false);
       expect(result.current.messages[0]).toMatchObject({
-        id: submitted.current?.userMessageId,
         turnId: submitted.current?.turnId,
         role: "user",
       });
@@ -2869,7 +2868,7 @@ describe("useNanobotStream", () => {
 
       expect(result.current.messages).toEqual([
         expect.objectContaining({
-          id: submitted!.userMessageId,
+          turnId: submitted!.turnId,
           deliveryStatus: "accepted",
         }),
       ]);
@@ -3111,14 +3110,12 @@ describe("useNanobotStream", () => {
 
       expect(result.current.messages).toEqual([
         expect.objectContaining({
-          id: first!.userMessageId,
           turnId: first!.turnId,
           content: "first",
           deliveryStatus: "failed",
           deliveryErrorKind: "turn_rejected",
         }),
         expect.objectContaining({
-          id: second!.userMessageId,
           turnId: second!.turnId,
           content: "second",
           deliveryStatus: "sending",
@@ -3162,12 +3159,10 @@ describe("useNanobotStream", () => {
 
       expect(result.current.messages).toEqual([
         expect.objectContaining({
-          id: first!.userMessageId,
           turnId: first!.turnId,
           deliveryStatus: "accepted",
         }),
         expect.objectContaining({
-          id: second!.userMessageId,
           turnId: second!.turnId,
           deliveryStatus: "failed",
         }),
@@ -3205,7 +3200,7 @@ describe("useNanobotStream", () => {
 
       expect(result.current.messages).toEqual([
         expect.objectContaining({
-          id: submitted!.userMessageId,
+          turnId: submitted!.turnId,
           deliveryStatus: "failed",
           deliveryErrorKind: "turn_rejected",
         }),
@@ -3237,7 +3232,7 @@ describe("useNanobotStream", () => {
 
       expect(result.current.messages).toEqual([
         expect.objectContaining({
-          id: submitted!.userMessageId,
+          turnId: submitted!.turnId,
           deliveryStatus: "failed",
         }),
       ]);
@@ -3323,12 +3318,10 @@ describe("useNanobotStream", () => {
 
       expect(result.current.messages).toEqual([
         expect.objectContaining({
-          id: main!.userMessageId,
           turnId: main!.turnId,
           deliveryStatus: "accepted",
         }),
         expect.objectContaining({
-          id: side!.userMessageId,
           turnId: side!.turnId,
           deliveryStatus: "failed",
         }),

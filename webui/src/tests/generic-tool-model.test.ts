@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import { redactActivityText } from "@/components/thread/activity/activity-text";
 import {
   describeGenericToolRun,
-  canGroupGenericToolRuns,
   parseGenericToolTrace,
   type GenericToolStatus,
 } from "@/components/thread/activity/generic-tool-model";
@@ -106,18 +105,15 @@ describe("generic tool activity semantics", () => {
     expect(presentation).toMatchObject({ label: "Reviewed", detail: "", aside: "2 files" });
     expect(JSON.stringify(presentation)).not.toContain("/Users/test");
 
-    const item = (action: string) => ({ trace: parseGenericToolTrace(`subagent("${action}")`)!, status: "done" as const });
-    expect(canGroupGenericToolRuns(item("create"), item("check"))).toBe(false);
-    expect(canGroupGenericToolRuns(item("send"), item("cancel"))).toBe(false);
-    expect(canGroupGenericToolRuns(item("check"), item("check"))).toBe(true);
+    const groupKey = (line: string) => parseGenericToolTrace(line)!.groupKey;
+    expect(groupKey('subagent("create")')).not.toBe(groupKey('subagent("check")'));
+    expect(groupKey('subagent("send")')).not.toBe(groupKey('subagent("cancel")'));
+    expect(groupKey('subagent("check")')).toBe(groupKey('subagent("check")'));
 
-    const triggerItem = (action: string) => ({
-      trace: parseGenericToolTrace(`local_trigger({"action":"${action}","name":"Watcher"})`)!,
-      status: "done" as const,
-    });
-    expect(canGroupGenericToolRuns(triggerItem("create"), triggerItem("remove"))).toBe(false);
-    expect(canGroupGenericToolRuns(triggerItem("enable"), triggerItem("disable"))).toBe(false);
-    expect(canGroupGenericToolRuns(triggerItem("list"), triggerItem("list"))).toBe(true);
+    const triggerKey = (action: string) => groupKey(`local_trigger({"action":"${action}","name":"Watcher"})`);
+    expect(triggerKey("create")).not.toBe(triggerKey("remove"));
+    expect(triggerKey("enable")).not.toBe(triggerKey("disable"));
+    expect(triggerKey("list")).toBe(triggerKey("list"));
 
     const sessionSearchA = parseGenericToolTrace('search_sessions({"query":"alpha"})')!;
     const sessionSearchB = parseGenericToolTrace('search_sessions({"query":"beta"})')!;

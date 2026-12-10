@@ -2496,37 +2496,5 @@ describe("ThreadViewport", () => {
       await waitFor(() => expect(hydratedScroller.scrollTop).toBe(1800));
       expect(jumpTo).toHaveBeenCalledWith(1800);
     }
-
-    resetViewportScenario();
-    {
-      const scrollTo = vi.fn();
-      const { container, rerender } = render(
-        <ThreadViewport
-          messages={messages}
-          isStreaming={false}
-          composer={<div />}
-          scrollToBottomSignal={0}
-        />,
-      );
-      const scroller = getScroller(container);
-      Object.defineProperties(scroller, {
-        scrollHeight: { configurable: true, value: 2400 },
-        clientHeight: { configurable: true, value: 600 },
-        scrollTop: { configurable: true, writable: true, value: 0 },
-        scrollTo: { configurable: true, value: scrollTo },
-      });
-      scrollTo.mockClear();
-
-      rerender(
-        <ThreadViewport
-          messages={messages}
-          isStreaming={false}
-          composer={<div />}
-          scrollToBottomSignal={1}
-        />,
-      );
-
-      await waitFor(() => expect(scroller.scrollTop).toBe(1800));
-    }
   });
 });

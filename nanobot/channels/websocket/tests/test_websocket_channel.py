@@ -887,8 +887,8 @@ def test_websocket_config_validation_and_auth_helpers(bus: MagicMock, tmp_path) 
     client_connection = MagicMock()
     webui_token = auth_channel.gateway.tokens.issue_token(300, audience="webui")
     client_token = auth_channel.gateway.tokens.issue_token(300)
-    assert auth_channel._authorize_websocket_handshake(webui_connection, {"token": [webui_token]}) is None
-    assert auth_channel._authorize_websocket_handshake(client_connection, {"token": [client_token]}) is None
+    assert auth_channel.gateway.endpoint.authorize_websocket_handshake(webui_connection, {"token": [webui_token]}) is None
+    assert auth_channel.gateway.endpoint.authorize_websocket_handshake(client_connection, {"token": [client_token]}) is None
     assert webui_connection in auth_channel._webui_connections
     assert client_connection not in auth_channel._webui_connections
 

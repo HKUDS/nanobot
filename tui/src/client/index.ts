@@ -1,19 +1,15 @@
 export {
-  decodeChannelFeaturesPayload,
-  decodeProviderModelsPayload,
   decodeSettingsPayload,
   fetchAvailableSkills,
   fetchChannelFeatures,
   fetchHistory,
   fetchMentionCandidates,
-  fetchModelApiResolution,
   fetchProviderModels,
   fetchRuntimeControls,
   fetchSessionContext,
   fetchSessionUsage,
   fetchSessions,
   fetchSettingsSnapshot,
-  fetchSetupData,
   fetchSlashCommands,
 } from "./api"
 export {
@@ -27,9 +23,7 @@ export { NanobotClient } from "./nanobot-client"
 export { editSourceId } from "./validation"
 export type {
   ApiReauthenticator,
-  ChannelConnectResult,
   ChannelFeatureInfo,
-  ChannelSetupField,
   ChannelValidationResult,
   CodexFastMode,
   ConnectionStatus,

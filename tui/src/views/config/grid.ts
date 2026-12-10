@@ -1,9 +1,5 @@
 const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" })
 
-export function displayWidth(text: string): number {
-  return Bun.stringWidth(text)
-}
-
 export function truncateCell(text: string, maxWidth: number): string {
   if (maxWidth <= 0) return ""
   if (Bun.stringWidth(text) <= maxWidth) return text

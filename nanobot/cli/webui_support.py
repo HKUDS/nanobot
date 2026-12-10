@@ -853,10 +853,7 @@ def _gateway_instance_command(
 class PreparedGatewayProfile:
     """Validated, persisted local gateway profile shared by WebUI, TUI, and onboarding."""
 
-    config_path: Path
-    setup_config: Config
     runtime_config: Config
-    workspace_path: Path
     created_config: bool
     provider_error: str | None
     webui_url: str
@@ -962,10 +959,7 @@ def prepare_local_gateway_profile(
     sync_fn(workspace_path, silent=sync_templates_silent)
 
     return PreparedGatewayProfile(
-        config_path=config_path,
-        setup_config=setup_config,
         runtime_config=resolved_webui_config,
-        workspace_path=workspace_path,
         created_config=created_config,
         provider_error=provider_error,
         webui_url=webui_url,

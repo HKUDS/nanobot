@@ -11,7 +11,6 @@ from nanobot.utils.llm_runtime import LLMRuntime
 
 async def failed_test_consolidator(
     _messages: list[dict[str, Any]],
-    _previous_summary: str | None,
     _prefix: MeasuredArchivePrefix | None,
 ) -> None:
     """Return no summary in tests that do not exercise compaction."""

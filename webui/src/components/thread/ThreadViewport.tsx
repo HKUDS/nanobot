@@ -61,7 +61,6 @@ interface ThreadViewportProps {
   initialLoading?: boolean;
   initialError?: string | null;
   onRetryInitial?: () => void;
-  scrollToBottomSignal?: number;
   activeTurnId?: string | null;
   submittedPromptTurnId?: string | null;
   conversationKey?: string | null;
@@ -284,7 +283,6 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
   initialLoading = false,
   initialError = null,
   onRetryInitial,
-  scrollToBottomSignal = 0,
   activeTurnId: liveTurnId = null,
   submittedPromptTurnId = null,
   conversationKey = null,
@@ -795,11 +793,6 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
       document.removeEventListener("focusout", updateKeyboardInset);
     };
   }, [hasMessages, isStreaming, scrollToBottom]);
-
-  useEffect(() => {
-    if (scrollToBottomSignal <= 0) return;
-    scrollToBottom(false, { force: true });
-  }, [scrollToBottomSignal, scrollToBottom]);
 
   useLayoutEffect(() => {
     if (lastConversationKeyRef.current === conversationIdentity) return;
