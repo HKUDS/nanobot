@@ -81,7 +81,7 @@ const nativeRow = { key: NATIVE_KEY, title: "Native topic", archived: false, cre
 const generalRow = { ...nativeRow, key: "websocket:general", title: "General topic", workspace_scope: { ...workspaceScope, project_path: "" } };
 function makeCatalog() {
   return [nativeRow, ...[CATS, DOGS, WORK, DM].map((session, index) => ({
-    key: session.key, kind: "channel", chat_id: session.id, archived: false, title: session.title,
+    key: session.key, kind: "channel", channel_platform_enabled: true, chat_id: session.id, archived: false, title: session.title,
     handle: { id: `handle_${String(index).padStart(32, "0")}`, name: session.handle },
     created_at: timestamp, updated_at: timestamp, workspace_scope: workspaceScope,
   }))];
@@ -260,7 +260,7 @@ it("groups channel chats by platform and preserves native project filters and cr
   expect(overview.queryByRole("button", { name: /^(Cat topic|Dog topic|Work) prompt/ })).not.toBeInTheDocument();
 });
 
-it("keeps an archived-only channel filter across views and falls back to All when the last channel disappears", async () => {
+it("keeps an enabled archive-only channel filter across views and falls back to All when disabled", async () => {
   const user = userEvent.setup();
   const archivedNative = { ...generalRow, archived: true, title: "Archived native" };
   catalog = [nativeRow, archivedNative, ...catalog.filter(row => row.key === CATS.key).map(row => ({ ...row, archived: true }))];
@@ -291,7 +291,7 @@ it("keeps an archived-only channel filter across views and falls back to All whe
   expect(overview.getByRole("tab", { ...telegram, selected: true })).toBeInTheDocument();
   expect(overview.getByText("No active sessions")).toBeInTheDocument();
 
-  catalog = [nativeRow, archivedNative];
+  catalog = catalog.map(row => row.key === CATS.key ? { ...row, channel_platform_enabled: false } : row);
   post({ event: "sessions_changed" });
   await waitFor(() => expect(overview.queryByRole("tab", telegram)).not.toBeInTheDocument());
   expect(overview.getByRole("tab", { name: "All", selected: true })).toBeInTheDocument();
