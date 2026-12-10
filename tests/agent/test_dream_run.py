@@ -42,8 +42,8 @@ async def test_one_dream_reads_full_pages_and_defers_new_history(tmp_path):
     )
     store = loop.context.memory
     markers = ("DREAM_SOUL_MARKER", "DREAM_USER_MARKER", "DREAM_MEMORY_MARKER", "DREAM_AGENTS_MARKER")
-    store.write_soul(markers[0])
-    store.write_user(markers[1])
+    store.soul_file.write_text(markers[0], encoding="utf-8")
+    store.user_file.write_text(markers[1], encoding="utf-8")
     store.write_memory(markers[2])
     (tmp_path / "AGENTS.md").write_text(markers[3], encoding="utf-8")
     store.git.init()

@@ -2,7 +2,6 @@ import { forwardRef, type ForwardRefExoticComponent, type ReactNode, type RefAtt
 
 export interface IconProps extends SVGProps<SVGSVGElement> {
   size?: number | string;
-  absoluteStrokeWidth?: boolean;
 }
 
 export type IconComponent = ForwardRefExoticComponent<IconProps & RefAttributes<SVGSVGElement>>;
@@ -25,7 +24,6 @@ export function createIcon(
         size,
         color = "currentColor",
         strokeWidth = defaultStrokeWidth,
-        absoluteStrokeWidth,
         fill = defaultFill,
         className,
         children,
@@ -46,7 +44,6 @@ export function createIcon(
         strokeWidth={strokeWidth}
         strokeLinecap="round"
         strokeLinejoin="round"
-        vectorEffect={absoluteStrokeWidth ? "non-scaling-stroke" : undefined}
         aria-hidden={ariaLabel || role ? undefined : true}
         aria-label={ariaLabel}
         role={role}

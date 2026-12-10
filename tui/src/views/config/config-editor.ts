@@ -668,13 +668,10 @@ export class ConfigEditor implements ConfigPageController {
       if (this.destroyed || reqGen !== this.modelsGeneration) return
       this.modelCatalogLoading = false
       this.modelCatalog = {
-        provider: providerName,
         status: "error",
-        catalogKind: "unsupported",
         source: null,
         errorKind: "unavailable",
         models: [],
-        modelCount: 0,
         message: errorMessage(error),
       }
       this.rebuildAndRender()
@@ -924,7 +921,6 @@ export class ConfigEditor implements ConfigPageController {
         label,
         hint: "JSON object   Shift+Enter newline   Enter apply   Esc cancel",
         secret: false,
-        multiline: true,
         initialValue: current,
         onSubmit: (val) => {
           const text = val.trim()
@@ -1052,7 +1048,6 @@ export class ConfigEditor implements ConfigPageController {
       label: "Model ID",
       hint: "Enter model identifier   Enter apply   Esc cancel",
       secret: false,
-      multiline: false,
       initialValue: this.modelQuery.trim() || draft.model,
       onSubmit: (val) => {
         const trimmed = val.trim()
@@ -1438,7 +1433,6 @@ export class ConfigEditor implements ConfigPageController {
       label: expectsUrl ? "Paste callback URL" : "Paste authorization code",
       hint: "Masked input   Enter submit   Esc cancel",
       secret: true,
-      multiline: false,
       initialValue: "",
       onSubmit: (val) => {
         const trimmed = val.trim()
@@ -1592,7 +1586,6 @@ export class ConfigEditor implements ConfigPageController {
       const res: ChannelValidationResult = isRecord(raw)
         ? {
             ok: raw.ok === true || raw.status === "connected" || raw.status === "configured",
-            status: typeof raw.status === "string" ? raw.status : "unknown",
             message: typeof raw.message === "string" ? raw.message : (raw.ok ? "Validation passed." : "Validation failed."),
             fieldErrors: isRecord(raw.field_errors)
               ? Object.fromEntries(
@@ -1600,7 +1593,7 @@ export class ConfigEditor implements ConfigPageController {
                 )
               : {},
           }
-        : { ok: false, status: "error", message: "Unexpected validation response.", fieldErrors: {} }
+        : { ok: false, message: "Unexpected validation response.", fieldErrors: {} }
       this.channelValidation = res
       draft.fieldErrors = res.fieldErrors
       this.setFeedback(res.ok ? `✓ ${res.message}` : res.message, res.ok ? "success" : "error")
@@ -1748,7 +1741,6 @@ export class ConfigEditor implements ConfigPageController {
       label: field.label,
       hint,
       secret: false,
-      multiline: field.kind === "list",
       initialValue: runtimeFieldInitialInput(field, current),
       onSubmit: async (raw) => {
         const parsed = parseRuntimeFieldInput(field, raw)
@@ -1803,7 +1795,7 @@ export class ConfigEditor implements ConfigPageController {
   }
 
   // ---------------------------------------------------------------------------
-  // Inline input editor (plain / multiline / masked secret)
+  // Inline input editor (plain / masked secret)
   // ---------------------------------------------------------------------------
 
   openTextInput(session: InputSession): void {
@@ -1851,7 +1843,6 @@ export class ConfigEditor implements ConfigPageController {
     if (!session) return false
     if (key.name === "escape") {
       key.preventDefault()
-      session.onCancel?.()
       this.closeTextInput(true)
       this.rebuildAndRender()
       return true

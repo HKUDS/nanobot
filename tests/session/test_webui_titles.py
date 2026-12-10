@@ -9,7 +9,7 @@ from nanobot.session.manager import SessionManager
 from nanobot.session.recovery import REQUEST_ORIGIN_METADATA_KEY
 from nanobot.session.webui_titles import set_webui_title
 from nanobot.webui.metadata import WEBUI_SESSION_TOOLS_METADATA_KEY
-from nanobot.webui.sidebar_state import write_webui_sidebar_state
+from nanobot.webui.sidebar_state import write_webui_sidebar_preferences
 from nanobot.webui.title_context import WEBUI_TITLE_MAX_CHARS, normalize_webui_title
 
 _KEY = "websocket:work"
@@ -50,7 +50,7 @@ async def test_rename_survives_turn_save_and_notifies_chat_once(turn):
 
 async def test_manual_sidebar_rename_wins_even_after_request_admission(turn):
     sessions, bus, context, _ = turn
-    write_webui_sidebar_state({"title_overrides": {_KEY: "Pinned topic"}})
+    write_webui_sidebar_preferences({"title_overrides": {_KEY: "Pinned topic"}})
     before = await sessions.state.read_header(_KEY)
     assert not await set_webui_title(sessions=sessions, bus=bus, context=context, title="Invitation")
     after = await sessions.state.read_header(_KEY)

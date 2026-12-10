@@ -80,9 +80,7 @@ export type CredentialFormProps = {
   onToggleSecret: (key: string) => void;
   errors?: Record<string, string>;
   clearedSecrets?: Set<string>;
-  onClearSecret?: (key: string, clear: boolean) => void;
   compact?: boolean;
-  showSecretActions?: boolean;
   disabled?: boolean;
 };
 
@@ -96,9 +94,7 @@ export function CredentialForm({
   onToggleSecret,
   errors = {},
   clearedSecrets = new Set(),
-  onClearSecret,
   compact = false,
-  showSecretActions = false,
   disabled = false,
 }: CredentialFormProps) {
   const { t } = useTranslation();
@@ -297,18 +293,6 @@ export function CredentialForm({
               ) : null}
               </span>
             {errorMessage}
-            {showSecretActions && field.secret && configuredFields?.has(field.key) && !value.trim() && onClearSecret ? (
-              <button
-                type="button"
-                className="mt-1 min-h-8 text-[11px] font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-                onClick={() => onClearSecret(field.key, !clearSecret)}
-                disabled={disabled}
-              >
-                {clearSecret
-                  ? tx("settings.channels.keepSavedSecret", "Keep saved credential")
-                  : tx("settings.channels.removeSavedSecret", "Remove saved credential")}
-              </button>
-            ) : null}
             </div>
           </div>
         );

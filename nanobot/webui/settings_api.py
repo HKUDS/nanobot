@@ -30,9 +30,7 @@ if TYPE_CHECKING:
 RuntimeSurface = Literal["browser", "native"]
 
 # Preserve established direct imports of focused helpers.
-_docs_version = system.docs_version
 _query_first = contracts.query_first
-_model_catalog_kind = models.model_catalog_kind
 _oauth_provider_status = models.oauth_provider_status
 
 
@@ -80,7 +78,7 @@ def runtime_capabilities(
     return result
 
 
-def restart_behavior_by_section(surface: str | None = "browser") -> dict[str, str]:
+def restart_behavior_by_section() -> dict[str, str]:
     return dict(_RESTART_BEHAVIOR_BY_SECTION)
 
 
@@ -110,7 +108,7 @@ def decorate_settings_payload(
         surface_value,
         runtime_capability_overrides,
     )
-    result["restart_behavior_by_section"] = restart_behavior_by_section(surface_value)
+    result["restart_behavior_by_section"] = restart_behavior_by_section()
     result["restart_required_sections"] = sections
     if sections:
         result["requires_restart"] = True

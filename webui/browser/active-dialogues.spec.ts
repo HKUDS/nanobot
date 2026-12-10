@@ -78,11 +78,15 @@ async function openActiveTopics(page: Page, width = 1440, sessionTitles: readonl
       const command = JSON.parse(String(raw));
       commands.push(command);
       if (command.type === "get_active_dialogues") ws.send(snapshot());
-      else if (command.type === "update_active_dialogue" && typeof command.pinned === "boolean") {
+      else if (command.type === "update_active_dialogue") {
         const target = rows.find(r => r.key === command.key);
         if (target) {
-          target.pinned = command.pinned;
-          rows.sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.sequence - b.sequence);
+          if (typeof command.pinned === "boolean") {
+            target.pinned = command.pinned;
+            rows.sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.sequence - b.sequence);
+          }
+          if (typeof command.unread === "boolean") target.unread = command.unread;
+          if (command.viewed) target.viewed_until_ms = Date.now() + 8 * 3600_000;
           ws.send(snapshot());
         }
       }
@@ -108,7 +112,53 @@ async function openActiveTopics(page: Page, width = 1440, sessionTitles: readonl
     socket.send(snapshot());
   };
   start(0); start(1);
-  return { start, commands };
+  const update = (i: number, fields: Partial<ActiveDialogueRow>) => {
+    Object.assign(rows.find(r => r.key === sessions[i].key)!, fields);
+    socket.send(snapshot());
+  };
+  return { start, update, commands };
+}
+
+for (const width of [1440, 390]) {
+  test(`breathes project fill while running, holds unread replies, and clears after visits (${width})`, async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("nanobot-webui.active-dialogues-panel", JSON.stringify({ groupBy: "project" })));
+    const { start, update } = await openActiveTopics(page, width, [
+      { title: "Open note" },
+      { title: "First reply", project: { path: "/demo/core", name: "Core" } },
+      { title: "Second reply", project: { path: "/demo/core", name: "Core" }, row: { running: false, unread: true } },
+    ]);
+    start(2);
+    const mobile = width === 390;
+    const surface = page.getByRole(mobile ? "dialog" : "region", { name: "Active topics" });
+    const group = surface.getByTestId(`active-dialogue-${mobile ? "mobile" : "dimension"}-group-project:/demo/core`);
+    const folder = group.locator('svg[data-icon="folder"]');
+    const show = async () => { if (mobile) await page.getByTestId("live-pulse-trigger").click(); };
+    const visit = async (title: string) => {
+      await group.click();
+      const menu = mobile ? surface : page.getByTestId("active-dialogue-dimension-menu-project:/demo/core");
+      await menu.getByRole("button", { name: new RegExp(title) }).click();
+      await expect(page.getByRole("textbox", { name: `Message ${title}` })).toBeVisible();
+      await show();
+    };
+    await show();
+    await expect(folder).toHaveAttribute("data-activity", "running");
+    await expect(folder).toHaveCSS("animation-duration", "4s");
+    await expect(folder).not.toHaveCSS("fill", "none");
+    const stroke = await folder.evaluate(node => getComputedStyle(node).stroke);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(folder).toHaveCSS("animation-name", "none");
+    await expect(folder).not.toHaveCSS("fill", "none");
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    update(1, { running: false, unread: true });
+    await expect(folder).toHaveAttribute("data-activity", "updated");
+    await expect(folder).toHaveCSS("animation-name", "none");
+    await expect(folder).not.toHaveCSS("fill", "none");
+    await visit("First reply");
+    await expect(folder).toHaveAttribute("data-activity", "updated");
+    await visit("Second reply");
+    await expect(folder).toHaveCSS("fill", "none");
+    await expect(folder).toHaveCSS("stroke", stroke);
+  });
 }
 
 test("keeps a movable desktop list while switching conversations; mobile uses a bottom sheet", async ({ page }) => {

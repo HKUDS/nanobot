@@ -118,10 +118,6 @@ export function parseGenericToolTrace(line: string): GenericToolTrace | null {
   };
 }
 
-export function canGroupGenericToolRuns(previous: GenericToolRunItem, next: GenericToolRunItem): boolean {
-  return previous.trace.groupKey === next.trace.groupKey;
-}
-
 function compactGenericToolPath(value: string): string {
   const normalized = redactActivityText(value).replace(/\\/g, "/");
   if (isCollectedSourcePath(normalized)) {

@@ -126,8 +126,7 @@ describe("CredentialForm", () => {
     expect(firstRadio).toHaveFocus();
   });
 
-  it("associates secret field errors, triggers saved-secret removal, and submits null only when explicitly cleared", () => {
-    const onClearSecret = vi.fn();
+  it("associates secret field errors and submits null only when explicitly cleared", () => {
     render(
       <CredentialForm
         fields={[fields[0]!]}
@@ -137,16 +136,12 @@ describe("CredentialForm", () => {
         onChange={vi.fn()}
         onToggleSecret={vi.fn()}
         errors={{ "channels.matrix.password": "Required to complete setup." }}
-        onClearSecret={onClearSecret}
-        showSecretActions
       />,
     );
 
     const password = screen.getByLabelText("Password");
     expect(password).toHaveAttribute("aria-invalid", "true");
     expect(password).toHaveAccessibleDescription("Required to complete setup.");
-    fireEvent.click(screen.getByRole("button", { name: "Remove credentials" }));
-    expect(onClearSecret).toHaveBeenCalledWith("channels.matrix.password", true);
 
     expect(
       channelValuesForSubmit(

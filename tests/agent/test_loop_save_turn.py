@@ -154,10 +154,11 @@ async def test_llm_runtime_and_early_persistence_of_automation_and_followups(tmp
         assert runtime.provider is loop.provider and runtime.model == "test-model"
         next_provider = MagicMock(aclose=AsyncMock())
         next_provider.generation = SimpleNamespace(temperature=0.1, max_tokens=4096, reasoning_effort=None)
-        loop.runtime_resolver.adopt_snapshot(ProviderSnapshot(
+        loop.runtime_resolver._provider_snapshot_loader = lambda: ProviderSnapshot(
             provider=next_provider, model="next-model",
             context_window_tokens=runtime.context_window_tokens, signature=("next-model",),
-        ))
+        )
+        loop.runtime_resolver.refresh()
         updated = loop.llm_runtime()
         assert updated.provider is next_provider and updated.model == "next-model"
 

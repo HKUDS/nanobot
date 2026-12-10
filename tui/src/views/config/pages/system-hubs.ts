@@ -156,7 +156,6 @@ export function buildChannelDetailRows(ctx: ConfigPageController): ConfigRow[] {
         label: `${channel.displayName}   ${field.key}`,
         hint: isSecret ? "Masked input   Enter apply   Esc cancel" : "Enter apply   Esc cancel",
         secret: isSecret,
-        multiline: false,
         initialValue: isSecret ? "" : value,
         onSubmit: (nextVal) => {
           draft.values[field.key] = nextVal.trim()
@@ -271,7 +270,6 @@ export function buildCapabilitiesRows(ctx: ConfigPageController): ConfigRow[] {
         label: `${next.label} API key`,
         hint: "Masked input   Enter save & switch   Esc cancel",
         secret: true,
-        multiline: false,
         initialValue: "",
         onSubmit: async (val) => {
           const trimmed = val.trim()
@@ -291,7 +289,6 @@ export function buildCapabilitiesRows(ctx: ConfigPageController): ConfigRow[] {
         label: `${next.label} base URL`,
         hint: "e.g. http://localhost:8080   Enter save & switch   Esc cancel",
         secret: false,
-        multiline: false,
         initialValue: settings.webSearch.baseUrl ?? "",
         onSubmit: async (val) => {
           const trimmed = val.trim()
@@ -334,7 +331,6 @@ export function buildCapabilitiesRows(ctx: ConfigPageController): ConfigRow[] {
         label: `${activeSearch?.label ?? settings.webSearch.provider} base URL`,
         hint: "Enter save   Esc cancel",
         secret: false,
-        multiline: false,
         initialValue: settings.webSearch.baseUrl ?? "",
         onSubmit: async (val) => {
           const trimmed = val.trim()
@@ -359,7 +355,6 @@ export function buildCapabilitiesRows(ctx: ConfigPageController): ConfigRow[] {
         label: `${activeSearch?.label ?? settings.webSearch.provider} API key`,
         hint: "Masked input   Enter save   Esc cancel",
         secret: true,
-        multiline: false,
         initialValue: "",
         onSubmit: async (val) => {
           await ctx.mutateSettings("settings.web_search.update", {
@@ -446,7 +441,6 @@ export function buildCapabilitiesRows(ctx: ConfigPageController): ConfigRow[] {
         label: "Image generation model",
         hint: "Enter save   Esc cancel",
         secret: false,
-        multiline: false,
         initialValue: img.model,
         onSubmit: async (val) => {
           await ctx.mutateSettings("settings.image_generation.update", {

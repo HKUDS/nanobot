@@ -136,8 +136,6 @@ async def test_replacement_and_invalidation_do_not_close_active_borrowers(config
     resolver.refresh()
     after_refresh = resolve(config, resolver)
     assert after_refresh.provider is not after_invalidate.provider
-    resolver.adopt_snapshot(factory.build_provider_snapshot(config))
-    assert resolve(config, resolver).provider is not after_refresh.provider
     assert all(provider.aclose.await_count == 0 for provider in created)
     assert (await first.provider.chat(messages=[])).content == "ok"
     await resolver.aclose()

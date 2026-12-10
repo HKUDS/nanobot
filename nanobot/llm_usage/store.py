@@ -604,23 +604,3 @@ class LLMUsageStore:
             if self._write_version == write_version and latest_data_version == data_version:
                 self._cached_payloads[view] = (cache_key, payload)
         return deepcopy(payload)
-
-    def recent_calls(self, *, limit: int = 100) -> list[dict[str, Any]]:
-        """Return bounded metadata rows for diagnostics; never returns content."""
-        safe_limit = min(max(1, limit), 1_000)
-        with self._lock:
-            rows = (
-                self._connect()
-                .execute(
-                    """
-                SELECT * FROM llm_calls ORDER BY started_at_ms DESC, id DESC LIMIT ?
-                """,
-                    (safe_limit,),
-                )
-                .fetchall()
-            )
-        return [dict(row) for row in rows]
-
-    def record_many(self, calls: Iterable[LLMCallRecord]) -> None:
-        for call in calls:
-            self.record(call)

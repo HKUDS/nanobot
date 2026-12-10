@@ -18,7 +18,6 @@ import { useTranslation } from "react-i18next";
 import type { ProviderOperation } from "@/components/settings/models/useModelSettingsState";
 import { ProviderIcon } from "@/components/settings/shared/ProviderIcon";
 import { ProviderSearchList } from "@/components/settings/models/ProviderSearchList";
-export { ProviderIcon } from "@/components/settings/shared/ProviderIcon";
 import { ApiKeyField } from "@/components/settings/shared/ApiKeyField";
 import { CapabilityInstallNotice } from "@/components/settings/shared/SettingsControls";
 import { ToggleButton } from "@/components/ui/toggle-button";
@@ -57,7 +56,6 @@ import {
   type ProviderAdvancedField,
   type ProviderForm,
 } from "@/components/settings/models/providerForm";
-export type { CustomProviderDraft, ProviderForm } from "@/components/settings/models/providerForm";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { cn } from "@/lib/utils";
 import { copyTextToClipboard } from "@/lib/clipboard";

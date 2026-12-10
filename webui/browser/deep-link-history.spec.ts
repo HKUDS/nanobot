@@ -31,11 +31,15 @@ test("a saved chat renders authenticated history before its catalog row arrives"
     }
     return route.fulfill({ status: 404, json: {} });
   });
+  const historyResponse = page.waitForResponse(response =>
+    decodeURIComponent(new URL(response.url()).pathname) === `/api/sessions/${key}/webui-thread`);
   await page.goto(`/#/chat/${encodeURIComponent(key)}`);
   const region = page.getByTestId("thread-message-region");
   const composer = page.getByTestId("active-pane-composer").getByRole("textbox");
   let readingPosition: number;
   try {
+    // Cold lazy-module loading must not consume the history-render assertion budget.
+    await historyResponse;
     await expect(region.getByText("Saved prompt 39", { exact: true })).toBeVisible();
     expect(catalogRequested).toBe(true);
     expect(historyAuth).toEqual(["Bearer test-api"]);

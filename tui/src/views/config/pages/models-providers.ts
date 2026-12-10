@@ -439,7 +439,6 @@ export function buildSetupConnectRows(ctx: ConfigPageController): ConfigRow[] {
         label: "Provider display name",
         hint: "Enter apply   Esc cancel",
         secret: false,
-        multiline: false,
         initialValue: draft.displayName,
         onSubmit: (val) => { draft.displayName = val.trim(); return null },
       }),
@@ -463,7 +462,6 @@ export function buildSetupConnectRows(ctx: ConfigPageController): ConfigRow[] {
         label: `${provider.label} API key`,
         hint: "Masked input   Enter apply   Esc cancel",
         secret: true,
-        multiline: false,
         initialValue: draft.apiKey,
         onSubmit: (val) => {
           draft.apiKey = val.trim()
@@ -495,7 +493,6 @@ export function buildSetupConnectRows(ctx: ConfigPageController): ConfigRow[] {
         label: `${provider.label} API base URL`,
         hint: "Must start with http:// or https://   Enter apply   Esc cancel",
         secret: false,
-        multiline: false,
         initialValue: draft.apiBase || provider.defaultApiBase || "",
         onSubmit: (val) => {
           const trimmed = val.trim()
@@ -520,7 +517,6 @@ export function buildSetupConnectRows(ctx: ConfigPageController): ConfigRow[] {
         label: "AWS Region",
         hint: "Enter apply   Esc cancel",
         secret: false,
-        multiline: false,
         initialValue: draft.region,
         onSubmit: (val) => { draft.region = val.trim(); return null },
       }),
@@ -537,7 +533,6 @@ export function buildSetupConnectRows(ctx: ConfigPageController): ConfigRow[] {
         label: "AWS Profile",
         hint: "Enter apply   Esc cancel",
         secret: false,
-        multiline: false,
         initialValue: draft.profile,
         onSubmit: (val) => { draft.profile = val.trim(); return null },
       }),
@@ -867,7 +862,6 @@ export function buildCustomProviderRows(ctx: ConfigPageController): ConfigRow[] 
         label: "Custom provider name",
         hint: "Enter apply   Esc cancel",
         secret: false,
-        multiline: false,
         initialValue: draft.displayName,
         onSubmit: (val) => { draft.displayName = val.trim(); return null },
       }),
@@ -883,7 +877,6 @@ export function buildCustomProviderRows(ctx: ConfigPageController): ConfigRow[] 
         label: "API base URL",
         hint: "Must start with http:// or https://   Enter apply   Esc cancel",
         secret: false,
-        multiline: false,
         initialValue: draft.apiBase,
         onSubmit: (val) => {
           const trimmed = val.trim()
@@ -904,7 +897,6 @@ export function buildCustomProviderRows(ctx: ConfigPageController): ConfigRow[] 
         label: "Custom provider API key",
         hint: "Masked input   Enter apply   Esc cancel",
         secret: true,
-        multiline: false,
         initialValue: draft.apiKey,
         onSubmit: (val) => { draft.apiKey = val.trim(); ctx.providerTestNotice = null; return null },
       }),
@@ -1012,7 +1004,6 @@ export function buildSetupPresetRows(ctx: ConfigPageController): ConfigRow[] {
         label: "Preset name",
         hint: "1–48 characters, cannot be 'default'   Enter apply   Esc cancel",
         secret: false,
-        multiline: false,
         initialValue: draft.name,
         onSubmit: (val) => {
           const trimmed = val.trim()
@@ -1142,7 +1133,6 @@ export function buildSetupPresetRows(ctx: ConfigPageController): ConfigRow[] {
           label: "Context window tokens",
           hint: "Examples: 128k, 200k, 1m, 262144   Enter apply   Esc cancel",
           secret: false,
-          multiline: false,
           initialValue: formatContextWindow(draft.contextWindowTokens),
           onSubmit: (val) => {
             const parsed = parseContextWindow(val)
@@ -1163,7 +1153,6 @@ export function buildSetupPresetRows(ctx: ConfigPageController): ConfigRow[] {
           label: "Max output tokens",
           hint: "Positive integer or shorthand like 8k, 16k   Enter apply   Esc cancel",
           secret: false,
-          multiline: false,
           initialValue: String(draft.maxTokens),
           onSubmit: (val) => {
             const parsed = parseContextWindow(val)
@@ -1184,7 +1173,6 @@ export function buildSetupPresetRows(ctx: ConfigPageController): ConfigRow[] {
           label: "Temperature (0–2)",
           hint: "Enter a number between 0 and 2   Enter apply   Esc cancel",
           secret: false,
-          multiline: false,
           initialValue: String(draft.temperature),
           onSubmit: (val) => {
             const parsed = Number(val.trim())

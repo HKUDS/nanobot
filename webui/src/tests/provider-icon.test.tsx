@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { ProviderIcon } from "@/components/settings/models/ProviderSettings";
+import { ProviderIcon } from "@/components/settings/shared/ProviderIcon";
 import { __clearLogoFallbackCacheForTests } from "@/hooks/useLogoFallback";
 import { providerBrand } from "@/lib/provider-brand";
 

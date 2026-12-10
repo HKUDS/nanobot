@@ -14,7 +14,7 @@ from nanobot.session.manager import SessionManager
 from nanobot.session.recovery import REQUEST_ORIGIN_METADATA_KEY
 from nanobot.webui.mcp import create_nanobot_op_server, register_nanobot_op_tools
 from nanobot.webui.metadata import WEBUI_SESSION_TOOLS_METADATA_KEY
-from nanobot.webui.sidebar_state import write_webui_sidebar_state
+from nanobot.webui.sidebar_state import write_webui_sidebar_preferences
 
 _RENAME = "mcp_nanobot_op_rename_session"
 
@@ -87,7 +87,7 @@ async def test_sidebar_override_and_disabled_discovery_suppress_title_hint(gatew
     with request_context(ctx):
         assert await resolve_runtime_context(disabled_view.get_runtime_context_providers(), ctx) == []
 
-    write_webui_sidebar_state({"title_overrides": {ctx.session_key: "Pinned name"}})
+    write_webui_sidebar_preferences({"title_overrides": {ctx.session_key: "Pinned name"}})
     view = tool_view(registry)
     with request_context(ctx):
         assert await resolve_runtime_context(view.get_runtime_context_providers(), ctx) == []

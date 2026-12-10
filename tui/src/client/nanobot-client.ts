@@ -35,7 +35,6 @@ export class NanobotClient {
   private connectedOnce = false
   private connectionAttempt = 0
   private retryStartedAt = 0
-  private nextRetryAt = 0
   private lastFailure = ""
   private healthStatus: GatewayHealthStatus | undefined
   private failureEscalationTimer: ReturnType<typeof setTimeout> | null = null
@@ -59,7 +58,6 @@ export class NanobotClient {
     this.connectionAttempt = 0
     this.reconnectAttempt = 0
     this.retryStartedAt = Date.now()
-    this.nextRetryAt = 0
     this.lastFailure = ""
     this.healthStatus = undefined
     void this.open()
@@ -69,7 +67,6 @@ export class NanobotClient {
     if (this.socket || this.opening || this.closedByClient) return
     this.opening = true
     this.identityVerified = !this.options.expectedGatewayId
-    this.nextRetryAt = 0
     this.connectionAttempt += 1
     this.reportConnectionProgress()
     let url = this.options.url
@@ -120,7 +117,6 @@ export class NanobotClient {
       this.connectionAttempt = 0
       this.reconnectAttempt = 0
       this.retryStartedAt = 0
-      this.nextRetryAt = 0
       this.lastFailure = ""
       this.healthStatus = "ready"
       this.clearFailureEscalation()
@@ -391,7 +387,6 @@ export class NanobotClient {
       ? 8_000
       : this.options.startupRetryMaxDelayMs ?? 8_000
     const delay = Math.min(maxDelay, base * 2 ** Math.min(this.reconnectAttempt++, 4))
-    this.nextRetryAt = Date.now() + delay
     this.reportRetryState()
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null
@@ -416,9 +411,6 @@ export class NanobotClient {
       endpoint: this.endpoint,
       attempt: Math.max(1, this.connectionAttempt),
       elapsedMs: this.retryStartedAt ? Math.max(0, Date.now() - this.retryStartedAt) : 0,
-      ...(this.nextRetryAt
-        ? { retryInMs: Math.max(0, this.nextRetryAt - Date.now()) }
-        : {}),
       ...(this.healthStatus ? { health: this.healthStatus } : {}),
     }
   }

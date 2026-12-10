@@ -52,12 +52,7 @@ class ProviderModelSpec:
 
 @dataclass(frozen=True)
 class ProviderSpec:
-    """One LLM provider's metadata. See PROVIDERS below for real examples.
-
-    Placeholders in env_extras values:
-      {api_key}  — the user's API key
-      {api_base} — api_base from config, or this spec's default_api_base
-    """
+    """One LLM provider's metadata. See PROVIDERS below for real examples."""
 
     name: str  # config field name, e.g. "dashscope"
     keywords: tuple[str, ...]  # model-name keywords for matching (lowercase)
@@ -75,13 +70,11 @@ class ProviderSpec:
     # | "github_copilot" | "bedrock"
     backend: str = "openai_compat"
 
-    # extra env vars / request headers supplied by the provider integration.
-    env_extras: tuple[tuple[str, str], ...] = ()
+    # extra request headers supplied by the provider integration.
     default_extra_headers: tuple[tuple[str, str], ...] = ()
 
     is_gateway: bool = False  # routes any model (OpenRouter, AiHubMix)
     is_local: bool = False  # local deployment (vLLM, Ollama)
-    detect_by_key_prefix: str = ""  # match api_key prefix, e.g. "sk-or-"
     detect_by_base_keyword: str = ""  # match substring in api_base URL
     default_api_base: str = ""
     accepts_legacy_custom_config: bool = False  # This key previously allowed a named custom connection.
@@ -300,7 +293,6 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         keywords=("openrouter",),
         env_key="OPENROUTER_API_KEY",
         display_name="OpenRouter",
-        detect_by_key_prefix="sk-or-",
         detect_by_base_keyword="openrouter",
         default_api_base="https://openrouter.ai/api/v1",
         supports_prompt_caching=True,
@@ -311,7 +303,6 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         keywords=("orcarouter",),
         env_key="ORCAROUTER_API_KEY",
         display_name="OrcaRouter",
-        detect_by_key_prefix="sk-orca-",
         detect_by_base_keyword="orcarouter",
         default_api_base="https://api.orcarouter.ai/v1",
     ),
@@ -374,7 +365,6 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         keywords=("huggingface", "hugging-face"),
         env_key="HF_TOKEN",
         display_name="Hugging Face",
-        detect_by_key_prefix="hf_",
         detect_by_base_keyword="huggingface",
         default_api_base="https://router.huggingface.co/v1",
     ),
@@ -384,7 +374,6 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         env_key="SKYWORK_API_KEY",
         display_name="Skywork",
         model_catalog="official",
-        env_extras=(("APIFREE_API_KEY", "{api_key}"),),
         detect_by_base_keyword="apifree.ai",
         default_api_base="https://api.apifree.ai/agent/v1",
     ),
@@ -667,7 +656,6 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         request_apis=("chat_completions", "responses"),
         display_name="Zhipu AI",
         backend="openai_compat",
-        env_extras=(("ZHIPUAI_API_KEY", "{api_key}"),),
         default_api_base="https://open.bigmodel.cn/api/paas/v4",
     ),
     ProviderSpec(
@@ -889,7 +877,6 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         display_name="NVIDIA NIM",
         backend="openai_compat",
         is_gateway=False,
-        detect_by_key_prefix="nvapi-",
         detect_by_base_keyword="nvidia.com",
         default_api_base="https://integrate.api.nvidia.com/v1",
     ),

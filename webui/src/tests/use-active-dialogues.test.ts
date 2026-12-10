@@ -91,6 +91,18 @@ it("uses the same durable admissions on two clients, interleaving private activi
   expect(b.socket.intents).toHaveLength(1);
 });
 
+it("preserves running and unread signals independently of the row's displayed reason", () => {
+  const a = host();
+  const shell = mount(a.client, { ...initial, catalog: catalog("work") });
+  const broadcast = broadcastTo(a);
+  broadcast(row("work", 1, { running: true, recovery: true, unread: true }));
+  expect(shell.result.current.rows[0]).toMatchObject({ reason: "recovery", running: true, unread: true });
+  broadcast(row("work", 1, { queued: true, unread: true }));
+  expect(shell.result.current.rows[0]).toMatchObject({ reason: "queued", running: false, unread: true });
+  broadcast(row("work", 1, { viewed_until_ms: Date.now() + RECENT_VIEW_MS }));
+  expect(shell.result.current.rows[0]).toMatchObject({ reason: "viewed", running: false, unread: false });
+});
+
 it("clears a visible pane once without renewing, and an already-unread peer doesn't reassert it", () => {
   const a = host(), b = host();
   const active = { ...initial, visible: new Set([key("news")]), catalog: catalog("news", "other") };

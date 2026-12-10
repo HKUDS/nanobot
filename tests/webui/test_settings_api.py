@@ -23,8 +23,6 @@ from nanobot.session.manager import SessionManager
 from nanobot.session.model_selection import SESSION_MODEL_PRESET_METADATA_KEY, SessionModelPreset
 from nanobot.webui.settings_api import (
     WebUISettingsError,
-    _docs_version,
-    _model_catalog_kind,
     _oauth_provider_status,
     complete_oauth_provider,
     create_model_configuration,
@@ -44,7 +42,9 @@ from nanobot.webui.settings_api import (
     update_transcription_settings,
     update_web_search_settings,
 )
+from nanobot.webui.settings_models import model_catalog_kind
 from nanobot.webui.settings_services import WebUIOAuthFlowRegistry
+from nanobot.webui.settings_system import docs_version
 
 DYNAMIC_PROVIDER_NAME = "my-company-api"
 DYNAMIC_PROVIDER_API_BASE = "https://example.test/v1"
@@ -101,20 +101,20 @@ def test_settings_payload_docs_capabilities_catalog_kinds_and_errors(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # _docs_version handles released vs dev/editable strings
-    assert _docs_version("0.2.3") == "0.2.3"
-    assert _docs_version("0.2.3.post1") == "0.2.3.post1"
-    assert _docs_version("0.2.3.dev0") == "latest"
-    assert _docs_version("0.2.3+editable") == "latest"
+    # docs_version handles released vs dev/editable strings
+    assert docs_version("0.2.3") == "0.2.3"
+    assert docs_version("0.2.3.post1") == "0.2.3.post1"
+    assert docs_version("0.2.3.dev0") == "latest"
+    assert docs_version("0.2.3+editable") == "latest"
 
-    # _model_catalog_kind uses provider spec metadata
-    assert _model_catalog_kind(find_by_name("skywork")) == "official"
-    assert _model_catalog_kind(find_by_name("anthropic")) == "unsupported"
-    assert _model_catalog_kind(find_by_name("openrouter")) == "catalog"
-    assert _model_catalog_kind(find_by_name("orcarouter")) == "catalog"
-    assert _model_catalog_kind(find_by_name("openai_codex")) == "hybrid"
-    assert _model_catalog_kind(find_by_name("xai_grok")) == "hybrid"
-    assert _model_catalog_kind(find_by_name("github_copilot")) == "hybrid"
+    # model_catalog_kind uses provider spec metadata
+    assert model_catalog_kind(find_by_name("skywork")) == "official"
+    assert model_catalog_kind(find_by_name("anthropic")) == "unsupported"
+    assert model_catalog_kind(find_by_name("openrouter")) == "catalog"
+    assert model_catalog_kind(find_by_name("orcarouter")) == "catalog"
+    assert model_catalog_kind(find_by_name("openai_codex")) == "hybrid"
+    assert model_catalog_kind(find_by_name("xai_grok")) == "hybrid"
+    assert model_catalog_kind(find_by_name("github_copilot")) == "hybrid"
 
     # Versioned docs, langfuse observability, and modelscope image model
     with monkeypatch.context() as mp:

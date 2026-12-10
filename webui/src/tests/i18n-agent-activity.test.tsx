@@ -37,8 +37,6 @@ describe("localized agent activity contracts", () => {
         expect(placeholders(translatedLive[key]), `${locale}:live:${key}`).toEqual(placeholders(englishLive[key]));
         expect(translatedLive[key], `${locale}:live:${key} punctuation`).not.toMatch(forbiddenUiPunctuation);
       }
-      expect(translated.actionTargetRich, locale).toContain("<action>{{action}}</action>");
-      expect(translated.actionTargetRich, locale).toContain("<target></target>");
 
       await setAppLanguage(locale);
       for (const [action, keys] of [

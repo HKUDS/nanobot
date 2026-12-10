@@ -8,8 +8,7 @@ import type {
   SettingsModelPreset,
   SettingsProvider,
 } from "../../client"
-
-export type ProviderGroupKind = "account" | "api" | "local"
+import type { ProviderGroupKind } from "./types"
 
 const PROVIDER_DISPLAY_RANK = new Map([
   "openai_codex", "github_copilot", "xai_grok",
@@ -265,7 +264,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export function decodeOAuthAuthorization(payload: unknown): OAuthAuthorizationFlow | null {
   if (!isRecord(payload) || payload.status !== "authorization_required") return null
-  const { provider, flow_id, authorization_url, completion_input, user_code, expires_in } = payload
+  const { provider, flow_id, authorization_url, completion_input, user_code } = payload
   if (typeof provider !== "string" || typeof flow_id !== "string" || typeof authorization_url !== "string") {
     return null
   }
@@ -288,15 +287,12 @@ export function decodeOAuthAuthorization(payload: unknown): OAuthAuthorizationFl
     authorizationUrl: authorization_url,
     completionInput: completion_input,
     userCode: typeof user_code === "string" && user_code.trim() ? user_code.trim() : null,
-    expiresIn: typeof expires_in === "number" && Number.isFinite(expires_in) ? expires_in : 600,
   }
 }
 
 export function decodeProviderConnectionTest(payload: unknown): ProviderConnectionTestResult | null {
   if (!isRecord(payload)) return null
   return {
-    provider: typeof payload.provider === "string" ? payload.provider : "",
-    status: typeof payload.status === "string" ? payload.status : "error",
     ok: payload.ok === true,
     modelCount: typeof payload.model_count === "number" ? payload.model_count : 0,
     message: typeof payload.message === "string" ? payload.message : null,
