@@ -143,10 +143,14 @@ export function MissionControlView({
     onArchiveMany(keys, false);
   }, [captureArchiveRows, onArchiveMany]);
 
-  const selectedProject = useMemo(
-    () => (projectFilter ? intelligence.projects.find((group) => group.project.id === projectFilter) ?? null : null),
-    [intelligence.projects, projectFilter],
+  const projectTabs = useMemo(
+    () => intelligence.projects.filter(({ project, openSessions, archivedSessionCount }) => {
+      if (tab === "open" && isChannelWorkspace(project.id)) return openSessions.length > 0 || project.channelPlatformEnabled;
+      return project.id === projectFilter || (tab === "done" ? archivedSessionCount > 0 : openSessions.length > 0);
+    }),
+    [intelligence.projects, projectFilter, tab],
   );
+  const selectedProject = projectTabs.find((group) => group.project.id === projectFilter);
 
   useEffect(() => {
     if (!loading && projectFilter && !selectedProject) {
@@ -300,15 +304,6 @@ export function MissionControlView({
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [archiveSession, hasSelection, renamingKey, tab]);
-
-  const projectTabs = useMemo(
-    () => intelligence.projects.filter((group) => {
-      if (group.project.id === projectFilter) return true;
-      if (tab === "done") return group.archivedSessionCount > 0;
-      return group.openSessions.length > 0 || isChannelWorkspace(group.project.id);
-    }),
-    [intelligence.projects, projectFilter, tab],
-  );
 
   const beginInlineRename = (item: EnrichedSession) => {
     setRenamingKey(item.session.key);

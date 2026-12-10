@@ -222,6 +222,7 @@ export async function listSessions(
   type Row = {
     key: string;
     kind?: "channel";
+    channel_platform_enabled?: boolean;
     chat_id?: string;
     created_at: string | null;
     updated_at: string | null;
@@ -251,7 +252,7 @@ export async function listSessions(
     if (!chatId || (channelSession && !isChannelChatAlias(chatId))) return [];
     return [{
       key: s.key,
-      ...(channelSession ? { kind: "channel" as const } : {}),
+      ...(channelSession ? { kind: "channel" as const, channelPlatformEnabled: s.channel_platform_enabled } : {}),
       archived: s.archived === true,
       channel,
       chatId,

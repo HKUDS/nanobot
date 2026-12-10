@@ -1417,6 +1417,11 @@ class WebUICommandRouter:
                     elif action == "sessions.archive":
                         await self._dialogues.changed(payload["keys"], confirmed_removal=payload["archived"])
                         await self.broadcast_webui_event("sessions_changed")
+                    elif (action in {"settings.feature.enable", "settings.feature.disable"}
+                          or (action == "settings.channel.configure" and payload.get("enable"))
+                          or (action.startswith("settings.channel.connect.") and response.result
+                              and response.result.get("status") == "succeeded")):
+                        await self.broadcast_webui_event("sessions_changed")
                     elif action == "session.delete" and response.result and response.result.get("deleted"):
                         await self._dialogues.changed([payload["key"]], confirmed_removal=True)
                     return WebUIRequestResult(result=response.result)
