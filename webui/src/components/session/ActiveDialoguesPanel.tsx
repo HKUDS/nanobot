@@ -1,9 +1,8 @@
 import {
-  Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
+  useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
   type KeyboardEvent, type MutableRefObject, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
-import { motion } from "motion/react";
 import {
   Check, ChevronLeft, ChevronRight, Columns2, ConversationIcon, ErrorTaskIcon, Eye,
   GripVertical, GroupByIcon, ListFilter, Pin, PinOff, QueuedTaskIcon, WorkspaceIcon,
@@ -27,8 +26,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { HoverHint } from "@/components/ui/hover-hint";
 import { LoadingRing } from "@/components/ui/loading-ring";
-import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
-import { RollingNumber, SlideSwap, useMotionAllowed } from "@/components/ui/motion-primitives";
+import { RollingNumber, SlideSwap } from "@/components/ui/motion-primitives";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useHasOpenSidebarPanel } from "@/components/ui/sidebar-panel";
 import type { ActiveDialogue } from "@/hooks/use-active-dialogues";
@@ -116,68 +114,31 @@ function StatusGlyph({ reason }: { reason: ActiveDialogue["reason"] }) {
   );
 }
 
-function TopicPinButton({
-  topicKey,
-  pinned,
-  mobile,
-  tabIndex,
-  onToggle,
-}: {
-  topicKey: string;
-  pinned: boolean;
-  mobile: boolean;
-  tabIndex?: 0;
-  onToggle(): void;
+function TopicPinButton({ topicKey, pinned, mobile, tabIndex, onToggle }: {
+  topicKey: string; pinned: boolean; mobile: boolean; tabIndex?: 0; onToggle(): void;
 }) {
   const { t } = useTranslation();
-  const motionAllowed = useMotionAllowed();
-  const interacted = useRef(false);
   const label = t(pinned ? "chat.activePanel.unpinTopic" : "chat.activePanel.pinTopic");
-  const icon = (
-    <Pin
-      size={12.5}
-      fill={pinned ? "currentColor" : "none"}
-      className="transition-colors duration-150"
-      aria-hidden
-    />
-  );
   return (
     <HoverHint content={label} side="left" enabled={!mobile}>
       <button
         type="button"
         tabIndex={tabIndex}
-        data-active-dialogue-pin=""
         data-testid={`active-dialogue-pin-${topicKey}`}
         aria-label={label}
         aria-pressed={pinned}
         onPointerDown={(e) => e.stopPropagation()}
-        onClick={(e) => {
-          e.stopPropagation();
-          interacted.current = true;
-          onToggle();
-        }}
+        onClick={(e) => { e.stopPropagation(); onToggle(); }}
         className={cn(
           "host-no-drag absolute end-1 top-1/2 inline-flex -translate-y-1/2 shrink-0 items-center justify-center rounded-control transition-[opacity,color,background-color] duration-150 motion-reduce:transition-none focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           mobile ? "h-7 w-7" : "h-6 w-6",
           pinned
             ? "text-foreground/60 hover:bg-foreground/[0.08] hover:text-foreground"
-            : cn(
-              "text-muted-foreground/55 hover:bg-foreground/[0.08] hover:text-foreground",
-              !mobile && "media-hover:opacity-0 media-hover:group-hover/row:opacity-100 media-hover:group-focus-within/row:opacity-100",
-            ),
+            : cn("text-muted-foreground/55 hover:bg-foreground/[0.08] hover:text-foreground",
+              !mobile && "media-hover:opacity-0 media-hover:group-hover/row:opacity-100 media-hover:group-focus-within/row:opacity-100"),
         )}
       >
-        {motionAllowed ? (
-          <motion.span
-            key={pinned ? "pinned" : "unpinned"}
-            initial={interacted.current ? { scale: pinned ? 0.65 : 0.85 } : false}
-            animate={{ scale: 1 }}
-            transition={MOTION_SPRINGS.bouncy}
-            className="inline-flex items-center justify-center"
-          >
-            {icon}
-          </motion.span>
-        ) : icon}
+        <Pin size={12.5} fill={pinned ? "currentColor" : "none"} aria-hidden />
       </button>
     </HoverHint>
   );
@@ -453,10 +414,9 @@ function GroupCascadingRow({
           data-active-dialogue-item=""
           aria-current={childActive ? "page" : undefined}
           data-pane-state={childActive ? "active" : childVisible ? "visible" : undefined}
-          data-pinned={childPinned ? "true" : undefined}
           className={cn(
             "host-no-drag flex min-h-8 w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-start text-[13px] leading-[1.35] transition-colors focus-visible:bg-foreground/[0.06] focus-visible:outline-none",
-            canPin ? (mobile ? "pe-9" : "pe-8") : childPinned && "pe-8",
+            canPin && (mobile ? "pe-9" : "pe-8"),
             childActive
               ? "bg-foreground/[0.06] font-medium text-foreground"
               : "text-foreground/80 group-hover/row:bg-foreground/[0.055] group-hover/row:text-foreground",
@@ -475,19 +435,10 @@ function GroupCascadingRow({
           <StatusGlyph reason={child.reason} />
           {childActive ? <Check className="h-3.5 w-3.5 shrink-0 text-foreground/85" aria-hidden /> : null}
         </button>
-        {canPin ? (
-          <TopicPinButton
-            topicKey={child.key}
-            pinned={childPinned}
-            mobile={mobile}
-            tabIndex={tabIndex}
-            onToggle={() => onTogglePinTopic?.(child.key, !childPinned)}
-          />
-        ) : childPinned ? (
-          <span className="pointer-events-none absolute end-2 top-1/2 inline-flex h-4 w-4 -translate-y-1/2 items-center justify-center text-foreground/55" aria-hidden>
-            <Pin size={12.5} fill="currentColor" aria-hidden />
-          </span>
-        ) : null}
+        {canPin && (
+          <TopicPinButton topicKey={child.key} pinned={childPinned} mobile={mobile} tabIndex={tabIndex}
+            onToggle={() => onTogglePinTopic?.(child.key, !childPinned)} />
+        )}
       </div>
     );
   };
@@ -639,24 +590,24 @@ function PanelEntries({
   const isEntryPinned = (entry: PanelEntry) =>
     entry.kind === "group" ? entry.items.some((item) => Boolean(item.pinned)) : Boolean(entry.item.pinned);
   return <>
-    {entries.map((entry, index) => {
-      const showPinSeparator = index > 0 && isEntryPinned(entries[index - 1]) && !isEntryPinned(entry);
+    {entries.flatMap((entry, index) => {
+      const separator = index > 0 && isEntryPinned(entries[index - 1]) && !isEntryPinned(entry)
+        ? [<li key="pin-separator" role="separator" aria-hidden="true" className="!my-1 mx-2 border-t border-foreground/[0.07]" />]
+        : [];
       if (entry.kind === "group") {
-        return (
-          <Fragment key={entry.tabKey}>
-            {showPinSeparator && <li role="separator" aria-hidden="true" className="!my-1 mx-2 border-t border-foreground/[0.07]" />}
-            <GroupCascadingRow
-              entry={entry}
-              activeKey={activeKey}
-              visibleKeys={visibleKeys}
-              onSelectSession={onSelectSession}
-              onTogglePinTopic={onTogglePinTopic}
-              tabIndex={tabIndex}
-              mobile={mobile}
-              suspendSubmenus={suspendSubmenus}
-            />
-          </Fragment>
-        );
+        return [...separator, (
+          <GroupCascadingRow
+            key={entry.tabKey}
+            entry={entry}
+            activeKey={activeKey}
+            visibleKeys={visibleKeys}
+            onSelectSession={onSelectSession}
+            onTogglePinTopic={onTogglePinTopic}
+            tabIndex={tabIndex}
+            mobile={mobile}
+            suspendSubmenus={suspendSubmenus}
+          />
+        )];
       }
       const { key, title, handle, projectName, reason, workbenchTabKey } = entry.item;
       const pinned = Boolean(entry.item.pinned);
@@ -667,59 +618,46 @@ function PanelEntries({
         : isVisible && visibleKeys?.size === 1;
       const inSplit = Boolean(!foldSplitGroups && workbenchTabKey && splitTabKeys?.has(workbenchTabKey));
       const hasMeta = Boolean((!hideProject && projectName) || handle || inSplit);
-      return <Fragment key={key}>
-        {showPinSeparator && <li role="separator" aria-hidden="true" className="!my-1 mx-2 border-t border-foreground/[0.07]" />}
-        <li className="group/row relative">
-          <button
-            type="button"
-            tabIndex={tabIndex}
-            data-active-dialogue-item=""
-            aria-current={isActive ? "page" : undefined}
-            data-pane-state={isActive ? "active" : isVisible ? "visible" : undefined}
-            data-pinned={pinned ? "true" : undefined}
-            className={cn(
-              panelRow,
-              canPin ? (mobile ? "pe-9" : "pe-8") : pinned && "pe-8",
-              isActive
-                ? "bg-foreground/[0.06] text-foreground"
-                : "text-foreground/85 group-hover/row:bg-foreground/[0.045] group-hover/row:text-foreground",
-            )}
-            onClick={() => onSelectSession(key)}
-          >
-            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span
-                className={cn(
-                  "block truncate text-[13px] leading-[1.35]",
-                  isActive ? "font-medium text-foreground" : "font-normal",
-                )}
-              >
-                {title}
-              </span>
-              {hasMeta && (
-                <span className="flex min-w-0 items-center gap-2 text-[11.5px] leading-[1.3] text-muted-foreground/65">
-                  {inSplit && <Columns2 className={cn("h-3 w-3 shrink-0", metaEmphasis)} aria-hidden />}
-                  {!hideProject && projectName && <span className={cn("min-w-0 truncate", metaEmphasis)}>{projectName}</span>}
-                  {handle && <SessionHandleLabel id={handle.id} className="shrink-0 font-normal">@{handle.name}</SessionHandleLabel>}
-                </span>
+      return [...separator, <li key={key} className="group/row relative">
+        <button
+          type="button"
+          tabIndex={tabIndex}
+          data-active-dialogue-item=""
+          aria-current={isActive ? "page" : undefined}
+          data-pane-state={isActive ? "active" : isVisible ? "visible" : undefined}
+          className={cn(
+            panelRow,
+            canPin && (mobile ? "pe-9" : "pe-8"),
+            isActive
+              ? "bg-foreground/[0.06] text-foreground"
+              : "text-foreground/85 group-hover/row:bg-foreground/[0.045] group-hover/row:text-foreground",
+          )}
+          onClick={() => onSelectSession(key)}
+        >
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span
+              className={cn(
+                "block truncate text-[13px] leading-[1.35]",
+                isActive ? "font-medium text-foreground" : "font-normal",
               )}
+            >
+              {title}
             </span>
-            {!hideStatus && <StatusGlyph reason={reason} />}
-          </button>
-          {canPin ? (
-            <TopicPinButton
-              topicKey={key}
-              pinned={pinned}
-              mobile={mobile}
-              tabIndex={tabIndex}
-              onToggle={() => onTogglePinTopic?.(key, !pinned)}
-            />
-          ) : pinned ? (
-            <span className="pointer-events-none absolute end-2 top-1/2 inline-flex h-4 w-4 -translate-y-1/2 items-center justify-center text-foreground/55" aria-hidden>
-              <Pin size={12.5} fill="currentColor" aria-hidden />
-            </span>
-          ) : null}
-        </li>
-      </Fragment>;
+            {hasMeta && (
+              <span className="flex min-w-0 items-center gap-2 text-[11.5px] leading-[1.3] text-muted-foreground/65">
+                {inSplit && <Columns2 className={cn("h-3 w-3 shrink-0", metaEmphasis)} aria-hidden />}
+                {!hideProject && projectName && <span className={cn("min-w-0 truncate", metaEmphasis)}>{projectName}</span>}
+                {handle && <SessionHandleLabel id={handle.id} className="shrink-0 font-normal">@{handle.name}</SessionHandleLabel>}
+              </span>
+            )}
+          </span>
+          {!hideStatus && <StatusGlyph reason={reason} />}
+        </button>
+        {canPin && (
+          <TopicPinButton topicKey={key} pinned={pinned} mobile={mobile} tabIndex={tabIndex}
+            onToggle={() => onTogglePinTopic?.(key, !pinned)} />
+        )}
+      </li>];
     })}
   </>;
 }
