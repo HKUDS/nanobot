@@ -12,7 +12,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("the collapsed row rolls with its icon and a burst lands on the latest activity", async ({ page }) => {
-  const toggle = page.locator("button[data-contextual-activity-disclosure]");
+  const toggle = page.locator("button[data-thread-disclosure]");
   const wheel = page.getByTestId("latest-activity-wheel");
   const next = page.getByRole("button", { name: "下一条" });
   await expect(toggle).toHaveAccessibleName(/^读取中/);
@@ -83,7 +83,7 @@ test("the narrow preview is a single tappable row and honors reduced motion", as
   await expect(wheel).toContainText("brief.md");
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.getByRole("button", { name: "切换主题" }).click();
-  const toggle = page.locator("button[data-contextual-activity-disclosure]");
+  const toggle = page.locator("button[data-thread-disclosure]");
   await expect(toggle).toHaveAccessibleName("读取中");
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(toggle).toHaveText("");

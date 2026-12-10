@@ -5,13 +5,13 @@ import { safeActivityDetail, summarizeShellCommand } from "./activity-text";
 import { presentWebSearchAction } from "./web-search-model";
 import { displayWebHost, formatCompactWebUrl, parseSafeActivityHttpUrl } from "./web-url";
 
-export interface TraceDescription {
+interface TraceDescription {
   kind: "search" | "tool" | "done" | "trace";
   label: string;
   detail: string;
   fullDetail?: string;
   aside?: string;
-  icon?: "clock" | "terminal";
+  icon?: "terminal";
   monoTarget?: boolean;
   url?: string;
   host?: string;
@@ -106,7 +106,6 @@ function describeShellTrace(
       kind: "tool",
       label: activityStatus(t, status, "checkingCurrentTime", "checkedCurrentTime", "checkCurrentTimeFailed"),
       detail: "",
-      icon: "clock",
     };
   }
   const summary = summarizeShellCommand(command, t);

@@ -54,7 +54,7 @@ function ReasoningMarker({ streaming }: { streaming: boolean }) {
     <span
       data-testid="activity-reasoning-marker"
       data-state="done"
-      className="block h-3.5 w-[2px] shrink-0 rounded-full bg-[var(--activity-reasoning-bar)]"
+      className="block h-3.5 w-[2px] shrink-0 rounded-full bg-muted-foreground/40"
       aria-hidden
     />
   );

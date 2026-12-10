@@ -2338,8 +2338,6 @@
     },
     "activityStopped": "Dihentikan",
     "activityStoppedFor": "Dihentikan {{duration}}",
-    "activityInterrupted": "Terputus",
-    "activityInterruptedFor": "Terputus {{duration}}",
     "activitySummaryCommands_one": "{{count}} perintah",
     "activitySummaryCommands_other": "{{count}} perintah",
     "activitySummaryInspect_one": "{{count}} pemeriksaan",
@@ -2347,11 +2345,7 @@
     "activitySummaryEdits_one": "{{count}} file",
     "activitySummaryEdits_other": "{{count}} file",
     "activitySummarySubagents_one": "{{count}} subtugas",
-    "activitySummarySubagents_other": "{{count}} subtugas",
-    "fileChangesTitle": "{{count}} file diubah",
-    "fileChangesCount": "{{count}} file diubah",
-    "expandAllDiffs": "Bentangkan semua",
-    "collapseAllDiffs": "Ciutkan semua"
+    "activitySummarySubagents_other": "{{count}} subtugas"
   },
   "recovery": {
     "details": "Detail",

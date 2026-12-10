@@ -288,7 +288,7 @@ function TaskStateIcon({ task }: { task: SubagentTaskSnapshot }) {
   );
 }
 
-function TaskElapsed({ task }: { task: ObservedSubagentTask }) {
+export function TaskElapsed({ task }: { task: ObservedSubagentTask }) {
   const pageVisible = usePageVisibility();
   const paneVisible = useThreadVisibility();
   const [now, setNow] = useState(() => performance.now());

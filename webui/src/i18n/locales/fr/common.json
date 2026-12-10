@@ -2338,8 +2338,6 @@
     },
     "activityStopped": "Arrêté",
     "activityStoppedFor": "Arrêté {{duration}}",
-    "activityInterrupted": "Interrompu",
-    "activityInterruptedFor": "Interrompu {{duration}}",
     "activitySummaryCommands_one": "{{count}} commande",
     "activitySummaryCommands_other": "{{count}} commandes",
     "activitySummaryInspect_one": "{{count}} consultation",
@@ -2347,11 +2345,7 @@
     "activitySummaryEdits_one": "{{count}} fichier",
     "activitySummaryEdits_other": "{{count}} fichiers",
     "activitySummarySubagents_one": "{{count}} sous-tâche",
-    "activitySummarySubagents_other": "{{count}} sous-tâches",
-    "fileChangesTitle": "{{count}} fichiers modifiés",
-    "fileChangesCount": "{{count}} fichiers modifiés",
-    "expandAllDiffs": "Tout développer",
-    "collapseAllDiffs": "Tout réduire"
+    "activitySummarySubagents_other": "{{count}} sous-tâches"
   },
   "recovery": {
     "details": "Détails",

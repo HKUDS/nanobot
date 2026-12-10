@@ -413,7 +413,6 @@ async def test_concurrent_tool_batch_emits_shared_batch_id_while_serial_calls_om
             return self._read_only
 
         async def execute(self, **kwargs) -> str:
-            await asyncio.sleep(0.01)
             return f"ok:{self._name}"
 
     tools = ToolRegistry()

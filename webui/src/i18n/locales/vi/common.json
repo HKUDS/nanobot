@@ -2338,8 +2338,6 @@
     },
     "activityStopped": "Đã dừng",
     "activityStoppedFor": "Đã dừng {{duration}}",
-    "activityInterrupted": "Đã gián đoạn",
-    "activityInterruptedFor": "Đã gián đoạn {{duration}}",
     "activitySummaryCommands_one": "{{count}} lệnh",
     "activitySummaryCommands_other": "{{count}} lệnh",
     "activitySummaryInspect_one": "{{count}} lần tra cứu",
@@ -2347,11 +2345,7 @@
     "activitySummaryEdits_one": "{{count}} tệp",
     "activitySummaryEdits_other": "{{count}} tệp",
     "activitySummarySubagents_one": "{{count}} tác vụ con",
-    "activitySummarySubagents_other": "{{count}} tác vụ con",
-    "fileChangesTitle": "Đã sửa {{count}} tệp",
-    "fileChangesCount": "Đã thay đổi {{count}} tệp",
-    "expandAllDiffs": "Mở rộng tất cả",
-    "collapseAllDiffs": "Thu gọn tất cả"
+    "activitySummarySubagents_other": "{{count}} tác vụ con"
   },
   "recovery": {
     "details": "Chi tiết",

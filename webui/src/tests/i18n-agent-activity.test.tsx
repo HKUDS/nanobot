@@ -56,26 +56,6 @@ describe("localized agent activity contracts", () => {
           }
         }
       }
-      for (const [line, keys, expectedDetail] of [
-        ['search_sessions({"query":"roadmap"})', ["searchingSessions", "searchedSessions", "searchSessionsFailed"], "“roadmap”"],
-        ['read_session({"session_key":"@mira"})', ["readingSession", "readSession", "readSessionFailed"], "@mira"],
-        ['send_session_message({"to":"@mira","content":"private secret"})', ["sendingSessionMessage", "sentSessionMessage", "sendSessionMessageFailed"], "@mira"],
-        ['local_trigger({"action":"create","name":"PR watcher","trigger_id":"private-id"})', ["creatingTrigger", "createdTrigger", "createTriggerFailed"], "PR watcher"],
-        ['local_trigger({"action":"list"})', ["checkingTriggers", "checkedTriggers", "checkTriggersFailed"], ""],
-        ['tool_search({"query":"linear"})', ["searchingTools", "searchedTools", "searchToolsFailed"], "“linear”"],
-        ['call_tool({})', ["callingTool", "calledTool", "callToolFailed"], ""],
-      ] as const) {
-        const builtin = parseGenericToolTrace(line)!;
-        for (const [index, status] of (["running", "done", "error"] as const).entries()) {
-          const result = describeGenericToolRun([{ trace: builtin, status }], i18n.t);
-          expect(result, `${locale}:${line}:${status}`).toMatchObject({
-            label: translated[keys[index]],
-            detail: expectedDetail,
-            status,
-          });
-          expect(`${result.label} ${result.detail}`, `${locale}:${line}:${status}`).not.toContain("private");
-        }
-      }
       const trace = parseGenericToolTrace('read_file({"path":"src/app.tsx"})')!;
       const rg = parseGenericToolTrace('rg({"args":["-n","hello world","src"]})')!;
       for (const status of ["running", "done", "error"] as const) {

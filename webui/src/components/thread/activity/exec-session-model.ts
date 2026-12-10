@@ -10,7 +10,7 @@ interface SessionObservation {
   waitTimedOut?: boolean;
 }
 
-export interface ExecSessionPresentation {
+interface ExecSessionPresentation {
   label: string;
   detail: string;
   fullCommand?: string;
@@ -101,6 +101,16 @@ export function execEventCommand(event: ToolProgressEvent): string | undefined {
     ? args.command
     : typeof args.cmd === "string" ? args.cmd : "";
   return command.trim() ? command : undefined;
+}
+
+/** Whether an exec_session result indicates an error, non-zero exit, or timeout. */
+export function isExecSessionError(event: ToolProgressEvent): boolean {
+  if (event.phase === "error") return true;
+  if (event.phase !== "end") return false;
+  const obs = parseSessionObservation(event.result);
+  return obs.kind === "timeout"
+    || obs.kind === "idle-timeout"
+    || (obs.kind === "exited" && obs.exitCode !== 0);
 }
 
 /** Only routine, successful running checks can be folded without hiding another action. */

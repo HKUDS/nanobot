@@ -35,6 +35,40 @@ interface DiffProps {
   onOpenFilePreview?: (path: string) => void;
 }
 
+/** Shared disclosure preference state machine for inline & card file diffs. */
+export function useFileDiffDisclosure(
+  diff: UIFileDiff | undefined,
+  displayMode: FileEditDisplayMode,
+  onLayoutChange?: () => void,
+) {
+  const id = useId();
+  const [choice, setChoice] = useState<{ mode: FileEditDisplayMode; open: boolean }>();
+  const [closing, setClosing] = useState(false);
+  const release = useCallback(() => {
+    setClosing(false);
+    if (onLayoutChange) requestAnimationFrame(onLayoutChange);
+  }, [onLayoutChange]);
+  const available = displayMode !== "summary" && hasRenderableFileDiff(diff);
+  const large = useMemo(
+    () => displayMode === "diff" && !!diff?.text && (diff.truncated || exceedsDiffLineLimit(diff.text)),
+    [displayMode, diff?.text, diff?.truncated],
+  );
+  const startsCollapsed = displayMode === "collapsed_diff" || large;
+  // Choose the default on the first patch (or preference change). Growing past
+  // the large-patch threshold mustn't fold a diff someone is already reading.
+  if (available && choice?.mode !== displayMode) {
+    setChoice({ mode: displayMode, open: !startsCollapsed });
+  }
+  const open = available && choice?.open === true;
+  const toggle = () => {
+    if (!available) return;
+    setClosing(open);
+    setChoice({ mode: displayMode, open: !open });
+    if (onLayoutChange) requestAnimationFrame(onLayoutChange);
+  };
+  return { id, available, large, startsCollapsed, open, closing, toggle, release };
+}
+
 /** Disclosure preferences belong to the file, not the current patch object. */
 export function FileDiffDisclosure({
   diff, displayMode, previewPath, onOpenFilePreview, renderSummary,
@@ -44,24 +78,7 @@ export function FileDiffDisclosure({
   renderSummary: (toggle?: () => void) => ReactNode;
 }) {
   const { t } = useTranslation();
-  const id = useId();
-  const [choice, setChoice] = useState<{ mode: FileEditDisplayMode; open: boolean }>();
-  const [closing, setClosing] = useState(false);
-  const release = useCallback(() => setClosing(false), []);
-  const available = displayMode !== "summary" && hasRenderableFileDiff(diff);
-  const large = useMemo(() => displayMode === "diff" && !!diff?.text
-    && (diff.truncated || exceedsDiffLineLimit(diff.text)), [displayMode, diff?.text, diff?.truncated]);
-  const startsCollapsed = displayMode === "collapsed_diff" || large;
-  // Choose the default on the first patch (or preference change). Growing past
-  // the large-patch threshold mustn't fold a diff someone is already reading.
-  if (available && choice?.mode !== displayMode) {
-    setChoice({ mode: displayMode, open: !startsCollapsed });
-  }
-  const open = available && choice?.open === true;
-  const toggle = () => {
-    setClosing(open);
-    setChoice({ mode: displayMode, open: !open });
-  };
+  const { id, available, large, startsCollapsed, open, closing, toggle, release } = useFileDiffDisclosure(diff, displayMode);
   return (
     <div className="min-w-0">
       <div

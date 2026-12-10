@@ -2338,8 +2338,6 @@
     },
     "activityStopped": "已停止",
     "activityStoppedFor": "已停止 {{duration}}",
-    "activityInterrupted": "已中斷",
-    "activityInterruptedFor": "已中斷 {{duration}}",
     "activitySummaryCommands_one": "{{count}} 條命令",
     "activitySummaryCommands_other": "{{count}} 條命令",
     "activitySummaryInspect_one": "{{count}} 次查閱",
@@ -2347,11 +2345,7 @@
     "activitySummaryEdits_one": "{{count}} 個檔案",
     "activitySummaryEdits_other": "{{count}} 個檔案",
     "activitySummarySubagents_one": "{{count}} 個子代理",
-    "activitySummarySubagents_other": "{{count}} 個子代理",
-    "fileChangesTitle": "修改 {{count}} 個檔案",
-    "fileChangesCount": "修改 {{count}} 個檔案",
-    "expandAllDiffs": "全部展開",
-    "collapseAllDiffs": "全部收合"
+    "activitySummarySubagents_other": "{{count}} 個子代理"
   },
   "recovery": {
     "details": "詳情",

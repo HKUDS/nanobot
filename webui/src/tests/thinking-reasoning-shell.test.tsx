@@ -18,24 +18,6 @@ function renderShell(expanded: boolean) {
 }
 
 describe("ThinkingReasoningShell", () => {
-  it.each([false, true])("renders the full activity list (active: %s)", (active) => {
-    render(
-      <ThinkingReasoningShell
-        active={active}
-        expanded
-        label={active ? "Working" : "Worked"}
-        onToggle={vi.fn()}
-      >
-        {Array.from({ length: 16 }, (_, index) => <div key={index}>Activity {index + 1}</div>)}
-      </ThinkingReasoningShell>
-    );
-    const content = screen.getByTestId("agent-activity-content");
-    expect(content).not.toHaveClass("max-h-[180px]");
-    expect(content).not.toHaveClass("overflow-y-auto");
-    expect(screen.getByText("Activity 1")).toBeVisible();
-    expect(screen.getByText("Activity 16")).toBeVisible();
-  });
-
   it("keeps the same header and content layout when live activity completes", () => {
     const shell = (active: boolean) => (
       <ThinkingReasoningShell active={active} expanded label={active ? "Working" : "Worked"}

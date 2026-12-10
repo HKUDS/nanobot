@@ -204,7 +204,7 @@ describe("ThreadMessages", () => {
         <ThreadMessages messages={[prompt, commentary]} isStreaming activeTurnId={turnId} />,
       );
       const paragraph = await screen.findByText("I will check that.");
-      expect(paragraph.closest("[data-testid='activity-model-message']")).toBeNull();
+      expect(paragraph.closest("[data-testid='agent-activity-content'], .activity-shell")).toBeNull();
 
       rerender(
         <ThreadMessages
@@ -463,6 +463,7 @@ describe("ThreadMessages", () => {
       );
       expect(screen.getByRole("status", { name: /^Thinking / })).toBeInTheDocument();
       expect(screen.queryByTestId("activity-reasoning-marker")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("trajectory-reasoning-row")).not.toBeInTheDocument();
     }
 
     resetScenario();
@@ -481,6 +482,7 @@ describe("ThreadMessages", () => {
       );
       expect(screen.getByRole("status", { name: "Thinking 3s" })).toBeInTheDocument();
       expect(screen.queryByTestId("activity-reasoning-marker")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("trajectory-reasoning-row")).not.toBeInTheDocument();
 
       rerender(<ThreadMessages messages={[
         ...messages,
@@ -489,6 +491,7 @@ describe("ThreadMessages", () => {
       expect(screen.getByRole("button", { name: "Searching web 3s" })).toHaveAttribute("aria-expanded", "false");
       expect(screen.getByTestId("latest-activity-wheel")).toBeInTheDocument();
       expect(screen.queryByTestId("activity-reasoning-marker")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("trajectory-reasoning-row")).not.toBeInTheDocument();
     }
 
     resetScenario();
@@ -516,6 +519,7 @@ describe("ThreadMessages", () => {
       );
       expect(screen.getByRole("button", { name: /^Running subtask / })).toHaveAttribute("aria-expanded", "false");
       expect(screen.queryByTestId("activity-reasoning-marker")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("trajectory-reasoning-row")).not.toBeInTheDocument();
     }
   });
 
@@ -1014,7 +1018,6 @@ describe("ThreadMessages", () => {
       expect(screen.getByTestId("agent-activity-content")).toBeInTheDocument();
       const collapse = screen.getByRole("button", { name: /Worked 16s.*Collapse activity/ });
       expect(collapse).toBe(disclosure);
-      expect(collapse).toHaveAttribute("data-contextual-activity-collapse", "true");
       fireEvent.click(collapse);
 
       expect(screen.queryByTestId("agent-activity-content")).not.toBeInTheDocument();
@@ -1098,7 +1101,7 @@ describe("ThreadMessages", () => {
       render(<ThreadMessages messages={messages} isStreaming />);
       const answer = screen.getByText("partial answer");
       const liveActivity = screen.getByRole("button", { name: /working/i });
-      expect(answer.closest("[data-testid='activity-model-message']")).toBeNull();
+      expect(answer.closest("[data-testid='agent-activity-content'], .activity-shell")).toBeNull();
       expect(answer.compareDocumentPosition(liveActivity) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
 
@@ -1227,8 +1230,8 @@ describe("ThreadMessages", () => {
 
       render(<ThreadMessages messages={messages} isStreaming={false} onForkFromMessage={vi.fn()} />);
       expect(assistantActionCounts(document)).toEqual({ copy: 2, fork: 1 });
-      expect(screen.getByText("starting…").closest("[data-testid='activity-model-message']")).toBeNull();
-      expect(screen.getByText("final reply").closest("[data-testid='activity-model-message']")).toBeNull();
+      expect(screen.getByText("starting…").closest("[data-testid='agent-activity-content'], .activity-shell")).toBeNull();
+      expect(screen.getByText("final reply").closest("[data-testid='agent-activity-content'], .activity-shell")).toBeNull();
     }
 
     resetScenario();
@@ -1263,7 +1266,7 @@ describe("ThreadMessages", () => {
       expect(information).toBeVisible();
       expect(download).toHaveAttribute("href", "/api/media/result.csv");
       expect(download).toHaveAttribute("download", "result.csv");
-      expect(download.closest("[data-testid='activity-model-message'], [data-testid='agent-activity-content']")).toBeNull();
+      expect(download.closest("[data-testid='agent-activity-content'], .activity-shell")).toBeNull();
       const ownerRow = information.closest<HTMLElement>("[data-thread-display-unit]")!;
       expect(ownerRow).toContainElement(download);
       const activity = screen.getByRole("button", { name: "Worked" });
@@ -1315,8 +1318,6 @@ describe("ThreadMessages", () => {
       expect(answerA.dataset.messageContextBlock).not.toBe(answerB.dataset.messageContextBlock);
       expect(within(activityA).getByRole("button", { name: "Worked" })).toBeInTheDocument();
       expect(within(activityB).getByRole("button", { name: "Worked" })).toBeInTheDocument();
-      expect(answerA.querySelector("[data-contextual-activity]")).toBeNull();
-      expect(answerB.querySelector("[data-contextual-activity]")).toBeNull();
       expect(answerA).toHaveClass("message-context-hit-area", "relative");
       expect(answerB).toHaveClass("message-context-hit-area", "relative");
 

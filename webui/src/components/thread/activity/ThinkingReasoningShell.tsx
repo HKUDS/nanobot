@@ -8,7 +8,7 @@ import { DiffViewportContext } from "./DiffViewportContext";
 import { TrajectoryMiniGraph } from "./TrajectoryMiniGraph";
 import { TrajectoryScrollRail, type TrajectoryMinimapMarker } from "./TrajectoryScrollRail";
 
-export type ThinkingReasoningStatus = "active" | "done" | "stopped" | "interrupted" | "error";
+export type ThinkingReasoningStatus = "active" | "done" | "stopped" | "error";
 
 interface ThinkingReasoningShellProps {
   active: boolean;
@@ -16,10 +16,7 @@ interface ThinkingReasoningShellProps {
   hasBranches?: boolean;
   hasEdits?: boolean;
   expanded: boolean;
-  contextual?: boolean;
-  showHeader?: boolean;
   collapseLabel?: string;
-  contentId?: string;
   label: string;
   accessibleLabel?: string;
   summary?: ReactNode;
@@ -39,10 +36,7 @@ export function ThinkingReasoningShell({
   hasBranches = false,
   hasEdits = false,
   expanded,
-  contextual = false,
-  showHeader = true,
   collapseLabel,
-  contentId: providedContentId,
   label,
   accessibleLabel,
   summary,
@@ -55,8 +49,7 @@ export function ThinkingReasoningShell({
   hasDetails = true,
   onToggle,
 }: ThinkingReasoningShellProps) {
-  const generatedContentId = useId();
-  const contentId = providedContentId ?? generatedContentId;
+  const contentId = useId();
   const parentDiffViewport = useContext(DiffViewportContext);
   const [hasExpanded, setHasExpanded] = useState(expanded);
   const [scrollNode, setScrollNode] = useState<HTMLDivElement | null>(null);
@@ -263,7 +256,7 @@ export function ThinkingReasoningShell({
         "transition-colors duration-150",
         status === "error"
           ? "text-destructive/85"
-          : status === "stopped" || status === "interrupted"
+          : status === "stopped"
             ? "text-[var(--traj-stopped)]"
             : expanded
               ? "text-foreground/80 group-hover/activity-trigger:text-foreground"
@@ -309,59 +302,52 @@ export function ThinkingReasoningShell({
     <div
       className="activity-shell flex w-full max-w-[45rem] animate-in flex-col fade-in duration-300 motion-reduce:animate-none"
       data-state={status === "active" ? "thinking" : status}
-      data-contextual-activity={contextual || undefined}
-      data-block-context-rail={contextual && showHeader || undefined}
-      data-block-context-expanded={contextual && expanded ? true : undefined}
     >
-      {showHeader ? (
-        <div
-          className={cn(
-            "-ms-1.5 min-h-7 items-center",
-            compactPreview ? "grid grid-cols-1" : "flex gap-2",
-          )}
-        >
-          {hasDetails ? (
-            <button
-              type="button"
-              data-thread-disclosure=""
-              data-contextual-activity-disclosure
-              data-contextual-activity-collapse={expanded || undefined}
-              data-expanded={expanded || undefined}
-              className={cn(
-                "activity-shell-trigger",
-                headerClassName,
-                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              )}
-              onClick={onToggle}
-              aria-expanded={expanded}
-              aria-controls={contentId}
-              aria-label={expanded && collapseLabel ? `${resolvedAriaLabel}, ${collapseLabel}` : resolvedAriaLabel}
-              aria-live={active ? "polite" : undefined}
-            >
-              {headerContent}
-            </button>
-          ) : (
-            <div
-              className={headerClassName}
-              role="status"
-              aria-label={resolvedAriaLabel}
-              aria-live={active ? "polite" : undefined}
-            >
-              {headerContent}
+      <div
+        className={cn(
+          "-ms-1.5 min-h-7 items-center",
+          compactPreview ? "grid grid-cols-1" : "flex gap-2",
+        )}
+      >
+        {hasDetails ? (
+          <button
+            type="button"
+            data-thread-disclosure=""
+            data-expanded={expanded || undefined}
+            className={cn(
+              "activity-shell-trigger",
+              headerClassName,
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            )}
+            onClick={onToggle}
+            aria-expanded={expanded}
+            aria-controls={contentId}
+            aria-label={expanded && collapseLabel ? `${resolvedAriaLabel}, ${collapseLabel}` : resolvedAriaLabel}
+            aria-live={active ? "polite" : undefined}
+          >
+            {headerContent}
+          </button>
+        ) : (
+          <div
+            className={headerClassName}
+            role="status"
+            aria-label={resolvedAriaLabel}
+            aria-live={active ? "polite" : undefined}
+          >
+            {headerContent}
+          </div>
+        )}
+        {preview ? (
+          <>
+            {!compactPreview ? (
+              <span aria-hidden className="h-3 w-px shrink-0 rounded-full bg-border/90" />
+            ) : null}
+            <div className={cn("min-w-0 flex-1", compactPreview && ["pointer-events-none col-start-1 row-start-1", hasBranches ? "ms-10" : "ms-9"])}>
+              {preview}
             </div>
-          )}
-          {preview ? (
-            <>
-              {!compactPreview ? (
-                <span aria-hidden className="h-3 w-px shrink-0 rounded-full bg-border/90" />
-              ) : null}
-              <div className={cn("min-w-0 flex-1", compactPreview && ["pointer-events-none col-start-1 row-start-1", hasBranches ? "ms-10" : "ms-9"])}>
-                {preview}
-              </div>
-            </>
-          ) : null}
-        </div>
-      ) : null}
+          </>
+        ) : null}
+      </div>
 
       {hasDetails ? (
         <div

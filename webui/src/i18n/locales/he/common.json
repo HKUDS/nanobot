@@ -2343,8 +2343,6 @@
     },
     "activityStopped": "נעצר",
     "activityStoppedFor": "נעצר {{duration}}",
-    "activityInterrupted": "נקטע",
-    "activityInterruptedFor": "נקטע {{duration}}",
     "activitySummaryCommands_one": "פקודה {{count}}",
     "activitySummaryCommands_two": "{{count}} פקודות",
     "activitySummaryCommands_other": "{{count}} פקודות",
@@ -2356,11 +2354,7 @@
     "activitySummaryEdits_other": "{{count}} קבצים",
     "activitySummarySubagents_one": "משימת משנה {{count}}",
     "activitySummarySubagents_two": "{{count}} משימות משנה",
-    "activitySummarySubagents_other": "{{count}} משימות משנה",
-    "fileChangesTitle": "נערכו {{count}} קבצים",
-    "fileChangesCount": "{{count}} קבצים השתנו",
-    "expandAllDiffs": "הרחבת הכול",
-    "collapseAllDiffs": "כיווץ הכול"
+    "activitySummarySubagents_other": "{{count}} משימות משנה"
   },
   "recovery": {
     "details": "פרטים",

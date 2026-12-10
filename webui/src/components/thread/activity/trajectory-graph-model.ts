@@ -1,22 +1,39 @@
 import type { TFunction } from "i18next";
-import type { CliAppInfo, McpPresetInfo, ToolProgressEvent, UIMessage } from "@/lib/types";
+import type { CliAppInfo, ToolProgressEvent, UIMessage } from "@/lib/types";
 import { isReasoningOnlyAssistant } from "@/lib/activity-timeline";
 import { canonicalToolTrace, formatToolCallTrace } from "@/lib/tool-traces";
 
 import {
   execEventCommand,
+  isExecSessionError,
   passiveRunningCheckSessionId,
   passiveSessionFollowupId,
   sessionIdFromExecResult,
   toolEventName,
 } from "./exec-session-model";
-import type { FileEditSummary } from "./FileEditRow";
+import { isCancelledNoNetEdit, type FileEditSummary } from "./FileEditRow";
 import { parseGenericToolTrace, type GenericToolRunItem, type GenericToolStatus } from "./generic-tool-model";
+import {
+  CLI_RUN_TOOL_NAMES,
+  formatBrandName,
+  isFileEditTraceLine,
+  parseInlineTraceArgs,
+  parseToolEventArgs,
+  phaseStatus,
+  resolveMcpCall,
+  SHELL_TOOL_NAMES,
+  splitMcpToolName,
+  STATUS_RANK,
+  toolProgressError,
+  traceLines,
+  type BranchColorToken,
+  type McpServer,
+} from "./tool-event-utils";
 import { webSearchRunsByTraceLine, type WebSearchRunModel } from "./web-search-model";
 
-export type BranchColorToken = "brand" | "teal" | "indigo" | "stopped" | "error";
+export type { BranchColorToken };
 
-export type TrajectoryNodeKind =
+type TrajectoryNodeKind =
   | "reasoning"
   | "command"
   | "command-merge"
@@ -49,20 +66,19 @@ export interface TrajectoryBranchEdge {
   /** For parallel batches: last row of the batch where settled strands converge back into the trunk. */
   joinAfterRow?: number;
   outcome: "merged" | "open" | "error" | "stopped";
-  label?: string;
 }
 
-export type TrajectoryRowPayload =
+type TrajectoryRowPayload =
   | { type: "reasoning"; message: UIMessage }
   | { type: "model"; message: UIMessage }
   | { type: "file-edit"; edit: FileEditSummary }
   | { type: "generic-group"; items: GenericToolRunItem[] }
   | { type: "web-search"; run: WebSearchRunModel }
-  | { type: "exec-session"; event: ToolProgressEvent; commandOverride?: string; mergedFromExec?: boolean }
+  | { type: "exec-session"; event: ToolProgressEvent; commandOverride?: string }
   | { type: "exec-session-checks"; events: ToolProgressEvent[] }
-  | { type: "trace-line"; line: string; status: GenericToolStatus; error?: string; result?: unknown; active: boolean }
-  | { type: "catalog-cli"; key: string; name: string; args: string[]; json: boolean; status: GenericToolStatus; app?: CliAppInfo }
-  | { type: "catalog-mcp"; key: string; toolName: string; args: unknown; status: GenericToolStatus };
+  | { type: "trace-line"; line: string; status: GenericToolStatus; error?: string; result?: unknown }
+  | { type: "catalog-cli"; name: string; args: string[]; json: boolean; status: GenericToolStatus; app?: CliAppInfo }
+  | { type: "catalog-mcp"; toolName: string; args: unknown; status: GenericToolStatus };
 
 export interface TrajectoryRow {
   id: string;
@@ -72,8 +88,6 @@ export interface TrajectoryRow {
   lane: number;
   branchColor?: BranchColorToken;
   status: "running" | "done" | "error" | "stopped";
-  /** Branch lane that merges back into lane 0 at this row. */
-  mergeFromLane?: number;
   mergeColor?: BranchColorToken;
   /** Subagent label for binding interactive subagent task snapshots to branch rows. */
   subagentLabel?: string;
@@ -90,7 +104,6 @@ export interface TrajectoryGraph {
   stats: {
     commands: number;
     inspects: number;
-    merges: number;
     subagents: number;
     edits: number;
     totalAdded: number;
@@ -100,91 +113,7 @@ export interface TrajectoryGraph {
 }
 
 const BRANCH_COLORS: BranchColorToken[] = ["brand", "teal", "indigo"];
-const CLI_RUN_TOOL_NAMES = new Set(["run_cli_app", "cli_anything_run"]);
-const MCP_TOOL_NAME_RE = /^mcp_([a-z0-9_-]+?)_(.+)$/i;
-const SHELL_TOOL_NAMES = new Set([
-  "exec", "exec_command", "execute_command", "run_command", "run_shell", "shell", "terminal", "bash", "sh",
-]);
-const STATUS_RANK: Record<GenericToolStatus, number> = { running: 1, done: 2, error: 3 };
 const SESSION_CHECK_FOLD_THRESHOLD = 5;
-
-function phaseStatus(phase: unknown): GenericToolStatus {
-  return phase === "error" ? "error" : phase === "end" ? "done" : "running";
-}
-
-function traceLines(message: UIMessage): string[] {
-  if (message.traces?.length) return message.traces;
-  return message.content.trim() ? [message.content] : [];
-}
-
-function isFileEditTraceLine(line: string): boolean {
-  return /^(write_file|edit_file|apply_patch)\(/.test(line.trim());
-}
-
-function parseInlineTraceArgs(trimmedLine: string, kind: "cli" | "mcp"): unknown {
-  const open = trimmedLine.indexOf("(");
-  if (open < 0 || !trimmedLine.endsWith(")")) return {};
-  const argsText = trimmedLine.slice(open + 1, -1).trim();
-  if (!argsText) return {};
-  try {
-    return JSON.parse(argsText);
-  } catch {
-    return kind === "cli" ? { args: [argsText] } : argsText;
-  }
-}
-
-function formatBrandLabel(name: string): string {
-  const lower = name.toLowerCase();
-  if (lower === "github") return "GitHub";
-  if (lower === "gitlab") return "GitLab";
-  if (lower === "openai") return "OpenAI";
-  return name
-    .split(/[-_]/)
-    .filter(Boolean)
-    .map((part) => `${part[0]?.toUpperCase() ?? ""}${part.slice(1)}`)
-    .join(" ") || name;
-}
-
-function resolveMcpCall(
-  name: string,
-  rawArgs: unknown,
-): { toolName: string; args: unknown } | null {
-  if (MCP_TOOL_NAME_RE.test(name)) {
-    return { toolName: name, args: rawArgs };
-  }
-  if (name === "call_tool" && rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs)) {
-    const record = rawArgs as Record<string, unknown>;
-    const innerName = typeof record.name === "string" ? record.name.trim() : "";
-    if (MCP_TOOL_NAME_RE.test(innerName)) {
-      return { toolName: innerName, args: record.arguments ?? {} };
-    }
-  }
-  return null;
-}
-
-function parseToolEventArgs(event: ToolProgressEvent): unknown {
-  const fnArgs = (event as { function?: { arguments?: unknown } }).function?.arguments;
-  const raw = fnArgs ?? event.arguments;
-  if (typeof raw !== "string") return raw ?? {};
-  if (!raw.trim()) return {};
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return { args: [raw] };
-  }
-}
-
-function toolProgressError(error: unknown): string | undefined {
-  if (typeof error === "string") return error;
-  if (error && typeof error === "object") {
-    try {
-      return JSON.stringify(error);
-    } catch {
-      return "Tool call failed";
-    }
-  }
-  return undefined;
-}
 
 interface RawStep {
   id: string;
@@ -251,32 +180,15 @@ function extractRawSteps(
 
     if (message.kind !== "trace") return;
 
-    const fileEdits = fileEditsByMessage.get(message.id) ?? [];
+    const fileEdits = (fileEditsByMessage.get(message.id) ?? []).filter((edit) => !isCancelledNoNetEdit(edit));
     const suppressFileTraces = fileEdits.length > 0 || Boolean(message.fileEdits?.length);
     const events = message.toolEvents ?? [];
     const webSearchByLine = webSearchRunsByTraceLine(events);
     const renderedWebKeys = new Set<string>();
 
-    // Index states and structured exec/exec_session events for this message
-    const stateByLine = new Map<string, { status: GenericToolStatus; error?: string; result?: unknown; event?: ToolProgressEvent }>();
-    for (const event of events) {
-      const line = formatToolCallTrace(event);
-      if (!line) continue;
-      const key = canonicalToolTrace(line);
-      const st = phaseStatus(event.phase);
-      const prev = stateByLine.get(key);
-      if (!prev || STATUS_RANK[st] >= STATUS_RANK[prev.status]) {
-        stateByLine.set(key, {
-          status: st,
-          error: st === "error" ? toolProgressError(event.error) : undefined,
-          result: event.result,
-          event,
-        });
-      }
-    }
-
-    // Build chronological entries combining structured toolEvents and text traces
+    // Single pass: index states by line and deduplicate structured tool events
     type TraceItem = { line: string; event?: ToolProgressEvent };
+    const stateByLine = new Map<string, { status: GenericToolStatus; error?: string; result?: unknown; event?: ToolProgressEvent }>();
     const entries: TraceItem[] = [];
     const lines = traceLines(message).filter((line) => !suppressFileTraces || !isFileEditTraceLine(line));
 
@@ -284,16 +196,26 @@ function extractRawSteps(
       const seenCalls = new Map<string, number>();
       const dedupEvents: TraceItem[] = [];
       for (const event of events) {
-        const name = toolEventName(event);
-        if (suppressFileTraces && (name === "write_file" || name === "edit_file" || name === "apply_patch")) continue;
         const line = formatToolCallTrace(event);
         if (!line) continue;
         const key = canonicalToolTrace(line);
+        const st = phaseStatus(event.phase);
+        const prev = stateByLine.get(key);
+        if (!prev || STATUS_RANK[st] >= STATUS_RANK[prev.status]) {
+          stateByLine.set(key, {
+            status: st,
+            error: st === "error" ? toolProgressError(event.error) : undefined,
+            result: event.result,
+            event,
+          });
+        }
+        const name = toolEventName(event);
+        if (suppressFileTraces && (name === "write_file" || name === "edit_file" || name === "apply_patch")) continue;
         const callKey = event.call_id ? `id:${event.call_id}` : `line:${key}`;
         const existingIdx = seenCalls.get(callKey);
         if (existingIdx !== undefined) {
           const prevEvent = dedupEvents[existingIdx].event;
-          if (!prevEvent || STATUS_RANK[phaseStatus(event.phase)] >= STATUS_RANK[phaseStatus(prevEvent.phase)]) {
+          if (!prevEvent || STATUS_RANK[st] >= STATUS_RANK[phaseStatus(prevEvent.phase)]) {
             dedupEvents[existingIdx] = { line, event: { ...prevEvent, ...event } };
           }
         } else {
@@ -332,7 +254,7 @@ function extractRawSteps(
       }
     }
 
-    // Pre-scan parallel batch membership (from Python gateway execution.py batch_id, or live simultaneous starts)
+    // Parallel batch membership directly from gateway execution.py batch_id
     const explicitBatchCounts = new Map<string, number>();
     for (const entry of entries) {
       const bId = entry.event?.batch_id;
@@ -342,22 +264,6 @@ function extractRawSteps(
       const bId = entry.event?.batch_id;
       return bId && (explicitBatchCounts.get(bId) ?? 0) >= 2 ? `${message.id}:${bId}` : undefined;
     });
-    if (msgActive) {
-      let runStart = -1;
-      for (let eIdx = 0; eIdx <= entries.length; eIdx += 1) {
-        const ev = entries[eIdx]?.event;
-        const isUnbatchedLiveStart = eIdx < entries.length && !entryBatchIds[eIdx] && ev?.phase === "start";
-        if (isUnbatchedLiveStart) {
-          if (runStart < 0) runStart = eIdx;
-        } else {
-          if (runStart >= 0 && eIdx - runStart >= 2) {
-            const liveBatch = `${message.id}:live-batch:${runStart}`;
-            for (let k = runStart; k < eIdx; k += 1) entryBatchIds[k] = liveBatch;
-          }
-          runStart = -1;
-        }
-      }
-    }
     const effectiveBatchCounts = new Map<string, number>();
     for (const bId of entryBatchIds) {
       if (bId) effectiveBatchCounts.set(bId, (effectiveBatchCounts.get(bId) ?? 0) + 1);
@@ -467,7 +373,7 @@ function extractRawSteps(
         const st = phaseStatus(sessionEvent.phase);
         const passiveSid = passiveSessionFollowupId(sessionEvent);
         const terminal = isTerminalSessionEvent(sessionEvent);
-        const exitErr = st === "error" || (typeof sessionEvent.result === "string" && /Exit code:\s*(?!0\b)-?\d+/.test(sessionEvent.result));
+        const exitErr = isExecSessionError(sessionEvent);
         steps.push({
           id: `${message.id}:session:${sessionEvent.call_id ?? idx}`,
           kind: terminal ? "command-merge" : "command-wait",
@@ -512,7 +418,6 @@ function extractRawSteps(
           ...(entryBatchId ? { batchId: entryBatchId } : {}),
           payload: {
             type: "catalog-cli",
-            key: event?.call_id ?? line,
             name: cliName,
             args: cliArgs,
             json: rec.json === true || rec.json === "true",
@@ -535,7 +440,6 @@ function extractRawSteps(
           ...(entryBatchId ? { batchId: entryBatchId } : {}),
           payload: {
             type: "catalog-mcp",
-            key: event?.call_id ?? line,
             toolName: mcpCall.toolName,
             args: mcpCall.args,
             status: st === "running" && !msgActive ? "done" : st,
@@ -617,7 +521,6 @@ function extractRawSteps(
           status: effectiveStatus,
           error: state?.error,
           result: state?.result,
-          active: isLastEntry && effectiveStatus === "running",
         },
       });
       idx += 1;
@@ -662,13 +565,17 @@ export function buildTrajectoryGraph(
   messages: UIMessage[],
   fileEditsByMessage: Map<string, FileEditSummary[]>,
   active: boolean,
-  outcome: "stopped" | "interrupted" | undefined,
+  outcome: "stopped" | undefined,
   cliAppsByName: Map<string, CliAppInfo>,
 ): TrajectoryGraph {
   const raw = extractRawSteps(messages, fileEditsByMessage, active, cliAppsByName);
 
   // Step 1: Squash immediately adjacent exec -> passive exec_session for the SAME session_id
   // when nothing else happens in between (no needless 1-row branch bump!).
+  const lastSessionFollowup = new Map<string, number>();
+  raw.forEach((step, idx) => {
+    if (step.followsSessionId) lastSessionFollowup.set(step.followsSessionId, idx);
+  });
   const squashed: RawStep[] = [];
   for (let i = 0; i < raw.length; i += 1) {
     const current = raw[i];
@@ -677,7 +584,7 @@ export function buildTrajectoryGraph(
       current.spawnsSessionId
       && next?.followsSessionId === current.spawnsSessionId
       && next.payload.type === "exec-session"
-      && !raw.slice(i + 2).some((later) => later.followsSessionId === current.spawnsSessionId)
+      && lastSessionFollowup.get(current.spawnsSessionId) === i + 1
     ) {
       squashed.push({
         id: current.id,
@@ -687,7 +594,6 @@ export function buildTrajectoryGraph(
           type: "exec-session",
           event: next.payload.event,
           commandOverride: current.spawnCommand,
-          mergedFromExec: true,
         },
       });
       i += 1;
@@ -731,13 +637,19 @@ export function buildTrajectoryGraph(
     return { lane, color };
   };
 
+  const findSubagentBranch = (key: string): ActiveBranch | undefined => {
+    const exact = activeBranches.get(`subagent:${key}`);
+    if (exact) return exact;
+    const subagents = [...activeBranches.values()].filter((b) => b.kind === "subagent");
+    return subagents.length === 1 ? subagents[0] : undefined;
+  };
+
   const rows: TrajectoryRow[] = [];
   const branches: TrajectoryBranchEdge[] = [];
   let maxLane = 0;
 
   let statsCommands = 0;
   let statsInspects = 0;
-  let statsMerges = 0;
   let statsOther = 0;
 
   for (let i = 0; i < squashed.length; i += 1) {
@@ -810,7 +722,7 @@ export function buildTrajectoryGraph(
           }
 
           const isRunning = active && bStep.status === "running";
-          const isStopped = !active && (outcome === "stopped" || outcome === "interrupted") && bStep.status === "running";
+          const isStopped = !active && outcome === "stopped" && bStep.status === "running";
           const isError = bStep.status === "error";
           const edgeColor: BranchColorToken = isError ? "error" : isStopped ? "stopped" : color;
 
@@ -847,7 +759,7 @@ export function buildTrajectoryGraph(
     // Case 1: Async exec spawns a session that overlaps with later steps (or stays open at tail)
     if (step.spawnsSessionId) {
       const followups = followupIndicesBySession.get(step.spawnsSessionId) ?? [];
-      const overlaps = followups.length > 0 || active || outcome === "stopped" || outcome === "interrupted";
+      const overlaps = followups.length > 0 || active || outcome === "stopped";
       if (overlaps) {
         const { lane, color } = allocLane();
         maxLane = Math.max(maxLane, lane);
@@ -901,8 +813,7 @@ export function buildTrajectoryGraph(
 
     // Case 2b: Main agent sends a message into an active subagent branch (main -> branch merge!)
     if (step.sendsSubagentKey) {
-      const match = activeBranches.get(`subagent:${step.sendsSubagentKey}`)
-        ?? [...activeBranches.values()].find((b) => b.kind === "subagent");
+      const match = findSubagentBranch(step.sendsSubagentKey);
       if (match) {
         const edgeColor: BranchColorToken = step.status === "error" ? "error" : match.color;
         branches.push({
@@ -913,7 +824,6 @@ export function buildTrajectoryGraph(
           fromRow: rowIndex,
           toRow: rowIndex,
           outcome: step.status === "error" ? "error" : "merged",
-          label: match.label,
         });
         statsOther += 1;
         rows.push({
@@ -933,8 +843,7 @@ export function buildTrajectoryGraph(
 
     // Case 2c: Main agent cancels an active subagent branch -> terminates branch with stopped cap
     if (step.cancelsSubagentKey) {
-      const match = activeBranches.get(`subagent:${step.cancelsSubagentKey}`)
-        ?? [...activeBranches.values()].find((b) => b.kind === "subagent");
+      const match = findSubagentBranch(step.cancelsSubagentKey);
       if (match) {
         activeBranches.delete(match.key);
         usedLanes.delete(match.lane);
@@ -946,7 +855,6 @@ export function buildTrajectoryGraph(
           fromRow: match.fromRow,
           toRow: null,
           outcome: "stopped",
-          label: match.label,
         });
         statsOther += 1;
         rows.push({
@@ -983,7 +891,6 @@ export function buildTrajectoryGraph(
             toRow: rowIndex,
             outcome: step.status === "error" ? "error" : "merged",
           });
-          statsMerges += 1;
           const payload: TrajectoryRowPayload = step.payload.type === "exec-session"
             ? {
                 ...step.payload,
@@ -996,7 +903,6 @@ export function buildTrajectoryGraph(
             kind: "command-merge",
             lane: 0,
             status: step.status,
-            mergeFromLane: branch.lane,
             mergeColor: edgeColor,
             payload,
           });
@@ -1043,8 +949,7 @@ export function buildTrajectoryGraph(
 
     // Case 4: Subagent check / merge back to Lane 0
     if (step.closesSubagentKey) {
-      const match = activeBranches.get(`subagent:${step.closesSubagentKey}`)
-        ?? [...activeBranches.values()].find((b) => b.kind === "subagent");
+      const match = findSubagentBranch(step.closesSubagentKey);
       if (match) {
         activeBranches.delete(match.key);
         usedLanes.delete(match.lane);
@@ -1060,16 +965,13 @@ export function buildTrajectoryGraph(
           fromRow: match.fromRow,
           toRow: rowIndex,
           outcome: step.status === "error" ? "error" : "merged",
-          label: match.label,
         });
-        statsMerges += 1;
         rows.push({
           id: step.id,
           index: rowIndex,
           kind: "subagent-merge",
           lane: 0,
           status: step.status,
-          mergeFromLane: match.lane,
           mergeColor: edgeColor,
           subagentLabel: match.label,
           payload: step.payload,
@@ -1089,16 +991,13 @@ export function buildTrajectoryGraph(
         fromRow: -1,
         toRow: rowIndex,
         outcome: step.status === "error" ? "error" : "merged",
-        label: step.closesSubagentKey,
       });
-      statsMerges += 1;
       rows.push({
         id: step.id,
         index: rowIndex,
         kind: "subagent-merge",
         lane: 0,
         status: step.status,
-        mergeFromLane: lane,
         mergeColor: edgeColor,
         subagentLabel: step.closesSubagentKey,
         payload: step.payload,
@@ -1123,7 +1022,7 @@ export function buildTrajectoryGraph(
 
   // Close any still-open branches at the tail (either live/running or stopped/abandoned!)
   for (const branch of activeBranches.values()) {
-    const isStoppedBranch = !active && (outcome === "stopped" || outcome === "interrupted");
+    const isStoppedBranch = !active && outcome === "stopped";
     if (isStoppedBranch && branch.fromRow >= 0 && rows[branch.fromRow]) {
       rows[branch.fromRow] = { ...rows[branch.fromRow], branchColor: "stopped" };
     }
@@ -1135,11 +1034,10 @@ export function buildTrajectoryGraph(
       fromRow: branch.fromRow,
       toRow: null,
       outcome: active ? "open" : isStoppedBranch ? "stopped" : "merged",
-      label: branch.label,
     });
   }
 
-  const allEdits = [...fileEditsByMessage.values()].flat();
+  const allEdits = [...fileEditsByMessage.values()].flat().filter((edit) => !isCancelledNoNetEdit(edit));
   const totalAdded = allEdits.reduce((sum, edit) => sum + (edit.added || 0), 0);
   const totalDeleted = allEdits.reduce((sum, edit) => sum + (edit.deleted || 0), 0);
   const subagentLabels = new Set<string>();
@@ -1166,7 +1064,6 @@ export function buildTrajectoryGraph(
     stats: {
       commands: statsCommands,
       inspects: statsInspects,
-      merges: statsMerges,
       subagents: statsSubagents,
       edits: allEdits.length,
       totalAdded,
@@ -1182,7 +1079,7 @@ export function buildTrajectoryGraph(
  */
 export function describeLiveTrajectoryActivity(
   graph: TrajectoryGraph,
-  mcpPresetsByName: Map<string, Pick<McpPresetInfo, "icons"> & { display_name?: string }>,
+  mcpPresetsByName: Map<string, McpServer>,
   t: TFunction,
 ): string {
   const runningRows = graph.rows.filter((r) => r.status === "running");
@@ -1213,18 +1110,11 @@ export function describeLiveTrajectoryActivity(
     return t("message.activityLive.subagent", { defaultValue: "Running subtask" });
   }
   if (focus.payload.type === "catalog-mcp") {
-    const qualified = focus.payload.toolName.slice(4);
-    let split = qualified.lastIndexOf("_");
-    while (!mcpPresetsByName.has(qualified.slice(0, split)) && split > qualified.indexOf("_")) {
-      split = qualified.lastIndexOf("_", split - 1);
-    }
-    const serverKey = qualified.slice(0, split);
-    const preset = mcpPresetsByName.get(serverKey);
-    const displayName = preset?.display_name || (serverKey ? formatBrandLabel(serverKey) : "MCP");
+    const { displayName } = splitMcpToolName(focus.payload.toolName, mcpPresetsByName);
     return t("message.activityLive.mcp", { name: displayName, defaultValue: "Calling {{name}}" });
   }
   if (focus.payload.type === "catalog-cli") {
-    const displayName = focus.payload.app?.display_name || formatBrandLabel(focus.payload.name);
+    const displayName = focus.payload.app?.display_name || formatBrandName(focus.payload.name);
     return t("message.activityLive.cli", { name: displayName, defaultValue: "Running {{name}}" });
   }
   if (focus.payload.type === "generic-group") {

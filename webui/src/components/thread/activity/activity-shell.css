@@ -51,10 +51,6 @@ html[data-custom-background] .activity-shell {
   transition: padding 420ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.trajectory-row-line {
-  background-color: transparent;
-}
-
 .trajectory-shell-scrollport {
   max-height: min(48vh, 34rem);
   max-height: min(48dvh, 34rem);
@@ -229,27 +225,10 @@ html[data-custom-background] .trajectory-inline-diff {
 }
 
 /* Compact hover card for overflow multi-file read list */
-.trajectory-filelist-popover {
-  border-radius: var(--radius-compact);
-  border: 1px solid hsl(var(--border));
-  background-color: hsl(var(--popover));
-  color: hsl(var(--popover-foreground));
-  box-shadow: 0 8px 24px -8px hsl(var(--foreground) / 0.16);
-}
-
-.dark .trajectory-filelist-popover {
-  box-shadow: 0 10px 28px -8px hsl(0 0% 0% / 0.55);
-}
-
-/* Inside the live wheel preview, keep steps flush without list padding or hover chrome. */
-[data-testid="latest-activity-wheel"] .activity-step-row,
-[data-testid="latest-activity-wheel"] .trajectory-row-line {
+/* Inside the live wheel preview, keep steps flush without list padding. */
+[data-testid="latest-activity-wheel"] .activity-step-row {
   padding: 0;
   border-radius: 0;
-}
-
-[data-testid="latest-activity-wheel"] .activity-step-row:hover {
-  background-color: transparent;
 }
 
 /* ── Organic Ease-Out Graph & Node Growth Motion (zero bounce) ─────────────── */
@@ -260,10 +239,6 @@ html[data-custom-background] .trajectory-inline-diff {
 
 .trajectory-edge-fork {
   animation: trajectory-stroke-draw 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.trajectory-edge-merge {
-  animation: trajectory-stroke-draw 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .trajectory-node-grow {
@@ -334,13 +309,11 @@ html[data-custom-background] .trajectory-inline-diff {
 
 @media (prefers-reduced-motion: reduce) {
   .activity-shell-trigger,
-  .trajectory-rows-column,
-  .trajectory-row-line {
+  .trajectory-rows-column {
     transition: none;
   }
   .trajectory-stem-grow,
   .trajectory-edge-fork,
-  .trajectory-edge-merge,
   .trajectory-node-grow,
   .trajectory-row-enter,
   .trajectory-node-pulse {

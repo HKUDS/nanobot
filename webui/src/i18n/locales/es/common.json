@@ -2338,8 +2338,6 @@
     },
     "activityStopped": "Detenido",
     "activityStoppedFor": "Detenido {{duration}}",
-    "activityInterrupted": "Interrumpido",
-    "activityInterruptedFor": "Interrumpido {{duration}}",
     "activitySummaryCommands_one": "{{count}} comando",
     "activitySummaryCommands_other": "{{count}} comandos",
     "activitySummaryInspect_one": "{{count}} consulta",
@@ -2347,11 +2345,7 @@
     "activitySummaryEdits_one": "{{count}} archivo",
     "activitySummaryEdits_other": "{{count}} archivos",
     "activitySummarySubagents_one": "{{count}} subtarea",
-    "activitySummarySubagents_other": "{{count}} subtareas",
-    "fileChangesTitle": "{{count}} archivos modificados",
-    "fileChangesCount": "{{count}} archivos modificados",
-    "expandAllDiffs": "Expandir todo",
-    "collapseAllDiffs": "Contraer todo"
+    "activitySummarySubagents_other": "{{count}} subtareas"
   },
   "recovery": {
     "details": "Detalles",

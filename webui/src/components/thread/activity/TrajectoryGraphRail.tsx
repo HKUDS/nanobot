@@ -1,29 +1,17 @@
 import { useEffect, useId, useRef } from "react";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
-import type { BranchColorToken, TrajectoryBranchEdge, TrajectoryRow } from "./trajectory-graph-model";
+import { branchCssColor as tokenCssColor, type BranchColorToken } from "./tool-event-utils";
+import type { TrajectoryBranchEdge, TrajectoryRow } from "./trajectory-graph-model";
 
-export const GRAPH_LANE_START_X = 9;
-export const GRAPH_LANE_STEP = 14;
+const GRAPH_LANE_START_X = 9;
+const GRAPH_LANE_STEP = 14;
 
 export function trajectoryRailWidth(maxLane: number): number {
   return Math.max(20, GRAPH_LANE_START_X + maxLane * GRAPH_LANE_STEP + 9);
 }
 
 function branchCssColor(color: BranchColorToken | undefined): string {
-  switch (color) {
-    case "brand":
-      return "var(--traj-branch-1)";
-    case "teal":
-      return "var(--traj-branch-2)";
-    case "indigo":
-      return "var(--traj-branch-3)";
-    case "stopped":
-      return "var(--traj-stopped)";
-    case "error":
-      return "var(--traj-error)";
-    default:
-      return "var(--traj-trunk-strong)";
-  }
+  return color ? tokenCssColor(color) : "var(--traj-trunk-strong)";
 }
 
 /** Row-1 specular highlight color from nanobot's 3-column brand card for liquid-light shimmer. */

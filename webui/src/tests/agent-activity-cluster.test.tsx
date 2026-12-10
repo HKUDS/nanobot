@@ -11,7 +11,7 @@ import { DEFAULT_LOCAL_PREFS, LOCAL_PREFS_STORAGE_KEY, writeLocalPreferences } f
 import type { CliAppInfo, McpPresetInfo, UIMessage } from "@/lib/types";
 
 function getActivityDisclosure() {
-  const button = document.querySelector<HTMLButtonElement>("button[data-contextual-activity-disclosure]");
+  const button = document.querySelector<HTMLButtonElement>("button[data-thread-disclosure]");
   if (!button) throw new Error("Activity disclosure button not found");
   return button;
 }
@@ -537,7 +537,7 @@ describe("AgentActivityCluster", () => {
         messages: activityMessages(),
         isTurnStreaming,
         hasBodyBelow: false,
-        ...(isTurnStreaming ? {} : { expanded: true, hideHeader: true }),
+        ...(isTurnStreaming ? {} : { expanded: true }),
         onExpandedChange,
       };
       const view = render(<AgentActivityCluster {...props} />);
@@ -545,14 +545,8 @@ describe("AgentActivityCluster", () => {
       if (isTurnStreaming) fireEvent.click(header);
       const content = screen.getByTestId("agent-activity-content");
 
-      expect(header).toHaveClass("h-7", "gap-2", "px-1.5");
       expect(header.querySelector("svg")).toHaveAttribute("data-icon", "trajectory-mini-graph");
       expect(header).toHaveAttribute("aria-expanded", "true");
-      if (!isTurnStreaming) {
-        expect(view.container.querySelector("[data-contextual-activity]")).toBeInTheDocument();
-        expect(view.container.querySelector("[data-block-context-rail]")).toBeInTheDocument();
-        expect(view.container.querySelector("[data-block-context-expanded]")).toBeInTheDocument();
-      }
 
       view.rerender(<AgentActivityCluster {...props} messages={activityMessages(" updated", {
         id: "next-tool", role: "tool", kind: "trace", content: "open_browser()", createdAt: 3,
@@ -744,33 +738,6 @@ describe("AgentActivityCluster", () => {
       fireEvent.click(disclosure);
       expect(screen.getByTestId("agent-activity-content")).toHaveTextContent("checking files");
     }
-
-    resetSubScenario();
-
-    // Reasoning renders as a flat preview in the collapsed wheel alongside the Thinking live header
-    {
-      render(
-        <AgentActivityCluster
-          messages={[{
-            id: "r-flat",
-            role: "assistant",
-            content: "",
-            reasoning: "**Planning** a focused search\nfor official sources",
-            reasoningStreaming: true,
-            isStreaming: true,
-            createdAt: 1,
-          }]}
-          isTurnStreaming
-          hasBodyBelow={false}
-        />,
-      );
-
-      expect(screen.getByRole("button", { name: /^Thinking/ })).toBeInTheDocument();
-      expect(screen.getByTestId("latest-activity-wheel")).toHaveTextContent(
-        "Planning a focused search for official sources",
-      );
-      expect(screen.queryByText("Thinking…")).not.toBeInTheDocument();
-    }
   });
 
   it("formats activity header timing, completed history labels, dynamic live headers, and working sheen animation", () => {
@@ -791,22 +758,6 @@ describe("AgentActivityCluster", () => {
         />,
       );
       expect(screen.getByText("Worked 12s")).toBeInTheDocument();
-    }
-
-    resetSubScenario();
-
-    // Mixed tool activity labeled as work instead of thought
-    {
-      render(
-        <AgentActivityCluster
-          messages={activityMessages()}
-          isTurnStreaming={false}
-          hasBodyBelow
-          turnLatencyMs={12_400}
-        />,
-      );
-      expect(screen.getByText("Worked 12s")).toBeInTheDocument();
-      expect(screen.queryByText("Thought for 12s")).not.toBeInTheDocument();
     }
 
     resetSubScenario();
@@ -1329,59 +1280,6 @@ describe("AgentActivityCluster", () => {
         writeLocalPreferences({ ...DEFAULT_LOCAL_PREFS, fileEditDisplayMode: "diff" });
       });
       expect(screen.getByTestId("file-edit-diff")).toBeInTheDocument();
-    } finally {
-      resetSubScenario();
-    }
-
-    // Collapsed file edit diffs do not mount until opened
-    localStorage.setItem(
-      LOCAL_PREFS_STORAGE_KEY,
-      JSON.stringify({ fileEditDisplayMode: "collapsed_diff" }),
-    );
-    try {
-      render(
-        <AgentActivityCluster
-          messages={[{
-            id: "t-collapsed-diff",
-            role: "tool",
-            kind: "trace",
-            content: "edit_file()",
-            traces: ["edit_file()"],
-            fileEdits: [{
-              call_id: "call-collapsed-edit",
-              tool: "edit_file",
-              path: "src/app.tsx",
-              phase: "end",
-              added: 1,
-              deleted: 1,
-              approximate: false,
-              status: "done",
-              diff: unifiedFileDiff([
-                "--- src/app.tsx",
-                "+++ src/app.tsx",
-                "@@ -10,2 +10,2 @@",
-                " function App() {",
-                "-  return <Old />;",
-                "+  return <New />;",
-              ]),
-            }],
-            createdAt: 3,
-          }]}
-          isTurnStreaming={false}
-          hasBodyBelow={false}
-        />,
-      );
-
-      const toggleRow = screen.getByTestId("file-edit-diff-toggle").closest('[role="button"]')!;
-      expect(toggleRow).toHaveAttribute("aria-expanded", "false");
-      expect(screen.queryByTestId("file-edit-diff")).not.toBeInTheDocument();
-      expect(screen.queryByText("return <New />;")).not.toBeInTheDocument();
-
-      fireEvent.click(toggleRow);
-
-      expect(toggleRow).toHaveAttribute("aria-expanded", "true");
-      expect(screen.getByTestId("file-edit-diff")).toBeInTheDocument();
-      expect(screen.getByText("return <New />;")).toBeInTheDocument();
     } finally {
       resetSubScenario();
     }

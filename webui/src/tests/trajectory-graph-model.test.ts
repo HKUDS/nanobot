@@ -61,7 +61,7 @@ function build(
   messages: UIMessage[],
   options: {
     active?: boolean;
-    outcome?: "stopped" | "interrupted";
+    outcome?: "stopped";
     edits?: Map<string, FileEditSummary[]>;
     cliApps?: Map<string, CliAppInfo>;
   } = {},
@@ -227,22 +227,22 @@ describe("trajectory-graph-model", () => {
       kind: "command",
       lane: 0,
       status: "done",
-      payload: { type: "exec-session", commandOverride: "bun test", mergedFromExec: true },
+      payload: { type: "exec-session", commandOverride: "bun test" },
     });
 
     // Overlapping exec -> intervening work -> intermediate running check (elided) -> terminal merge
+    // Also verify stdout mentioning "Exit code: 1" before a real "Exit code: 0" footer stays green.
     const merged = build([
       traceMessage("t-async-ok", [
         { call_id: "e1", name: "exec", arguments: { command: "bun test" }, phase: "end", result: initialWait },
         { call_id: "r1", name: "read_file", arguments: { path: "README.md" }, phase: "end" },
         { call_id: "p1", name: "exec_session", arguments: { session_id: sid }, phase: "end", result: stillRunning },
-        { call_id: "p2", name: "exec_session", arguments: { session_id: sid }, phase: "end", result: "Exit code: 0\nElapsed: 4.0s" },
+        { call_id: "p2", name: "exec_session", arguments: { session_id: sid }, phase: "end", result: "Previous run had Exit code: 1\nExit code: 0\nElapsed: 4.0s" },
       ]),
     ]);
 
     expect(merged.hasBranches).toBe(true);
     expect(merged.maxLane).toBe(1);
-    expect(merged.stats.merges).toBe(1);
     expect(merged.rows.map((r) => ({ kind: r.kind, lane: r.lane, status: r.status }))).toEqual([
       { kind: "command", lane: 1, status: "done" },
       { kind: "inspect", lane: 0, status: "done" },
@@ -250,7 +250,6 @@ describe("trajectory-graph-model", () => {
     ]);
     expect(merged.rows[0]?.branchColor).toBe("brand");
     expect(merged.rows[2]).toMatchObject({
-      mergeFromLane: 1,
       mergeColor: "brand",
       payload: { type: "exec-session", commandOverride: "bun test" },
     });
@@ -279,7 +278,6 @@ describe("trajectory-graph-model", () => {
       kind: "command-merge",
       lane: 0,
       status: "error",
-      mergeFromLane: 1,
       mergeColor: "error",
     });
     expect(errored.branches).toEqual([
@@ -327,7 +325,7 @@ describe("trajectory-graph-model", () => {
 
     expect(lifecycle.hasBranches).toBe(true);
     expect(lifecycle.maxLane).toBe(1);
-    expect(lifecycle.stats.merges).toBe(1);
+    expect(lifecycle.stats.subagents).toBe(1);
     expect(lifecycle.rows.map((r) => ({ kind: r.kind, lane: r.lane, label: r.subagentLabel }))).toEqual([
       { kind: "subagent-fork", lane: 1, label: "research" },
       { kind: "inspect", lane: 0, label: undefined },
@@ -344,7 +342,6 @@ describe("trajectory-graph-model", () => {
     expect(lifecycle.rows[3]).toMatchObject({
       kind: "subagent-merge",
       lane: 0,
-      mergeFromLane: 1,
       mergeColor: "brand",
       subagentLabel: "research",
     });
@@ -356,7 +353,6 @@ describe("trajectory-graph-model", () => {
         fromRow: 2,
         toRow: 2,
         outcome: "merged",
-        label: "research",
       }),
       expect.objectContaining({
         kind: "async",
@@ -365,7 +361,6 @@ describe("trajectory-graph-model", () => {
         fromRow: 0,
         toRow: 3,
         outcome: "merged",
-        label: "research",
       }),
     ]);
 
@@ -381,7 +376,6 @@ describe("trajectory-graph-model", () => {
       kind: "subagent-merge",
       lane: 0,
       status: "error",
-      mergeFromLane: 1,
       mergeColor: "error",
     });
     expect(failedMerge.branches[0]).toMatchObject({
@@ -403,6 +397,7 @@ describe("trajectory-graph-model", () => {
     ]);
 
     expect(cancelled.maxLane).toBe(1);
+    expect(cancelled.stats.subagents).toBe(2);
     expect(cancelled.rows[2]).toMatchObject({
       lane: 1,
       branchColor: "stopped",
@@ -423,205 +418,11 @@ describe("trajectory-graph-model", () => {
           fromRow: 0,
           toRow: null,
           outcome: "stopped",
-          label: "scraper",
         }),
       ]),
     );
-  });
 
-  it("derives accurate live headers without double-counting an inherited single-lane async session as parallel", () => {
-    const mcpPresets = new Map([
-      ["browserbase", { display_name: "Browserbase", icons: [] }],
-    ]);
-    const cliApps = new Map([["blender", BLENDER_CLI]]);
-    const liveHeader = (
-      messages: UIMessage[],
-      extra: { edits?: Map<string, FileEditSummary[]> } = {},
-    ) => {
-      const graph = build(messages, {
-        active: true,
-        cliApps,
-        edits: extra.edits,
-      });
-      return {
-        graph,
-        header: describeLiveTrajectoryActivity(graph, mcpPresets, i18n.t),
-      };
-    };
-
-    // Empty / reasoning -> Thinking
-    expect(liveHeader([]).header).toBe("Thinking");
-    expect(liveHeader([reasoningMessage("r1", "Checking options", true)]).header).toBe("Thinking");
-
-    // Single running command -> Running command
-    expect(
-      liveHeader([
-        traceMessage("c1", [{ call_id: "e1", name: "exec", arguments: { command: "bun test" }, phase: "start" }]),
-      ]).header,
-    ).toBe("Running command");
-
-    // Inherited single-lane async exec_session (fromRow: -1 on lane 1) must NOT be double-counted as parallel
-    const inherited = liveHeader([
-      traceMessage("orphan-session", [
-        { call_id: "poll-1", name: "exec_session", arguments: { session_id: "012345abcdef" }, phase: "start" },
-      ]),
-    ]);
-    expect(inherited.graph.rows).toHaveLength(1);
-    expect(inherited.graph.rows[0]).toMatchObject({ kind: "command-wait", lane: 1, status: "running" });
-    expect(inherited.graph.branches).toEqual([
-      expect.objectContaining({ kind: "async", lane: 1, fromRow: -1, toRow: null, outcome: "open" }),
-    ]);
-    expect(inherited.header).toBe("Running command");
-
-    // Single open async exec branch (no other running lane) -> Running command
-    const sid = "abcdef012345";
-    const openAsyncExec = `Process running. session_id: ${sid}\nRuntime remaining: 60.0s\nElapsed: 1.0s\nInitial wait ended; session remains active.`;
-    expect(
-      liveHeader([
-        traceMessage("open-exec", [
-          { call_id: "e1", name: "exec", arguments: { command: "bun test" }, phase: "end", result: openAsyncExec },
-        ]),
-      ]).header,
-    ).toBe("Running command");
-
-    // Open async branch on lane 1 + concurrent running tool on lane 0 -> Running in parallel
-    expect(
-      liveHeader([
-        traceMessage("async-plus-read", [
-          { call_id: "e1", name: "exec", arguments: { command: "bun test" }, phase: "end", result: openAsyncExec },
-          { call_id: "r1", name: "read_file", arguments: { path: "src/app.tsx" }, phase: "start" },
-        ]),
-      ]).header,
-    ).toBe("Running in parallel");
-
-    // Parallel batch with open side strand -> Running in parallel
-    expect(
-      liveHeader([
-        traceMessage("live-batch", [
-          { call_id: "b1", batch_id: "batch-live", name: "read_file", arguments: { path: "a.ts" }, phase: "end" },
-          { call_id: "b2", batch_id: "batch-live", name: "grep", arguments: { pattern: "foo" }, phase: "start" },
-        ]),
-      ]).header,
-    ).toBe("Running in parallel");
-
-    // Active subagent fork -> Running subtask
-    expect(
-      liveHeader([
-        traceMessage("sub-live", [
-          { call_id: "s1", name: "subagent", arguments: { action: "create", label: "research" }, phase: "end" },
-        ]),
-      ]).header,
-    ).toBe("Running subtask");
-
-    // MCP with catalog display name & fallback display name
-    expect(
-      liveHeader([
-        traceMessage("mcp-known", [
-          { call_id: "m1", name: "mcp_browserbase_browser_navigate", arguments: { url: "https://example.com" }, phase: "start" },
-        ]),
-      ]).header,
-    ).toBe("Calling Browserbase");
-    expect(
-      liveHeader([
-        traceMessage("mcp-fallback", [
-          { call_id: "m2", name: "mcp_linear_list_issues", arguments: {}, phase: "start" },
-        ]),
-      ]).header,
-    ).toBe("Calling Linear");
-
-    // CLI with catalog display name & fallback display name
-    expect(
-      liveHeader([
-        traceMessage("cli-known", [
-          { call_id: "c1", name: "run_cli_app", arguments: { name: "blender", args: ["render"] }, phase: "start" },
-        ]),
-      ]).header,
-    ).toBe("Running Blender");
-    expect(
-      liveHeader([
-        traceMessage("cli-fallback", [
-          { call_id: "c2", name: "run_cli_app", arguments: { name: "ruff", args: ["check"] }, phase: "start" },
-        ]),
-      ]).header,
-    ).toBe("Running Ruff");
-
-    // Read / search / web_search / web_fetch / file edit
-    expect(
-      liveHeader([
-        traceMessage("read", [{ call_id: "r1", name: "read_file", arguments: { path: "a.ts" }, phase: "start" }]),
-      ]).header,
-    ).toBe("Reading");
-    expect(
-      liveHeader([
-        traceMessage("ws", [{ call_id: "w1", name: "web_search", arguments: { query: "nanobot" }, phase: "start" }]),
-      ]).header,
-    ).toBe("Searching web");
-
-    // Built-in session/tool search & read tools map to inspect rows and live reading/searching headers
-    const readSessionLive = liveHeader([
-      traceMessage("rs", [{ call_id: "rs1", name: "read_session", arguments: { session_key: "@mira" }, phase: "start" }]),
-    ]);
-    expect(readSessionLive.graph.rows[0]?.kind).toBe("inspect");
-    expect(readSessionLive.header).toBe("Reading");
-
-    const searchSessionsLive = liveHeader([
-      traceMessage("ss", [{ call_id: "ss1", name: "search_sessions", arguments: { query: "release" }, phase: "start" }]),
-    ]);
-    expect(searchSessionsLive.graph.rows[0]?.kind).toBe("inspect");
-    expect(searchSessionsLive.header).toBe("Searching");
-
-    const toolSearchLive = liveHeader([
-      traceMessage("ts", [{ call_id: "ts1", name: "tool_search", arguments: { query: "linear" }, phase: "start" }]),
-    ]);
-    expect(toolSearchLive.graph.rows[0]?.kind).toBe("inspect");
-    expect(toolSearchLive.header).toBe("Searching");
-
-    const listTriggers = build([
-      traceMessage("lt", [{ call_id: "lt1", name: "local_trigger", arguments: { action: "list" }, phase: "end" }]),
-    ]);
-    expect(listTriggers.rows[0]?.kind).toBe("inspect");
-
-    // call_tool wrapping an mcp_* tool unwraps into a first-class catalog-mcp row and live MCP header
-    const wrappedMcpKnown = liveHeader([
-      traceMessage("call-mcp-known", [{
-        call_id: "cm1",
-        name: "call_tool",
-        arguments: { name: "mcp_browserbase_browser_navigate", arguments: { url: "https://example.com" } },
-        phase: "start",
-      }]),
-    ]);
-    expect(wrappedMcpKnown.graph.rows[0]).toMatchObject({
-      kind: "tool",
-      payload: { type: "catalog-mcp", toolName: "mcp_browserbase_browser_navigate", args: { url: "https://example.com" } },
-    });
-    expect(wrappedMcpKnown.header).toBe("Calling Browserbase");
-
-    const wrappedMcpFallback = liveHeader([
-      traceMessage("call-mcp-fallback", [{
-        call_id: "cm2",
-        name: "call_tool",
-        arguments: { name: "mcp_linear_list_issues", arguments: {} },
-        phase: "start",
-      }]),
-    ]);
-    expect(wrappedMcpFallback.graph.rows[0]).toMatchObject({
-      kind: "tool",
-      payload: { type: "catalog-mcp", toolName: "mcp_linear_list_issues", args: {} },
-    });
-    expect(wrappedMcpFallback.header).toBe("Calling Linear");
-  });
-
-  it("counts unique subagent tasks in stats.subagents without double-counting create + send + check", () => {
-    const singleTask = build([
-      traceMessage("t-one", [
-        { call_id: "c1", name: "subagent", arguments: { action: "create", label: "research" }, phase: "end" },
-        { call_id: "s1", name: "subagent", arguments: { action: "send", label: "research" }, phase: "end" },
-        { call_id: "s2", name: "subagent", arguments: { action: "send", label: "research" }, phase: "end" },
-        { call_id: "k1", name: "subagent", arguments: { action: "check", label: "research" }, phase: "end" },
-      ]),
-    ]);
-    expect(singleTask.stats.subagents).toBe(1);
-
+    // Distinct subagents & unnamed trace-only lifecycle count accurately without double-counting
     const twoTasks = build([
       traceMessage("t-two", [
         { call_id: "c1", name: "subagent", arguments: { action: "create", label: "research" }, phase: "end" },
@@ -637,13 +438,101 @@ describe("trajectory-graph-model", () => {
       traceMessage("t-unnamed", [], ['subagent("create")', 'subagent("send")', 'subagent("check")']),
     ]);
     expect(unnamedLifecycle.stats.subagents).toBe(1);
+  });
 
-    const cancelledTask = build([
-      traceMessage("t-cancel", [
-        { call_id: "c1", name: "subagent", arguments: { action: "create", label: "scraper" }, phase: "end" },
-        { call_id: "x1", name: "subagent", arguments: { action: "cancel", label: "scraper" }, phase: "end" },
+  it("derives accurate live headers without double-counting an inherited single-lane async session as parallel", () => {
+    const mcpPresets = new Map([
+      ["browserbase", { display_name: "Browserbase", icons: [] }],
+    ]);
+    const cliApps = new Map([["blender", BLENDER_CLI]]);
+    const liveHeader = (messages: UIMessage[]) => {
+      const graph = build(messages, { active: true, cliApps });
+      return {
+        graph,
+        header: describeLiveTrajectoryActivity(graph, mcpPresets, i18n.t),
+      };
+    };
+
+    expect(liveHeader([]).header).toBe("Thinking");
+    expect(liveHeader([reasoningMessage("r1", "Checking options", true)]).header).toBe("Thinking");
+
+    // Inherited single-lane async exec_session (fromRow: -1 on lane 1) must NOT be double-counted as parallel
+    const inherited = liveHeader([
+      traceMessage("orphan-session", [
+        { call_id: "poll-1", name: "exec_session", arguments: { session_id: "012345abcdef" }, phase: "start" },
       ]),
     ]);
-    expect(cancelledTask.stats.subagents).toBe(1);
+    expect(inherited.graph.rows).toHaveLength(1);
+    expect(inherited.graph.rows[0]).toMatchObject({ kind: "command-wait", lane: 1, status: "running" });
+    expect(inherited.graph.branches).toEqual([
+      expect.objectContaining({ kind: "async", lane: 1, fromRow: -1, toRow: null, outcome: "open" }),
+    ]);
+    expect(inherited.header).toBe("Running command");
+
+    // Single open async exec branch alone vs + concurrent lane 0 tool
+    const sid = "abcdef012345";
+    const openAsyncExec = `Process running. session_id: ${sid}\nRuntime remaining: 60.0s\nElapsed: 1.0s\nInitial wait ended; session remains active.`;
+    expect(
+      liveHeader([
+        traceMessage("open-exec", [
+          { call_id: "e1", name: "exec", arguments: { command: "bun test" }, phase: "end", result: openAsyncExec },
+        ]),
+      ]).header,
+    ).toBe("Running command");
+    expect(
+      liveHeader([
+        traceMessage("async-plus-read", [
+          { call_id: "e1", name: "exec", arguments: { command: "bun test" }, phase: "end", result: openAsyncExec },
+          { call_id: "r1", name: "read_file", arguments: { path: "src/app.tsx" }, phase: "start" },
+        ]),
+      ]).header,
+    ).toBe("Running in parallel");
+    expect(
+      liveHeader([
+        traceMessage("live-batch", [
+          { call_id: "b1", batch_id: "batch-live", name: "read_file", arguments: { path: "a.ts" }, phase: "end" },
+          { call_id: "b2", batch_id: "batch-live", name: "grep", arguments: { pattern: "foo" }, phase: "start" },
+        ]),
+      ]).header,
+    ).toBe("Running in parallel");
+
+    // Catalog display names & fallbacks + built-in inspect tools
+    for (const [event, expectedHeader, expectedKind] of [
+      [{ call_id: "m1", name: "mcp_browserbase_browser_navigate", arguments: { url: "https://example.com" }, phase: "start" }, "Calling Browserbase", "tool"],
+      [{ call_id: "m2", name: "mcp_linear_list_issues", arguments: {}, phase: "start" }, "Calling Linear", "tool"],
+      [{ call_id: "c1", name: "run_cli_app", arguments: { name: "blender", args: ["render"] }, phase: "start" }, "Running Blender", "tool"],
+      [{ call_id: "c2", name: "run_cli_app", arguments: { name: "ruff", args: ["check"] }, phase: "start" }, "Running Ruff", "tool"],
+      [{ call_id: "rs1", name: "read_session", arguments: { session_key: "@mira" }, phase: "start" }, "Reading", "inspect"],
+      [{ call_id: "ss1", name: "search_sessions", arguments: { query: "release" }, phase: "start" }, "Searching", "inspect"],
+      [{ call_id: "ts1", name: "tool_search", arguments: { query: "linear" }, phase: "start" }, "Searching", "inspect"],
+    ] as Array<[ToolProgressEvent, string, string]>) {
+      const res = liveHeader([traceMessage(event.call_id!, [event])]);
+      expect(res.graph.rows[0]?.kind).toBe(expectedKind);
+      expect(res.header).toBe(expectedHeader);
+    }
+
+    expect(
+      build([traceMessage("lt", [{ call_id: "lt1", name: "local_trigger", arguments: { action: "list" }, phase: "end" }])]).rows[0]?.kind,
+    ).toBe("inspect");
+
+    // call_tool wrapping an mcp_* tool unwraps into a first-class catalog-mcp row and live MCP header
+    for (const [innerName, innerArgs, expectedHeader] of [
+      ["mcp_browserbase_browser_navigate", { url: "https://example.com" }, "Calling Browserbase"],
+      ["mcp_linear_list_issues", {}, "Calling Linear"],
+    ] as const) {
+      const wrapped = liveHeader([
+        traceMessage(`call-${innerName}`, [{
+          call_id: `cm-${innerName}`,
+          name: "call_tool",
+          arguments: { name: innerName, arguments: innerArgs },
+          phase: "start",
+        }]),
+      ]);
+      expect(wrapped.graph.rows[0]).toMatchObject({
+        kind: "tool",
+        payload: { type: "catalog-mcp", toolName: innerName, args: innerArgs },
+      });
+      expect(wrapped.header).toBe(expectedHeader);
+    }
   });
 });

@@ -2,6 +2,7 @@ import { useCallback, useId, useMemo, useState, type ComponentProps } from "reac
 import { ChevronRight } from "@/icons";
 import { useTranslation } from "react-i18next";
 
+import { toolEventName } from "@/components/thread/activity/exec-session-model";
 import { SubagentTaskButton, useSubagentTasks } from "@/components/thread/SubagentTasks";
 import { ThreadMessages } from "@/components/thread/ThreadMessages";
 import { DisclosureContent } from "@/components/ui/disclosure";
@@ -23,7 +24,10 @@ function groupResults(messages: UIMessage[], tasks: ObservedSubagentTask[]) {
   const subagentTurnsInTrajectory = new Set<string>();
   for (const message of messages) {
     if (message.kind !== "trace" || !message.turnId) continue;
-    if (message.toolEvents?.some((ev) => ev.name === "subagent" || ev.name === "spawn")) {
+    if (message.toolEvents?.some((ev) => {
+      const name = toolEventName(ev);
+      return name === "subagent" || name === "spawn";
+    })) {
       subagentTurnsInTrajectory.add(message.turnId);
     }
   }
@@ -42,7 +46,10 @@ function groupResults(messages: UIMessage[], tasks: ObservedSubagentTask[]) {
   return byMessage;
 }
 
-export function SubagentThreadMessages(props: ComponentProps<typeof ThreadMessages>) {
+export function SubagentThreadMessages({
+  onActivityToggle,
+  ...props
+}: ComponentProps<typeof ThreadMessages> & { onActivityToggle?: () => void }) {
   const context = useSubagentTasks();
   const sessionKey = context?.sessionKey;
   const groups = useMemo(() => groupResults(props.messages, context?.tasks ?? []), [props.messages, context?.tasks]);
@@ -53,7 +60,7 @@ export function SubagentThreadMessages(props: ComponentProps<typeof ThreadMessag
   }
   const expanded = (results: ObservedSubagentTask[]) => results.some(task => archive.expanded.has(task.task_id));
   const toggle = (results: ObservedSubagentTask[]) => {
-    props.onActivityToggle?.();
+    onActivityToggle?.();
     setArchive(current => {
       const next = new Set(current.expanded);
       const close = results.some(task => current.expanded.has(task.task_id));

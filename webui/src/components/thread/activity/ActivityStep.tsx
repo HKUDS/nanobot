@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 
 export type ActivityStepTone = "neutral" | "active" | "success" | "error";
 
-export interface ActivityStepProps {
+interface ActivityStepProps {
   icon?: IconComponent;
   marker?: ReactNode;
   markerLabel?: string;
@@ -21,9 +21,7 @@ export interface ActivityStepProps {
   targetMono?: boolean;
   targetClassName?: string;
   detail?: string;
-  detailClassName?: string;
   aside?: ReactNode;
-  asideClassName?: string;
   tooltipContent?: ReactNode;
   ariaLabel?: string;
   active?: boolean;
@@ -32,8 +30,6 @@ export interface ActivityStepProps {
   className?: string;
   contentClassName?: string;
   labelClassName?: string;
-  markerClassName?: string;
-  trailing?: ReactNode;
   animateEnter?: boolean;
   enterDelay?: number;
   style?: CSSProperties;
@@ -49,9 +45,7 @@ export function ActivityStep({
   targetMono = false,
   targetClassName,
   detail,
-  detailClassName,
   aside,
-  asideClassName,
   tooltipContent,
   ariaLabel,
   active = false,
@@ -60,8 +54,6 @@ export function ActivityStep({
   className,
   contentClassName,
   labelClassName,
-  markerClassName,
-  trailing,
   animateEnter = false,
   enterDelay = 0,
   style,
@@ -97,7 +89,6 @@ export function ActivityStep({
               : active
                 ? "text-foreground/75"
                 : "text-muted-foreground/75",
-            markerClassName,
           )}
         >
           {Icon ? <Icon className="h-3.5 w-3.5" aria-hidden /> : null}
@@ -160,7 +151,6 @@ export function ActivityStep({
               className={cn(
                 "min-w-0 truncate font-normal text-muted-foreground/80",
                 target ? "shrink-0 text-[11.5px]" : "flex-1",
-                detailClassName,
               )}
             >
               {detail}
@@ -175,14 +165,12 @@ export function ActivityStep({
             className={cn(
               "shrink-0 text-[11px] font-normal tabular-nums",
               tone === "error" ? "text-destructive/[0.82]" : "text-muted-foreground/75",
-              asideClassName,
             )}
           >
             {aside}
           </span>
         </>
       ) : null}
-      {trailing}
     </div>
   );
 

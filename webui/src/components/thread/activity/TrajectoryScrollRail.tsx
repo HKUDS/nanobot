@@ -1,9 +1,10 @@
 import { useCallback, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
+import { branchCssColor, type BranchColorToken } from "./tool-event-utils";
 
 export interface TrajectoryMinimapMarker {
   id: string;
-  tone: "trunk" | "brand" | "teal" | "indigo" | "edit" | "error" | "stopped";
+  tone: "trunk" | "edit" | BranchColorToken;
   prominent?: boolean;
 }
 
@@ -16,22 +17,9 @@ interface TrajectoryScrollRailProps {
 }
 
 function markerColor(tone: TrajectoryMinimapMarker["tone"]): string {
-  switch (tone) {
-    case "brand":
-      return "var(--traj-branch-1)";
-    case "teal":
-      return "var(--traj-branch-2)";
-    case "indigo":
-      return "var(--traj-branch-3)";
-    case "edit":
-      return "var(--traj-edit)";
-    case "error":
-      return "var(--traj-error)";
-    case "stopped":
-      return "var(--traj-stopped)";
-    default:
-      return "var(--traj-muted)";
-  }
+  if (tone === "trunk") return "var(--traj-muted)";
+  if (tone === "edit") return "var(--traj-edit)";
+  return branchCssColor(tone);
 }
 
 /**

@@ -366,10 +366,10 @@ describe("ThreadViewport", () => {
     fireEvent.keyDown(disclosure, { key: " " });
     expect(takeUserControl).toHaveBeenCalledTimes(1);
 
-    for (const noHover of [true, false]) {
+    {
       resetViewportScenario();
       vi.spyOn(window, "matchMedia").mockImplementation(query => ({
-        matches: noHover && query === "(hover: none)", media: query, onchange: null,
+        matches: query === "(hover: none)", media: query, onchange: null,
         addEventListener: vi.fn(), removeEventListener: vi.fn(), addListener: vi.fn(), removeListener: vi.fn(), dispatchEvent: vi.fn(),
       }));
       const activityControl = vi.spyOn(ThreadMotionCoordinator.prototype, "takeUserControl");
@@ -386,13 +386,11 @@ describe("ThreadViewport", () => {
       const region = screen.getByTestId("thread-message-region");
       const activityDisclosure = within(region).getByRole("button", { name: "Worked" });
       expect(activityDisclosure).toHaveAttribute("data-thread-disclosure");
-      if (noHover) {
-        fireEvent.click(within(region).getByRole("button", { name: "Message actions" }));
-        const actions = screen.getByRole("dialog", { name: "Message actions" });
-        expect(region).not.toContainElement(actions);
-        expect(within(actions).queryByRole("button", { name: "Worked" })).not.toBeInTheDocument();
-        fireEvent.keyDown(actions, { key: "Escape" });
-      }
+      fireEvent.click(within(region).getByRole("button", { name: "Message actions" }));
+      const actions = screen.getByRole("dialog", { name: "Message actions" });
+      expect(region).not.toContainElement(actions);
+      expect(within(actions).queryByRole("button", { name: "Worked" })).not.toBeInTheDocument();
+      fireEvent.keyDown(actions, { key: "Escape" });
       activityControl.mockClear();
       fireEvent.pointerDown(activityDisclosure, { button: 0 });
       fireEvent.click(activityDisclosure);

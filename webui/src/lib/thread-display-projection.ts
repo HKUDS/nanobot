@@ -1,4 +1,4 @@
-import { projectActivityTimeline, type TurnUnit } from "@/lib/activity-timeline";
+import { projectActivityTimeline } from "@/lib/activity-timeline";
 import { isSystemCommandTurnId } from "@/lib/nanobot-client";
 import { scrubSubagentUiMessages } from "@/lib/subagent-channel-display";
 import type { UIMessage } from "@/lib/types";
@@ -56,36 +56,10 @@ export function projectWebuiThreadMessages(messages: UIMessage[]): UIMessage[] {
   return visible;
 }
 
-const filteredUnitLists = new WeakMap<TurnUnit[], TurnUnit[]>();
-
-function filterActivityUnit(
-  unit: Extract<TurnUnit, { type: "activity" }>,
-): Extract<TurnUnit, { type: "activity" }> {
-  // Subagent create/send/check lifecycle is now rendered natively as side branches
-  // inside the Reasoning Shell trajectory graph rather than stripped into a separate dock.
-  return unit;
-}
-
-/** Keep empty activity units as source anchors, but remove their redundant task content. */
-export function filterThreadDisplayUnits(units: TurnUnit[]): TurnUnit[] {
-  const cached = filteredUnitLists.get(units);
-  if (cached) return cached;
-  let changed = false;
-  const result = units.map((unit) => {
-    if (unit.type !== "activity") return unit;
-    const filtered = filterActivityUnit(unit);
-    if (filtered !== unit) changed = true;
-    return filtered;
-  });
-  const finalUnits = changed ? result : units;
-  filteredUnitLists.set(units, finalUnits);
-  return finalUnits;
-}
-
 /** Compare history admission, not replay identities, completion times or usage telemetry. */
 export function historyContentSnapshot(messages: UIMessage[], forkBoundaryMessageCount: number | null) {
   return { forkBoundary: forkBoundaryMessageCount !== null && forkBoundaryMessageCount > 0,
-    messages: filterThreadDisplayUnits(projectActivityTimeline(projectWebuiThreadMessages(messages)))
+    messages: projectActivityTimeline(projectWebuiThreadMessages(messages))
     .flatMap((unit) => unit.type === "message" ? [unit.message] : unit.messages)
     .map(({ role, kind, renderAs, sideChannel, activityKind, content, reasoning, images, media, traces,
       toolEvents, fileEdits, traceDetail, compaction, cliApps, mcpPresets, sessionMentions, sessionMessage }) =>

@@ -47,8 +47,7 @@ it.each(entrypoints)("keeps multiline search summaries single-line with full hov
   expect(detail).toHaveClass("min-w-0", "shrink", "truncate");
   expect(detail).not.toHaveClass("whitespace-pre-line");
   expect(detail.textContent).toBe(query);
-  expect(searchLabel).toHaveClass("truncate", "max-w-[52%]");
-  expect(searchLabel).not.toHaveClass("max-w-[70%]");
+  expect(searchLabel).toHaveClass("truncate");
 
   // Model truncation only; the browser check proves actual layout and available width.
   for (const text of [searchLabel, detail]) {
@@ -85,6 +84,4 @@ it.each(entrypoints)("does not reserve query width before a hosted search query 
   const activityLine = screen.getByTestId("activity-line");
   const label = within(activityLine).getByText("Searching web").parentElement!;
   expect(label).toHaveClass("flex-1");
-  expect(label).not.toHaveClass("max-w-[50%]");
-  expect(label).not.toHaveClass("max-w-[55%]");
 });

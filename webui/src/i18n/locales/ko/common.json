@@ -2338,8 +2338,6 @@
     },
     "activityStopped": "중지됨",
     "activityStoppedFor": "중지됨 {{duration}}",
-    "activityInterrupted": "중단됨",
-    "activityInterruptedFor": "중단됨 {{duration}}",
     "activitySummaryCommands_one": "명령 {{count}}개",
     "activitySummaryCommands_other": "명령 {{count}}개",
     "activitySummaryInspect_one": "조회 {{count}}회",
@@ -2347,11 +2345,7 @@
     "activitySummaryEdits_one": "파일 {{count}}개",
     "activitySummaryEdits_other": "파일 {{count}}개",
     "activitySummarySubagents_one": "하위 작업 {{count}}개",
-    "activitySummarySubagents_other": "하위 작업 {{count}}개",
-    "fileChangesTitle": "파일 {{count}}개 수정됨",
-    "fileChangesCount": "파일 {{count}}개 변경됨",
-    "expandAllDiffs": "모두 펼치기",
-    "collapseAllDiffs": "모두 접기"
+    "activitySummarySubagents_other": "하위 작업 {{count}}개"
   },
   "recovery": {
     "details": "자세히",

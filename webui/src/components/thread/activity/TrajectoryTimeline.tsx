@@ -1,33 +1,40 @@
 import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 
-import { capabilityInitials } from "@/components/CliAppMentionText";
 import { splitFilePath } from "@/components/FileReferenceChip";
 import { MarkdownText } from "@/components/MarkdownText";
+import { TaskElapsed } from "@/components/thread/SubagentTasks";
+import { useSubagentTasks } from "@/components/thread/subagent-tasks-context";
 import { DisclosureContent } from "@/components/ui/disclosure";
 import { formControlFocusClassName } from "@/components/ui/form-control";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { HoverHint } from "@/components/ui/tooltip";
-import { useLogoFallback } from "@/hooks/useLogoFallback";
-import { ArrowUpRight, Check, ChevronRight, Copy, ExternalLink, Terminal } from "@/icons";
-import { hasRenderableFileDiff } from "@/lib/file-diff";
+import { ArrowUpRight, Check, ChevronRight, Copy, ExternalLink } from "@/icons";
 import type { FileEditDisplayMode } from "@/lib/local-preferences";
-import { logoFallbackUrls } from "@/lib/provider-brand";
-import { isActiveSubagentTask, type ObservedSubagentTask } from "@/lib/subagent-tasks";
-import type { CliAppInfo, McpPresetInfo, SubagentTaskSnapshot, ToolProgressEvent } from "@/lib/types";
+import { isActiveSubagentTask } from "@/lib/subagent-tasks";
+import type { CliAppInfo, ToolProgressEvent } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 import { compactActivityPath, redactShellCommand } from "./activity-text";
+import { CliAppLogoMark } from "./CliAppLogoMark";
 import { DiffPair } from "./DiffPair";
 import { ExecSessionCommandsContext } from "./exec-session-context";
 import { describeExecSession, extractTerminalOutput, toolEventArguments } from "./exec-session-model";
-import { exceedsDiffLineLimit, FileDiffBody } from "./FileDiffDisclosure";
-import type { FileEditSummary } from "./FileEditRow";
+import { FileDiffBody, useFileDiffDisclosure } from "./FileDiffDisclosure";
+import { isCancelledNoNetEdit, type FileEditSummary } from "./FileEditRow";
 import { describeGenericToolRun, type GenericToolRunItem } from "./generic-tool-model";
 import { McpActivityIcon } from "./McpActivityIcon";
 import { describeMcpActivity } from "./mcp-activity-model";
 import { NanoSubagentIcon } from "./NanoSubagentIcon";
 import { compactReasoningPreview } from "./reasoning-preview";
+import {
+  branchCssColor,
+  formatBrandName,
+  formatCliArgs,
+  splitMcpToolName,
+  webFetchRowLabels,
+  type McpServer,
+} from "./tool-event-utils";
 import { describeTraceLine } from "./trace-activity-model";
 import {
   TrajectoryGraphRail,
@@ -37,14 +44,7 @@ import {
 import type { TrajectoryGraph, TrajectoryRow } from "./trajectory-graph-model";
 import { presentWebSearchAction } from "./web-search-model";
 
-type McpServer = Pick<McpPresetInfo, "icons"> & { display_name?: string };
-
-export interface TrajectorySubagentBinding {
-  tasks: ObservedSubagentTask[];
-  onOpenTask?: (task: SubagentTaskSnapshot, trigger: HTMLButtonElement) => void;
-  onStopTask?: (task: SubagentTaskSnapshot) => Promise<void>;
-  stoppingId?: string | null;
-}
+const TRAJECTORY_ROW_CLASS = "trajectory-row-line flex min-h-[26px] min-w-0 items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[12px] leading-5";
 
 interface TrajectoryTimelineProps {
   graph: TrajectoryGraph;
@@ -53,7 +53,6 @@ interface TrajectoryTimelineProps {
   hasBodyBelow: boolean;
   fileEditDisplayMode: FileEditDisplayMode;
   mcpPresetsByName: Map<string, McpServer>;
-  subagents?: TrajectorySubagentBinding;
   onOpenFilePreview?: (path: string) => void;
 }
 
@@ -64,7 +63,6 @@ export const TrajectoryTimeline = memo(function TrajectoryTimeline({
   hasBodyBelow,
   fileEditDisplayMode,
   mcpPresetsByName,
-  subagents,
   onOpenFilePreview,
 }: TrajectoryTimelineProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -83,7 +81,7 @@ export const TrajectoryTimeline = memo(function TrajectoryTimeline({
     const rowY: number[] = [];
     anchors.forEach((anchor) => {
       const idx = Number(anchor.dataset.trajectoryAnchor);
-      if (!Number.isFinite(idx)) return;
+      if (!Number.isFinite(idx) || idx < 0) return;
       rowY[idx] = offsetTopWithin(anchor, container) + anchor.offsetHeight / 2;
     });
     const height = rowsRef.current?.offsetHeight ?? container.offsetHeight;
@@ -150,7 +148,6 @@ export const TrajectoryTimeline = memo(function TrajectoryTimeline({
               active={active}
               fileEditDisplayMode={fileEditDisplayMode}
               mcpPresetsByName={mcpPresetsByName}
-              subagents={subagents}
               onOpenFilePreview={onOpenFilePreview}
               onLayoutChange={measure}
             />
@@ -194,7 +191,7 @@ export const PinnedFileCommitsRail = memo(function PinnedFileCommitsRail({
     branches: [],
     maxLane: 0,
     hasBranches: false,
-    stats: { commands: 0, inspects: 0, merges: 0, subagents: 0, edits: visibleEdits.length, totalAdded: 0, totalDeleted: 0, other: 0 },
+    stats: { commands: 0, inspects: 0, subagents: 0, edits: visibleEdits.length, totalAdded: 0, totalDeleted: 0, other: 0 },
   }), [visibleEdits, active]);
 
   if (!visibleEdits.length) return null;
@@ -225,13 +222,6 @@ function offsetTopWithin(element: HTMLElement, ancestor: HTMLElement): number {
 
 const EMPTY_MCP_MAP = new Map<string, McpServer>();
 
-function isCancelledNoNetEdit(edit: FileEditSummary): boolean {
-  const history = edit.history ?? [];
-  const successful = edit.status === "done" || history.some((entry) => entry.status === "done");
-  const hasStats = !edit.netUnavailable && !edit.binary && (successful || edit.status === "editing") && (edit.added > 0 || edit.deleted > 0);
-  return successful && !hasStats && !edit.binary && !edit.netUnavailable && !edit.diff && history.length > 1;
-}
-
 function CommitRowLine({
   anchorIndex,
   action,
@@ -242,10 +232,7 @@ function CommitRowLine({
   tooltip,
   active = false,
   error = false,
-  subtle = false,
   prefix,
-  trailing,
-  onClick,
 }: {
   anchorIndex: number;
   action: ReactNode;
@@ -256,10 +243,7 @@ function CommitRowLine({
   tooltip?: string;
   active?: boolean;
   error?: boolean;
-  subtle?: boolean;
   prefix?: ReactNode;
-  trailing?: ReactNode;
-  onClick?: () => void;
 }) {
   const textGroupRef = useRef<HTMLSpanElement>(null);
   const hasTarget = target !== undefined && target !== null && target !== "";
@@ -278,13 +262,9 @@ function CommitRowLine({
 
   const row = (
     <div
-      data-trajectory-anchor={anchorIndex}
+      data-trajectory-anchor={anchorIndex >= 0 ? anchorIndex : undefined}
       data-testid="activity-line"
-      onClick={onClick}
-      className={cn(
-        "trajectory-row-line flex min-h-[26px] min-w-0 items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[12px] leading-5",
-        onClick && "cursor-pointer",
-      )}
+      className={TRAJECTORY_ROW_CLASS}
     >
       {prefix ? (
         <span data-activity-marker="" className="inline-flex h-5 w-4 shrink-0 items-center justify-center">
@@ -300,11 +280,9 @@ function CommitRowLine({
             active && "streaming-text-sheen",
             error
               ? "text-destructive/85"
-              : subtle
-                ? "text-muted-foreground/80"
-                : primaryAction || !hasTarget
-                  ? "text-foreground/85"
-                  : "text-muted-foreground",
+              : primaryAction || !hasTarget
+                ? "text-foreground/85"
+                : "text-muted-foreground",
           )}
         >
           {action}
@@ -340,7 +318,6 @@ function CommitRowLine({
           </>
         ) : null}
       </span>
-      {trailing}
     </div>
   );
 
@@ -362,7 +339,6 @@ function TrajectoryRowItem({
   active,
   fileEditDisplayMode,
   mcpPresetsByName,
-  subagents,
   onOpenFilePreview,
   onLayoutChange,
 }: {
@@ -370,7 +346,6 @@ function TrajectoryRowItem({
   active: boolean;
   fileEditDisplayMode: FileEditDisplayMode;
   mcpPresetsByName: Map<string, McpServer>;
-  subagents?: TrajectorySubagentBinding;
   onOpenFilePreview?: (path: string) => void;
   onLayoutChange: () => void;
 }) {
@@ -404,7 +379,6 @@ function TrajectoryRowItem({
   }
 
   if (payload.type === "file-edit") {
-    if (isCancelledNoNetEdit(payload.edit)) return null;
     return (
       <TrajectoryFileEditRow
         anchorIndex={row.index}
@@ -425,7 +399,6 @@ function TrajectoryRowItem({
           row={row}
           items={payload.items}
           active={active}
-          subagents={subagents}
         />
       );
     }
@@ -561,19 +534,17 @@ function TrajectoryRowItem({
   }
 
   if (trace.url) {
-    const webActionLabel = trace.pageTitle
-      ? payload.status === "error"
-        ? t("message.agentActivity.readFailed")
-        : rowActive
-          ? t("message.agentActivity.reading")
-          : t("message.agentActivity.read")
-      : trace.label;
-    const webLinkText = trace.pageTitle || trace.detail || trace.host || trace.url;
+    const { action: webActionLabel, linkText: webLinkText } = webFetchRowLabels(
+      trace,
+      rowActive,
+      payload.status === "error",
+      t,
+    );
     return (
       <div
         data-trajectory-anchor={row.index}
         data-testid="activity-line"
-        className="trajectory-row-line flex min-h-[26px] min-w-0 items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[12px] leading-5"
+        className={TRAJECTORY_ROW_CLASS}
       >
         <span
           data-sheen-text={rowActive && trace.kind !== "done" ? webActionLabel : undefined}
@@ -892,60 +863,11 @@ function TrajectoryFileReadRow({
 }) {
   const { t } = useTranslation();
   const rowRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const popoverRef = useRef<HTMLDivElement>(null);
   const [rowWidth, setRowWidth] = useState(540);
   const [hoverOpen, setHoverOpen] = useState(false);
   const [pinnedOpen, setPinnedOpen] = useState(false);
   const popoverOpen = hoverOpen || pinnedOpen;
-  const [popoverPos, setPopoverPos] = useState<{ top: number; left: number; placeAbove: boolean } | null>(null);
   const closeTimerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    if (!pinnedOpen) return;
-    const onPointerDown = (event: PointerEvent) => {
-      const target = event.target as Node | null;
-      if (triggerRef.current?.contains(target) || popoverRef.current?.contains(target)) return;
-      setPinnedOpen(false);
-      setHoverOpen(false);
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setPinnedOpen(false);
-        setHoverOpen(false);
-      }
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [pinnedOpen]);
-
-  useLayoutEffect(() => {
-    if (!popoverOpen || !triggerRef.current) return;
-    const updatePosition = () => {
-      const rect = triggerRef.current?.getBoundingClientRect();
-      if (!rect) return;
-      const cardWidth = Math.min(288, window.innerWidth - 24);
-      const left = Math.max(12, Math.min(rect.left, window.innerWidth - cardWidth - 12));
-      const spaceBelow = window.innerHeight - rect.bottom;
-      const placeAbove = spaceBelow < 240 && rect.top > spaceBelow;
-      setPopoverPos({
-        top: placeAbove ? rect.top - 6 : rect.bottom + 6,
-        left,
-        placeAbove,
-      });
-    };
-    updatePosition();
-    window.addEventListener("scroll", updatePosition, true);
-    window.addEventListener("resize", updatePosition);
-    return () => {
-      window.removeEventListener("scroll", updatePosition, true);
-      window.removeEventListener("resize", updatePosition);
-    };
-  }, [popoverOpen]);
 
   useLayoutEffect(() => {
     const el = rowRef.current;
@@ -991,7 +913,7 @@ function TrajectoryFileReadRow({
         ref={rowRef}
         data-trajectory-anchor={anchorIndex}
         data-testid="activity-line"
-        className="trajectory-row-line flex min-h-[26px] min-w-0 items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[12px] leading-5"
+        className={TRAJECTORY_ROW_CLASS}
       >
         <span
           data-sheen-text={isRunning ? presentation.label : undefined}
@@ -1038,7 +960,7 @@ function TrajectoryFileReadRow({
     );
   }
 
-  // Multi-file: fit as many compact filenames as fit cleanly on one line; condense overflow into "+N" hover card
+  // Multi-file: fit as many compact filenames as fit cleanly on one line; condense overflow into "+N" popover
   const budgetPx = Math.max(200, rowWidth - 96);
   let usedPx = 0;
   let visibleCount = 0;
@@ -1079,7 +1001,7 @@ function TrajectoryFileReadRow({
       ref={rowRef}
       data-trajectory-anchor={anchorIndex}
       data-testid="activity-line"
-      className="trajectory-row-line relative flex min-h-[26px] min-w-0 items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[12px] leading-5"
+      className={cn(TRAJECTORY_ROW_CLASS, "relative")}
     >
       <span
         data-sheen-text={isRunning ? presentation.label : undefined}
@@ -1115,78 +1037,67 @@ function TrajectoryFileReadRow({
           </HoverHint>
         ))}
         {hiddenCount > 0 ? (
-          <div
-            className="relative shrink-0"
-            onMouseEnter={openHover}
-            onMouseLeave={scheduleCloseHover}
+          <Popover
+            open={popoverOpen}
+            onOpenChange={(next) => {
+              if (!next) {
+                closePopover();
+              } else {
+                setPinnedOpen(true);
+                setHoverOpen(true);
+              }
+            }}
           >
-            <button
-              ref={triggerRef}
-              type="button"
-              data-testid="trajectory-multifile-overflow"
-              aria-expanded={popoverOpen}
-              onClick={() => {
-                if (pinnedOpen) {
-                  closePopover();
-                } else {
-                  setPinnedOpen(true);
-                  setHoverOpen(true);
-                }
-              }}
-              onFocus={openHover}
-              onBlur={scheduleCloseHover}
-              className="rounded-full bg-foreground/[0.06] px-1.5 py-px font-mono text-[11px] font-medium leading-4 text-muted-foreground transition-colors hover:bg-foreground/[0.11] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                data-testid="trajectory-multifile-overflow"
+                onMouseEnter={openHover}
+                onMouseLeave={scheduleCloseHover}
+                onFocus={openHover}
+                onBlur={scheduleCloseHover}
+                className="shrink-0 rounded-full bg-foreground/[0.06] px-1.5 py-px font-mono text-[11px] font-medium leading-4 text-muted-foreground transition-colors hover:bg-foreground/[0.11] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {t("message.agentActivity.moreFiles", { count: hiddenCount, defaultValue: "+{{count}}" })}
+              </button>
+            </PopoverTrigger>
+            <PopoverContent
+              align="start"
+              sideOffset={6}
+              data-testid="trajectory-multifile-popover"
+              onMouseEnter={openHover}
+              onMouseLeave={scheduleCloseHover}
+              onOpenAutoFocus={(event) => event.preventDefault()}
+              className="w-72 max-w-[min(22rem,calc(100vw-1.5rem))] p-1.5"
             >
-              {t("message.agentActivity.moreFiles", { count: hiddenCount, defaultValue: "+{{count}}" })}
-            </button>
-            {popoverOpen && popoverPos && typeof document !== "undefined"
-              ? createPortal(
-                  <div
-                    ref={popoverRef}
-                    role="dialog"
-                    data-testid="trajectory-multifile-popover"
-                    onMouseEnter={openHover}
-                    onMouseLeave={scheduleCloseHover}
-                    style={{
-                      position: "fixed",
-                      left: popoverPos.left,
-                      top: popoverPos.top,
-                      transform: popoverPos.placeAbove ? "translateY(-100%)" : undefined,
-                      zIndex: 60,
+              <div className="px-2 py-1 text-[11px] font-medium text-muted-foreground">
+                {t("message.agentActivity.filesReadTitle", { count: files.length, defaultValue: "{{count}} files read" })}
+              </div>
+              <div className="trajectory-scrollport max-h-52 overflow-y-auto">
+                {files.map((file) => (
+                  <button
+                    key={file.fullPath}
+                    type="button"
+                    onClick={() => {
+                      onOpenFilePreview?.(file.fullPath);
+                      closePopover();
                     }}
-                    className="trajectory-filelist-popover w-72 max-w-[min(22rem,calc(100vw-1.5rem))] p-1.5"
+                    className="flex w-full min-w-0 items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left font-mono text-[11.5px] transition-colors hover:bg-accent"
                   >
-                    <div className="px-2 py-1 text-[11px] font-medium text-muted-foreground">
-                      {t("message.agentActivity.filesReadTitle", { count: files.length, defaultValue: "{{count}} files read" })}
-                    </div>
-                    <div className="trajectory-scrollport max-h-52 overflow-y-auto">
-                      {files.map((file) => (
-                        <button
-                          key={file.fullPath}
-                          type="button"
-                          onClick={() => {
-                            onOpenFilePreview?.(file.fullPath);
-                            closePopover();
-                          }}
-                          className="flex w-full min-w-0 items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left font-mono text-[11.5px] transition-colors hover:bg-accent"
-                        >
-                          <span className="flex min-w-0 flex-1 flex-col">
-                            <span className="truncate font-medium leading-4 text-foreground/90">{file.name}</span>
-                            {file.directory ? (
-                              <span className="truncate text-[10.5px] leading-3.5 text-muted-foreground/65">{file.directory}</span>
-                            ) : null}
-                          </span>
-                          {onOpenFilePreview ? (
-                            <ExternalLink className="h-3 w-3 shrink-0 text-muted-foreground/50" aria-hidden />
-                          ) : null}
-                        </button>
-                      ))}
-                    </div>
-                  </div>,
-                  document.body,
-                )
-              : null}
-          </div>
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="truncate font-medium leading-4 text-foreground/90">{file.name}</span>
+                      {file.directory ? (
+                        <span className="truncate text-[10.5px] leading-3.5 text-muted-foreground/65">{file.directory}</span>
+                      ) : null}
+                    </span>
+                    {onOpenFilePreview ? (
+                      <ExternalLink className="h-3 w-3 shrink-0 text-muted-foreground/50" aria-hidden />
+                    ) : null}
+                  </button>
+                ))}
+              </div>
+            </PopoverContent>
+          </Popover>
         ) : null}
       </div>
     </div>
@@ -1265,7 +1176,7 @@ function TrajectoryMiniTerminalRow({
   return (
     <div className="min-w-0">
       <div
-        data-trajectory-anchor={anchorIndex}
+        data-trajectory-anchor={anchorIndex >= 0 ? anchorIndex : undefined}
         data-testid="activity-line"
         data-trajectory-command=""
         data-thread-disclosure={canExpand ? "" : undefined}
@@ -1281,7 +1192,8 @@ function TrajectoryMiniTerminalRow({
           }
         } : undefined}
         className={cn(
-          "trajectory-row-line group/term flex min-h-[26px] min-w-0 items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[12px] leading-5",
+          TRAJECTORY_ROW_CLASS,
+          "group/term",
           canExpand && "cursor-pointer",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         )}
@@ -1474,48 +1386,45 @@ function TrajectorySubagentRow({
   row,
   items,
   active,
-  subagents,
 }: {
   anchorIndex: number;
   row: TrajectoryRow;
   items: GenericToolRunItem[];
   active: boolean;
-  subagents?: TrajectorySubagentBinding;
 }) {
   const { t } = useTranslation();
-  const buttonRef = useRef<HTMLButtonElement>(null);
+  const subagents = useSubagentTasks();
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
 
   const presentation = describeGenericToolRun(items, t);
   const labelText = row.subagentLabel || presentation.detail;
   const matchedTask = useMemo(() => {
-    if (!subagents?.tasks.length || !labelText) return undefined;
-    return subagents.tasks.find((task) => task.label === labelText)
-      ?? subagents.tasks.find((task) => task.label.includes(labelText) || labelText.includes(task.label));
+    const tasks = subagents?.tasks ?? [];
+    if (!tasks.length || !labelText) return undefined;
+    return tasks.find((task) => task.label === labelText)
+      ?? tasks.find((task) => task.label.includes(labelText) || labelText.includes(task.label));
   }, [subagents?.tasks, labelText]);
 
   const taskRunning = matchedTask ? isActiveSubagentTask(matchedTask) : (active && presentation.status === "running");
   const isError = presentation.status === "error" || matchedTask?.state === "error";
-  const canOpenSheet = Boolean(matchedTask && subagents?.onOpenTask);
+  const canOpenSheet = Boolean(matchedTask && subagents?.open);
+
+  const setTriggerRef = useCallback((node: HTMLButtonElement | null) => {
+    if (matchedTask) subagents?.register(`trajectory:${matchedTask.task_id}`, node, buttonRef.current);
+    buttonRef.current = node;
+  }, [matchedTask, subagents]);
 
   const handleRowClick = () => {
     if (canOpenSheet && matchedTask && buttonRef.current) {
-      subagents?.onOpenTask?.(matchedTask, buttonRef.current);
+      subagents?.open(matchedTask, buttonRef.current);
     }
   };
-
-  const elapsedLabel = matchedTask && matchedTask.elapsed_seconds > 0
-    ? `${Math.round(matchedTask.elapsed_seconds)}s`
-    : undefined;
 
   const branchTint = isError
     ? "var(--traj-error)"
     : row.status === "stopped"
       ? "var(--traj-stopped)"
-      : (row.branchColor ?? row.mergeColor) === "teal"
-        ? "var(--traj-branch-2)"
-        : (row.branchColor ?? row.mergeColor) === "indigo"
-          ? "var(--traj-branch-3)"
-          : "var(--traj-branch-1)";
+      : branchCssColor(row.branchColor ?? row.mergeColor ?? "brand");
 
   const accessibleTitle = [
     presentation.label,
@@ -1563,9 +1472,9 @@ function TrajectorySubagentRow({
           {presentation.label}
         </span>
       )}
-      {elapsedLabel ? (
+      {matchedTask && (taskRunning || matchedTask.elapsed_seconds > 0) ? (
         <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground/70">
-          {elapsedLabel}
+          <TaskElapsed task={matchedTask} />
         </span>
       ) : null}
     </>
@@ -1575,17 +1484,18 @@ function TrajectorySubagentRow({
     <div
       data-trajectory-anchor={anchorIndex}
       data-testid="trajectory-subagent-row"
-      className="trajectory-row-line group/sub flex min-h-[26px] min-w-0 items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[12px] leading-5"
+      className={cn(TRAJECTORY_ROW_CLASS, "group/sub")}
     >
       {canOpenSheet ? (
         <HoverHint
           content={accessibleTitle}
           enabled={Boolean(accessibleTitle)}
-          triggerRef={buttonRef}
+          triggerRef={setTriggerRef}
         >
           <button
             type="button"
             data-subagent-id={matchedTask?.task_id}
+            data-subagent-surface="activity"
             aria-label={accessibleTitle || undefined}
             onClick={handleRowClick}
             className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -1607,13 +1517,13 @@ function TrajectorySubagentRow({
         </HoverHint>
       )}
 
-      {matchedTask && taskRunning && subagents?.onStopTask ? (
+      {matchedTask && taskRunning && subagents?.stop ? (
         <button
           type="button"
           disabled={subagents.stoppingId === matchedTask.task_id}
           onClick={(event) => {
             event.stopPropagation();
-            void subagents.onStopTask?.(matchedTask);
+            void subagents.stop(matchedTask);
           }}
           className="shrink-0 rounded-full bg-foreground/[0.06] px-2 py-px text-[11px] font-medium text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
         >
@@ -1638,35 +1548,12 @@ function TrajectoryFileEditRow({
   onLayoutChange: () => void;
 }) {
   const { t } = useTranslation();
-  const id = useId();
-  const [choice, setChoice] = useState<{ mode: FileEditDisplayMode; open: boolean }>();
-  const [closing, setClosing] = useState(false);
-  const release = useCallback(() => {
-    setClosing(false);
-    requestAnimationFrame(onLayoutChange);
-  }, [onLayoutChange]);
-
   const path = edit.absolute_path || edit.path;
   const editing = edit.status === "editing";
   const history = edit.history ?? [];
   const successful = edit.status === "done" || history.some((entry) => entry.status === "done");
   const diff = successful && !edit.netUnavailable && !edit.binary ? edit.diff : undefined;
-  const available = displayMode !== "summary" && hasRenderableFileDiff(diff);
-  const large = useMemo(
-    () => displayMode === "diff" && !!diff?.text && (diff.truncated || exceedsDiffLineLimit(diff.text)),
-    [displayMode, diff?.text, diff?.truncated],
-  );
-  const startsCollapsed = displayMode === "collapsed_diff" || large;
-  if (available && choice?.mode !== displayMode) {
-    setChoice({ mode: displayMode, open: !startsCollapsed });
-  }
-  const open = available && choice?.open === true;
-  const toggle = () => {
-    if (!available) return;
-    setClosing(open);
-    setChoice({ mode: displayMode, open: !open });
-    requestAnimationFrame(onLayoutChange);
-  };
+  const { id, available, open, closing, toggle, release } = useFileDiffDisclosure(diff, displayMode, onLayoutChange);
 
   const hasStats = !edit.netUnavailable && !edit.binary && (successful || editing) && (edit.added > 0 || edit.deleted > 0);
   const { directory, name } = splitFilePath(edit.path);
@@ -1700,7 +1587,8 @@ function TrajectoryFileEditRow({
           }
         } : undefined}
         className={cn(
-          "trajectory-row-line group/file-commit flex min-h-[26px] min-w-0 items-center gap-2 rounded-md px-1.5 py-0.5 text-[12px] leading-5",
+          TRAJECTORY_ROW_CLASS,
+          "group/file-commit gap-2",
           (available || (onOpenFilePreview && edit.path)) && "cursor-pointer",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         )}
@@ -1824,20 +1712,14 @@ function TrajectoryCliRow({
   active: boolean;
 }) {
   const { t } = useTranslation();
-  const formattedArgs = compactActivityPath(
-    redactShellCommand([...(json ? ["--json"] : []), ...args].map((a) => (/\s/.test(a) ? JSON.stringify(a) : a)).join(" ")),
-  );
+  const formattedArgs = compactActivityPath(redactShellCommand(formatCliArgs(args, json)));
   const failed = status === "error";
   const rowActive = active && status === "running";
-  const color = failed ? "hsl(var(--destructive))" : app?.brand_color || "var(--content-link)";
-  const logoUrls = useMemo(() => logoFallbackUrls(app?.logo_url), [app?.logo_url]);
-  const { logoUrl, onLogoError, onLogoLoad } = useLogoFallback(logoUrls);
-  const displayName = app?.display_name || formatBrandDisplayName(name);
+  const displayName = app?.display_name || formatBrandName(name);
   const label = t(
     `message.${failed ? "cliActivityFailedOne" : rowActive ? "cliActivityRunningOne" : "cliActivityRanOne"}`,
     { name: displayName },
   );
-  const showMonogram = !logoUrl && Boolean(app);
 
   return (
     <CommitRowLine
@@ -1848,28 +1730,7 @@ function TrajectoryCliRow({
       primaryAction
       active={rowActive}
       error={failed}
-      prefix={(
-        <span
-          data-testid={`activity-cli-logo-${name.toLowerCase()}`}
-          className={cn(
-            "grid h-4 w-4 shrink-0 place-items-center overflow-hidden rounded-mark",
-            showMonogram
-              ? "text-[7px] font-semibold text-white"
-              : failed
-                ? "text-destructive/85"
-                : "text-muted-foreground",
-            rowActive && "animate-pulse motion-reduce:animate-none",
-          )}
-          style={{ backgroundColor: showMonogram ? color : "transparent" }}
-          aria-hidden
-        >
-          {logoUrl ? (
-            <img src={logoUrl} alt="" className="h-full w-full object-contain" onLoad={onLogoLoad} onError={onLogoError} />
-          ) : app ? capabilityInitials(app).slice(0, 2) : (
-            <Terminal className="h-3.5 w-3.5" aria-hidden />
-          )}
-        </span>
-      )}
+      prefix={<CliAppLogoMark name={name} app={app} active={rowActive} failed={failed} />}
     />
   );
 }
@@ -1892,20 +1753,8 @@ function TrajectoryMcpRow({
   const { t } = useTranslation();
   const failed = status === "error";
   const rowActive = active && status === "running";
-  const qualified = toolName.slice(4);
-  let split = qualified.lastIndexOf("_");
-  while (!presets.has(qualified.slice(0, split)) && split > qualified.indexOf("_")) {
-    split = qualified.lastIndexOf("_", split - 1);
-  }
-  const name = qualified.slice(0, split);
-  const preset = presets.get(name);
-  const displayName = preset?.display_name || formatBrandDisplayName(name);
-  const activity = describeMcpActivity(
-    qualified.slice(split + 1),
-    args,
-    failed ? "error" : rowActive ? "running" : "done",
-    t,
-  );
+  const { serverName, toolShortName, preset, displayName } = splitMcpToolName(toolName, presets);
+  const activity = describeMcpActivity(toolShortName, args, failed ? "error" : rowActive ? "running" : "done", t);
   return (
     <CommitRowLine
       anchorIndex={anchorIndex}
@@ -1914,23 +1763,7 @@ function TrajectoryMcpRow({
       aside={displayName}
       active={rowActive}
       error={failed}
-      prefix={<McpActivityIcon name={name} icons={preset?.icons} />}
+      prefix={<McpActivityIcon name={serverName} icons={preset?.icons} />}
     />
   );
-}
-
-const BRAND_DISPLAY_OVERRIDES: Record<string, string> = {
-  github: "GitHub",
-  gitlab: "GitLab",
-  openai: "OpenAI",
-};
-
-function formatBrandDisplayName(name: string): string {
-  const override = BRAND_DISPLAY_OVERRIDES[name.toLowerCase()];
-  if (override) return override;
-  return name
-    .split(/[-_]/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ") || name;
 }

@@ -9,7 +9,6 @@
     --sample-night: hsl(240 3% 19%);
     --content-link: #207781;
     --content-link-hover: #1b636e;
-    --web-activity-link-hover: #164f58;
     --usage-series-first: #ef8e30;
     --usage-series-second: #646ca4;
     --mcp-badge-bg: #e8e8f3;
@@ -96,7 +95,6 @@
     color-scheme: dark;
     --content-link: #91d6de;
     --content-link-hover: #d9ebe9;
-    --web-activity-link-hover: var(--content-link-hover);
     --mcp-badge-bg: rgb(100 108 164 / 0.2);
     --mcp-badge-fg: #c6c9e4;
     --background: 0 0% 19%;

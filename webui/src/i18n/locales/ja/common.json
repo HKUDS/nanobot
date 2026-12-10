@@ -2338,8 +2338,6 @@
     },
     "activityStopped": "停止",
     "activityStoppedFor": "停止 {{duration}}",
-    "activityInterrupted": "中断",
-    "activityInterruptedFor": "中断 {{duration}}",
     "activitySummaryCommands_one": "コマンド {{count}} 件",
     "activitySummaryCommands_other": "コマンド {{count}} 件",
     "activitySummaryInspect_one": "参照 {{count}} 件",
@@ -2347,11 +2345,7 @@
     "activitySummaryEdits_one": "ファイル {{count}} 件",
     "activitySummaryEdits_other": "ファイル {{count}} 件",
     "activitySummarySubagents_one": "サブタスク {{count}} 件",
-    "activitySummarySubagents_other": "サブタスク {{count}} 件",
-    "fileChangesTitle": "{{count}} 件のファイルを変更",
-    "fileChangesCount": "{{count}} 件のファイルを変更",
-    "expandAllDiffs": "すべて展開",
-    "collapseAllDiffs": "すべて折りたたむ"
+    "activitySummarySubagents_other": "サブタスク {{count}} 件"
   },
   "recovery": {
     "details": "詳細",
