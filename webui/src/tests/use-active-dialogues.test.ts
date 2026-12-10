@@ -32,7 +32,7 @@ function host() {
 const key = (id: string) => `websocket:${id}`;
 const row = (id: string, sequence: number, fields: Partial<ActiveDialogueRow> = {}): ActiveDialogueRow => ({
   key: key(id), sequence, viewed_until_ms: 0, active_until_ms: 0,
-  queued: false, unread: false, running: false, recovery: false, ...fields,
+  queued: false, unread: false, running: false, recovery: false, pinned: false, ...fields,
 });
 function broadcastTo(...hosts: ReturnType<typeof host>[]) {
   return (...rows: ActiveDialogueRow[]) => act(() => {
@@ -51,7 +51,7 @@ function mount(client: NanobotClient, initialProps: Omit<Parameters<typeof useAc
   return renderHook(props => {
     const feed = useDialogueFeed(client);
     const rows = useActiveDialogues(client, { ...props, feed });
-    return { rows, recordView: feed.recordView, keys: rows.map(r => r.key) };
+    return { rows, recordView: feed.recordView, togglePin: feed.togglePin, keys: rows.map(r => r.key) };
   }, { initialProps });
 }
 const initial = { temporary: [], archived: empty, deleting: empty, updatedChatIds: empty, visible: empty, catalog: catalog() };
@@ -198,4 +198,58 @@ it("counts a private live turn completion and expires it without any shared stat
   expect(shell.result.current.rows).toEqual([]);
   expect(a.socket.intents).toEqual([]);
   expect(stored()).toEqual(before);
+});
+
+it("keeps pinned durable topics alive past expiry above temporary chats and emits pin intents", async () => {
+  vi.useFakeTimers();
+  const a = host();
+  const local = { ...initial, temporary: [candidate("private")], catalog: catalog("stay", "ttl", "late") };
+  const shell = mount(a.client, local);
+  const broadcast = broadcastTo(a);
+  const created = a.client.newTemporaryChat();
+  const request = a.socket.sent.find(f => f.type === "new_temporary_chat")!;
+  a.socket.receive({ event: "attached", chat_id: "private", temporary: true, request_id: request.request_id });
+  await created;
+
+  const now = Date.now();
+  broadcast(
+    row("stay", 1, { viewed_until_ms: now + 500, pinned: false }),
+    row("ttl", 2, { viewed_until_ms: now + 500, pinned: false }),
+  );
+  act(() => shell.result.current.recordView(key("private"), true));
+  act(() => shell.result.current.togglePin(key("stay"), true));
+  act(() => shell.result.current.togglePin(key("private"), true));
+  expect(a.socket.intents).toEqual([{ type: "update_active_dialogue", key: key("stay"), pinned: true }]);
+  expect(shell.result.current.rows.find(r => r.key === key("private"))?.pinnable).toBe(false);
+  expect(shell.result.current.rows.find(r => r.key === key("stay"))?.pinnable).toBe(true);
+
+  // Gateway broadcasts pinned row first with running status, then idle, then overnight past TTL.
+  broadcast(
+    row("stay", 1, { viewed_until_ms: now + 500, running: true, pinned: true }),
+    row("ttl", 2, { viewed_until_ms: now + 500, pinned: false }),
+    row("late", 3, { viewed_until_ms: now + 1000, pinned: false }),
+  );
+  expect(shell.result.current.keys).toEqual([key("stay"), key("ttl"), key("private"), key("late")]);
+  expect(shell.result.current.rows[0]).toMatchObject({ key: key("stay"), reason: "running", pinned: true });
+
+  broadcast(
+    row("stay", 1, { viewed_until_ms: now + 500, pinned: true }),
+    row("ttl", 2, { viewed_until_ms: now + 500, pinned: false }),
+  );
+  expect(shell.result.current.rows.map(r => [r.key, r.reason, r.pinned])).toEqual([
+    [key("stay"), "pinned", true],
+    [key("ttl"), "viewed", false],
+    [key("private"), "viewed", false],
+  ]);
+
+  // Past the 8h window: unpinned ttl and private expire, while pinned stay remains.
+  act(() => vi.advanceTimersByTime(RECENT_VIEW_MS + 1000));
+  expect(shell.result.current.rows.map(r => [r.key, r.reason, r.pinned])).toEqual([
+    [key("stay"), "pinned", true],
+  ]);
+
+  act(() => shell.result.current.togglePin(key("stay"), false));
+  expect(a.socket.intents.at(-1)).toEqual({ type: "update_active_dialogue", key: key("stay"), pinned: false });
+  broadcast();
+  expect(shell.result.current.rows).toEqual([]);
 });

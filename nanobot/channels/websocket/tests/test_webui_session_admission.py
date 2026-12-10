@@ -392,20 +392,32 @@ async def test_active_dialogues_access_ordering(
             assert changed == await take(second, 'active_dialogues')
             assert changed['rows'][0]['sequence'] == admission['rows'][0]['sequence']
             assert changed['rows'][0]['queued']
+            assert changed['rows'][0]['pinned'] is False
             await command(second, 'update_active_dialogue', key=key, queued=True)
             await command(second, 'get_active_dialogues')
             assert await take(second, 'active_dialogues') == changed
+            await command(first, 'update_active_dialogue', key=key, pinned='yes')
+            assert (await take(first, 'error'))['detail'] == 'invalid_active_dialogue'
+            await command(first, 'update_active_dialogue', key=key, pinned=True)
+            pinned = await take(first, 'active_dialogues')
+            assert pinned == await take(second, 'active_dialogues')
+            assert pinned['rows'][0]['sequence'] == admission['rows'][0]['sequence']
+            assert pinned['rows'][0]['pinned'] is True
             await command(first, 'new_temporary_chat')
             temporary = await take(first, 'attached')
             await runtime.sessions.state.update_metadata('websocket:private', {'session_type': 'subagent'}, create_if_missing=True)
             for foreign in ['websocket:missing', 'websocket:private', f"websocket:{temporary['chat_id']}"]:
                 await command(second, 'update_active_dialogue', key=foreign, viewed=True)
                 assert (await take(second, 'error'))['detail'] == 'active_dialogue_unavailable'
+                await command(second, 'update_active_dialogue', key=foreign, pinned=True)
+                assert (await take(second, 'error'))['detail'] == 'active_dialogue_unavailable'
             await command(first, 'webui_request', request_id='archive', action='sessions.archive',
                           payload={'keys': [key], 'archived': True})
             assert (await take(first, 'webui_response'))['ok']
             assert (await take(second, 'active_dialogues'))['rows'] == []
             await command(second, 'update_active_dialogue', key=key, viewed=True)
+            assert (await take(second, 'error'))['detail'] == 'active_dialogue_unavailable'
+            await command(second, 'update_active_dialogue', key=key, pinned=True)
             assert (await take(second, 'error'))['detail'] == 'active_dialogue_unavailable'
             assert not generic.sent
         finally:
@@ -455,6 +467,40 @@ async def test_active_dialogues_restart_and_expiry(tmp_path: Path, monkeypatch: 
             now += panel.VIEW_MS - 60_000
             await feed.command(client, {'type': 'update_active_dialogue', 'key': a, 'viewed': True})
             assert [row['key'] for row in events[-1]] == [b, a]
+
+            # Pinning moves a topic ahead of unpinned rows without changing its sequence,
+            # persists across restart, survives overnight TTL expiry, and clears on unpin.
+            await feed.command(client, {'type': 'update_active_dialogue', 'key': a, 'pinned': True})
+            assert [(row['key'], row['pinned']) for row in events[-1]] == [(a, True), (b, False)]
+            a_seq = events[-1][0]['sequence']
+            await feed.command(client, {'type': 'update_active_dialogue', 'key': a, 'pinned': False})
+            assert [(row['key'], row['pinned']) for row in events[-1]] == [(b, False), (a, False)]
+            assert events[-1][1]['sequence'] == a_seq
+            await feed.command(client, {'type': 'update_active_dialogue', 'key': a, 'pinned': True})
+            assert [(row['key'], row['pinned']) for row in events[-1]] == [(a, True), (b, False)]
+
+            now += panel.VIEW_MS * 2  # Overnight (16h): unpinned b expires, pinned a stays.
+            feed = restart()
+            await feed.command(client, {'type': 'get_active_dialogues'})
+            assert [(row['key'], row['pinned']) for row in events[-1]] == [(a, True)]
+
+            # New admissions still get strictly higher sequence numbers even when a pinned row is first.
+            await feed.command(client, {'type': 'update_active_dialogue', 'key': b, 'viewed': True})
+            assert [(row['key'], row['pinned']) for row in events[-1]] == [(a, True), (b, False)]
+            assert events[-1][1]['sequence'] > events[-1][0]['sequence']
+
+            # Unpinning an expired overnight topic removes it immediately.
+            await feed.command(client, {'type': 'update_active_dialogue', 'key': a, 'pinned': False})
+            assert [(row['key'], row['pinned']) for row in events[-1]] == [(b, False)]
+
+            # Legacy persisted slots without "pinned" load cleanly as pinned=False.
+            legacy = json.loads(path.read_text(encoding='utf-8'))
+            for slot in legacy:
+                slot.pop('pinned', None)
+            path.write_text(json.dumps(legacy), encoding='utf-8')
+            feed = restart()
+            await feed.command(client, {'type': 'get_active_dialogues'})
+            assert [(row['key'], row['pinned']) for row in events[-1]] == [(b, False)]
 
 
 _TELEGRAM_CHAT = "-100123"

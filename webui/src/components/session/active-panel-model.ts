@@ -7,7 +7,7 @@ export type PointerPoint = { x: number; y: number };
 export type SubmenuGraceIntent = { groupId: string; side: SubmenuSide; area: readonly PointerPoint[] };
 
 export const ACTIVE_DIALOGUE_STATUSES: readonly ActiveDialogueStatus[] = [
-  "recovery", "running", "queued", "updated", "recent", "viewed",
+  "recovery", "running", "queued", "updated", "pinned", "recent", "viewed",
 ];
 export const NO_PROJECT_KEY = "";
 

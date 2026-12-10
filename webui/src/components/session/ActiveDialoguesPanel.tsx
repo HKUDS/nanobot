@@ -1,8 +1,9 @@
 import {
-  useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
+  Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
   type KeyboardEvent, type MutableRefObject, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
+import { motion } from "motion/react";
 import {
   Check, ChevronLeft, ChevronRight, Columns2, ConversationIcon, ErrorTaskIcon, Eye,
   GripVertical, GroupByIcon, ListFilter, Pin, PinOff, QueuedTaskIcon, WorkspaceIcon,
@@ -26,7 +27,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { HoverHint } from "@/components/ui/hover-hint";
 import { LoadingRing } from "@/components/ui/loading-ring";
-import { RollingNumber, SlideSwap } from "@/components/ui/motion-primitives";
+import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
+import { RollingNumber, SlideSwap, useMotionAllowed } from "@/components/ui/motion-primitives";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useHasOpenSidebarPanel } from "@/components/ui/sidebar-panel";
 import type { ActiveDialogue } from "@/hooks/use-active-dialogues";
@@ -48,12 +50,13 @@ export interface ActiveDialoguesPanelProps {
   visibleKeys?: ReadonlySet<string>;
   allowAutoPin?: boolean;
   onSelectSession(key: string): void;
+  onTogglePinTopic?(key: string, pinned: boolean): void;
   onOpenOverview?: () => void;
   onPinnedChange?: (pinned: boolean) => void;
   mobile: boolean;
 }
 
-type Actions = Pick<ActiveDialoguesPanelProps, "items" | "activeKey" | "visibleKeys" | "onSelectSession" | "onOpenOverview">;
+type Actions = Pick<ActiveDialoguesPanelProps, "items" | "activeKey" | "visibleKeys" | "onSelectSession" | "onTogglePinTopic" | "onOpenOverview">;
 type ToolbarMenuKind = "group" | "filter" | null;
 type ViewControls = {
   allItems: readonly ActiveDialogue[];
@@ -95,19 +98,87 @@ function StatusSymbol({ reason }: { reason: ActiveDialogueStatus }) {
       </svg>
     );
   }
+  if (reason === "pinned") return <Pin className="h-3.5 w-3.5 text-muted-foreground/75" aria-hidden />;
   if (reason === "recent") return <ConversationIcon className="h-3.5 w-3.5 text-muted-foreground/75" aria-hidden />;
   return <Eye className="h-3.5 w-3.5 text-muted-foreground/65" aria-hidden />;
 }
 
 function StatusGlyph({ reason }: { reason: ActiveDialogue["reason"] }) {
   const { t } = useTranslation();
-  if (reason === "recent" || reason === "viewed") return null;
+  if (reason === "pinned" || reason === "recent" || reason === "viewed") return null;
   const label = t(`chat.activePanel.${reason}`);
   return (
     <HoverHint content={label} side="left">
       <span role="img" aria-label={label} className="inline-flex h-4 w-4 shrink-0 items-center justify-center">
         <StatusSymbol reason={reason} />
       </span>
+    </HoverHint>
+  );
+}
+
+function TopicPinButton({
+  topicKey,
+  pinned,
+  mobile,
+  tabIndex,
+  onToggle,
+}: {
+  topicKey: string;
+  pinned: boolean;
+  mobile: boolean;
+  tabIndex?: 0;
+  onToggle(): void;
+}) {
+  const { t } = useTranslation();
+  const motionAllowed = useMotionAllowed();
+  const interacted = useRef(false);
+  const label = t(pinned ? "chat.activePanel.unpinTopic" : "chat.activePanel.pinTopic");
+  const icon = (
+    <Pin
+      size={12.5}
+      fill={pinned ? "currentColor" : "none"}
+      className="transition-colors duration-150"
+      aria-hidden
+    />
+  );
+  return (
+    <HoverHint content={label} side="left" enabled={!mobile}>
+      <button
+        type="button"
+        tabIndex={tabIndex}
+        data-active-dialogue-pin=""
+        data-testid={`active-dialogue-pin-${topicKey}`}
+        aria-label={label}
+        aria-pressed={pinned}
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation();
+          interacted.current = true;
+          onToggle();
+        }}
+        className={cn(
+          "host-no-drag absolute end-1 top-1/2 inline-flex -translate-y-1/2 shrink-0 items-center justify-center rounded-control transition-[opacity,color,background-color] duration-150 motion-reduce:transition-none focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          mobile ? "h-7 w-7" : "h-6 w-6",
+          pinned
+            ? "text-foreground/60 hover:bg-foreground/[0.08] hover:text-foreground"
+            : cn(
+              "text-muted-foreground/55 hover:bg-foreground/[0.08] hover:text-foreground",
+              !mobile && "media-hover:opacity-0 media-hover:group-hover/row:opacity-100 media-hover:group-focus-within/row:opacity-100",
+            ),
+        )}
+      >
+        {motionAllowed ? (
+          <motion.span
+            key={pinned ? "pinned" : "unpinned"}
+            initial={interacted.current ? { scale: pinned ? 0.65 : 0.85 } : false}
+            animate={{ scale: 1 }}
+            transition={MOTION_SPRINGS.bouncy}
+            className="inline-flex items-center justify-center"
+          >
+            {icon}
+          </motion.span>
+        ) : icon}
+      </button>
     </HoverHint>
   );
 }
@@ -274,10 +345,11 @@ function ToolbarControls({ controls, tabIndex, mobile = false, showGroupBy = tru
 }
 
 const REASON_PRIORITY: Record<ActiveDialogue["reason"], number> = {
-  recovery: 5,
-  running: 4,
-  queued: 3,
-  updated: 2,
+  recovery: 6,
+  running: 5,
+  queued: 4,
+  updated: 3,
+  pinned: 2,
   recent: 1,
   viewed: 0,
 };
@@ -329,6 +401,7 @@ function GroupCascadingRow({
   activeKey,
   visibleKeys,
   onSelectSession,
+  onTogglePinTopic,
   tabIndex,
   mobile,
   suspendSubmenus = false,
@@ -337,6 +410,7 @@ function GroupCascadingRow({
   activeKey?: string | null;
   visibleKeys?: ReadonlySet<string>;
   onSelectSession(key: string): void;
+  onTogglePinTopic?(key: string, pinned: boolean): void;
   tabIndex?: 0;
   mobile: boolean;
   suspendSubmenus?: boolean;
@@ -363,36 +437,58 @@ function GroupCascadingRow({
   const activeChild = entry.items.find((item) => item.key === activeKey);
   const isVisible = entry.items.some((item) => Boolean(visibleKeys?.has(item.key)));
   const isActive = Boolean(activeChild);
+  const hasPinned = entry.items.some((item) => Boolean(item.pinned));
   const targetKey = activeChild?.key ?? anchor.key;
   const paneCountLabel = t("workbench.paneCount", { count: entry.items.length });
 
   const renderChildButton = (child: ActiveDialogue) => {
     const childActive = activeKey !== undefined ? child.key === activeKey : false;
     const childVisible = Boolean(visibleKeys?.has(child.key));
+    const childPinned = Boolean(child.pinned);
+    const canPin = Boolean(onTogglePinTopic) && child.pinnable !== false;
     return (
-      <button
-        key={child.key}
-        type="button"
-        aria-current={childActive ? "page" : undefined}
-        data-pane-state={childActive ? "active" : childVisible ? "visible" : undefined}
-        className={cn(
-          "host-no-drag flex min-h-8 w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-start text-[13px] leading-[1.35] transition-colors hover:bg-foreground/[0.055] focus-visible:bg-foreground/[0.06] focus-visible:outline-none",
-          childActive ? "bg-foreground/[0.06] font-medium text-foreground" : "text-foreground/80 hover:text-foreground",
-        )}
-        onClick={() => {
-          setOpen(false);
-          onSelectSession(child.key);
-        }}
-      >
-        {child.handle ? (
-          <SessionHandleLabel id={child.handle.id} className="max-w-20 shrink-0 truncate font-mono text-[11px] font-normal">
-            @{child.handle.name}
-          </SessionHandleLabel>
+      <div key={child.key} className="group/row relative">
+        <button
+          type="button"
+          data-active-dialogue-item=""
+          aria-current={childActive ? "page" : undefined}
+          data-pane-state={childActive ? "active" : childVisible ? "visible" : undefined}
+          data-pinned={childPinned ? "true" : undefined}
+          className={cn(
+            "host-no-drag flex min-h-8 w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-start text-[13px] leading-[1.35] transition-colors focus-visible:bg-foreground/[0.06] focus-visible:outline-none",
+            canPin ? (mobile ? "pe-9" : "pe-8") : childPinned && "pe-8",
+            childActive
+              ? "bg-foreground/[0.06] font-medium text-foreground"
+              : "text-foreground/80 group-hover/row:bg-foreground/[0.055] group-hover/row:text-foreground",
+          )}
+          onClick={() => {
+            setOpen(false);
+            onSelectSession(child.key);
+          }}
+        >
+          {child.handle ? (
+            <SessionHandleLabel id={child.handle.id} className="max-w-20 shrink-0 truncate font-mono text-[11px] font-normal">
+              @{child.handle.name}
+            </SessionHandleLabel>
+          ) : null}
+          <span className="min-w-0 flex-1 truncate">{child.title}</span>
+          <StatusGlyph reason={child.reason} />
+          {childActive ? <Check className="h-3.5 w-3.5 shrink-0 text-foreground/85" aria-hidden /> : null}
+        </button>
+        {canPin ? (
+          <TopicPinButton
+            topicKey={child.key}
+            pinned={childPinned}
+            mobile={mobile}
+            tabIndex={tabIndex}
+            onToggle={() => onTogglePinTopic?.(child.key, !childPinned)}
+          />
+        ) : childPinned ? (
+          <span className="pointer-events-none absolute end-2 top-1/2 inline-flex h-4 w-4 -translate-y-1/2 items-center justify-center text-foreground/55" aria-hidden>
+            <Pin size={12.5} fill="currentColor" aria-hidden />
+          </span>
         ) : null}
-        <span className="min-w-0 flex-1 truncate">{child.title}</span>
-        <StatusGlyph reason={child.reason} />
-        {childActive ? <Check className="h-3.5 w-3.5 shrink-0 text-foreground/85" aria-hidden /> : null}
-      </button>
+      </div>
     );
   };
 
@@ -406,6 +502,7 @@ function GroupCascadingRow({
           <button
             type="button"
             tabIndex={tabIndex}
+            data-active-dialogue-item=""
             aria-current={isActive ? "page" : undefined}
             data-pane-state={isActive ? "active" : isVisible ? "visible" : undefined}
             className="host-no-drag flex min-w-0 flex-1 items-center justify-between gap-2 rounded-control px-2.5 py-1.5 text-start focus-visible:outline-none"
@@ -420,7 +517,10 @@ function GroupCascadingRow({
                 <span>{paneCountLabel}</span>
               </span>
             </span>
-            <StatusGlyph reason={entry.reason} />
+            <span className="flex shrink-0 items-center gap-1.5">
+              {hasPinned && <Pin size={12} fill="currentColor" className="shrink-0 text-foreground/55" aria-hidden />}
+              <StatusGlyph reason={entry.reason} />
+            </span>
           </button>
           <button
             type="button"
@@ -446,6 +546,7 @@ function GroupCascadingRow({
           <button
             type="button"
             tabIndex={tabIndex}
+            data-active-dialogue-item=""
             data-testid={`active-dialogue-group-${entry.tabKey}`}
             aria-current={isActive ? "page" : undefined}
             data-pane-state={isActive ? "active" : isVisible ? "visible" : undefined}
@@ -488,6 +589,7 @@ function GroupCascadingRow({
               </span>
             </span>
             <span className="flex shrink-0 items-center gap-1">
+              {hasPinned && <Pin size={12} fill="currentColor" className="shrink-0 text-foreground/55" aria-hidden />}
               <StatusGlyph reason={entry.reason} />
               <ChevronRight className="h-3.5 w-3.5 text-muted-foreground/65 transition-transform duration-150 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-safe:group-hover/row:translate-x-0.5 motion-reduce:transition-none" aria-hidden />
             </span>
@@ -527,68 +629,97 @@ function GroupCascadingRow({
 type ListProps = Actions & { tabIndex?: 0; mobile?: boolean };
 
 function PanelEntries({
-  items, activeKey, visibleKeys, onSelectSession, tabIndex, mobile = false,
+  items, activeKey, visibleKeys, onSelectSession, onTogglePinTopic, tabIndex, mobile = false,
   hideProject = false, hideStatus = false, foldSplitGroups = true, splitTabKeys, suspendSubmenus = false,
 }: ListProps & { hideProject?: boolean; hideStatus?: boolean; foldSplitGroups?: boolean; splitTabKeys?: ReadonlySet<string>; suspendSubmenus?: boolean }) {
   const entries = useMemo(
     () => (foldSplitGroups ? groupActiveDialogues(items) : items.map((item): PanelEntry => ({ kind: "single", item }))),
     [foldSplitGroups, items],
   );
+  const isEntryPinned = (entry: PanelEntry) =>
+    entry.kind === "group" ? entry.items.some((item) => Boolean(item.pinned)) : Boolean(entry.item.pinned);
   return <>
-    {entries.map((entry) => {
+    {entries.map((entry, index) => {
+      const showPinSeparator = index > 0 && isEntryPinned(entries[index - 1]) && !isEntryPinned(entry);
       if (entry.kind === "group") {
         return (
-          <GroupCascadingRow
-            key={entry.tabKey}
-            entry={entry}
-            activeKey={activeKey}
-            visibleKeys={visibleKeys}
-            onSelectSession={onSelectSession}
-            tabIndex={tabIndex}
-            mobile={mobile}
-            suspendSubmenus={suspendSubmenus}
-          />
+          <Fragment key={entry.tabKey}>
+            {showPinSeparator && <li role="separator" aria-hidden="true" className="!my-1 mx-2 border-t border-foreground/[0.07]" />}
+            <GroupCascadingRow
+              entry={entry}
+              activeKey={activeKey}
+              visibleKeys={visibleKeys}
+              onSelectSession={onSelectSession}
+              onTogglePinTopic={onTogglePinTopic}
+              tabIndex={tabIndex}
+              mobile={mobile}
+              suspendSubmenus={suspendSubmenus}
+            />
+          </Fragment>
         );
       }
       const { key, title, handle, projectName, reason, workbenchTabKey } = entry.item;
+      const pinned = Boolean(entry.item.pinned);
+      const canPin = Boolean(onTogglePinTopic) && entry.item.pinnable !== false;
       const isVisible = Boolean(visibleKeys?.has(key));
       const isActive = activeKey !== undefined
         ? key === activeKey
         : isVisible && visibleKeys?.size === 1;
       const inSplit = Boolean(!foldSplitGroups && workbenchTabKey && splitTabKeys?.has(workbenchTabKey));
       const hasMeta = Boolean((!hideProject && projectName) || handle || inSplit);
-      return <li key={key}>
-        <button
-          type="button"
-          tabIndex={tabIndex}
-          aria-current={isActive ? "page" : undefined}
-          data-pane-state={isActive ? "active" : isVisible ? "visible" : undefined}
-          className={cn(
-            panelRow,
-            isActive ? "bg-foreground/[0.06] text-foreground" : "text-foreground/85 hover:text-foreground",
-          )}
-          onClick={() => onSelectSession(key)}
-        >
-          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span
-              className={cn(
-                "block truncate text-[13px] leading-[1.35]",
-                isActive ? "font-medium text-foreground" : "font-normal",
-              )}
-            >
-              {title}
-            </span>
-            {hasMeta && (
-              <span className="flex min-w-0 items-center gap-2 text-[11.5px] leading-[1.3] text-muted-foreground/65">
-                {inSplit && <Columns2 className={cn("h-3 w-3 shrink-0", metaEmphasis)} aria-hidden />}
-                {!hideProject && projectName && <span className={cn("min-w-0 truncate", metaEmphasis)}>{projectName}</span>}
-                {handle && <SessionHandleLabel id={handle.id} className="shrink-0 font-normal">@{handle.name}</SessionHandleLabel>}
-              </span>
+      return <Fragment key={key}>
+        {showPinSeparator && <li role="separator" aria-hidden="true" className="!my-1 mx-2 border-t border-foreground/[0.07]" />}
+        <li className="group/row relative">
+          <button
+            type="button"
+            tabIndex={tabIndex}
+            data-active-dialogue-item=""
+            aria-current={isActive ? "page" : undefined}
+            data-pane-state={isActive ? "active" : isVisible ? "visible" : undefined}
+            data-pinned={pinned ? "true" : undefined}
+            className={cn(
+              panelRow,
+              canPin ? (mobile ? "pe-9" : "pe-8") : pinned && "pe-8",
+              isActive
+                ? "bg-foreground/[0.06] text-foreground"
+                : "text-foreground/85 group-hover/row:bg-foreground/[0.045] group-hover/row:text-foreground",
             )}
-          </span>
-          {!hideStatus && <StatusGlyph reason={reason} />}
-        </button>
-      </li>;
+            onClick={() => onSelectSession(key)}
+          >
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span
+                className={cn(
+                  "block truncate text-[13px] leading-[1.35]",
+                  isActive ? "font-medium text-foreground" : "font-normal",
+                )}
+              >
+                {title}
+              </span>
+              {hasMeta && (
+                <span className="flex min-w-0 items-center gap-2 text-[11.5px] leading-[1.3] text-muted-foreground/65">
+                  {inSplit && <Columns2 className={cn("h-3 w-3 shrink-0", metaEmphasis)} aria-hidden />}
+                  {!hideProject && projectName && <span className={cn("min-w-0 truncate", metaEmphasis)}>{projectName}</span>}
+                  {handle && <SessionHandleLabel id={handle.id} className="shrink-0 font-normal">@{handle.name}</SessionHandleLabel>}
+                </span>
+              )}
+            </span>
+            {!hideStatus && <StatusGlyph reason={reason} />}
+          </button>
+          {canPin ? (
+            <TopicPinButton
+              topicKey={key}
+              pinned={pinned}
+              mobile={mobile}
+              tabIndex={tabIndex}
+              onToggle={() => onTogglePinTopic?.(key, !pinned)}
+            />
+          ) : pinned ? (
+            <span className="pointer-events-none absolute end-2 top-1/2 inline-flex h-4 w-4 -translate-y-1/2 items-center justify-center text-foreground/55" aria-hidden>
+              <Pin size={12.5} fill="currentColor" aria-hidden />
+            </span>
+          ) : null}
+        </li>
+      </Fragment>;
     })}
   </>;
 }
@@ -736,11 +867,12 @@ function useDimensionSubmenu(controls: ViewControls) {
 }
 
 function DimensionGroupCascadingRow({
-  group, menu, activeKey, visibleKeys, splitTabKeys, onSelectSession, tabIndex, onAdoptPreview, alignedToGrip = false,
+  group, menu, activeKey, visibleKeys, splitTabKeys, onSelectSession, onTogglePinTopic, tabIndex, onAdoptPreview, alignedToGrip = false,
 }: {
   group: ActiveDialogueGroup; menu: ReturnType<typeof useDimensionSubmenu>;
   activeKey?: string | null; visibleKeys?: ReadonlySet<string>; splitTabKeys: ReadonlySet<string>;
-  onSelectSession(key: string): void; tabIndex?: 0; onAdoptPreview?: () => void; alignedToGrip?: boolean;
+  onSelectSession(key: string): void; onTogglePinTopic?(key: string, pinned: boolean): void;
+  tabIndex?: 0; onAdoptPreview?: () => void; alignedToGrip?: boolean;
 }) {
   const open = menu.openGroup?.id === group.id;
   const pinnedOpen = open && Boolean(menu.openGroup?.pinnedOpen);
@@ -758,7 +890,7 @@ function DimensionGroupCascadingRow({
     if (e.key === "ArrowLeft" || e.key === "Escape") {
       e.preventDefault(); e.stopPropagation(); returnFocusRef.current = true; menu.closeNow(group.id);
     } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      const buttons = Array.from(listRef.current?.querySelectorAll<HTMLButtonElement>("button") ?? []);
+      const buttons = Array.from(listRef.current?.querySelectorAll<HTMLButtonElement>("button[data-active-dialogue-item]") ?? []);
       if (!buttons.length) return;
       e.preventDefault();
       const i = buttons.indexOf(document.activeElement as HTMLButtonElement);
@@ -807,6 +939,7 @@ function DimensionGroupCascadingRow({
           <ul ref={listRef} aria-label={group.label} className={cn("max-h-[min(22rem,calc(100dvh-2rem))] space-y-0.5", hiddenScroll)}>
             <PanelEntries items={group.items} activeKey={activeKey} visibleKeys={visibleKeys}
               onSelectSession={(key) => { menu.closeNow(group.id); onSelectSession(key); }}
+              onTogglePinTopic={onTogglePinTopic}
               tabIndex={tabIndex} mobile={false} hideProject={group.kind === "project"} hideStatus={group.kind === "status"}
               foldSplitGroups={false} splitTabKeys={splitTabKeys} />
           </ul>
@@ -838,6 +971,12 @@ function PanelList({ controls, mobileGroupId, onSelectMobileGroup, alignedToGrip
   const activeMobileGroup = mobile && controls.groupBy !== "none" && mobileGroupId
     ? controls.groups.find((g) => g.id === mobileGroupId) ?? null : null;
   const isFilteredEmpty = controls.allItems.length > 0 && controls.filteredItems.length === 0 && countActiveFilters(controls.filter) > 0;
+  const handleTogglePinTopic = props.onTogglePinTopic
+    ? (key: string, pinned: boolean) => {
+      controls.onAdoptPreview?.();
+      props.onTogglePinTopic?.(key, pinned);
+    }
+    : undefined;
 
   return <>
     <ul aria-label={activeMobileGroup?.label} className={cn(
@@ -847,9 +986,9 @@ function PanelList({ controls, mobileGroupId, onSelectMobileGroup, alignedToGrip
       toolbarMenuOpen && "pointer-events-none",
     )}>
       {controls.groupBy === "none" ? (
-        <PanelEntries {...props} items={controls.filteredItems} mobile={mobile} suspendSubmenus={toolbarMenuOpen} />
+        <PanelEntries {...props} items={controls.filteredItems} onTogglePinTopic={handleTogglePinTopic} mobile={mobile} suspendSubmenus={toolbarMenuOpen} />
       ) : activeMobileGroup ? (
-        <PanelEntries {...props} items={activeMobileGroup.items} mobile={mobile}
+        <PanelEntries {...props} items={activeMobileGroup.items} onTogglePinTopic={handleTogglePinTopic} mobile={mobile}
           hideProject={activeMobileGroup.kind === "project"} hideStatus={activeMobileGroup.kind === "status"}
           foldSplitGroups={false} splitTabKeys={controls.splitTabKeys} />
       ) : mobile ? (
@@ -872,7 +1011,7 @@ function PanelList({ controls, mobileGroupId, onSelectMobileGroup, alignedToGrip
       ) : (
         controls.groups.map((group) => (
           <DimensionGroupCascadingRow key={group.id} group={group} menu={menu} activeKey={activeKey} visibleKeys={visibleKeys}
-            splitTabKeys={controls.splitTabKeys} onSelectSession={props.onSelectSession} tabIndex={tabIndex}
+            splitTabKeys={controls.splitTabKeys} onSelectSession={props.onSelectSession} onTogglePinTopic={handleTogglePinTopic} tabIndex={tabIndex}
             onAdoptPreview={controls.onAdoptPreview} alignedToGrip={alignedToGrip} />
         ))
       )}
@@ -942,7 +1081,7 @@ function FloatingPanel({ position, onMove, onUnpin, gripRef, controls, ...action
   );
 }
 
-export function ActiveDialoguesPanel({ items, activeKey, visibleKeys, allowAutoPin = true, onSelectSession, onOpenOverview, onPinnedChange, mobile }: ActiveDialoguesPanelProps) {
+export function ActiveDialoguesPanel({ items, activeKey, visibleKeys, allowAutoPin = true, onSelectSession, onTogglePinTopic, onOpenOverview, onPinnedChange, mobile }: ActiveDialoguesPanelProps) {
   const { t } = useTranslation();
   const [prefs, setPrefs] = useState(readPanelPreferences);
   const [filter, setFilter] = useState<ActiveDialogueFilter>(EMPTY_ACTIVE_DIALOGUE_FILTER);
@@ -1022,7 +1161,7 @@ export function ActiveDialoguesPanel({ items, activeKey, visibleKeys, allowAutoP
   useLiquidGlass(triggerRef, { rim: "along", refract: true, enabled: triggerVisible });
 
   if (pinned) return <FloatingPanel controls={controls} position={prefs.position} onMove={position => save({ ...prefs, position })}
-    onUnpin={togglePin} gripRef={gripRef} items={items} activeKey={activeKey} visibleKeys={visibleKeys} onSelectSession={onSelectSession} onOpenOverview={onOpenOverview} />;
+    onUnpin={togglePin} gripRef={gripRef} items={items} activeKey={activeKey} visibleKeys={visibleKeys} onSelectSession={onSelectSession} onTogglePinTopic={onTogglePinTopic} onOpenOverview={onOpenOverview} />;
   if (!items.length && !open) return null;
   const count = t("chat.activePanel.count", { count: items.length });
   const reasons = new Set(items.map(item => item.reason));
@@ -1044,6 +1183,7 @@ export function ActiveDialoguesPanel({ items, activeKey, visibleKeys, allowAutoP
   const list = <PanelList controls={controls} items={items} activeKey={activeKey} visibleKeys={visibleKeys} mobile={mobile}
     mobileGroupId={mobileGroupId} onSelectMobileGroup={setMobileGroupId} tabIndex={mobile ? undefined : 0}
     onSelectSession={key => { setOpen(false); onSelectSession(key); }}
+    onTogglePinTopic={onTogglePinTopic}
     onOpenOverview={onOpenOverview ? () => { setOpen(false); onOpenOverview(); } : undefined} />;
 
   if (mobile) {

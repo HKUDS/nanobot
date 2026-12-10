@@ -655,7 +655,7 @@ function Shell({
   }, [temporaryChatIds, threadMessageCache, filePreviewStore, draftStore]);
 
   const dialogueFeed = useDialogueFeed(client);
-  const { recordView } = dialogueFeed;
+  const { recordView, togglePin: toggleActiveDialoguePin } = dialogueFeed;
   const recordRouteView = useCallback((route: ShellRoute) => {
     if (route.view === "chat" && route.activeKey && !archivedPaneKeys.has(route.activeKey)) {
       recordView(route.activeKey, Boolean(route.temporary || temporarySessionsRef.current[route.activeKey]));
@@ -2181,6 +2181,7 @@ function Shell({
           overviewScope={overviewScope}
           onBackToChat={managingConnections ? () => remoteConnections?.closeManagement() : onBackToChat}
           onSelectSession={onSelectChat}
+          onTogglePinActiveDialogue={toggleActiveDialoguePin}
           onDetachPane={onDetachActiveWorkbenchPane}
           onCloseTemporaryChat={onCloseTemporaryChat}
           onRequestRename={onRequestRename}

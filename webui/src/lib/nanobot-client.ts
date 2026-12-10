@@ -96,7 +96,8 @@ function validDialogueRow(row: ActiveDialogueRow): boolean {
     && Number.isSafeInteger(row.viewed_until_ms) && row.viewed_until_ms >= 0
     && Number.isSafeInteger(row.active_until_ms) && row.active_until_ms >= 0
     && typeof row.queued === "boolean" && typeof row.unread === "boolean"
-    && typeof row.running === "boolean" && typeof row.recovery === "boolean";
+    && typeof row.running === "boolean" && typeof row.recovery === "boolean"
+    && typeof row.pinned === "boolean";
 }
 
 type SystemCommandReply = Extract<InboundEvent, { event: "message" }> | undefined;

@@ -78,6 +78,14 @@ async function openActiveTopics(page: Page, width = 1440, sessionTitles: readonl
       const command = JSON.parse(String(raw));
       commands.push(command);
       if (command.type === "get_active_dialogues") ws.send(snapshot());
+      else if (command.type === "update_active_dialogue" && typeof command.pinned === "boolean") {
+        const target = rows.find(r => r.key === command.key);
+        if (target) {
+          target.pinned = command.pinned;
+          rows.sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.sequence - b.sequence);
+          ws.send(snapshot());
+        }
+      }
     });
   });
   await page.goto("/#/chat/websocket%3Atopic-0");
@@ -93,6 +101,7 @@ async function openActiveTopics(page: Page, width = 1440, sessionTitles: readonl
       recovery: false,
       viewed_until_ms: 0,
       active_until_ms: 0,
+      pinned: false,
       ...sessions[i].seedRow,
       ...override,
     });
@@ -288,7 +297,8 @@ test("fades the bottom edge only while more topics are below it", async ({ page 
   await expect(list).toHaveCSS("mask-image", "none");
 
   for (let i = 2; i < names.length; i++) start(i);
-  await expect(list.getByRole("button")).toHaveCount(names.length);
+  const topicButtons = list.locator("button[data-active-dialogue-item]");
+  await expect(topicButtons).toHaveCount(names.length);
   await expect(list).toHaveCSS("mask-image", /linear-gradient/);
   await panel.evaluate(node => Promise.all(node.getAnimations().map(a => a.finished)).then(() => {}));
   const footerTop = (await footer.boundingBox())!.y;
@@ -296,7 +306,7 @@ test("fades the bottom edge only while more topics are below it", async ({ page 
   await page.mouse.wheel(0, 100);
   await expect.poll(() => list.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
   await expect(list).toHaveCSS("mask-image", /linear-gradient/);
-  await list.getByRole("button").last().focus();
+  await topicButtons.last().focus();
   await expect(list).toHaveCSS("mask-image", "none");
   expect((await footer.boundingBox())!.y).toBeCloseTo(footerTop, 0);
 
@@ -695,4 +705,57 @@ test("keeps pinned liquid glass above underlying pane text throughout session an
   expect(midShell.opacity).toBeGreaterThan(0.5);
   expect(midShellLuma).toBeGreaterThanOrEqual(140);
   expect(midShellLuma).toBeLessThan(245);
+});
+
+test("pins an overnight topic to the top across the 8-hour TTL and filters/groups by Pinned", async ({ page }) => {
+  await page.clock.install({ time: new Date("2026-12-10T10:00:00Z") });
+  const baseNow = Date.parse("2026-12-10T10:00:00Z");
+  const eightHours = 8 * 3_600_000;
+  const seed: SeedSession[] = [
+    { title: "Quick scratch", handle: "quick", row: { running: false, viewed_until_ms: baseNow + eightHours } },
+    { title: "Overnight bug fix", project: { path: "/demo/nanobot", name: "nanobot" }, handle: "tira", row: { running: false, viewed_until_ms: baseNow + eightHours } },
+  ];
+  const { commands } = await openActiveTopics(page, 1440, seed);
+  const panel = page.getByRole("region", { name: "Active topics" });
+  const topicRows = panel.locator("button[data-active-dialogue-item]");
+  await expect(topicRows).toHaveCount(2);
+  await expect(topicRows.nth(0)).toContainText("Quick scratch");
+  await expect(topicRows.nth(1)).toContainText("Overnight bug fix");
+
+  // Hover row -> click Pin topic -> moves to top with separator and filled pin.
+  await topicRows.nth(1).hover();
+  const pinBug = panel.getByTestId("active-dialogue-pin-websocket:topic-1");
+  await pinBug.hover();
+  await expect(page.getByRole("tooltip", { name: "Pin topic" })).toBeVisible();
+  await pinBug.click();
+  await expect.poll(() => commands).toContainEqual({ type: "update_active_dialogue", key: "websocket:topic-1", pinned: true });
+  await expect(topicRows.nth(0)).toContainText("Overnight bug fix");
+  await expect(topicRows.nth(1)).toContainText("Quick scratch");
+  await expect(panel.locator('li[role="separator"]')).toHaveCount(1);
+  await expect(pinBug).toHaveAttribute("aria-pressed", "true");
+  await expect(pinBug).toHaveAttribute("aria-label", "Unpin topic");
+
+  // Filter menu lists Pinned status and narrows to the pinned topic.
+  await panel.getByTestId("active-dialogues-filter-trigger").click();
+  const filterMenu = page.getByTestId("active-dialogues-filter-menu");
+  const pinnedCheckbox = filterMenu.getByRole("group", { name: "Status" }).getByRole("checkbox", { name: /Pinned/ });
+  await expect(pinnedCheckbox).toBeVisible();
+  await pinnedCheckbox.click();
+  await page.keyboard.press("Escape");
+  await expect(topicRows).toHaveCount(1);
+  await expect(topicRows.first()).toContainText("Overnight bug fix");
+  await panel.getByTestId("active-dialogues-filter-trigger").click();
+  await filterMenu.getByRole("button", { name: "Clear filters" }).click();
+  await page.keyboard.press("Escape");
+
+  // Fast-forward 9 hours (past 8h TTL): Quick scratch expires, Overnight bug fix remains.
+  await page.clock.fastForward("09:00:00");
+  await expect(topicRows).toHaveCount(1);
+  await expect(topicRows.first()).toContainText("Overnight bug fix");
+  await expect(panel.locator('li[role="separator"]')).toHaveCount(0);
+
+  // Unpinning the expired overnight topic removes it cleanly.
+  await pinBug.click();
+  await expect.poll(() => commands).toContainEqual({ type: "update_active_dialogue", key: "websocket:topic-1", pinned: false });
+  await expect(panel).toHaveCount(0);
 });
