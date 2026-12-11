@@ -10,9 +10,11 @@ from unittest.mock import AsyncMock
 import pytest
 
 from nanobot.agent.runner import AgentRunResult
+from nanobot.agent.tools.context import current_request_context
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.runtime_events import RuntimeModelChanged
 from nanobot.command.results import message_text
+from nanobot.cron.bound_runner import run_bound_cron_job
 from nanobot.cron.service import CronService
 from nanobot.cron.types import CronSchedule
 from nanobot.execution import processes
@@ -750,3 +752,145 @@ async def test_cron_and_local_trigger_maintenance_pause(loop_factory, tmp_path):
             if worker is not None:
                 worker.cancel()
                 await asyncio.gather(worker, return_exceptions=True)
+
+
+async def test_deleted_session_during_automation_does_not_deadlock_cron_triggers_or_maintenance(
+    loop_factory, tmp_path,
+):
+    # 1. Deleting a bound cron session mid-turn must not stall CronService or agent.maintenance().
+    cron_dir = tmp_path / "cron_deleted_session"
+    cron_dir.mkdir()
+    async with _make_agent(loop_factory) as agent:
+        dead_key = "websocket:cron-deleted"
+        healthy_key = "websocket:cron-healthy"
+        await agent.sessions.state.get(dead_key)
+        await agent.sessions.state.get(healthy_key)
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def chat_cron(*args, **kwargs):
+            if current_request_context().session_key == dead_key:
+                started.set()
+                await release.wait()
+                return LLMResponse(content="stale cron reply")
+            return LLMResponse(content="healthy cron reply")
+
+        agent.provider.chat_stream_with_retry.side_effect = chat_cron
+        cron = CronService(
+            cron_dir / "cron/jobs.json",
+            lambda job: run_bound_cron_job(job, agent=agent, cron=cron),
+            admission=agent.bus.admission,
+        )
+        await cron.start()
+        dead_job = cron.add_job(
+            name="deleted-session-job",
+            schedule=CronSchedule(kind="every", every_ms=3600000),
+            message="work on deleted session",
+            session_key=dead_key,
+            origin_channel="websocket",
+            origin_chat_id="cron-deleted",
+        )
+        try:
+            dead_job.state.next_run_at_ms = 1
+            cron._save_store()
+            cron._arm_timer()
+
+            await asyncio.wait_for(started.wait(), timeout=5)
+            with pytest.raises(RuntimeBusyError):
+                with agent.maintenance():
+                    pytest.fail("active cron turn was missed")
+            # Schedule a follow-up job due on the next tick without manually re-arming:
+            # only _run_timer's finally -> _arm_timer() can fire it after dead_job settles.
+            healthy_job = cron.add_job(
+                name="healthy-session-job",
+                schedule=CronSchedule(kind="every", every_ms=3600000),
+                message="work on healthy session",
+                session_key=healthy_key,
+                origin_channel="websocket",
+                origin_chat_id="cron-healthy",
+            )
+            healthy_job.state.next_run_at_ms = 1
+            cron._save_store()
+
+            assert await agent.sessions.state.delete(dead_key)
+            release.set()
+
+            async with asyncio.timeout(5):
+                while (
+                    cron.get_job(dead_job.id).state.last_status != "error"
+                    or cron.get_job(healthy_job.id).state.last_status != "ok"
+                ):
+                    await asyncio.sleep(0.01)
+
+            await settle(agent)
+            with agent.maintenance():
+                assert agent.bus.admission.paused
+        finally:
+            release.set()
+            timer = cron._timer_task
+            cron.stop()
+            if timer is not None:
+                await asyncio.gather(timer, return_exceptions=True)
+
+    # 2. Deleting a local trigger session mid-turn must not stall later deliveries or maintenance.
+    trig_dir = tmp_path / "trigger_deleted_session"
+    trig_dir.mkdir()
+    async with _make_agent(loop_factory) as agent:
+        dead_key = "websocket:trigger-deleted"
+        healthy_key = "websocket:trigger-healthy"
+        await agent.sessions.state.get(dead_key)
+        await agent.sessions.state.get(healthy_key)
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def chat_trigger(*args, **kwargs):
+            if current_request_context().session_key == dead_key:
+                started.set()
+                await release.wait()
+                return LLMResponse(content="stale trigger reply")
+            return LLMResponse(content="healthy trigger reply")
+
+        agent.provider.chat_stream_with_retry.side_effect = chat_trigger
+        store = LocalTriggerStore(trig_dir)
+        dead_trigger = store.create(
+            name="dead", channel="websocket", chat_id="trigger-deleted", session_key=dead_key,
+        )
+        healthy_trigger = store.create(
+            name="healthy", channel="websocket", chat_id="trigger-healthy", session_key=healthy_key,
+        )
+        dead_delivery = store.enqueue(dead_trigger.id, "first event")
+        healthy_delivery = store.enqueue(healthy_trigger.id, "second event")
+        worker = asyncio.create_task(run_local_trigger_queue(
+            store=store,
+            submit_turn=agent.submit_automation_turn,
+            is_channel_enabled=lambda _name: True,
+            poll_interval_s=0.01,
+            admission=agent.bus.admission,
+        ))
+        try:
+            await asyncio.wait_for(started.wait(), timeout=5)
+            with pytest.raises(RuntimeBusyError):
+                with agent.maintenance():
+                    pytest.fail("active trigger batch was missed")
+            assert await agent.sessions.state.delete(dead_key)
+            release.set()
+
+            dead_run = store.runs_dir / f"{dead_delivery.id}.json"
+            healthy_run = store.runs_dir / f"{healthy_delivery.id}.json"
+            async with asyncio.timeout(5):
+                while (
+                    not dead_run.exists()
+                    or json.loads(dead_run.read_text())["status"] != "error"
+                    or not healthy_run.exists()
+                    or json.loads(healthy_run.read_text())["status"] != "ok"
+                ):
+                    await asyncio.sleep(0.01)
+
+            await settle(agent)
+            with agent.maintenance():
+                assert agent.bus.admission.paused
+                assert not list(store.inbox_dir.glob("*.json"))
+                assert not list(store.processing_dir.glob("*.json"))
+                assert not list(store.failed_dir.glob("*.json"))
+        finally:
+            release.set()
+            worker.cancel()
+            await asyncio.gather(worker, return_exceptions=True)

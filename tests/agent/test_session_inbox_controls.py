@@ -27,9 +27,11 @@ from nanobot.session.history_visibility import is_hidden_history_message
 from nanobot.session.manager import SessionManager
 from nanobot.session.recovery import (
     PENDING_FOLLOWUPS_KEY,
+    RECOVERY_INBOUND_METADATA_KEY,
     REQUEST_ORIGIN_METADATA_KEY,
     pending_followups,
 )
+from nanobot.session.sqlite_store import SessionConflictError
 from nanobot.triggers.local_session_turns import LOCAL_TRIGGER_META
 from nanobot.webui.recovery import RecoveryCoordinator
 
@@ -1240,3 +1242,129 @@ async def test_active_goal_followup_priority_origin_tracking_and_obsolete_genera
             finally:
                 release.set()
                 await stop_loop(loop, worker, timeout=15)
+
+
+async def test_automation_settles_on_session_conflict_early_exit_and_dispatch_errors(
+    tmp_path, monkeypatch,
+):
+    # 1. Mid-turn session delete or reset triggers SessionConflictError without hanging submitters.
+    for kind, operation in (("cron", "delete"), ("local_trigger", "reset")):
+        async with _open_loop(tmp_path / f"conflict_{kind}_{operation}") as loop:
+            key = "websocket:test"
+            await loop.sessions.state.get(key)
+            started, release = asyncio.Event(), asyncio.Event()
+
+            async def chat_conflict(**_kwargs):
+                started.set()
+                await release.wait()
+                return LLMResponse(content="stale automation reply")
+
+            loop.provider.chat_stream_with_retry = chat_conflict
+            task = asyncio.create_task(loop.submit_automation_turn(_automation_message(kind, "conflict")))
+            try:
+                await asyncio.wait_for(started.wait(), timeout=5)
+                if operation == "delete":
+                    assert await loop.sessions.state.delete(key)
+                else:
+                    await loop.sessions.state.reset(key)
+                release.set()
+                with pytest.raises(AutomationTurnError) as exc_info:
+                    await asyncio.wait_for(task, timeout=5)
+                assert isinstance(exc_info.value.__cause__, SessionConflictError)
+                assert key not in loop._pending_queues
+                assert loop.pending_automations_for_session(key) == set()
+                notices = []
+                while not loop.bus.outbound.empty():
+                    outbound = loop.bus.outbound.get_nowait()
+                    if isinstance(outbound.event, TurnFailureNotice):
+                        notices.append(outbound)
+                assert notices == []
+            finally:
+                release.set()
+                if not task.done():
+                    task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+    # 2. Stale session_generation settles before execution instead of stranding submitters.
+    async with _open_loop(tmp_path / "stale_generation") as loop:
+        key = "websocket:test"
+        session = await loop.sessions.state.get(key)
+        stale_generation = session.generation
+        await loop.sessions.state.reset(key)
+        loop.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="unused"))
+        msg = _automation_message("cron", "stale-gen")
+        msg.session_generation = stale_generation
+        with pytest.raises(AutomationTurnError, match="session generation"):
+            await asyncio.wait_for(loop.submit_automation_turn(msg), timeout=5)
+        loop.provider.chat_stream_with_retry.assert_not_awaited()
+        assert loop.pending_automations_for_session(key) == set()
+
+    # 3. Recovery admission rejection settles instead of returning silently.
+    async with _open_loop(tmp_path / "recovery_rejected") as loop:
+        key = "websocket:test"
+        loop._recovery_admission = RecoveryCoordinator(loop.sessions, loop.bus)
+        loop.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="unused"))
+        msg = _automation_message("local_trigger", "stale-recovery")
+        msg.metadata[RECOVERY_INBOUND_METADATA_KEY] = "stale-recovery-id"
+        with pytest.raises(AutomationTurnError, match="recovery admission"):
+            await asyncio.wait_for(loop.submit_automation_turn(msg), timeout=5)
+        loop.provider.chat_stream_with_retry.assert_not_awaited()
+        assert loop.pending_automations_for_session(key) == set()
+
+    # 4. Exceptions escaping _dispatch_one settle the turn and keep the session worker moving.
+    with monkeypatch.context() as mp:
+        async with _open_loop(tmp_path / "dispatch_escape") as loop:
+            key = "websocket:test"
+            original_dispatch = loop._dispatch_one
+
+            async def failing_first_dispatch(msg, pending):
+                if msg.content == "boom":
+                    raise RuntimeError("dispatch boundary failed")
+                await original_dispatch(msg, pending)
+
+            mp.setattr(loop, "_dispatch_one", failing_first_dispatch)
+            loop.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="recovered"))
+            with pytest.raises(AutomationTurnError, match="dispatch boundary failed"):
+                await asyncio.wait_for(
+                    loop.submit_automation_turn(_automation_message("cron", "boom")),
+                    timeout=5,
+                )
+            following = await asyncio.wait_for(
+                loop.submit_automation_turn(_automation_message("cron", "after-boom")),
+                timeout=5,
+            )
+            assert following is not None and following.content == "recovered"
+            assert loop.pending_automations_for_session(key) == set()
+
+    # 5. Secondary read_header failure during SessionConflictError handling preserves primary conflict.
+    with monkeypatch.context() as mp:
+        async with _open_loop(tmp_path / "conflict_read_header_fail") as loop:
+            key = "websocket:test"
+            await loop.sessions.state.get(key)
+            started, release = asyncio.Event(), asyncio.Event()
+
+            async def chat_conflict_err(**_kwargs):
+                started.set()
+                await release.wait()
+                return LLMResponse(content="stale")
+
+            loop.provider.chat_stream_with_retry = chat_conflict_err
+            task = asyncio.create_task(loop.submit_automation_turn(_automation_message("cron", "conflict-io")))
+            try:
+                await asyncio.wait_for(started.wait(), timeout=5)
+                assert await loop.sessions.state.delete(key)
+                mp.setattr(
+                    loop.sessions.state,
+                    "read_header",
+                    AsyncMock(side_effect=RuntimeError("header storage unavailable")),
+                )
+                release.set()
+                with pytest.raises(AutomationTurnError) as exc_info:
+                    await asyncio.wait_for(task, timeout=5)
+                assert isinstance(exc_info.value.__cause__, SessionConflictError)
+                assert loop.pending_automations_for_session(key) == set()
+            finally:
+                release.set()
+                if not task.done():
+                    task.cancel()
+                await asyncio.gather(task, return_exceptions=True)

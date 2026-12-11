@@ -1467,16 +1467,18 @@ class AgentLoop:
                 item = pending.next_turn()
                 if item is None:
                     break
-                session = self.sessions.state.peek_header(session_key)
-                log_content = session is None or (
-                    session.policy.persist and session.policy.log_content
-                )
+                log_content = True
                 try:
+                    session = self.sessions.state.peek_header(session_key)
+                    log_content = session is None or (
+                        session.policy.persist and session.policy.log_content
+                    )
                     await self._dispatch_one(item, pending)
                 except asyncio.CancelledError as exc:
                     self._automation_turns.complete(item, error=exc)
                     raise
-                except Exception:
+                except Exception as exc:
+                    self._automation_turns.complete(item, error=exc)
                     logger.opt(exception=log_content).error(
                         "Session worker failed one message for {}; continuing FIFO",
                         session_key,
@@ -1535,6 +1537,10 @@ class AgentLoop:
                                 recovery_task_registered = True
                         if not await recovery_admission.admit(msg):
                             logger.info("Skipped stale recovery for session {}", session_key)
+                            self._automation_turns.complete(
+                                msg,
+                                error=AutomationTurnError("turn was rejected by recovery admission"),
+                            )
                             return
                     await execution.enter_async_context(lock)
                     await execution.enter_async_context(gate)
@@ -1543,6 +1549,10 @@ class AgentLoop:
                         session is None or session.generation != msg.session_generation
                     ):
                         skip_idle = True
+                        self._automation_turns.complete(
+                            msg,
+                            error=AutomationTurnError("required session generation was replaced"),
+                        )
                         return
                     processing = True
                     delivery = self.turn_delivery_factory.create(
@@ -1613,20 +1623,20 @@ class AgentLoop:
                     await delivery.cancelled()
                     raise exc
                 except Exception as exc:
-                    if isinstance(exc, SessionConflictError):
-                        current = await self.sessions.state.read_header(session_key)
-                        generation = delivery.delivery_message.session_generation
-                        if current is None or (generation is not None and current.generation != generation):
-                            self.runtime_event_publisher.clear_turn(session_key, run_id=delivery.run_id)
-                            skip_idle = True
-                            return
-                    logger.opt(exception=log_content).error(
-                        "Error processing message for session {}", session_key,
-                    )
                     try:
+                        if isinstance(exc, SessionConflictError):
+                            current = await self.sessions.state.read_header(session_key)
+                            generation = delivery.delivery_message.session_generation
+                            if current is None or (generation is not None and current.generation != generation):
+                                self.runtime_event_publisher.clear_turn(session_key, run_id=delivery.run_id)
+                                skip_idle = True
+                                return
+                        logger.opt(exception=log_content).error(
+                            "Error processing message for session {}", session_key,
+                        )
                         await delivery.fail(publish_completion=True)
                     finally:
-                        # A failed notice delivery must not strand the automation caller.
+                        # A deleted session or failed notice delivery must not strand the automation caller.
                         self._automation_turns.complete(msg, error=exc)
                 finally:
                     if (processing or delivery.completed) and not skip_idle:
