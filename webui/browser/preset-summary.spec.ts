@@ -25,6 +25,15 @@ for (const width of [390, 1280]) {
       await expect(page.getByRole("tooltip")).toContainText("openai-codex/gpt-6.1-sol");
     }
 
+    await row.getByRole("button", { name: "Configure" }).click();
+    const editor = page.getByRole("dialog");
+    await expect(editor).toBeFocused();
+    await expect(page.getByRole("tooltip")).not.toBeVisible();
+    await page.keyboard.press("Tab");
+    await expect(editor.getByRole("button", { name: "Preset name" })).toBeFocused();
+    await expect(page.getByRole("tooltip")).toContainText("/model");
+    await editor.getByRole("button", { name: "Close" }).click();
+
     await page.getByRole("button", { name: "New preset", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "New preset", exact: true });
     const imageInput = dialog.getByRole("switch", { name: "Image input", exact: true });

@@ -1077,12 +1077,11 @@ export function ModelsSettings({
           onChangeCapture={edits.onChangeCapture} onFocusCapture={edits.onFocusCapture}
           onBlurCapture={edits.onBlurCapture}
           className="relative max-h-[85dvh] w-[min(calc(100vw-2rem),40rem)] max-w-none gap-0 overflow-y-auto p-0"
-          onOpenAutoFocus={(event) => {
-            if (!focusImageInput.current || !imageInputRef.current) return;
+          onOpenAutoFocus={focusImageInput.current ? (event) => {
             focusImageInput.current = false;
             event.preventDefault();
-            imageInputRef.current.focus();
-          }}
+            imageInputRef.current?.focus();
+          } : undefined}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             editorTriggerRef.current?.focus();
