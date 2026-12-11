@@ -1037,8 +1037,12 @@ class SessionState:
         return await self.query_metadata(lambda rows: rows)
 
     async def query_metadata(
-        self, project: Callable[[list[dict[str, Any]]], _T], *, archived: bool | None = None,
-        keys: Sequence[str] | None = None, webui_only: bool = False,
+        self,
+        project: Callable[[list[dict[str, Any]]], _T],
+        *,
+        archived: bool | None = None,
+        keys: Sequence[str] | None = None,
+        key_patterns: Sequence[str] | None = None,
     ) -> _T:
         """Read one committed display snapshot without waiting for active turns.
 
@@ -1049,18 +1053,29 @@ class SessionState:
         context = copy_context()
 
         def read() -> _T:
-            listing = self._store.list_webui_metadata if webui_only else self._store.list_metadata
-            return context.run(project, listing(archived=archived, keys=keys))
+            rows = (
+                self._store.list_metadata(archived=archived, keys=keys)
+                if key_patterns is None
+                else self._store.list_webui_metadata(
+                    archived=archived, keys=keys, key_patterns=key_patterns,
+                )
+            )
+            return context.run(project, rows)
 
         return await self._execute(None, read, operation_name="query_metadata", write=False, barrier=False)
 
     async def project_webui_histories(
-        self, keys: Sequence[str], project: Callable[[Iterator[HistoryReader]], _T], *,
-        listed: Callable[[dict[str, Any]], bool], cancelled: threading.Event,
+        self,
+        keys: Sequence[str],
+        project: Callable[[Iterator[HistoryReader]], _T],
+        *,
+        key_patterns: Sequence[str],
+        listed: Callable[[dict[str, Any]], bool],
+        cancelled: threading.Event,
     ) -> _T:
         """Authorize and project selected catalog entries from the same committed snapshot."""
         def read() -> _T:
-            rows = self._store.list_webui_metadata(keys=keys)
+            rows = self._store.list_webui_metadata(keys=keys, key_patterns=key_patterns)
             allowed = {row['key'] for row in rows if listed(row['metadata'])}
             with self._store.transaction(write=False) as db:
                 return project(HistoryReader(db, key, self._store.path) for key in keys if key in allowed)
@@ -1068,22 +1083,26 @@ class SessionState:
         return await self._execute(None, lambda: self._store.run_read(read, cancelled=cancelled),
                                    operation_name="project_webui_histories", write=False, barrier=False)
 
-    async def webui_history_keys(self) -> list[str]:
+    async def webui_history_keys(self, key_prefix: str) -> list[str]:
         return await self._execute(
-            None, lambda: [key for key, metadata in self._store.list_webui_key_types()
+            None, lambda: [key for key, metadata in self._store.list_webui_key_types(key_prefix)
                            if self._types.public_history(metadata)],
             operation_name="webui_history_keys", write=False, barrier=False,
         )
 
     async def query_webui_catalog(
-        self, project: Callable[[list[dict[str, Any]], list[dict[str, Any]]], _T], *, archived: bool | None = None,
+        self,
+        project: Callable[[list[dict[str, Any]], list[dict[str, Any]]], _T],
+        *,
+        key_patterns: Sequence[str],
+        archived: bool | None = None,
     ) -> _T:
         """Validate global handles and display rows from the same committed snapshot."""
         context = copy_context()
 
         def read() -> _T:
             with self._store.transaction(write=False):
-                rows = self._store.list_webui_metadata(archived=archived)
+                rows = self._store.list_webui_metadata(archived=archived, key_patterns=key_patterns)
                 headers = self._store.list_handle_metadata() if rows else []
             return context.run(project, rows, headers)
 

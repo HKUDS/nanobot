@@ -165,10 +165,6 @@ class ModelRuntimeResolver:
     def model_preset(self) -> str | None:
         return self._runtime.model_preset
 
-    @property
-    def provider_signature(self) -> tuple[object, ...] | None:
-        return self._runtime.snapshot_signature
-
     def current(self, *, refresh: bool = False) -> LLMRuntime:
         """Return the selected runtime, optionally refreshing the default source."""
         if refresh:

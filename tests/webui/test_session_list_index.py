@@ -26,8 +26,13 @@ from nanobot.session.manager import SessionManager
 from nanobot.session.model_selection import SESSION_MODEL_PRESET_METADATA_KEY
 from nanobot.session.recovery import RECOVERY_METADATA_KEY
 from nanobot.session.types import SESSION_TYPE_KEY, SessionType
+from nanobot.webui import session_identity
 from nanobot.webui.gateway_services import build_gateway_services
 from nanobot.webui.metadata import WEBUI_PRESET_DRAFT_KEY
+from nanobot.webui.session_identity import (
+    WEBUI_SESSION_STORAGE_PREFIX,
+    session_catalog_key_patterns,
+)
 from nanobot.webui.sidebar_state import webui_sidebar_state_path
 
 
@@ -101,14 +106,15 @@ def test_webui_session_list_cache_projection_and_exact_metadata_keys(tmp_path: P
     # catches selecting it then trimming in Python, without timing queries or
     # coupling the test to a specific query plan or index name.
     store = projected_manager._store
+    patterns = session_catalog_key_patterns()
     with store.transaction(write=False) as db:
         db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 16_384)
-        rows = store.list_webui_metadata()
+        rows = store.list_webui_metadata(key_patterns=patterns)
         assert {row["key"] for row in rows} == {key, channel_key}
         assert all(row["metadata"] == public_fields for row in rows)
-        selected, = store.list_webui_metadata(keys=[channel_key, "cli:foreign"])
+        selected, = store.list_webui_metadata(key_patterns=patterns, keys=[channel_key, "cli:foreign"])
         assert selected["key"] == channel_key
-        assert [k for k, _ in store.list_webui_key_types()] == [key]
+        assert [k for k, _ in store.list_webui_key_types(WEBUI_SESSION_STORAGE_PREFIX)] == [key]
         assert {h["key"] for h in store.list_handle_metadata()} == {key, channel_key, "cli:foreign"}
 
     exact_dir = tmp_path / "exact_keys"
@@ -124,14 +130,18 @@ def test_webui_session_list_cache_projection_and_exact_metadata_keys(tmp_path: P
     }
     exact_manager.save(ext_session)
 
-    row, = session_list_index.list_webui_sessions(exact_manager, exact_store.list_webui_metadata())
+    row, = session_list_index.list_webui_sessions(exact_manager, exact_store.list_webui_metadata(key_patterns=patterns))
     assert row["model_preset"] is None
-    assert exact_store.list_webui_key_types() == [(ext_session.key, {SESSION_TYPE_KEY: "conversation"})]
+    assert exact_store.list_webui_key_types(WEBUI_SESSION_STORAGE_PREFIX) == [
+        (ext_session.key, {SESSION_TYPE_KEY: "conversation"}),
+    ]
     header, = exact_store.list_handle_metadata()
     assert header["metadata"] == {"session_handle": "luma", SESSION_TYPE_KEY: "conversation"}
 
     exact_manager.update_session_metadata(ext_session.key, {SESSION_MODEL_PRESET_METADATA_KEY: "real"})
-    row, = session_list_index.list_webui_sessions(exact_manager, exact_store.list_webui_metadata(keys=[ext_session.key]))
+    row, = session_list_index.list_webui_sessions(
+        exact_manager, exact_store.list_webui_metadata(key_patterns=patterns, keys=[ext_session.key]),
+    )
     assert row["model_preset"] == "real"
 
 
@@ -385,7 +395,20 @@ async def test_api_session_list_activity_and_concurrent_handle_allocation(tmp_pa
         for key in ("websocket:talked", "websocket:empty"):
             await manager.state.get(key)
             await manager.state.update_metadata(key, {"title": "New title"})
+
+        session_catalog_key_patterns.cache_clear()
+        session_identity._channel_titles.cache_clear()
+        loop_thread = threading.get_ident()
+        scan_threads: list[int] = []
+        discover = session_identity.discover_plugins
+
+        def track_discovery():
+            scan_threads.append(threading.get_ident())
+            return discover()
+
+        monkeypatch.setattr(session_identity, "discover_plugins", track_discovery)
         response = await get()
+        assert scan_threads and loop_thread not in scan_threads
         assert response.status_code == 200
         activity = {row["key"]: row["conversation_activity_ms"] for row in json.loads(response.body)["sessions"]}
         assert activity == {

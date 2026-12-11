@@ -15,7 +15,6 @@ from nanobot.providers.fallback_provider import FallbackProvider
 from nanobot.providers.registry import ProviderSpec, find_by_name
 from nanobot.providers.request_overrides import apply_request_overrides
 from nanobot.providers.routing import resolve_automatic_model_api as resolve_automatic_model_api
-from nanobot.providers.routing import resolve_model_api as resolve_model_api
 from nanobot.providers.routing import resolve_provider_route
 from nanobot.providers.routing import validate_provider_setup as validate_provider_setup
 
