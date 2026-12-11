@@ -79,7 +79,9 @@ An administrator can put two existing gateways behind one authenticated reverse 
    }
    ```
 
-3. Open either WebUI and choose the other host in **Switch host**. This opens the other WebUI in the same tab. Its gateway handles its own chats, files and actions; a directory entry does not grant access. If the target is offline or refuses access, use the browser's **Back** button to return.
+3. The top bar shows the current host, including on narrow screens. Select its name and choose the other host to open it in the same tab. If a draft has an unsent file from your device, your browser asks before you leave. Cancel to keep the file, or open the other host in a new tab. Files are not transferred between hosts.
+
+Each gateway handles its own chats, files and actions; a directory entry does not grant access. If the target is offline or refuses access, use the browser's **Back** button to return.
 
 To disable hosted switching, remove `hostLinks` and restart. Remove it before rolling back to a version that does not support it. Hosted users cannot add SSH connections or borrow the gateway machine's SSH keys. This is navigation between separate sites, not remote pairing or session sync.
 

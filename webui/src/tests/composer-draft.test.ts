@@ -42,7 +42,10 @@ describe("composer draft storage", () => {
     mixedStore.set(key, mixed, true);
     mixedStore.set(key, { ...mixed, attachments: [...mixed.attachments] }, true);
     expect(mixedStore.get(key)).toBe(mixed);
-    expect(new ComposerDraftStore().get(key, true)?.attachments).toEqual([first, last]);
+    expect(mixedStore.hasBrowserFiles()).toBe(true);
+    const restored = new ComposerDraftStore();
+    expect(restored.get(key, true)?.attachments).toEqual([first, last]);
+    expect(restored.hasBrowserFiles()).toBe(false);
     const reordered = { ...mixed, attachments: [last, draft.attachments[0], first] };
     mixedStore.set(key, reordered, true);
     expect(mixedStore.get(key)).toBe(reordered);

@@ -775,7 +775,7 @@ function Shell({
         tempDraft
         && (tempDraft.text.trim().length > 0 || tempDraft.attachments.length > 0 || tempDraft.quotedContext),
       );
-      if (!hasActiveTemporary && !hasTemporaryDraft) return;
+      if (!hasActiveTemporary && !hasTemporaryDraft && !draftStore.hasBrowserFiles()) return;
       event.preventDefault();
       event.returnValue = "";
     };

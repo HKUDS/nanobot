@@ -3,7 +3,8 @@ import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 const key = "websocket:review";
 const title = "Review the release checklist";
 const secondKey = "websocket:notes";
-async function openReview(page: Page, split = false) {
+const reviewHost = "https://review.example.test";
+async function openReview(page: Page, { split = false, hosted = false } = {}) {
   const sessions = [{ key, title }, ...(split ? [{ key: secondKey, title: "Release notes" }] : [])];
   let sidebar = split ? { workbench: { version: 1, tabs: { [`tab:${key}`]: {
     explicit: true, title: "Review", paneKeys: [key, secondKey], layout: "columns",
@@ -26,6 +27,9 @@ async function openReview(page: Page, split = false) {
   });
   await page.route("**/api/**", route => {
     const url = new URL(route.request().url());
+    if (hosted && url.pathname === "/api/remote-instances") return route.fulfill({ json: {
+      available: false, profiles: [], host_links: { [url.origin]: "Build", [reviewHost]: "Review" },
+    } });
     if (url.pathname === "/api/sessions") return route.fulfill({ json: url.searchParams.has("view")
       ? { keys: sessions.map(s => s.key) } : { sessions: url.searchParams.get("archived") === "true" ? [] : sessions } });
     if (url.pathname === "/api/webui/sidebar-state") return route.fulfill({ json: sidebar });
@@ -38,7 +42,7 @@ async function openReview(page: Page, split = false) {
 }
 
 test("switches split panes with a click and renames directly from the current title", async ({ page }) => {
-  const startReview = await openReview(page, true);
+  const startReview = await openReview(page, { split: true });
   const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb" });
   const review = breadcrumb.getByRole("button", { name: new RegExp(`^(?:Rename: )?${title}$`) });
   const notes = breadcrumb.getByRole("button", { name: /^(?:Rename: )?Release notes$/ });
@@ -144,8 +148,44 @@ test("renames a lone session from its breadcrumb title and reopens the editor fr
   await expect(page.getByRole("button", { name: "Reviewed release checklist" })).toBeVisible();
 });
 
+test("switching hosted WebUIs does not silently discard an unsent file", async ({ page }) => {
+  await page.route(reviewHost + "/**", route => route.fulfill({ contentType: "text/plain", body: "Review host" }));
+  await openReview(page, { hosted: true });
+  const editor = page.getByRole("textbox", { name: `Message ${title}` });
+  await editor.fill("Keep this draft");
+  await page.locator('input[type="file"][multiple]').setInputFiles({
+    name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("Release notes"),
+  });
+  const attachment = page.getByRole("button", { name: "Remove attachment", description: "notes.txt" });
+  await expect(attachment).toBeAttached();
+  const dialogs: string[] = [];
+  page.on("dialog", async dialog => { dialogs.push(dialog.type()); await dialog.dismiss(); });
+  const switchToReview = async () => {
+    await page.getByRole("button", { name: "Switch host" }).click();
+    await page.getByRole("menuitem", { name: "Review review.example.test" }).click();
+  };
+  await switchToReview();
+  await expect.poll(() => dialogs).toEqual(["beforeunload"]);
+  await expect(editor).toHaveValue("Keep this draft");
+  await expect(attachment).toBeAttached();
+
+  await attachment.click();
+  await switchToReview();
+  await expect(page).toHaveURL(reviewHost + "/");
+  expect(dialogs).toHaveLength(1);
+});
+
 test.describe("mobile overflow menu", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  test("shows the current hosted WebUI without opening More", async ({ page }) => {
+    await openReview(page, { hosted: true });
+    const switcher = page.getByRole("button", { name: "Switch host" });
+    await expect(switcher.getByText("Build", { exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId("topbar-global-menu")).toBeInViewport({ ratio: 1 });
+    await switcher.tap();
+    await expect(page.getByRole("menuitem", { name: /^Build\b/ })).toHaveAttribute("aria-current", "true");
+    await expect(page.getByRole("menuitem", { name: "Review review.example.test" })).toBeVisible();
+  });
   test("moves search, prompt navigation, and host switcher into mobile More", async ({ page }) => {
     const key = "websocket:mobile-menu";
     await page.addInitScript(() => localStorage.setItem("nanobot.locale", "en"));
