@@ -134,9 +134,9 @@ export function ThinkingReasoningShell({
       const prevTs = scrollLastTsRef.current || now - 16;
       const dt = Math.min(48, Math.max(4, now - prevTs));
       scrollLastTsRef.current = now;
-      // Critically damped exponential glide (~220ms settle), seamlessly retargets on continuous growth.
-      const factor = 1 - Math.exp(-dt / 80);
-      const nextTop = scrollNode.scrollTop + Math.max(0.75, remaining * factor);
+      // Critically damped exponential glide (~270ms settle) paced to match incremental graph growth.
+      const factor = 1 - Math.exp(-dt / 90);
+      const nextTop = scrollNode.scrollTop + Math.max(0.85, remaining * factor);
       setScrollPosition(Math.min(maxScroll, nextTop));
       syncMetrics();
       scrollRafRef.current = requestAnimationFrame(stepGlide);

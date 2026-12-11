@@ -117,6 +117,10 @@ async function loadFixture() {
       const { ActivityWheelFixture } = await import("./activity-wheel-fixture");
       return <ActivityWheelFixture />;
     }
+    case "trajectory-growth": {
+      const { TrajectoryGrowthFixture } = await import("./trajectory-growth-fixture");
+      return <TrajectoryGrowthFixture parameters={parameters} />;
+    }
     case "exec-session": {
       const { ExecSessionFixture } = await import("./exec-session-fixture");
       return <ExecSessionFixture />;

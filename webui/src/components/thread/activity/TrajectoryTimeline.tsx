@@ -67,12 +67,33 @@ export const TrajectoryTimeline = memo(function TrajectoryTimeline({
 }: TrajectoryTimelineProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const rowsRef = useRef<HTMLDivElement>(null);
-  const mountedRef = useRef(false);
+  const rowEntranceRef = useRef<{ mounted: boolean; delays: Map<string, number> }>({
+    mounted: false,
+    delays: new Map(),
+  });
   const [geometry, setGeometry] = useState<MeasuredTrajectoryGeometry>({ height: 0, rowY: [] });
 
-  useEffect(() => {
-    mountedRef.current = true;
-  }, []);
+  const prevEntrance = rowEntranceRef.current;
+  const nextRowDelays = new Map<string, number>();
+  let newBurstCursor = 0;
+  for (const row of graph.rows) {
+    const existing = prevEntrance.delays.get(row.id);
+    if (existing !== undefined) {
+      nextRowDelays.set(row.id, existing);
+      continue;
+    }
+    if (!prevEntrance.mounted) {
+      nextRowDelays.set(row.id, Math.min(row.index * 22, 220));
+    } else {
+      const laneOffset = row.lane > 0 ? 75 + (row.lane - 1) * 45 : 55;
+      nextRowDelays.set(row.id, laneOffset + newBurstCursor * 36);
+      newBurstCursor += 1;
+    }
+  }
+
+  useLayoutEffect(() => {
+    rowEntranceRef.current = { mounted: true, delays: nextRowDelays };
+  });
 
   const measure = useCallback(() => {
     const container = containerRef.current;
@@ -109,7 +130,6 @@ export const TrajectoryTimeline = memo(function TrajectoryTimeline({
   if (!graph.rows.length) return null;
 
   const railWidth = trajectoryRailWidth(graph.maxLane);
-  const isInitialMount = !mountedRef.current;
 
   return (
     <div ref={containerRef} className="relative flex min-w-0 flex-col">
@@ -141,7 +161,7 @@ export const TrajectoryTimeline = memo(function TrajectoryTimeline({
           <div
             key={row.id}
             className="trajectory-row-enter min-w-0"
-            style={{ animationDelay: isInitialMount ? `${Math.min(row.index * 12, 100)}ms` : "0ms" }}
+            style={{ animationDelay: `${nextRowDelays.get(row.id) ?? 0}ms` }}
           >
             <TrajectoryRowItem
               row={row}
