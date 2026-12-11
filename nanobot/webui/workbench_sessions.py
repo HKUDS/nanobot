@@ -88,7 +88,7 @@ async def start_workbench_session(
             handle = await SessionHandleResolver(sessions).ahandle_for_session(key)
             if handle is None:
                 raise ValueError("Work session handle unavailable.")
-            metadata = {
+            metadata: dict[str, Any] = {
                 "webui": True, "_wants_stream": True, WORKSPACE_SCOPE_METADATA_KEY: scope,
                 WEBUI_TURN_METADATA_KEY: turn_id, HISTORY_GENERATION_METADATA_KEY: generation,
                 WEBSOCKET_TURN_OWNER_METADATA_KEY: owner,
