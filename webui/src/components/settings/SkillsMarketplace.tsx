@@ -16,6 +16,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { HoverHint } from "@/components/ui/hover-hint";
 import { CatalogFilter } from "@/components/settings/shared/CatalogToolbar";
 import { MOTION_EASE } from "@/components/ui/motion-presets";
 import { AnimatedPresencePanel, BlurMorph, useMotionAllowed } from "@/components/ui/motion-primitives";
@@ -485,6 +486,10 @@ function MarketplaceSkillRow({
           ? "settings.skills.marketplaceNameConflict"
           : "settings.skills.marketplaceInstall",
   );
+  const buttonLabel = `${actionLabel} ${skill.name}`;
+  const hint = skill.install_supported ? buttonLabel : t("settings.skills.marketplaceNpxRequired", {
+    defaultValue: "Node.js with npx is required",
+  });
 
   return (
     <div className="group flex min-w-0 items-center gap-2 px-1 py-3.5 sm:gap-3 sm:px-2">
@@ -538,41 +543,36 @@ function MarketplaceSkillRow({
         ) : null}
       </div>
       {skill.provider === "skills_sh" ? <TrendSparkline values={trend} /> : null}
-      <Button
-        type="button"
-        aria-label={`${actionLabel} ${skill.name}`}
-        size="icon"
-        variant="ghost"
-        disabled={installed || conflict || installBusy || !skill.install_supported}
-        onClick={() => onSelect(skill)}
-        className={cn(
-          "h-9 w-9 shrink-0 rounded-full bg-muted/70 text-muted-foreground transition-[opacity,color] hover:text-foreground focus-visible:bg-foreground focus-visible:text-background focus-visible:opacity-100 sm:opacity-[0.55] sm:group-hover:opacity-100",
-          installed &&
-            "bg-emerald-500/10 text-emerald-700 disabled:opacity-100 dark:text-emerald-300",
-        )}
-        title={
-          !skill.install_supported
-            ? t("settings.skills.marketplaceNpxRequired", {
-                defaultValue: "Node.js with npx is required",
-              })
-            : `${actionLabel} ${skill.name}`
-        }
-      >
-        <BlurMorph
-          contentKey={isInstalling ? "installing" : installed ? "installed" : conflict ? "conflict" : "install"}
-          variant="icon"
-        >
-          {isInstalling ? (
-            <LoadingRing className="h-4 w-4" />
-          ) : installed ? (
-            <Check className="h-4 w-4" aria-hidden />
-          ) : conflict ? (
-            <Info className="h-4 w-4" aria-hidden />
-          ) : (
-            <PackagePlus className="h-4 w-4" aria-hidden />
+      <HoverHint content={hint}>
+        <Button
+          type="button"
+          aria-label={buttonLabel}
+          size="icon"
+          variant="ghost"
+          disabled={installed || conflict || installBusy || !skill.install_supported}
+          onClick={() => onSelect(skill)}
+          className={cn(
+            "h-9 w-9 shrink-0 rounded-full bg-muted/70 text-muted-foreground transition-[opacity,color] hover:text-foreground focus-visible:bg-foreground focus-visible:text-background focus-visible:opacity-100 sm:opacity-[0.55] sm:group-hover:opacity-100",
+            installed &&
+              "bg-emerald-500/10 text-emerald-700 disabled:opacity-100 dark:text-emerald-300",
           )}
-        </BlurMorph>
-      </Button>
+        >
+          <BlurMorph
+            contentKey={isInstalling ? "installing" : installed ? "installed" : conflict ? "conflict" : "install"}
+            variant="icon"
+          >
+            {isInstalling ? (
+              <LoadingRing className="h-4 w-4" />
+            ) : installed ? (
+              <Check className="h-4 w-4" aria-hidden />
+            ) : conflict ? (
+              <Info className="h-4 w-4" aria-hidden />
+            ) : (
+              <PackagePlus className="h-4 w-4" aria-hidden />
+            )}
+          </BlurMorph>
+        </Button>
+      </HoverHint>
     </div>
   );
 }
