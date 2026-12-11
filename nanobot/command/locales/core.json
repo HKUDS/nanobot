@@ -291,7 +291,7 @@
     "vi": "Cách dùng: /goal <mô tả mục tiêu dài hạn>",
     "id": "Penggunaan: /goal <deskripsi tugas jangka panjang>",
     "he": "שימוש: /goal <תיאור המשימה המתמשכת>",
-    "ru": "Использование: /goal <long-running task description>"
+    "ru": "Использование: /goal <описание долгосрочной задачи>"
   },
   "goal.userOnly": {
     "en": "Goal mode can only be started by a user `/goal <task>` command.",

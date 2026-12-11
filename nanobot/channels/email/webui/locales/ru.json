@@ -79,7 +79,7 @@
         }
       },
       "imapMailbox": {
-        "label": "Почтовый ящик IMAP"
+        "label": "Папка IMAP для проверки"
       },
       "imapUseSsl": {
         "label": "IMAP SSL",
@@ -124,7 +124,7 @@
         }
       },
       "postActionMoveMailbox": {
-        "label": "Почтовый ящик назначения"
+        "label": "Папка IMAP для перемещения"
       },
       "postActionExpunge": {
         "label": "Безвозвратное удаление",
