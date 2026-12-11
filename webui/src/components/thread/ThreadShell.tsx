@@ -26,7 +26,6 @@ import { latestSubagentInputKey } from "@/lib/subagent-tasks";
 import { SessionInfoPopover } from "@/components/thread/SessionInfoPopover";
 import { ComposerDraftStore, type ComposerDraft } from "@/lib/composer-draft";
 import { ThreadComposer } from "@/components/thread/ThreadComposer";
-import { MessageBubble } from "@/components/MessageBubble";
 import { Button } from "@/components/ui/button";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { ShakeBox } from "@/components/ui/motion-primitives";
@@ -1398,15 +1397,17 @@ function ThreadShellContent({
   );
 
   const composer = (renderContextUsage: ComposerUsageControl | undefined) => (
-    <div className={composerVariant === "hero" ? "thread-composer-stack is-hero" : "thread-composer-stack"}>
+    <ShakeBox
+      trigger={restoredDraft?.chatId === chatId ? restoredDraft.revision : 0}
+      className={composerVariant === "hero" ? "thread-composer-stack is-hero" : "thread-composer-stack"}
+    >
       <SubagentTaskDock inputKey={latestSubagentInputKey(displayMessages)} />
-      <ShakeBox trigger={restoredDraft?.chatId === chatId ? restoredDraft.revision : 0}>
-        <ThreadComposer
-          key={session ? `${draftKey}:${restoredDraft?.chatId === chatId ? restoredDraft.revision : 0}` : draftKey}
-          draftKey={draftKey}
-          draftStore={activeDraftStore}
-          persistDraft={persistDraft}
-          onSend={session ? handleThreadSend : handleWelcomeSend}
+      <ThreadComposer
+        key={session ? `${draftKey}:${restoredDraft?.chatId === chatId ? restoredDraft.revision : 0}` : draftKey}
+        draftKey={draftKey}
+        draftStore={activeDraftStore}
+        persistDraft={persistDraft}
+        onSend={session ? handleThreadSend : handleWelcomeSend}
         autoFocus={!searchTarget && (!session || (composerActive && !openingHistoryKey))}
         onNavigationFocus={onNavigationFocus}
         imageInputBlocked={imageInputBlocked}
@@ -1477,9 +1478,8 @@ function ThreadShellContent({
           temporaryQueueChatId: temporary ? chatId ?? undefined : undefined,
           focusRequest: composerFocusSignal,
         }}
-        />
-      </ShakeBox>
-    </div>
+      />
+    </ShakeBox>
   );
 
   const emptyState = !session && openingMessage?.draftKey === draftKey ? (
@@ -1491,19 +1491,12 @@ function ThreadShellContent({
       )}
     >
       {!openingMessage.options?.createLocalTrigger ? (
-        <MessageBubble
-          temporary={temporary || temporaryChatEnabled}
-          message={{
-            id: "opening-message",
-            role: "user",
-            content: openingMessage.content,
-            deliveryStatus: "sending",
-            createdAt: 0,
-            ...(openingMessage.images?.length
-              ? { media: openingMessage.images.map((item) => item.preview) }
-              : {}),
-          }}
-        />
+        <div className="max-w-full rounded-xl bg-muted px-4 py-2 whitespace-pre-wrap [overflow-wrap:anywhere]">
+          {openingMessage.content}
+          {openingMessage.images?.map(({ preview }, index) => (
+            <div key={index} className="text-sm">{preview.name || t("message.fileAttachment")}</div>
+          ))}
+        </div>
       ) : null}
       <span className="flex items-center gap-2 text-xs text-muted-foreground">
         <LoadingRing className="size-3.5" />
