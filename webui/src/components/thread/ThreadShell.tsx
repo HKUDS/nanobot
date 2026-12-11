@@ -248,6 +248,7 @@ interface ThreadShellProps {
   composerTargetControl?: ReactNode;
   navigationFrame?: HTMLElement | null;
   composerActive?: boolean;
+  onActivateComposer?: (sessionKey: string) => void;
   onNavigationFocus?: () => void;
   multiplePanes?: boolean;
   composerInputAriaLabel?: string;
@@ -401,6 +402,7 @@ function ThreadShellContent({
   composerTargetControl,
   navigationFrame,
   composerActive = true,
+  onActivateComposer,
   onNavigationFocus,
   multiplePanes = false,
   composerInputAriaLabel,
@@ -535,7 +537,8 @@ function ThreadShellContent({
     if (range && selection) { selection.removeAllRanges(); selection.addRange(range); }
   }, [composerDestination, composerMount, inlineComposer]);
   useLayoutEffect(() => () => composerMount.remove(), [composerMount]);
-  const draftKey = session?.key ?? (temporaryChatEnabled ? "new:temporary" : "new:chat");
+  const sessionKey = session?.key;
+  const draftKey = sessionKey ?? (temporaryChatEnabled ? "new:temporary" : "new:chat");
   const persistDraft = session ? !temporary : !temporaryChatEnabled;
   const [quote, setQuote] = useState<{ key: string; text: string | null } | null>(null);
   const quotedContext = quote?.key === draftKey
@@ -692,9 +695,10 @@ function ThreadShellContent({
   }, [messageCache, temporaryChatIds]);
 
   const handleQuoteSelection = useCallback((text: string) => {
+    if (!composerActive && sessionKey) onActivateComposer?.(sessionKey);
     setQuotedContext(text);
     setComposerFocusSignal((value) => value + 1);
-  }, [setQuotedContext]);
+  }, [composerActive, onActivateComposer, sessionKey, setQuotedContext]);
 
   useEffect(() => {
     return () => {

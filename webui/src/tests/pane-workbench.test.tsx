@@ -31,10 +31,12 @@ function WorkbenchHarness({
   initialLayout = "columns",
   onPaneOrderChange = () => {},
   onSplitRatiosChange = () => {},
+  withPaneOverlay = false,
 }: {
   initialLayout?: "columns" | "rows";
   onPaneOrderChange?: (paneKeys: string[]) => void;
   onSplitRatiosChange?: (splitRatios: number[]) => void;
+  withPaneOverlay?: boolean;
 } = {}) {
   const [activePaneKey, setActivePaneKey] = useState("beta");
   const [state, setState] = useState(() => {
@@ -69,6 +71,9 @@ function WorkbenchHarness({
       renderPane={(pane, context) => (
         <>
           <button type="button" data-multiple-panes={context.multiplePanes}>Focus {pane.title}</button>
+          {withPaneOverlay && pane.key === "alpha" ? createPortal(
+            <button type="button">Alpha overlay</button>, document.body,
+          ) : null}
           {context.headerPortalTarget && context.active ? createPortal(
             context.headerActions,
             context.headerPortalTarget,
@@ -187,7 +192,7 @@ describe("PaneWorkbench", () => {
     expect(await screen.findByRole("tooltip")).toHaveTextContent("Maximum 4 panes");
   });
 
-  it("focuses panes without reordering and reorders via pointer drag and arrow keys", () => {
+  it("selects panes without reordering and reorders via pointer drag and arrow keys", () => {
     render(<WorkbenchHarness />);
     const focusGrid = screen.getByTestId("pane-grid");
     expect(Array.from(focusGrid.children).map((pane) => pane.getAttribute("aria-label"))).toEqual(["Alpha", "Beta"]);
@@ -195,7 +200,7 @@ describe("PaneWorkbench", () => {
     expect(screen.getByRole("button", { name: "Focus Beta" })).toHaveAttribute("data-multiple-panes", "true");
     expect(within(screen.getByTestId("workbench-composer-host")).getByLabelText("Composer Beta")).toBeVisible();
     expect(screen.getByLabelText("Composer Alpha")).not.toBeVisible();
-    fireEvent.pointerDown(within(screen.getByRole("region", { name: "Alpha" })).getByRole("button", { name: "Focus Alpha" }));
+    fireEvent.click(screen.getByRole("button", { name: "Focus Alpha" }), { detail: 1 });
     expect(Array.from(focusGrid.children).map((pane) => pane.getAttribute("aria-label"))).toEqual(["Alpha", "Beta"]);
     expect(screen.getByLabelText("Composer Alpha")).toBeVisible();
     expect(screen.getByLabelText("Composer Beta")).not.toBeVisible();
@@ -238,6 +243,24 @@ describe("PaneWorkbench", () => {
     expect(keyHandle).toHaveFocus();
     fireEvent.keyDown(keyHandle, { key: "ArrowLeft" });
     expect(Array.from(screen.getByTestId("pane-grid").children).map((pane) => pane.getAttribute("aria-label"))).toEqual(["Beta", "Alpha"]);
+  });
+
+  it("does not retarget the composer on focus or clicks outside the pane's DOM", () => {
+    render(<WorkbenchHarness withPaneOverlay />);
+    const overlay = screen.getByRole("button", { name: "Alpha overlay" });
+    const alphaButton = screen.getByRole("button", { name: "Focus Alpha" });
+    const beta = screen.getByRole("region", { name: "Beta" });
+
+    fireEvent.click(overlay, { detail: 1 });
+    expect(beta).toHaveAttribute("data-active", "true");
+    act(() => overlay.focus());
+    expect(beta).toHaveAttribute("data-active", "true");
+
+    act(() => alphaButton.focus());
+    expect(alphaButton).toHaveFocus();
+    expect(beta).toHaveAttribute("data-active", "true");
+    fireEvent.click(alphaButton, { detail: 0 }); // Keyboard activation of a content button.
+    expect(beta).toHaveAttribute("data-active", "true");
   });
 
   it("resizes pane boundaries via pointer drag and arrow keys", () => {

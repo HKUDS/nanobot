@@ -2426,6 +2426,7 @@ function Shell({
                             composerTargetControl={context.composerTargetControl}
                             navigationFrame={context.navigationFrame}
                             composerActive={context.active}
+                            onActivateComposer={context.selectPane}
                             onNavigationFocus={chatVisible && context.active && composerFocusTarget === pane.key ? consumeComposerFocus : undefined}
                             multiplePanes={context.multiplePanes}
                             composerInputAriaLabel={t("workbench.composerAria", {

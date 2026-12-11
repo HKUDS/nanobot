@@ -1,5 +1,8 @@
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 
+// The fixture serves its API through Playwright routes, not the service worker.
+test.use({ serviceWorkers: "block" });
+
 const key = "websocket:review";
 const title = "Review the release checklist";
 const secondKey = "websocket:notes";
@@ -9,6 +12,9 @@ async function openReview(page: Page, split = false) {
     explicit: true, title: "Review", paneKeys: [key, secondKey], layout: "columns",
   } } } } : {};
   let socket!: WebSocketRoute;
+  const sent: { chat_id: string; content: string; media?: { reference: string; name?: string }[] }[] = [];
+  const model = { model: "gpt-5.4", provider: "openai", resolved_provider: "openai",
+    max_tokens: 8192, context_window_tokens: 200_000 };
   await page.addInitScript(() => localStorage.setItem("nanobot.locale", "en"));
   await page.route("**/webui/bootstrap*", route => route.fulfill({ json: {
     token: "test", api_token: "test", ws_path: "/rename-events", expires_in: 300,
@@ -18,6 +24,13 @@ async function openReview(page: Page, split = false) {
     socket = ws;
     ws.onMessage(data => {
       const request = JSON.parse(String(data));
+      if (request.type === "attach") {
+        ws.send(JSON.stringify({ event: "attached", chat_id: request.chat_id }));
+      } else if (request.type === "message") {
+        const { chat_id, content, media, turn_id } = request;
+        sent.push({ chat_id, content, ...(media ? { media } : {}) });
+        ws.send(JSON.stringify({ event: "message_accepted", chat_id, turn_id }));
+      }
       if (request.action === "sidebar.update") {
         sidebar = request.payload.state;
         ws.send(JSON.stringify({ event: "webui_response", request_id: request.request_id, ok: true, result: sidebar }));
@@ -29,16 +42,35 @@ async function openReview(page: Page, split = false) {
     if (url.pathname === "/api/sessions") return route.fulfill({ json: url.searchParams.has("view")
       ? { keys: sessions.map(s => s.key) } : { sessions: url.searchParams.get("archived") === "true" ? [] : sessions } });
     if (url.pathname === "/api/webui/sidebar-state") return route.fulfill({ json: sidebar });
+    if (url.pathname === "/api/settings") return route.fulfill({ json: {
+      agent: { ...model, has_api_key: true, model_preset: "default" },
+      providers: [{ name: "openai", label: "OpenAI", configured: true, auth_type: "api_key" }],
+      channels: [],
+      model_presets: [{ ...model, name: "default", label: "Default", active: true, is_default: true }],
+      model_call_order: ["default"],
+    } });
     if (url.pathname.endsWith("/webui-thread")) return route.fulfill({ json: { schemaVersion: 3, projection: "events", events: [] } });
     return route.fulfill({ status: 404, json: {} });
   });
   await page.goto("/#/chat/websocket%3Areview");
-  return () => socket.send(JSON.stringify({ event: "user_message", chat_id: "review", turn_id: "check",
-    active_turn_id: "check", starts_turn: true, text: "Check the release" }));
+  const startReview = (reply?: string) => {
+    const turn = { chat_id: "review", turn_id: "check" };
+    socket.send(JSON.stringify({ ...turn, event: "user_message",
+      active_turn_id: "check", starts_turn: true, text: "Check the release" }));
+    if (reply) {
+      socket.send(JSON.stringify({ ...turn, event: "message", text: reply }));
+      socket.send(JSON.stringify({ ...turn, event: "turn_end" }));
+    }
+  };
+  const enableUpload = () => socket.send(JSON.stringify({
+    event: "ready", chat_id: "review", client_id: "test",
+    upload: { path: "/api/attachments", token: "test" },
+  }));
+  return { startReview, enableUpload, sent };
 }
 
 test("switches split panes with a click and renames directly from the current title", async ({ page }) => {
-  const startReview = await openReview(page, true);
+  const { startReview } = await openReview(page, true);
   const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb" });
   const review = breadcrumb.getByRole("button", { name: new RegExp(`^(?:Rename: )?${title}$`) });
   const notes = breadcrumb.getByRole("button", { name: /^(?:Rename: )?Release notes$/ });
@@ -69,6 +101,140 @@ test("switches split panes with a click and renames directly from the current ti
   await input.press("Enter");
   await expect(breadcrumb.getByRole("button", { name: /^(?:Rename: )?Published notes$/ })).toHaveAttribute("aria-current", "page");
   await expect(review).toBeVisible();
+});
+
+test("context clicks and focus in another split pane do not retarget the draft or the send", async ({ page }) => {
+  await page.context().route("https://example.test/**", route => route.fulfill({ status: 204 }));
+  const { startReview, sent } = await openReview(page, true);
+  await expect(page.getByRole("banner").getByText("Connected", { exact: true })).toBeAttached();
+  startReview("Open the [checklist link](https://example.test/checklist).");
+  const reviewPane = page.getByTestId(`workbench-pane-${key}`);
+  const message = reviewPane.getByText("Check the release", { exact: true }).first();
+  const link = reviewPane.getByRole("link", { name: "checklist link" });
+  const copy = reviewPane.locator("[data-thread-display-unit]")
+    .filter({ has: page.getByRole("link", { name: "checklist link" }) })
+    .getByRole("button", { name: /^Cop(?:y|ied)$/ });
+  await expect(link).toBeVisible();
+  await page.getByRole("navigation", { name: "Breadcrumb" })
+    .getByRole("button", { name: /^(?:Rename: )?Release notes$/ }).click();
+  const composer = page.getByTestId("workbench-composer-host");
+  const draft = composer.getByRole("textbox");
+  const target = composer.getByTestId("workbench-composer-target");
+  await draft.fill("Only for release notes");
+
+  async function expectNotesDraft() {
+    await expect(page.getByTestId(`workbench-pane-${secondKey}`)).toHaveAttribute("data-active", "true");
+    await expect(target).toHaveText("Release notes");
+    await expect(draft).toHaveValue("Only for release notes");
+  }
+
+  for (const [label, control] of [["text", message], ["link", link], ["button", copy]] as const) {
+    for (const gesture of ["right click", "Control-click"]) {
+      await test.step(`${gesture} on ${label}`, async () => {
+        await draft.focus();
+        if (control === copy) await link.hover(); // Reveal the reply actions.
+        await control.click(gesture === "right click" ? { button: "right" } : { modifiers: ["Control"] });
+        await expectNotesDraft();
+      });
+    }
+  }
+  await link.focus();
+  await expect(link).toBeFocused();
+  await expectNotesDraft();
+  await draft.press("Enter");
+  await expect.poll(() => sent).toEqual([{ chat_id: "notes", content: "Only for release notes" }]);
+
+  await message.click();
+  await expect(reviewPane).toHaveAttribute("data-active", "true");
+  await expect(target).toHaveText(title);
+  await target.press("Enter");
+  await page.getByRole("menuitem", { name: "Release notes", exact: true }).press("Enter");
+  await expect(target).toHaveText("Release notes");
+});
+
+test("asking about selected text activates the source pane and sends the quote there", async ({ page }) => {
+  const { startReview, sent } = await openReview(page, true);
+  await expect(page.getByRole("banner").getByText("Connected", { exact: true })).toBeAttached();
+  const quote = "The checklist covers all four releases.";
+  startReview(quote);
+  const reviewPane = page.getByTestId(`workbench-pane-${key}`);
+  const reply = reviewPane.getByText(quote, { exact: true });
+  await expect(reply).toBeVisible();
+
+  const notes = page.getByRole("navigation", { name: "Breadcrumb" })
+    .getByRole("button", { name: /^(?:Rename: )?Release notes$/ });
+  await notes.click();
+  const composer = page.getByTestId("active-pane-composer");
+  const target = composer.getByTestId("workbench-composer-target");
+  const draft = composer.getByRole("textbox");
+  await expect(target).toHaveText("Release notes");
+  await draft.fill("Unsubmitted release notes");
+
+  // Set the selection without a pane click, as when a drag ends outside the pane.
+  await reply.evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+  });
+  await page.getByRole("button", { name: "Ask about selection" }).click();
+  await expect(reviewPane).toHaveAttribute("data-active", "true");
+  await expect(target).toHaveText(title);
+  await expect(composer.getByLabel("Quoted context")).toHaveText(quote);
+  await expect(draft).toBeFocused();
+  await expect(draft).toHaveValue("");
+
+  await draft.fill("Can you explain this?");
+  await draft.press("Enter");
+  await expect.poll(() => sent).toEqual([{
+    chat_id: "review", content: `> [!QUOTE]\n> ${quote}\n\nCan you explain this?`,
+  }]);
+  await notes.click();
+  await expect(target).toHaveText("Release notes");
+  await expect(draft).toHaveValue("Unsubmitted release notes");
+  await expect(composer.getByLabel("Quoted context")).toHaveCount(0);
+});
+
+test("switching panes during an attachment upload does not change the submitted chat", async ({ page }) => {
+  const { enableUpload, sent } = await openReview(page, true);
+  await expect(page.getByRole("banner").getByText("Connected", { exact: true })).toBeAttached();
+  enableUpload();
+  let releaseUpload!: () => void;
+  const uploadPending = new Promise<void>(resolve => { releaseUpload = resolve; });
+  await page.route("**/api/attachments", async route => {
+    await uploadPending;
+    await route.fulfill({ status: 201, json: { reference: "checklist-ref" } });
+  });
+
+  const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb" });
+  const composer = page.getByTestId("active-pane-composer");
+  const draft = composer.getByRole("textbox");
+  const target = composer.getByTestId("workbench-composer-target");
+  await expect(target).toHaveText(title);
+  await draft.fill("Review this file");
+  await composer.locator('input[type="file"]').setInputFiles({
+    name: "checklist.txt", mimeType: "text/plain", buffer: Buffer.from("checklist"),
+  });
+  await expect(composer.getByRole("button", { name: "Send message" })).toBeEnabled();
+  const upload = page.waitForRequest(request => request.method() === "POST" && new URL(request.url()).pathname === "/api/attachments");
+  try {
+    await draft.press("Enter");
+    await upload;
+    expect(sent).toEqual([]);
+    await breadcrumb.getByRole("button", { name: /^(?:Rename: )?Release notes$/ }).click();
+    await expect(target).toHaveText("Release notes");
+    await expect(draft).toHaveValue("");
+    await draft.fill("Unsubmitted notes draft");
+  } finally {
+    releaseUpload();
+  }
+  await expect.poll(() => sent).toEqual([{
+    chat_id: "review", content: "Review this file", media: [{ reference: "checklist-ref", name: "checklist.txt" }],
+  }]);
+  await expect(draft).toHaveValue("Unsubmitted notes draft");
+  await breadcrumb.getByRole("button", { name: new RegExp(`^(?:Rename: )?${title}$`) }).click();
+  await expect(draft).toHaveValue("");
 });
 
 test("renames a lone session from its breadcrumb title and reopens the editor from mobile More", async ({ page }) => {

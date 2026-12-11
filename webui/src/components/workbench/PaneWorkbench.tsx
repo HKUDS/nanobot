@@ -65,6 +65,7 @@ export interface AttachableWorkbenchTopic {
 
 interface PaneRenderContext {
   active: boolean;
+  selectPane: (key: string) => void;
   multiplePanes: boolean;
   headerPortalTarget: HTMLElement | null | undefined;
   composerPortalTarget: HTMLElement | null | undefined;
@@ -390,8 +391,8 @@ export function PaneWorkbench({
     for (const animation of animationsRef.current.values()) animation.cancel();
   }, []);
 
-  const activatePane = useCallback((key: string, target: EventTarget | null) => {
-    if (key === activePaneKey || isPaneAction(target)) return;
+  const selectPane = useCallback((key: string) => {
+    if (key === activePaneKey) return;
     captureLayout();
     onActivatePane(key);
   }, [activePaneKey, captureLayout, onActivatePane]);
@@ -797,12 +798,7 @@ export function PaneWorkbench({
           return (
             <div key={pane.key} className="flex items-center gap-1">
               <DropdownMenuItem
-                onSelect={() => {
-                  if (!isCurrent) {
-                    captureLayout();
-                    onActivatePane(pane.key);
-                  }
-                }}
+                onSelect={() => selectPane(pane.key)}
                 className={cn("min-w-0 flex-1 gap-2", isCurrent && "font-medium text-foreground")}
               >
                 {pane.handle ? (
@@ -881,8 +877,13 @@ export function PaneWorkbench({
                   data-active={active ? "true" : "false"}
                   data-dragging={draggingPaneKey === pane.key ? "true" : undefined}
                   data-testid={`workbench-pane-${pane.key}`}
-                  onPointerDownCapture={(event) => activatePane(pane.key, event.target)}
-                  onFocusCapture={(event) => activatePane(pane.key, event.target)}
+                  onClickCapture={(event) => {
+                    // Context clicks and menu dismissal can move DOM focus without selecting a pane.
+                    // Use the target menu for keyboard selection, not keyboard clicks on content.
+                    if (event.button !== 0 || event.ctrlKey || event.detail === 0 || isPaneAction(event.target)) return;
+                    // React portals can bubble through a pane even when mounted outside it.
+                    if (event.target instanceof Node && event.currentTarget.contains(event.target)) selectPane(pane.key);
+                  }}
                   className={cn(
                     "workbench-pane relative flex min-h-0 min-w-0 overflow-hidden bg-background",
                     chrome && displayedPanes.length > 1 && "shadow-[1px_0,0_1px] shadow-border/[0.55] transition-[background-color,scale] duration-200 motion-reduce:transition-none",
@@ -893,6 +894,7 @@ export function PaneWorkbench({
                 >
                   {renderPane(pane, {
                     active,
+                    selectPane,
                     multiplePanes: displayedPanes.length > 1,
                     headerPortalTarget: chrome && !hideHeaderHost && displayedPanes.length > 1 ? headerPortalTarget : undefined,
                     composerPortalTarget: sharedComposer ? composerPortalTarget : undefined,
