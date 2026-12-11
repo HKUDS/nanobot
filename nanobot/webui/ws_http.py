@@ -111,9 +111,11 @@ from nanobot.webui.recovery import RecoveryActionError
 from nanobot.webui.session_automations import serialize_automation_jobs
 from nanobot.webui.session_context import session_context_payload
 from nanobot.webui.session_identity import (
+    WEBUI_SESSION_STORAGE_PREFIX,
     channel_session_chat_id,
     channel_session_key,
     is_webui_session_key,
+    session_catalog_key_patterns,
     webui_chat_id,
 )
 from nanobot.webui.session_list_index import (
@@ -1043,7 +1045,7 @@ class GatewayHTTPHandler:
         if query_params.get("view") == ["workbench-keys"]:
             # Capture drafts first: accepting their first message moves them into the store.
             keys = self.workspaces.staged_chat_keys()
-            keys.update(await self.session_manager.state.webui_history_keys())
+            keys.update(await self.session_manager.state.webui_history_keys(WEBUI_SESSION_STORAGE_PREFIX))
             return _http_json_response({"keys": sorted(keys)}, extra_headers=_NO_STORE_HEADERS)
         values = query_params.get("archived")
         if values is not None and values not in (["true"], ["false"]):
@@ -1065,11 +1067,12 @@ class GatewayHTTPHandler:
             return render(handles, stored) if handles is not None else None
 
         state = self.session_manager.state
-        response = await state.query_webui_catalog(snapshot, archived=archived)
+        patterns = await asyncio.to_thread(session_catalog_key_patterns)
+        response = await state.query_webui_catalog(snapshot, archived=archived, key_patterns=patterns)
         if response is not None:
             return response
         handles = await resolver.alist_all_by_key()
-        return await state.query_metadata(lambda stored: render(handles, stored), archived=archived, webui_only=True)
+        return await state.query_metadata(lambda stored: render(handles, stored), archived=archived, key_patterns=patterns)
 
     def _sessions_list_payload(
         self,

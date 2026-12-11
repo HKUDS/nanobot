@@ -8,12 +8,16 @@ from typing import Any
 from loguru import logger
 
 from nanobot.agent.automation_turns import AutomationTurnError
-from nanobot.bus.events import InboundMessage, OutboundMessage
+from nanobot.bus.events import (
+    INBOUND_META_MESSAGE_SOURCE,
+    INBOUND_META_TURN_ID,
+    InboundMessage,
+    OutboundMessage,
+)
 from nanobot.runtime_admission import RuntimeAdmission
 from nanobot.triggers.local_session_turns import LOCAL_TRIGGER_META
 from nanobot.triggers.local_store import LocalTriggerStore
 from nanobot.triggers.local_types import LocalTrigger, TriggerDelivery
-from nanobot.webui.metadata import WEBUI_MESSAGE_SOURCE_METADATA_KEY, WEBUI_TURN_METADATA_KEY
 
 
 async def run_local_trigger_queue(
@@ -180,12 +184,12 @@ def _delivery_metadata(trigger: LocalTrigger, delivery: TriggerDelivery) -> dict
         "persist_content": _history_content(trigger, delivery),
     }
     if trigger.channel == "websocket":
-        metadata.pop(WEBUI_TURN_METADATA_KEY, None)
-        metadata[WEBUI_TURN_METADATA_KEY] = f"trigger:{trigger.id}:{uuid.uuid4().hex}"
+        metadata.pop(INBOUND_META_TURN_ID, None)
+        metadata[INBOUND_META_TURN_ID] = f"trigger:{trigger.id}:{uuid.uuid4().hex}"
         source: dict[str, str] = {"kind": "local_trigger"}
         if trigger.name:
             source["label"] = trigger.name
-        metadata[WEBUI_MESSAGE_SOURCE_METADATA_KEY] = source
+        metadata[INBOUND_META_MESSAGE_SOURCE] = source
     return metadata
 
 

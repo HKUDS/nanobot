@@ -20,12 +20,7 @@ from pydantic.alias_generators import to_snake
 
 from nanobot.providers.model_api import ModelAPICapabilities as ModelAPICapabilities
 from nanobot.providers.model_api import ProviderAPI as ProviderAPI
-from nanobot.providers.model_api import RequestAPI as RequestAPI
 from nanobot.providers.model_api import ResponsesCapabilities as ResponsesCapabilities
-from nanobot.providers.model_api import hosted_web_search_enabled as hosted_web_search_enabled
-from nanobot.providers.model_api import is_direct_openai_base as is_direct_openai_base
-from nanobot.providers.model_api import is_hosted_web_search_tool as is_hosted_web_search_tool
-from nanobot.providers.model_api import is_hosted_web_search_type as is_hosted_web_search_type
 
 if TYPE_CHECKING:
     from nanobot.config.schema import ProviderConfig

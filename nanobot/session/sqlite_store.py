@@ -670,10 +670,10 @@ class SqliteSessionStore:
         with self.transaction(write=False) as db:
             return sqlite_catalog.list_handle_metadata(db)
 
-    def list_webui_key_types(self) -> list[tuple[str, dict[str, Any]]]:
-        """Read persisted WebUI keys and effective kinds, including archived sessions."""
+    def list_webui_key_types(self, key_prefix: str) -> list[tuple[str, dict[str, Any]]]:
+        """Read persisted keys under *key_prefix* and effective kinds, including archived sessions."""
         with self.transaction(write=False) as db:
-            return sqlite_catalog.list_webui_key_types(db)
+            return sqlite_catalog.list_webui_key_types(db, key_prefix)
 
     def project_session_handle_names(
         self, project: Callable[[Iterator[tuple[str, object]]], _T],
@@ -971,11 +971,17 @@ class SqliteSessionStore:
 
     def list_metadata(self, *, archived: bool | None = None, keys: Sequence[str] | None = None) -> list[dict[str, Any]]:
         with self.transaction(write=False) as db:
-            return sqlite_catalog.list_metadata(db, str(self.path), archived=archived, keys=keys, webui=False)
+            return sqlite_catalog.list_metadata(db, str(self.path), archived=archived, keys=keys)
 
     def list_webui_metadata(
-        self, *, archived: bool | None = None, keys: Sequence[str] | None = None,
+        self,
+        *,
+        key_patterns: Sequence[str],
+        archived: bool | None = None,
+        keys: Sequence[str] | None = None,
     ) -> list[dict[str, Any]]:
         """Read sidebar rows with only the persisted metadata fields used by the WebUI."""
         with self.transaction(write=False) as db:
-            return sqlite_catalog.list_metadata(db, str(self.path), archived=archived, keys=keys, webui=True)
+            return sqlite_catalog.list_metadata(
+                db, str(self.path), archived=archived, keys=keys, key_patterns=key_patterns,
+            )

@@ -19,7 +19,12 @@ from nanobot.session.state import SessionOperationQueueFullError
 from nanobot.utils.subagent_channel_display import scrub_subagent_announce_body
 from nanobot.webui.http_utils import bearer_token, read_bounded_json_body, trusted_proxy_peer
 from nanobot.webui.metadata import WEBUI_SYSTEM_COMMAND_TURN_PREFIX
-from nanobot.webui.session_identity import is_valid_webui_chat_id, webui_chat_id, webui_session_key
+from nanobot.webui.session_identity import (
+    WEBUI_SESSION_STORAGE_PREFIX,
+    is_valid_webui_chat_id,
+    webui_chat_id,
+    webui_session_key,
+)
 from nanobot.webui.session_list_index import is_listed_webui_session
 from nanobot.webui.transcript_replay import (
     WEBUI_REPLAY_IDENTITY_KEY,
@@ -264,6 +269,7 @@ class SessionSearchHTTP:
                 stopped = threading.Event()
                 task = asyncio.create_task(self.sessions.state.project_webui_histories(
                     keys, partial(self.index.find, query.strip().lower(), stopped),
+                    key_patterns=(f"{WEBUI_SESSION_STORAGE_PREFIX}*",),
                     listed=partial(is_listed_webui_session, self.sessions), cancelled=stopped))
                 try:
                     async with asyncio.timeout(_SEARCH_SECONDS):

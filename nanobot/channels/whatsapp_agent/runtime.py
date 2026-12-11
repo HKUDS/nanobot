@@ -60,7 +60,6 @@ from nanobot.channels.whatsapp_agent.protocol import (
 from nanobot.channels.whatsapp_agent.state import (
     WhatsAppAgentState,
     default_state_dir,
-    token_fingerprint,
 )
 from nanobot.config_base import Base
 from nanobot.events import ContextCompactionEvent
@@ -852,5 +851,4 @@ __all__ = [
     "CREATOR_CHAT_ID",
     "WhatsAppAgentChannel",
     "WhatsAppAgentConfig",
-    "token_fingerprint",
 ]

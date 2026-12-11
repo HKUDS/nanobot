@@ -76,16 +76,40 @@ def test_import_boundary_rules_reject_forbidden_dependencies() -> None:
     for module, rule in (
         ("nanobot.session.manager", "session-storage"),
         ("nanobot.session.recovery", "session-storage"),
+        ("nanobot.session.sqlite_store", "session-storage"),
+        ("nanobot.session.sqlite_catalog", "session-storage"),
+        ("nanobot.session.sqlite_archive", "session-storage"),
+        ("nanobot.session.state", "session-storage"),
+        ("nanobot.cron.webui_metadata", "cron-services"),
+        ("nanobot.triggers.local_runner", "trigger-services"),
+        ("nanobot.utils.restart", "core-utilities"),
         ("nanobot.security.workspace_policy", "security-primitives"),
         ("nanobot.agent.turn_delivery", "core-execution"),
         ("nanobot.channels.notification_routes", "channel-routing-contracts"),
         ("nanobot.config.schema", "configuration-contracts"),
         ("nanobot.agent.tools.cli_apps_config", "tool-configuration-contracts"),
-        ("nanobot.utils.file_io", "shared-primitives"),
+        ("nanobot.providers.generation", "shared-primitives"),
     ):
         assert find_violations("from nanobot.cli import gateway", module) == [
             Violation(rule, "nanobot.cli.gateway", 1),
         ], module
+
+    for module, rule in (
+        ("nanobot.cron.webui_metadata", "cron-services"),
+        ("nanobot.triggers.local_runner", "trigger-services"),
+        ("nanobot.utils.restart", "core-utilities"),
+    ):
+        assert find_violations("from nanobot.webui import metadata", module) == [
+            Violation(rule, "nanobot.webui.metadata", 1),
+        ], module
+
+    assert find_violations("from nanobot.config import schema", "nanobot.utils.file_io") == [
+        Violation("shared-primitives", "nanobot.config.schema", 1),
+    ]
+    assert find_violations("from nanobot.cli import gateway", "nanobot.utils.file_io") == [
+        Violation("core-utilities", "nanobot.cli.gateway", 1),
+        Violation("shared-primitives", "nanobot.cli.gateway", 1),
+    ]
 
     # WebSocket transport leaves event and history policy to outbound delivery
     for dependency in (
@@ -135,6 +159,7 @@ def test_allowed_runtime_and_configuration_dependencies() -> None:
         ("nanobot.channels.websocket.runtime", "from nanobot.webui import inbound_commands"),
         ("nanobot.agent.tools.cli_apps_config", "from nanobot.config_base import Base"),
         ("nanobot.agent.turn_delivery", "from nanobot.channels.notification_routes import notification_metadata"),
+        ("nanobot.triggers.local_types", "from nanobot.channels.notification_routes import notification_metadata"),
     ]
     for module, source in allowed_cases:
         assert find_violations(source, module) == [], f"{module}: {source}"
@@ -231,3 +256,39 @@ def test_cli_reports_violations_and_accepts_valid_config_imports(tmp_path: Path)
         check=False,
     )
     assert ok_result.returncode == 0, ok_result.stderr
+
+
+def test_core_and_session_storage_do_not_load_adapters_at_runtime(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[2]
+    session_probe = (
+        "import json, sys\n"
+        "from pathlib import Path\n"
+        "import nanobot.session.state\n"
+        "from nanobot.session.manager import SessionManager\n"
+        f"SessionManager(Path({str(tmp_path)!r}))\n"
+        "leaks = sorted(m for m in sys.modules if m.startswith(('nanobot.webui', 'nanobot.channels', 'nanobot.cli', 'nanobot.gateway')))\n"
+        "print(json.dumps(leaks))\n"
+    )
+    session_result = subprocess.run(
+        [sys.executable, "-c", session_probe],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert session_result.stdout.strip() == "[]"
+
+    loop_probe = (
+        "import json, sys\n"
+        "import nanobot.agent.loop\n"
+        "leaks = sorted(m for m in sys.modules if m.startswith('nanobot.webui'))\n"
+        "print(json.dumps(leaks))\n"
+    )
+    loop_result = subprocess.run(
+        [sys.executable, "-c", loop_probe],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert loop_result.stdout.strip() == "[]"
