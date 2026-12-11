@@ -1,5 +1,4 @@
 import {
-  createContext,
   useCallback,
   useContext,
   useId,
@@ -60,15 +59,6 @@ import type {
   MessageDeliveryErrorKind,
   MessageDeliveryStatus,
 } from "@/lib/types";
-
-export interface FailedDeliveryAction {
-  onRetry: () => void;
-  onEdit: () => void;
-}
-
-export type FailedDeliveryActionsMap = ReadonlyMap<string, FailedDeliveryAction>;
-
-export const FailedDeliveryActionsContext = createContext<FailedDeliveryActionsMap | null>(null);
 
 interface MessageBubbleProps {
   message: UIMessage;
@@ -249,15 +239,12 @@ function UserDeliveryStatus({
   status,
   errorKind,
   errorDetail,
-  turnId,
 }: {
   status: MessageDeliveryStatus | undefined;
   errorKind: MessageDeliveryErrorKind | undefined;
   errorDetail?: string;
-  turnId?: string;
 }) {
   const { t } = useTranslation();
-  const failedActions = useContext(FailedDeliveryActionsContext);
   if (status !== "failed") return null;
 
   if (errorDetail === "temporary_chat_command_rejected") {
@@ -266,7 +253,6 @@ function UserDeliveryStatus({
 
   const label = t("message.delivery.failed");
   const { title, body } = deliveryErrorCopy(errorKind, t);
-  const actions = turnId ? failedActions?.get(turnId) : undefined;
   return (
     <>
       <HoverHint
@@ -292,24 +278,6 @@ function UserDeliveryStatus({
             {label}
           </button>
       </HoverHint>
-      {actions ? (
-        <span className="inline-flex items-center gap-2 ps-1 text-[12px] leading-none">
-          <button
-            type="button"
-            onClick={actions.onRetry}
-            className="rounded-sm font-medium text-foreground/80 underline-offset-2 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {t("common.retry")}
-          </button>
-          <button
-            type="button"
-            onClick={actions.onEdit}
-            className="rounded-sm text-muted-foreground underline-offset-2 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {t("message.editMessage")}
-          </button>
-        </span>
-      ) : null}
       <span role="alert" aria-live="assertive" className="sr-only">
         {title}. {body}
       </span>
@@ -475,7 +443,6 @@ export function MessageBubble({
               status={message.deliveryStatus}
               errorKind={message.deliveryErrorKind}
               errorDetail={message.deliveryErrorDetail}
-              turnId={message.turnId}
             />
           </ShakeBox>
         ) : null}

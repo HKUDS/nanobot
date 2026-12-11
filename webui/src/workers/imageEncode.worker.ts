@@ -17,8 +17,6 @@ type EncodeSuccess = {
   ok: true;
   dataUrl: string;
   bytes: number;
-  width?: number;
-  height?: number;
   /** True iff the Worker re-encoded the image to hit the size budget. */
   normalized: boolean;
 };
@@ -104,74 +102,6 @@ function sniffImageMime(bytes: Uint8Array): string | null {
 }
 
 
-function readImageDimensions(
-  bytes: Uint8Array,
-  mime: string,
-): { width: number; height: number } | undefined {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (mime === "image/png" && bytes.length >= 24) {
-    const width = view.getUint32(16, false);
-    const height = view.getUint32(20, false);
-    if (width > 0 && height > 0) return { width, height };
-  }
-  if (mime === "image/gif" && bytes.length >= 10) {
-    const width = view.getUint16(6, true);
-    const height = view.getUint16(8, true);
-    if (width > 0 && height > 0) return { width, height };
-  }
-  if (mime === "image/webp" && bytes.length >= 30) {
-    const chunk = String.fromCharCode(bytes[12], bytes[13], bytes[14], bytes[15]);
-    if (chunk === "VP8X") {
-      const width = 1 + (bytes[24] | (bytes[25] << 8) | (bytes[26] << 16));
-      const height = 1 + (bytes[27] | (bytes[28] << 8) | (bytes[29] << 16));
-      if (width > 0 && height > 0) return { width, height };
-    } else if (chunk === "VP8 " && bytes[23] === 0x9d && bytes[24] === 0x01 && bytes[25] === 0x2a) {
-      const width = view.getUint16(26, true) & 0x3fff;
-      const height = view.getUint16(28, true) & 0x3fff;
-      if (width > 0 && height > 0) return { width, height };
-    } else if (chunk === "VP8L" && bytes[20] === 0x2f) {
-      const bits = view.getUint32(21, true);
-      const width = (bits & 0x3fff) + 1;
-      const height = ((bits >>> 14) & 0x3fff) + 1;
-      if (width > 0 && height > 0) return { width, height };
-    }
-  }
-  if (mime === "image/jpeg" && bytes.length >= 4) {
-    let offset = 2;
-    while (offset + 8 < bytes.length) {
-      if (bytes[offset] !== 0xff) {
-        offset += 1;
-        continue;
-      }
-      let marker = bytes[offset + 1];
-      while (marker === 0xff && offset + 2 < bytes.length) {
-        offset += 1;
-        marker = bytes[offset + 1];
-      }
-      offset += 2;
-      if (marker === 0xd8 || marker === 0xd9 || (marker >= 0xd0 && marker <= 0xd7) || marker === 0x01) {
-        continue;
-      }
-      if (offset + 2 > bytes.length) break;
-      const segLen = view.getUint16(offset, false);
-      if (segLen < 2 || offset + segLen > bytes.length) break;
-      const isSof =
-        (marker >= 0xc0 && marker <= 0xc3) ||
-        (marker >= 0xc5 && marker <= 0xc7) ||
-        (marker >= 0xc9 && marker <= 0xcb) ||
-        (marker >= 0xcd && marker <= 0xcf);
-      if (isSof && segLen >= 7) {
-        const height = view.getUint16(offset + 3, false);
-        const width = view.getUint16(offset + 5, false);
-        if (width > 0 && height > 0) return { width, height };
-        break;
-      }
-      offset += segLen;
-    }
-  }
-  return undefined;
-}
-
 function bufferToBase64(buf: ArrayBuffer): string {
   // Bound fromCharCode's argument list to avoid engine argument-count limits.
   const bytes = new Uint8Array(buf);
@@ -203,7 +133,7 @@ function computeScaledDims(
 async function normalize(
   file: File,
   sourceMime: string,
-): Promise<{ dataUrl: string; bytes: number; width: number; height: number } | { error: EncodeFailure["reason"] }> {
+): Promise<{ dataUrl: string; bytes: number } | { error: EncodeFailure["reason"] }> {
   const targetMime = NORMALIZE_LOSSY_MIMES.has(sourceMime)
     ? "image/webp"
     : "image/png";
@@ -232,7 +162,7 @@ async function normalize(
     }
     const buf = await blob.arrayBuffer();
     const dataUrl = `data:${targetMime};base64,${bufferToBase64(buf)}`;
-    return { dataUrl, bytes: blob.size, width: w, height: h };
+    return { dataUrl, bytes: blob.size };
   } catch {
     try {
       bitmap.close();
@@ -264,14 +194,12 @@ export async function encodeImageInWorker(
   }
 
   if (origBytes <= TARGET_MAX_BYTES) {
-    const dims = readImageDimensions(new Uint8Array(buffer), sniffed);
     const dataUrl = `data:${sniffed};base64,${bufferToBase64(buffer)}`;
     return {
       id,
       ok: true,
       dataUrl,
       bytes: origBytes,
-      ...(dims ?? {}),
       normalized: false,
     };
   }
@@ -285,8 +213,6 @@ export async function encodeImageInWorker(
     ok: true,
     dataUrl: result.dataUrl,
     bytes: result.bytes,
-    width: result.width,
-    height: result.height,
     normalized: true,
   };
 }

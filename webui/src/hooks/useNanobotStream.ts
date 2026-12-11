@@ -802,16 +802,11 @@ export function useNanobotStream(
       }
       if (ev.event === "message_accepted") {
         if (ev.media_urls?.length) {
-          setMessages((prev) => prev.map((message) => {
-            if (message.role !== "user" || message.turnId !== ev.turn_id) return message;
-            const media = ev.media_urls!.map((item, idx) => {
-              const prior = message.media?.[idx];
-              return prior?.width && prior?.height && item.kind === prior.kind
-                ? { ...item, width: prior.width, height: prior.height }
-                : item;
-            });
-            return { ...message, media };
-          }));
+          setMessages((prev) => prev.map((message) => (
+            message.role === "user" && message.turnId === ev.turn_id
+              ? { ...message, media: ev.media_urls }
+              : message
+          )));
         }
         return;
       }

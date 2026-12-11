@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LocalAttachment } from "../../../packages/client-events/attachments";
 
-import { signedImageDimensions } from "@/lib/image-gallery-layout";
 import { encodeImage, type EncodeFailure } from "@/lib/imageEncode";
 import type { WebUIIngressLimits } from "@/lib/types";
 
@@ -20,8 +19,6 @@ interface AttachedAttachment {
   dataUrl?: string;
   /** Size of the final encoded payload (base64 bytes decoded). */
   encodedBytes?: number;
-  width?: number;
-  height?: number;
   /** Whether image bytes were re-encoded to meet the size budget. */
   normalized?: boolean;
   /** Machine-readable error code for callers to localize when ``status === "error"``. */
@@ -35,8 +32,6 @@ export interface RestoredReadyAttachment {
   local?: LocalAttachment;
   name?: string;
   kind?: AttachmentKind;
-  width?: number;
-  height?: number;
 }
 
 export type RestoredReadyImage = RestoredReadyAttachment;
@@ -169,11 +164,10 @@ function uuid(): string {
 }
 
 function readyLocalAttachment(local: LocalAttachment): AttachedAttachment {
-  const dims = local.kind === "image" ? signedImageDimensions(local.url) : undefined;
   return {
     id: uuid(), kind: local.kind, local, status: "ready", encodedBytes: local.size,
     file: { name: local.name, size: local.size, type: local.mime },
-    ...(local.kind === "image" ? { previewUrl: local.url, ...(dims ?? {}) } : {}),
+    ...(local.kind === "image" ? { previewUrl: local.url } : {}),
   };
 }
 
@@ -355,9 +349,6 @@ export function useAttachedImages({
                     status: "ready",
                     dataUrl: result.dataUrl,
                     encodedBytes: result.bytes,
-                    ...("width" in result && result.width && result.height
-                      ? { width: result.width, height: result.height }
-                      : {}),
                     normalized: "normalized" in result ? result.normalized : false,
                   });
                 } else {
@@ -420,7 +411,6 @@ export function useAttachedImages({
       const kind = img.kind ?? kindFromDataUrl(img.dataUrl);
       return [{
         id: uuid(), kind, file, status: "ready", dataUrl: img.dataUrl, encodedBytes: file.size,
-        ...(img.width && img.height ? { width: img.width, height: img.height } : {}),
         ...(kind === "image" ? { previewUrl: img.dataUrl } : {}),
       }];
     });

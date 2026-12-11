@@ -947,7 +947,7 @@ describe("ThreadShell", () => {
     expect(new ComposerDraftStore().get("new:chat", true)).toBeUndefined();
   });
 
-  it("clears the composer immediately on attachment send, recalls failed uploads when empty, and retains inline retry/edit when a new draft is started", async () => {
+  it("clears the composer immediately on attachment send, recalls failed uploads when empty, and offers toast retry when a new draft is started", async () => {
     let finishFirstUpload!: () => void;
     let failFirstUpload!: (error: Error) => void;
     const client = {
@@ -973,14 +973,13 @@ describe("ThreadShell", () => {
       />
     )));
     await screen.findByTestId("composer-chip");
-    const input = screen.getByRole("textbox");
-    expect(input).toHaveValue("inspect this clip");
+    expect(screen.getByRole("textbox")).toHaveValue("inspect this clip");
 
     // 1. At t=0 on Send, composer clears immediately and stays unlocked while upload is pending.
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
     expect(client.sendAttachments).toHaveBeenCalledTimes(1);
-    expect(input).toHaveValue("");
-    expect(input).not.toBeDisabled();
+    expect(screen.getByRole("textbox")).toHaveValue("");
+    expect(screen.getByRole("textbox")).not.toBeDisabled();
     expect(screen.queryByTestId("composer-chip")).not.toBeInTheDocument();
     expect(screen.getByText("inspect this clip")).toBeVisible();
 
@@ -988,7 +987,7 @@ describe("ThreadShell", () => {
     await act(async () => {
       failFirstUpload(new Error("upload interrupted"));
     });
-    await waitFor(() => expect(input).toHaveValue("inspect this clip"));
+    await waitFor(() => expect(screen.getByRole("textbox")).toHaveValue("inspect this clip"));
     expect(within(await screen.findByTestId("composer-chip")).getByRole("button", { name: "demo.mp4" })).toBeVisible();
     // Recalled out of the thread so there is never a duplicate failed bubble alongside the composer draft.
     expect(screen.queryAllByText("inspect this clip")).toHaveLength(1);
@@ -997,8 +996,9 @@ describe("ThreadShell", () => {
     // 3. Re-send, then start typing a new draft in the composer before the upload fails.
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
     expect(client.sendAttachments).toHaveBeenCalledTimes(2);
-    expect(input).toHaveValue("");
-    fireEvent.change(input, { target: { value: "follow-up question in progress" } });
+    const nextInput = screen.getByRole("textbox");
+    expect(nextInput).toHaveValue("");
+    fireEvent.change(nextInput, { target: { value: "follow-up question in progress" } });
 
     const secondTurnId = (client.sendAttachments.mock.calls[1] as unknown[])[3] as { turnId: string };
     await act(async () => {
@@ -1011,15 +1011,14 @@ describe("ThreadShell", () => {
       });
       failFirstUpload(new Error("temporary 503"));
     });
-    // New composer draft is preserved untouched; failed bubble stays in thread with Retry / Edit actions.
-    expect(input).toHaveValue("follow-up question in progress");
+    // New composer draft is preserved untouched; failed bubble stays in thread and Toast offers Retry.
+    expect(screen.getByRole("textbox")).toHaveValue("follow-up question in progress");
     expect(screen.queryByTestId("composer-chip")).not.toBeInTheDocument();
     const retryBtn = await screen.findByRole("button", { name: "Retry" });
-    expect(within(retryBtn.parentElement!).getByRole("button", { name: "Edit message" })).toBeVisible();
 
     fireEvent.click(retryBtn);
     expect(client.sendAttachments).toHaveBeenCalledTimes(3);
-    expect(input).toHaveValue("follow-up question in progress");
+    expect(screen.getByRole("textbox")).toHaveValue("follow-up question in progress");
     await act(async () => {
       finishFirstUpload();
     });

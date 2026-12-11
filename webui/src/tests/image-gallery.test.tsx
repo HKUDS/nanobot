@@ -137,12 +137,13 @@ describe("image presentation", () => {
       const swapView = render(
         <ImageGallery
           size="compact"
-          images={[{ url: dataUrl, name: "swap.png", width: 600, height: 900 }]}
+          images={[{ url: dataUrl, name: "swap.png" }]}
         />,
       );
       const swapButton = screen.getByRole("button", { name: "View image: swap.png" });
       const swapImg = screen.getByRole("img", { name: "swap.png" });
-      // Intrinsic dimensions from encoding lay out the exact frame before onLoad fires.
+      Object.defineProperties(swapImg, { naturalWidth: { value: 600 }, naturalHeight: { value: 900 } });
+      fireEvent.load(swapImg);
       expect(Number.parseFloat(swapButton.style.width)).toBeCloseTo(320 * 2 / 3);
       expect(swapButton.style.height).toBe("320px");
       expect(swapImg).toHaveAttribute("src", dataUrl);
@@ -150,12 +151,14 @@ describe("image presentation", () => {
       swapView.rerender(
         <ImageGallery
           size="compact"
-          images={[{ url: "/api/media/sig/swap.png#nb-size=600x900", name: "swap.png", width: 600, height: 900 }]}
+          images={[{ url: "/api/media/sig/swap.png#nb-size=600x900", name: "swap.png" }]}
         />,
       );
-      // Same DOM node stays mounted with the decoded data: preview while remote media pre-decodes.
+      // Same DOM node stays mounted with the decoded data: preview and exact #nb-size frame while remote media pre-decodes.
       expect(screen.getByRole("button", { name: "View image: swap.png" })).toBe(swapButton);
       expect(screen.getByRole("img", { name: "swap.png" })).toBe(swapImg);
+      expect(Number.parseFloat(swapButton.style.width)).toBeCloseTo(320 * 2 / 3);
+      expect(swapButton.style.height).toBe("320px");
       expect(swapImg).toHaveAttribute("src", dataUrl);
 
       await act(async () => {

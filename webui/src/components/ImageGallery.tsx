@@ -23,14 +23,8 @@ export function ImageGallery({ images, align = "left", size = "large", edgeState
   const container = useRef<HTMLSpanElement>(null);
   const viewable = images.filter((image) => image.url);
   const visible = images.slice(0, 4);
-  const measured = visible.map(({ url, width: intrinsicWidth, height: intrinsicHeight }) => {
-    if (!url) return null;
-    if (url in dimensions) return dimensions[url];
-    const signed = signedImageDimensions(url);
-    if (signed) return signed;
-    if (intrinsicWidth && intrinsicHeight) return { width: intrinsicWidth, height: intrinsicHeight };
-    return undefined;
-  });
+  const measured = visible.map(({ url }) => !url ? null
+    : url in dimensions ? dimensions[url] : signedImageDimensions(url));
   const ready = measured.every((image) => image !== undefined);
   const maxWidth = size === "large" ? 448 : 360;
   const maxHeight = visible.length === 1 ? (size === "large" ? 352 : 320) : (size === "large" ? 256 : 224);
@@ -164,10 +158,7 @@ export function ImageThumbnail({ image, size = "large", frame, onOpen, label, ov
   const style: CSSProperties | undefined = frame ? { ...frame, position: "absolute" } : undefined;
   const unavailable = t("message.attachmentUnavailable");
   const edgeOverlay = <PendingEdgeOverlay state={edgeState} solidTone="media" onSealEnd={onSealEnd} />;
-  const intrinsic = frame
-    ? undefined
-    : signedImageDimensions(activeUrl)
-      ?? (image.width && image.height ? { width: image.width, height: image.height } : undefined);
+  const intrinsic = frame ? undefined : signedImageDimensions(image.url) ?? signedImageDimensions(activeUrl);
   const content = activeUrl && !failed ? <img src={activeUrl} alt={image.name ?? ""} width={intrinsic?.width} height={intrinsic?.height}
     loading={activeUrl.startsWith("data:") || activeUrl.startsWith("blob:") ? undefined : "lazy"} decoding="async" draggable={false}
     onLoad={(event) => {

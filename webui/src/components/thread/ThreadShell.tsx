@@ -24,12 +24,12 @@ import { SubagentTasksProvider } from "@/components/thread/SubagentTasks";
 import { SubagentTaskDock } from "@/components/thread/SubagentTaskDock";
 import { latestSubagentInputKey } from "@/lib/subagent-tasks";
 import { SessionInfoPopover } from "@/components/thread/SessionInfoPopover";
-import type { ComposerDraft, ComposerDraftStore } from "@/lib/composer-draft";
+import { ComposerDraftStore, type ComposerDraft } from "@/lib/composer-draft";
 import { ThreadComposer } from "@/components/thread/ThreadComposer";
-import { isOptimisticSendHandoff, type RecalledComposerDraft } from "@/components/thread/useQueuedPrompt";
-import { FailedDeliveryActionsContext, MessageBubble, type FailedDeliveryActionsMap } from "@/components/MessageBubble";
+import { MessageBubble } from "@/components/MessageBubble";
 import { Button } from "@/components/ui/button";
 import { LoadingRing } from "@/components/ui/loading-ring";
+import { ShakeBox } from "@/components/ui/motion-primitives";
 import { useGatewayOfflineState } from "@/hooks/useGatewayOfflineState";
 import { ChatCreationCancelledError } from "@/lib/nanobot-client";
 import { ThreadWelcomeMark } from "@/components/thread/ThreadWelcomeMark";
@@ -47,7 +47,7 @@ import { ThreadHeader, ThreadHeaderActions } from "@/components/thread/ThreadHea
 import { GoalIsland, useNarrowGoalViewport } from "@/components/thread/GoalIsland";
 import { ThreadLoadingSkeleton } from "@/components/thread/ThreadLoadingSkeleton";
 import { StreamErrorNotice } from "@/components/thread/StreamErrorNotice";
-import { LocalToastViewport, PersistentToast, ThreadToastViewport, ToastProvider, useToast } from "@/components/ui/toast";
+import { LocalToastViewport, PersistentToast, ThreadToastViewport, ToastProvider, useToast, type ToastController } from "@/components/ui/toast";
 import { createLocalTrigger } from "./trigger-created-toast";
 import { emptyFinalMessageKey, isImageRequestFailure, resolveModelRequestFailureCopy } from "@/lib/model-request-failure";
 import { ThreadViewport, type ThreadViewportHandle } from "@/components/thread/ThreadViewport";
@@ -537,12 +537,18 @@ function ThreadShellContent({
     if (range && selection) { selection.removeAllRanges(); selection.addRange(range); }
   }, [composerDestination, composerMount, inlineComposer]);
   useLayoutEffect(() => () => composerMount.remove(), [composerMount]);
+  const showThreadToast = useToast();
+  const showThreadToastRef = useRef(showThreadToast);
+  showThreadToastRef.current = showThreadToast;
+  const sendErrorToastRef = useRef<ToastController | null>(null);
+  const [localDraftStore] = useState(() => new ComposerDraftStore());
+  const activeDraftStore = draftStore ?? localDraftStore;
   const draftKey = session?.key ?? (temporaryChatEnabled ? "new:temporary" : "new:chat");
-  const persistDraft = session ? !temporary : !temporaryChatEnabled;
+  const persistDraft = Boolean(draftStore) && (session ? !temporary : !temporaryChatEnabled);
   const [quote, setQuote] = useState<{ key: string; text: string | null } | null>(null);
   const quotedContext = quote?.key === draftKey
     ? quote.text
-    : draftStore?.get(draftKey, persistDraft)?.quotedContext ?? null;
+    : activeDraftStore.get(draftKey, persistDraft)?.quotedContext ?? null;
   const setQuotedContext = useCallback((text: string | null) => {
     setQuote({ key: draftKey, text });
   }, [draftKey]);
@@ -571,8 +577,15 @@ function ThreadShellContent({
   }, [alignSidebar, contextSidebarHost, sidebarOpen, inlineComposer, composerDestination, composerMount, composerSurface]);
   const filePreviewCloseTimerRef = useRef<number | null>(null);
   const pendingFirstRef = useRef<(PendingFirstMessage & { draft?: ComposerDraft; draftKey: string }) | null>(null);
-  const [restoredFirstDraft, setRestoredFirstDraft] = useState<{ chatId: string; revision: number; error: string } | null>(null);
+  const [restoredDraft, setRestoredDraft] = useState<{ chatId: string; revision: number } | null>(null);
   const [pendingFirstTargetChatId, setPendingFirstTargetChatId] = useState<string | null>(null);
+  useEffect(() => {
+    setRestoredDraft((previous) => (previous && previous.chatId !== chatId ? null : previous));
+    return () => {
+      sendErrorToastRef.current?.dismiss();
+      sendErrorToastRef.current = null;
+    };
+  }, [chatId]);
   const consumedPendingFirstMessageIdRef = useRef<string | null>(null);
   const viewportRef = useRef<ThreadViewportHandle | null>(null);
   const anchorMessageEdit = useCallback((messageId: string) => {
@@ -635,7 +648,7 @@ function ThreadShellContent({
   const send = useCallback((content: string, images?: SendAttachment[], options?: SendOptions) => {
     if (!options?.createLocalTrigger || !chatId) return sendToThread(content, images, options);
     const { workspaceScope, intent } = options;
-    return { sideChannel: true as const, turnId: "", delivery: createLocalTrigger(client, chatId, content, { workspaceScope, intent }, notify) };
+    return { sideChannel: true as const, delivery: createLocalTrigger(client, chatId, content, { workspaceScope, intent }, notify) };
   }, [chatId, client, notify, sendToThread]);
   const displayMessages = useMemo(() => projectWebuiThreadMessages(messages), [messages]);
   const waitingForSession = !!openingHistoryKey && !session;
@@ -1063,10 +1076,74 @@ function ThreadShellContent({
   }, [client, refreshHistory]);
 
   // The landing composer queues the first message while `new_chat` is in flight.
-    // Only the chat created for that send may consume it; selecting another chat
+  // Only the chat created for that send may consume it; selecting another chat
   // while creation is pending must not leak the message there.
   const chatIdRef = useRef(chatId);
   chatIdRef.current = chatId;
+  const watchAttachmentDelivery = useCallback((
+    targetChatId: string,
+    turnId: string,
+    delivery: Promise<void>,
+    payload: {
+      content: string;
+      images: SendAttachment[];
+      options?: SendOptions;
+      outgoingDraft?: ComposerDraft;
+    },
+  ) => {
+    void delivery.catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      const targetKey = sessionKeyByChatIdRef.current.get(targetChatId) ?? `websocket:${targetChatId}`;
+      const targetTemporary = knownTemporaryChatIdsRef.current.has(targetChatId)
+        || (chatIdRef.current === targetChatId && temporary);
+      const persistTarget = Boolean(draftStore) && !targetTemporary;
+      const current = activeDraftStore.get(targetKey, persistTarget);
+      const composerEmpty = !current?.text
+        && !current?.attachments.length
+        && !current?.sessionMentions.length
+        && !current?.quotedContext;
+      if (composerEmpty && payload.outgoingDraft) {
+        if (chatIdRef.current === targetChatId) recallTurn(turnId);
+        else messageCacheRef.current.delete(targetKey);
+        activeDraftStore.set(targetKey, payload.outgoingDraft, persistTarget);
+        if (chatIdRef.current === targetChatId) {
+          setQuote({ key: targetKey, text: payload.outgoingDraft.quotedContext });
+          setRestoredDraft((previous) => ({
+            chatId: targetChatId,
+            revision: (previous?.chatId === targetChatId ? previous.revision : 0) + 1,
+          }));
+          sendErrorToastRef.current = showThreadToastRef.current?.({
+            tone: "error",
+            message,
+          }) ?? null;
+        }
+        return;
+      }
+      if (chatIdRef.current === targetChatId) {
+        sendErrorToastRef.current = showThreadToastRef.current?.({
+          tone: "error",
+          message,
+          action: {
+            label: t("common.retry"),
+            run: () => {
+              if (chatIdRef.current !== targetChatId) return;
+              recallTurn(turnId);
+              const resent = sendToThread(payload.content, payload.images, payload.options);
+              if (!resent) return;
+              if (!resent.sideChannel && payload.options?.continueActiveTurn !== true) {
+                activeViewportTurnByChatIdRef.current.set(targetChatId, resent.turnId);
+                setSubmittedViewportTurn({ chatId: targetChatId, turnId: resent.turnId });
+              }
+              if (resent.delivery) {
+                watchAttachmentDelivery(targetChatId, resent.turnId, resent.delivery, payload);
+              }
+            },
+          },
+        }) ?? null;
+      }
+    });
+  }, [activeDraftStore, draftStore, recallTurn, sendToThread, t, temporary]);
+
   useEffect(() => {
     if (!chatId || pendingFirstTargetChatId !== chatId) return;
     const pending = pendingFirstRef.current;
@@ -1081,33 +1158,22 @@ function ThreadShellContent({
       activeViewportTurnByChatIdRef.current.set(chatId, submitted.turnId);
       setSubmittedViewportTurn({ chatId, turnId: submitted.turnId });
     }
-    if (pending.draft && draftStore?.get(pending.draftKey) === pending.draft) {
-      draftStore.delete(pending.draftKey);
+    if (pending.draft && activeDraftStore.get(pending.draftKey) === pending.draft) {
+      activeDraftStore.delete(pending.draftKey);
     }
     if (submitted?.delivery) {
-      const submittedTurnId = "turnId" in submitted ? submitted.turnId : null;
-      void submitted.delivery.then(() => pending.finish?.(true), (error: unknown) => {
-        // Topic creation already unmounted the landing composer. A rejected
-        // attachment send must hand its draft to that topic without leaving a duplicate row.
-        if (pending.draft && pending.images?.length) {
-          const targetKey = `websocket:${chatId}`;
-          const current = draftStore?.get(targetKey, !temporary);
-          if (!current?.text && !current?.attachments.length
-            && !current?.sessionMentions.length && !current?.quotedContext) {
-            if (submittedTurnId && chatIdRef.current === chatId) recallTurn(submittedTurnId);
-            else messageCacheRef.current.delete(targetKey);
-            draftStore?.set(targetKey, pending.draft, !temporary);
-            setRestoredFirstDraft((previous) => ({
-              chatId, revision: (previous?.revision ?? 0) + 1,
-              error: error instanceof Error ? error.message : String(error),
-            }));
-          }
-        }
-        pending.finish?.(false);
-      });
+      if (pending.images?.length && "turnId" in submitted) {
+        watchAttachmentDelivery(chatId, submitted.turnId, submitted.delivery, {
+          content: pending.content,
+          images: pending.images,
+          options: pending.options,
+          outgoingDraft: pending.draft,
+        });
+      }
+      void submitted.delivery.then(() => pending.finish?.(true), () => pending.finish?.(false));
     } else pending.finish?.(submitted !== null);
     setOpeningMessage(null);
-  }, [chatId, draftStore, pendingFirstTargetChatId, recallTurn, send, temporary]);
+  }, [activeDraftStore, chatId, pendingFirstTargetChatId, send, watchAttachmentDelivery]);
 
   useEffect(() => {
     if (
@@ -1168,7 +1234,7 @@ function ThreadShellContent({
       const delivery = new Promise<boolean>((resolve) => { finish = resolve; });
       const pending = {
         content, images, options: withWorkspaceScope(options), finish,
-        draftKey, draft: draftStore?.get(draftKey, persistDraft),
+        draftKey, draft: activeDraftStore.get(draftKey, persistDraft),
       };
       setOpeningMessage(pending);
       let newId;
@@ -1188,7 +1254,7 @@ function ThreadShellContent({
       setPendingFirstTargetChatId(newId);
       return delivery;
     },
-    [booting, draftKey, draftStore, localModelPreset, moveModelOptionsToSession, onCreateChat, persistDraft, withWorkspaceScope, workspaceScope],
+    [activeDraftStore, booting, draftKey, localModelPreset, moveModelOptionsToSession, onCreateChat, persistDraft, withWorkspaceScope, workspaceScope],
   );
 
   const inspectAttachment = useCallback(async (path: string) => {
@@ -1199,26 +1265,14 @@ function ThreadShellContent({
     return result;
   }, [channelSession, chatId, client, workspaceScope]);
 
-  const [failedTurnPayloads, setFailedTurnPayloads] = useState<Map<string, {
-    chatId: string;
-    content: string;
-    images?: SendAttachment[];
-    options?: SendOptions;
-    draft: RecalledComposerDraft;
-  }>>(() => new Map());
-  const [externalRecall, setExternalRecall] = useState<{
-    chatId: string | null;
-    revision: number;
-    draft: RecalledComposerDraft;
-    shake?: boolean;
-  } | null>(null);
-
   const handleThreadSend = useCallback(
     (content: string, images?: SendAttachment[], options?: SendOptions) => {
       if (content.trim() === "/cancel_goal" && options?.sideChannel && client.status !== "open") {
         return Promise.reject(new Error(t("thread.composer.cancelGoalOffline")));
       }
-      setRestoredFirstDraft((current) => current?.chatId === chatId ? { ...current, error: "" } : current);
+      sendErrorToastRef.current?.dismiss();
+      sendErrorToastRef.current = null;
+      const outgoingDraft = images?.length ? activeDraftStore.get(draftKey, persistDraft) : undefined;
       const scopedOptions = withWorkspaceScope(options);
       const submitted = send(content, images, scopedOptions);
       if (
@@ -1231,99 +1285,19 @@ function ThreadShellContent({
         setSubmittedViewportTurn({ chatId, turnId: submitted.turnId });
       }
       if (!submitted) return false;
-      if (submitted.delivery && (options?.createLocalTrigger || !("turnId" in submitted))) {
-        return submitted.delivery.then(() => true);
+      if (submitted.delivery && images?.length && chatId && "turnId" in submitted) {
+        watchAttachmentDelivery(chatId, submitted.turnId, submitted.delivery, {
+          content,
+          images,
+          options: scopedOptions,
+          outgoingDraft,
+        });
+        return true;
       }
-      if (submitted.delivery) {
-        const targetChatId = chatId;
-        const turnId = submitted.turnId;
-        return {
-          turnId,
-          handoff: submitted.delivery.then(() => {
-            setFailedTurnPayloads((prev) => {
-              if (!prev.has(turnId)) return prev;
-              const next = new Map(prev);
-              next.delete(turnId);
-              return next;
-            });
-            return true;
-          }),
-          onRecall: () => {
-            if (chatIdRef.current === targetChatId) {
-              recallTurn(turnId);
-            } else if (targetChatId) {
-              const key = sessionKeyByChatIdRef.current.get(targetChatId) ?? `websocket:${targetChatId}`;
-              messageCacheRef.current.delete(key);
-            }
-          },
-          onRetainFailed: (draft: RecalledComposerDraft) => {
-            if (!targetChatId) return;
-            setFailedTurnPayloads((prev) => {
-              const next = new Map(prev);
-              next.set(turnId, {
-                chatId: targetChatId,
-                content,
-                images,
-                options: scopedOptions,
-                draft,
-              });
-              return next;
-            });
-          },
-        };
-      }
-      return true;
+      return submitted.delivery ? submitted.delivery.then(() => true) : true;
     },
-    [chatId, client, recallTurn, send, t, withWorkspaceScope],
+    [activeDraftStore, chatId, client, draftKey, persistDraft, send, t, watchAttachmentDelivery, withWorkspaceScope],
   );
-
-  const failedDeliveryActions = useMemo<FailedDeliveryActionsMap | null>(() => {
-    if (!chatId || failedTurnPayloads.size === 0) return null;
-    const actions = new Map<string, { onRetry: () => void; onEdit: () => void }>();
-    for (const [turnId, item] of failedTurnPayloads) {
-      if (item.chatId !== chatId) continue;
-      actions.set(turnId, {
-        onRetry: () => {
-          setFailedTurnPayloads((prev) => {
-            const next = new Map(prev);
-            next.delete(turnId);
-            return next;
-          });
-          recallTurn(turnId);
-          const resent = handleThreadSend(item.content, item.images, item.options);
-          if (isOptimisticSendHandoff(resent)) {
-            void resent.handoff.then(
-              (accepted) => {
-                if (accepted === false) resent.onRetainFailed?.(item.draft);
-              },
-              (error: unknown) => {
-                resent.onRetainFailed?.(item.draft);
-                notify?.({
-                  tone: "error",
-                  message: error instanceof Error ? error.message : "Failed to send message",
-                });
-              },
-            );
-          }
-        },
-        onEdit: () => {
-          setFailedTurnPayloads((prev) => {
-            const next = new Map(prev);
-            next.delete(turnId);
-            return next;
-          });
-          recallTurn(turnId);
-          setExternalRecall((prev) => ({
-            chatId,
-            revision: (prev?.revision ?? 0) + 1,
-            draft: item.draft,
-            shake: false,
-          }));
-        },
-      });
-    }
-    return actions.size > 0 ? actions : null;
-  }, [chatId, failedTurnPayloads, handleThreadSend, notify, recallTurn]);
 
   const loadTemporaryFilePreview = useCallback((path: string) =>
     client.requestMutation<FilePreviewPayload>("temporary_chat.file_preview", {
@@ -1425,17 +1399,14 @@ function ThreadShellContent({
 
   const composer = (renderContextUsage: ComposerUsageControl | undefined) => (
     <div className={composerVariant === "hero" ? "thread-composer-stack is-hero" : "thread-composer-stack"}>
-      {restoredFirstDraft?.chatId === chatId && restoredFirstDraft.error ? (
-        <p role="alert" className="px-3 text-sm text-destructive">{restoredFirstDraft.error}</p>
-      ) : null}
       <SubagentTaskDock inputKey={latestSubagentInputKey(displayMessages)} />
-      <ThreadComposer
-        key={session ? `${draftKey}:${restoredFirstDraft?.chatId === chatId ? restoredFirstDraft.revision : 0}` : draftKey}
-        draftKey={draftKey}
-        draftStore={draftStore}
-        persistDraft={persistDraft}
-        onSend={session ? handleThreadSend : handleWelcomeSend}
-        externalRecall={session && externalRecall?.chatId === chatId ? externalRecall : null}
+      <ShakeBox trigger={restoredDraft?.chatId === chatId ? restoredDraft.revision : 0}>
+        <ThreadComposer
+          key={session ? `${draftKey}:${restoredDraft?.chatId === chatId ? restoredDraft.revision : 0}` : draftKey}
+          draftKey={draftKey}
+          draftStore={activeDraftStore}
+          persistDraft={persistDraft}
+          onSend={session ? handleThreadSend : handleWelcomeSend}
         autoFocus={!searchTarget && (!session || (composerActive && !openingHistoryKey))}
         onNavigationFocus={onNavigationFocus}
         imageInputBlocked={imageInputBlocked}
@@ -1506,7 +1477,8 @@ function ThreadShellContent({
           temporaryQueueChatId: temporary ? chatId ?? undefined : undefined,
           focusRequest: composerFocusSignal,
         }}
-      />
+        />
+      </ShakeBox>
     </div>
   );
 
@@ -1668,7 +1640,6 @@ function ThreadShellContent({
             onBegin={anchorMessageEdit}
             enabled={!!chatId && !temporary && messagesReady && historyKey === `websocket:${chatId}`}>
           <ExecSessionCommandsContext.Provider value={sessionCommands}>
-          <FailedDeliveryActionsContext.Provider value={failedDeliveryActions}>
           <LinkPreviewProvider token={webuiCapabilities.includes("webui.link-preview.v1") ? token : undefined}>
           <ThreadViewport
             ref={viewportRef}
@@ -1749,7 +1720,6 @@ function ThreadShellContent({
             onQuoteSelection={session ? handleQuoteSelection : undefined}
           />
           </LinkPreviewProvider>
-          </FailedDeliveryActionsContext.Provider>
           </ExecSessionCommandsContext.Provider>
             </MessageEditingProvider>
           </McpCatalogContext.Provider>
