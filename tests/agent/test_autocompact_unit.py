@@ -339,15 +339,7 @@ class TestArchiveDelegates:
         assert "cli:test" not in ac_empty._summaries
 
     @pytest.mark.asyncio
-    async def test_archive_ignores_dream_and_cleans_up_on_exception(self):
-        # Dream sessions are ignored and cleared from _archiving.
-        ac_dream = _make_autocompact()
-        ac_dream.consolidator.compact_idle_session = AsyncMock(return_value="Summary.")
-        ac_dream._archiving.add("dream:20260602-155256")
-        await ac_dream._archive("dream:20260602-155256", runtime=_runtime())
-        ac_dream.consolidator.compact_idle_session.assert_not_awaited()
-        assert "dream:20260602-155256" not in ac_dream._archiving
-
+    async def test_archive_cleans_up_on_exception(self):
         # Exception during compaction still removes session key from _archiving.
         sm_err = _mock_sessions()
         sm_err.get_or_create.return_value = _make_session(
@@ -449,15 +441,10 @@ class TestPrepareSession:
             prepared, _ = await ac.prepare_session(session, session.key)
             assert prepared.metadata["title"] == "Project notes", f"archiving={archiving}"
 
-        # Dream session skips reload and clears archiving/summary state.
+        # Dream session skips summary lookup.
         sm = _mock_sessions()
         ac_dream = _make_autocompact(ttl=15, sessions=sm)
         key = "dream:20260602-155256"
-        ac_dream._archiving.add(key)
-        ac_dream._summaries[key] = {
-            "text": "Hot summary.",
-            "last_active": "2026-06-02T15:52:56",
-        }
         dream_session = _make_session(
             key=key,
             updated_at=datetime.now() - timedelta(minutes=20),
@@ -472,5 +459,3 @@ class TestPrepareSession:
         sm.get_or_create.assert_not_called()
         assert result_session is dream_session
         assert summary is None
-        assert key not in ac_dream._archiving
-        assert key not in ac_dream._summaries

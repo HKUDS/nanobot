@@ -56,6 +56,7 @@ from nanobot.session.manager import Session
 from nanobot.session.recovery import (
     PENDING_FOLLOWUP_ID_KEY,
     PENDING_FOLLOWUPS_KEY,
+    PENDING_USER_TURN_KEY,
     PROVIDER_STATE_CHECKPOINT_VERSION,
     PROVIDER_STATE_CHECKPOINT_VERSION_KEY,
     RUNTIME_CHECKPOINT_KEY,
@@ -690,9 +691,9 @@ async def test_restore_runtime_checkpoint_variants_and_private_provider_state(tm
             session=session,
         )
         assert session.provider_state is not None
-        cp = session.metadata[AgentLoop._RUNTIME_CHECKPOINT_KEY]
+        cp = session.metadata[RUNTIME_CHECKPOINT_KEY]
         assert "provider_state" not in cp
-        assert cp[AgentLoop._PROVIDER_STATE_CHECKPOINT_VERSION_KEY] == AgentLoop._PROVIDER_STATE_CHECKPOINT_VERSION
+        assert cp[PROVIDER_STATE_CHECKPOINT_VERSION_KEY] == PROVIDER_STATE_CHECKPOINT_VERSION
         assert "private-checkpoint-blob" not in json.dumps(session.metadata)
         public_payload = loop.sessions.read_session_file(session.key)
         assert public_payload is not None and "private-checkpoint-blob" not in json.dumps(public_payload)
@@ -714,7 +715,7 @@ async def test_early_user_turn_persistence_media_routes_dedup_and_usage(tmp_path
         persisted = loop1.sessions.get_or_create("feishu:oc_123")
         assert [m["role"] for m in persisted.messages] == ["user"]
         assert public_history_message(persisted.messages[0])["content"] == "persist me"
-        assert persisted.metadata.get(AgentLoop._PENDING_USER_TURN_KEY) is True
+        assert persisted.metadata.get(PENDING_USER_TURN_KEY) is True
         assert persisted.updated_at >= persisted.created_at
         assert persisted.metadata["_compaction_route"] == {"channel": "feishu", "chat_id": "oc_123", "metadata": {}}
 
@@ -765,7 +766,7 @@ async def test_early_user_turn_persistence_media_routes_dedup_and_usage(tmp_path
         assert [{k: v for k, v in m.items() if k in {"role", "content"}} for m in map(public_history_message, s.messages)] == [
             {"role": "user", "content": "hello"}, {"role": "assistant", "content": "done"},
         ]
-        assert AgentLoop._PENDING_USER_TURN_KEY not in s.metadata
+        assert PENDING_USER_TURN_KEY not in s.metadata
         assert s.metadata["_last_usage"] == turn_usage.to_dict()
     finally:
         await loop2.aclose()
@@ -807,7 +808,7 @@ async def test_crash_recovery_stop_checkpoint_and_unanswered_user_pairing(tmp_pa
     try:
         s2 = loop2.sessions.get_or_create("feishu:c3")
         s2.add_message("user", "old question")
-        s2.metadata[AgentLoop._PENDING_USER_TURN_KEY] = True
+        s2.metadata[PENDING_USER_TURN_KEY] = True
         s2.provider_state = _provider_state().with_pending_messages([{"role": "user", "content": "old question"}])
         loop2.sessions.save(s2)
         loop2._run_agent_loop = AsyncMock(return_value=_agent_run_result(  # type: ignore[method-assign]
@@ -830,7 +831,7 @@ async def test_crash_recovery_stop_checkpoint_and_unanswered_user_pairing(tmp_pa
             {"role": "user", "content": "new question"},
             {"role": "assistant", "content": "new answer"},
         ]
-        assert AgentLoop._PENDING_USER_TURN_KEY not in s2_after.metadata and s2_after.provider_state is None
+        assert PENDING_USER_TURN_KEY not in s2_after.metadata and s2_after.provider_state is None
     finally:
         await loop2.aclose()
 
@@ -874,8 +875,8 @@ async def test_crash_recovery_stop_checkpoint_and_unanswered_user_pairing(tmp_pa
         assert message_text(stop_result) == "Stopped." and task.done()
         loop3.sessions.invalidate("feishu:c4")
         interrupted = loop3.sessions.get_or_create("feishu:c4")
-        assert interrupted.metadata.get(AgentLoop._PENDING_USER_TURN_KEY) is True
-        assert interrupted.metadata.get(AgentLoop._RUNTIME_CHECKPOINT_KEY) is not None
+        assert interrupted.metadata.get(PENDING_USER_TURN_KEY) is True
+        assert interrupted.metadata.get(RUNTIME_CHECKPOINT_KEY) is not None
 
         async def resumed_run(transcript_input, **_kwargs):
             initial = _assembled_messages(loop3.context, transcript_input)
@@ -897,8 +898,8 @@ async def test_crash_recovery_stop_checkpoint_and_unanswered_user_pairing(tmp_pa
             {"role": "user", "content": "continue here"},
             {"role": "assistant", "content": "next answer"},
         ]
-        assert AgentLoop._PENDING_USER_TURN_KEY not in s3_after.metadata
-        assert AgentLoop._RUNTIME_CHECKPOINT_KEY not in s3_after.metadata
+        assert PENDING_USER_TURN_KEY not in s3_after.metadata
+        assert RUNTIME_CHECKPOINT_KEY not in s3_after.metadata
     finally:
         await loop3.aclose()
 

@@ -152,6 +152,65 @@ async def test_request_lifecycle_ordering_cancellation_rejection_and_failure(mon
     assert result.final_content == "done"
     assert order == ["observer", "started", "provider", "completed"]
 
+    # 6. Suppressed task cancellation before/after _invoke_model stops without orphan events
+    events = []
+    observer_calls = []
+
+    class PreRequestObserver(AgentHook):
+        async def before_model_request(self):
+            observer_calls.append("observer")
+
+    runner = AgentRunner()
+    orig_prepare = runner.context_governor.prepare_request
+
+    async def cancelling_prepare(*args, **kwargs):
+        result = await orig_prepare(*args, **kwargs)
+        task = asyncio.current_task()
+        assert task is not None
+        task.cancel()
+        try:
+            await asyncio.sleep(0)
+        except asyncio.CancelledError:
+            pass
+        return result
+
+    provider = MagicMock()
+    provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="done"))
+    run_spec = spec(provider, EventSink(publish))
+    run_spec.hook = PreRequestObserver()
+    with monkeypatch.context() as mp:
+        mp.setattr(runner.context_governor, "prepare_request", cancelling_prepare)
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.create_task(runner.run(run_spec))
+    provider.chat_stream_with_retry.assert_not_awaited()
+    assert observer_calls == []
+    assert [e.phase for e in events if isinstance(e, ModelRequestEvent)] == []
+
+    post_events = []
+    compaction_summary = AsyncMock()
+
+    async def cancelling_publish(event):
+        if isinstance(event, ModelRequestEvent):
+            post_events.append(event.phase)
+            if event.phase == "completed":
+                task = asyncio.current_task()
+                assert task is not None
+                task.cancel()
+                try:
+                    await asyncio.sleep(0)
+                except asyncio.CancelledError:
+                    pass
+
+    runner2 = AgentRunner()
+    provider2 = MagicMock()
+    provider2.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="done"))
+    with monkeypatch.context() as mp:
+        mp.setattr(runner2.context_governor, "summarize_provider_compaction", compaction_summary)
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.create_task(runner2.run(spec(provider2, EventSink(cancelling_publish))))
+    compaction_summary.assert_not_awaited()
+    assert post_events == ["started", "completed"]
+
 
 @pytest.mark.asyncio
 async def test_request_usage_streaming_recovery_bounding_and_missing_measurement():

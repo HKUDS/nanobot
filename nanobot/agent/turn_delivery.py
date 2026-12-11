@@ -115,7 +115,7 @@ class TurnDeliveryFactory:
             route=TurnRoute(
                 channel=msg.channel,
                 chat_id=msg.chat_id,
-                metadata=dict(msg.metadata or {}),
+                metadata=dict(msg.metadata),
             ),
         )
 
@@ -297,8 +297,6 @@ class TurnDelivery:
         if stop_reason in {"error", "empty_final_response"}:
             error_kind = failure_error_kind or (self._retry_status.error_kind if self._retry_status else None)
             self._failure = TurnFailureNotice("model", error_kind)
-        elif stop_reason == "tool_error":
-            self._failure = TurnFailureNotice("tool", failure_error_kind)
         else:
             self._failure = None
             self._failure_message = None
@@ -372,7 +370,7 @@ class TurnDelivery:
                     channel=self.lifecycle_message.channel,
                     chat_id=self.lifecycle_message.chat_id,
                     content="",
-                    metadata=dict(self.lifecycle_message.metadata or {}),
+                    metadata=dict(self.lifecycle_message.metadata),
                 )
             )
         if publish_completion:

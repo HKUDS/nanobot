@@ -239,7 +239,7 @@ async def _execute_tool_call_inner(
             "status": "error",
             "detail": result.replace("\n", " ").strip()[:120],
         }
-        if isinstance(result, ToolResult) and result.error_code:
+        if result.error_code:
             event["error_code"] = result.error_code
         handled = _classify_violation(
             raw_text=result,
@@ -275,8 +275,6 @@ def _is_workspace_violation(text: str) -> bool:
     if not text:
         return False
     lowered = text.lower()
-    if is_ssrf_violation(lowered):
-        return True
     return any(marker in lowered for marker in _WORKSPACE_VIOLATION_MARKERS)
 
 

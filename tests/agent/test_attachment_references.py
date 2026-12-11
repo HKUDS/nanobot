@@ -35,13 +35,15 @@ def _make_loop(workspace: Path) -> AgentLoop:
 
 
 def _turn_context(loop: AgentLoop, msg: InboundMessage) -> TurnContext:
+    session_key = f"{msg.channel}:{msg.chat_id}"
     return TurnContext(
         msg=msg,
-        session_key=f"{msg.channel}:{msg.chat_id}",
+        session=loop.sessions.get_or_create(session_key),
+        session_key=session_key,
         turn_id="turn-1",
         runtime=loop.llm_runtime(),
         kind=TurnKind.USER,
-        delivery=loop.turn_delivery_factory.create(msg, f"{msg.channel}:{msg.chat_id}"),
+        delivery=loop.turn_delivery_factory.create(msg, session_key),
     )
 
 

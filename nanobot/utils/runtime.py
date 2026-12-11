@@ -226,7 +226,7 @@ def repeated_workspace_violation_error(
         signature[:160],
         count,
     )
-    target = signature.split("violation:", 1)[1] if "violation:" in signature else signature
+    target = signature.removeprefix("violation:")
     return (
         "Error: refusing repeated workspace-bypass attempts.\n"
         f"You have tried to access '{target}' (or an equivalent path) "

@@ -24,6 +24,7 @@ from nanobot.providers.base import LLMResponse
 from nanobot.runtime_context import public_history_message
 from nanobot.sdk.clients import RuntimeClient
 from nanobot.session.keys import HEARTBEAT_SESSION_KEY
+from nanobot.session.recovery import PENDING_USER_TURN_KEY, RUNTIME_CHECKPOINT_KEY
 
 
 def _make_loop(
@@ -670,7 +671,7 @@ class TestAutoCompactIdleDetection:
             assert s_help.messages[0]["role"] == "user" and s_help.messages[0]["content"] == "/help"
             assert s_help.messages[0].get("_command") is True
             assert s_help.messages[1]["role"] == "assistant" and s_help.messages[1].get("_command") is True
-            assert AgentLoop._PENDING_USER_TURN_KEY not in s_help.metadata
+            assert PENDING_USER_TURN_KEY not in s_help.metadata
 
             s_hist = loop_new.sessions.get_or_create("cli:hist")
             s_hist.add_message("user", "real question")
@@ -722,7 +723,7 @@ class TestAutoCompactEdgeCases:
         loop3 = _make_loop(tmp_path / "checkpoint", session_ttl_minutes=15)
         try:
             s = loop3.sessions.get_or_create("cli:test")
-            s.metadata[AgentLoop._RUNTIME_CHECKPOINT_KEY] = {
+            s.metadata[RUNTIME_CHECKPOINT_KEY] = {
                 "assistant_message": {"role": "assistant", "content": "interrupted response"},
                 "completed_tool_results": [],
                 "pending_tool_calls": [],
