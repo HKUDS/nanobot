@@ -1556,8 +1556,6 @@
       "save": "保存",
       "commandCopied": "已复制",
       "copyCommand": "复制",
-      "deleteTitle": "删除自动任务？",
-      "deleteDescription": "删除任务，保留聊天记录\n\n将删除自动任务“{{name}}”。已有聊天记录会保留。",
       "cancel": "取消",
       "status": {
         "running": "正在运行",
@@ -2481,6 +2479,7 @@
   "toast": {
     "undo": "撤销",
     "pendingDeleteSingle": "即将删除话题",
+    "pendingDeleteAutomation": "即将删除自动任务",
     "archivedSingle": "已归档话题",
     "archiveFailed": "无法更改归档状态。",
     "unarchivedSingle": "已取消归档",

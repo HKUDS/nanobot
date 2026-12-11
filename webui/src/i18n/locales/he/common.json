@@ -1556,8 +1556,6 @@
       "save": "שמירה",
       "commandCopied": "הועתק",
       "copyCommand": "העתקה",
-      "deleteTitle": "מחיקת האוטומציה",
-      "deleteDescription": "המשימה תימחק. היסטוריית השיחה תישמר.\n\nהאוטומציה ״{{name}}״ תימחק. הודעות קיימות בשיחה לא יימחקו.",
       "cancel": "ביטול",
       "status": {
         "running": "מתבצע כעת",
@@ -2491,6 +2489,7 @@
   "toast": {
     "undo": "ביטול פעולה",
     "pendingDeleteSingle": "הנושא יימחק",
+    "pendingDeleteAutomation": "האוטומציה תימחק",
     "archivedSingle": "הנושא הועבר לארכיון",
     "archiveFailed": "שינוי מצב הארכיון נכשל.",
     "unarchivedSingle": "הנושא הוצא מהארכיון",

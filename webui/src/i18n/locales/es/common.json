@@ -1556,8 +1556,6 @@
       "save": "Guardar",
       "commandCopied": "Copiado",
       "copyCommand": "Copiar",
-      "deleteTitle": "Eliminar automatización",
-      "deleteDescription": "Elimina la tarea; conserva el historial del chat.\n\nSe eliminará la automatización «{{name}}». Los mensajes anteriores se conservarán en el chat.",
       "cancel": "Cancelar",
       "status": {
         "running": "Ejecutándose ahora",
@@ -2481,6 +2479,7 @@
   "toast": {
     "undo": "Deshacer",
     "pendingDeleteSingle": "La conversación se eliminará",
+    "pendingDeleteAutomation": "Se eliminará la automatización",
     "archivedSingle": "Conversación archivada",
     "archiveFailed": "No se pudo cambiar el estado de archivado.",
     "unarchivedSingle": "Conversación desarchivada",

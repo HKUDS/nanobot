@@ -58,6 +58,7 @@ import {
   type WorkbenchState,
 } from "@/components/workbench/workbench-model";
 import { PersistentToast, ThreadToastViewport, ToastProvider, useToast, type ToastController, type ToastNotice } from "@/components/ui/toast";
+import { AutomationDeletionProvider } from "@/components/AutomationDeletion";
 import { AutomationDeleteToastDetails } from "@/components/AutomationDeleteToastDetails";
 
 import { useLocalGateway } from "@/hooks/useLocalGateway";
@@ -419,12 +420,12 @@ export default function App() {
       allowUpdateFlow={state.runtimeSurface !== "native"}
     >
       <BrowserNotifications client={state.client} />
-      <BackgroundProvider><RemoteInstances><ToastProvider><Shell
+      <BackgroundProvider><RemoteInstances><ToastProvider><AutomationDeletionProvider><Shell
         runtimeSurface={state.runtimeSurface}
         onModelNameChange={changeModelName}
         onLogout={logout}
         onNativeEngineRestart={restartEngine}
-      /></ToastProvider></RemoteInstances></BackgroundProvider>
+      /></AutomationDeletionProvider></ToastProvider></RemoteInstances></BackgroundProvider>
     </ClientProvider>
   );
 }

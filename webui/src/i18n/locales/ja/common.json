@@ -1556,8 +1556,6 @@
       "save": "保存",
       "commandCopied": "コピーしました",
       "copyCommand": "コピー",
-      "deleteTitle": "自動タスクを削除",
-      "deleteDescription": "タスクを削除し、チャット履歴は残します。\n\n自動タスク「{{name}}」を削除します。これまでのメッセージはチャットに残ります。",
       "cancel": "キャンセル",
       "status": {
         "running": "実行中",
@@ -2481,6 +2479,7 @@
   "toast": {
     "undo": "元に戻す",
     "pendingDeleteSingle": "会話を削除します",
+    "pendingDeleteAutomation": "自動タスクを削除します",
     "archivedSingle": "会話をアーカイブしました",
     "archiveFailed": "アーカイブ状態を変更できませんでした。",
     "unarchivedSingle": "会話のアーカイブを解除しました",

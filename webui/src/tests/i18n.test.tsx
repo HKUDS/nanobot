@@ -49,7 +49,7 @@ const LOCALIZED_SETTINGS_COPY_KEYS = [
   "settings.automations.filters.active",
   "settings.automations.empty",
   "settings.automations.labels.schedule",
-  "settings.automations.deleteTitle",
+  "toast.pendingDeleteAutomation",
   "settings.automations.trigger.latestMessage",
   "settings.automations.trigger.noMessageYet",
   "toast.triggerCreated",

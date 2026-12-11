@@ -1556,8 +1556,6 @@
       "save": "저장",
       "commandCopied": "복사됨",
       "copyCommand": "복사",
-      "deleteTitle": "자동화 삭제",
-      "deleteDescription": "작업을 삭제하고 채팅 기록은 유지합니다.\n\n자동화 ‘{{name}}’을 삭제합니다. 기존 메시지는 채팅에 남습니다.",
       "cancel": "취소",
       "status": {
         "running": "실행 중",
@@ -2481,6 +2479,7 @@
   "toast": {
     "undo": "실행 취소",
     "pendingDeleteSingle": "대화가 곧 삭제됩니다",
+    "pendingDeleteAutomation": "자동화가 곧 삭제됩니다",
     "archivedSingle": "대화를 보관했습니다",
     "archiveFailed": "보관 상태를 변경하지 못했습니다.",
     "unarchivedSingle": "대화 보관을 해제했습니다",

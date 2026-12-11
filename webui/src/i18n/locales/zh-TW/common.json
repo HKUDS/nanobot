@@ -1556,8 +1556,6 @@
       "save": "儲存",
       "commandCopied": "已複製",
       "copyCommand": "複製",
-      "deleteTitle": "刪除自動任務",
-      "deleteDescription": "刪除任務，保留聊天記錄\n\n將刪除自動任務“{{name}}”。已有聊天記錄會保留。",
       "cancel": "取消",
       "status": {
         "running": "正在執行",
@@ -2481,6 +2479,7 @@
   "toast": {
     "undo": "復原",
     "pendingDeleteSingle": "即將刪除對話",
+    "pendingDeleteAutomation": "即將刪除自動任務",
     "archivedSingle": "已封存對話",
     "archiveFailed": "無法變更封存狀態。",
     "unarchivedSingle": "已取消封存",
