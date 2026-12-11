@@ -118,7 +118,7 @@ See [WebUI Apps](./webui.md#apps) and [Skills](./webui.md#skills) to manage them
 
 nanobot includes built-in tools for files, shell commands, web search/fetch, image generation, automations, and subagents, plus any tools added through **Apps**.
 
-- In the WebUI, use **Restricted** mode to keep file and shell work inside the selected workspace.
+- In the WebUI, use **Workspace only** mode to keep file and shell work inside the selected workspace.
 - For chat apps, use pairing or `allowFrom` allowlists so only people you approve can talk to your bot.
 - For tighter restrictions, sandboxing, and network rules, see [Configuration: Security](./configuration.md#security).
 

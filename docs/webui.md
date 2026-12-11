@@ -52,31 +52,31 @@ In a Mac desktop window with the red, yellow, and green buttons next to the tool
 
 | Area | What you can do |
 |---|---|
-| Topics | Start persistent topics or temporary chats; search, reorder, rename, archive, fork, or delete topics |
+| Topics | Start persistent topics or temporary chats; search, rename, archive, fork, or delete topics |
 | Conversation groups | Work in up to four topics side by side with resizable panes |
 | Activity & context | Inspect reasoning, tool calls, file diffs, token/cache usage, and the file graph |
-| Workspace & Access | Pick a project folder and choose **Restricted** or **Full Access** |
+| Workspace & Access | Pick a project folder and choose **Workspace only** or **Full access** |
 | Composer | Send text, images, files, videos, voice input, `!` shell commands, `/` commands, and `@` mentions |
 | Channels | Connect Telegram, Discord, Slack, Feishu, WeChat, Linear, and more with guided setup |
 | Apps | Manage Agent Plugins, CLI Apps, and MCP servers |
 | Skills | Inspect installed skills or discover new ones from skills.sh and SkillHub |
-| Automations | Review, run, pause, edit, and delete scheduled tasks and local triggers |
+| Automations | Review, run, disable/enable, edit, and delete scheduled tasks and local triggers |
 | Settings | Configure models, providers, capabilities, appearance, and updates |
 
 ## Topics and Panes
 
-Each topic in the sidebar keeps its own history, title, project folder, and linked automations. Use **New topic** for a fresh context, or **Fork** to branch off an existing conversation without changing the original.
+Each topic in **Overview** keeps its own history, title, project folder, and linked automations. Use **New topic** for a fresh context, or **New chat from here** to branch off an existing conversation without changing the original.
 
-The agent can name a saved topic once the task is clear, or rename it when you switch tasks. Follow-up questions usually keep the same name. Rename the topic yourself to keep a fixed label. Until a title is set, the sidebar shows the opening message, shortened to one line.
+The agent can name a saved topic once the task is clear, or rename it when you switch tasks. Follow-up questions usually keep the same name. Rename the topic yourself to keep a fixed label. Until a title is set, **Overview** shows the opening message, shortened to one line.
 
-- **Organize:** Drag topics to reorder them, or use **Rename** to edit a title inline. Renaming, archiving, and deleting update the list immediately. Use **Undo** on the notice to reverse an archive or cancel a pending deletion. If a topic has linked automations, review them before confirming deletion.
-- **Bulk actions:** Choose **Select** in a topic's menu to archive or delete multiple topics at once (press `Esc` to exit selection mode). Archived topics disappear from the ordinary list in every connected window. To bring one back, choose **Show archived** and restore it from its menu. Archiving keeps the conversation history and does not stop running tasks. If you archive a new topic before sending its first message, it disappears without an archived entry. This also works with unsent text or attachments. Choose **Undo** in the notification to get the topic and its draft back. In a split view, archiving a conversation removes just its pane from the group. The remaining panes stay open.
+- **Organize:** Use **Rename** in a topic's menu (or double-click its title) to edit a title inline. Renaming, archiving, and deleting update the list immediately. Use **Undo** on the notice to reverse an archive or cancel a pending deletion. If a topic has linked automations, review them before confirming deletion.
+- **Bulk actions:** Use a topic row's selection circle, `Cmd/Ctrl+Click`, or **More actions → Select stale 7d** to archive or delete multiple topics at once (press `Esc` to exit selection mode). Archived topics disappear from the ordinary list in every connected window. To bring one back, open **More actions → Archived** and restore it from its menu. Archiving keeps the conversation history and does not stop running tasks. If you archive a new topic before sending its first message, it disappears without an archived entry. This also works with unsent text or attachments. Choose **Undo** in the notification to get the topic and its draft back. In a split view, archiving a conversation removes just its pane from the group. The remaining panes stay open.
 - **Delete with undo:** Deleting a topic hides it with an 8-second **Undo** window. Topics with linked automations pause for confirmation in the toast before starting the undo countdown.
 - **Navigate long conversations:** Use the message rail on wide screens or prompt-summary search in the header to jump directly to earlier messages. Scroll past the top (or pull down on touch devices) to load older history.
 
 ### Edit a sent message
 
-In a saved topic, wait for the reply to finish, then choose **Edit message** beside one of your messages. On mobile, open **Message actions** to find it. Edit the text directly in the bubble. Below it, **×** cancels without changing the conversation or your composer draft. **✓** resends: it replaces the selected message and everything after it in the same topic, then generates a new reply. It does not undo earlier tool actions such as file changes. To keep the original conversation, use **Fork** instead.
+In a saved topic, wait for the reply to finish, then choose **Edit message** beside one of your messages. On mobile, open **Message actions** to find it. Edit the text directly in the bubble. Below it, **×** cancels without changing the conversation or your composer draft. **✓** resends: it replaces the selected message and everything after it in the same topic, then generates a new reply. It does not undo earlier tool actions such as file changes. To keep the original conversation, use **New chat from here** instead.
 
 Other tabs open to the same topic update automatically. A message sent before the resend is discarded if it follows the edited message; a message sent afterward continues the updated conversation.
 
@@ -84,7 +84,7 @@ Original attachments stay with the message; you can add, change, or clear the ca
 
 ### Conversation groups and panes
 
-Open a topic's menu and choose **Create group** to arrange up to four topics side by side. Use **Add pane** in the header to start another topic alongside it, or drag an existing topic into the group.
+Open a topic's menu and choose **Open in split** (or select multiple topics in **Overview** and choose **Create group**) to arrange up to four topics side by side. Use **Add pane** in the header to start a new blank pane or add an existing topic alongside it.
 
 Selecting a pane targets the composer at that topic. Grouping only arranges panes—it does not merge topic histories. To pull context from another topic, mention it with `@`.
 
@@ -116,7 +116,7 @@ The composer supports text, images, documents, videos, voice input, slash comman
 - **Attachments:** Drop or select images, PDFs, Office documents, or videos (MP4/WebM/MOV, one per message up to 20 MiB; videos play in the WebUI, though the agent cannot analyze video contents yet).
 - **Attach host files by path:** Paste a single path to a file in the topic’s permitted workspace. Its filename stays where you pasted it, even in the middle of a sentence. Select the filename to locate its attachment. Pasting a whole sentence leaves it as text; no file is copied.
 - **Direct shell commands:** Start a message with `!` (such as `!git status`) to run a command directly in the topic's workspace without calling the model.
-- **Mention other topics:** Type `@` (or drag a topic from the sidebar) to reference up to eight topics in one message—for example, *"Summarize @luma"* or *"Send this update to @luma."*
+- **Mention other topics:** Type `@` to reference other topics in a message—for example, *"Summarize @luma"* or *"Send this update to @luma."*
 - **Voice input:** When voice transcription is enabled in Settings, the empty composer shows a microphone button.
 - **Image generation:** Enable image generation in Settings to create and edit images in chat (see [Image Generation](./image-generation.md)).
 
@@ -130,18 +130,18 @@ Selecting a project folder sets the working directory for files and shell comman
 |---|---|
 | Project `AGENTS.md` | `SOUL.md` and `USER.md` |
 | Relative file paths and shell working directory | Long-term memory (`memory/`) |
-| The read/write boundary in **Restricted** mode | Custom skills (`skills/`) and instance state |
+| The read/write boundary in **Workspace only** mode | Custom skills (`skills/`) and instance state |
 
 > [!NOTE]
 > Starting a new topic or selecting a different project does not create separate long-term memory. If you need strict separation between clients or users, use [Multiple Instances](./multiple-instances.md).
 
-Use the access control in the composer to choose between **Restricted** (file and shell work stays inside the selected project, with narrow read-only access to skills and agent memory wiki) and **Full Access** (when allowed by your gateway config). You can switch access mode while a topic is idle.
+Use the access control in the composer to choose between **Workspace only** (file and shell work stays inside the selected project, with narrow read-only access to skills and agent memory wiki) and **Full access** (when allowed by your gateway config). You can switch access mode while a topic is idle.
 
 ## Activity, Previews, and Subtasks
 
 ### Activity and context usage
 
-While nanobot works, **Working for** shows its live step and timer; click it to view full reasoning and tool calls (or set **Settings → Appearance → Activity details** to **Expanded**). After a turn finishes, expand **Worked for** to inspect the full trace.
+While nanobot works, the live activity header (such as **Working 5s**) shows its current step and timer; click it to view full reasoning and tool calls (or set **Settings → Appearance → Activity details** to **Expanded**). After a turn finishes, expand **Worked** to inspect the full trace.
 
 Tasks in persistent topics keep running even if your browser disconnects; status and completed replies sync when you reconnect.
 
@@ -156,7 +156,7 @@ When a conversation grows long, nanobot summarizes earlier turns while keeping y
 
 In a streaming reply, a Mermaid block shows source until its closing fence arrives. The visible diagram then renders while the rest of the reply continues. If the renderer fails to load, a retry icon appears next to Copy. Hover over it or focus it to read the error, or click it to render the diagram again without refreshing the chat.
 
-File edits show the path and changed line counts. Change **Settings → Appearance → File edit display** between **Summary**, inline **Diff**, and **Collapsed diff**. Click any filename to open a read-only preview tab (text previews up to 384 KiB; PNG/JPEG/GIF/WebP images up to 8 MiB; Markdown renders with a **Source** toggle; Mermaid diagrams render automatically). Right-click a file reference or tab to copy its path.
+File edits show the path and changed line counts. Change **Settings → Appearance → Edit preview** between **Summary**, inline **Diff**, and **Collapsed diff**. Click any filename to open a read-only preview tab (text previews up to 384 KiB; PNG/JPEG/GIF/WebP images up to 8 MiB; Markdown renders with a **Source** toggle; Mermaid diagrams render automatically). Right-click a file reference or tab to copy its path.
 
 ### Model failures
 
@@ -168,11 +168,11 @@ When nanobot delegates work to subagents, a **Subtasks** bar appears above the c
 
 ## Temporary Chats
 
-Choose **New topic → Temporary chat** when you want a throwaway conversation that does not use your agent profile or long-term memory and is never saved to history.
+Open a new topic and toggle **Temporary chat** in the header when you want a throwaway conversation that does not use your agent profile or long-term memory and is never saved to history.
 
-- You can keep multiple temporary chats open in the sidebar during one browser session.
+- You can keep multiple temporary chats open in **Overview** during one browser session.
 - Reloading the page, closing the tab, losing the connection, or restarting the gateway permanently deletes all temporary chats.
-- Temporary chats always run in the default workspace in **Restricted** mode and cannot create goals, automations, or subagents.
+- Temporary chats always run in the default workspace in **Workspace only** mode and cannot create goals, automations, or subagents.
 
 > [!WARNING]
 > Temporary does not mean consequence-free. Prompts still go to your AI provider, and tools can still edit files, run commands, or call external services. Files created by tools are not automatically deleted when the chat closes.
@@ -197,7 +197,7 @@ Test each new channel with a direct message—if the channel replies with a pair
 
 ## Apps
 
-Open **Apps → Ready** and filter by **Agent Plugins**, **CLI Apps**, or **MCP**:
+Open **Apps** (optionally toggle **Ready only**) and filter by **Agent Plugins**, **CLI Apps**, or **MCP**:
 
 - **Agent Plugins:** Local packages under `<workspace>/plugins/` that bundle skills, MCP servers, or both. Enable them in **Apps** to activate them.
 - **CLI Apps:** Local command-line tool adapters on the nanobot host (run in a limited environment without your provider API keys).
@@ -208,14 +208,14 @@ Once enabled, mention a CLI App or MCP server with `@` in the composer to use it
 ## Skills
 
 - **Skills → Installed:** Search, inspect, enable/disable, or delete built-in and workspace skills.
-- **Skills → Discover:** Browse and install skills from **skills.sh** (requires Node.js / `npx`) and **SkillHub** (no `npx` needed).
+- **Skills → Marketplace:** Browse and install skills from **skills.sh** (requires Node.js / `npx`) and **SkillHub** (no `npx` needed).
 
 > [!CAUTION]
 > Marketplace skills are third-party instructions and may include scripts. Review them before installing, and only enable skills you trust with your workspace and tools.
 
 ## Automations
 
-The **Automations** view lets you search, filter, run, pause, edit, and delete scheduled tasks and local triggers. Search supports plain text and filters like `name:backup`, `chat:WeChat`, `schedule:09:30`, `trigger`, and `status:paused`.
+The **Automations** view lets you switch between Tasks and Calendar views, filter by status (**All**, **Active**, **Disabled**, **Needs attention**), and run, disable/enable, edit, or delete scheduled tasks and local triggers.
 
 Create automations from the topic where you want replies delivered. Local triggers need a message each time they run, so copy their `nanobot trigger ...` command instead of using "Run now". See [Automations](./automations.md) for the complete guide.
 
@@ -251,7 +251,7 @@ To access the WebUI from another device on your local network, bind it to `0.0.0
 }
 ```
 
-The gateway refuses to bind to `0.0.0.0` without `token` or `tokenIssueSecret`. After restarting, open `http://<your-ip>:8765` on the other device and sign in with your secret.
+The gateway refuses to bind to `0.0.0.0` (or `::`) without `token`, `tokenIssueSecret`, or `trustedProxyAuth`. After restarting, open `http://<your-ip>:8765` on the other device and sign in with your secret.
 
 - **Voice input on LAN:** Browsers require HTTPS for microphone access on non-localhost addresses. Configure [TLS/SSL](./websocket.md#tlsssl) or put an HTTPS reverse proxy in front of the WebUI.
 - **Remote installs:** By default, remote browsers cannot install optional packages or marketplace skills. Only enable `tools.webuiAllowRemotePackageInstall: true` on private deployments where every WebUI user is trusted to install packages and scripts on the host.

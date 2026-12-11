@@ -171,7 +171,7 @@ Here are the top-level files I found...
 
 stop_reason: completed
 tools_used: ['list_dir']
-usage: {'prompt_tokens': ..., 'completion_tokens': ..., 'total_tokens': ...}
+usage: LLMUsage(input_tokens=..., output_tokens=..., total_tokens=..., ...)
 ```
 
 This script shows the usual production shape: create one `Nanobot`, choose a stable `session_key`, stream events, keep the final `RunResult`, and let `async with` close runtime resources.
@@ -452,7 +452,7 @@ Without an override, a run uses the preset saved in its session, or the configur
 
 ### `await bot.run_streamed(...)`
 
-Start a streamed agent turn and return a `RunStream`. It accepts the same parameters as `bot.run(...)`.
+Start a streamed agent turn and return a `RunStream`. It accepts the same parameters as `bot.run(...)`, plus an optional keyword-only `tools: ToolRegistry | None = None` parameter scoped to that turn.
 
 ```python
 run = await bot.run_streamed("Generate a long answer")
@@ -548,11 +548,11 @@ When `usage` is available, use `usage.to_dict()` to serialize it.
 
 | Method | Description |
 |--------|-------------|
-| `await ingest(session_key, messages, metadata=None, source=None)` | Import existing transcript messages without running the model. |
+| `await ingest(session_key, messages, *, metadata=None, source=None)` | Import existing transcript messages without running the model. |
 | `await get(session_key)` | Return a `SessionSnapshot`, or `None` if missing. |
 | `await list()` | Return compact `SessionInfo` rows. |
-| `await export(session_key)` | Return a trusted full `SessionSnapshot`, including model-only runtime context, suitable for JSON serialization. |
-| `await restore(snapshot, session_key=None)` | Restore a trusted exported snapshot into an empty session; the returned snapshot is display-safe. |
+| `await export(session_key)` | Return a trusted full `SessionSnapshot`, including model-only runtime context, suitable for JSON serialization, or `None` if missing. |
+| `await restore(snapshot, *, session_key=None)` | Restore a trusted exported snapshot into an empty session; the returned snapshot is display-safe. |
 | `await clear(session_key)` | Clear and persist one session. |
 | `await delete(session_key)` | Delete one session from disk and cache. |
 
@@ -568,8 +568,8 @@ Ingested messages must include `role` and `content`. Roles may be `user`, `assis
 |--------|-------------|
 | `read()` | Read `memory/MEMORY.md`. |
 | `write(text)` | Overwrite `memory/MEMORY.md`. |
-| `append_history(text, session_key=None)` | Append one `memory/history.jsonl` entry and return its cursor. |
-| `read_history(session_key=None)` | Read memory history entries, optionally filtered by session key. |
+| `append_history(text, *, session_key=None)` | Append one `memory/history.jsonl` entry and return its cursor. |
+| `read_history(*, session_key=None)` | Read memory history entries, optionally filtered by session key. |
 
 ### `bot.runtime`
 
@@ -584,7 +584,7 @@ Ingested messages must include `role` and `content`. Roles may be `user`, `assis
 
 Both compaction methods serialize with turns for the same session key. Call them after `bot.run()` returns, or from a separate task that can wait for the active turn to finish.
 
-The legacy `max_suffix` keyword is accepted for compatibility but has no effect. Omit it in new calls.
+On `compact_idle_session()`, the legacy `max_suffix` keyword is accepted for compatibility but has no effect; omit it in new calls.
 
 ### Host integration context and persisted-turn callbacks
 
