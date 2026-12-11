@@ -355,12 +355,20 @@ test("compact mobile composer and responsive placeholder follow available input 
       await expect(input).toHaveCSS("padding-inline", variant === "hero" ? "20px" : "16px");
       await expect(input).toHaveAttribute("placeholder", fullHint);
 
+      await input.blur();
+      const empty = await input.screenshot();
+      await page.keyboard.press("ControlOrMeta+a");
+      expect(await page.evaluate(() => getSelection()?.isCollapsed)).toBe(false);
+      expect((await input.screenshot()).equals(empty)).toBe(true);
+
       await container.evaluate(node => { node.style.maxWidth = "340px"; });
       await expect(input).toHaveAttribute("placeholder", "Type a message");
       await expect(input).toHaveAttribute("aria-description", fullHint);
       await expect.poll(() => input.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
 
       await input.fill("Keep this draft");
+      await input.press("ControlOrMeta+a");
+      expect(await page.evaluate(() => getSelection()?.toString())).toBe("Keep this draft");
       await container.evaluate(node => { node.style.maxWidth = "600px"; });
       await expect(input).toHaveAttribute("placeholder", fullHint);
       await container.evaluate(node => { node.style.setProperty("--text-reading-size", "28px"); });

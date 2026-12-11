@@ -284,6 +284,9 @@
     white-space: nowrap;
     text-overflow: ellipsis;
   }
+  .thread-composer-input textarea:placeholder-shown::selection {
+    background-color: transparent;
+  }
   .thread-composer-collapsible[data-compact] .thread-composer-input > :is(textarea, [aria-hidden]) {
     display: block;
     block-size: 3.125rem !important;
