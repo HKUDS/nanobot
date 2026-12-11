@@ -120,6 +120,7 @@ from nanobot.session.recovery import (
 from nanobot.session.sqlite_store import SessionConflictError
 from nanobot.session.state import SessionOperationQueueFullError
 from nanobot.session.summary import (
+    RecoveredToolBatch,
     SessionSummary,
     SessionSummaryCheckpoint,
 )
@@ -165,6 +166,7 @@ class TurnContext:
     original_user_text: str | None = None
 
     history: list[dict[str, Any]] = field(default_factory=list)
+    recovered_batch: RecoveredToolBatch | None = None
     transcript_input: TranscriptInput | None = None
     provider_state: ProviderConversationState | None = field(default=None, repr=False)
     request_context: RequestContext | None = None
@@ -678,6 +680,7 @@ class AgentLoop:
         is_internal_continuation = turn_continuation.internal_continuation_inbound(ctx.msg.metadata)
         return TranscriptInput(
             history=ctx.history,
+            recovered_batch=ctx.recovered_batch,
             current_message=ctx.msg.content,
             media=ctx.msg.media if ctx.kind is TurnKind.USER else None,
             session_summary=ctx.pending_summary,
@@ -1027,6 +1030,11 @@ class AgentLoop:
         preceding = Session(key=session.key, policy=session.policy)
 
         summary = payload.get("summary_checkpoint")
+        recovered_summary = summary if summary and summary.recovered_batch is not None else None
+        if recovered_summary is not None:
+            # Its boundary is inside previously persisted rows, not this turn's delta.
+            public_payload.pop("summary_checkpoint", None)
+            summary = None
         offset = await shield_and_drain(asyncio.to_thread(
             self._append_turn_rows, preceding, payload["preceding_messages"], skip=0,
             boundary=summary.transcript_boundary - initial_message_count if summary else None,
@@ -1046,7 +1054,14 @@ class AgentLoop:
                 PROVIDER_STATE_CHECKPOINT_VERSION
             )
         try:
-            await self._set_runtime_checkpoint(session, public_payload)
+            if recovered_summary is not None:
+                # Publish the fitted historical rows, their summary and the new
+                # model-input checkpoint in one owner transaction before send.
+                session.commit_recovered_summary(recovered_summary)
+                session.metadata[RUNTIME_CHECKPOINT_KEY] = public_payload
+                await self.sessions.state.prepare_input(session)
+            else:
+                await self._set_runtime_checkpoint(session, public_payload)
         except BaseException:
             session.provider_state = previous_state
             raise
@@ -2088,8 +2103,8 @@ class AgentLoop:
             await ctx.on_runtime_admitted(runtime)
         is_subagent = ctx.kind is TurnKind.SYSTEM and ctx.msg.sender_id == "subagent"
 
-        ctx.history = await self.runner.prepare_prompt(
-            session.get_history, extend_to_user=is_subagent,
+        ctx.history, ctx.recovered_batch = await self.runner.prepare_prompt(
+            session.get_turn_history, extend_to_user=is_subagent,
         )
         stored_state = session.provider_state
         subagent_followup_persisted = False
@@ -2335,6 +2350,8 @@ class AgentLoop:
         input_persisted_early: bool = False,
         store_images: bool = True,
     ) -> None:
+        if summary_checkpoint is not None and summary_checkpoint.recovered_batch is not None:
+            summary_checkpoint = None  # Already committed against the previous turn's rows.
         boundary = self._append_turn_rows(
             session, messages, skip, boundary=summary_checkpoint.transcript_boundary if summary_checkpoint else None,
             input_persisted_early=input_persisted_early, turn_latency_ms=turn_latency_ms, store_images=store_images,

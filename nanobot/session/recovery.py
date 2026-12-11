@@ -14,6 +14,7 @@ from nanobot.bus.events import InboundMessage
 from nanobot.session.manager import Session
 from nanobot.session.message_metadata import persisted_message
 from nanobot.session.session_messages import session_message_envelope, session_message_input
+from nanobot.session.summary import RECOVERED_TOOL_BATCH
 
 RUNTIME_CHECKPOINT_KEY = "runtime_checkpoint"
 PENDING_USER_TURN_KEY = "pending_user_turn"
@@ -368,6 +369,11 @@ def restore_runtime_checkpoint(session: Session) -> bool:
         assistant_row = {}
     if assistant_row.get("role") == "assistant":
         row = dict(assistant_row)
+        if data.get("phase") == "tools_completed" and any(
+            isinstance(result, dict) and cast(dict[str, object], result).get("name") == "read_file"
+            for result in completed
+        ):
+            row[RECOVERED_TOOL_BATCH] = True
         row.setdefault("timestamp", datetime.now().isoformat())
         restored.append(row)
     for value in completed:
