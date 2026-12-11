@@ -5,6 +5,7 @@ import threading
 import pytest
 
 from nanobot.bus.events import InboundMessage
+from nanobot.providers.base import ProviderConversationState
 from nanobot.session.manager import SessionManager
 from nanobot.session.sqlite_store import SessionConflictError
 
@@ -356,8 +357,24 @@ async def test_open_replay_turn_merges_deliveries_without_a_revision_limit(tmp_p
         turn = await state.get_replay(seed.key)
         for index in range(65):
             await state.record_delivery(seed.key, str(index), {}, expected_generation=seed.generation)
+        continuation = ProviderConversationState(
+            kind="openai_responses", provider="openai:test", model="test", version=1, payload={},
+        )
+        turn.provider_state = continuation
+        await state.checkpoint_view(turn, {"phase": "tools_completed"})
+        assert manager.read_session_snapshot(seed.key).provider_state is None
         turn.add_message("assistant", "turn reply")
         await state.finish_turn(turn)
+        assert turn.provider_state is None
         assert [m["content"] for m in turn.messages[1:]] == [*map(str, range(65)), "turn reply"]
+
+        # The next turn has seen the deliveries and can start a new continuation.
+        fresh = await state.get_replay(seed.key)
+        fresh.provider_state = continuation
+        fresh.metadata["_last_usage"] = {"input_tokens": 300}
+        await state.finish_turn(fresh)
+        stored = manager.read_session_snapshot(seed.key)
+        assert stored.provider_state == continuation
+        assert stored.metadata["_last_usage"] == {"input_tokens": 300}
     finally:
         await state.aclose()

@@ -625,7 +625,12 @@ class SessionState:
             current.generation != baseline.generation
         ):
             raise SessionConflictError("session was reset")
+        # Messages can merge by append. Context measured against the shorter
+        # history cannot restore a cache invalidated by an intervening delivery.
+        unseen_append = current.total_message_count > baseline.total_message_count
         for key in baseline.metadata.keys() | draft.metadata.keys():
+            if key == "_last_usage" and unseen_append and key not in current.metadata:
+                continue
             if key == PENDING_FOLLOWUPS_KEY:
                 # queue_followup owns this journal; a draft may predate its inputs.
                 continue
@@ -652,6 +657,8 @@ class SessionState:
             else:
                 raise SessionConflictError("session history changed")
         for name in ("last_consolidated", "provider_state"):
+            if name == "provider_state" and unseen_append and current.provider_state is None:
+                continue
             before, after = getattr(baseline, name), getattr(draft, name)
             if before != after:
                 existing = getattr(current, name)
@@ -775,13 +782,20 @@ class SessionState:
         """Commit a recovery decision against the version it classified."""
         await self._submit_draft(session)
 
+    def _checkpoint_history_advanced(self, header: Session, baseline: Session) -> bool:
+        if not header.policy.persist:
+            # Transient reads carry the in-memory transcript, even for header reads.
+            return header.total_message_count > baseline.total_message_count
+        return header.revision != baseline.revision and self._store.has_messages_from(
+            header.key, baseline.total_message_count,
+        )
+
     async def checkpoint_view(self, draft: Session, payload: Mapping[str, Any]) -> None:
         """Store a turn's recovery boundary without publishing unrelated draft edits."""
         baseline = draft._baseline  # pyright: ignore[reportPrivateUsage]
         generation = baseline.generation if baseline is not None else None
         def commit() -> Session:
             request = deepcopy(dict(payload))
-            provider = deepcopy(draft.provider_state)
 
             def write() -> Session:
                 current = self._load(draft.key, history=False)
@@ -794,7 +808,11 @@ class SessionState:
                 if isinstance(previous, dict) and "summary_checkpoint" in previous:
                     request.setdefault("summary_checkpoint", cast(dict[str, Any], previous)["summary_checkpoint"])
                 current.metadata[_CHECKPOINT_KEY] = request
-                current.provider_state = provider
+                if (
+                    current.provider_state != draft.provider_state and baseline is not None
+                    and not self._checkpoint_history_advanced(current, baseline)
+                ):
+                    current.provider_state = deepcopy(draft.provider_state)
                 if not current.policy.persist:
                     self._commit(current)
                 else:
