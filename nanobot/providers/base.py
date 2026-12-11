@@ -829,16 +829,17 @@ class LLMProvider(ABC):
         if response.error_should_retry is not None:
             return bool(response.error_should_retry)
 
-        if response.error_status_code is not None:
-            status = int(response.error_status_code)
-            if status == 429:
-                return not cls.is_arrearage_response(response)
-            if status in cls._RETRYABLE_STATUS_CODES or status >= 500:
-                return True
-
         kind = (response.error_kind or "").strip().lower()
         if kind in cls._TRANSIENT_ERROR_KINDS:
             return True
+
+        if response.error_status_code is not None:
+            return cls.retryable_http_status(
+                int(response.error_status_code),
+                response.error_type,
+                response.error_code,
+                response.content,
+            )
 
         return cls._is_transient_error(response.content)
 

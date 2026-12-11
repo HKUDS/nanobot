@@ -1113,6 +1113,59 @@ async def test_exa_search_auth_and_errors(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_search_providers_tolerate_null_json_fields(monkeypatch):
+    # Exa result with title=None alongside a normal result formats both without failing.
+    with monkeypatch.context() as mp:
+        async def mock_exa_post(self, url, **kw):
+            return _response(json={
+                "results": [
+                    {
+                        "title": None,
+                        "url": "https://example.com/doc.pdf",
+                        "highlights": ["Excerpt"],
+                    },
+                    {
+                        "title": "Normal Page",
+                        "url": "https://example.com/page",
+                        "highlights": ["More detail"],
+                    },
+                ]
+            })
+
+        mp.setattr(httpx.AsyncClient, "post", mock_exa_post)
+        result = await _tool(provider="exa", api_key="exa-key").execute(query="pdf docs", count=5)
+        assert not is_tool_error_result(result), result
+        assert "https://example.com/doc.pdf" in result
+        assert "Excerpt" in result
+        assert "Normal Page" in result
+        assert "https://example.com/page" in result
+
+    # Jina result with title=None and content=None succeeds without falling back to DuckDuckGo.
+    with monkeypatch.context() as mp:
+        ddg_called = False
+
+        async def fail_ddg(self, query: str, n: int) -> str:
+            nonlocal ddg_called
+            ddg_called = True
+            raise AssertionError("DuckDuckGo fallback should not be invoked")
+
+        async def mock_jina_get(self, url, **kw):
+            return _response(json={
+                "data": [
+                    {"title": None, "url": "https://example.com", "content": None},
+                ]
+            })
+
+        mp.setattr(httpx.AsyncClient, "get", mock_jina_get)
+        mp.setattr(WebSearchTool, "_search_duckduckgo", fail_ddg)
+        result = await _tool(provider="jina", api_key="jina-key").execute(query="null fields", count=5)
+        assert not ddg_called
+        assert not is_tool_error_result(result), result
+        assert "https://example.com" in result
+        assert "None" not in result
+
+
+@pytest.mark.asyncio
 async def test_olostep_search_fallback_and_missing_package(monkeypatch):
     # Answer and source formatting
     with monkeypatch.context() as mp:

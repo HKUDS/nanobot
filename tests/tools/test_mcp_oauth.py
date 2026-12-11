@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 from unittest.mock import MagicMock
 from urllib.parse import parse_qs, urlsplit
@@ -815,3 +816,199 @@ async def test_concurrent_refresh_locking_and_full_sdk_oauth_flow(
         assert snapshot.tokens.refresh_token == "refresh-token"
         assert snapshot.token_issuer == "https://auth.example.com"
         assert snapshot.oauth_issuer == "https://auth.example.com"
+
+
+class _UnreadBytesStream(httpx.AsyncByteStream):
+    def __init__(self, body: bytes) -> None:
+        self._body = body
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        if self._body:
+            yield self._body
+
+    async def aclose(self) -> None:
+        return None
+
+
+class _StreamingAsyncTransport(httpx.AsyncBaseTransport):
+    def __init__(
+        self,
+        handler: Callable[[httpx.Request], Awaitable[tuple[int, dict[str, str], bytes]]],
+    ) -> None:
+        self._handler = handler
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        status_code, headers, body = await self._handler(request)
+        return httpx.Response(
+            status_code=status_code,
+            headers=headers,
+            stream=_UnreadBytesStream(body),
+            request=request,
+        )
+
+
+def _json_payload(payload: object) -> tuple[dict[str, str], bytes]:
+    return {"content-type": "application/json"}, json.dumps(payload).encode("utf-8")
+
+
+@pytest.mark.asyncio
+async def test_streaming_non_200_refresh_responses_are_read_before_parsing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    server_url = "https://mcp.example.com/mcp"
+
+    # 400 invalid_grant and invalid_client over unread streaming responses.
+    for error, clears_client in (("invalid_grant", False), ("invalid_client", True)):
+        with monkeypatch.context() as mp:
+            _use_data_dir(tmp_path / f"stream_{error}", mp)
+            storage = MCPOAuthStorage("linear", server_url)
+            await storage.set_oauth_metadata(_oauth_metadata())
+            await storage.set_tokens(OAuthToken(
+                access_token="expired-access",
+                refresh_token="rejected-refresh",
+                expires_in=-1,
+            ))
+            await storage.set_client_info(OAuthClientInformationFull(
+                redirect_uris=["https://agent.example/auth/mcp/callback"],
+                client_id="registered-client",
+            ))
+            auth = await create_mcp_oauth_auth("linear", server_url)
+
+            async def handle_400(
+                request: httpx.Request,
+                err: str = error,
+            ) -> tuple[int, dict[str, str], bytes]:
+                if request.url.path == "/oauth/token":
+                    headers, body = _json_payload({"error": err})
+                    return 400, headers, body
+                if str(request.url) == server_url:
+                    return 401, {
+                        "WWW-Authenticate": (
+                            'Bearer resource_metadata="https://mcp.example.com/'
+                            '.well-known/oauth-protected-resource"'
+                        )
+                    }, b""
+                if request.url.path == "/.well-known/oauth-protected-resource":
+                    headers, body = _json_payload({
+                        "resource": server_url,
+                        "authorization_servers": ["https://auth.example.com"],
+                    })
+                    return 200, headers, body
+                if request.url.path == "/.well-known/oauth-authorization-server":
+                    headers, body = _json_payload(_oauth_metadata().model_dump(mode="json"))
+                    return 200, headers, body
+                if request.url.path == "/register":
+                    headers, body = _json_payload({
+                        "client_id": "replacement-client",
+                        "redirect_uris": ["http://127.0.0.1/auth/mcp/callback"],
+                        "token_endpoint_auth_method": "none",
+                    })
+                    return 201, headers, body
+                return 404, {}, b""
+
+            with pytest.raises(MCPAuthorizationRequiredError):
+                async with httpx.AsyncClient(
+                    transport=_StreamingAsyncTransport(handle_400),
+                    auth=auth,
+                ) as client:
+                    await client.get(server_url)
+
+            reloaded = MCPOAuthStorage("linear", server_url)
+            assert await reloaded.get_tokens() is None, error
+            client_info = await reloaded.get_client_info()
+            assert client_info is not None, error
+            assert client_info.client_id == (
+                "replacement-client" if clears_client else "registered-client"
+            ), error
+
+    # 404 stale token endpoint clears cached oauth_metadata and rediscovers cleanly.
+    with monkeypatch.context() as mp:
+        _use_data_dir(tmp_path / "stream_404", mp)
+        storage = MCPOAuthStorage("linear", server_url)
+        stale_payload = _oauth_metadata().model_dump(mode="json")
+        stale_payload["token_endpoint"] = "https://auth.example.com/old/token"
+        await storage.set_oauth_metadata(OAuthMetadata.model_validate(stale_payload))
+        await storage.set_tokens(OAuthToken(
+            access_token="expired-access",
+            refresh_token="refresh-token",
+            expires_in=-1,
+        ))
+        await storage.set_client_info(OAuthClientInformationFull(
+            redirect_uris=["https://agent.example/auth/mcp/callback"],
+            client_id="registered-client",
+        ))
+        auth = await create_mcp_oauth_auth("linear", server_url)
+
+        async def handle_404(request: httpx.Request) -> tuple[int, dict[str, str], bytes]:
+            if request.url.path == "/old/token":
+                return 404, {"content-type": "text/plain"}, b"not found"
+            if str(request.url) == server_url:
+                if request.headers.get("Authorization") == "Bearer fresh-access":
+                    headers, body = _json_payload({"ok": True})
+                    return 200, headers, body
+                return 401, {
+                    "WWW-Authenticate": (
+                        'Bearer resource_metadata="https://mcp.example.com/'
+                        '.well-known/oauth-protected-resource"'
+                    )
+                }, b""
+            if request.url.path == "/.well-known/oauth-protected-resource":
+                headers, body = _json_payload({
+                    "resource": server_url,
+                    "authorization_servers": ["https://auth.example.com"],
+                })
+                return 200, headers, body
+            if request.url.path == "/.well-known/oauth-authorization-server":
+                headers, body = _json_payload(_oauth_metadata().model_dump(mode="json"))
+                return 200, headers, body
+            if request.url.path == "/oauth/token":
+                headers, body = _json_payload({
+                    "access_token": "fresh-access",
+                    "refresh_token": "rotated-refresh",
+                    "token_type": "Bearer",
+                    "expires_in": 3600,
+                })
+                return 200, headers, body
+            return 404, {}, b""
+
+        async with httpx.AsyncClient(
+            transport=_StreamingAsyncTransport(handle_404),
+            auth=auth,
+        ) as client:
+            response = await client.get(server_url)
+
+        assert response.status_code == 200
+        snapshot = await MCPOAuthStorage("linear", server_url).get_snapshot()
+        assert snapshot.oauth_metadata == _oauth_metadata()
+        assert snapshot.tokens is not None
+        assert snapshot.tokens.refresh_token == "rotated-refresh"
+
+    # 503 transient refresh error preserves tokens and raises MCPTokenRefreshError.
+    with monkeypatch.context() as mp:
+        _use_data_dir(tmp_path / "stream_503", mp)
+        storage = MCPOAuthStorage("linear", server_url)
+        original = OAuthToken(
+            access_token="expired-access",
+            refresh_token="refresh-token",
+            expires_in=-1,
+        )
+        await storage.set_oauth_metadata(_oauth_metadata())
+        await storage.set_tokens(original)
+        await storage.set_client_info(OAuthClientInformationFull(
+            redirect_uris=["https://agent.example/auth/mcp/callback"],
+            client_id="registered-client",
+        ))
+        auth = await create_mcp_oauth_auth("linear", server_url)
+
+        async def handle_503(_request: httpx.Request) -> tuple[int, dict[str, str], bytes]:
+            return 503, {"content-type": "text/plain"}, b"temporarily unavailable"
+
+        with pytest.raises(MCPTokenRefreshError, match="will retry later"):
+            async with httpx.AsyncClient(
+                transport=_StreamingAsyncTransport(handle_503),
+                auth=auth,
+            ) as client:
+                await client.get(server_url)
+
+        assert await MCPOAuthStorage("linear", server_url).get_tokens() == original

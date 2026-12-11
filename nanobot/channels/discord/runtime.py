@@ -539,6 +539,30 @@ class DiscordChannel(BaseChannel):
                 await self._stop_typing(msg.chat_id)
                 await self._clear_reactions(msg.chat_id)
 
+    async def _send_initial_stream_message(
+        self,
+        target: Any,
+        content: str,
+        metadata: dict[str, Any] | None,
+    ) -> Any:
+        reply_to = self._reply_target(metadata)
+        kwargs: dict[str, Any] = {"content": content}
+        if reply_to:
+            reference, mention_settings = self._build_reply_context(
+                target,
+                reply_to,
+                fail_if_not_exists=False,
+            )
+            if reference is not None:
+                kwargs["reference"] = reference
+                kwargs["allowed_mentions"] = mention_settings
+        return await target.send(**kwargs)
+
+    async def _cleanup_stream(self, chat_id: str) -> None:
+        self._stream_bufs.pop(chat_id, None)
+        await self._stop_typing(chat_id)
+        await self._clear_reactions(chat_id)
+
     async def send_delta(
         self,
         chat_id: str,
@@ -560,13 +584,54 @@ class DiscordChannel(BaseChannel):
             if not delta:
                 return
             stream_end = False
+
         if stream_end:
             buf = self._stream_bufs.get(chat_id)
-            if not buf or buf.message is None or not buf.text:
+            stream_mismatch = (
+                buf is not None
+                and stream_id is not None
+                and buf.stream_id is not None
+                and buf.stream_id != stream_id
+            )
+            if stream_mismatch:
+                if not delta:
+                    return
+                buf = _StreamBuf(stream_id=stream_id)
+                self._stream_bufs[chat_id] = buf
+            candidate_text = (buf.text if buf is not None else "") + delta
+            if not candidate_text.strip():
+                await self._cleanup_stream(chat_id)
                 return
-            if stream_id is not None and buf.stream_id is not None and buf.stream_id != stream_id:
+            if buf is None:
+                buf = _StreamBuf(stream_id=stream_id)
+                self._stream_bufs[chat_id] = buf
+            elif buf.stream_id is None:
+                buf.stream_id = stream_id
+            if buf.message is None:
+                target = await self._resolve_channel(chat_id)
+                if target is None:
+                    self.logger.warning("stream target {} unavailable", chat_id)
+                    await self._cleanup_stream(chat_id)
+                    return
+                chunks = split_message(candidate_text, MAX_MESSAGE_LEN)
+                if not chunks:
+                    await self._cleanup_stream(chat_id)
+                    return
+                try:
+                    buf.message = await self._send_initial_stream_message(
+                        target,
+                        chunks[0],
+                        metadata,
+                    )
+                    buf.last_edit = time.monotonic()
+                    for extra_chunk in chunks[1:]:
+                        await target.send(content=extra_chunk)
+                except Exception as e:
+                    self.logger.warning("stream initial send failed: {}", e)
+                    raise
+                await self._cleanup_stream(chat_id)
                 return
-            await self._finalize_stream(chat_id, buf, buf.message)
+            await self._finalize_stream(chat_id, buf, buf.message, text=candidate_text)
             return
 
         buf = self._stream_bufs.get(chat_id)
@@ -578,29 +643,30 @@ class DiscordChannel(BaseChannel):
         elif buf.stream_id is None:
             buf.stream_id = stream_id
 
-        buf.text += delta
-        if not buf.text.strip():
+        candidate_text = buf.text + delta
+        if not candidate_text.strip():
+            buf.text = candidate_text
             return
 
         target = await self._resolve_channel(chat_id)
         if target is None:
+            buf.text = candidate_text
             self.logger.warning("stream target {} unavailable", chat_id)
             return
 
         now = time.monotonic()
         if buf.message is None:
+            chunks = split_message(candidate_text, MAX_MESSAGE_LEN)
+            if not chunks:
+                buf.text = candidate_text
+                return
             try:
-                reply_to = self._reply_target(metadata)
-                reference, mention_settings = self._build_reply_context(
+                buf.message = await self._send_initial_stream_message(
                     target,
-                    reply_to,
-                    fail_if_not_exists=False,
+                    chunks[0],
+                    metadata,
                 )
-                kwargs: dict[str, Any] = {"content": buf.text}
-                if reference is not None:
-                    kwargs["reference"] = reference
-                    kwargs["allowed_mentions"] = mention_settings
-                buf.message = await target.send(**kwargs)
+                buf.text = candidate_text
                 buf.last_edit = now
             except Exception as e:
                 self.logger.warning("stream initial send failed: {}", e)
@@ -608,10 +674,16 @@ class DiscordChannel(BaseChannel):
             return
 
         if (now - buf.last_edit) < self._STREAM_EDIT_INTERVAL:
+            buf.text = candidate_text
             return
 
+        chunks = split_message(candidate_text, MAX_MESSAGE_LEN)
+        if not chunks:
+            buf.text = candidate_text
+            return
         try:
-            await buf.message.edit(content=DiscordBotClient._build_chunks(buf.text, [], False)[0])
+            await buf.message.edit(content=chunks[0])
+            buf.text = candidate_text
             buf.last_edit = now
         except Exception as e:
             self.logger.warning("stream edit failed: {}", e)
@@ -727,10 +799,13 @@ class DiscordChannel(BaseChannel):
         chat_id: str,
         buf: _StreamBuf,
         message: discord.Message,
+        *,
+        text: str | None = None,
     ) -> None:
-        chunks = DiscordBotClient._build_chunks(buf.text, [], False)
+        final_text = buf.text if text is None else text
+        chunks = split_message(final_text, MAX_MESSAGE_LEN)
         if not chunks:
-            self._stream_bufs.pop(chat_id, None)
+            await self._cleanup_stream(chat_id)
             return
 
         try:
@@ -744,9 +819,7 @@ class DiscordChannel(BaseChannel):
         for extra_chunk in chunks[1:]:
             await target.send(content=extra_chunk)
 
-        self._stream_bufs.pop(chat_id, None)
-        await self._stop_typing(chat_id)
-        await self._clear_reactions(chat_id)
+        await self._cleanup_stream(chat_id)
 
     def _should_accept_inbound(
         self,

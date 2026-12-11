@@ -554,9 +554,9 @@ class _RetryOAuthWithStoredCredentials(BaseException):
     """Restart the SDK flow with credentials refreshed by another provider."""
 
 
-def _oauth_error_code(response: httpx.Response) -> str | None:
+async def _oauth_error_code(response: httpx.Response) -> str | None:
     try:
-        payload = cast(object, response.json())
+        payload = cast(object, json.loads(await response.aread()))
     except (ValueError, TypeError):
         return None
     if not isinstance(payload, dict):
@@ -644,7 +644,7 @@ class _RefreshingOAuthClientProvider(OAuthClientProvider):
             raise MCPTokenRefreshError("MCP OAuth refresh response has no storage lease")
 
         if response.status_code != 200:
-            error = _oauth_error_code(response)
+            error = await _oauth_error_code(response)
             if error in {"invalid_grant", "invalid_client", "unauthorized_client"}:
                 clear_client = error != "invalid_grant"
                 cleared = await self._nanobot_storage.finish_refresh(

@@ -230,6 +230,38 @@ async def test_chat_with_retry_classification_and_backoff(monkeypatch) -> None:
             assert provider.calls == 1, label
             assert delays == [], label
 
+    # Explicit non-retryable 4xx status codes must not fall through to substring matching.
+    explicit_4xx_cases = [
+        (400, "Error: maximum context length is 128000 tokens. However, your messages resulted in 150023 tokens"),
+        (401, "Error: invalid api key (request id: req_503)"),
+        (402, "Payment required: account balance depleted (code 500)"),
+        (403, "Forbidden: organization blocked after 429 violation"),
+        (404, "Model not found for deployment_502"),
+        (422, "Unprocessable entity: invalid timeout parameter"),
+    ]
+    for status, content in explicit_4xx_cases:
+        error = LLMResponse(
+            content=content,
+            finish_reason="error",
+            error_status_code=status,
+            error_should_retry=None,
+        )
+        assert LLMProvider.is_transient_response(error) is False, (status, content)
+        with monkeypatch.context() as mp:
+            provider = ScriptedProvider([error, LLMResponse(content="unexpected retry")])
+            delays = []
+
+            async def _fake_sleep(delay: float, _delays=delays) -> None:
+                _delays.append(delay)
+
+            mp.setattr("nanobot.providers.base.asyncio.sleep", _fake_sleep)
+            response = await provider.chat_with_retry(messages=[{"role": "user", "content": "hello"}])
+
+            assert response.finish_reason == "error", status
+            assert response.content == content, status
+            assert provider.calls == 1, status
+            assert delays == [], status
+
 
 @pytest.mark.asyncio
 async def test_chat_with_retry_status_lifecycle_and_exhaustion(monkeypatch) -> None:

@@ -186,14 +186,21 @@ def _redact_url_for_log(url: str) -> str:
         return "<redacted URL>"
 
 
+def _text_field(value: object) -> str:
+    if value is None:
+        return ""
+    return value if isinstance(value, str) else str(value)
+
+
 def _format_results(query: str, items: list[dict[str, Any]], n: int) -> str:
     if not items:
         return f"No results for: {query}"
     lines = [f"Results for: {query}\n"]
     for i, item in enumerate(items[:n], 1):
-        title = _normalize(_strip_tags(item.get("title", "")))
-        snippet = _normalize(_strip_tags(item.get("content", "")))
-        lines.append(f"{i}. {title}\n   {item.get('url', '')}")
+        title = _normalize(_strip_tags(_text_field(item.get("title"))))
+        url = _text_field(item.get("url"))
+        snippet = _normalize(_strip_tags(_text_field(item.get("content"))))
+        lines.append(f"{i}. {title}\n   {url}")
         if snippet:
             lines.append(f"   {snippet}")
     return "\n".join(lines)
@@ -597,10 +604,17 @@ class WebSearchTool(Tool):
                     timeout=float(self.config.timeout),
                 )
                 r.raise_for_status()
-            data = r.json().get("data", [])[:n]
-            items = [
-                {"title": d.get("title", ""), "url": d.get("url", ""), "content": d.get("content", "")[:500]}
-                for d in data
+            raw_data = r.json().get("data")
+            data: list[object] = cast(list[object], raw_data)[:n] if isinstance(raw_data, list) else []
+            items: list[dict[str, Any]] = [
+                {
+                    "title": item.get("title", ""),
+                    "url": item.get("url", ""),
+                    "content": _text_field(item.get("content"))[:500],
+                }
+                for entry in data
+                if isinstance(entry, dict)
+                for item in (cast(dict[str, Any], entry),)
             ]
             return _format_results(query, items, n)
         except Exception as e:

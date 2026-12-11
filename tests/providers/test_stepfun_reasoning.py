@@ -5,8 +5,9 @@ the model is in thinking mode and 'content' is empty. This test module
 verifies the fallback logic for all code paths.
 """
 
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
+import pytest
 from openai.types.chat import ChatCompletion, ChatCompletionChunk
 from providers.stream_helpers import parse_chunks
 
@@ -225,3 +226,117 @@ def test_parse_chunks_reasoning_fallback_and_precedence() -> None:
         _make_sdk_chunk(reasoning_content=None, reasoning=None, content="result", finish="stop"),
     ])
     assert sdk_precedence.reasoning_content == "formal: "
+
+
+class _AsyncChunkStream:
+    def __init__(self, chunks: list[ChatCompletionChunk]) -> None:
+        self._chunks = chunks
+
+    async def __aenter__(self) -> "_AsyncChunkStream":
+        return self
+
+    async def __aexit__(self, *_args: object) -> None:
+        return None
+
+    async def close(self) -> None:
+        return None
+
+    def __aiter__(self) -> "_AsyncChunkStream":
+        self._iter = iter(self._chunks)
+        return self
+
+    async def __anext__(self) -> ChatCompletionChunk:
+        try:
+            return next(self._iter)
+        except StopIteration:
+            raise StopAsyncIteration from None
+
+
+@pytest.mark.asyncio
+async def test_chat_stream_stepfun_promotes_reasoning_to_content_when_content_empty() -> None:
+    # StepFun: promotes reasoning to content when content is None across chunks.
+    with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI") as mock_client_cls:
+        mock_client_cls.return_value.chat.completions.create = AsyncMock(
+            return_value=_AsyncChunkStream([
+                _make_sdk_chunk(content=None, reasoning="The answer is ", finish=None),
+                _make_sdk_chunk(content=None, reasoning="42.", finish="stop"),
+            ])
+        )
+        provider = OpenAICompatProvider(api_key="test-key", spec=_STEPFUN_SPEC)
+        content_deltas: list[str] = []
+
+        async def _on_content(delta: str) -> None:
+            content_deltas.append(delta)
+
+        result = await provider.chat_stream(
+            messages=[{"role": "user", "content": "What is the answer?"}],
+            on_content_delta=_on_content,
+        )
+
+    assert result.content == "The answer is 42."
+    assert result.reasoning_content == "The answer is 42."
+    assert "".join(content_deltas) == "The answer is 42."
+
+    # StepFun with both reasoning and reasoning_content: content gets reasoning,
+    # while reasoning_content keeps precedence.
+    with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI") as mock_client_cls:
+        mock_client_cls.return_value.chat.completions.create = AsyncMock(
+            return_value=_AsyncChunkStream([
+                _make_sdk_chunk(
+                    content=None,
+                    reasoning="informal answer",
+                    reasoning_content="formal reasoning",
+                    finish="stop",
+                ),
+            ])
+        )
+        provider = OpenAICompatProvider(api_key="test-key", spec=_STEPFUN_SPEC)
+        result = await provider.chat_stream(messages=[{"role": "user", "content": "hi"}])
+
+    assert result.content == "informal answer"
+    assert result.reasoning_content == "formal reasoning"
+
+    # StepFun with explicit content keeps content and does not overwrite with reasoning.
+    with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI") as mock_client_cls:
+        mock_client_cls.return_value.chat.completions.create = AsyncMock(
+            return_value=_AsyncChunkStream([
+                _make_sdk_chunk(content=None, reasoning="thinking...", finish=None),
+                _make_sdk_chunk(content="explicit answer", reasoning=None, finish="stop"),
+            ])
+        )
+        provider = OpenAICompatProvider(api_key="test-key", spec=_STEPFUN_SPEC)
+        content_deltas = []
+
+        async def _on_explicit_content(delta: str) -> None:
+            content_deltas.append(delta)
+
+        result = await provider.chat_stream(
+            messages=[{"role": "user", "content": "hi"}],
+            on_content_delta=_on_explicit_content,
+        )
+
+    assert result.content == "explicit answer"
+    assert result.reasoning_content == "thinking..."
+    assert content_deltas == ["explicit answer"]
+
+    # Non-StepFun control: content stays None when only reasoning arrives.
+    with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI") as mock_client_cls:
+        mock_client_cls.return_value.chat.completions.create = AsyncMock(
+            return_value=_AsyncChunkStream([
+                _make_sdk_chunk(content=None, reasoning="internal monologue", finish="stop"),
+            ])
+        )
+        provider = OpenAICompatProvider(api_key="test-key")
+        content_deltas = []
+
+        async def _on_control_content(delta: str) -> None:
+            content_deltas.append(delta)
+
+        result = await provider.chat_stream(
+            messages=[{"role": "user", "content": "hi"}],
+            on_content_delta=_on_control_content,
+        )
+
+    assert result.content is None
+    assert result.reasoning_content == "internal monologue"
+    assert content_deltas == []

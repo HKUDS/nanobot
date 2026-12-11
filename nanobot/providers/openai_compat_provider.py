@@ -1585,7 +1585,11 @@ class OpenAICompatProvider(LLMProvider):
                 await client.chat.completions.create(**kwargs),
             )
             async with _managed_chat_stream(chat_stream) as stream:
-                accumulator = self._ChatStreamAccumulator(type(self))
+                reasoning_as_content = bool(self._spec and self._spec.reasoning_as_content)
+                accumulator = self._ChatStreamAccumulator(
+                    type(self),
+                    reasoning_as_content=reasoning_as_content,
+                )
                 parse_error: Exception | None = None
                 completed = False
                 stream_iter: AsyncIterator[Any] = stream.__aiter__()
@@ -1649,7 +1653,10 @@ class OpenAICompatProvider(LLMProvider):
                     raise ConnectionError("Model stream ended before a finish reason was received")
                 if parse_error is not None:
                     raise parse_error
-                return accumulator.finish()
+                result = accumulator.finish()
+                if on_content_delta and not accumulator.has_explicit_content and result.content:
+                    await _emit_chat_delta(on_content_delta, result.content)
+                return result
         except _ChatStreamCallbackError as e:
             response = self._handle_error(e.error, spec=self._spec, api_base=self.api_base)
             response.error_kind = "callback"
@@ -1681,15 +1688,26 @@ class OpenAICompatProvider(LLMProvider):
     class _ChatStreamAccumulator:
         """Build one response without retaining the SDK's completed chunks."""
 
-        def __init__(self, parser: type[OpenAICompatProvider]) -> None:
+        def __init__(
+            self,
+            parser: type[OpenAICompatProvider],
+            *,
+            reasoning_as_content: bool = False,
+        ) -> None:
             self._parser = parser
+            self._reasoning_as_content = reasoning_as_content
             self._content_parts: list[str] = []
             self._reasoning_parts: list[str] = []
+            self._reasoning_field_parts: list[str] = []
             self._tool_calls: dict[int, dict[str, Any]] = {}
             self._ids: dict[int, str] = {}
             self._last_index = 0
             self._finish_reason = "stop"
             self._usage: LLMUsage | None = None
+
+        @property
+        def has_explicit_content(self) -> bool:
+            return bool(self._content_parts)
 
         def _tool_call(self, index: int) -> dict[str, Any]:
             return self._tool_calls.setdefault(index, {
@@ -1776,9 +1794,12 @@ class OpenAICompatProvider(LLMProvider):
             text = cls._extract_text_content(raw_delta_content)
             if text:
                 self._content_parts.append(text)
+            reasoning_field_text = cls._extract_text_content(delta.get("reasoning"))
+            if reasoning_field_text:
+                self._reasoning_field_parts.append(reasoning_field_text)
             text = cls._extract_text_content(delta.get("reasoning_content"))
             if not text:
-                text = cls._extract_text_content(delta.get("reasoning"))
+                text = reasoning_field_text
             if not text:
                 text = cls._extract_thinking_content(raw_delta_content)
             if text:
@@ -1808,8 +1829,11 @@ class OpenAICompatProvider(LLMProvider):
                 )
                 for buf in self._tool_calls.values()
             ]
+            content = "".join(self._content_parts) or None
+            if not content and self._reasoning_as_content and self._reasoning_field_parts:
+                content = "".join(self._reasoning_field_parts) or None
             return LLMResponse(
-                content="".join(self._content_parts) or None,
+                content=content,
                 tool_calls=tool_calls,
                 finish_reason=self._finish_reason,
                 usage=self._usage,

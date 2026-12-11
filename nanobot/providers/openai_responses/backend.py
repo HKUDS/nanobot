@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import ssl
 from collections import OrderedDict
 from collections.abc import AsyncIterable, Awaitable, Callable
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import TYPE_CHECKING, Any, cast
 
 import httpx
@@ -58,6 +60,52 @@ class ResponsesWebSocketOptions:
 class PreparedResponsesRequest:
     body: dict[str, Any]
     replayed: bool
+
+
+_SDK_REQUEST_OPTIONS = frozenset({"extra_headers", "extra_query", "extra_body", "timeout"})
+# Older supported SDKs accept server compaction through extra_body.
+_EXTRA_BODY_ONLY_KEYS = frozenset({"context_management"})
+
+
+def _extract_sdk_body_params(create: Any) -> frozenset[str] | None:
+    try:
+        params = inspect.signature(create).parameters
+    except (TypeError, ValueError):
+        return None
+    if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
+        return None
+    return frozenset(
+        name
+        for name, param in params.items()
+        if param.kind in (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
+        and name != "self"
+        and name not in _SDK_REQUEST_OPTIONS
+        and name not in _EXTRA_BODY_ONLY_KEYS
+    )
+
+
+@lru_cache(maxsize=1)
+def _openai_responses_create_body_params() -> frozenset[str]:
+    from openai.resources.responses import AsyncResponses
+
+    return _extract_sdk_body_params(AsyncResponses.create) or frozenset()
+
+
+def _partition_sdk_body(
+    create: Any,
+    body: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    accepted = _extract_sdk_body_params(create)
+    if accepted is None:
+        accepted = _openai_responses_create_body_params()
+    sdk_body: dict[str, Any] = {}
+    sdk_extra_body: dict[str, Any] = {}
+    for key, value in body.items():
+        if key in accepted:
+            sdk_body[key] = value
+        else:
+            sdk_extra_body[key] = value
+    return sdk_body, sdk_extra_body
 
 
 class ResponsesBackend:
@@ -290,10 +338,9 @@ class ResponsesBackend:
         idle_timeout = resolve_stream_idle_timeout_s()
         if body.get("stream"):
             options["timeout"] = idle_timeout
-        # Older supported SDKs accept server compaction through extra_body.
-        sdk_body = dict(body)
-        if "context_management" in sdk_body:
-            options["extra_body"] = {"context_management": sdk_body.pop("context_management")}
+        sdk_body, sdk_extra_body = _partition_sdk_body(client.responses.create, body)
+        if sdk_extra_body:
+            options["extra_body"] = sdk_extra_body
         try:
             response = await client.responses.create(**sdk_body, **options)
         except Exception as exc:
@@ -301,12 +348,18 @@ class ResponsesBackend:
                 raise
             self.native_compaction_available = False
             body.pop("context_management")
-            options.pop("extra_body")
+            retry_extra_body = {
+                key: value for key, value in sdk_extra_body.items() if key != "context_management"
+            }
+            if retry_extra_body:
+                options["extra_body"] = retry_extra_body
+            else:
+                options.pop("extra_body", None)
             logger.warning(
                 "Responses server compaction unsupported; disabled for {} (status={})",
                 provider, getattr(exc, "status_code", None),
             )
-            response = await client.responses.create(**body, **options)
+            response = await client.responses.create(**sdk_body, **options)
         if not body.get("stream"):
             return parse_response_output(
                 response, state_provider=provider, state_model=str(body["model"]),

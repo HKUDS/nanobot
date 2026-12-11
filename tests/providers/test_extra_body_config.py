@@ -1,7 +1,14 @@
 from __future__ import annotations
 
+import inspect
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import patch
 
+import pytest
+from openai.resources.responses import AsyncResponses
+
+from nanobot.providers.base import ProviderCallContext
 from nanobot.providers.openai_compat_provider import (
     OpenAICompatProvider,
     _deep_merge,
@@ -208,3 +215,185 @@ class TestSchemaConfig:
         }
         nested = ProviderConfig(extra_body={"chat_template_kwargs": {"enable_thinking": False}})
         assert nested.extra_body["chat_template_kwargs"]["enable_thinking"] is False
+
+
+def _fake_responses_output(text: str = "ok") -> SimpleNamespace:
+    return SimpleNamespace(
+        id="resp_1",
+        status="completed",
+        output=[
+            SimpleNamespace(
+                type="message",
+                id="msg_1",
+                role="assistant",
+                content=[SimpleNamespace(type="output_text", text=text)],
+            )
+        ],
+        usage=SimpleNamespace(input_tokens=5, output_tokens=3),
+    )
+
+
+class _FakeResponsesStream:
+    def __init__(self, text: str = "streamed") -> None:
+        self._events = [
+            {"type": "response.output_text.delta", "delta": text},
+            {
+                "type": "response.completed",
+                "response": {
+                    "id": "resp_stream_1",
+                    "status": "completed",
+                    "output": [
+                        {
+                            "type": "message",
+                            "id": "msg_1",
+                            "role": "assistant",
+                            "content": [{"type": "output_text", "text": text}],
+                        }
+                    ],
+                    "usage": {"input_tokens": 5, "output_tokens": 2},
+                },
+            },
+        ]
+
+    async def __aenter__(self) -> _FakeResponsesStream:
+        return self
+
+    async def __aexit__(self, *_args: object) -> None:
+        return None
+
+    def __aiter__(self) -> _FakeResponsesStream:
+        self._index = 0
+        return self
+
+    async def __anext__(self) -> dict[str, Any]:
+        if self._index >= len(self._events):
+            raise StopAsyncIteration
+        event = self._events[self._index]
+        self._index += 1
+        return event
+
+
+def _make_strict_responses_create(
+    recorded: list[dict[str, Any]],
+    *,
+    side_effects: list[Any],
+) -> Any:
+    """Create a strict keyword-only fake matching AsyncResponses.create (no **kwargs)."""
+    sdk_sig = inspect.signature(AsyncResponses.create)
+    sdk_params = [p for name, p in sdk_sig.parameters.items() if name != "self"]
+    assert not any(p.kind is inspect.Parameter.VAR_KEYWORD for p in sdk_params)
+
+    async def strict_create(*args: Any, **kwargs: Any) -> Any:
+        bound = sdk_sig.bind(None, *args, **kwargs)
+        call_kwargs = {k: v for k, v in bound.arguments.items() if k != "self"}
+        recorded.append(call_kwargs)
+        effect = side_effects.pop(0)
+        if isinstance(effect, BaseException):
+            raise effect
+        return effect
+
+    strict_create.__signature__ = sdk_sig.replace(parameters=sdk_params)  # type: ignore[attr-defined]
+    return strict_create
+
+
+class TestResponsesSdkExtraBody:
+
+    @pytest.mark.asyncio
+    async def test_custom_extra_body_routed_via_sdk_extra_body_on_deepseek_responses(self) -> None:
+        recorded: list[dict[str, Any]] = []
+        strict_create = _make_strict_responses_create(
+            recorded,
+            side_effects=[_fake_responses_output("deepseek ok")],
+        )
+        with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI") as mock_client_cls:
+            mock_client_cls.return_value.responses.create = strict_create
+            provider = OpenAICompatProvider(
+                api_key="test-key",
+                default_model="deepseek-v4-flash",
+                spec=find_by_name("deepseek"),
+                extra_body={"thinking": {"type": "enabled"}},
+            )
+            result = await provider.chat(messages=_simple_messages())
+
+        assert result.finish_reason == "stop"
+        assert result.content == "deepseek ok"
+        assert len(recorded) == 1
+        assert "thinking" not in recorded[0]
+        assert recorded[0]["extra_body"] == {"thinking": {"type": "enabled"}}
+
+    @pytest.mark.asyncio
+    async def test_colliding_extra_body_keys_do_not_collide_during_streaming(self) -> None:
+        recorded: list[dict[str, Any]] = []
+        strict_create = _make_strict_responses_create(
+            recorded,
+            side_effects=[_FakeResponsesStream("stream ok")],
+        )
+        with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI") as mock_client_cls:
+            mock_client_cls.return_value.responses.create = strict_create
+            provider = OpenAICompatProvider(
+                api_key="test-key",
+                default_model="gpt-5.6",
+                spec=find_by_name("openai"),
+                extra_body={
+                    "timeout": 10,
+                    "extra_headers": {"X-Test": "1"},
+                    "extra_body": {"foo": "bar"},
+                    "thinking": {"type": "enabled"},
+                },
+            )
+            provider._opencode_session_affinity = True
+            result = await provider.chat_stream(
+                messages=_simple_messages(),
+                provider_context=ProviderCallContext(
+                    session_id="sess-1",
+                    context_window_tokens=200_000,
+                ),
+            )
+
+        assert result.finish_reason == "stop"
+        assert result.content == "stream ok"
+        assert len(recorded) == 1
+        call = recorded[0]
+        assert isinstance(call["timeout"], float)
+        assert "x-opencode-session" in call["extra_headers"]
+        assert call["extra_body"]["timeout"] == 10
+        assert call["extra_body"]["extra_headers"] == {"X-Test": "1"}
+        assert call["extra_body"]["extra_body"] == {"foo": "bar"}
+        assert call["extra_body"]["thinking"] == {"type": "enabled"}
+        assert "context_management" in call["extra_body"]
+
+    @pytest.mark.asyncio
+    async def test_compaction_fallback_retry_preserves_custom_extra_body(self) -> None:
+        class _UnsupportedCompactionError(Exception):
+            status_code = 400
+            body = {"error": {"message": "Unknown parameter: context_management"}}
+
+        recorded: list[dict[str, Any]] = []
+        strict_create = _make_strict_responses_create(
+            recorded,
+            side_effects=[
+                _UnsupportedCompactionError(),
+                _fake_responses_output("retried ok"),
+            ],
+        )
+        with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI") as mock_client_cls:
+            mock_client_cls.return_value.responses.create = strict_create
+            provider = OpenAICompatProvider(
+                api_key="test-key",
+                default_model="gpt-5.6",
+                spec=find_by_name("openai"),
+                extra_body={"thinking": {"type": "enabled"}, "timeout": 10},
+            )
+            result = await provider.chat(
+                messages=_simple_messages(),
+                provider_context=ProviderCallContext(context_window_tokens=200_000),
+            )
+
+        assert result.finish_reason == "stop"
+        assert result.content == "retried ok"
+        assert len(recorded) == 2
+        assert "context_management" in recorded[0]["extra_body"]
+        assert recorded[0]["extra_body"]["thinking"] == {"type": "enabled"}
+        assert recorded[0]["extra_body"]["timeout"] == 10
+        assert "context_management" not in recorded[1]["extra_body"]
+        assert recorded[1]["extra_body"] == {"thinking": {"type": "enabled"}, "timeout": 10}

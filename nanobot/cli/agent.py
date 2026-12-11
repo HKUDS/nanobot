@@ -3,6 +3,7 @@ import importlib
 import signal
 import sys
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from types import FrameType
 from typing import Annotated, Any, Literal
 
@@ -492,6 +493,28 @@ def _run_classic(runtime_config: Config, *, message: str | None, session_id: str
                     except asyncio.CancelledError:
                         break
 
+            async def _wait_event_or_consumer(event: asyncio.Event) -> None:
+                if outbound_task.done():
+                    if not outbound_task.cancelled() and (exc := outbound_task.exception()) is not None:
+                        raise exc
+                    return
+                if event.is_set():
+                    return
+                event_wait = asyncio.create_task(event.wait())
+                try:
+                    done, _ = await asyncio.wait(
+                        {event_wait, outbound_task},
+                        return_when=asyncio.FIRST_COMPLETED,
+                    )
+                finally:
+                    if not event_wait.done():
+                        event_wait.cancel()
+                        with suppress(asyncio.CancelledError):
+                            await event_wait
+                if outbound_task in done:
+                    if not outbound_task.cancelled() and (exc := outbound_task.exception()) is not None:
+                        raise exc
+
             async def wait_for_turn() -> int:
                 interrupts = 0
                 loop = asyncio.get_running_loop()
@@ -503,7 +526,7 @@ def _run_classic(runtime_config: Config, *, message: str | None, session_id: str
 
                 previous = signal.signal(signal.SIGINT, interrupt)
                 try:
-                    await turn_done.wait()
+                    await _wait_event_or_consumer(turn_done)
                     if interrupts:
                         stop_done.clear()
                         await bus.publish_inbound(InboundMessage(
@@ -512,7 +535,7 @@ def _run_classic(runtime_config: Config, *, message: str | None, session_id: str
                         ))
                         # A final reply can race the interrupt. Wait for /stop itself
                         # before accepting input so it cannot cancel the next turn.
-                        await stop_done.wait()
+                        await _wait_event_or_consumer(stop_done)
                     return interrupts
                 finally:
                     signal.signal(signal.SIGINT, previous)
