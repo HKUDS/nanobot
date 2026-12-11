@@ -10,6 +10,12 @@ from typing import TYPE_CHECKING, cast
 from loguru import logger
 
 from nanobot.config.paths import DREAM_CURSOR_PATH
+from nanobot.security.workspace_policy import (
+    read_confined_bytes,
+    read_confined_text,
+    write_confined_bytes,
+    write_confined_text,
+)
 
 if TYPE_CHECKING:
     from dulwich.objects import Blob, Commit, ObjectID, Tree
@@ -92,13 +98,19 @@ class GitStore:
         try:
             from dulwich import porcelain
 
+            # Validate directory and file grants before creating any files through their ancestors.
             self._directory_files(self._tracked_dirs)
+            gitignore = self._directory_path(".gitignore")
+            for rel in self._tracked_files:
+                self._directory_path(rel)
             porcelain.init(str(self._workspace))
 
-            gitignore = self._workspace / ".gitignore"
             dream_entries = self._build_gitignore()
-            if gitignore.exists():
-                existing = gitignore.read_text(encoding="utf-8")
+            try:
+                existing = read_confined_text(gitignore, self._workspace)
+            except FileNotFoundError:
+                write_confined_text(gitignore, self._workspace, dream_entries)
+            else:
                 existing_lines = set(existing.splitlines())
                 new_lines = [
                     line
@@ -107,15 +119,14 @@ class GitStore:
                 ]
                 if new_lines:
                     merged = existing.rstrip("\n") + "\n" + "\n".join(new_lines) + "\n"
-                    gitignore.write_text(merged, encoding="utf-8")
-            else:
-                gitignore.write_text(dream_entries, encoding="utf-8")
+                    write_confined_text(gitignore, self._workspace, merged)
 
             for rel in self._tracked_files:
-                p = self._workspace / rel
-                p.parent.mkdir(parents=True, exist_ok=True)
-                if not p.exists():
-                    p.write_text("", encoding="utf-8")
+                p = self._directory_path(rel)
+                try:
+                    p.lstat()
+                except FileNotFoundError:
+                    write_confined_text(p, self._workspace, "", create_parents=True)
 
             self._stage(".gitignore")
             porcelain.commit(
@@ -238,7 +249,7 @@ class GitStore:
                 path.decode("utf-8") for path in repo.open_index()
                 if self._in_directories(path.decode("utf-8"), self._tracked_dirs)
             )
-            for path in paths:
+            for path in (*paths, *extra_files, *self._content_files, *self._state_files):
                 self._directory_path(path)
             porcelain.add(
                 str(self._workspace),
@@ -383,8 +394,7 @@ class GitStore:
                 for path in directory_paths:
                     self._directory_path(path)
                 for path in dict.fromkeys([*paths, *sorted(directory_paths)]):
-                    if self._in_directories(Path(path).as_posix(), self._tracked_dirs):
-                        self._directory_path(path)
+                    wt_path = self._directory_path(path)
                     head_text = (
                         self._read_blob_from_tree(repo, head_tree, path)
                         if head_tree is not None
@@ -393,10 +403,14 @@ class GitStore:
                     head_exists = head_text is not None
                     if head_text is None:
                         head_text = ""
-                    wt_path = self._workspace / path
-                    wt_exists = wt_path.exists()
                     try:
-                        wt_text = wt_path.read_bytes().decode("utf-8") if wt_exists else ""
+                        wt_bytes = read_confined_bytes(wt_path, self._workspace)
+                        wt_exists = True
+                    except FileNotFoundError:
+                        wt_bytes = b""
+                        wt_exists = False
+                    try:
+                        wt_text = wt_bytes.decode("utf-8") if wt_exists else ""
                     except UnicodeDecodeError:
                         changed += 1
                         summary_lines.append(f"{path}: binary or non-UTF-8 file changed")
@@ -500,7 +514,10 @@ class GitStore:
                     continue
             else:
                 if sha is not None and stat.S_ISREG(mode) and stat.S_ISREG(worktree_mode):
-                    blob = normalizer.checkin_normalize(Blob.from_string(dest.read_bytes()), git_path)
+                    blob = normalizer.checkin_normalize(
+                        Blob.from_string(read_confined_bytes(dest, self._workspace)),
+                        git_path,
+                    )
                     if blob.id == sha:
                         continue
             raise GitStoreDirtyError(path=path)
@@ -543,6 +560,8 @@ class GitStore:
                 tree = cast("Tree", repo[parent_obj.tree])
 
                 current_pages = self._directory_files(self._tracked_dirs)
+                for filepath in self._tracked_files:
+                    self._directory_path(filepath)
                 self._require_clean_restore(repo, current_pages)
                 target_pages = self._directory_tree_files(repo, tree, self._tracked_dirs)
                 for filepath in target_pages:
@@ -552,16 +571,19 @@ class GitStore:
                 for filepath in self._tracked_files:
                     content = self._read_blob_from_tree(repo, tree, filepath)
                     if content is not None:
-                        dest = self._workspace / filepath
-                        dest.parent.mkdir(parents=True, exist_ok=True)
-                        dest.write_text(content, encoding="utf-8")
+                        dest = self._directory_path(filepath)
+                        write_confined_text(dest, self._workspace, content, create_parents=True)
                         restored.append(filepath)
                 for filepath in current_pages - target_pages.keys():
                     self._directory_path(filepath).unlink()
                 for filepath, blob_id in target_pages.items():
                     dest = self._directory_path(filepath)
-                    dest.parent.mkdir(parents=True, exist_ok=True)
-                    dest.write_bytes(cast("Blob", repo[blob_id]).data)
+                    write_confined_bytes(
+                        dest,
+                        self._workspace,
+                        cast("Blob", repo[blob_id]).data,
+                        create_parents=True,
+                    )
 
             if not restored and not self._tracked_dirs:
                 return None
