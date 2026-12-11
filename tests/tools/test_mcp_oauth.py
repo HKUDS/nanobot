@@ -535,7 +535,7 @@ async def test_untrusted_issuer_transient_and_unrecoverable_refresh_errors(
         auth = await create_mcp_oauth_auth("linear", server_url)
 
         async def respond_503(_request: httpx.Request) -> httpx.Response:
-            return httpx.Response(503, text="temporarily unavailable")
+            return httpx.Response(503, stream=httpx.ByteStream(b'{"error":"invalid_grant"}'))
 
         with pytest.raises(MCPTokenRefreshError, match="will retry later"):
             async with httpx.AsyncClient(
@@ -578,7 +578,7 @@ async def test_untrusted_issuer_transient_and_unrecoverable_refresh_errors(
 
                 async def respond_unrecoverable(request: httpx.Request, err: str = error) -> httpx.Response:
                     if request.url.path == "/oauth/token":
-                        return httpx.Response(400, json={"error": err})
+                        return httpx.Response(400, stream=httpx.ByteStream(json.dumps({"error": err}).encode()))
                     if str(request.url) == server_url:
                         return httpx.Response(401, headers={
                             "WWW-Authenticate": (

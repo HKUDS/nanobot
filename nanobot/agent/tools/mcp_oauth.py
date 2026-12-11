@@ -668,7 +668,10 @@ class _RefreshingOAuthClientProvider(OAuthClientProvider):
             raise MCPTokenRefreshError("MCP OAuth refresh response has no storage lease")
 
         if response.status_code != 200:
-            error = _oauth_error_code(response)
+            error = None
+            if response.status_code in {400, 401}:
+                await response.aread()
+                error = _oauth_error_code(response)
             if error in {"invalid_grant", "invalid_client", "unauthorized_client"}:
                 clear_client = error != "invalid_grant"
                 cleared = await self._nanobot_storage.finish_refresh(
