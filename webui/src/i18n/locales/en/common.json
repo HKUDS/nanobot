@@ -1556,8 +1556,6 @@
       "save": "Save",
       "commandCopied": "Copied",
       "copyCommand": "Copy",
-      "deleteTitle": "Delete automation",
-      "deleteDescription": "Delete the task; keep chat history.\n\nDelete the automation “{{name}}”. Existing chat messages will be kept.",
       "cancel": "Cancel",
       "status": {
         "running": "Running now",
@@ -2480,6 +2478,7 @@
   "toast": {
     "undo": "Undo",
     "pendingDeleteSingle": "Topic will be deleted",
+    "pendingDeleteAutomation": "Automation will be deleted",
     "archivedSingle": "Topic archived",
     "archiveFailed": "Could not change archive status.",
     "unarchivedSingle": "Topic unarchived",

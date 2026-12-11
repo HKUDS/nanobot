@@ -34,7 +34,6 @@ import { ExpandableText } from "@/components/ui/expandable-text";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -43,7 +42,8 @@ import { formControlFocusClassName } from "@/components/ui/form-control";
 import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Textarea } from "@/components/ui/textarea";
-import { LocalToastViewport, ToastProvider, useToast } from "@/components/ui/toast";
+import { useAutomationDeletion } from "@/components/AutomationDeletion";
+import { LocalToastViewport, ToastProvider } from "@/components/ui/toast";
 import { displayTitle } from "@/lib/format";
 import { useCopyFeedback } from "@/hooks/useCopyFeedback";
 import { fmtDateTime, relativeTime } from "@/lib/format-time";
@@ -130,7 +130,8 @@ export function AutomationsSettings({
   const pageTitle = useRef<HTMLHeadingElement | null>(null);
   const selectedTrigger = useRef<HTMLElement | null>(null);
   const afterDetailClose = useRef<((job: SessionAutomationJob) => void) | null>(null);
-  const visibleJobs = useMemo(() => jobs.filter((job) => !job.protected), [jobs]);
+  const { pending } = useAutomationDeletion();
+  const visibleJobs = useMemo(() => jobs.filter((job) => !job.protected && !pending.has(job.id)), [jobs, pending]);
   const filtered = useMemo(() => visibleJobs.filter((job) => automationMatchesFilter(job, filter)), [filter, visibleJobs]);
   // Keep an inspected task open when an action moves it outside the current filter.
   const liveSelectedJob = jobs.find((job) => job.id === inspectedJob?.id);
@@ -1005,105 +1006,6 @@ export function AutomationEditDialog({
           </form>
         </DialogContent>
       ) : null}
-    </Dialog>
-  );
-}
-
-export function AutomationDeleteDialog({
-  job,
-  deleting,
-  error,
-  onOpenChange,
-  onConfirm,
-}: {
-  job: SessionAutomationJob | null;
-  deleting: boolean;
-  error?: string | null;
-  onOpenChange: (open: boolean) => void;
-  onConfirm: (job: SessionAutomationJob) => void | Promise<void>;
-}) {
-  const dialogFocus = useAutomationDialogFocus();
-  const showToast = useToast();
-  const { t } = useTranslation();
-  const tx = (key: string, fallback: string, values?: Record<string, unknown>) =>
-    t(key, { defaultValue: fallback, ...(values ?? {}) });
-  const latestCallbacks = useRef({ onOpenChange, onConfirm, tx });
-  latestCallbacks.current = { onOpenChange, onConfirm, tx };
-  const lastToastedJobIdRef = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (!showToast) return;
-    if (!job) {
-      lastToastedJobIdRef.current = null;
-      return;
-    }
-    if (error) {
-      showToast({
-        dedupeKey: `automation-delete:${job.id}`,
-        tone: "error",
-        message: error,
-      });
-      latestCallbacks.current.onOpenChange(false);
-      return;
-    }
-    if (lastToastedJobIdRef.current === job.id) return;
-    lastToastedJobIdRef.current = job.id;
-    const { tx: translate } = latestCallbacks.current;
-    showToast({
-      dedupeKey: `automation-delete:${job.id}`,
-      tone: "pending",
-      message: translate("settings.automations.deleteTitle", "Delete automation"),
-      action: {
-        label: translate("settings.automations.delete", "Delete"),
-        tone: "destructive",
-        run: () => {
-          void latestCallbacks.current.onConfirm(job);
-        },
-      },
-      secondaryAction: {
-        label: translate("settings.automations.cancel", "Cancel"),
-        run: () => latestCallbacks.current.onOpenChange(false),
-      },
-      onExpire: () => latestCallbacks.current.onOpenChange(false),
-    });
-  }, [error, job, showToast]);
-
-  if (showToast) return null;
-
-  return (
-    <Dialog open={Boolean(job)} onOpenChange={(open) => { if (open || !deleting) onOpenChange(open); }}>
-      <DialogContent {...dialogFocus} showCloseButton={!deleting} className="w-[min(calc(100vw-2rem),26rem)]">
-        <DialogHeader>
-          <DialogTitle>{tx("settings.automations.deleteTitle", "Delete automation")}</DialogTitle>
-          <DialogDescription>
-            {tx(
-              "settings.automations.deleteDescription",
-              "This removes {{name}} from automations. Past chat messages stay in the session.",
-              { name: job?.name || job?.id || "" },
-            )}
-          </DialogDescription>
-        </DialogHeader>
-        {error ? <AutomationError message={error} /> : null}
-        <DialogFooter>
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() => onOpenChange(false)}
-            disabled={deleting}
-          >
-            {tx("settings.automations.cancel", "Cancel")}
-          </Button>
-          <Button
-            type="button"
-            variant="destructive"
-            onClick={() => job && void onConfirm(job)}
-            disabled={!job || deleting}
-          >
-            {deleting ? <LoadingRing className="mr-2 h-4 w-4" /> : null}
-            {tx("settings.automations.delete", "Delete")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
     </Dialog>
   );
 }

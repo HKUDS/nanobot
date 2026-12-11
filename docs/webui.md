@@ -215,7 +215,7 @@ Once enabled, mention a CLI App or MCP server with `@` in the composer to use it
 
 ## Automations
 
-The **Automations** view lets you switch between Tasks and Calendar views, filter by status (**All**, **Active**, **Disabled**, **Needs attention**), and run, disable/enable, edit, or delete scheduled tasks and local triggers.
+The **Automations** view lets you switch between Tasks and Calendar views, filter by status (**All**, **Active**, **Disabled**, **Needs attention**), and run, disable/enable, edit, or delete scheduled tasks and local triggers. Choosing **Delete** hides the task immediately. Select **Undo** within 8 seconds to keep it; otherwise it is deleted.
 
 Create automations from the topic where you want replies delivered. Local triggers need a message each time they run, so copy their `nanobot trigger ...` command instead of using "Run now". See [Automations](./automations.md) for the complete guide.
 

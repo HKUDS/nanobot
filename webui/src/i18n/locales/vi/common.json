@@ -1556,8 +1556,6 @@
       "save": "Lưu",
       "commandCopied": "Đã sao chép",
       "copyCommand": "Sao chép",
-      "deleteTitle": "Xóa tự động hóa",
-      "deleteDescription": "Xóa tác vụ; giữ lịch sử trò chuyện.\n\nTác vụ tự động “{{name}}” sẽ bị xóa. Các tin nhắn trước đó vẫn được giữ trong cuộc trò chuyện.",
       "cancel": "Hủy",
       "status": {
         "running": "Đang chạy",
@@ -2480,6 +2478,7 @@
   "toast": {
     "undo": "Hoàn tác",
     "pendingDeleteSingle": "Sắp xóa cuộc trò chuyện",
+    "pendingDeleteAutomation": "Sắp xóa tác vụ tự động",
     "archivedSingle": "Đã lưu trữ cuộc trò chuyện",
     "archiveFailed": "Không thể thay đổi trạng thái lưu trữ.",
     "unarchivedSingle": "Đã bỏ lưu trữ cuộc trò chuyện",

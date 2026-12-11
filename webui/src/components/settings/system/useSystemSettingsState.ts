@@ -59,8 +59,6 @@ export function useSystemSettingsState(toolsCatalog: ToolsCatalog) {
   const [automationsError, setAutomationsError] = useState<string | null>(null);
   const [automationDialogError, setAutomationDialogError] = useState<string | null>(null);
   const [automationAction, setAutomationAction] = useState<string | null>(null);
-  const [automationPendingDelete, setAutomationPendingDelete] =
-    useState<SessionAutomationJob | null>(null);
   const [automationPendingEdit, setAutomationPendingEdit] =
     useState<SessionAutomationJob | null>(null);
   const [mcpFieldValues, setMcpFieldValues] = useState<Record<string, Record<string, string>>>({});
@@ -72,7 +70,6 @@ export function useSystemSettingsState(toolsCatalog: ToolsCatalog) {
     toolsCatalogInvalidation,
     appsQuery,
     automationAction,
-    automationPendingDelete,
     automationPendingEdit,
     automations,
     automationsError,
@@ -108,7 +105,6 @@ export function useSystemSettingsState(toolsCatalog: ToolsCatalog) {
     nanobotFeaturesLoading,
     setAppsQuery,
     setAutomationAction,
-    setAutomationPendingDelete,
     setAutomationPendingEdit,
     setAutomations,
     automationRevision,

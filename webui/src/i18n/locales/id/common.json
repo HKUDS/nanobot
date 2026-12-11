@@ -1556,8 +1556,6 @@
       "save": "Simpan",
       "commandCopied": "Disalin",
       "copyCommand": "Salin",
-      "deleteTitle": "Hapus otomasi",
-      "deleteDescription": "Hapus tugas; simpan riwayat chat.\n\nOtomasi “{{name}}” akan dihapus. Pesan sebelumnya tetap tersimpan dalam percakapan.",
       "cancel": "Batal",
       "status": {
         "running": "Sedang berjalan",
@@ -2480,6 +2478,7 @@
   "toast": {
     "undo": "Urungkan",
     "pendingDeleteSingle": "Percakapan akan dihapus",
+    "pendingDeleteAutomation": "Otomasi akan dihapus",
     "archivedSingle": "Percakapan diarsipkan",
     "archiveFailed": "Tidak dapat mengubah status arsip.",
     "unarchivedSingle": "Percakapan dikeluarkan dari arsip",

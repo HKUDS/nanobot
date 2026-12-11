@@ -1556,8 +1556,6 @@
       "save": "Enregistrer",
       "commandCopied": "Copié",
       "copyCommand": "Copier",
-      "deleteTitle": "Supprimer l’automatisation",
-      "deleteDescription": "Supprimez la tâche ; conservez l’historique de discussion.\n\nL’automatisation {{name}} sera supprimée. Les messages déjà envoyés resteront dans la conversation.",
       "cancel": "Annuler",
       "status": {
         "running": "En cours d’exécution",
@@ -2480,6 +2478,7 @@
   "toast": {
     "undo": "Annuler",
     "pendingDeleteSingle": "La conversation va être supprimée",
+    "pendingDeleteAutomation": "L’automatisation va être supprimée",
     "archivedSingle": "Conversation archivée",
     "archiveFailed": "Impossible de modifier le statut d’archivage.",
     "unarchivedSingle": "Conversation désarchivée",

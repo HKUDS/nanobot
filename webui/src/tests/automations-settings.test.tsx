@@ -3,7 +3,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
-import { AutomationDeleteDialog, AutomationDetailDialog, AutomationEditDialog, AutomationsSettings } from "@/components/settings/system/AutomationsSettings";
+import { AutomationDeletionProvider, useAutomationDeletion } from "@/components/AutomationDeletion";
+import { TOAST_ACTION_MS, ToastProvider } from "@/components/ui/toast";
+import { AutomationDetailDialog, AutomationEditDialog, AutomationsSettings } from "@/components/settings/system/AutomationsSettings";
 import type { AutomationFilter } from "@/components/settings/system/AutomationsSettings";
 import i18n from "@/i18n";
 import type { SessionAutomationJob, SettingsPayload } from "@/lib/types";
@@ -691,7 +693,7 @@ describe("Automation task list and detail sheet", () => {
     expect(screen.queryByRole("button", { name: /PR watch/ })).not.toBeInTheDocument();
   });
 
-  it("hands off edit/delete dialogs, unlocks navigation after animated deletion, and returns to detail on editor cancel", async () => {
+  it("hands off edit and undoable deletion after the detail exits and returns to detail on editor cancel", async () => {
     const previousPointerEvents = document.body.style.pointerEvents;
     onTestFinished(() => {
       cleanup();
@@ -710,7 +712,7 @@ describe("Automation task list and detail sheet", () => {
     await waitFor(() => expect(remove).toHaveBeenCalledWith(task));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
-    for (const operation of ["Cancel", "Delete"] as const) {
+    for (const operation of ["Undo", "Expire"] as const) {
       resetAutomationsView();
       document.body.style.pointerEvents = previousPointerEvents;
       const getStyle = window.getComputedStyle.bind(window);
@@ -733,34 +735,37 @@ describe("Automation task list and detail sheet", () => {
       const navigate = vi.fn();
       function DeletionHarness() {
         const [jobs, setJobs] = useState([task, systemTask]);
-        const [pending, setPending] = useState<SessionAutomationJob | null>(null);
+        const { stage } = useAutomationDeletion();
         return <>
           <button onClick={navigate}>Sidebar Apps</button>
-          <AutomationDeleteDialog job={pending} deleting={false}
-            onOpenChange={(open) => { if (!open) setPending(null); }}
-            onConfirm={(job) => {
-              setJobs((items) => items.filter((item) => item.id !== job.id));
-              setPending(null);
-            }} />
-          <Harness payload={{ jobs }} onRequestDelete={setPending} />
+          <Harness payload={{ jobs }} onRequestDelete={(job) => stage(job, async () => {
+            remove(job);
+            setJobs((items) => items.filter((item) => item.id !== job.id));
+          })} />
         </>;
       }
-      render(<DeletionHarness />);
+      remove.mockClear();
+      render(<ToastProvider><AutomationDeletionProvider><DeletionHarness /></AutomationDeletionProvider></ToastProvider>);
       await user.click(screen.getByRole("button", { name: /PR watch/ }));
       const detail = screen.getByRole("dialog", { name: "PR watch" });
       expect(document.body.style.pointerEvents, operation).toBe("none");
       await user.click(taskMenuItem("Delete"));
       expect(detail, operation).toHaveAttribute("data-state", "closed");
+      vi.useFakeTimers();
       finishExit(detail);
-      const confirmation = await screen.findByRole("dialog", { name: "Delete automation" });
-      expect(document.body.style.pointerEvents, operation).toBe("none");
-      await user.click(within(confirmation).getByRole("button", { name: operation }));
-      finishExit(confirmation);
-      await waitFor(() => expect(screen.queryByRole("dialog"), operation).not.toBeInTheDocument());
-      expect(document.body.style.pointerEvents, operation).not.toBe("none");
-      await user.click(screen.getByRole("button", { name: "Sidebar Apps" }));
-      expect(navigate, operation).toHaveBeenCalledOnce();
-      expect(screen.queryByRole("button", { name: /PR watch/ }) !== null, operation).toBe(operation === "Cancel");
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      const undo = screen.getByRole("button", { name: "Undo" });
+      expect(screen.getByRole("status")).toHaveTextContent("PR watch");
+      expect(screen.queryByRole("button", { name: /PR watch/ })).not.toBeInTheDocument();
+      expect(document.body.style.pointerEvents).not.toBe("none");
+      fireEvent.click(screen.getByRole("button", { name: "Sidebar Apps" }));
+      expect(navigate).toHaveBeenCalledOnce();
+      act(() => vi.advanceTimersByTime(TOAST_ACTION_MS - 2));
+      expect(remove).not.toHaveBeenCalled();
+      if (operation === "Undo") fireEvent.click(undo);
+      await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_ACTION_MS); });
+      expect(remove).toHaveBeenCalledTimes(operation === "Undo" ? 0 : 1);
+      expect(screen.queryByRole("button", { name: /PR watch/ }) !== null).toBe(operation === "Undo");
     }
 
     resetAutomationsView();

@@ -3,6 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SessionInfoPopover } from "@/components/thread/SessionInfoPopover";
+import { AutomationDeletionProvider } from "@/components/AutomationDeletion";
+import { TOAST_ACTION_MS, ToastProvider } from "@/components/ui/toast";
 import { setAppLanguage } from "@/i18n";
 import type { WebUIMutationTransport } from "@/lib/api";
 
@@ -153,7 +155,7 @@ describe("SessionInfoPopover", () => {
     }
   });
 
-  it("manages disable/enable, edit save guards, and delete confirmation retries through the detail dialog", async () => {
+  it("manages disable/enable, edit save guards, and undoable deletion through the detail dialog", async () => {
     const user = userEvent.setup();
 
     // 1. Disable and re-enable a session task
@@ -241,33 +243,27 @@ describe("SessionInfoPopover", () => {
       cleanup();
     }
 
-    // 3. Keeps delete confirmation open until settled so failures can be retried
+    // 3. Deletion waits for the Undo window; failures remain visible after the detail closes.
     {
       requestMutation.mockReset();
       vi.stubGlobal("fetch", vi.fn().mockResolvedValue(automationsResponse([automationJob()])));
-      let failDelete!: (error: Error) => void;
-      requestMutation.mockImplementationOnce(() => new Promise((_, reject) => { failDelete = reject; }));
-      render(<SessionInfoPopover client={client} sessionKey="websocket:chat-1" token="tok" />);
+      requestMutation.mockRejectedValueOnce(new Error("Could not delete schedule"));
+      render(<ToastProvider><AutomationDeletionProvider>
+        <SessionInfoPopover client={client} sessionKey="websocket:chat-1" token="tok" />
+      </AutomationDeletionProvider></ToastProvider>);
       await user.click(screen.getByRole("button", { name: "Automations for this chat" }));
       await user.click(await screen.findByRole("button", { name: /Morning check/ }));
       const detail = await screen.findByRole("dialog", { name: "Morning check" });
       await user.click(within(detail).getByRole("button", { name: "More actions" }));
-      await user.click(screen.getByRole("menuitem", { name: "Delete" }));
-      const confirmation = await screen.findByRole("dialog", { name: "Delete automation" });
-      const remove = within(confirmation).getByRole("button", { name: "Delete" });
-      await user.click(remove);
-      expect(remove).toBeDisabled();
-      fireEvent.pointerDown(confirmation.closest("[data-dialog-backdrop]")!);
-      expect(confirmation).toBeVisible();
-      await user.keyboard("{Escape}");
-      expect(confirmation).toBeVisible();
-
-      await act(async () => failDelete(new Error("Could not delete schedule")));
-      expect(within(confirmation).getByRole("alert")).toHaveTextContent("Could not delete schedule");
-      expect(remove).toBeEnabled();
-      requestMutation.mockResolvedValueOnce({ jobs: [] });
-      await user.click(remove);
-      await waitFor(() => expect(confirmation).not.toBeInTheDocument());
+      vi.useFakeTimers();
+      fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+      await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+      expect(screen.getByRole("button", { name: "Undo" })).toBeVisible();
+      expect(requestMutation).not.toHaveBeenCalled();
+      await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_ACTION_MS); });
+      expect(screen.getByRole("alert")).toHaveTextContent("Could not delete schedule");
+      expect(requestMutation).toHaveBeenCalledOnce();
+      expect(requestMutation).toHaveBeenCalledWith("automation.delete", { id: "job-1" }, 20_000);
     }
   });
 

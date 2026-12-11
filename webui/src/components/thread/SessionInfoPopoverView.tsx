@@ -4,6 +4,7 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
 import type { AutomationAction } from "@/components/settings/system/AutomationsSettings";
+import { useAutomationDeletion } from "@/components/AutomationDeletion";
 import { SurfaceErrorBoundary } from "@/components/SurfaceErrorBoundary";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -43,10 +44,6 @@ const AutomationEditDialog = lazy(async () => {
   const module = await import("@/components/settings/system/AutomationsSettings");
   return { default: module.AutomationEditDialog };
 });
-const AutomationDeleteDialog = lazy(async () => {
-  const module = await import("@/components/settings/system/AutomationsSettings");
-  return { default: module.AutomationDeleteDialog };
-});
 
 const RELATIVE_THRESHOLDS: [number, Intl.RelativeTimeFormatUnit][] = [
   [60, "second"],
@@ -58,7 +55,7 @@ const RELATIVE_THRESHOLDS: [number, Intl.RelativeTimeFormatUnit][] = [
   [Number.POSITIVE_INFINITY, "year"],
 ];
 
-export function SessionInfoPopoverView({ jobs, loading, loadFailed, now, onAction, onEdit,
+export function SessionInfoPopoverView({ jobs: allJobs, loading, loadFailed, now, onAction, onEdit,
   onSurfacesOpenChange, calendarHref, onOpenCalendar }: {
   jobs: SessionAutomationJob[];
   loading: boolean;
@@ -81,10 +78,11 @@ export function SessionInfoPopoverView({ jobs, loading, loadFailed, now, onActio
   const [actionKey, setActionKey] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [pendingEdit, setPendingEdit] = useState<SessionAutomationJob | null>(null);
-  const [pendingDelete, setPendingDelete] = useState<SessionAutomationJob | null>(null);
+  const deletion = useAutomationDeletion();
+  const jobs = allJobs.filter(job => !deletion.pending.has(job.id));
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const afterDetailClose = useRef<(() => void) | null>(null);
-  const surfacesOpen = open || detailOpen || Boolean(pendingEdit) || Boolean(pendingDelete);
+  const surfacesOpen = open || detailOpen || Boolean(pendingEdit);
   useEffect(() => { onSurfacesOpenChange?.(surfacesOpen); }, [onSurfacesOpenChange, surfacesOpen]);
   useEffect(() => {
     const openInfo = () => {
@@ -128,12 +126,7 @@ export function SessionInfoPopoverView({ jobs, loading, loadFailed, now, onActio
     setActionError(null);
     try {
       const nextJobs = await onAction(action, job);
-      if (action === "delete") {
-        setPendingDelete(null);
-        setInspectedJob(null);
-      } else {
-        updateInspectedJob(nextJobs, job.id);
-      }
+      updateInspectedJob(nextJobs, job.id);
     } catch (error) {
       setActionError(error instanceof Error ? error.message : String(error));
     } finally {
@@ -335,7 +328,7 @@ export function SessionInfoPopoverView({ jobs, loading, loadFailed, now, onActio
             onOpenChange={setDetailOpen}
             onAction={handleAction}
             onRequestEdit={(job) => handOffDetail(() => setPendingEdit(job))}
-            onRequestDelete={(job) => handOffDetail(() => setPendingDelete(job))}
+            onRequestDelete={(job) => handOffDetail(() => deletion.stage(job, () => onAction("delete", job)))}
             onCloseAutoFocus={handleDetailCloseAutoFocus}
           />
           <AutomationEditDialog
@@ -353,18 +346,6 @@ export function SessionInfoPopoverView({ jobs, loading, loadFailed, now, onActio
               setDetailOpen(true);
             }}
             onSave={handleEdit}
-          />
-          <AutomationDeleteDialog
-            job={pendingDelete}
-            deleting={actionKey === `delete:${pendingDelete?.id ?? ""}`}
-            error={pendingDelete ? actionError : null}
-            onOpenChange={(nextOpen) => {
-              if (!nextOpen) {
-                setPendingDelete(null);
-                setActionError(null);
-              }
-            }}
-            onConfirm={(job) => handleAction("delete", job)}
           />
         </Suspense>
       </SurfaceErrorBoundary> : null}
