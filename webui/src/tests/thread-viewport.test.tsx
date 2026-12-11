@@ -616,8 +616,8 @@ describe("ThreadViewport", () => {
 
   it("anchors submitted prompts at the top inset across gaps, empty-chat handoff, quick turns, and canonical id replay", () => {
     for (const { gap, scrollPaddingTop, promptOffset, expectedScrollTop, expectedTop } of [
-      { gap: 48, scrollPaddingTop: "", promptOffset: 420, expectedScrollTop: 372, expectedTop: 48 },
-      { gap: 12, scrollPaddingTop: "", promptOffset: 420.625, expectedScrollTop: 372, expectedTop: 48.625 },
+      { gap: 48, scrollPaddingTop: "", promptOffset: 420, expectedScrollTop: 420, expectedTop: 0 },
+      { gap: 12, scrollPaddingTop: "48px", promptOffset: 420.625, expectedScrollTop: 372, expectedTop: 48.625 },
       { gap: 12, scrollPaddingTop: "64px", promptOffset: 420, expectedScrollTop: 356, expectedTop: 64 },
     ]) {
       resetViewportScenario();
@@ -691,7 +691,7 @@ describe("ThreadViewport", () => {
       positionPrompt();
       clock.frame(0);
       clock.frame(300);
-      expect(scroller.scrollTop).toBe(372);
+      expect(scroller.scrollTop).toBe(420);
     }
 
     for (const timing of ["before measurement", "during animation", "after settlement"] as const) {
@@ -717,8 +717,8 @@ describe("ThreadViewport", () => {
       mockPromptPosition(scroller, canonical, 520);
       clock.frame(0);
       clock.frame(300);
-      expect(scroller.scrollTop).toBe(472);
-      expect(canonical.getBoundingClientRect().top).toBe(48);
+      expect(scroller.scrollTop).toBe(520);
+      expect(canonical.getBoundingClientRect().top).toBe(0);
     }
   });
 
@@ -736,6 +736,7 @@ describe("ThreadViewport", () => {
           <ThreadViewport messages={submittedMessages} isStreaming composer={composer} />,
         );
         const scroller = getScroller(container);
+        scroller.style.scrollPaddingTop = "48px";
         mockScrollGeometry(scroller, 1_904, 500, 1_404);
         const prompt = container.querySelector<HTMLElement>('[data-user-prompt-id="u2"]')!;
         mockPromptPosition(scroller, prompt, 1_420);
@@ -1753,7 +1754,7 @@ describe("ThreadViewport", () => {
 
       fireEvent.click(targetPrompt);
 
-      expect(navigateTo).toHaveBeenCalledWith(1032);
+      expect(navigateTo).toHaveBeenCalledWith(1080);
     }
 
     resetViewportScenario();
@@ -1888,14 +1889,14 @@ describe("ThreadViewport", () => {
         expect(markers).toHaveLength(count);
         markers.forEach((marker, index) => {
           fireEvent.click(marker);
-          expect(navigateTo).toHaveBeenLastCalledWith(Math.max(0, index * 40 - 48));
+          expect(navigateTo).toHaveBeenLastCalledWith(index * 40);
         });
       } else {
         expect(markers.length).toBeGreaterThan(1);
         expect(markers.length).toBeLessThan(count);
       }
       fireEvent.click(markers[markers.length - 1]);
-      expect(navigateTo).toHaveBeenLastCalledWith(Math.max(0, (count - 1) * 40 - 48));
+      expect(navigateTo).toHaveBeenLastCalledWith((count - 1) * 40);
     }
 
     resetViewportScenario();
@@ -1942,7 +1943,7 @@ describe("ThreadViewport", () => {
       fireEvent.scroll(screen.getByTestId("prompt-rail-scroll"), { target: { scrollTop: 1500 } });
       fireEvent.click(screen.getByRole("button", { name: "Jump to message: message 99" }));
 
-      expect(navigateTo).toHaveBeenCalledWith(8862);
+      expect(navigateTo).toHaveBeenCalledWith(99 * 90);
     }
   });
 

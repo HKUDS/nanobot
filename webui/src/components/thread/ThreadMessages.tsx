@@ -23,7 +23,7 @@ interface ThreadMessagesProps {
   searchHitId?: string;
   messages: UIMessage[];
   beforeUnit?: { key: string; content: ReactNode };
-  topInset?: number;
+  topInset?: boolean;
   afterUserMessage?: (message: UIMessage) => ReactNode;
   temporary?: boolean;
   isStreaming?: boolean;
@@ -75,6 +75,46 @@ export function assistantForkFlags(units: DisplayUnit[]): boolean[] {
   return flags;
 }
 
+function ThreadPromptInset() {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const column = ref.current!;
+    const viewport = column.closest<HTMLElement>(".thread-message-viewport");
+    const frame = viewport?.closest(".thread-viewport-frame");
+    const shell = column.closest(":has(> [data-workspace-topbar][data-topbar-overlay])");
+    const bar = shell?.querySelector<HTMLElement>(":scope > [data-workspace-topbar]");
+    if (!viewport || !frame || !bar) return;
+
+    // The conversation need not be centered on the window (e.g. a docked preview).
+    // Size changes to either capsule group can matter even without a window resize.
+    const capsules = () => Array.from(bar.querySelectorAll(".liquid-glass-capsule"));
+    const update = () => {
+      const { left, right } = column.getBoundingClientRect();
+      const { top } = frame.getBoundingClientRect();
+      // A native window's drag surface can take hits between its controls as well.
+      const obstructed = bar.getBoundingClientRect().bottom > top && (
+        getComputedStyle(bar).pointerEvents !== "none" || capsules().some((control) => {
+          const bounds = control.getBoundingClientRect();
+          return bounds.bottom > top && bounds.width > 0 && bounds.left < right && left < bounds.right;
+        })
+      );
+      viewport.toggleAttribute("data-topbar-overlap", obstructed);
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    for (const element of [bar, frame, column]) observer.observe(element);
+    for (const capsule of capsules()) {
+      observer.observe(capsule);
+      observer.observe(capsule.parentElement!); // Optional capsules join or leave this group.
+    }
+    return () => {
+      observer.disconnect();
+      viewport.removeAttribute("data-topbar-overlap");
+    };
+  }, []);
+  return <div ref={ref} aria-hidden className="thread-prompt-inset mx-auto w-full max-w-[var(--content-column-width)]" />;
+}
+
 export function ThreadMessages({
   editScope,
   historyComplete = false,
@@ -82,7 +122,7 @@ export function ThreadMessages({
   searchHitId,
   messages,
   beforeUnit,
-  topInset = 0,
+  topInset = false,
   afterUserMessage,
   temporary = false,
   isStreaming = false,
@@ -241,7 +281,7 @@ export function ThreadMessages({
   let editSourceVisible = false;
   let nextUserIndex = hiddenUserMessageCount;
   const preludeIndex = Math.max(0, beforeUnit ? unitKeys.indexOf(beforeUnit.key) : 0);
-  const inset = topInset > 0 ? <div aria-hidden style={{ height: topInset }} /> : null;
+  const inset = topInset ? <ThreadPromptInset /> : null;
   const preludeInset = preludeIndex === 0 ? inset : null;
   const renderPrelude = (prefix: ReactNode, marginTop?: string) => prefix || preludeInset
     ? <div key="thread-prelude" className={cn("flow-root", marginTop)}>{prefix}{preludeInset}</div> : null;
