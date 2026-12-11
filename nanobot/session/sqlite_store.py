@@ -378,13 +378,6 @@ class SqliteSessionStore:
                 "SELECT record FROM messages WHERE session_key=? ORDER BY position", (key,),
             )])
 
-    def has_messages_from(self, key: str, position: int) -> bool:
-        """Check the transcript boundary without reading any message bodies."""
-        with self.transaction(write=False) as db:
-            return db.execute(
-                "SELECT 1 FROM messages WHERE session_key=? AND position>=? LIMIT 1", (key, position),
-            ).fetchone() is not None
-
     def has_unarchived_messages(self, key: str) -> bool:
         """Check the indexed suffix without loading the archived transcript."""
         with self.transaction(write=False) as db:

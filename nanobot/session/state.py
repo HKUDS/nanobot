@@ -608,6 +608,29 @@ class SessionState:
         for item in fields(Session):
             setattr(draft, item.name, getattr(fresh, item.name))
 
+    @staticmethod
+    def _matches_turn_history(current: Session, baseline: Session) -> bool:
+        if current.message_offset == baseline.message_offset:
+            return current.messages == baseline.messages
+        start = baseline.message_offset - current.message_offset
+        return (start > 0 and current.total_message_count == baseline.total_message_count
+                and current.messages[start:] == baseline.messages)
+
+    def _merge_turn_history(self, current: Session, baseline: Session, draft: Session) -> bool:
+        """Merge transcript edits; return whether the draft can publish its model context."""
+        if self._matches_turn_history(current, baseline):
+            if draft.messages != baseline.messages:
+                current.messages = self._copy_changed_messages(draft.messages, current.messages)
+            return True
+        if draft.messages != baseline.messages:
+            boundary = len(baseline.messages)
+            if draft.messages[:boundary] != baseline.messages or current.messages[:boundary] != baseline.messages:
+                raise SessionConflictError("session history changed")
+            current.messages = current.messages + deepcopy(draft.messages[boundary:])
+            # Neither model saw the joined transcript.
+            current.invalidate_model_context()
+        return False
+
     def _apply_turn(self, draft: Session) -> tuple[Session, int]:
         from nanobot.session.recovery import PENDING_FOLLOWUPS_KEY, acknowledge_pending_followups
 
@@ -625,16 +648,14 @@ class SessionState:
             current.generation != baseline.generation
         ):
             raise SessionConflictError("session was reset")
-        # Messages can merge by append. Context measured against the shorter
-        # history cannot restore a cache invalidated by an intervening delivery.
-        unseen_append = current.total_message_count > baseline.total_message_count
-        for key in baseline.metadata.keys() | draft.metadata.keys():
-            if key == "_last_usage" and unseen_append and key not in current.metadata:
-                continue
-            if key == PENDING_FOLLOWUPS_KEY:
-                # queue_followup owns this journal; a draft may predate its inputs.
-                continue
-            missing = object()
+        metadata_keys = (baseline.metadata.keys() | draft.metadata.keys()) - {PENDING_FOLLOWUPS_KEY}
+        fields_to_merge = ["last_consolidated"]
+        if self._merge_turn_history(current, baseline, draft):
+            fields_to_merge.append("provider_state")
+        else:
+            metadata_keys.discard("_last_usage")
+        missing = object()
+        for key in metadata_keys:
             before = baseline.metadata.get(key, missing)
             after = draft.metadata.get(key, missing)
             if before == after:
@@ -646,19 +667,7 @@ class SessionState:
                 current.metadata.pop(key, None)
             else:
                 current.metadata[key] = deepcopy(after)
-        if draft.messages != baseline.messages:
-            if current.messages == baseline.messages:
-                current.messages = self._copy_changed_messages(draft.messages, before_messages)
-            elif (
-                draft.messages[:len(baseline.messages)] == baseline.messages
-                and current.messages[:len(baseline.messages)] == baseline.messages
-            ):
-                current.messages = current.messages + deepcopy(draft.messages[len(baseline.messages):])
-            else:
-                raise SessionConflictError("session history changed")
-        for name in ("last_consolidated", "provider_state"):
-            if name == "provider_state" and unseen_append and current.provider_state is None:
-                continue
+        for name in fields_to_merge:
             before, after = getattr(baseline, name), getattr(draft, name)
             if before != after:
                 existing = getattr(current, name)
@@ -782,13 +791,19 @@ class SessionState:
         """Commit a recovery decision against the version it classified."""
         await self._submit_draft(session)
 
-    def _checkpoint_history_advanced(self, header: Session, baseline: Session) -> bool:
-        if not header.policy.persist:
-            # Transient reads carry the in-memory transcript, even for header reads.
-            return header.total_message_count > baseline.total_message_count
-        return header.revision != baseline.revision and self._store.has_messages_from(
-            header.key, baseline.total_message_count,
-        )
+    def _checkpoint_matches_history(self, current: Session, baseline: Session) -> bool:
+        if current.policy.persist:
+            if current.revision == baseline.revision:
+                return True
+            # A revision can change for a title edit alone. Compare the same window
+            # as the draft, using the committed snapshot before going back to SQLite.
+            cached = self._cached_view(current.key)
+            if (cached is not None and cached.generation == current.generation
+                    and cached.revision == current.revision and cached.message_offset <= baseline.message_offset):
+                current = cached
+            else:
+                current = self._store.load_message_window(current, baseline.message_offset)
+        return self._matches_turn_history(current, baseline)
 
     async def checkpoint_view(self, draft: Session, payload: Mapping[str, Any]) -> None:
         """Store a turn's recovery boundary without publishing unrelated draft edits."""
@@ -810,7 +825,7 @@ class SessionState:
                 current.metadata[_CHECKPOINT_KEY] = request
                 if (
                     current.provider_state != draft.provider_state and baseline is not None
-                    and not self._checkpoint_history_advanced(current, baseline)
+                    and self._checkpoint_matches_history(current, baseline)
                 ):
                     current.provider_state = deepcopy(draft.provider_state)
                 if not current.policy.persist:
@@ -877,8 +892,7 @@ class SessionState:
             if session.generation != expected_generation:
                 raise SessionConflictError("delivery belongs to a replaced session")
             session.add_message("assistant", content, **values)
-            session.provider_state = None
-            session.metadata.pop("_last_usage", None)
+            session.invalidate_model_context()
 
         await self._execute(
             key,
@@ -948,8 +962,7 @@ class SessionState:
             session.commit_summary_checkpoint(
                 summary, insert_at=archive_end, last_active=source.updated_at,
             )
-            session.provider_state = None
-            session.metadata.pop("_last_usage", None)
+            session.invalidate_model_context()
 
         await self._execute(
             source.key,
@@ -1414,8 +1427,7 @@ class SessionState:
                 raise SessionConflictError("restore target is not empty")
             if records:
                 session.messages.extend(records)
-                session.provider_state = None
-                session.metadata.pop("_last_usage", None)
+                session.invalidate_model_context()
             session.metadata.update(values)
             session.updated_at = datetime.now()
             return session
