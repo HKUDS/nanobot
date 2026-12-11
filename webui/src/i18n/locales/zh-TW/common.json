@@ -1735,7 +1735,8 @@
     "voice": {
       "selectProvider": "選擇供應商",
       "configureProvider": "設定供應商",
-      "languageAuto": "自動"
+      "languageAuto": "自動",
+      "invalidLanguage": "用 2–3 個英文字母，如 zh"
     }
   },
   "chat": {

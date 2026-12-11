@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { SettingsView } from "@/components/settings/SettingsView";
 import { ClientProvider } from "@/providers/ClientProvider";
@@ -308,6 +309,50 @@ describe("Settings capabilities", () => {
     expect(screen.getByRole("dialog", { name: "Image generation" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Advanced options" }));
     expect(screen.getByRole("spinbutton")).toHaveValue(2);
+    expect(requestMutationMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("can leave settings after closing an invalid transcription language edit, or correct it and autosave", async () => {
+    const user = userEvent.setup();
+    const payload = { ...settingsPayload(), transcription: { ...DEFAULT_TRANSCRIPTION_SETTINGS, language: "en" } };
+    requestMutationMock.mockImplementation(async (_action, args) => {
+      if (args.language === "zh-CN") throw new Error("transcription language must be 2-3 lowercase letters");
+      return { ...payload, transcription: { ...payload.transcription, language: args.language } };
+    });
+    const back = vi.fn();
+    renderSettingsView({ initialSection: "capabilities", initialSettings: payload, showSidebar: true, onBackToChat: back });
+    const openLanguage = async () => {
+      await user.click(within(screen.getByRole("region", { name: "Transcription" })).getByRole("button", { name: "Configure" }));
+      return within(screen.getByRole("dialog", { name: "Transcription" })).getByRole("textbox", { name: "Language" });
+    };
+    const enterInvalid = async (field: HTMLElement) => {
+      await user.clear(field);
+      await user.type(field, "zh-CN");
+      await user.tab();
+    };
+    await enterInvalid(await openLanguage());
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    await user.click(screen.getByRole("button", { name: "Back to chat" }));
+    expect(back).toHaveBeenCalledOnce();
+    const appearance = screen.getByRole("button", { name: "Appearance" });
+    await user.click(appearance);
+    expect(appearance).toHaveAttribute("aria-current", "page");
+    await user.click(screen.getByRole("button", { name: "Capabilities" }));
+    const field = await openLanguage();
+    expect(field).toHaveValue("en");
+    await enterInvalid(field);
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    expect(field).toHaveAccessibleErrorMessage(/2 or 3 letters/);
+    expect(requestMutationMock).not.toHaveBeenCalled();
+    await user.clear(field);
+    await user.type(field, "zh");
+    await user.tab();
+    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+      "settings.transcription.update", expect.objectContaining({ language: "zh" }), 20_000,
+    ));
+    expect(field).not.toHaveAttribute("aria-invalid", "true");
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    expect(await openLanguage()).toHaveValue("zh");
     expect(requestMutationMock).toHaveBeenCalledTimes(1);
   });
 

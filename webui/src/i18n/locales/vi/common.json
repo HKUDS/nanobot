@@ -1735,7 +1735,8 @@
     "voice": {
       "selectProvider": "Chọn nhà cung cấp",
       "configureProvider": "Cấu hình nhà cung cấp",
-      "languageAuto": "Tự động"
+      "languageAuto": "Tự động",
+      "invalidLanguage": "Dùng 2–3 chữ cái Latinh, ví dụ: vi"
     }
   },
   "chat": {

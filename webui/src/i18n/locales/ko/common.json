@@ -1735,7 +1735,8 @@
     "voice": {
       "selectProvider": "제공업체 선택",
       "configureProvider": "제공업체 설정",
-      "languageAuto": "자동"
+      "languageAuto": "자동",
+      "invalidLanguage": "영문자 2~3자 (예: ko)"
     }
   },
   "chat": {

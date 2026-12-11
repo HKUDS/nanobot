@@ -1735,7 +1735,8 @@
     "voice": {
       "selectProvider": "Выберите провайдера",
       "configureProvider": "Настроить провайдера",
-      "languageAuto": "Автоматически"
+      "languageAuto": "Автоматически",
+      "invalidLanguage": "2–3 латинские буквы, например ru"
     }
   },
   "chat": {

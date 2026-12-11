@@ -1735,7 +1735,8 @@
     "voice": {
       "selectProvider": "Select provider",
       "configureProvider": "Configure provider",
-      "languageAuto": "Auto"
+      "languageAuto": "Auto",
+      "invalidLanguage": "Use 2 or 3 letters, e.g. en"
     }
   },
   "chat": {

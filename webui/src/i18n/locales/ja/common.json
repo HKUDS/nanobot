@@ -1735,7 +1735,8 @@
     "voice": {
       "selectProvider": "プロバイダーを選択",
       "configureProvider": "プロバイダーを設定",
-      "languageAuto": "自動"
+      "languageAuto": "自動",
+      "invalidLanguage": "英字2～3文字（例：ja）"
     }
   },
   "chat": {

@@ -1735,7 +1735,8 @@
     "voice": {
       "selectProvider": "בחירת ספק",
       "configureProvider": "הגדרת ספק",
-      "languageAuto": "אוטומטי"
+      "languageAuto": "אוטומטי",
+      "invalidLanguage": "2–3 אותיות לטיניות, למשל he"
     }
   },
   "chat": {

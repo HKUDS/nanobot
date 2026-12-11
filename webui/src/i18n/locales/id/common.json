@@ -1735,7 +1735,8 @@
     "voice": {
       "selectProvider": "Pilih penyedia",
       "configureProvider": "Konfigurasi penyedia",
-      "languageAuto": "Otomatis"
+      "languageAuto": "Otomatis",
+      "invalidLanguage": "Gunakan 2–3 huruf, misalnya id"
     }
   },
   "chat": {
