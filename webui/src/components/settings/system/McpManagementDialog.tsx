@@ -8,24 +8,23 @@ import {
   Search,
   Server,
   Trash2,
-  X,
 } from "@/icons";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { useTranslation } from "react-i18next";
 
+import {
+  APPS_DIALOG_CARD_CLASS,
+  AppsDialogHeader,
+  AppsDialogTabBadge,
+} from "@/components/settings/system/apps-dialog-primitives";
 import { SkeletonStatus } from "@/components/settings/shared/SkeletonStatus";
 import { ProxySettingsControl } from "@/components/settings/shared/ProxySettingsControl";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { HoverHint } from "@/components/ui/hover-hint";
 import { Input } from "@/components/ui/input";
-import { AnimatedPresencePanel, BlurMorph, RollingNumber, SlideSwap } from "@/components/ui/motion-primitives";
+import { AnimatedPresencePanel, RollingNumber, SlideSwap } from "@/components/ui/motion-primitives";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { LocalToastViewport } from "@/components/ui/toast";
 import type { McpPresetInfo } from "@/lib/types";
@@ -36,9 +35,6 @@ export type McpManagementTab = "overview" | "tools" | "connection";
 const MCP_TAB_ORDER: McpManagementTab[] = ["overview", "tools", "connection"];
 
 type McpAction = "enable" | "disable" | "remove" | "test" | "reconnect" | "proxy";
-
-const CARD_SURFACE_CLASS =
-  "rounded-floating border border-foreground/[0.08] bg-background/85 shadow-[0_1px_3px_hsl(var(--foreground)/0.04)] dark:border-white/[0.09] dark:bg-card/55";
 
 interface McpManagementDialogProps {
   preset: McpPresetInfo;
@@ -129,17 +125,7 @@ export function McpManagementDialog({
         <span className="inline-flex items-center justify-center gap-1.5">
           <span>{tx("settings.mcp.toolScope", "Tools")}</span>
           {knownToolCount > 0 ? (
-            <span
-              aria-hidden
-              className={cn(
-                "rounded-full px-1.5 py-0.5 text-[11px] font-medium leading-none tabular-nums transition-colors",
-                tab === "tools"
-                  ? "bg-foreground/[0.08] text-foreground/80 dark:bg-white/[0.12] dark:text-foreground"
-                  : "bg-foreground/[0.06] text-muted-foreground dark:bg-white/[0.08]",
-              )}
-            >
-              <RollingNumber value={knownToolCount} />
-            </span>
+            <AppsDialogTabBadge count={knownToolCount} active={tab === "tools"} />
           ) : null}
         </span>
       ),
@@ -207,45 +193,26 @@ export function McpManagementDialog({
         )}
       >
         <LocalToastViewport surface="catalog" />
-        <div className="shrink-0 border-b border-foreground/[0.07] px-5 pt-4 pb-3.5 dark:border-white/[0.08] sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="shrink-0">{icon}</div>
-            <div className="min-w-0 flex-1">
-              <DialogTitle className="truncate text-[16.5px] font-semibold leading-6 tracking-[-0.015em]">
-                {preset.display_name}
-              </DialogTitle>
-              <DialogDescription className="sr-only">
-                {description}
-              </DialogDescription>
-            </div>
-            <div className="flex shrink-0 items-center gap-1.5">
-              <StatusPill tone={statusTone}>{statusLabel}</StatusPill>
-              <Button
-                type="button"
-                size="icon"
-                variant="ghost"
-                aria-label={tx("common.close", "Close")}
-                onClick={() => onOpenChange(false)}
-                className="-mr-1 h-8 w-8 shrink-0 rounded-full text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.08]"
-              >
-                <X className="h-4 w-4" aria-hidden />
-              </Button>
-            </div>
-          </div>
-
-          <div className="mt-3.5">
-            <SegmentedControl
-              value={tab}
-              options={tabs}
-              onChange={onTabChange}
-              mode="tabs"
-              ariaLabel={tx("settings.mcp.manageTabs", "MCP management sections")}
-              className="w-full bg-foreground/[0.055] p-1 dark:bg-white/[0.06]"
-              itemClassName="flex-1 py-1.5 text-[13px] font-medium"
-              indicatorClassName="dark:bg-white/[0.14] dark:ring-white/[0.1] dark:shadow-[0_1px_2px_rgb(0_0_0/0.25)]"
-            />
-          </div>
-        </div>
+        <AppsDialogHeader
+          icon={icon}
+          title={preset.display_name}
+          description={description}
+          statusLabel={statusLabel}
+          statusTone={statusTone}
+          closeLabel={tx("common.close", "Close")}
+          onClose={() => onOpenChange(false)}
+        >
+          <SegmentedControl
+            value={tab}
+            options={tabs}
+            onChange={onTabChange}
+            mode="tabs"
+            ariaLabel={tx("settings.mcp.manageTabs", "MCP management sections")}
+            className="w-full bg-foreground/[0.055] p-1 dark:bg-white/[0.06]"
+            itemClassName="flex-1 py-1.5 text-[13px] font-medium"
+            indicatorClassName="dark:bg-white/[0.14] dark:ring-white/[0.1] dark:shadow-[0_1px_2px_rgb(0_0_0/0.25)]"
+          />
+        </AppsDialogHeader>
 
         <div
           role="tabpanel"
@@ -479,7 +446,7 @@ function ToolsPanel({
             <div className="h-9 w-9 shrink-0 rounded-control bg-muted-foreground/20" />
           ) : null}
         </div>
-        <div className={cn(CARD_SURFACE_CLASS, "overflow-hidden")}>
+        <div className={cn(APPS_DIALOG_CARD_CLASS, "overflow-hidden")}>
           <div className="flex items-center justify-between gap-2 border-b border-foreground/[0.06] bg-foreground/[0.02] px-3.5 py-2 dark:border-white/[0.07] dark:bg-white/[0.02]">
             <div className="relative text-[12.5px] font-medium tabular-nums">
               <span className="invisible">{tx("settings.mcp.selectedCount", "{{count}} enabled").replace("{{count}}", String(selectedToolCount))}</span>
@@ -585,7 +552,7 @@ function ToolsPanel({
         ) : null}
       </div>
 
-      <div className={cn(CARD_SURFACE_CLASS, "flex min-h-0 flex-1 flex-col overflow-hidden")}>
+      <div className={cn(APPS_DIALOG_CARD_CLASS, "flex min-h-0 flex-1 flex-col overflow-hidden")}>
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-foreground/[0.06] bg-foreground/[0.02] px-3.5 py-2 dark:border-white/[0.07] dark:bg-white/[0.02]">
           <div className="flex min-w-0 items-center gap-2">
             <span
@@ -946,23 +913,6 @@ function MetricCard({ label, value }: { label: string; value: ReactNode }) {
       <dt className="text-[12px] font-medium text-muted-foreground">{label}</dt>
       <dd className="mt-1 truncate text-[14px] font-semibold text-foreground">{value}</dd>
     </div>
-  );
-}
-
-function StatusPill({ children, tone }: { children: ReactNode; tone: "success" | "warning" | "neutral" }) {
-  const contentKey = `${tone}:${typeof children === "string" || typeof children === "number" ? children : "node"}`;
-  return (
-    <span
-      className={cn(
-        "inline-flex shrink-0 items-center gap-1.5 rounded-full ps-2.5 pe-3 py-1 text-[12px] font-medium ring-1 ring-inset transition-colors duration-200",
-        tone === "success" && "bg-emerald-500/10 text-emerald-700 ring-emerald-500/20 dark:text-emerald-300 dark:ring-emerald-400/20",
-        tone === "warning" && "bg-destructive/10 text-destructive ring-destructive/20",
-        tone === "neutral" && "bg-foreground/[0.05] text-muted-foreground ring-foreground/[0.08] dark:bg-white/[0.07] dark:ring-white/[0.1]",
-      )}
-    >
-      <span className={cn("h-1.5 w-1.5 rounded-full bg-current", tone === "neutral" && "opacity-55")} aria-hidden />
-      <BlurMorph contentKey={contentKey} inline>{children}</BlurMorph>
-    </span>
   );
 }
 

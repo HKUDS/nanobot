@@ -46,6 +46,7 @@ def _write_agent_plugin(workspace: Path) -> None:
             {
                 "$schema": AGENT_PLUGIN_SCHEMA,
                 "name": "desktop",
+                "version": "1.2.0",
                 "description": "Control the local desktop.",
                 "extensions": {
                     "dev.nanobot": {
@@ -56,6 +57,10 @@ def _write_agent_plugin(workspace: Path) -> None:
             },
         ),
         (
+            "skills/capture/SKILL.md",
+            "---\nname: capture\ndescription: Capture a window screenshot.\n---\n\nBody.\n",
+        ),
+        (
             "mcp.json",
             {
                 "$schema": AGENT_PLUGIN_MCP_SCHEMA,
@@ -63,7 +68,9 @@ def _write_agent_plugin(workspace: Path) -> None:
             },
         ),
     ):
-        (root / filename).write_text(json.dumps(payload), encoding="utf-8")
+        target = root / filename
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(payload if isinstance(payload, str) else json.dumps(payload), encoding="utf-8")
 
 
 def test_mcp_presets_payload_and_unknown_or_missing_secret_errors(
@@ -122,6 +129,10 @@ def test_agent_plugin_catalog_runtime_icons_and_cli_ownership(
         assert (row["name"], row["display_name"], row["requires"]) == (
             "plugin-desktop", "Desktop Control", "screen-recording"
         )
+        assert row["version"] == "1.2.0"
+        assert row["permissions"] == ["screen-recording"]
+        assert row["plugin_skills"] == [{"name": "capture", "description": "Capture a window screenshot."}]
+        assert row["plugin_servers"] == ["desktop"]
         assert row["installed"] and row["configured"] and not row["enabled"]
 
         mcp_presets_action("enable", {"name": ["linear"]})

@@ -1359,7 +1359,13 @@
       "pluginServers": "Servidores MCP",
       "pluginTrustNotice": "Os plugins são executados com as permissões de sistema do nanobot. As permissões declaradas não os isolam.",
       "pluginDetails": "Agent Plugin",
-      "pluginDisabled": "Agent Plugin desativado"
+      "pluginDisabled": "Agent Plugin desativado",
+      "pluginTabs": "Seções do Agent Plugin",
+      "pluginSkills": "Habilidades",
+      "pluginSkillCount": "{{count}} incluídas",
+      "searchPluginSkills": "Pesquisar habilidades",
+      "noMatchingPluginSkills": "Nenhuma habilidade encontrada",
+      "viewAllSkills": "Ver todas"
     },
     "channels": {
       "help": "Ajuda",

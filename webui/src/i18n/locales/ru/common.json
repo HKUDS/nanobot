@@ -1359,7 +1359,13 @@
       "pluginServers": "MCP-серверы",
       "pluginTrustNotice": "Плагины работают с системными правами nanobot. Заявленные разрешения не изолируют их.",
       "pluginDetails": "Плагин агента",
-      "pluginDisabled": "Плагин агента отключён"
+      "pluginDisabled": "Плагин агента отключён",
+      "pluginTabs": "Разделы плагина агента",
+      "pluginSkills": "Навыки",
+      "pluginSkillCount": "В комплекте: {{count}}",
+      "searchPluginSkills": "Поиск навыков",
+      "noMatchingPluginSkills": "Нет подходящих навыков",
+      "viewAllSkills": "Показать все"
     },
     "channels": {
       "loading": "Загрузка каналов",

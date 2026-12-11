@@ -387,7 +387,7 @@ export function AppsCatalogSettings({
                     oauthCompleting={mcpOAuthCompleting}
                     oauthCallbackError={mcpOAuthCallbackError}
                     showBrandLogos={showBrandLogos}
-                    showTypeBadge={filter.kind !== "mcp"}
+                    showTypeBadge={filter.kind === "all"}
                     onFieldChange={onMcpFieldChange}
                     onAction={onMcpAction}
                     onOAuthConnect={onMcpOAuthConnect}
@@ -551,6 +551,7 @@ function CliAppsCatalogRow({
           plugin={plugin}
           open={pluginOpen}
           actionKey={pluginActionKey}
+          icon={<McpPresetLogo preset={plugin} showBrandLogos={showBrandLogos} compact />}
           onOpenChange={setPluginOpen}
           onAction={onPluginAction}
         />
@@ -717,9 +718,6 @@ const McpAppsCatalogRow = memo(function McpAppsCatalogRow({
             <span className="truncate">
               {connecting ? t("settings.mcp.connectingLabel") : runtimeFailed ? failureLabel : <SearchMark text={detail} query={searchQuery} />}
             </span>
-            {!connecting && !runtimeFailed && agentPlugin && description && preset.requires ? (
-              <span className="min-w-0 truncate">{preset.requires}</span>
-            ) : null}
           </p>
         </div>
         </button>
@@ -768,6 +766,13 @@ const McpAppsCatalogRow = memo(function McpAppsCatalogRow({
                   </AppsActionButton>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
+                  <DropdownMenuItem
+                    disabled={busy}
+                    onClick={() => openManagement()}
+                  >
+                    <AppActionsIcon aria-hidden />
+                    {tx("settings.mcp.manage", "Manage")}
+                  </DropdownMenuItem>
                   <DropdownMenuItem
                     disabled={busy}
                     onClick={() => onAction("disable", preset.name)}
@@ -955,6 +960,7 @@ const McpAppsCatalogRow = memo(function McpAppsCatalogRow({
           plugin={preset}
           open={managementOpen}
           actionKey={actionKey}
+          icon={<McpPresetLogo preset={preset} showBrandLogos={showBrandLogos} compact />}
           onOpenChange={setManagementOpen}
           onAction={onAction}
         />
@@ -1080,6 +1086,9 @@ function appsSearchText(item: AppsCatalogItem): string {
     preset.category,
     preset.description,
     preset.requires,
+    ...(preset.permissions ?? []),
+    ...(preset.plugin_skills ?? []).flatMap((skill) => [skill.name, skill.description]),
+    ...(preset.plugin_servers ?? []),
     preset.note,
     preset.transport,
     preset.source ?? "",

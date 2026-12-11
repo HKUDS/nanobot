@@ -1359,7 +1359,13 @@
       "pluginServers": "MCP サーバー",
       "pluginTrustNotice": "プラグインは nanobot の OS 権限で実行されます。宣言された権限によってサンドボックス化されるわけではありません。",
       "pluginDetails": "Agent プラグイン",
-      "pluginDisabled": "Agent プラグインは無効です"
+      "pluginDisabled": "Agent プラグインは無効です",
+      "pluginTabs": "Agent プラグインのセクション",
+      "pluginSkills": "スキル",
+      "pluginSkillCount": "{{count}} 件を含む",
+      "searchPluginSkills": "スキルを検索",
+      "noMatchingPluginSkills": "一致するスキルはありません",
+      "viewAllSkills": "すべて表示"
     },
     "channels": {
       "help": "ヘルプ",

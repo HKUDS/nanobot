@@ -1359,7 +1359,13 @@
       "pluginServers": "Server MCP",
       "pluginTrustNotice": "Plugin berjalan dengan izin sistem operasi nanobot. Izin yang dinyatakan tidak mengisolasinya.",
       "pluginDetails": "Agent Plugin",
-      "pluginDisabled": "Agent Plugin dinonaktifkan"
+      "pluginDisabled": "Agent Plugin dinonaktifkan",
+      "pluginTabs": "Bagian Agent Plugin",
+      "pluginSkills": "Keterampilan",
+      "pluginSkillCount": "{{count}} disertakan",
+      "searchPluginSkills": "Cari keterampilan",
+      "noMatchingPluginSkills": "Tidak ada keterampilan yang cocok",
+      "viewAllSkills": "Lihat semua"
     },
     "channels": {
       "help": "Bantuan",

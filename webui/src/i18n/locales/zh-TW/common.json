@@ -1359,7 +1359,13 @@
       "pluginServers": "MCP 伺服器",
       "pluginTrustNotice": "外掛以 nanobot 的作業系統權限執行；宣告的權限不會隔離外掛。",
       "pluginDetails": "Agent 外掛",
-      "pluginDisabled": "Agent 外掛已停用"
+      "pluginDisabled": "Agent 外掛已停用",
+      "pluginTabs": "Agent 外掛分區",
+      "pluginSkills": "技能",
+      "pluginSkillCount": "包含 {{count}} 個",
+      "searchPluginSkills": "搜尋技能",
+      "noMatchingPluginSkills": "找不到符合的技能",
+      "viewAllSkills": "查看全部"
     },
     "channels": {
       "loading": "正在載入通訊管道",
