@@ -64,6 +64,7 @@ export function needsRemoteSetup(code: string): boolean {
 
 export interface RemoteDirectory {
   available: boolean;
+  host_links?: Record<string, string>;
   machine_name?: string;
   client_version?: string;
   profiles: RemoteProfile[];

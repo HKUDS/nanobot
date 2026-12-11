@@ -8,15 +8,17 @@ export interface HostPicker {
   name: string;
   hostname: string;
   localName: string;
+  localLabel?: string;
   currentId: string | null;
-  profiles: { id: string; name: string; host: string; state: HostConnectionState }[];
+  profiles: ({ id: string; name: string; host: string } &
+    ({ state: HostConnectionState; href?: never } | { href: string; state?: never }))[];
   recentIds: string[];
   pending: { id: string; name: string } | null;
   error: string;
   offline: boolean;
   offlineLabel?: string;
   select: (id: string | null) => void;
-  manage: () => void;
+  manage?: () => void;
   cancel: () => void;
   clearError: () => void;
   restoreFocus: () => void;

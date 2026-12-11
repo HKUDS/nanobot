@@ -11,11 +11,18 @@ from collections.abc import Callable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal, Self, cast
+from typing import Annotated, Any, Literal, Self, cast
 from urllib.parse import urlsplit, urlunsplit
 from weakref import WeakSet
 
-from pydantic import Field, PrivateAttr, field_validator, model_validator
+from pydantic import (
+    Field,
+    HttpUrl,
+    PrivateAttr,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 from pydantic_core import PydanticCustomError
 from websockets.asyncio.server import Server, ServerConnection, serve, unix_serve
 from websockets.exceptions import ConnectionClosed
@@ -111,6 +118,9 @@ class TrustedProxyAuthConfig(Base):
 
     trusted_peer_cidrs: list[str] = Field(min_length=1)
     assertion_header: str = Field(min_length=1)
+    host_links: dict[str, Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]] = Field(
+        default_factory=dict, max_length=64,
+    )
     _trusted_peer_networks: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = PrivateAttr(
         default=()
     )
@@ -143,6 +153,21 @@ class TrustedProxyAuthConfig(Base):
                     )
             normalized.append(network.with_prefixlen)
         return normalized
+
+    @field_validator("host_links")
+    @classmethod
+    def validate_host_links(cls, links: dict[str, str]) -> dict[str, str]:
+        origins: dict[str, str] = {}
+        for value, name in links.items():
+            url = HttpUrl(value)
+            if (url.scheme != "https" or url.username is not None or url.password is not None
+                    or url.path != "/" or url.query is not None or url.fragment is not None):
+                raise ValueError("hostLinks keys must be HTTPS origins without credentials, paths, queries or fragments")
+            origin = str(url).removesuffix("/")
+            if origin in origins:
+                raise ValueError("hostLinks origins must be unique")
+            origins[origin] = name
+        return origins
 
     @field_validator("assertion_header")
     @classmethod
