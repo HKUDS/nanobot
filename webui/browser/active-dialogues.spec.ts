@@ -165,6 +165,11 @@ test("keeps a movable desktop list while switching conversations; mobile uses a 
   const { start, commands } = await openActiveTopics(page, 1440, [titles[0], { title: "Telegram", handle: "cats", channel: true }, titles[2]]);
   const trigger = (count: number) => page.getByRole("button", { name: `Active topics: ${count}` });
   const unpin = page.getByRole("button", { name: "Unpin panel" });
+  const pinned = page.getByRole("region", { name: "Active topics" });
+  const viewAll = pinned.getByRole("button", { name: "View all" });
+  const headerHeight = await pinned.locator("header").evaluate(el => el.offsetHeight);
+  const footerHeight = await viewAll.evaluate(el => el.parentElement!.offsetHeight);
+  expect(footerHeight).toBe(headerHeight);
   await unpin.hover();
   await expect(page.getByRole("tooltip", { name: "Unpin panel" })).toBeVisible();
   await unpin.click();
