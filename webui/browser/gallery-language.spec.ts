@@ -12,6 +12,7 @@ const locales = [
   { code: "vi", label: "Tiếng Việt", title: "Thư viện thành phần", search: "Tìm thành phần", preview: "Xem trước thành phần" },
   { code: "id", label: "Bahasa Indonesia", title: "Galeri komponen", search: "Cari komponen", preview: "Pratinjau komponen" },
   { code: "he", label: "עברית", title: "גלריית רכיבים", search: "חיפוש רכיבים", preview: "תצוגה מקדימה של הרכיב" },
+  { code: "ru", label: "Русский", title: "Галерея компонентов", search: "Поиск компонентов", preview: "Предпросмотр компонента" },
 ];
 
 test("gallery switches across all supported locales without replacing preview state", async ({ browser, baseURL }) => {

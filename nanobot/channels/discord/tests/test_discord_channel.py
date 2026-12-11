@@ -945,7 +945,7 @@ async def test_native_menu_sync_payload_localizes_descriptions_but_keeps_command
     client = DiscordBotClient(channel, intents=discord.Intents.none())
     await client.setup_hook()
     tree = client.tree
-    locales = {"zh-CN", "zh-TW", "fr", "es-ES", "es-419", "pt-BR", "vi", "ja", "ko", "id"}
+    locales = {"zh-CN", "zh-TW", "fr", "es-ES", "es-419", "pt-BR", "vi", "ja", "ko", "id", "ru"}
     for cmd in tree.get_commands():
         payload = await cmd.get_translated_payload(tree, tree.translator)
         key = f"palette.{cmd.name}.description"

@@ -1,0 +1,112 @@
+{
+  "setup": {
+    "docsLabel": "Открыть инструкцию по настройке Mattermost",
+    "officialLabel": "Открыть руководство по боту Mattermost",
+    "fields": {
+      "serverUrl": {
+        "label": "URL сервера",
+        "placeholder": "https://mattermost.example.com"
+      },
+      "token": {
+        "label": "Токен бота",
+        "placeholder": "Токен бота Mattermost"
+      },
+      "teamId": {
+        "label": "ID команды",
+        "placeholder": "ID команды (необязательно)"
+      },
+      "groupPolicy": {
+        "label": "Правила для каналов",
+        "choices": {
+          "mention": "Только упоминания",
+          "open": "Все сообщения",
+          "allowlist": "Список разрешённых"
+        }
+      },
+      "groupPolicyInThread": {
+        "label": "Правила для веток",
+        "choices": {
+          "mention": "Только упоминания",
+          "open": "Все сообщения (без упоминания)",
+          "allowlist": "Список разрешённых"
+        }
+      },
+      "allowFrom": {
+        "label": "Разрешённые пользователи",
+        "placeholder": "ID пользователей через запятую"
+      },
+      "allowFromMatchMode": {
+        "label": "Сопоставление пользователей",
+        "choices": {
+          "email": "Эл. почта",
+          "id": "ID пользователя",
+          "username": "Имя пользователя"
+        }
+      },
+      "groupAllowFrom": {
+        "label": "Разрешённые каналы"
+      },
+      "replyInThread": {
+        "label": "Ответы в ветках",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "includeThreadContext": {
+        "label": "Контекст ветки",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "threadContextLimit": {
+        "label": "Ограничение контекста"
+      },
+      "streaming": {
+        "label": "Потоковый режим",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "reactEmoji": {
+        "label": "Эмодзи прочтения"
+      },
+      "doneEmoji": {
+        "label": "Эмодзи завершения"
+      },
+      "sendProgress": {
+        "label": "Отправка прогресса",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "sendToolHints": {
+        "label": "Подсказки по инструментам",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "dm_enabled": {
+        "label": "Включить личные сообщения",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "dm_policy": {
+        "label": "Доступ к личным сообщениям",
+        "choices": {
+          "allowlist": "Список разрешённых",
+          "open": "Открытый доступ"
+        }
+      },
+      "dm_allowFrom": {
+        "label": "Разрешённые пользователи для личных сообщений"
+      }
+    }
+  }
+}

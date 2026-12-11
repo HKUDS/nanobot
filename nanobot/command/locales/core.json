@@ -10,7 +10,8 @@
     "pt-BR": "Interrompido.",
     "vi": "Đã dừng.",
     "id": "Dihentikan.",
-    "he": "המשימה נעצרה."
+    "he": "המשימה נעצרה.",
+    "ru": "Остановлено."
   },
   "restart.started": {
     "en": "Restarting...",
@@ -23,7 +24,8 @@
     "pt-BR": "Reiniciando…",
     "vi": "Đang khởi động lại…",
     "id": "Memulai ulang…",
-    "he": "ההפעלה מחדש החלה…"
+    "he": "ההפעלה מחדש החלה…",
+    "ru": "Перезапуск..."
   },
   "new.done": {
     "en": "New session started.",
@@ -36,7 +38,8 @@
     "pt-BR": "Nova conversa iniciada.",
     "vi": "Đã bắt đầu phiên mới.",
     "id": "Sesi baru dimulai.",
-    "he": "נפתחה שיחה חדשה."
+    "he": "נפתחה שיחה חדשה.",
+    "ru": "Создан новый чат."
   },
   "model.current": {
     "en": "- Current model: `{model}`",
@@ -49,7 +52,8 @@
     "pt-BR": "- Modelo atual: `{model}`",
     "vi": "- Mô hình hiện tại: `{model}`",
     "id": "- Model saat ini: `{model}`",
-    "he": "- המודל הנוכחי: `{model}`"
+    "he": "- המודל הנוכחי: `{model}`",
+    "ru": "- Текущая модель: `{model}`"
   },
   "model.preset": {
     "en": "- Current preset: `{preset}`",
@@ -62,7 +66,8 @@
     "pt-BR": "- Predefinição atual: `{preset}`",
     "vi": "- Cấu hình hiện tại: `{preset}`",
     "id": "- Preset saat ini: `{preset}`",
-    "he": "- התצורה הנוכחית: `{preset}`"
+    "he": "- התצורה הנוכחית: `{preset}`",
+    "ru": "- Текущий пресет: `{preset}`"
   },
   "model.options": {
     "en": "- Available presets: {names}",
@@ -75,7 +80,8 @@
     "pt-BR": "- Predefinições disponíveis: {names}",
     "vi": "- Cấu hình hiện có: {names}",
     "id": "- Preset tersedia: {names}",
-    "he": "- תצורות זמינות: {names}"
+    "he": "- תצורות זמינות: {names}",
+    "ru": "- Доступные пресеты: {names}"
   },
   "model.hint": {
     "en": "- Switch with `/model <preset>`.",
@@ -88,7 +94,8 @@
     "pt-BR": "- Altere com `/model <preset>`.",
     "vi": "- Đổi bằng `/model <preset>`.",
     "id": "- Ganti dengan `/model <preset>`.",
-    "he": "- כדי להחליף תצורה: `/model <preset>`."
+    "he": "- כדי להחליף תצורה: `/model <preset>`.",
+    "ru": "- Переключение: `/model <preset>`."
   },
   "model.invalid": {
     "en": "- Current selection error: {error}",
@@ -101,7 +108,8 @@
     "pt-BR": "- Erro na seleção: {error}",
     "vi": "- Lỗi lựa chọn: {error}",
     "id": "- Kesalahan pilihan: {error}",
-    "he": "- יש בעיה בבחירה הנוכחית: {error}"
+    "he": "- יש בעיה בבחירה הנוכחית: {error}",
+    "ru": "- Ошибка текущего выбора: {error}"
   },
   "model.failed": {
     "en": "Could not switch model preset: {error}",
@@ -114,7 +122,8 @@
     "pt-BR": "Falha ao mudar a predefinição: {error}",
     "vi": "Không đổi được cấu hình: {error}",
     "id": "Tidak dapat mengganti preset: {error}",
-    "he": "לא ניתן היה להחליף את תצורת המודל: {error}"
+    "he": "לא ניתן היה להחליף את תצורת המודל: {error}",
+    "ru": "Не удалось переключить пресет модели: {error}"
   },
   "model.switched": {
     "en": "Switched model preset to `{preset}`.",
@@ -127,7 +136,8 @@
     "pt-BR": "Predefinição alterada para `{preset}`.",
     "vi": "Đã đổi sang `{preset}`.",
     "id": "Preset diubah ke `{preset}`.",
-    "he": "תצורת המודל הוחלפה ל־`{preset}`."
+    "he": "תצורת המודל הוחלפה ל־`{preset}`.",
+    "ru": "Пресет модели переключён на `{preset}`."
   },
   "model.scope": {
     "en": "- Scope: current session",
@@ -140,7 +150,8 @@
     "pt-BR": "- Escopo: conversa atual",
     "vi": "- Phạm vi: phiên hiện tại",
     "id": "- Cakupan: sesi ini",
-    "he": "- השינוי חל על השיחה הנוכחית בלבד"
+    "he": "- השינוי חל על השיחה הנוכחית בלבד",
+    "ru": "- Область действия: текущий чат"
   },
   "model.name": {
     "en": "- Model: `{model}`",
@@ -153,7 +164,8 @@
     "pt-BR": "- Modelo: `{model}`",
     "vi": "- Mô hình: `{model}`",
     "id": "- Model: `{model}`",
-    "he": "- מודל: `{model}`"
+    "he": "- מודל: `{model}`",
+    "ru": "- Модель: `{model}`"
   },
   "model.window": {
     "en": "- Context window: {tokens}",
@@ -166,7 +178,8 @@
     "pt-BR": "- Janela de contexto: {tokens}",
     "vi": "- Cửa sổ ngữ cảnh: {tokens}",
     "id": "- Jendela konteks: {tokens}",
-    "he": "- גודל חלון ההקשר: {tokens}"
+    "he": "- גודל חלון ההקשר: {tokens}",
+    "ru": "- Контекстное окно: {tokens}"
   },
   "model.max": {
     "en": "- Max output tokens: {tokens}",
@@ -179,7 +192,8 @@
     "pt-BR": "- Máximo de tokens de saída: {tokens}",
     "vi": "- Token đầu ra tối đa: {tokens}",
     "id": "- Token keluaran maksimum: {tokens}",
-    "he": "- מספר מרבי של אסימוני פלט: {tokens}"
+    "he": "- מספר מרבי של אסימוני פלט: {tokens}",
+    "ru": "- Максимум токенов ответа: {tokens}"
   },
   "help.title": {
     "en": "🐈 nanobot commands:",
@@ -192,7 +206,8 @@
     "pt-BR": "🐈 Comandos do nanobot:",
     "vi": "🐈 Lệnh nanobot:",
     "id": "🐈 Perintah nanobot:",
-    "he": "🐈 הפקודות של nanobot:"
+    "he": "🐈 הפקודות של nanobot:",
+    "ru": "🐈 Команды nanobot:"
   },
   "skill.empty": {
     "en": "No skills available.",
@@ -205,7 +220,8 @@
     "pt-BR": "Nenhuma habilidade disponível.",
     "vi": "Không có kỹ năng nào.",
     "id": "Tidak ada keterampilan yang tersedia.",
-    "he": "אין מיומנויות זמינות."
+    "he": "אין מיומנויות זמינות.",
+    "ru": "Нет доступных навыков."
   },
   "skill.list": {
     "en": "Available skills ({count}):",
@@ -218,7 +234,8 @@
     "pt-BR": "Habilidades disponíveis ({count}):",
     "vi": "Kỹ năng hiện có ({count}):",
     "id": "Keterampilan tersedia ({count}):",
-    "he": "מיומנויות זמינות ({count}):"
+    "he": "מיומנויות זמינות ({count}):",
+    "ru": "Доступные навыки ({count}):"
   },
   "trigger.usage": {
     "en": "Usage: /trigger <name>",
@@ -231,7 +248,8 @@
     "pt-BR": "Uso: /trigger <nome>",
     "vi": "Cách dùng: /trigger <tên>",
     "id": "Penggunaan: /trigger <nama>",
-    "he": "שימוש: /trigger <name>"
+    "he": "שימוש: /trigger <name>",
+    "ru": "Использование: /trigger <name>"
   },
   "trigger.created": {
     "en": "Trigger created: {name}",
@@ -244,7 +262,8 @@
     "pt-BR": "Gatilho criado: {name}",
     "vi": "Đã tạo trình kích hoạt: {name}",
     "id": "Pemicu dibuat: {name}",
-    "he": "נוצר טריגר: {name}"
+    "he": "נוצר טריגר: {name}",
+    "ru": "Триггер создан: {name}"
   },
   "trigger.command": {
     "en": "Command:",
@@ -257,7 +276,8 @@
     "pt-BR": "Comando:",
     "vi": "Lệnh:",
     "id": "Perintah:",
-    "he": "פקודה:"
+    "he": "פקודה:",
+    "ru": "Команда:"
   },
   "goal.usage": {
     "en": "Usage: /goal <long-running task description>",
@@ -270,7 +290,8 @@
     "pt-BR": "Uso: /goal <objetivo de longo prazo>",
     "vi": "Cách dùng: /goal <mô tả mục tiêu dài hạn>",
     "id": "Penggunaan: /goal <deskripsi tugas jangka panjang>",
-    "he": "שימוש: /goal <תיאור המשימה המתמשכת>"
+    "he": "שימוש: /goal <תיאור המשימה המתמשכת>",
+    "ru": "Использование: /goal <описание долгосрочной задачи>"
   },
   "goal.userOnly": {
     "en": "Goal mode can only be started by a user `/goal <task>` command.",
@@ -283,7 +304,8 @@
     "pt-BR": "Somente o usuário pode iniciar `/goal <tarefa>`.",
     "vi": "Chỉ người dùng mới có thể chạy `/goal <tác vụ>`.",
     "id": "Hanya pengguna yang dapat memulai `/goal <tugas>`.",
-    "he": "כדי להתחיל לעבוד על יעד, יש לשלוח את הפקודה `/goal <task>` בהודעת משתמש."
+    "he": "כדי להתחיל לעבוד על יעד, יש לשלוח את הפקודה `/goal <task>` בהודעת משתמש.",
+    "ru": "Режим цели можно запустить только пользователем командой `/goal <task>`."
   },
   "goal.temporary": {
     "en": "Goals can't start in a temporary session. Use a persistent session for `/goal`.",
@@ -296,7 +318,8 @@
     "pt-BR": "Use `/goal` em uma conversa não temporária.",
     "vi": "Hãy dùng `/goal` trong phiên không tạm thời.",
     "id": "Gunakan `/goal` dalam sesi nonsementara.",
-    "he": "אי אפשר להגדיר יעד בשיחה זמנית. כדי להשתמש בפקודה `/goal`, יש לעבור לשיחה קבועה."
+    "he": "אי אפשר להגדיר יעד בשיחה זמנית. כדי להשתמש בפקודה `/goal`, יש לעבור לשיחה קבועה.",
+    "ru": "Цели нельзя запустить во временном чате. Для `/goal` используйте постоянный чат."
   },
   "goal.cancelUserOnly": {
     "en": "Goals can only be cancelled by a user `/cancel_goal` command.",
@@ -309,7 +332,8 @@
     "pt-BR": "Somente o usuário pode executar `/cancel_goal`.",
     "vi": "Chỉ người dùng mới có thể chạy `/cancel_goal`.",
     "id": "Hanya pengguna yang dapat menjalankan `/cancel_goal`.",
-    "he": "כדי לבטל יעד, יש לשלוח את הפקודה `/cancel_goal` בהודעת משתמש."
+    "he": "כדי לבטל יעד, יש לשלוח את הפקודה `/cancel_goal` בהודעת משתמש.",
+    "ru": "Цель можно отменить только пользователем командой `/cancel_goal`."
   },
   "goal.none": {
     "en": "No goal to cancel.",
@@ -322,7 +346,8 @@
     "pt-BR": "Nenhum objetivo para cancelar.",
     "vi": "Không có mục tiêu để hủy.",
     "id": "Tidak ada tujuan untuk dibatalkan.",
-    "he": "אין יעד לביטול."
+    "he": "אין יעד לביטול.",
+    "ru": "Нет цели для отмены."
   },
   "goal.changed": {
     "en": "The session changed. Try /cancel_goal again.",
@@ -335,7 +360,8 @@
     "pt-BR": "A conversa mudou. Tente /cancel_goal de novo.",
     "vi": "Phiên đã thay đổi. Hãy thử lại /cancel_goal.",
     "id": "Sesi berubah. Coba lagi /cancel_goal.",
-    "he": "השיחה השתנתה. יש לנסות שוב עם /cancel_goal."
+    "he": "השיחה השתנתה. יש לנסות שוב עם /cancel_goal.",
+    "ru": "Чат изменился. Повторите /cancel_goal."
   },
   "goal.saveFailed": {
     "en": "Could not save the goal cancellation. Try /cancel_goal again.",
@@ -348,7 +374,8 @@
     "pt-BR": "Não foi possível salvar o cancelamento. Tente /cancel_goal novamente.",
     "vi": "Không lưu được thay đổi. Hãy thử lại /cancel_goal.",
     "id": "Pembatalan gagal disimpan. Coba lagi /cancel_goal.",
-    "he": "לא ניתן היה לשמור את ביטול היעד. יש לנסות שוב עם /cancel_goal."
+    "he": "לא ניתן היה לשמור את ביטול היעד. יש לנסות שוב עם /cancel_goal.",
+    "ru": "Не удалось сохранить отмену цели. Повторите /cancel_goal."
   },
   "goal.cancelled": {
     "en": "Goal cancelled.",
@@ -361,7 +388,8 @@
     "pt-BR": "Objetivo cancelado.",
     "vi": "Đã hủy mục tiêu.",
     "id": "Tujuan dibatalkan.",
-    "he": "היעד בוטל."
+    "he": "היעד בוטל.",
+    "ru": "Цель отменена."
   },
   "invalid.args": {
     "en": "Command \"{command}\" does not accept arguments. Did you mean \"{command}\"?",
@@ -374,7 +402,8 @@
     "pt-BR": "“{command}” não aceita argumentos. Queria usar “{command}”?",
     "vi": "“{command}” không nhận đối số. Bạn muốn chạy “{command}”?",
     "id": "“{command}” tidak menerima argumen. Maksud Anda “{command}”?",
-    "he": "הפקודה \"{command}\" לא מקבלת ארגומנטים. להפעיל את \"{command}\" בלי ארגומנטים?"
+    "he": "הפקודה \"{command}\" לא מקבלת ארגומנטים. להפעיל את \"{command}\" בלי ארגומנטים?",
+    "ru": "Команда «{command}» не принимает аргументы. Возможно, вы имели в виду «{command}»?"
   },
   "invalid.command": {
     "en": "Invalid command \"{command}\". Use \"/help\" to list available commands.",
@@ -387,7 +416,8 @@
     "pt-BR": "Comando “{command}” inválido. Use /help.",
     "vi": "Lệnh “{command}” không hợp lệ. Xem /help.",
     "id": "Perintah “{command}” tidak valid. Gunakan /help.",
-    "he": "הפקודה \"{command}\" אינה תקינה. להצגת הפקודות הזמינות: /help."
+    "he": "הפקודה \"{command}\" אינה תקינה. להצגת הפקודות הזמינות: /help.",
+    "ru": "Недопустимая команда «{command}». Используйте «/help», чтобы показать доступные команды."
   },
   "status.model": {
     "en": "🧠 Model: {model}",
@@ -400,7 +430,8 @@
     "pt-BR": "🧠 Modelo: {model}",
     "vi": "🧠 Mô hình: {model}",
     "id": "🧠 Model: {model}",
-    "he": "🧠 מודל: {model}"
+    "he": "🧠 מודל: {model}",
+    "ru": "🧠 Модель: {model}"
   },
   "status.context": {
     "en": "📚 Context: ≈{used}/{total} (≈{percent}%)",
@@ -413,7 +444,8 @@
     "pt-BR": "📚 Contexto: ≈{used}/{total} (≈{percent}%)",
     "vi": "📚 Ngữ cảnh: ≈{used}/{total} (≈{percent}%)",
     "id": "📚 Konteks: ≈{used}/{total} (≈{percent}%)",
-    "he": "📚 הקשר: ≈{used}/{total} (≈{percent}%)"
+    "he": "📚 הקשר: ≈{used}/{total} (≈{percent}%)",
+    "ru": "📚 Контекст: ≈{used}/{total} (≈{percent}%)"
   },
   "status.context_recorded": {
     "en": "📚 Context (last request): {used}/{total} ({percent}%)",
@@ -426,7 +458,8 @@
     "pt-BR": "📚 Contexto (última solicitação): {used}/{total} ({percent}%)",
     "vi": "📚 Ngữ cảnh (yêu cầu gần nhất): {used}/{total} ({percent}%)",
     "id": "📚 Konteks (permintaan terakhir): {used}/{total} ({percent}%)",
-    "he": "📚 הקשר בבקשה האחרונה: {used}/{total} ({percent}%)"
+    "he": "📚 הקשר בבקשה האחרונה: {used}/{total} ({percent}%)",
+    "ru": "📚 Контекст (последний запрос): {used}/{total} ({percent}%)"
   },
   "status.context_previous": {
     "en": "📚 Context: unavailable (last recorded request: {used} tokens)",
@@ -439,7 +472,8 @@
     "pt-BR": "📚 Contexto: indisponível (última solicitação registrada: {used} tokens)",
     "vi": "📚 Ngữ cảnh: không có ước tính (yêu cầu gần nhất được ghi nhận: {used} token)",
     "id": "📚 Konteks: tidak tersedia (permintaan terakhir yang tercatat: {used} token)",
-    "he": "📚 נתוני ההקשר אינם זמינים (מספר האסימונים בבקשה האחרונה שתועדה: {used})"
+    "he": "📚 נתוני ההקשר אינם זמינים (מספר האסימונים בבקשה האחרונה שתועדה: {used})",
+    "ru": "📚 Контекст: недоступен (последний сохранённый запрос: {used} токенов)"
   },
   "status.context_unavailable": {
     "en": "📚 Context: unavailable",
@@ -452,7 +486,8 @@
     "pt-BR": "📚 Contexto: indisponível",
     "vi": "📚 Ngữ cảnh: không có ước tính",
     "id": "📚 Konteks: tidak tersedia",
-    "he": "📚 נתוני ההקשר אינם זמינים"
+    "he": "📚 נתוני ההקשר אינם זמינים",
+    "ru": "📚 Контекст: недоступен"
   },
   "status.session": {
     "en": "💬 Session: {count} messages",
@@ -465,7 +500,8 @@
     "pt-BR": "💬 Sessão: {count} mensagens",
     "vi": "💬 Phiên: {count} tin nhắn",
     "id": "💬 Sesi: {count} pesan",
-    "he": "💬 מספר ההודעות בשיחה: {count}"
+    "he": "💬 מספר ההודעות בשיחה: {count}",
+    "ru": "💬 Сообщений в чате: {count}"
   },
   "status.uptime": {
     "en": "⏱ Uptime: {uptime}",
@@ -478,7 +514,8 @@
     "pt-BR": "⏱ Tempo de atividade: {uptime}",
     "vi": "⏱ Thời gian hoạt động: {uptime}",
     "id": "⏱ Waktu aktif: {uptime}",
-    "he": "⏱ זמן מאז ההפעלה: {uptime}"
+    "he": "⏱ זמן מאז ההפעלה: {uptime}",
+    "ru": "⏱ Время работы: {uptime}"
   },
   "status.tasks": {
     "en": "⚡ Tasks: {count} active",
@@ -491,7 +528,8 @@
     "pt-BR": "⚡ Tarefas: {count} ativas",
     "vi": "⚡ Tác vụ: {count} đang chạy",
     "id": "⚡ Tugas: {count} aktif",
-    "he": "⚡ משימות פעילות: {count}"
+    "he": "⚡ משימות פעילות: {count}",
+    "ru": "⚡ Активные задачи: {count}"
   },
   "search.provider": {
     "en": "🔍 Web Search: {provider}",
@@ -504,7 +542,8 @@
     "pt-BR": "🔍 Pesquisa na web: {provider}",
     "vi": "🔍 Tìm kiếm web: {provider}",
     "id": "🔍 Pencarian web: {provider}",
-    "he": "🔍 חיפוש באינטרנט: {provider}"
+    "he": "🔍 חיפוש באינטרנט: {provider}",
+    "ru": "🔍 Поиск в интернете: {provider}"
   },
   "search.search": {
     "en": "Search: {count}",
@@ -517,7 +556,8 @@
     "pt-BR": "Pesquisa: {count}",
     "vi": "Tìm kiếm: {count}",
     "id": "Pencarian: {count}",
-    "he": "חיפושים: {count}"
+    "he": "חיפושים: {count}",
+    "ru": "Поиск: {count}"
   },
   "search.extract": {
     "en": "Extract: {count}",
@@ -530,7 +570,8 @@
     "pt-BR": "Extração: {count}",
     "vi": "Trích xuất: {count}",
     "id": "Ekstraksi: {count}",
-    "he": "פעולות חילוץ: {count}"
+    "he": "פעולות חילוץ: {count}",
+    "ru": "Извлечение: {count}"
   },
   "search.crawl": {
     "en": "Crawl: {count}",
@@ -543,7 +584,8 @@
     "pt-BR": "Rastreamento: {count}",
     "vi": "Thu thập: {count}",
     "id": "Perayapan: {count}",
-    "he": "סריקות אתרים: {count}"
+    "he": "סריקות אתרים: {count}",
+    "ru": "Обход: {count}"
   },
   "search.remaining": {
     "en": "Remaining: {count}",
@@ -556,7 +598,8 @@
     "pt-BR": "Restantes: {count}",
     "vi": "Còn lại: {count}",
     "id": "Tersisa: {count}",
-    "he": "יתרה: {count}"
+    "he": "יתרה: {count}",
+    "ru": "Осталось: {count}"
   },
   "search.reset": {
     "en": "Resets: {date}",
@@ -569,7 +612,8 @@
     "pt-BR": "Redefinição: {date}",
     "vi": "Đặt lại: {date}",
     "id": "Atur ulang: {date}",
-    "he": "מועד האיפוס: {date}"
+    "he": "מועד האיפוס: {date}",
+    "ru": "Сброс: {date}"
   },
   "status.tokens": {
     "en": "📊 Tokens: {incoming} in / {outgoing} out",
@@ -582,7 +626,8 @@
     "pt-BR": "📊 Tokens: {incoming} de entrada / {outgoing} de saída",
     "vi": "📊 Token: vào {incoming} / ra {outgoing}",
     "id": "📊 Token: {incoming} masuk / {outgoing} keluar",
-    "he": "📊 אסימונים: {incoming} בקלט / {outgoing} בפלט"
+    "he": "📊 אסימונים: {incoming} בקלט / {outgoing} בפלט",
+    "ru": "📊 Токены: {incoming} входящих / {outgoing} исходящих"
   },
   "status.cache": {
     "en": "{percent}% cached",
@@ -595,7 +640,8 @@
     "pt-BR": "{percent}% em cache",
     "vi": "{percent}% trong bộ nhớ đệm",
     "id": "{percent}% dalam cache",
-    "he": "{percent}% מהמטמון"
+    "he": "{percent}% מהמטמון",
+    "ru": "Кэшировано: {percent}%"
   },
   "search.used": {
     "en": "Usage: {count} requests",
@@ -608,7 +654,8 @@
     "pt-BR": "Uso: {count} solicitações",
     "vi": "Mức sử dụng: {count} yêu cầu",
     "id": "Penggunaan: {count} permintaan",
-    "he": "מספר הבקשות שנוצלו: {count}"
+    "he": "מספר הבקשות שנוצלו: {count}",
+    "ru": "Использование: {count} запросов"
   },
   "search.quota": {
     "en": "Usage: {count} / {limit}",
@@ -621,7 +668,8 @@
     "pt-BR": "Uso: {count} / {limit}",
     "vi": "Mức sử dụng: {count} / {limit}",
     "id": "Penggunaan: {count} / {limit}",
-    "he": "ניצול המכסה: {count} מתוך {limit}"
+    "he": "ניצול המכסה: {count} מתוך {limit}",
+    "ru": "Использовано: {count} / {limit}"
   },
   "search.unavailable": {
     "en": "Usage: unavailable ({error})",
@@ -634,7 +682,8 @@
     "pt-BR": "Uso: indisponível ({error})",
     "vi": "Mức sử dụng: không có dữ liệu ({error})",
     "id": "Penggunaan: tidak tersedia ({error})",
-    "he": "נתוני השימוש אינם זמינים ({error})"
+    "he": "נתוני השימוש אינם זמינים ({error})",
+    "ru": "Использование: недоступно ({error})"
   },
   "search.unsupported": {
     "en": "Usage tracking: not available for this provider",
@@ -647,7 +696,8 @@
     "pt-BR": "O provedor não oferece estatísticas",
     "vi": "Nhà cung cấp không báo mức sử dụng",
     "id": "Penyedia tidak menyediakan statistik penggunaan",
-    "he": "הספק הזה אינו מספק נתוני שימוש"
+    "he": "הספק הזה אינו מספק נתוני שימוש",
+    "ru": "Отслеживание использования: недоступно для этого провайдера"
   },
   "skill.item": {
     "en": "- **{name}** — {description}",
@@ -660,7 +710,8 @@
     "pt-BR": "- **{name}** — {description}",
     "vi": "- **{name}** — {description}",
     "id": "- **{name}** — {description}",
-    "he": "- **{name}** — {description}"
+    "he": "- **{name}** — {description}",
+    "ru": "- **{name}** — {description}"
   },
   "trigger.id": {
     "en": "ID: {id}",
@@ -673,7 +724,8 @@
     "pt-BR": "ID: {id}",
     "vi": "ID: {id}",
     "id": "ID: {id}",
-    "he": "מזהה: {id}"
+    "he": "מזהה: {id}",
+    "ru": "ID: {id}"
   },
   "shell.trusted": {
     "en": "Shell commands are only available from a trusted local client.",
@@ -686,7 +738,8 @@
     "pt-BR": "O shell exige um cliente local confiável.",
     "vi": "Shell yêu cầu máy khách cục bộ đáng tin cậy.",
     "id": "Shell memerlukan klien lokal tepercaya.",
-    "he": "אפשר להריץ פקודות מעטפת רק מלקוח מקומי מהימן."
+    "he": "אפשר להריץ פקודות מעטפת רק מלקוח מקומי מהימן.",
+    "ru": "Shell-команды доступны только из доверенного локального клиента."
   },
   "shell.usage": {
     "en": "Type a command after `!`, for example `!pwd`.",
@@ -699,7 +752,8 @@
     "pt-BR": "Digite um comando após `!`, por exemplo `!pwd`.",
     "vi": "Nhập lệnh sau `!`, ví dụ `!pwd`.",
     "id": "Ketik perintah setelah `!`, misalnya `!pwd`.",
-    "he": "יש להקליד פקודה אחרי `!`, למשל `!pwd`."
+    "he": "יש להקליד פקודה אחרי `!`, למשל `!pwd`.",
+    "ru": "Введите команду после `!`, например `!pwd`."
   },
   "shell.disabled": {
     "en": "Shell execution is disabled in this nanobot configuration.",
@@ -712,7 +766,8 @@
     "pt-BR": "A execução de shell está desativada.",
     "vi": "Chạy shell đã bị tắt.",
     "id": "Eksekusi shell dinonaktifkan.",
-    "he": "הרצת פקודות מעטפת מושבתת בהגדרות הנוכחיות של nanobot."
+    "he": "הרצת פקודות מעטפת מושבתת בהגדרות הנוכחיות של nanobot.",
+    "ru": "Выполнение shell-команд отключено в этой конфигурации nanobot."
   },
   "restart.complete": {
     "en": "Restart completed.",
@@ -725,7 +780,8 @@
     "pt-BR": "Reinicialização concluída.",
     "vi": "Đã khởi động lại.",
     "id": "Mulai ulang selesai.",
-    "he": "ההפעלה מחדש הושלמה."
+    "he": "ההפעלה מחדש הושלמה.",
+    "ru": "Перезапуск завершён."
   },
   "restart.elapsed": {
     "en": "Restart completed in {seconds}s.",
@@ -738,7 +794,8 @@
     "pt-BR": "Reinicialização concluída em {seconds} s.",
     "vi": "Đã khởi động lại trong {seconds} giây.",
     "id": "Mulai ulang selesai dalam {seconds} detik.",
-    "he": "ההפעלה מחדש הושלמה תוך {seconds} שנ׳."
+    "he": "ההפעלה מחדש הושלמה תוך {seconds} שנ׳.",
+    "ru": "Перезапуск завершён за {seconds} с."
   },
   "compact.empty": {
     "en": "Nothing to compact.",
@@ -751,7 +808,8 @@
     "pt-BR": "Não há contexto para compactar.",
     "vi": "Không có ngữ cảnh nào cần nén.",
     "id": "Tidak ada konteks yang perlu dipadatkan.",
-    "he": "אין הקשר לדחיסה."
+    "he": "אין הקשר לדחיסה.",
+    "ru": "Сжимать нечего."
   },
   "compact.started": {
     "en": "Compressing context…",
@@ -764,7 +822,8 @@
     "pt-BR": "Compactando contexto…",
     "vi": "Đang nén ngữ cảnh…",
     "id": "Memadatkan konteks…",
-    "he": "דוחס את ההקשר…"
+    "he": "דוחס את ההקשר…",
+    "ru": "Сжимаем контекст…"
   },
   "compact.succeeded": {
     "en": "Context compacted.",
@@ -777,7 +836,8 @@
     "pt-BR": "Contexto compactado.",
     "vi": "Đã nén ngữ cảnh.",
     "id": "Konteks dipadatkan.",
-    "he": "ההקשר נדחס."
+    "he": "ההקשר נדחס.",
+    "ru": "Контекст сжат."
   },
   "compact.failed": {
     "en": "Unable to compact context.",
@@ -790,7 +850,8 @@
     "pt-BR": "Não foi possível compactar o contexto.",
     "vi": "Không thể nén ngữ cảnh.",
     "id": "Gagal memadatkan konteks.",
-    "he": "לא ניתן היה לדחוס את ההקשר."
+    "he": "לא ניתן היה לדחוס את ההקשר.",
+    "ru": "Не удалось сжать контекст."
   },
   "compact.cancelled": {
     "en": "Context compaction cancelled.",
@@ -803,7 +864,8 @@
     "pt-BR": "Compactação de contexto cancelada.",
     "vi": "Đã hủy nén ngữ cảnh.",
     "id": "Pemadatan konteks dibatalkan.",
-    "he": "דחיסת ההקשר בוטלה."
+    "he": "דחיסת ההקשר בוטלה.",
+    "ru": "Сжатие контекста отменено."
   },
   "native.denied": {
     "en": "You are not allowed to use this bot.",
@@ -816,7 +878,8 @@
     "pt-BR": "Você não tem permissão para usar este bot.",
     "vi": "Bạn không có quyền dùng bot này.",
     "id": "Anda tidak diizinkan menggunakan bot ini.",
-    "he": "אין לך הרשאה להשתמש בבוט הזה."
+    "he": "אין לך הרשאה להשתמש בבוט הזה.",
+    "ru": "У вас нет разрешения на использование этого бота."
   },
   "native.channelDenied": {
     "en": "This channel is not allowed for this bot.",
@@ -829,7 +892,8 @@
     "pt-BR": "Este canal não tem permissão para usar o bot.",
     "vi": "Kênh này không được phép dùng bot.",
     "id": "Saluran ini tidak diizinkan menggunakan bot.",
-    "he": "הערוץ הזה אינו מורשה להשתמש בבוט."
+    "he": "הערוץ הזה אינו מורשה להשתמש בבוט.",
+    "ru": "Использование этого бота в этом канале запрещено."
   },
   "native.processing": {
     "en": "Processing {command}...",
@@ -842,7 +906,8 @@
     "pt-BR": "Processando {command}…",
     "vi": "Đang xử lý {command}…",
     "id": "Memproses {command}…",
-    "he": "הפקודה {command} מתבצעת…"
+    "he": "הפקודה {command} מתבצעת…",
+    "ru": "Обработка {command}..."
   },
   "native.welcome": {
     "en": "👋 Hi {name}! I'm nanobot.\n\nSend me a message and I'll respond!\nType /help to see available commands.",
@@ -855,7 +920,8 @@
     "pt-BR": "👋 Olá, {name}! Sou o nanobot. Envie uma mensagem ou use /help para ver os comandos.",
     "vi": "👋 Chào {name}! Tôi là nanobot. Hãy nhắn tin hoặc gõ /help để xem các lệnh.",
     "id": "👋 Halo {name}! Saya nanobot. Kirim pesan atau ketik /help untuk melihat daftar perintah.",
-    "he": "👋 שלום {name}, כאן nanobot!\n\nאפשר לשלוח לי הודעה ולקבל תשובה.\nלרשימת הפקודות הזמינות: /help."
+    "he": "👋 שלום {name}, כאן nanobot!\n\nאפשר לשלוח לי הודעה ולקבל תשובה.\nלרשימת הפקודות הזמינות: /help.",
+    "ru": "👋 Привет, {name}! Я nanobot.\n\nНапишите мне сообщение, и я отвечу!\nВведите /help, чтобы посмотреть доступные команды."
   },
   "status.version": {
     "en": "🐈 nanobot v{version}",
@@ -868,7 +934,8 @@
     "pt-BR": "🐈 nanobot v{version}",
     "vi": "🐈 nanobot v{version}",
     "id": "🐈 nanobot v{version}",
-    "he": "🐈 nanobot v{version}"
+    "he": "🐈 nanobot v{version}",
+    "ru": "🐈 nanobot v{version}"
   },
   "model.notFound": {
     "en": "Model preset `{preset}` not found.",
@@ -881,6 +948,7 @@
     "pt-BR": "Predefinição `{preset}` não encontrada.",
     "vi": "Không tìm thấy cấu hình `{preset}`.",
     "id": "Preset `{preset}` tidak ditemukan.",
-    "he": "תצורת המודל `{preset}` לא נמצאה."
+    "he": "תצורת המודל `{preset}` לא נמצאה.",
+    "ru": "Пресет модели `{preset}` не найден."
   }
 }

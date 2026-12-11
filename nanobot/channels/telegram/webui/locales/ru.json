@@ -1,0 +1,92 @@
+{
+  "setup": {
+    "docsLabel": "Открыть инструкцию по Telegram",
+    "officialLabel": "Открыть BotFather",
+    "fields": {
+      "token": {
+        "label": "Токен бота",
+        "placeholder": "123456:ABC..."
+      },
+      "useProxy": {
+        "label": "Использовать прокси"
+      },
+      "allowFrom": {
+        "label": "Разрешённые пользователи",
+        "placeholder": "* или ID пользователей Telegram"
+      },
+      "groupPolicy": {
+        "label": "Правила групп",
+        "choices": {
+          "mention": "Только при упоминании",
+          "open": "Все сообщения",
+          "allowlist": "Белый список"
+        }
+      },
+      "mode": {
+        "label": "Режим подключения",
+        "choices": {
+          "polling": "Длинный опрос",
+          "webhook": "Вебхук"
+        }
+      },
+      "replyToMessage": {
+        "label": "Отвечать на сообщения",
+        "choices": {
+          "true": "Вкл",
+          "false": "Выкл"
+        }
+      },
+      "reactEmoji": {
+        "label": "Читать эмодзи"
+      },
+      "connectionPoolSize": {
+        "label": "Размер пула подключений"
+      },
+      "poolTimeout": {
+        "label": "Тайм-аут пула подключений"
+      },
+      "streaming": {
+        "label": "Потоковая передача",
+        "choices": {
+          "true": "Вкл",
+          "false": "Выкл"
+        }
+      },
+      "inlineKeyboards": {
+        "label": "Кнопки в сообщениях",
+        "choices": {
+          "true": "Вкл",
+          "false": "Выкл"
+        }
+      },
+      "richMessages": {
+        "label": "Сообщения с форматированием",
+        "choices": {
+          "true": "Вкл",
+          "false": "Выкл"
+        }
+      },
+      "streamEditInterval": {
+        "label": "Интервал обновления (секунды)"
+      },
+      "webhookUrl": {
+        "label": "URL вебхука"
+      },
+      "webhookListenHost": {
+        "label": "Хост прослушивания вебхука"
+      },
+      "webhookListenPort": {
+        "label": "Порт прослушивания вебхука"
+      },
+      "webhookPath": {
+        "label": "Путь вебхука"
+      },
+      "webhookSecretToken": {
+        "label": "Секретный токен вебхука"
+      },
+      "webhookMaxConnections": {
+        "label": "Лимит подключений вебхука"
+      }
+    }
+  }
+}

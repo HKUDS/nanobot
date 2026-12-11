@@ -12,6 +12,7 @@ export const supportedLocales = [
   { code: "vi", nativeLabel: "Tiếng Việt" },
   { code: "id", nativeLabel: "Bahasa Indonesia" },
   { code: "he", nativeLabel: "עברית" },
+  { code: "ru", nativeLabel: "Русский" },
 ] as const;
 
 export type SupportedLocale = (typeof supportedLocales)[number]["code"];

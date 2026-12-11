@@ -1,0 +1,164 @@
+{
+  "setup": {
+    "docsLabel": "Открыть настройку электронной почты",
+    "officialLabel": "Открыть руководство по паролю приложения",
+    "presetLabel": "Быстрое заполнение",
+    "sections": {
+      "receiving": "Приём почты",
+      "sending": "Отправка почты"
+    },
+    "presets": {
+      "gmail": "Gmail",
+      "outlook": "Outlook",
+      "icloud": "iCloud"
+    },
+    "fields": {
+      "consentGranted": {
+        "label": "Доступ к электронной почте",
+        "choices": {
+          "true": "Предоставлен",
+          "false": "Не предоставлен"
+        }
+      },
+      "imapHost": {
+        "label": "Хост IMAP",
+        "placeholder": "imap.gmail.com"
+      },
+      "imapUsername": {
+        "label": "Имя пользователя IMAP",
+        "placeholder": "bot@example.com"
+      },
+      "imapPassword": {
+        "label": "Пароль IMAP",
+        "placeholder": "Пароль приложения"
+      },
+      "smtpHost": {
+        "label": "Хост SMTP",
+        "placeholder": "smtp.gmail.com"
+      },
+      "smtpUsername": {
+        "label": "Имя пользователя SMTP",
+        "placeholder": "bot@example.com"
+      },
+      "smtpPassword": {
+        "label": "Пароль SMTP",
+        "placeholder": "Пароль приложения"
+      },
+      "imapPort": {
+        "label": "Порт IMAP",
+        "placeholder": "993"
+      },
+      "smtpPort": {
+        "label": "Порт SMTP",
+        "placeholder": "587"
+      },
+      "fromAddress": {
+        "label": "Адрес отправителя",
+        "placeholder": "bot@example.com"
+      },
+      "pollIntervalSeconds": {
+        "label": "Интервал проверки (секунды)",
+        "placeholder": "30"
+      },
+      "allowFrom": {
+        "label": "Разрешённые отправители",
+        "placeholder": "Адреса электронной почты через запятую"
+      },
+      "verifyDkim": {
+        "label": "Проверка DKIM",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "verifySpf": {
+        "label": "Проверка SPF",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "imapMailbox": {
+        "label": "Папка IMAP для проверки"
+      },
+      "imapUseSsl": {
+        "label": "IMAP SSL",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "smtpUseTls": {
+        "label": "SMTP TLS",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "smtpUseSsl": {
+        "label": "SMTP SSL",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "autoReplyEnabled": {
+        "label": "Автоматические ответы",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "markSeen": {
+        "label": "Отмечать как прочитанное",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "postAction": {
+        "label": "После обработки",
+        "choices": {
+          "delete": "Удалить",
+          "move": "Переместить"
+        }
+      },
+      "postActionMoveMailbox": {
+        "label": "Папка IMAP для перемещения"
+      },
+      "postActionExpunge": {
+        "label": "Безвозвратное удаление",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "postActionIgnoreSkipped": {
+        "label": "Сохранять пропущенную почту",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "maxBodyChars": {
+        "label": "Ограничение длины тела (символы)"
+      },
+      "subjectPrefix": {
+        "label": "Префикс темы"
+      },
+      "allowedAttachmentTypes": {
+        "label": "Типы вложений"
+      },
+      "maxAttachmentSize": {
+        "label": "Ограничение размера вложения (байты)"
+      },
+      "maxAttachmentsPerEmail": {
+        "label": "Ограничение количества вложений"
+      },
+      "trustedAuthservIds": {
+        "label": "Доверенные службы аутентификации",
+        "placeholder": "mx.google.com, через запятую"
+      }
+    }
+  }
+}
