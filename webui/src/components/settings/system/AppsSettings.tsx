@@ -45,7 +45,6 @@ import {
 } from "@/components/settings/shared/SettingsControls";
 import { AgentPluginDialog } from "@/components/settings/system/AgentPluginDialog";
 import { CatalogLogoImage } from "./CatalogLogoImage";
-import { mcpConnectionStatus } from "./mcp-connection-status";
 import {
   McpManagementDialog,
   type McpManagementTab,
@@ -121,22 +120,14 @@ export function AppsCatalogPage(props: Omit<ComponentProps<typeof AppsCatalogSet
   const hasReady = Boolean(
     props.cliApps?.apps.some((app) => app.installed) || props.mcpPresets?.presets.some(mcpPresetReady),
   );
-  const needsSignIn = props.mcpPresets?.presets.some(preset => preset.runtime_status === "authorization_required");
   const waiting = (props.cliAppsLoading && !props.cliApps) || (props.mcpPresetsLoading && !props.mcpPresets);
-  const defaultStatus = !needsSignIn && (hasReady || waiting) ? "ready" : "all";
-  const filter: AppsCatalogFilter = selection ?? { kind: "all", status: defaultStatus };
-  const { setupName, query, onQueryChange } = props;
-  useEffect(() => {
-    if (!setupName) return;
-    setSelection(current => current?.kind === "mcp" && current.status === "all" ? current : { kind: "mcp", status: "all" });
-    if (query) onQueryChange("");
-  }, [setupName, query, onQueryChange]);
+  const filter: AppsCatalogFilter = selection ?? { kind: "all", status: hasReady || waiting ? "ready" : "all" };
 
   useEffect(() => {
-    if (!setupName && selection === null && props.cliApps && props.mcpPresets) {
-      setSelection({ kind: "all", status: defaultStatus });
+    if (selection === null && (hasReady || (props.cliApps && props.mcpPresets))) {
+      setSelection({ kind: "all", status: hasReady ? "ready" : "all" });
     }
-  }, [setupName, selection, defaultStatus, props.cliApps, props.mcpPresets]);
+  }, [selection, hasReady, props.cliApps, props.mcpPresets]);
 
   return <ToastProvider scopeKey="apps"><AppsCatalogSettings {...props} filter={filter} onFilterChange={setSelection} showSearch={false} /></ToastProvider>;
 }
@@ -630,10 +621,9 @@ const McpAppsCatalogRow = memo(function McpAppsCatalogRow({
   useEffect(() => {
     if (!openConnection) return;
     setManagementTab("connection");
-    // OAuth completion and cancellation controls live on the card, not in the dialog.
-    onManage(oauthFlow || actionKey === `oauth:${preset.name}` ? null : preset.name);
+    onManage(preset.name);
     onConnectionOpened?.();
-  }, [openConnection, onConnectionOpened, onManage, preset.name, actionKey, oauthFlow]);
+  }, [openConnection, onConnectionOpened, onManage, preset.name]);
   const enableBusy = actionKey === `enable:${preset.name}`;
   const disableBusy = actionKey === `disable:${preset.name}`;
   const removeBusy = actionKey === `remove:${preset.name}`;
@@ -661,11 +651,7 @@ const McpAppsCatalogRow = memo(function McpAppsCatalogRow({
     : runtime === "connected"
       ? tx("connection.open", "Connected")
       : mcpPresetStatusLabel(preset.status, tx);
-  const needsSignIn = runtime === "authorization_required";
-  const failureLabel = needsSignIn
-    ? t("settings.mcp.signInAgainFor", { name: preset.display_name })
-    : t("settings.mcp.connectionFailed");
-  const needsAttention = needsSignIn || runtimeFailed;
+  const failureLabel = t("settings.mcp.connectionFailed");
   const description = tx(
     `settings.mcp.presetDescriptions.${preset.name}`,
     preset.description || preset.note || preset.name,
@@ -700,7 +686,7 @@ const McpAppsCatalogRow = memo(function McpAppsCatalogRow({
         <button
           type="button"
           aria-label={preset.display_name}
-          aria-describedby={connecting || needsAttention ? connectionStatusId : undefined}
+          aria-describedby={connecting ? connectionStatusId : undefined}
           onClick={() => openManagement()}
           className="flex min-w-0 flex-[1_1_6rem] items-center gap-3 rounded-control text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
@@ -720,16 +706,16 @@ const McpAppsCatalogRow = memo(function McpAppsCatalogRow({
             id={connectionStatusId}
             className={cn(
               "mt-0.5 flex min-w-0 items-center gap-1.5 text-[12.5px] leading-5 text-muted-foreground",
-              needsAttention && "font-medium text-destructive",
+              !connecting && runtimeFailed && "font-medium text-destructive",
             )}
           >
             {connecting ? (
               <LoadingRing className="h-3.5 w-3.5 shrink-0" />
-            ) : needsAttention ? (
+            ) : runtimeFailed ? (
               <TriangleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden />
             ) : null}
             <span className="truncate">
-              {needsSignIn ? failureLabel : connecting ? t("settings.mcp.connectingLabel") : runtimeFailed ? failureLabel : <SearchMark text={detail} query={searchQuery} />}
+              {connecting ? t("settings.mcp.connectingLabel") : runtimeFailed ? failureLabel : <SearchMark text={detail} query={searchQuery} />}
             </span>
             {!connecting && !runtimeFailed && agentPlugin && description && preset.requires ? (
               <span className="min-w-0 truncate">{preset.requires}</span>
@@ -744,14 +730,6 @@ const McpAppsCatalogRow = memo(function McpAppsCatalogRow({
               visibleLabel={tx("settings.actions.cancel", "Cancel")}
               tone="danger"
               onClick={onOAuthCancel}
-            />
-          ) : needsSignIn ? (
-            <AppsActionButton
-              ariaLabel={failureLabel}
-              visibleLabel={t("settings.mcp.signInAgain")}
-              busy={oauthBusy}
-              disabled={busy || anotherOAuthBusy}
-              onClick={() => onOAuthConnect(preset.name)}
             />
           ) : runtimeConnecting && configuredInstalled && preset.proxy_apply_status !== "applying" ? (
             <AppsActionButton
@@ -986,8 +964,8 @@ const McpAppsCatalogRow = memo(function McpAppsCatalogRow({
           preset={preset}
           values={values}
           actionKey={actionKey}
-          statusLabel={runtimeConnecting ? t("settings.mcp.connectingLabel") : needsAttention ? failureLabel : statusLabel}
-          statusTone={runtimeConnecting ? "neutral" : needsAttention ? "warning" : configuredInstalled ? "success" : "neutral"}
+          statusLabel={runtimeConnecting ? t("settings.mcp.connectingLabel") : runtimeFailed ? failureLabel : statusLabel}
+          statusTone={runtimeConnecting ? "neutral" : runtimeFailed ? "warning" : configuredInstalled ? "success" : "neutral"}
           tab={managementTab}
           icon={<McpPresetLogo preset={preset} showBrandLogos={showBrandLogos} compact />}
           onTabChange={setManagementTab}
@@ -1063,6 +1041,12 @@ const AppsActionButton = forwardRef<HTMLButtonElement, AppsActionButtonProps>(
 
 function appsTitle(item: AppsCatalogItem): string {
   return item.kind === "cli" ? item.app.display_name : item.preset.display_name;
+}
+
+function mcpConnectionStatus(preset: McpPresetInfo) {
+  if (preset.proxy_apply_status === "applying") return "connecting";
+  if (preset.proxy_apply_status === "failed") return "failed";
+  return preset.runtime_status;
 }
 
 function mcpPresetReady(preset: McpPresetInfo): boolean {

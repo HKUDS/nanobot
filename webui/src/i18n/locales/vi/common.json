@@ -1224,8 +1224,6 @@
       "statusConfigured": "Đã cấu hình",
       "statusMissingCredentials": "Cần khóa",
       "connectingLabel": "Đang kết nối",
-      "signInAgain": "Đăng nhập lại",
-      "signInAgainFor": "Đăng nhập lại vào {{name}}",
       "continueSignIn": "Tiếp tục đăng nhập",
       "preparingSignIn": "Đang chuẩn bị đăng nhập an toàn",
       "openSignInToContinue": "Mở trang đăng nhập để tiếp tục.",

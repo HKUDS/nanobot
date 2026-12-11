@@ -24,7 +24,7 @@ export function AppsFixture() {
       install_supported: true, installed: parameters.has("runtime"), configured: parameters.has("runtime"),
       available: true, status: parameters.has("runtime") ? "configured" : "not_installed",
       required_fields: [], connection_summary: "", source: "preset",
-      brand_color: "#5E6AD2", runtime_status: parameters.has("revoked") ? "authorization_required" : parameters.has("runtime") ? "connecting" : undefined,
+      brand_color: "#5E6AD2", runtime_status: parameters.has("runtime") ? "connecting" : undefined,
     },
     ...["Notion", "GitHub", "Xmind"].map((name): McpPresetInfo => ({
       name: name.toLowerCase(), display_name: name, category: "productivity", description: `Connect your ${name} workspace`,

@@ -1042,8 +1042,6 @@
       "statusConfigured": "已配置",
       "statusMissingCredentials": "需要密钥",
       "connectingLabel": "正在连接",
-      "signInAgain": "重新登录",
-      "signInAgainFor": "需要重新登录 {{name}}",
       "continueSignIn": "继续登录",
       "preparingSignIn": "正在准备安全登录",
       "openSignInToContinue": "打开登录页面以继续。",

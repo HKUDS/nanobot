@@ -23,7 +23,6 @@ import {
   updateAutomation,
   updateMcpServerTools,
 } from "@/lib/api";
-import { openMcpLoginWindow } from "@/lib/mcp-login";
 import { notifyCliAppsChanged } from "@/lib/cli-app-events";
 import type { NanobotClient } from "@/lib/nanobot-client";
 import type {
@@ -306,8 +305,14 @@ export function createSystemSettingsActions({
     }
   };
 
-  const openMcpOAuthPopup = (authorizationUrl?: string, popup = openMcpLoginWindow(authorizationUrl)): Window | null => {
+  const openMcpOAuthPopup = (authorizationUrl?: string): Window | null => {
+    let popup: Window | null = null;
     try {
+      popup = window.open(
+        authorizationUrl ?? "about:blank",
+        "nanobot-mcp-oauth",
+        "popup,width=560,height=720,resizable=yes,scrollbars=yes",
+      );
       if (popup) {
         mcpOAuthPopupRef.current = popup;
         mcpOAuthNavigatedUrlRef.current = authorizationUrl ?? null;
@@ -442,9 +447,8 @@ export function createSystemSettingsActions({
     name: string,
     reset = false,
     values: Record<string, string> = {},
-    popup?: Window | null,
   ) => {
-    openMcpOAuthPopup(undefined, popup);
+    openMcpOAuthPopup();
     const key = `oauth:${name}`;
     setMcpPresetAction(key);
     setMcpMessage(null);

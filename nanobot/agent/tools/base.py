@@ -60,20 +60,16 @@ class ToolResult(str):
 
     is_error: bool
     error_code: str | None
-    mcp_server: str | None
 
-    def __new__(
-        cls, content: str, *, is_error: bool = False, error_code: str | None = None, mcp_server: str | None = None,
-    ) -> ToolResult:
+    def __new__(cls, content: str, *, is_error: bool = False, error_code: str | None = None) -> ToolResult:
         obj = str.__new__(cls, content)
         obj.is_error = is_error
         obj.error_code = error_code
-        obj.mcp_server = mcp_server
         return obj
 
     @classmethod
-    def error(cls, content: str, *, error_code: str | None = None, mcp_server: str | None = None) -> ToolResult:
-        return cls(content, is_error=True, error_code=error_code, mcp_server=mcp_server)
+    def error(cls, content: str, *, error_code: str | None = None) -> ToolResult:
+        return cls(content, is_error=True, error_code=error_code)
 
 
 class Tool(ABC):

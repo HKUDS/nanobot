@@ -241,8 +241,6 @@ async def _execute_tool_call_inner(
         }
         if isinstance(result, ToolResult) and result.error_code:
             event["error_code"] = result.error_code
-            if result.mcp_server:
-                event["mcp_server"] = result.mcp_server
         handled = _classify_violation(
             raw_text=result,
             soft_payload=payload,

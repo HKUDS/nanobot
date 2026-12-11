@@ -1224,8 +1224,6 @@
       "statusConfigured": "Terkonfigurasi",
       "statusMissingCredentials": "Butuh kunci",
       "connectingLabel": "Menghubungkan",
-      "signInAgain": "Masuk lagi",
-      "signInAgainFor": "Masuk lagi ke {{name}}",
       "continueSignIn": "Lanjutkan masuk",
       "preparingSignIn": "Menyiapkan proses masuk yang aman",
       "openSignInToContinue": "Buka halaman masuk untuk melanjutkan.",

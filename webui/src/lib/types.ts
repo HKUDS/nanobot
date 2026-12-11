@@ -478,7 +478,6 @@ export interface ToolProgressEvent {
   error?: unknown;
   /** Gateway-owned classification; never inferred from command output. */
   error_code?: string;
-  mcp_server?: string;
   files?: unknown[];
   embeds?: unknown[];
 }
@@ -1367,7 +1366,7 @@ export interface McpPresetInfo {
   enabled?: boolean;
   available: boolean;
   status: "not_installed" | "configured" | "missing_credentials" | "missing_dependency" | "coming_soon" | string;
-  runtime_status?: "connecting" | "connected" | "failed" | "authorization_required" | string;
+  runtime_status?: "connecting" | "connected" | "failed" | string;
   logo_url?: string | null;
   brand_color?: string | null;
   required_fields: McpPresetField[];

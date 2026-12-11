@@ -1224,8 +1224,6 @@
       "statusConfigured": "Configurado",
       "statusMissingCredentials": "Necesita clave",
       "connectingLabel": "Conectando",
-      "signInAgain": "Volver a iniciar sesión",
-      "signInAgainFor": "Vuelve a iniciar sesión en {{name}}",
       "continueSignIn": "Continuar inicio de sesión",
       "preparingSignIn": "Preparando un inicio de sesión seguro",
       "openSignInToContinue": "Abre la página de inicio de sesión para continuar.",

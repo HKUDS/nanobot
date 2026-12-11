@@ -1224,8 +1224,6 @@
       "statusConfigured": "已設定",
       "statusMissingCredentials": "需要金鑰",
       "connectingLabel": "正在連線",
-      "signInAgain": "重新登入",
-      "signInAgainFor": "需要重新登入 {{name}}",
       "continueSignIn": "繼續登入",
       "preparingSignIn": "正在準備安全登入",
       "openSignInToContinue": "開啟登入頁面以繼續。",

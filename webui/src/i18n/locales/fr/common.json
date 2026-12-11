@@ -1224,8 +1224,6 @@
       "statusConfigured": "Configuré",
       "statusMissingCredentials": "Clé requise",
       "connectingLabel": "Connexion",
-      "signInAgain": "Se reconnecter",
-      "signInAgainFor": "Reconnectez-vous à {{name}}",
       "continueSignIn": "Continuer la connexion",
       "preparingSignIn": "Préparation d’une connexion sécurisée",
       "openSignInToContinue": "Ouvrez la page de connexion pour continuer.",

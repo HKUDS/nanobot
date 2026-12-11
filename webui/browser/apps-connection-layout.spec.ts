@@ -67,11 +67,3 @@ test("runtime MCP connection stays on one row across widths", async ({ page }) =
     });
   }
 });
-
-test("a rejected grant can be renewed from the app card", async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem("nanobot.locale", "en"));
-  await page.goto("/browser/fixture.html?case=apps&connection-layout&runtime&revoked");
-  const row = page.locator("article").filter({ has: page.getByRole("button", { name: "Linear", exact: true }) });
-  await row.getByRole("button", { name: "Sign in to Linear again" }).click();
-  await expect(row.getByRole("button", { name: "Cancel" })).toBeVisible();
-});

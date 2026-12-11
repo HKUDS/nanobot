@@ -1,4 +1,3 @@
-import { McpLoginNotice } from "@/components/thread/McpLoginNotice";
 import { useToastAttempt } from "@/hooks/useToastAttempt";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -264,7 +263,6 @@ interface ThreadShellProps {
   settingsLoading?: boolean;
   onOpenModelSettings?: () => void;
   onInspectImagePreset?: (name: string) => void;
-  onMcpLogin?: (name: string) => void;
   onOpenSandboxSettings?: (target: "sandbox" | "sandbox-launcher") => void;
   skills?: SkillSummary[];
 }
@@ -419,7 +417,6 @@ function ThreadShellContent({
   onOpenModelSettings,
   onInspectImagePreset,
   onOpenSandboxSettings,
-  onMcpLogin,
   skills = [],
   notify,
 }: ThreadShellProps & { notify: ReturnType<typeof useToast> }) {
@@ -1544,7 +1541,6 @@ function ThreadShellContent({
         >
           <FileActionsProvider value={previewSessionKey ? fileActions : undefined}>
           <McpCatalogContext.Provider value={toolsCatalog}>
-            {chatId && onMcpLogin && <McpLoginNotice client={client} chatId={chatId} catalog={toolsCatalog} onLogin={onMcpLogin} />}
           <MessageEditingProvider chatId={chatId} busy={turnActive} historyVersion={historyVersion} lastMessage={displayMessages.at(-1)} refreshHistory={refreshHistory}
             onBegin={anchorMessageEdit}
             enabled={!!chatId && !temporary && messagesReady && historyKey === `websocket:${chatId}`}>

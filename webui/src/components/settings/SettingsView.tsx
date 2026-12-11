@@ -8,7 +8,6 @@ import type { ChatSummary, SettingsPayload, SkillSummary } from "@/lib/types";
 export type { SettingsSectionKey } from "@/components/settings/contracts";
 
 interface SettingsViewProps {
-  takeMcpLogin?: () => import("@/lib/mcp-login").McpLoginRequest | null;
   registerExitGuard?: (guard: SettingsExitGuard | null) => void;
   themePreference: ThemePreference;
   initialSection?: SettingsSectionKey;
@@ -42,7 +41,6 @@ interface SettingsViewProps {
 }
 
 export function SettingsView({
-  takeMcpLogin,
   registerExitGuard,
   themePreference,
   initialSection = "overview",
@@ -82,7 +80,6 @@ export function SettingsView({
 
   return (
     <SettingsPage
-      takeMcpLogin={takeMcpLogin}
       registerExitGuard={registerExitGuard}
       focusTarget={focusTarget}
       controller={controller}

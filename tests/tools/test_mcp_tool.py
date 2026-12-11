@@ -314,7 +314,7 @@ async def test_mcp_provider_connect_cancellation_and_oauth_403_status(
         oauth_mod = ModuleType("nanobot.agent.tools.mcp_oauth")
         oauth_mod.MCPAuthorizationRequiredError = AuthorizationRequiredError  # type: ignore[attr-defined]
         oauth_mod.create_mcp_oauth_auth = create_auth  # type: ignore[attr-defined]
-        oauth_mod.MCPOAuthStorage = lambda _name, _url: SimpleNamespace(credential_state=lambda: "available")  # type: ignore[attr-defined]
+        oauth_mod.mcp_oauth_has_credentials = lambda _name, _url: True  # type: ignore[attr-defined]
         mp.setitem(sys.modules, "nanobot.agent.tools.mcp_oauth", oauth_mod)
         mp.setattr(mcp_mod, "validate_url_target", lambda _url, **_kwargs: (True, ""))
         mp.setattr(mcp_mod, "_probe_http_url", reachable)

@@ -60,7 +60,7 @@ _MCP_ATTACHMENT_KEYS = (
 _DEFAULT_TEST_TIMEOUT = 20
 _DEFAULT_CUSTOM_TIMEOUT = 30
 _CUSTOM_ACTIONS = {"custom", "import", "import-cursor", "tools"}
-_MCP_RUNTIME_STATUSES = {"connecting", "connected", "failed", "authorization_required"}
+_MCP_RUNTIME_STATUSES = {"connecting", "connected", "failed"}
 
 McpReload = Callable[[], Awaitable[dict[str, Any]]]
 
@@ -640,13 +640,12 @@ def attach_mcp_runtime_snapshot(
             # The successful handshake, not the template status, owns its metadata.
             row["icons"] = icons.get(name, []) if row.get("installed") else []
         oauth_authorization_failed = (
-            status == "authorization_required"
+            status == "failed"
             and row.get("auth") == "oauth"
             and row.get("status") == "authorization_required"
         )
         if (
             status in _MCP_RUNTIME_STATUSES
-            and (status != "authorization_required" or row.get("auth") == "oauth")
             and row.get("installed") is True
             and (row.get("configured") is True or oauth_authorization_failed)
         ):

@@ -1224,8 +1224,6 @@
       "statusConfigured": "設定済み",
       "statusMissingCredentials": "キーが必要",
       "connectingLabel": "接続中",
-      "signInAgain": "再ログイン",
-      "signInAgainFor": "{{name}} に再ログインしてください",
       "continueSignIn": "サインインを続ける",
       "preparingSignIn": "安全なサインインを準備しています",
       "openSignInToContinue": "サインインページを開いて続行してください。",

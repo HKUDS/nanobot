@@ -30,7 +30,6 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { LocalToastViewport } from "@/components/ui/toast";
 import type { McpPresetInfo } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { mcpConnectionStatus } from "./mcp-connection-status";
 
 export type McpManagementTab = "overview" | "tools" | "connection";
 
@@ -108,17 +107,12 @@ export function McpManagementDialog({
   const busy = testBusy || reconnectBusy || removeBusy || enableBusy || toolsBusy || oauthBusy || proxyBusy;
   const configuredInstalled = preset.installed && preset.configured;
   const isOAuth = preset.auth === "oauth";
-  const runtime = mcpConnectionStatus(preset);
-  const needsSignIn = runtime === "authorization_required";
-  const retrySavedConnection = isOAuth && preset.installed && (runtime === "failed" || preset.runtime_status === "failed");
-  const connectLabel = needsSignIn ? t("settings.mcp.signInAgain")
-    : configuredInstalled || retrySavedConnection ? t("settings.mcp.reconnect") : t("settings.mcp.setup");
   const inspectionRequestedRef = useRef(false);
   const allowAllTools = draftEnabledTools.includes("*");
   const selectedTools = new Set(allowAllTools ? toolNames : draftEnabledTools);
   const knownToolCount = preset.tool_count ?? toolNames.length;
   const selectedToolCount = allowAllTools ? knownToolCount : selectedTools.size;
-  const missingFields = needsSignIn || retrySavedConnection ? [] : preset.required_fields
+  const missingFields = preset.required_fields
     .filter((field) => field.required && !field.configured && !values[field.name]?.trim());
   const initialTools = normalizeTools(preset.enabled_tools ?? ["*"]);
   const draftTools = normalizeTools(draftEnabledTools);
@@ -173,11 +167,7 @@ export function McpManagementDialog({
       ...fields, use_proxy: configuredInstalled ? savedProxy : draftProxy ?? savedProxy,
     };
     onOpenChange(false);
-    if (needsSignIn) {
-      onOAuthConnect(preset.name, false, connectionValues);
-    } else if (retrySavedConnection) {
-      onAction("reconnect", preset.name);
-    } else if (isOAuth) {
+    if (isOAuth) {
       onOAuthConnect(preset.name, configuredInstalled, connectionValues);
     } else if (configuredInstalled) {
       onAction("reconnect", preset.name, fields);
@@ -306,7 +296,6 @@ export function McpManagementDialog({
                 busy={busy}
                 proxyBusy={proxyBusy}
                 onApplyProxy={(checked) => onAction("proxy", preset.name, { use_proxy: String(checked) })}
-                connectLabel={connectLabel}
                 connectBusy={reconnectBusy || enableBusy || oauthBusy}
                 removeBusy={removeBusy}
                 missingFields={missingFields.map(field => field.label)}
@@ -759,7 +748,6 @@ function ConnectionPanel({
   preset,
   values,
   busy,
-  connectLabel,
   connectBusy,
   removeBusy,
   missingFields,
@@ -770,7 +758,6 @@ function ConnectionPanel({
   preset: McpPresetInfo;
   values: Record<string, string>;
   busy: boolean;
-  connectLabel: string;
   connectBusy: boolean;
   removeBusy: boolean;
   missingFields: string[];
@@ -800,6 +787,9 @@ function ConnectionPanel({
   const connectionLabel = preset.transport === "stdio"
     ? tx("settings.mcp.command", "Command")
     : tx("settings.mcp.endpointLabel", "Endpoint");
+  const connectLabel = configuredInstalled
+    ? tx("settings.mcp.reconnect", "Reconnect")
+    : tx("settings.mcp.setup", "Connect");
   return (
     <div className="space-y-5">
       <section aria-labelledby={`mcp-connection-${preset.name}`}>
