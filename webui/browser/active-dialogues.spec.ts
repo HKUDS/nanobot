@@ -167,7 +167,7 @@ test("keeps a movable desktop list while switching conversations; mobile uses a 
   const unpin = page.getByRole("button", { name: "Unpin panel" });
   const pinned = page.getByRole("region", { name: "Active topics" });
   const viewAll = pinned.getByRole("button", { name: "View all" });
-  const headerHeight = await pinned.locator("header").evaluate(el => el.offsetHeight);
+  const headerHeight = await pinned.locator("header").evaluate((el: HTMLElement) => el.offsetHeight);
   const footerHeight = await viewAll.evaluate(el => el.parentElement!.offsetHeight);
   expect(footerHeight).toBe(headerHeight);
   await unpin.hover();
