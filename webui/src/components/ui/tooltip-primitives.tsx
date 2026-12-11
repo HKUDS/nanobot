@@ -83,10 +83,11 @@ const TooltipContent = React.forwardRef<
       <TooltipPrimitive.Content
         ref={surfaceRef}
         sideOffset={sideOffset}
+        collisionPadding={8}
         data-lg-refract="off"
         className={cn(
           floatingSurfaceElevationClassName,
-          "z-50 origin-[var(--radix-tooltip-content-transform-origin)] overflow-hidden rounded-control px-3 py-1.5 text-caption",
+          "z-50 origin-[var(--radix-tooltip-content-transform-origin)] max-h-[min(16rem,var(--radix-tooltip-content-available-height))] overflow-x-hidden overflow-y-auto overscroll-contain rounded-control px-3 py-1.5 text-caption",
           "motion-safe:data-[state=delayed-open]:animate-in motion-safe:data-[state=delayed-open]:fade-in-0 motion-safe:data-[state=delayed-open]:zoom-in-95 motion-safe:data-[state=delayed-open]:duration-150",
           "motion-safe:data-[state=delayed-open]:data-[side=bottom]:slide-in-from-top-1 motion-safe:data-[state=delayed-open]:data-[side=top]:slide-in-from-bottom-1 motion-safe:data-[state=delayed-open]:data-[side=left]:slide-in-from-right-1 motion-safe:data-[state=delayed-open]:data-[side=right]:slide-in-from-left-1",
           "motion-safe:data-[state=instant-open]:animate-in motion-safe:data-[state=instant-open]:fade-in-0 motion-safe:data-[state=instant-open]:duration-100",
