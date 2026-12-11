@@ -426,7 +426,7 @@ from .instances import MANAGEMENT
 PLUGIN = ChannelPlugin(
     name="webhook",
     display_name="Webhook",
-    runtime=f"{__package__}.channel:WebhookChannel",
+    runtime=f"{__package__}.runtime:WebhookChannel",
     setup=ChannelSetupSpec(
         fields={
             "token": ChannelFieldSpec(kind="secret"),
@@ -735,7 +735,7 @@ Recommended rendering:
 
 ### Why Pydantic model is required
 
-`BaseChannel.is_allowed()` reads the permission list via `getattr(self.config, "allow_from", [])`. This works for Pydantic models where `allow_from` is a real Python attribute, but **fails silently for plain `dict`** — `dict` has no `allow_from` attribute, so `getattr` always returns the default `[]`, causing all messages to be denied.
+Although `BaseChannel.is_allowed()` supports both Pydantic models and plain `dict` configs, channel runtimes use a Pydantic config model for type validation, field defaults, automatic camelCase/snake_case alias normalization, and typed attribute access across runtime code.
 
 Channel runtimes use Pydantic config models by subclassing `Base` from `nanobot.config.schema`.
 

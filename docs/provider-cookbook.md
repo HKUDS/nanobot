@@ -179,7 +179,7 @@ nanobot status
 nanobot agent -m "Hello!"
 ```
 
-OpenCode's docs list models across multiple endpoint types. The `opencode_zen` and `opencode_go` providers in nanobot use the OpenAI-compatible `chat/completions` path. If a model fails with `model not found` or an endpoint shape error, choose a model that OpenCode lists under `chat/completions` for the matching Zen or Go endpoint.
+OpenCode's docs list models across multiple endpoint types. The `opencode` (`opencode_zen`) and `opencode_go` providers in nanobot support both Chat Completions and Responses, with OpenCode Go automatically routing `muse-spark-1.2-contributor` and `muse-spark-1.3-contributor` to Responses without Chat Completions fallback (other models default to Chat Completions unless a preset selects Responses). If a model fails with `model not found` or an endpoint shape error, choose a model served through Chat Completions or Responses for the matching Zen or Go endpoint.
 
 ## Recipe: OpenAI Direct
 
@@ -299,7 +299,7 @@ If you use an Anthropic-compatible proxy, keep the preset provider as `anthropic
 
 </details>
 
-Do not configure Anthropic-compatible endpoints as arbitrary custom provider names; named custom providers use the OpenAI-compatible request format.
+Named custom providers default to OpenAI-compatible Chat Completions; to point a named custom provider at an Anthropic-compatible endpoint, set `providers.<name>.api.supportedApis` to `["anthropic_messages"]` (see [custom connection APIs](./configuration.md#custom-connection-apis)).
 
 ## Recipe: Kimi Coding Plan
 

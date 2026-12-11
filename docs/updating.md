@@ -4,7 +4,7 @@ Always update nanobot using the same method you used to install it. Do not switc
 
 ## Update from the WebUI
 
-1. Click the update notice in the sidebar, or open **Settings → About → Update** (opening the dialog only checks for updates—it does not install or restart anything).
+1. Click the update notice in the top bar, or open **Settings → About → Update** (opening the dialog only checks for updates—it does not install or restart anything).
 2. Review the target version and affected gateways. Active tasks must finish before shutdown.
 3. Click **Update & restart**. nanobot downloads and verifies the release, backs up affected profiles, installs the update, and restarts your background gateways (not your computer or browser).
 4. Wait for **Update complete**, then click **Done** to reload the interface.

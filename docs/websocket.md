@@ -297,7 +297,7 @@ All fields go under `channels.websocket` in `config.json`. Unrecognized options 
 | `token` | string | `""` | Static shared secret. When set, clients must provide `?token=<value>` matching this secret (timing-safe comparison). Issued tokens are also accepted as a fallback. A trusted proxy assertion bypasses this requirement. |
 | `websocketRequiresToken` | bool | `true` | When `true` and no static `token` is configured, clients must still present a valid issued token, unless `trustedProxyAuth` authenticates the direct proxy peer. Set to `false` to allow unauthenticated connections (only safe for local/trusted networks). |
 | `tokenIssuePath` | string | `""` | HTTP path for issuing short-lived tokens. Must differ from `path`. See [Token Issuance](#token-issuance). |
-| `tokenIssueSecret` | string | `""` | Secret required to obtain tokens via the issue endpoint. If empty, any client can obtain WebSocket connection tokens from `tokenIssuePath` (logged as a warning). `/webui/bootstrap` issues tokens for local/secret-authenticated requests; trusted-proxy requests intentionally receive no bootstrap or API token. |
+| `tokenIssueSecret` | string | `""` | Secret required to obtain tokens via the issue endpoint. If empty, falls back to static `token`. If both `tokenIssueSecret` and `token` are empty, any client can obtain WebSocket connection tokens from `tokenIssuePath` (logged as a warning). `/webui/bootstrap` issues tokens for local/secret-authenticated requests; trusted-proxy requests intentionally receive no bootstrap or API token. |
 | `trustedProxyAuth` | object or `null` | `null` | Optional two-part no-token authorization for a directly connected upstream proxy. Both `trustedPeerCidrs` and a non-empty `assertionHeader` value must match; a CIDR alone never authorizes bootstrap or WebSocket/API access. |
 | `trustedProxyAuth.trustedPeerCidrs` | list of CIDR strings | — | Direct TCP peer networks that may present the assertion. IPv4, IPv6, and IPv4-mapped IPv6 peers are supported; universal CIDRs (`0.0.0.0/0`, `::/0`) are rejected. |
 | `trustedProxyAuth.assertionHeader` | string | — | Header injected by the identity-aware proxy after successful authentication. Routing/client metadata headers (`Host`, `Forwarded`, `X-Forwarded-*`, `X-Real-IP`, `CF-Connecting-IP`) are rejected; nanobot trusts the remaining header's non-empty value but does not cryptographically validate it. |
@@ -438,7 +438,7 @@ client                                server
 
 ### Rules
 
-- Every outbound event carries `chat_id`. Clients must dispatch by that field.
+- Every chat-scoped outbound event carries `chat_id`; clients must dispatch chat events by that field (global/protocol-level events such as `runtime_model_updated`, `pairing_changed`, and protocol-level `error` omit `chat_id`).
 - `chat_id` format: `^[A-Za-z0-9_:-]{1,64}$`. Non-matching values return `error`.
 - `message` auto-attaches on first use — no separate `attach` is required for chats the server minted (`new_chat`) on the same connection.
 - Errors (invalid envelope, unknown `type`, bad `chat_id`) are soft: the server replies with `{"event":"error","detail":"..."}` and keeps the connection open.
@@ -528,10 +528,11 @@ Clients connect with `?token=my-shared-secret&client_id=alice`.
   "channels": {
     "websocket": {
       "path": "/chat/ws",
+      "token": "my-shared-secret",
       "allowFrom": ["*"]
     }
   }
 }
 ```
 
-Clients connect to `ws://127.0.0.1:8765/chat/ws?client_id=...`. Trailing slashes are normalized, so `/chat/ws/` works the same.
+Clients connect to `ws://127.0.0.1:8765/chat/ws?client_id=...&token=my-shared-secret` (or omit `token` and set `"websocketRequiresToken": false` for loopback-only development). Trailing slashes are normalized, so `/chat/ws/` works the same.

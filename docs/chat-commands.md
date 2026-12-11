@@ -20,6 +20,8 @@ Use these slash commands inside the WebUI, terminal chat, or connected chat apps
 | `/dream-restore <sha>` | Restore memory to the state before a specific change |
 | `/dream-prompt` | Show how Dream is guided for memory |
 | `/dream-prompt init` | Create an editable Dream guide at `prompts/dream.md` |
+| `/evaluator-prompt` | Show how the heartbeat evaluator prompt is configured |
+| `/evaluator-prompt init` | Create an editable heartbeat evaluator prompt at `prompts/evaluator.md` |
 | `/skill` | List enabled skills in text channels. In WebUI and TUI, use `$` instead. |
 | `/trigger <name>` | Create a named local trigger for the current chat |
 | `/pairing` | List pending pairing requests |
@@ -33,7 +35,7 @@ Use these slash commands inside the WebUI, terminal chat, or connected chat apps
 
 Only recognized command names (case-insensitive) are handled as commands. Anything else—including file paths like `/tmp` or `/Users/alice/report.md`—is sent to the agent normally. If a folder happens to match a command name (like `/new`), add a trailing slash (`/new/`) or write it in a sentence (`Look at /new`).
 
-In the WebUI, recognized commands run immediately even while a reply is in progress (so `/stop` does not wait in the queue).
+In the WebUI, most recognized commands (such as `/stop`, `/status`, `/model`, and `/restart`) run immediately even while a reply is in progress, while `/compact` (and the turn started by `/goal <task>`) waits in the session queue until the active turn finishes.
 
 ## Pairing
 
