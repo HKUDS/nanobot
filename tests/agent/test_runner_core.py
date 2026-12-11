@@ -32,8 +32,16 @@ def _make_usage_spec(provider, tools):
     )
 
 
-def test_transcript_initialization_and_usage_estimation(monkeypatch) -> None:
+async def test_transcript_initialization_and_usage_estimation(monkeypatch) -> None:
     from nanobot.agent.runner import AgentRunner
+
+    def _usage_state(spec, messages, tool_definitions):
+        _, compaction = AgentRunner._initial_transcript_and_compaction(spec)
+        state = MagicMock()
+        state.messages = messages
+        state.tool_definitions = tool_definitions
+        state.compaction = compaction
+        return state
 
     # 1. Initial transcript built from structured TranscriptInput
     provider = MagicMock(spec=LLMProvider)
@@ -77,11 +85,11 @@ def test_transcript_initialization_and_usage_estimation(monkeypatch) -> None:
             generation_ms=25,
             ttft_ms=5,
         )
-        usage = AgentRunner()._usage_or_estimate(
-            _make_usage_spec(provider, tools),
-            [{"role": "user", "content": "hello"}],
+        usage_spec = _make_usage_spec(provider, tools)
+        usage = await AgentRunner()._record_request_usage(
+            usage_spec,
+            _usage_state(usage_spec, [{"role": "user", "content": "hello"}], tools.get_definitions()),
             response,
-            tool_definitions=tools.get_definitions(),
         )
     assert usage == LLMUsage.estimated(input_tokens=12, output_tokens=7).with_timing(
         generation_ms=25, ttft_ms=5,
@@ -107,11 +115,11 @@ def test_transcript_initialization_and_usage_estimation(monkeypatch) -> None:
             finish_reason="tool_calls",
             usage=LLMUsage.reported(input_tokens=0, output_tokens=0),
         )
-        usage = AgentRunner()._usage_or_estimate(
-            _make_usage_spec(provider, tools),
-            [{"role": "user", "content": "hello"}],
+        usage_spec = _make_usage_spec(provider, tools)
+        usage = await AgentRunner()._record_request_usage(
+            usage_spec,
+            _usage_state(usage_spec, [{"role": "user", "content": "hello"}], tools.get_definitions()),
             response,
-            tool_definitions=tools.get_definitions(),
         )
     assert usage == LLMUsage.estimated(input_tokens=13, output_tokens=9)
     assert usage.total_tokens == 22
@@ -123,11 +131,11 @@ def test_transcript_initialization_and_usage_estimation(monkeypatch) -> None:
         runner = AgentRunner()
         with monkeypatch.context() as mp:
             mp.setattr(runner, "_estimate_response_usage", estimate)
-            usage = runner._usage_or_estimate(
-                _make_usage_spec(provider, tools),
-                [{"role": "user", "content": "hello"}],
+            usage_spec = _make_usage_spec(provider, tools)
+            usage = await runner._record_request_usage(
+                usage_spec,
+                _usage_state(usage_spec, [{"role": "user", "content": "hello"}], tools.get_definitions()),
                 LLMResponse(content="upstream failed", finish_reason="error", usage=provider_usage),
-                tool_definitions=tools.get_definitions(),
             )
         assert usage is not None
         assert usage.total_tokens == 0
@@ -143,16 +151,16 @@ def test_transcript_initialization_and_usage_estimation(monkeypatch) -> None:
     runner = AgentRunner()
     with monkeypatch.context() as mp:
         mp.setattr(runner, "_estimate_response_usage", estimate)
-        usage = runner._usage_or_estimate(
-            _make_usage_spec(provider, tools),
-            [{"role": "user", "content": "hello"}],
+        usage_spec = _make_usage_spec(provider, tools)
+        usage = await runner._record_request_usage(
+            usage_spec,
+            _usage_state(usage_spec, [{"role": "user", "content": "hello"}], tools.get_definitions()),
             LLMResponse(
                 content="answer",
                 usage=LLMUsage.reported(input_tokens=15, output_tokens=18, total_tokens=175),
                 generation_ms=30,
                 ttft_ms=6,
             ),
-            tool_definitions=tools.get_definitions(),
         )
     assert usage is not None
     assert usage.source == "reported"

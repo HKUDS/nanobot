@@ -450,10 +450,7 @@ class AgentRunner:
             finally:
                 if has_run_hooks:
                     try:
-                        if isinstance(context.exception, asyncio.CancelledError):
-                            context.messages = await self._run_context_snapshot(hook, messages)
-                        else:
-                            context.messages = await self._run_context_snapshot(hook, messages)
+                        context.messages = await self._run_context_snapshot(hook, messages)
                     except asyncio.CancelledError as exc:
                         context.stop_reason = "cancelled"
                         context.error = None
@@ -687,7 +684,6 @@ class AgentRunner:
                 context.streamed_reasoning = True
 
             if response.should_execute_tools:
-                context.tool_calls = list(response.tool_calls)
                 if hook.wants_streaming():
                     await hook.on_stream_end(context, resuming=True)
 
@@ -1146,6 +1142,7 @@ class AgentRunner:
         Only provider-returned usage is published here, never estimated zeros.
         Callers reserve a live round slot; recovery invocations update it.
         """
+        _raise_if_cancelling()
         request_id = uuid4().hex
         request_usage: LLMUsage | None = None
 
@@ -1192,6 +1189,7 @@ class AgentRunner:
             )
         del state.recent_round_usages[:-8]
         await emit("failed" if response.finish_reason == "error" else "completed")
+        _raise_if_cancelling()
         return response
 
     async def _request_model(
@@ -1215,7 +1213,6 @@ class AgentRunner:
             transcript=transcript,
             reasoning_effort_override=reasoning_effort_override,
         )
-        _raise_if_cancelling()
         wants_streaming = hook.wants_streaming()
 
         active_hosted_tools: dict[str, dict[str, Any]] = {}
@@ -1342,12 +1339,10 @@ class AgentRunner:
         request_started_at = time.perf_counter()
         try:
             response = await coro
-            _raise_if_cancelling()
         except asyncio.CancelledError:
             _pause_generation()
             await _close_native_reasoning()
             raise
-        _pause_generation()
         await _close_native_reasoning()
         _end_stream_segment()
         await self.context_governor.summarize_provider_compaction(
@@ -1419,7 +1414,7 @@ class AgentRunner:
     @staticmethod
     def _drop_malformed_tool_calls(
         response: LLMResponse,
-    ) -> tuple[int, bool, str | None]:
+    ) -> tuple[int, bool, str]:
         """Strip tool calls whose name is missing/non-string from the response.
 
         Returns (dropped_count, all_dropped, original_finish_reason).
@@ -1431,14 +1426,14 @@ class AgentRunner:
         wedge the session. Dropping it here keeps it out of execution, the
         assistant message, and the saved history in one place.
         """
-        calls = getattr(response, "tool_calls", None)
+        calls = response.tool_calls
         if not calls:
-            return (0, False, getattr(response, "finish_reason", None))
+            return (0, False, response.finish_reason)
         valid = [tc for tc in calls if tc.has_valid_name()]
         if len(valid) == len(calls):
-            return (0, False, getattr(response, "finish_reason", None))
+            return (0, False, response.finish_reason)
         dropped = len(calls) - len(valid)
-        original_finish_reason = getattr(response, "finish_reason", None)
+        original_finish_reason = response.finish_reason
         logger.warning(
             "Dropped {} malformed tool call(s) with missing/non-string name "
             "from LLM response (finish_reason={!r})",
@@ -1522,7 +1517,8 @@ class AgentRunner:
             else self._budget_exhausted_finalization_messages(request_messages)
         )
         effort_override: str | None = None
-        for attempt in range(2):
+        attempt = 0
+        while True:
             request_state.recent_round_usages.append(None)
             try:
                 response = await self._request_no_tools(
@@ -1592,9 +1588,9 @@ class AgentRunner:
                         "content": f"{attempt_messages[-1]['content']}\n\n{retry_note}",
                     },
                 ]
+                attempt += 1
                 continue
             return None, usage, _empty_final_kind(response)
-        return None, usage, "unknown"
 
     async def _request_no_tools(
         self,
@@ -1614,9 +1610,7 @@ class AgentRunner:
             transcript=transcript,
             reasoning_effort_override=reasoning_effort_override,
         )
-        _raise_if_cancelling()
         response = await self._invoke_model(spec, request_state, kwargs)
-        _raise_if_cancelling()
         await self.context_governor.summarize_provider_compaction(
             request_state,
             response,
@@ -1646,30 +1640,6 @@ class AgentRunner:
             max_iterations=spec.max_iterations,
         )
 
-    def _usage_or_estimate(
-        self,
-        spec: AgentRunSpec,
-        messages: list[dict[str, Any]],
-        response: LLMResponse,
-        *,
-        tool_definitions: list[dict[str, Any]] | None,
-    ) -> LLMUsage:
-        usage = response.usage
-        if response.finish_reason == "error":
-            if usage is None or usage.total_tokens == 0:
-                usage = LLMUsage.empty_request()
-        elif usage is None or usage.total_tokens == 0:
-            usage = self._estimate_response_usage(
-                spec,
-                messages,
-                response,
-                tool_definitions=tool_definitions,
-            )
-        return usage.with_timing(
-            generation_ms=response.generation_ms,
-            ttft_ms=response.ttft_ms,
-        )
-
     async def _record_request_usage(
         self,
         spec: AgentRunSpec,
@@ -1677,17 +1647,22 @@ class AgentRunner:
         response: LLMResponse,
     ) -> LLMUsage:
         assert state.messages is not None
-        if response.finish_reason != "error" and (
-            response.usage is None or response.usage.total_tokens == 0
-        ):
-            usage = await self.prepare_prompt(
-                self._usage_or_estimate, spec, state.messages, response,
-                tool_definitions=state.tool_definitions,
+        raw = response.usage
+        if raw is None or raw.total_tokens == 0:
+            usage = (
+                LLMUsage.empty_request()
+                if response.finish_reason == "error"
+                else await self.prepare_prompt(
+                    self._estimate_response_usage, spec, state.messages, response,
+                    tool_definitions=state.tool_definitions,
+                )
             )
         else:
-            usage = self._usage_or_estimate(
-                spec, state.messages, response, tool_definitions=state.tool_definitions,
-            )
+            usage = raw
+        usage = usage.with_timing(
+            generation_ms=response.generation_ms,
+            ttft_ms=response.ttft_ms,
+        )
         # A rewritten input or another model's count cannot bound the next request.
         state.usage = None if response.provider_compaction_applied or response.is_fallback else usage
         return usage

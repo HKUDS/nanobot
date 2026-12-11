@@ -96,9 +96,6 @@ class AutoCompact:
             schedule_background(self._archive(key, runtime=runtime))
 
     async def _archive(self, key: str, *, runtime: LLMRuntime) -> None:
-        if is_dream_session(key):
-            self._archiving.discard(key)
-            return
         try:
             async with self._session_lock(key):
                 # A turn may have refreshed activity while this archive waited.
@@ -140,8 +137,6 @@ class AutoCompact:
     ) -> tuple[Session, SessionSummary | None]:
         """Resolve a summary while preserving the turn's owner-issued draft."""
         if is_dream_session(key):
-            self._archiving.discard(key)
-            self._summaries.pop(key, None)
             return session, None
         entry = self._summaries.pop(key, None)
         if entry:

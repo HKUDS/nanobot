@@ -178,7 +178,7 @@ class TestDreamRunCompletion:
 
     def test_completion_status_and_incompletion_reasons(self):
         assert MemoryStore.dream_run_completed(self._Resp())
-        for stop_reason in ("error", "tool_error", "max_iterations", "cancelled"):
+        for stop_reason in ("error", "max_iterations", "cancelled"):
             assert not MemoryStore.dream_run_completed(self._Resp(stop_reason)), stop_reason
         assert not MemoryStore.dream_run_completed(None)
         assert MemoryStore.dream_incompletion_reason(

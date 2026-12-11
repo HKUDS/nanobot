@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, TypeGuard, cast
 
 from nanobot.agent.tools.base import Tool, ToolResult
 from nanobot.agent.tools.context import ContextAware, current_request_context
@@ -22,7 +22,7 @@ def with_tool_error_hint(payload: str) -> str:
     return payload + _ERROR_HINT
 
 
-def is_tool_error_result(result: Any) -> bool:
+def is_tool_error_result(result: Any) -> TypeGuard[ToolResult]:
     return isinstance(result, ToolResult) and result.is_error
 
 
@@ -212,7 +212,7 @@ class ToolRegistry:
             if is_tool_error_result(result):
                 return ToolResult.error(
                     with_tool_error_hint(str(result)),
-                    error_code=result.error_code if isinstance(result, ToolResult) else None,
+                    error_code=result.error_code,
                 )
             return result
         except Exception as e:
