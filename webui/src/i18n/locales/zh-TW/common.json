@@ -1357,7 +1357,6 @@
       "emptyPluginsHint": "將外掛新增至工作區的 plugins 目錄，即可在此啟用",
       "pluginPermissions": "宣告的權限",
       "pluginServers": "MCP 伺服器",
-      "pluginTrustNotice": "外掛以 nanobot 的作業系統權限執行；宣告的權限不會隔離外掛。",
       "pluginDetails": "Agent 外掛",
       "pluginDisabled": "Agent 外掛已停用",
       "pluginTabs": "Agent 外掛分區",

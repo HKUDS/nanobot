@@ -7,7 +7,6 @@ import {
   PlayCircle,
   Search,
   Server,
-  ShieldAlert,
   ShieldCheck,
 } from "@/icons";
 
@@ -105,8 +104,8 @@ export function AgentPluginDialog({
         className={cn(
           "flex w-[calc(100vw-2rem)] max-w-[42rem] flex-col gap-0 overflow-hidden p-0",
           hasSkillsTab
-            ? "h-[min(37.5rem,calc(100dvh-2rem))]"
-            : "max-h-[min(37.5rem,calc(100dvh-2rem))]",
+            ? "h-[min(35rem,calc(100dvh-2rem))]"
+            : "max-h-[min(35rem,calc(100dvh-2rem))]",
         )}
       >
         <LocalToastViewport surface="catalog" />
@@ -360,17 +359,8 @@ function PluginOverviewPanel({
               </li>
             ))}
           </ul>
-          <div className="flex items-start gap-2 border-t border-foreground/[0.06] bg-foreground/[0.02] px-4 py-2 text-[12px] leading-5 text-muted-foreground dark:border-white/[0.07] dark:bg-white/[0.02]">
-            <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground/80" aria-hidden />
-            <span>{t("settings.apps.pluginTrustNotice")}</span>
-          </div>
         </section>
-      ) : (
-        <section className="flex items-start gap-2.5 rounded-floating border border-border/55 bg-muted/30 px-4 py-3 text-[12.5px] leading-5 text-muted-foreground">
-          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground/80" aria-hidden />
-          <span>{t("settings.apps.pluginTrustNotice")}</span>
-        </section>
-      )}
+      ) : null}
     </div>
   );
 }

@@ -1357,7 +1357,6 @@
       "emptyPluginsHint": "Add a plugin to the workspace plugins directory to enable it here",
       "pluginPermissions": "Declared permissions",
       "pluginServers": "MCP servers",
-      "pluginTrustNotice": "Plugins run with nanobot’s operating-system permissions. Declared permissions do not sandbox them.",
       "pluginDetails": "Agent Plugin",
       "pluginDisabled": "Agent Plugin disabled",
       "pluginTabs": "Agent Plugin sections",

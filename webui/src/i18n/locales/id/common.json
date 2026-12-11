@@ -1357,7 +1357,6 @@
       "emptyPluginsHint": "Tambahkan plugin ke direktori plugins ruang kerja untuk mengaktifkannya di sini",
       "pluginPermissions": "Izin yang dinyatakan",
       "pluginServers": "Server MCP",
-      "pluginTrustNotice": "Plugin berjalan dengan izin sistem operasi nanobot. Izin yang dinyatakan tidak mengisolasinya.",
       "pluginDetails": "Agent Plugin",
       "pluginDisabled": "Agent Plugin dinonaktifkan",
       "pluginTabs": "Bagian Agent Plugin",

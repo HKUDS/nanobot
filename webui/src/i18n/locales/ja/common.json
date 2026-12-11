@@ -1357,7 +1357,6 @@
       "emptyPluginsHint": "ワークスペースの plugins ディレクトリにプラグインを追加すると、ここで有効にできます",
       "pluginPermissions": "宣言された権限",
       "pluginServers": "MCP サーバー",
-      "pluginTrustNotice": "プラグインは nanobot の OS 権限で実行されます。宣言された権限によってサンドボックス化されるわけではありません。",
       "pluginDetails": "Agent プラグイン",
       "pluginDisabled": "Agent プラグインは無効です",
       "pluginTabs": "Agent プラグインのセクション",

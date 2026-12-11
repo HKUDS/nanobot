@@ -1357,7 +1357,6 @@
       "emptyPluginsHint": "Añade un plugin al directorio plugins del espacio de trabajo para activarlo aquí",
       "pluginPermissions": "Permisos declarados",
       "pluginServers": "Servidores MCP",
-      "pluginTrustNotice": "Los plugins se ejecutan con los permisos del sistema de nanobot. Los permisos declarados no los aíslan.",
       "pluginDetails": "Agent Plugin",
       "pluginDisabled": "Agent Plugin desactivado",
       "pluginTabs": "Secciones de Agent Plugin",

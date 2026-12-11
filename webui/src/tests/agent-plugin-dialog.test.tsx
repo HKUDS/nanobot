@@ -78,7 +78,7 @@ describe("AgentPluginDialog", () => {
     );
 
     const dialog = screen.getByRole("dialog", { name: "Nanobot Workflows" });
-    expect(dialog).toHaveClass("h-[min(37.5rem,calc(100dvh-2rem))]");
+    expect(dialog).toHaveClass("h-[min(35rem,calc(100dvh-2rem))]");
     expect(within(dialog).getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
     expect(within(dialog).getByRole("tab", { name: /Skills/ })).toBeInTheDocument();
     expect(within(dialog).queryByRole("tab", { name: "Tools" })).not.toBeInTheDocument();
@@ -129,7 +129,7 @@ describe("AgentPluginDialog", () => {
     );
 
     const dialog = screen.getByRole("dialog", { name: "Desktop Control" });
-    expect(dialog).toHaveClass("max-h-[min(37.5rem,calc(100dvh-2rem))]");
+    expect(dialog).toHaveClass("max-h-[min(35rem,calc(100dvh-2rem))]");
     expect(within(dialog).queryByRole("tab")).not.toBeInTheDocument();
     expect(within(dialog).getByRole("heading", { name: "MCP servers" })).toBeVisible();
     expect(within(dialog).getByText("desktop")).toBeVisible();
@@ -154,7 +154,7 @@ describe("AgentPluginDialog", () => {
     );
     const minimalDialog = screen.getByRole("dialog", { name: "Desktop Control" });
     expect(within(minimalDialog).queryByText("Declared permissions")).not.toBeInTheDocument();
-    expect(within(minimalDialog).getByText(/operating-system permissions/)).toBeVisible();
+    expect(within(minimalDialog).queryByText(/operating-system permissions/)).not.toBeInTheDocument();
     expect(within(minimalDialog).getByRole("button", { name: "Enable" })).toBeDisabled();
   });
 });
