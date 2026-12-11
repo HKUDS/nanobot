@@ -1,7 +1,11 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { MessageBlockMenuActions, MessageBubble } from "@/components/MessageBubble";
+import {
+  FailedDeliveryActionsContext,
+  MessageBlockMenuActions,
+  MessageBubble,
+} from "@/components/MessageBubble";
 import { preloadMarkdownText } from "@/components/MarkdownText";
 import { ThreadMessages } from "@/components/thread/ThreadMessages";
 import { ToastProvider } from "@/components/ui/toast";
@@ -456,27 +460,55 @@ describe("MessageBubble", () => {
     }
 
     const message: UIMessage = {
-      id: "u-delivery", role: "user", content: "hello", createdAt: Date.now(), deliveryStatus: "sending",
+      id: "u-delivery",
+      turnId: "turn-delivery",
+      role: "user",
+      content: "hello",
+      createdAt: Date.now(),
+      deliveryStatus: "sending",
     };
     const { container, rerender } = render(<MessageBubble message={message} />);
     const sendingStatus = screen.getByRole("status");
     expect(sendingStatus).toHaveClass("sr-only");
     expect(sendingStatus).toHaveTextContent("Sending");
-    expect(screen.getByText("hello")).toHaveClass("opacity-65");
+    const deliveryBubble = screen.getByText("hello");
+    expect(deliveryBubble).not.toHaveClass("opacity-65");
+    expect(deliveryBubble).toHaveClass("user-message-surface-dashed");
+    expect(deliveryBubble).toHaveAttribute("data-pending-edge", "pending");
+    expect(deliveryBubble.querySelector("[data-pending-edge-overlay='pending']")).toBeInTheDocument();
     expect(container.querySelector("[data-sending-indicator]")).toBeInTheDocument();
 
     rerender(<MessageBubble message={{ ...message, deliveryStatus: "accepted" }} />);
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
-    expect(screen.getByText("hello")).not.toHaveClass("opacity-65");
+    expect(deliveryBubble).not.toHaveClass("user-message-surface-dashed");
+    expect(deliveryBubble).toHaveAttribute("data-pending-edge", "sealing");
+    const deliverySeal = deliveryBubble.querySelector("[data-pending-edge-overlay='sealing']");
+    expect(deliverySeal).toBeInTheDocument();
     expect(container.querySelector("[data-sending-indicator]")).not.toBeInTheDocument();
+    const sealEnd = new Event("animationend", { bubbles: true });
+    Object.defineProperty(sealEnd, "animationName", { value: "pending-edge-seal" });
+    fireEvent(deliverySeal!, sealEnd);
+    expect(deliveryBubble).not.toHaveAttribute("data-pending-edge");
 
-    rerender(<MessageBubble message={{ ...message, deliveryStatus: "failed", deliveryErrorKind: "message_too_big" }} />);
+    const onRetry = vi.fn();
+    const onEdit = vi.fn();
+    const failedActions = new Map([["turn-delivery", { onRetry, onEdit }]]);
+    rerender(
+      <FailedDeliveryActionsContext.Provider value={failedActions}>
+        <MessageBubble message={{ ...message, deliveryStatus: "failed", deliveryErrorKind: "message_too_big" }} />
+      </FailedDeliveryActionsContext.Provider>,
+    );
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
     const failedStatus = screen.getByRole("button", { name: "Not sent: Message too large" });
     expect(failedStatus).toHaveClass("text-destructive/80", "dark:text-red-400/80");
     expect(screen.getByText("hello")).not.toHaveClass("ring-1");
     expect(screen.getByText("hello")).not.toHaveClass("ring-destructive/30");
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Edit message" }));
+    expect(onEdit).toHaveBeenCalledTimes(1);
 
     fireEvent.focus(failedStatus);
     const tooltip = await screen.findByRole("tooltip");

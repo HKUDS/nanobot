@@ -1,7 +1,8 @@
 import type { ModelOptionsControlProps } from "@/components/thread/ModelOptionsControl";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { AnimatedPresencePanel, BlurMorph, RollingNumber, useMotionAllowed } from "@/components/ui/motion-primitives";
-import { AnimatePresence, motion } from "motion/react";
+import { SHAKE_KEYFRAMES, SHAKE_TRANSITION } from "@/components/ui/motion-presets";
+import { AnimatePresence, motion, useAnimationControls } from "motion/react";
 import { pastedFilePath, PastedPathRange, type LocalAttachment } from "../../../../packages/client-events/attachments";
 import {
   AttachIcon,
@@ -133,11 +134,14 @@ import type { ComposerDraft, ComposerDraftStore } from "@/lib/composer-draft";
 import { attachmentCaption, boundAnchors, replaceRange, splitRanges, type AnchoredDraft } from "@/lib/inline-attachments";
 import { useLocalPreferences } from "@/hooks/useLocalPreferences";
 import {
+  isOptimisticSendHandoff,
   queuedImagesToSendImages,
   queuedUploadBytes,
   readyImagesToQueuedImages,
   useQueuedPrompt,
+  type ComposerSendResult,
   type QueuedPromptContent,
+  type RecalledComposerDraft,
 } from "@/components/thread/useQueuedPrompt";
 
 function formatBytes(n: number): string {
@@ -155,7 +159,12 @@ interface ThreadComposerProps {
     content: string,
     images?: SendAttachment[],
     options?: SendOptions,
-  ) => boolean | void | Promise<boolean | void>;
+  ) => ComposerSendResult;
+  externalRecall?: {
+    revision: number;
+    draft: RecalledComposerDraft;
+    shake?: boolean;
+  } | null;
   disabled?: boolean;
   autoFocus?: boolean;
   onNavigationFocus?: () => void;
@@ -443,6 +452,7 @@ function autosizeTextarea(input: HTMLTextAreaElement) {
 
 export function ThreadComposer({
   onSend,
+  externalRecall = null,
   disabled,
   autoFocus = true,
   onNavigationFocus,
@@ -538,6 +548,14 @@ export function ThreadComposer({
     end: number;
   } | null>(null);
   const [sendPending, setSendPending] = useState(false);
+  const [recallShakeCount, setRecallShakeCount] = useState(0);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const [modelSwitchPending, setModelSwitchPending] = useState(false);
   const [pathInspection, setPathInspection] = useState<{
     generation: number; scope: string; range: PastedPathRange; attachment?: LocalAttachment;
@@ -752,6 +770,14 @@ export function ThreadComposer({
   }, [placeholder, resolvedPlaceholder, compactControls, readingTextSize, customReadingTextSize]);
 
   const motionAllowed = useMotionAllowed();
+  const surfaceShakeControls = useAnimationControls();
+  useEffect(() => {
+    if (!recallShakeCount || !motionAllowed) return;
+    void surfaceShakeControls.start({
+      x: [...SHAKE_KEYFRAMES],
+      transition: SHAKE_TRANSITION,
+    });
+  }, [motionAllowed, recallShakeCount, surfaceShakeControls]);
   const { images, enqueue, addLocal, remove, clear, restoreReadyImages, encoding: encodingFiles, full } =
     useAttachedImages({ ingressLimits });
   const encoding = encodingFiles || pathInspection !== null;
@@ -816,6 +842,20 @@ export function ThreadComposer({
   }, [focusRequest, interactionDisabled]);
 
   const normalizedQuotedContext = quotedContext?.trim() || null;
+  const liveComposerStateRef = useRef({
+    value,
+    imagesLength: images.length,
+    quotedContext: normalizedQuotedContext,
+    draftKey,
+    persistDraft,
+  });
+  liveComposerStateRef.current = {
+    value,
+    imagesLength: images.length,
+    quotedContext: normalizedQuotedContext,
+    draftKey,
+    persistDraft,
+  };
 
   const readyImages = useMemo(
     () => images.filter((img) =>
@@ -1557,6 +1597,32 @@ export function ThreadComposer({
     focusTextarea();
   }, [clear, collectGuidancePrompt, hasComposerContent, normalizedQuotedContext, onQuotedContextChange, replaceMentionInput, focusTextarea, restoreReadyImages, clearQueuedPrompt]);
 
+  const applyRecalledDraft = useCallback((recalled: RecalledComposerDraft, shake = true) => {
+    replaceMentionInput({
+      value: recalled.text,
+      cursor: recalled.text.length,
+      anchors: recalled.anchors ?? [],
+    });
+    setBoundSessionMentions(recalled.sessionMentions ?? []);
+    setSlashMenuDismissed(false);
+    setCliAppMenuDismissed(false);
+    onQuotedContextChange?.(recalled.quotedContext ?? null);
+    if (recalled.readyImages?.length) {
+      restoreReadyImages(recalled.readyImages);
+    } else {
+      clear();
+    }
+    if (shake) setRecallShakeCount((count) => count + 1);
+    focusTextarea();
+  }, [clear, focusTextarea, onQuotedContextChange, replaceMentionInput, restoreReadyImages]);
+
+  const appliedExternalRecallRef = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (!externalRecall || appliedExternalRecallRef.current === externalRecall.revision) return;
+    appliedExternalRecallRef.current = externalRecall.revision;
+    applyRecalledDraft(externalRecall.draft, externalRecall.shake !== false);
+  }, [applyRecalledDraft, externalRecall]);
+
   const submit = useCallback(() => {
     if (requiresModelSetup) {
       if (hasComposerContent) {
@@ -1637,6 +1703,24 @@ export function ThreadComposer({
       }
     }
     const submittedDraft = draftKey ? draftStore?.get(draftKey) : undefined;
+    const submittedDraftKey = draftKey;
+    const submittedPersistDraft = persistDraft;
+    const recallDraft: RecalledComposerDraft = {
+      text: value,
+      ...(anchors.length ? { anchors } : {}),
+      ...(outgoingImages.length ? { readyImages: outgoingImages } : {}),
+      quotedContext: normalizedQuotedContext,
+      sessionMentions: activeSessionMentions,
+    };
+    const recallComposerDraft: ComposerDraft = {
+      text: draftText,
+      ...(anchors.length ? { anchors } : {}),
+      attachments: images.flatMap((image): ComposerDraft["attachments"] => (
+        image.local ? [image.local] : image.file instanceof File ? [image.file] : []
+      )),
+      sessionMentions: activeSessionMentions,
+      quotedContext,
+    };
     const finishSend = () => {
       // A pending send can finish after this composer unmounts and a newer draft is started.
       if (draftKey && draftStore && draftStore.get(draftKey) !== submittedDraft) return;
@@ -1662,6 +1746,50 @@ export function ThreadComposer({
           }
         : isStreaming ? { ...options, continueActiveTurn: true } : options,
     );
+    if (isOptimisticSendHandoff(result)) {
+      finishSend();
+      const handleHandoffFailure = (error?: unknown) => {
+        const errorMessage = error instanceof Error ? error.message : "Failed to send message";
+        const current = liveComposerStateRef.current;
+        if (mountedRef.current && current.draftKey === submittedDraftKey) {
+          const composerEmpty =
+            current.value.trim().length === 0 &&
+            current.imagesLength === 0 &&
+            !current.quotedContext;
+          if (composerEmpty) {
+            result.onRecall?.();
+            applyRecalledDraft(recallDraft, true);
+          } else {
+            result.onRetainFailed?.(recallDraft);
+          }
+          reportError(errorMessage);
+          return;
+        }
+        const saved = submittedDraftKey
+          ? draftStore?.get(submittedDraftKey, submittedPersistDraft)
+          : undefined;
+        const savedEmpty =
+          !saved?.text &&
+          !saved?.attachments.length &&
+          !saved?.sessionMentions.length &&
+          !saved?.quotedContext;
+        if (savedEmpty && submittedDraftKey && draftStore) {
+          result.onRecall?.();
+          draftStore.set(submittedDraftKey, recallComposerDraft, submittedPersistDraft);
+        } else {
+          result.onRetainFailed?.(recallDraft);
+        }
+      };
+      void result.handoff.then(
+        (accepted) => {
+          if (accepted === false) handleHandoffFailure();
+        },
+        (error: unknown) => {
+          handleHandoffFailure(error);
+        },
+      );
+      return;
+    }
     if (result instanceof Promise) {
       setSendPending(true);
       void result
@@ -1680,9 +1808,11 @@ export function ThreadComposer({
     anchors,
     activeMcpPresetMentions,
     activeSessionMentions,
+    applyRecalledDraft,
     canSend,
     draftKey,
     draftStore,
+    draftText,
     clear,
     clearComposerText,
     collectGuidancePrompt,
@@ -1693,13 +1823,15 @@ export function ThreadComposer({
     hasTouchPrimaryPointer,
     hasComposerContent,
     handleStop,
-    images.length,
+    images,
     isStreaming,
     isUserShell,
     maxTextBytes,
     offlineBlocked,
+    persistDraft,
     promptModelSetup,
     promptOfflineSend,
+    quotedContext,
     requiresModelSetup,
     onSend,
     onStop,
@@ -2034,8 +2166,9 @@ export function ThreadComposer({
           onChoose={chooseMentionCandidate}
         />
       ) : null}
-      <div
+      <motion.div
         ref={assignComposerSurfaceRef}
+        animate={surfaceShakeControls}
         data-compact={compactIdle || undefined}
         style={paletteBeside ? { maxHeight: slashPaletteLayout.maxHeight, overflowY: "auto" } : undefined}
         className={cn(
@@ -2382,7 +2515,7 @@ export function ThreadComposer({
             </TooltipProvider>
           </div>
         </div>
-      </div>
+      </motion.div>
       {workspaceControl || footerGoal || (mobileWorkspaceControls && (accessControl || (mobileInlineThread && modelControl))) || (usageInMeta && usageControl) ? (
         <div className={cn(
           "thread-composer-meta mx-auto flex w-full min-w-0 items-center gap-x-2 pr-2 sm:pr-3",

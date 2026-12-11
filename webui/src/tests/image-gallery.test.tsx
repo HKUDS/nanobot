@@ -125,6 +125,47 @@ describe("image presentation", () => {
     await user.keyboard("{Escape}");
     expect(screen.getByRole("button", { name: "View image: 2.png" })).toBe(opener);
     expect(opener).toHaveFocus();
+    cleanup();
+
+    let resolveDecode!: () => void;
+    const originalDecode = HTMLImageElement.prototype.decode;
+    HTMLImageElement.prototype.decode = vi.fn(
+      () => new Promise<void>((resolve) => { resolveDecode = resolve; }),
+    );
+    try {
+      const dataUrl = "data:image/png;base64,iVBORw0KGgo=";
+      const swapView = render(
+        <ImageGallery
+          size="compact"
+          images={[{ url: dataUrl, name: "swap.png", width: 600, height: 900 }]}
+        />,
+      );
+      const swapButton = screen.getByRole("button", { name: "View image: swap.png" });
+      const swapImg = screen.getByRole("img", { name: "swap.png" });
+      // Intrinsic dimensions from encoding lay out the exact frame before onLoad fires.
+      expect(Number.parseFloat(swapButton.style.width)).toBeCloseTo(320 * 2 / 3);
+      expect(swapButton.style.height).toBe("320px");
+      expect(swapImg).toHaveAttribute("src", dataUrl);
+
+      swapView.rerender(
+        <ImageGallery
+          size="compact"
+          images={[{ url: "/api/media/sig/swap.png#nb-size=600x900", name: "swap.png", width: 600, height: 900 }]}
+        />,
+      );
+      // Same DOM node stays mounted with the decoded data: preview while remote media pre-decodes.
+      expect(screen.getByRole("button", { name: "View image: swap.png" })).toBe(swapButton);
+      expect(screen.getByRole("img", { name: "swap.png" })).toBe(swapImg);
+      expect(swapImg).toHaveAttribute("src", dataUrl);
+
+      await act(async () => {
+        resolveDecode();
+        await Promise.resolve();
+      });
+      expect(swapImg).toHaveAttribute("src", "/api/media/sig/swap.png#nb-size=600x900");
+    } finally {
+      HTMLImageElement.prototype.decode = originalDecode;
+    }
   });
 });
 

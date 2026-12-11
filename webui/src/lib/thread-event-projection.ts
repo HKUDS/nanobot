@@ -939,13 +939,23 @@ function reduceThreadEvent(
       const existing = state.messages.findIndex((message) => message.role === "user" && message.turnId === event.turn_id);
       if (existing >= 0) {
         if (!options.persisted && event.media_urls?.length) {
-          const media = event.media_urls.map((item) => toMediaAttachment(item));
           const message = state.messages[existing];
+          const media = event.media_urls.map((item, idx) => {
+            const normalized = toMediaAttachment(item);
+            const prior = message.media?.[idx];
+            return prior?.width && prior?.height && normalized.kind === prior.kind
+              ? { ...normalized, width: prior.width, height: prior.height }
+              : normalized;
+          });
           state.messages = replaceMessageAt(state.messages, existing, {
             ...message,
             media,
             images: media.every((item) => item.kind === "image")
-              ? media.map(({ url, name }) => ({ url, name })) : undefined,
+              ? media.map(({ url, name, width, height }) => ({
+                  url,
+                  name,
+                  ...(width && height ? { width, height } : {}),
+                })) : undefined,
           });
           options.effects?.bodyWrites.add(message.id);
         }

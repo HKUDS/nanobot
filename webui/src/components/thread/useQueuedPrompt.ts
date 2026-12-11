@@ -21,6 +21,36 @@ export interface QueuedPromptContent {
   sessionMentions?: SessionMention[];
 }
 
+export interface RecalledComposerDraft {
+  text: string;
+  anchors?: AttachmentAnchor[];
+  readyImages?: RestoredReadyImage[];
+  quotedContext: string | null;
+  sessionMentions: SessionMention[];
+}
+
+export interface OptimisticSendHandoff {
+  handoff: Promise<boolean | void>;
+  turnId?: string;
+  onRecall?: () => void;
+  onRetainFailed?: (draft: RecalledComposerDraft) => void;
+}
+
+export type ComposerSendResult =
+  | boolean
+  | void
+  | Promise<boolean | void>
+  | OptimisticSendHandoff;
+
+export function isOptimisticSendHandoff(value: unknown): value is OptimisticSendHandoff {
+  return Boolean(
+    value &&
+    typeof value === "object" &&
+    "handoff" in value &&
+    (value as { handoff?: unknown }).handoff instanceof Promise,
+  );
+}
+
 interface QueuedPrompt extends QueuedPromptContent {
   id: string;
   autoAfterTurnId?: string;
@@ -224,7 +254,7 @@ class QueuedPromptStore {
     if (prompt !== this.snapshot.prompt) this.publish({ ...this.snapshot, prompt, error: null });
   };
 
-  send(prompt: QueuedPrompt, send: () => void | boolean | Promise<void | boolean>) {
+  send(prompt: QueuedPrompt, send: () => ComposerSendResult) {
     if (this.snapshot.sending) return;
     const retained = pauseQueuedPrompt(prompt);
     this.publish({ prompt: retained, sending: true, error: null });
@@ -238,8 +268,48 @@ class QueuedPromptStore {
     };
     try {
       const result = send();
-      if (result instanceof Promise) void result.then((accepted) => finish(accepted), (error: unknown) => finish(false, error));
-      else finish(result);
+      if (isOptimisticSendHandoff(result)) {
+        this.publish({ prompt: null, sending: false, error: null });
+        void result.handoff.then(
+          (accepted) => {
+            if (accepted === false) {
+              if (!this.snapshot.prompt) {
+                result.onRecall?.();
+                this.publish({ prompt: retained, sending: false, error: "Message not sent; queued draft retained" });
+              } else {
+                result.onRetainFailed?.({
+                  text: retained.text,
+                  anchors: retained.anchors,
+                  readyImages: retained.images,
+                  quotedContext: retained.quotedContext ?? null,
+                  sessionMentions: retained.sessionMentions ?? [],
+                });
+                this.publish({ ...this.snapshot, error: "Message not sent; queued draft retained" });
+              }
+            }
+          },
+          (error: unknown) => {
+            const errorMsg = error instanceof Error ? error.message : "Message not sent; queued draft retained";
+            if (!this.snapshot.prompt) {
+              result.onRecall?.();
+              this.publish({ prompt: retained, sending: false, error: errorMsg });
+            } else {
+              result.onRetainFailed?.({
+                text: retained.text,
+                anchors: retained.anchors,
+                readyImages: retained.images,
+                quotedContext: retained.quotedContext ?? null,
+                sessionMentions: retained.sessionMentions ?? [],
+              });
+              this.publish({ ...this.snapshot, error: errorMsg });
+            }
+          },
+        );
+      } else if (result instanceof Promise) {
+        void result.then((accepted) => finish(accepted), (error: unknown) => finish(false, error));
+      } else {
+        finish(result);
+      }
     } catch (error) {
       finish(false, error);
     }
@@ -285,22 +355,24 @@ export function readyImagesToQueuedImages(
     local: img.local,
     kind: img.kind,
     name: img.file.name,
+    ...(img.width && img.height ? { width: img.width, height: img.height } : {}),
   }));
 }
 
 export function queuedImagesToSendImages(images?: QueuedPromptImage[]): SendAttachment[] | undefined {
   if (!images?.length) return undefined;
   return images.flatMap((img): SendAttachment[] => {
+    const dims = img.width && img.height ? { width: img.width, height: img.height } : {};
     if (img.local) return [{
       media: { path: img.local.path, name: img.local.name },
-      preview: { kind: img.local.kind, url: img.local.url, name: img.local.name },
+      preview: { kind: img.local.kind, url: img.local.url, name: img.local.name, ...dims },
     }];
     if (!img.dataUrl) return [];
     return [{
       media: { data_url: img.dataUrl, ...(img.name ? { name: img.name } : {}) },
       preview: {
         kind: img.kind ?? (img.dataUrl.startsWith("data:image/") ? "image" : img.dataUrl.startsWith("data:video/") ? "video" : "file"),
-        url: img.dataUrl, ...(img.name ? { name: img.name } : {}),
+        url: img.dataUrl, ...(img.name ? { name: img.name } : {}), ...dims,
       },
     }];
   });
@@ -318,7 +390,7 @@ interface QueuedPromptDelivery {
     content: string,
     images?: SendAttachment[],
     options?: SendOptions,
-  ) => boolean | void | Promise<boolean | void>;
+  ) => ComposerSendResult;
   validate: (prompt: QueuedPromptContent) => boolean;
   onSendAttempt: () => void;
 }
