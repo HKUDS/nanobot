@@ -1,0 +1,78 @@
+{
+  "setup": {
+    "docsLabel": "Открыть руководство по настройке агента",
+    "officialLabel": "Открыть справку по агенту WhatsApp",
+    "privacyNotice": "Чаты с агентом не защищены сквозным шифрованием. Сообщения обрабатываются nanobot и настроенным вами провайдером моделей.",
+    "fields": {
+      "token": {
+        "label": "Токен API",
+        "placeholder": "В WhatsApp откройте Настройки → Агенты, создайте агента, затем скопируйте ключ из чата с агентом → Информация о чате → Ключ API."
+      },
+      "allowFrom": {
+        "label": "Разрешённые отправители",
+        "placeholder": "user:1234567890"
+      },
+      "stateDir": {
+        "label": "Каталог состояния",
+        "placeholder": "~/.nanobot/whatsapp-agent"
+      },
+      "pollTimeout": {
+        "label": "Время ожидания опроса (секунды)",
+        "placeholder": "25"
+      },
+      "maxMediaMb": {
+        "label": "Макс. размер медиафайла (МБ)",
+        "placeholder": "16"
+      },
+      "markRead": {
+        "label": "Отправлять отметки о прочтении",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "typingIndicator": {
+        "label": "Показывать индикатор набора",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "downloadMedia": {
+        "label": "Скачивать входящие медиафайлы",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "deleteMediaAfterDownload": {
+        "label": "Удалять медиафайлы после скачивания",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "retryAmbiguousSends": {
+        "label": "Повторять отправку при неизвестном результате",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "sendProgress": {
+        "label": "Отправлять сообщения о ходе выполнения",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "sendToolHints": {
+        "label": "Отправлять подсказки об инструментах",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      }
+    }
+  }
+}

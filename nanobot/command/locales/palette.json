@@ -10,7 +10,8 @@
     "pt-BR": "Nova conversa",
     "vi": "Cuộc trò chuyện mới",
     "id": "Obrolan baru",
-    "he": "שיחה חדשה"
+    "he": "שיחה חדשה",
+    "ru": "Новый чат"
   },
   "palette.new.description": {
     "en": "Reset this topic and start a new one.",
@@ -23,7 +24,8 @@
     "pt-BR": "Reinicie este tópico e comece um novo.",
     "vi": "Đặt lại chủ đề này và bắt đầu chủ đề mới.",
     "id": "Reset topik ini dan mulai yang baru.",
-    "he": "איפוס הנושא הנוכחי ופתיחת נושא חדש."
+    "he": "איפוס הנושא הנוכחי ופתיחת נושא חדש.",
+    "ru": "Сбросить эту тему и начать новую."
   },
   "palette.compact.title": {
     "en": "Compact context",
@@ -36,7 +38,8 @@
     "pt-BR": "Compactar contexto",
     "vi": "Nén ngữ cảnh",
     "id": "Ringkas konteks",
-    "he": "דחיסת ההקשר"
+    "he": "דחיסת ההקשר",
+    "ru": "Сжать контекст"
   },
   "palette.compact.description": {
     "en": "Compact context and continue chatting.",
@@ -49,7 +52,8 @@
     "pt-BR": "Compacte o contexto e continue a conversa.",
     "vi": "Nén ngữ cảnh và tiếp tục trò chuyện.",
     "id": "Ringkas konteks dan lanjutkan chat.",
-    "he": "דחיסת ההקשר והמשך השיחה."
+    "he": "דחיסת ההקשר והמשך השיחה.",
+    "ru": "Сжать контекст и продолжить общение."
   },
   "palette.stop.title": {
     "en": "Stop task",
@@ -62,7 +66,8 @@
     "pt-BR": "Parar tarefa",
     "vi": "Dừng tác vụ",
     "id": "Hentikan tugas",
-    "he": "עצירת המשימה"
+    "he": "עצירת המשימה",
+    "ru": "Остановить задачу"
   },
   "palette.stop.description": {
     "en": "Stop the active task in this chat.",
@@ -75,7 +80,8 @@
     "pt-BR": "Pare a tarefa ativa nesta conversa.",
     "vi": "Dừng tác vụ đang chạy trong trò chuyện này.",
     "id": "Hentikan tugas aktif di chat ini.",
-    "he": "עצירת המשימה הפעילה בשיחה הזו."
+    "he": "עצירת המשימה הפעילה בשיחה הזו.",
+    "ru": "Остановить активную задачу в этом чате."
   },
   "palette.restart.title": {
     "en": "Restart nanobot",
@@ -88,7 +94,8 @@
     "pt-BR": "Reiniciar nanobot",
     "vi": "Khởi động lại nanobot",
     "id": "Mulai ulang nanobot",
-    "he": "הפעלה מחדש של nanobot"
+    "he": "הפעלה מחדש של nanobot",
+    "ru": "Перезапустить nanobot"
   },
   "palette.restart.description": {
     "en": "Restart the nanobot process.",
@@ -101,7 +108,8 @@
     "pt-BR": "Reinicie o processo nanobot.",
     "vi": "Khởi động lại tiến trình nanobot.",
     "id": "Mulai ulang proses nanobot.",
-    "he": "הפעלה מחדש של תהליך nanobot."
+    "he": "הפעלה מחדש של תהליך nanobot.",
+    "ru": "Перезапустить процесс nanobot."
   },
   "palette.status.title": {
     "en": "Show status",
@@ -114,7 +122,8 @@
     "pt-BR": "Mostrar status",
     "vi": "Hiển thị trạng thái",
     "id": "Tampilkan status",
-    "he": "הצגת מצב"
+    "he": "הצגת מצב",
+    "ru": "Показать статус"
   },
   "palette.status.description": {
     "en": "Check runtime, provider, and channel status.",
@@ -127,7 +136,8 @@
     "pt-BR": "Confira o status de execução, provedores e canais.",
     "vi": "Xem trạng thái chạy, nhà cung cấp và kênh.",
     "id": "Periksa status eksekusi, penyedia, dan kanal.",
-    "he": "בדיקת מצב המערכת, הספק והערוצים."
+    "he": "בדיקת מצב המערכת, הספק והערוצים.",
+    "ru": "Проверить состояние среды выполнения, провайдера и каналов."
   },
   "palette.model.title": {
     "en": "Model",
@@ -140,7 +150,8 @@
     "pt-BR": "Modelo",
     "vi": "Mô hình",
     "id": "Model",
-    "he": "מודל"
+    "he": "מודל",
+    "ru": "Модель"
   },
   "palette.model.description": {
     "en": "View or switch the current model preset.",
@@ -153,7 +164,8 @@
     "pt-BR": "Veja ou troque o preset de modelo atual.",
     "vi": "Xem hoặc đổi bộ thiết lập mô hình hiện tại.",
     "id": "Lihat atau ganti preset model saat ini.",
-    "he": "הצגת תצורת המודל הנוכחית או מעבר לתצורה אחרת."
+    "he": "הצגת תצורת המודל הנוכחית או מעבר לתצורה אחרת.",
+    "ru": "Посмотреть или сменить текущий пресет модели."
   },
   "palette.dream.title": {
     "en": "Run Dream",
@@ -166,7 +178,8 @@
     "pt-BR": "Executar Dream",
     "vi": "Chạy Dream",
     "id": "Jalankan Dream",
-    "he": "הפעלת Dream"
+    "he": "הפעלת Dream",
+    "ru": "Запустить Dream"
   },
   "palette.dream.description": {
     "en": "Organize memory now.",
@@ -179,7 +192,8 @@
     "pt-BR": "Organize a memória agora.",
     "vi": "Sắp xếp bộ nhớ ngay.",
     "id": "Atur memori sekarang.",
-    "he": "ארגון הזיכרון כעת."
+    "he": "ארגון הזיכרון כעת.",
+    "ru": "Организовать память прямо сейчас."
   },
   "palette.dream-log.title": {
     "en": "Dream log",
@@ -192,7 +206,8 @@
     "pt-BR": "Log Dream",
     "vi": "Nhật ký Dream",
     "id": "Log Dream",
-    "he": "יומן Dream"
+    "he": "יומן Dream",
+    "ru": "Журнал Dream"
   },
   "palette.dream-log.description": {
     "en": "View changes from the last Dream run.",
@@ -205,7 +220,8 @@
     "pt-BR": "Veja as alterações da última execução do Dream.",
     "vi": "Xem thay đổi từ lần chạy Dream gần nhất.",
     "id": "Lihat perubahan dari eksekusi Dream terakhir.",
-    "he": "הצגת השינויים מהרצת Dream האחרונה."
+    "he": "הצגת השינויים מהרצת Dream האחרונה.",
+    "ru": "Посмотреть изменения после последнего запуска Dream."
   },
   "palette.dream-restore.title": {
     "en": "Restore memory",
@@ -218,7 +234,8 @@
     "pt-BR": "Restaurar memória",
     "vi": "Khôi phục bộ nhớ",
     "id": "Pulihkan memori",
-    "he": "שחזור הזיכרון"
+    "he": "שחזור הזיכרון",
+    "ru": "Восстановить память"
   },
   "palette.dream-restore.description": {
     "en": "Restore a previous Dream memory snapshot.",
@@ -231,7 +248,8 @@
     "pt-BR": "Restaure um snapshot anterior da memória Dream.",
     "vi": "Khôi phục ảnh chụp bộ nhớ Dream trước đó.",
     "id": "Pulihkan snapshot memori Dream sebelumnya.",
-    "he": "שחזור גרסה קודמת של הזיכרון ששמר Dream."
+    "he": "שחזור גרסה קודמת של הזיכרון ששמר Dream.",
+    "ru": "Восстановить предыдущий снимок памяти Dream."
   },
   "palette.dream-prompt.title": {
     "en": "Dream settings",
@@ -244,7 +262,8 @@
     "pt-BR": "Ajustes do Dream",
     "vi": "Thiết lập Dream",
     "id": "Pengaturan Dream",
-    "he": "הגדרות Dream"
+    "he": "הגדרות Dream",
+    "ru": "Настройки Dream"
   },
   "palette.dream-prompt.description": {
     "en": "Set how Dream organizes this workspace's memory.",
@@ -257,7 +276,8 @@
     "pt-BR": "Defina como Dream organiza a memória deste espaço.",
     "vi": "Đặt cách Dream sắp xếp bộ nhớ vùng làm việc này.",
     "id": "Atur cara Dream mengelola memori ruang kerja ini.",
-    "he": "קביעה כיצד Dream יארגן את הזיכרון בסביבת העבודה הזו."
+    "he": "קביעה כיצד Dream יארגן את הזיכרון בסביבת העבודה הזו.",
+    "ru": "Настроить, как Dream организует память этой рабочей области."
   },
   "palette.goal.title": {
     "en": "Long-running goal",
@@ -270,7 +290,8 @@
     "pt-BR": "Objetivo de longa duração",
     "vi": "Mục tiêu dài hạn",
     "id": "Tujuan jangka panjang",
-    "he": "יעד לטווח ארוך"
+    "he": "יעד לטווח ארוך",
+    "ru": "Долгосрочная цель"
   },
   "palette.goal.description": {
     "en": "Have the assistant keep working toward this goal.",
@@ -283,7 +304,8 @@
     "pt-BR": "Peça ao assistente para continuar trabalhando neste objetivo.",
     "vi": "Để trợ lý tiếp tục làm việc hướng đến mục tiêu này.",
     "id": "Minta asisten terus mengerjakan tujuan ini.",
-    "he": "הגדרת יעד שהעוזר ימשיך לעבוד עליו."
+    "he": "הגדרת יעד שהעוזר ימשיך לעבוד עליו.",
+    "ru": "Поручить помощнику продолжать работу над этой целью."
   },
   "palette.cancel_goal.title": {
     "en": "Cancel goal",
@@ -296,7 +318,8 @@
     "pt-BR": "Cancelar objetivo",
     "vi": "Hủy mục tiêu",
     "id": "Batalkan tujuan",
-    "he": "ביטול היעד"
+    "he": "ביטול היעד",
+    "ru": "Отменить цель"
   },
   "palette.cancel_goal.description": {
     "en": "Cancel the active or blocked goal in this chat.",
@@ -309,7 +332,8 @@
     "pt-BR": "Cancela o objetivo ativo ou bloqueado desta conversa.",
     "vi": "Hủy mục tiêu đang chạy hoặc bị chặn trong cuộc trò chuyện này.",
     "id": "Batalkan tujuan aktif atau terblokir di chat ini.",
-    "he": "ביטול היעד בשיחה הזו, בין שהוא פעיל ובין שהוא חסום."
+    "he": "ביטול היעד בשיחה הזו, בין שהוא פעיל ובין שהוא חסום.",
+    "ru": "Отменить активную или заблокированную цель в этом чате."
   },
   "palette.trigger.title": {
     "en": "CLI trigger",
@@ -322,7 +346,8 @@
     "pt-BR": "Gatilho CLI",
     "vi": "Kích hoạt CLI",
     "id": "Pemicu CLI",
-    "he": "טריגר CLI"
+    "he": "טריגר CLI",
+    "ru": "CLI-триггер"
   },
   "palette.trigger.description": {
     "en": "Create a CLI trigger for this chat.",
@@ -335,7 +360,8 @@
     "pt-BR": "Crie um gatilho CLI para esta conversa.",
     "vi": "Tạo kích hoạt CLI cho trò chuyện này.",
     "id": "Buat pemicu CLI untuk chat ini.",
-    "he": "יצירת טריגר לשיחה הזו דרך שורת הפקודה."
+    "he": "יצירת טריגר לשיחה הזו דרך שורת הפקודה.",
+    "ru": "Создать CLI-триггер для этого чата."
   },
   "palette.help.title": {
     "en": "Show help",
@@ -348,7 +374,8 @@
     "pt-BR": "Mostrar ajuda",
     "vi": "Hiển thị trợ giúp",
     "id": "Tampilkan bantuan",
-    "he": "הצגת עזרה"
+    "he": "הצגת עזרה",
+    "ru": "Показать справку"
   },
   "palette.help.description": {
     "en": "Show available slash commands.",
@@ -361,7 +388,8 @@
     "pt-BR": "Mostre os comandos de barra disponíveis.",
     "vi": "Hiện các lệnh slash có thể dùng.",
     "id": "Tampilkan perintah slash yang tersedia.",
-    "he": "הצגת פקודות הלוכסן הזמינות."
+    "he": "הצגת פקודות הלוכסן הזמינות.",
+    "ru": "Показать доступные слэш-команды."
   },
   "palette.pairing.title": {
     "en": "Pairing",
@@ -374,7 +402,8 @@
     "pt-BR": "Pareamento",
     "vi": "Ghép nối",
     "id": "Pemasangan",
-    "he": "שיוך"
+    "he": "שיוך",
+    "ru": "Сопряжение"
   },
   "palette.pairing.description": {
     "en": "Manage pairing requests.",
@@ -387,7 +416,8 @@
     "pt-BR": "Gerencie solicitações de pareamento.",
     "vi": "Quản lý yêu cầu ghép.",
     "id": "Kelola permintaan pemasangan.",
-    "he": "ניהול בקשות שיוך."
+    "he": "ניהול בקשות שיוך.",
+    "ru": "Управляйте запросами на сопряжение."
   },
   "palette.skill.title": {
     "en": "List skills",
@@ -400,7 +430,8 @@
     "pt-BR": "Listar habilidades",
     "vi": "Danh sách kỹ năng",
     "id": "Daftar keterampilan",
-    "he": "רשימת המיומנויות"
+    "he": "רשימת המיומנויות",
+    "ru": "Список навыков"
   },
   "palette.skill.description": {
     "en": "List skills available to the agent.",
@@ -413,7 +444,8 @@
     "pt-BR": "Lista as habilidades disponíveis.",
     "vi": "Liệt kê các kỹ năng hiện có.",
     "id": "Tampilkan keterampilan yang tersedia.",
-    "he": "הצגת המיומנויות הזמינות לסוכן."
+    "he": "הצגת המיומנויות הזמינות לסוכן.",
+    "ru": "Показать навыки, доступные агенту."
   },
   "palette.evaluator-prompt.title": {
     "en": "Heartbeat evaluator",
@@ -426,7 +458,8 @@
     "pt-BR": "Avaliador do Heartbeat",
     "vi": "Bộ đánh giá Heartbeat",
     "id": "Evaluator Heartbeat",
-    "he": "הגדרות ההתראות של Heartbeat"
+    "he": "הגדרות ההתראות של Heartbeat",
+    "ru": "Оценщик heartbeat-проверки"
   },
   "palette.evaluator-prompt.description": {
     "en": "Customize when Heartbeat sends notifications.",
@@ -439,6 +472,7 @@
     "pt-BR": "Configure quando o Heartbeat envia notificações.",
     "vi": "Đặt điều kiện gửi thông báo Heartbeat.",
     "id": "Atur kapan Heartbeat mengirim notifikasi.",
-    "he": "קביעה מתי Heartbeat ישלח התראות."
+    "he": "קביעה מתי Heartbeat ישלח התראות.",
+    "ru": "Настроить условия, при которых heartbeat-проверка отправляет уведомления."
   }
 }
