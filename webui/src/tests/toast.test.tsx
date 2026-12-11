@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { TOAST_ACTION_MS, ToastProvider, useToast, type ToastNotice } from "@/components/ui/toast";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { PersistentToast, ThreadToastViewport, TOAST_ACTION_MS, ToastProvider, useToast, type ToastNotice } from "@/components/ui/toast";
 import "@/i18n";
 
 function Trigger({ notice }: { notice: ToastNotice }) {
@@ -59,4 +61,37 @@ it("uses the latest keyed error action but never coalesces timed Undo decisions"
   act(() => vi.advanceTimersByTime(1));
   expect(expire).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole("status")).toBeNull();
+});
+
+it("portals toasts to document.body at z-[90], stays interactive over dialogs/menus, and hides inert hosts", async () => {
+  const retry = vi.fn();
+  function Harness({ inert = false, dialogOpen = true }: { inert?: boolean; dialogOpen?: boolean }) {
+    const show = useToast();
+    return <div id="root" {...(inert ? { inert: "", "aria-hidden": "true" } : {})}>
+      <ThreadToastViewport><PersistentToast tone="info" message="Pane notice" /></ThreadToastViewport>
+      <DropdownMenu open={!dialogOpen}>
+        <DropdownMenuTrigger asChild><button type="button">Menu</button></DropdownMenuTrigger>
+        <DropdownMenuContent><DropdownMenuItem>Item</DropdownMenuItem></DropdownMenuContent>
+      </DropdownMenu>
+      <Dialog open={dialogOpen}>
+        <DialogContent>
+          <DialogTitle>Settings</DialogTitle><DialogDescription>Config</DialogDescription>
+          <button type="button" onClick={() => show?.({ tone: "error", message: "Save failed", action: { label: "Retry", run: retry } })}>Save</button>
+        </DialogContent>
+      </Dialog>
+    </div>;
+  }
+  const { rerender } = render(<Harness />, { wrapper: ToastProvider });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  const globalViewport = screen.getByRole("alert").closest("body > [data-toast-viewport='global']") as HTMLElement;
+  expect(globalViewport).toHaveClass("z-[90]");
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(retry).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("dialog", { name: "Settings" })).toBeVisible();
+
+  rerender(<Harness dialogOpen={false} />);
+  expect(screen.getByText("Pane notice").closest("body > [data-toast-viewport='thread']")).toBeVisible();
+  rerender(<Harness dialogOpen={false} inert />);
+  await act(async () => {});
+  expect((document.querySelector("[data-toast-viewport='thread']") as HTMLElement).style.visibility).toBe("hidden");
 });
