@@ -1004,6 +1004,7 @@
       "otherModels": "Otros modelos",
       "unclassified": "Sin clasificar",
       "unavailable": "Los datos de uso no están disponibles.",
+      "loading": "Cargando datos de uso",
       "noActivity": "Sin uso de tokens en los últimos 30 días.",
       "last30Days": "Últimos 30 días",
       "cachedInput": "Entrada en caché",

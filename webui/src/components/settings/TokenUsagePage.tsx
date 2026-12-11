@@ -12,13 +12,14 @@ export function TokenUsagePage({
   initialUsage?: Usage;
   timeZone?: string;
 }) {
-  const { usage, loading } = useUsagePolling({ initialUsage, timeZone, details: true });
+  const { usage, loading, retry } = useUsagePolling({ initialUsage, timeZone, details: true });
   return (
     <div className="settings-stack select-none" data-testid="token-usage-page">
       <TokenUsageStudio
         usage={usage}
         timeZone={timeZone}
         loading={loading}
+        onRetry={retry}
         activityCard={<TokenUsageCard usage={usage} timeZone={timeZone} variant="studio" />}
       />
     </div>

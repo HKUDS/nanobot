@@ -1197,6 +1197,7 @@
       "otherModels": "Other models",
       "unclassified": "Unclassified",
       "unavailable": "Usage data is unavailable.",
+      "loading": "Loading token usage",
       "noActivity": "No token usage in the last 30 days.",
       "last30Days": "Last 30 days",
       "cachedInput": "Cached input",

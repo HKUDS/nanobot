@@ -2,12 +2,14 @@ import { useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { BlurMorph, RollingNumber } from "@/components/ui/motion-primitives";
+import { LocalToastViewport, PersistentToast } from "@/components/ui/toast";
 import { useLiquidGlass } from "@/lib/liquid-glass";
 import type { SettingsPayload } from "@/lib/types";
 import { usageFormats } from "@/lib/usage-number";
 import { cn } from "@/lib/utils";
 import { TokenUsageDailyComposition } from "@/components/settings/TokenUsageDailyComposition";
 import { TokenUsageModelTrend } from "@/components/settings/TokenUsageModelTrend";
+import { TokenUsageModelsBodySkeleton, TokenUsageStudioSkeleton } from "@/components/settings/TokenUsageSkeleton";
 import { UsageGlassTabs, UsageSourceLabel } from "@/components/settings/usage-chart";
 import {
   USAGE_MODEL_COLORS,
@@ -96,7 +98,8 @@ function ModelLeaderboardSection({
   const hasModelTrend = Boolean(usage.model_days_30d?.length);
   const hasComposition = total30d > 0 && days.length > 0;
   const hasModels = Boolean(hasModelTrend || leaderboard.length);
-  const canSwitch = hasModelTrend && hasComposition;
+  const modelsLoading = Boolean(loading && !hasModels);
+  const canSwitch = !modelsLoading && hasModelTrend && hasComposition;
   const effectiveMode: BreakdownMode = canSwitch ? breakdownMode : hasModelTrend ? "models" : "cache";
   const visibleModels = showAllModels ? leaderboard : leaderboard.slice(0, 5);
   const hiddenModelCount = Math.max(0, leaderboard.length - 5);
@@ -132,10 +135,12 @@ function ModelLeaderboardSection({
       </div>
 
       <BlurMorph
-        contentKey={hasModels || hasComposition ? `ready-${effectiveMode}` : loading ? "loading" : "empty"}
+        contentKey={modelsLoading ? "loading" : hasModels || hasComposition ? `ready-${effectiveMode}` : "empty"}
         variant="block"
       >
-        {hasModels || hasComposition ? (
+        {modelsLoading ? (
+          <TokenUsageModelsBodySkeleton animated />
+        ) : hasModels || hasComposition ? (
           <div className="space-y-6">
             {effectiveMode === "models" && usage.model_days_30d?.length ? (
               <TokenUsageModelTrend days={days} modelDays={usage.model_days_30d} models={usage.providers_30d} />
@@ -236,7 +241,7 @@ function ModelLeaderboardSection({
           </div>
         ) : (
           <p className="text-sm text-muted-foreground">
-            {t(loading ? "common.loading" : "settings.usage.modelsUnavailable")}
+            {t("settings.usage.modelsUnavailable", { defaultValue: "No model breakdown available." })}
           </p>
         )}
       </BlurMorph>
@@ -295,12 +300,14 @@ export function TokenUsageStudio({
   timeZone,
   days: providedDays,
   loading,
+  onRetry,
   activityCard,
 }: {
   usage?: Usage;
   timeZone?: string;
   days?: DailySlot[];
   loading?: boolean;
+  onRetry?: () => void;
   activityCard?: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
@@ -310,10 +317,21 @@ export function TokenUsageStudio({
   const { display, exact, compact, percent } = usageFormats(i18n.language);
 
   if (!usage) {
+    const includeActivityCard = Boolean(activityCard);
+    if (loading) {
+      return <TokenUsageStudioSkeleton animated includeActivityCard={includeActivityCard} />;
+    }
     return (
-      <p className="select-none py-4 text-sm text-muted-foreground" role="status">
-        {t("settings.usage.unavailable", { defaultValue: "Usage data is unavailable." })}
-      </p>
+      <>
+        <LocalToastViewport surface="catalog">
+          <PersistentToast
+            tone="error"
+            message={t("settings.usage.unavailable", { defaultValue: "Usage data is unavailable." })}
+            action={onRetry ? { label: t("common.retry", { defaultValue: "Retry" }), run: onRetry } : undefined}
+          />
+        </LocalToastViewport>
+        <TokenUsageStudioSkeleton animated={false} includeActivityCard={includeActivityCard} />
+      </>
     );
   }
 

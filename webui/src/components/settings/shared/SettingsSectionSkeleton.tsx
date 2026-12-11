@@ -6,6 +6,7 @@ import { AboutSettingsLayout } from "@/components/settings/overview/AboutSetting
 import { SettingsGroup, SettingsRow, StatusPill } from "@/components/settings/shared/SettingsControls";
 import { SkeletonStatus } from "@/components/settings/shared/SkeletonStatus";
 import { RUNTIME_CONFIG_FIELDS, RUNTIME_CONFIG_GROUPS, type RuntimeConfigPage } from "@/components/settings/system/runtime-config-fields";
+import { TokenUsageStudioSkeletonContent } from "@/components/settings/TokenUsageSkeleton";
 import { Button } from "@/components/ui/button";
 import { ToggleButtonSkeleton } from "@/components/ui/toggle-button";
 import { cn } from "@/lib/utils";
@@ -114,24 +115,7 @@ export function SettingsSectionSkeleton({ section, showRestart = false, sandboxS
       </SettingsGroup></section>;
       break;
     case "usage":
-      content = <>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          {[0, 1, 2].map((idx) => (
-            <div key={idx} className="rounded-panel bg-settings-surface p-4 space-y-2.5 sm:p-5">
-              <div className={cn(block, "h-3 w-16")} />
-              <div className={cn(block, "h-6 w-20")} />
-              <div className={cn(block, "h-2.5 w-24 opacity-60")} />
-            </div>
-          ))}
-        </div>
-        <section className="rounded-panel bg-settings-surface p-5 sm:p-6">
-          <div className="flex items-center justify-between gap-4">
-            <div className={cn(block, "h-4 w-28")} />
-            <div className={cn(block, "h-7 w-32 rounded-full")} />
-          </div>
-          <div className="mt-5 h-40 w-full rounded bg-muted-foreground/10" />
-        </section>
-      </>;
+      content = <TokenUsageStudioSkeletonContent includeActivityCard state="loading" />;
       break;
     case "overview":
       content = <>
