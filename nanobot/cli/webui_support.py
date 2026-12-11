@@ -24,7 +24,6 @@ from nanobot.cli.runtime_config import (
 )
 from nanobot.config.schema import Config
 from nanobot.config.selectors import require_home_selectors
-from nanobot.security.network import is_loopback_host
 from nanobot.utils.network_address import local_connect_host, local_url_authority
 from nanobot.webui.build import (
     BuildMode,
@@ -355,6 +354,9 @@ def _gateway_health_url(host: str, port: int) -> str:
 
 
 def _gateway_health_bind_note(host: str) -> str:
+    # The network guard loads httpx; keep that cost out of every CLI command.
+    from nanobot.security.network import is_loopback_host
+
     return "" if is_loopback_host(host) else f" [dim](listening on {host})[/dim]"
 
 
