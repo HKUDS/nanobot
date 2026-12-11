@@ -322,7 +322,7 @@ class WebUISettingsRouter:
         domain, action = route.domain, route.action
         if action.startswith("update-") and self._runtime_surface == "native":
             return SettingsRouteResult.failure(409, "Update this installation through Nanobot Desktop.")
-        if action in {"runtime-config-update", "agent-update", "model-update", "image-update", "provider-update", "web-search-update", "network-update"}:
+        if action in {"runtime-config-update", "agent-update", "model-update", "model-delete", "image-update", "provider-update", "web-search-update", "network-update"}:
             return await self._apply_state.save(
                 self.settings.config.load, partial(self._handle_domain, domain, action, domain_request),
                 self._reload_image_generation_runtime, retry_image=action == "image-update",

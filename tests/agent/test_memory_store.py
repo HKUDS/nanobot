@@ -346,3 +346,91 @@ class TestLegacyHistoryMigration:
         e7 = MemoryStore(d7).read_unprocessed_history(since_cursor=0)
         assert len(e7) == 1 and e7[0]["timestamp"] == "2026-04-01 10:00"
         assert "Broken" in e7[0]["content"] and "migration." in e7[0]["content"]
+
+
+class TestMemoryStoreCrashDurabilityAndConcurrency:
+    def test_truncated_utf8_and_torn_line_do_not_brick_or_drop_history(self, tmp_path):
+        # 1. Truncated multi-byte UTF-8 sequence at EOF must not brick reads, appends, or compaction.
+        s_utf8 = _store(tmp_path, "truncated_utf8", max_history_entries=1)
+        valid_line = b'{"cursor":1,"timestamp":"2026-04-01 10:00","content":"first"}\n'
+        truncated_line = b'{"cursor":2,"timestamp":"2026-04-01 10:01","content":"\xe4\xb8'
+        s_utf8.history_file.write_bytes(valid_line + truncated_line)
+
+        entries = s_utf8.read_unprocessed_history(0)
+        assert [e["content"] for e in entries] == ["first"]
+        c_after = s_utf8.append_history("after")
+        assert c_after >= 2
+        assert [e["content"] for e in s_utf8.read_unprocessed_history(0)] == ["first", "after"]
+        s_utf8.set_last_dream_cursor(1)
+        s_utf8.compact_history()
+        assert [e["content"] for e in s_utf8.read_unprocessed_history(0)] == ["after"]
+
+        # 2. Unterminated torn line must not swallow the next appended JSON entry.
+        s_torn = _store(tmp_path, "torn_line")
+        s_torn.history_file.write_bytes(b'{"cursor":1,"timestamp":"2026-04-01 10:00","content":"torn')
+        c_rec = s_torn.append_history("recovered")
+        recovered = s_torn.read_unprocessed_history(0)
+        assert any(e["cursor"] == c_rec and e["content"] == "recovered" for e in recovered)
+
+    def test_missing_cursor_file_does_not_regress_below_dream_cursor(self, tmp_path):
+        store = _store(tmp_path, "dream_floor")
+        store.set_last_dream_cursor(50)
+        store._cursor_file.unlink(missing_ok=True)
+        store.history_file.write_text("", encoding="utf-8")
+
+        cursor = store.append_history("new after loss")
+        assert cursor > 50
+        unprocessed = store.read_unprocessed_history(50)
+        assert [e["content"] for e in unprocessed] == ["new after loss"]
+        assert unprocessed[0]["cursor"] == cursor
+
+    def test_concurrent_compact_and_append_preserves_appended_entry(self, tmp_path, monkeypatch):
+        store = _store(tmp_path, "compact_vs_append", max_history_entries=2)
+        for i in range(1, 6):
+            store.append_history(f"old {i}")
+        store.set_last_dream_cursor(5)
+
+        read_done = threading.Event()
+        release_compact = threading.Event()
+        append_done = threading.Event()
+        orig_read_entries = store._read_entries
+
+        def gated_read_entries():
+            entries = orig_read_entries()
+            read_done.set()
+            assert release_compact.wait(timeout=5)
+            return entries
+
+        monkeypatch.setattr(store, "_read_entries", gated_read_entries)
+        appended_cursor: list[int] = []
+
+        def run_compact():
+            store.compact_history()
+
+        def run_append():
+            appended_cursor.append(store.append_history("concurrent new"))
+            append_done.set()
+
+        t_compact = threading.Thread(target=run_compact)
+        t_append = threading.Thread(target=run_append)
+        t_compact.start()
+        try:
+            assert read_done.wait(timeout=5)
+            t_append.start()
+            # Give append a window to race between _read_entries and _write_entries if unlocked.
+            append_done.wait(timeout=0.1)
+            release_compact.set()
+            t_compact.join(timeout=5)
+            t_append.join(timeout=5)
+        finally:
+            release_compact.set()
+            t_compact.join(timeout=5)
+            if t_append.is_alive():
+                t_append.join(timeout=5)
+
+        assert len(appended_cursor) == 1
+        persisted = store.read_unprocessed_history(since_cursor=0)
+        assert any(
+            e["cursor"] == appended_cursor[0] and e["content"] == "concurrent new"
+            for e in persisted
+        )

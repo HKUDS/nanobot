@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 import httpx
+from pydantic import ValidationError
 
 from nanobot import __version__
 from nanobot.config.loader import get_config_path, load_config, save_config
@@ -52,6 +53,13 @@ def _load_settings_config(config_path: Path | None) -> Config:
 
 
 def _save_settings_config(config: Config, config_path: Path | None) -> None:
+    try:
+        Config.model_validate(config.model_dump(mode="json", by_alias=True))
+    except ValidationError as exc:
+        error = exc.errors(include_input=False, include_url=False)[0]
+        location = ".".join(str(part) for part in error["loc"])
+        detail = f"{location}: {error['msg']}" if location else error["msg"]
+        raise WebUISettingsError(detail) from None
     if config_path is None:
         save_config(config)
     else:

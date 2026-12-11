@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Collection
+from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Callable, Coroutine
 
@@ -24,6 +25,13 @@ if TYPE_CHECKING:
 SessionEventFactory = Callable[[str], EventSink]
 
 
+@dataclass(frozen=True, slots=True)
+class _CachedSummary:
+    generation: str
+    last_archived: int
+    summary: SessionSummary
+
+
 class AutoCompact:
     def __init__(
         self,
@@ -38,7 +46,7 @@ class AutoCompact:
         self.consolidator = consolidator
         self._settings_store = settings_store
         self._archiving: set[str] = set()
-        self._summaries: dict[str, SessionSummary] = {}
+        self._summaries: dict[str, _CachedSummary] = {}
         self._bind_events = bind_events
         self._session_lock = session_lock
 
@@ -87,7 +95,9 @@ class AutoCompact:
                 continue
             if not await self.sessions.state.has_unarchived_messages(key):
                 continue
-            session = await self.sessions.state.get_header(key)
+            session = await self.sessions.state.read_header(key)
+            if session is None or not session.policy.persist:
+                continue
             try:
                 runtime = await resolve_runtime(session)
             except (KeyError, ValueError):
@@ -102,9 +112,11 @@ class AutoCompact:
         try:
             async with self._session_lock(key):
                 # A turn may have refreshed activity while this archive waited.
-                session = await self.sessions.state.get_header(key)
+                session = await self.sessions.state.read_header(key)
                 if (
-                    not self._is_expired(session.updated_at)
+                    session is None
+                    or not session.policy.persist
+                    or not self._is_expired(session.updated_at)
                     or session.metadata.get(PENDING_USER_TURN_KEY)
                     or RUNTIME_CHECKPOINT_KEY in session.metadata
                 ):
@@ -117,13 +129,19 @@ class AutoCompact:
                     reason="idle",
                 )
                 if summary:
-                    session = await self.sessions.state.get_header(key)
+                    session = await self.sessions.state.read_header(key)
+                    if session is None or not session.policy.persist:
+                        return
                     stored = session_summary_from_metadata(
                         session.metadata,
                         fallback_last_active=session.updated_at,
                     )
                     if stored is not None:
-                        self._summaries[key] = stored
+                        self._summaries[key] = _CachedSummary(
+                            generation=session.generation,
+                            last_archived=session.last_archived,
+                            summary=stored,
+                        )
         except Exception:
             logger.exception("Auto-compact: failed for {}", key)
         finally:
@@ -144,8 +162,12 @@ class AutoCompact:
             self._summaries.pop(key, None)
             return session, None
         entry = self._summaries.pop(key, None)
-        if entry:
-            return session, entry
+        if (
+            entry is not None
+            and entry.generation == session.generation
+            and entry.last_archived == session.last_archived
+        ):
+            return session, entry.summary
         # Persisted metadata may outlive schema changes; a malformed summary must
         # not abort turn preparation.
         return session, session_summary_from_metadata(

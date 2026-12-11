@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from nanobot.agent.autocompact import AutoCompact
+from nanobot.agent.autocompact import AutoCompact, _CachedSummary
 from nanobot.config.live_settings import SettingsStore
 from nanobot.config.schema import AgentDefaults
 from nanobot.events import NO_EVENTS, ContextCompactionEvent, EventSink
@@ -16,6 +16,7 @@ def _mock_sessions():
     sessions = MagicMock(spec=SessionManager)
     sessions.state.get = AsyncMock(side_effect=lambda key: sessions.get_or_create(key))
     sessions.state.get_header = AsyncMock(side_effect=lambda key: sessions.get_or_create(key))
+    sessions.state.read_header = AsyncMock(side_effect=lambda key: sessions.get_or_create(key))
     sessions.state.list_session_activity = AsyncMock(return_value=[])
     sessions.state.has_unarchived_messages = AsyncMock(return_value=True)
     return sessions
@@ -324,7 +325,7 @@ class TestArchiveDelegates:
         await ac_ok._archive("cli:test", runtime=_runtime())
         entry = ac_ok._summaries.get("cli:test")
         assert entry is not None
-        assert entry["text"] == "Hello."
+        assert entry.summary["text"] == "Hello."
 
         # Empty compaction return does not populate _summaries even if prior metadata exists.
         sm_empty = _mock_sessions()
@@ -368,10 +369,14 @@ class TestPrepareSession:
         ac = _make_autocompact()
         session = _make_session()
         last_active = datetime(2026, 5, 13, 14, 0, 0)
-        ac._summaries["cli:test"] = {
-            "text": "Hot summary.",
-            "last_active": last_active.isoformat(),
-        }
+        ac._summaries["cli:test"] = _CachedSummary(
+            generation=session.generation,
+            last_archived=session.last_archived,
+            summary={
+                "text": "Hot summary.",
+                "last_active": last_active.isoformat(),
+            },
+        )
         result_session, summary1 = await ac.prepare_session(session, "cli:test")
         assert result_session is session
         assert summary1 == {
@@ -389,10 +394,14 @@ class TestPrepareSession:
                 "last_active": datetime(2026, 1, 1).isoformat(),
             },
         })
-        ac_prio._summaries["cli:test"] = {
-            "text": "Hot summary.",
-            "last_active": last_active.isoformat(),
-        }
+        ac_prio._summaries["cli:test"] = _CachedSummary(
+            generation=session_prio.generation,
+            last_archived=session_prio.last_archived,
+            summary={
+                "text": "Hot summary.",
+                "last_active": last_active.isoformat(),
+            },
+        )
         _, summary = await ac_prio.prepare_session(session_prio, "cli:test")
         assert summary is not None
         assert summary["text"] == "Hot summary."
@@ -454,10 +463,14 @@ class TestPrepareSession:
         ac_dream = _make_autocompact(ttl=15, sessions=sm)
         key = "dream:20260602-155256"
         ac_dream._archiving.add(key)
-        ac_dream._summaries[key] = {
-            "text": "Hot summary.",
-            "last_active": "2026-06-02T15:52:56",
-        }
+        ac_dream._summaries[key] = _CachedSummary(
+            generation="dream-gen",
+            last_archived=0,
+            summary={
+                "text": "Hot summary.",
+                "last_active": "2026-06-02T15:52:56",
+            },
+        )
         dream_session = _make_session(
             key=key,
             updated_at=datetime.now() - timedelta(minutes=20),

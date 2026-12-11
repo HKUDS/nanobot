@@ -778,6 +778,8 @@ class WebUIOutboundDelivery:
         await self._fanout(recipients, payload, label=" goal_status ")
 
     async def session_updated(self, chat_id: str, *, scope: str | None = None) -> None:
+        if not self._temporary_chats.should_persist_transcript(chat_id):
+            return
         recipients = self._transport.webui_recipients(
             "authenticated_webui" if channel_session_key(chat_id) is not None else "all_connections",
         )

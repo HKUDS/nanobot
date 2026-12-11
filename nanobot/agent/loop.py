@@ -331,10 +331,6 @@ class AgentLoop:
         # One file-read/write tracker per logical session. The tool registry is
         # shared by this loop, so tools resolve the active state via contextvars.
         self._file_state_store = FileStateStore(max_sessions=SESSION_CACHE_MAX_SIZE)
-        # SessionManager owns every durable deletion entrypoint, including the
-        # WebUI and fork rollback paths.  Observe that boundary once instead of
-        # duplicating cleanup in each consumer.
-        self.sessions.set_delete_observer(self._file_state_store.discard)
         self.tools = tool_registry
         self._exec_session_manager = ExecSessionManager()
         self.runner = AgentRunner()
@@ -388,6 +384,10 @@ class AgentLoop:
             bind_events=self._idle_events,
             session_lock=self._get_session_lock,
         )
+        # SessionManager owns every durable deletion entrypoint, including the
+        # WebUI and fork rollback paths.  Observe that boundary once instead of
+        # duplicating cleanup in each consumer.
+        self.sessions.set_delete_observer(self._on_session_deleted)
         self._idle_compact_check_interval_s = settings.idle_compact_check_interval_seconds
         self._next_idle_compact_check_at = time.monotonic()
         self._idle_compact_check_running = False
@@ -900,7 +900,12 @@ class AgentLoop:
                     await self.sessions.state.discard(key)
                     await self._cancel_session_work(key)
                 finally:
+                    self.auto_compact.discard_summary(key)
                     self.discard_session_file_state(key)
+
+    def _on_session_deleted(self, key: str) -> None:
+        self._file_state_store.discard(key)
+        self.auto_compact.discard_summary(key)
 
     def discard_session_file_state(self, key: str) -> None:
         """Forget ephemeral file-read state for a reset or removed session."""
@@ -2054,6 +2059,7 @@ class AgentLoop:
             loop=self,
             runtime=ctx.runtime,
             is_user_turn=is_user_turn,
+            commit_session=ctx.commit_session,
         )
         command_matched = self.commands.command_name(raw) is not None
         result = await self.commands.dispatch(cmd_ctx)
@@ -2066,9 +2072,10 @@ class AgentLoop:
         if result is not None:
             ctx.outbound = result
             ctx.delivery.after_command_reply = cmd_ctx.after_reply
-            if cmd_ctx.raw.lower() == "/new":
-                current = await self.sessions.state.get_header(ctx.session_key)
-                await ctx.delivery.bind_session_generation(current.generation)
+            if cmd_ctx.raw.lower() == "/new" and ctx.commit_session and session.policy.persist:
+                current = await self.sessions.state.read_header(ctx.session_key)
+                if current is not None:
+                    await ctx.delivery.bind_session_generation(current.generation)
             # Shortcut commands skip BUILD and SAVE, so we must persist the
             # turn here so WebUI history hydration after turn_end sees the
             # message.  Mark messages with _command so get_history can filter

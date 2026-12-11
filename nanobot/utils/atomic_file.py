@@ -128,6 +128,22 @@ def _fsync_directory_after_replace(directory: Path) -> None:
             os.close(fd)
 
 
+def atomic_write_bytes(path: Path, content: bytes) -> None:
+    """Create parent directories and durably replace exact bytes."""
+    path = io_path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        with open(tmp, "xb") as handle:
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        replace_atomic(tmp, path)
+        _fsync_directory_after_replace(path.parent)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def atomic_write_text(path: Path, content: str) -> None:
     """Create parent directories and durably replace exact UTF-8 text."""
     path = io_path(path)

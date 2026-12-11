@@ -1623,6 +1623,8 @@ def delete_model_configuration(config: Config, query: QueryParams) -> None:
             status=409,
         )
     defaults.fallback_models = [fallback for fallback in defaults.fallback_models if fallback != name]
+    if defaults.dream.model_override == name:
+        defaults.dream.model_override = None
     del config.model_presets[name]
 
 

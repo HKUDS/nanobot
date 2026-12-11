@@ -575,6 +575,7 @@ class WebuiTurnCoordinator:
                 failure_provider=failure_provider if isinstance(failure_provider, str) else None,
                 failure_model=failure_model,
                 failure_detail=event.failure_message,
+                session_generation=event.context.session_generation,
             )
         if event.outcome == "completed" and is_webui_session_key(event.context.session_key):
             turn_id = event.context.metadata.get(WEBUI_TURN_METADATA_KEY)
@@ -636,19 +637,20 @@ class WebuiTurnCoordinator:
         if msg.channel != "websocket":
             return
 
-        if is_webui_session_key(session_key):
-            session = await self.sessions.state.get_header(session_key)
-        else:
-            session = await self.sessions.state.read_header(session_key)
-            if session is None or (msg.session_generation is not None and session.generation != msg.session_generation):
-                return
+        session = await self.sessions.state.read_header(session_key)
+        if msg.session_generation is not None and (
+            session is None or session.generation != msg.session_generation
+        ):
+            return
+        if session is None and not is_webui_session_key(session_key):
+            return
         await self.bus.publish_outbound(
             outbound_message_for_event(
                 channel=msg.channel,
                 chat_id=msg.chat_id,
                 event=TurnEndEvent(
                     latency_ms=latency_ms,
-                    goal_state=goal_state_ws_blob(session.metadata),
+                    goal_state=goal_state_ws_blob(session.metadata) if session is not None else None,
                     usage=usage,
                     round_usages=round_usages,
                     context_window_tokens=context_window_tokens,
