@@ -293,8 +293,12 @@ async def test_send_remote_attachment_preserves_caption(tmp_path, monkeypatch) -
         assert host == "media.example"
         return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", (ip, 0))]
 
-    def respond(request):
+    stalled = False
+
+    async def respond(request):
         requests.append(request.url.path)
+        if stalled:
+            await asyncio.Event().wait()
         return httpx.Response(200, content=b"image")
 
     monkeypatch.setattr(socket, "getaddrinfo", resolve)
@@ -315,10 +319,12 @@ async def test_send_remote_attachment_preserves_caption(tmp_path, monkeypatch) -
     assert [c["content"] for c in calls[-2:]] == ["[Attachment send failed: photo.png]", "caption"]
     assert requests == ["/photo.png"]
 
-    # Expire the total budget at the next await, independently of HTTPX's per-read timeout.
+    # A stalled CDN must release the send slot without dropping the caption.
     ip = "93.184.216.34"
-    monkeypatch.setattr(qq, "QQ_REMOTE_MEDIA_TIMEOUT_S", 0)
-    await channel.send(msg)
+    stalled = True
+    monkeypatch.setattr(qq, "QQ_REMOTE_MEDIA_TIMEOUT_S", 0.05)
+    async with asyncio.timeout(5):  # Bound the test if the production deadline regresses.
+        await channel.send(msg)
     assert [c["content"] for c in calls[-2:]] == ["[Attachment send failed: photo.png]", "caption"]
     assert len(calls) == 6
     channel._post_base64file.assert_awaited_once()
