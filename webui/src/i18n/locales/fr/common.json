@@ -1357,9 +1357,14 @@
       "emptyPluginsHint": "Ajoutez un plugin au dossier plugins de l’espace de travail pour l’activer ici",
       "pluginPermissions": "Autorisations déclarées",
       "pluginServers": "Serveurs MCP",
-      "pluginTrustNotice": "Les plugins s’exécutent avec les permissions système de nanobot. Les autorisations déclarées ne les isolent pas.",
       "pluginDetails": "Agent Plugin",
-      "pluginDisabled": "Agent Plugin désactivé"
+      "pluginDisabled": "Agent Plugin désactivé",
+      "pluginTabs": "Sections d’Agent Plugin",
+      "pluginSkills": "Compétences",
+      "pluginSkillCount": "{{count}} incluses",
+      "searchPluginSkills": "Rechercher des compétences",
+      "noMatchingPluginSkills": "Aucune compétence correspondante",
+      "viewAllSkills": "Tout afficher"
     },
     "channels": {
       "help": "Aide",

@@ -180,7 +180,8 @@ describe("Settings system domains", () => {
     fireEvent.click(screen.getByRole("button", { name: "Computer Use" }));
     const dialog = screen.getByRole("dialog", { name: "Computer Use" });
     expect(within(dialog).getByText("Declared permissions")).toBeVisible();
-    expect(within(dialog).getByText("screen-recording, accessibility")).toBeVisible();
+    expect(within(dialog).getByText("screen-recording")).toBeVisible();
+    expect(within(dialog).getByText("accessibility")).toBeVisible();
     expect(within(dialog).queryByRole("tab", { name: "Tools" })).not.toBeInTheDocument();
     expect(requestMutationMock).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Enable" }));

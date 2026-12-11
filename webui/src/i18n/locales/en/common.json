@@ -1357,9 +1357,14 @@
       "emptyPluginsHint": "Add a plugin to the workspace plugins directory to enable it here",
       "pluginPermissions": "Declared permissions",
       "pluginServers": "MCP servers",
-      "pluginTrustNotice": "Plugins run with nanobot’s operating-system permissions. Declared permissions do not sandbox them.",
       "pluginDetails": "Agent Plugin",
-      "pluginDisabled": "Agent Plugin disabled"
+      "pluginDisabled": "Agent Plugin disabled",
+      "pluginTabs": "Agent Plugin sections",
+      "pluginSkills": "Skills",
+      "pluginSkillCount": "{{count}} included",
+      "searchPluginSkills": "Search skills",
+      "noMatchingPluginSkills": "No skills match this search",
+      "viewAllSkills": "View all"
     },
     "channels": {
       "loading": "Loading channels",

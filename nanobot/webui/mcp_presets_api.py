@@ -532,6 +532,13 @@ def _agent_plugin_payload(plugin: AgentPlugin, configured: Mapping[str, MCPServe
         "docs_url": plugin.repository,
         "transport": "stdio",
         "requires": ", ".join(plugin.permissions),
+        "permissions": list(plugin.permissions),
+        "plugin_skills": [
+            {"name": skill.name, "description": skill.description}
+            for skill in plugin.skills
+        ],
+        "plugin_servers": list(plugin.mcp_servers),
+        **({"version": plugin.version} if plugin.version else {}),
         "note": "",
         "install_supported": False,
         "installed": True,

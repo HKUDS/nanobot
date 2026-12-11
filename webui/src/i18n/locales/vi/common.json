@@ -1357,9 +1357,14 @@
       "emptyPluginsHint": "Thêm plugin vào thư mục plugins của không gian làm việc để bật tại đây",
       "pluginPermissions": "Quyền đã khai báo",
       "pluginServers": "Máy chủ MCP",
-      "pluginTrustNotice": "Plugin chạy với quyền hệ điều hành của nanobot. Các quyền đã khai báo không cô lập plugin.",
       "pluginDetails": "Agent Plugin",
-      "pluginDisabled": "Agent Plugin đã tắt"
+      "pluginDisabled": "Agent Plugin đã tắt",
+      "pluginTabs": "Các mục Agent Plugin",
+      "pluginSkills": "Kỹ năng",
+      "pluginSkillCount": "Gồm {{count}} mục",
+      "searchPluginSkills": "Tìm kiếm kỹ năng",
+      "noMatchingPluginSkills": "Không có kỹ năng phù hợp",
+      "viewAllSkills": "Xem tất cả"
     },
     "channels": {
       "help": "Trợ giúp",

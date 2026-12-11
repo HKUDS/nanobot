@@ -49,6 +49,14 @@ class _SkillCacheEntry:
 _SKILL_CACHE: dict[tuple[Path, Path], _SkillCacheEntry] = {}
 
 
+@dataclass(frozen=True, slots=True)
+class AgentPluginSkillSummary:
+    """Metadata for a valid skill discovered inside an Agent Plugin."""
+
+    name: str
+    description: str
+
+
 @dataclass(frozen=True)
 class AgentPlugin:
     """A validated, locally installed Agent Plugins v1 package."""
@@ -62,6 +70,8 @@ class AgentPlugin:
     accent_color: str | None
     logo: str | None
     permissions: tuple[str, ...]
+    version: str = ""
+    skills: tuple[AgentPluginSkillSummary, ...] = ()
     mcp_servers: tuple[str, ...] = ()
     enabled: bool = False
 
@@ -238,6 +248,7 @@ def _load_manifest(plugin_root: Path) -> AgentPlugin | None:
         accent_color=_accent_color(nanobot.get("accentColor")),
         logo=_plugin_logo(nanobot.get("logo"), plugin_root),
         permissions=_string_tuple(nanobot.get("permissions")),
+        version=_string(payload.get("version")),
     )
 
 
@@ -273,11 +284,26 @@ def discover_agent_plugins(workspace: Path) -> list[AgentPlugin]:
     return [
         replace(
             plugin,
+            skills=_plugin_skill_summaries(plugin),
             mcp_servers=tuple(sorted(_plugin_mcp_servers(workspace, plugin))),
             enabled=_enabled(workspace, plugin),
         )
         for plugin in _installed_plugins(workspace)
     ]
+
+
+def _plugin_skill_summaries(plugin: AgentPlugin) -> tuple[AgentPluginSkillSummary, ...]:
+    summaries: list[AgentPluginSkillSummary] = []
+    for name, path in _plugin_skill_files(plugin.name, plugin.root):
+        try:
+            content = path.read_text(encoding="utf-8").replace("\r\n", "\n").replace("\r", "\n")
+        except (OSError, UnicodeError):
+            continue
+        metadata = parse_skill_metadata(content)
+        if metadata is None or not valid_skill_metadata(metadata, name):
+            continue
+        summaries.append(AgentPluginSkillSummary(name=name, description=_string(metadata.get("description"))))
+    return tuple(summaries)
 
 
 def set_agent_plugin_enabled(workspace: Path, name: str, enabled: bool) -> None:

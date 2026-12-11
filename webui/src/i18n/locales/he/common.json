@@ -1357,9 +1357,14 @@
       "emptyPluginsHint": "כדי להפעיל כאן תוסף יש להוסיף אותו לתיקיית התוספים בסביבת העבודה",
       "pluginPermissions": "הרשאות מוצהרות",
       "pluginServers": "שרתי MCP",
-      "pluginTrustNotice": "התוספים פועלים עם ההרשאות של nanobot במערכת ההפעלה. רשימת ההרשאות המוצהרות אינה מבודדת אותם ואינה אוכפת מגבלות על פעולתם.",
       "pluginDetails": "תוסף לסוכן",
-      "pluginDisabled": "תוסף הסוכן מושבת"
+      "pluginDisabled": "תוסף הסוכן מושבת",
+      "pluginTabs": "חלקי תוסף הסוכן",
+      "pluginSkills": "מיומנויות",
+      "pluginSkillCount": "{{count}} כלולות",
+      "searchPluginSkills": "חיפוש מיומנויות",
+      "noMatchingPluginSkills": "אין מיומנויות שתואמות לחיפוש זה",
+      "viewAllSkills": "הצגת הכול"
     },
     "channels": {
       "loading": "טוען ערוצים",

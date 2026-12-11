@@ -1357,9 +1357,14 @@
       "emptyPluginsHint": "将插件添加到工作区的 plugins 目录，即可在此启用",
       "pluginPermissions": "声明的权限",
       "pluginServers": "MCP 服务器",
-      "pluginTrustNotice": "插件以 nanobot 的操作系统权限运行；声明的权限不会隔离插件。",
       "pluginDetails": "Agent 插件",
-      "pluginDisabled": "Agent 插件已禁用"
+      "pluginDisabled": "Agent 插件已禁用",
+      "pluginTabs": "Agent 插件分区",
+      "pluginSkills": "技能",
+      "pluginSkillCount": "包含 {{count}} 个",
+      "searchPluginSkills": "搜索技能",
+      "noMatchingPluginSkills": "没有匹配的技能",
+      "viewAllSkills": "查看全部"
     },
     "channels": {
       "loading": "正在加载聊天平台",

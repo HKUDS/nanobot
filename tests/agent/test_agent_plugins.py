@@ -138,6 +138,9 @@ def test_plugin_skills_discovery_manifests_and_logos(
         except OSError:
             pass
 
+        discovered = discover_agent_plugins(contained_ws)
+        assert [(s.name, s.description) for s in discovered[0].skills] == [("direct", "Plugin skill.")]
+
         set_agent_plugin_enabled(contained_ws, "demo", True)
         assert _loaded_skills(contained_ws) == ["direct"]
 

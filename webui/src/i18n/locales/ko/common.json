@@ -1357,9 +1357,14 @@
       "emptyPluginsHint": "워크스페이스의 plugins 디렉터리에 플러그인을 추가하면 여기에서 활성화할 수 있습니다",
       "pluginPermissions": "선언된 권한",
       "pluginServers": "MCP 서버",
-      "pluginTrustNotice": "플러그인은 nanobot의 운영체제 권한으로 실행됩니다. 선언된 권한은 플러그인을 격리하지 않습니다.",
       "pluginDetails": "Agent 플러그인",
-      "pluginDisabled": "Agent 플러그인이 비활성화됨"
+      "pluginDisabled": "Agent 플러그인이 비활성화됨",
+      "pluginTabs": "Agent 플러그인 섹션",
+      "pluginSkills": "스킬",
+      "pluginSkillCount": "{{count}}개 포함",
+      "searchPluginSkills": "스킬 검색",
+      "noMatchingPluginSkills": "일치하는 스킬이 없습니다",
+      "viewAllSkills": "모두 보기"
     },
     "channels": {
       "help": "도움말",

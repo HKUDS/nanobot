@@ -1347,6 +1347,11 @@ export interface McpServerIcon {
   theme?: "light" | "dark";
 }
 
+export interface AgentPluginSkillInfo {
+  name: string;
+  description: string;
+}
+
 export interface McpPresetInfo {
   icons?: McpServerIcon[];
   name: string;
@@ -1359,6 +1364,10 @@ export interface McpPresetInfo {
   use_proxy?: boolean;
   proxy_apply_status?: "applying" | "applied" | "failed";
   requires: string;
+  permissions?: string[];
+  plugin_skills?: AgentPluginSkillInfo[];
+  plugin_servers?: string[];
+  version?: string;
   note: string;
   install_supported: boolean;
   installed: boolean;
