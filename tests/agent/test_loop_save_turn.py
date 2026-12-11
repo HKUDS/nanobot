@@ -1583,3 +1583,75 @@ async def test_stop_during_committed_goal_checkpoint_settles_queued_command(
         loop.stop()
         await asyncio.wait_for(asyncio.gather(bus_task, return_exceptions=True), 5)
         await loop.aclose()
+
+
+@pytest.mark.asyncio
+async def test_explicit_skill_expansion_aligned_across_user_resumed_system_and_continuation_turns(
+    tmp_path: Path,
+) -> None:
+    skill_dir = tmp_path / "skills" / "review"
+    skill_dir.mkdir(parents=True)
+    (skill_dir / "SKILL.md").write_text(
+        "---\nname: review\ndescription: Review changes.\n---\n\n"
+        "# Review workflow\n\nFollow the unique review checklist.",
+        encoding="utf-8",
+    )
+    loop = _make_full_loop(tmp_path)
+    loop.provider.can_resume_conversation_state.return_value = True
+    captured_requests: list[tuple[list[dict], ProviderConversationState | None]] = []
+
+    async def capture_provider(*, messages, provider_context=None, **_kwargs):
+        state = provider_context.conversation_state if provider_context is not None else None
+        captured_requests.append((messages, state))
+        return LLMResponse(content="ok", provider_state=_provider_state())
+
+    loop.provider.chat_stream_with_retry = AsyncMock(side_effect=capture_provider)
+    try:
+        # 1. Resumed user turn expands explicit $skill once in both transcript and provider_state
+        session = await loop.sessions.state.get_replay("websocket:chat-skill")
+        session.provider_state = _provider_state()
+        await loop.sessions.state.finish_turn(session)
+
+        await loop._process_message(
+            InboundMessage("websocket", "user", "chat-skill", "Run $review on this diff")
+        )
+        user_messages, user_state = captured_requests[-1]
+        assert user_state is not None and len(user_state.pending_messages) == 1
+        for content in (user_messages[-1]["content"], user_state.pending_messages[0]["content"]):
+            assert content.count("### Skill: review") == 1
+            assert "Follow the unique review checklist." in content
+
+        # 2. System/subagent turn mentioning $skill never injects user-turn skill instructions
+        await save_completed_subagent(loop, "sub-skill", "websocket:chat-skill")
+        await loop._process_message(
+            InboundMessage(
+                channel="system",
+                sender_id="subagent",
+                chat_id="websocket:chat-skill",
+                content="Subagent inspected $review variable in script.",
+                session_key_override="websocket:chat-skill",
+                require_existing_session=True,
+                metadata={"subagent_task_id": "sub-skill"},
+            )
+        )
+        sys_messages, sys_state = captured_requests[-1]
+        assert sys_state is not None and len(sys_state.pending_messages) == 1
+        assert "[Active Skills" not in sys_messages[-1]["content"]
+        assert "[Active Skills" not in sys_state.pending_messages[0]["content"]
+
+        # 3. Internal continuation turn mentioning $skill never injects skill instructions
+        await loop._process_message(
+            InboundMessage(
+                channel="websocket",
+                sender_id="user",
+                chat_id="chat-skill",
+                content="Continue checking $review state.",
+                metadata={INTERNAL_CONTINUATION_META: True},
+            )
+        )
+        cont_messages, cont_state = captured_requests[-1]
+        assert cont_state is not None and len(cont_state.pending_messages) == 1
+        assert "[Active Skills" not in cont_messages[-1]["content"]
+        assert "[Active Skills" not in cont_state.pending_messages[0]["content"]
+    finally:
+        await loop.aclose()

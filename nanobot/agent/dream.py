@@ -11,6 +11,7 @@ from nanobot.agent.memory import MemoryStore
 
 if TYPE_CHECKING:
     from nanobot.agent.loop import AgentLoop
+    from nanobot.utils.llm_runtime import LLMRuntime
 
 
 @dataclass
@@ -29,6 +30,13 @@ async def run_dream(loop: AgentLoop, *, commit_prefix: str) -> DreamResult:
     async def silent(*_args: Any, **_kwargs: Any) -> None:
         pass
 
+    async def log_admitted_runtime(admitted: LLMRuntime) -> None:
+        logger.info(
+            "Dream run using model={} (preset={})",
+            admitted.model,
+            admitted.model_preset or "default",
+        )
+
     async with store.dream_lock:
         try:
             history = store.build_dream_prompt()
@@ -42,6 +50,7 @@ async def run_dream(loop: AgentLoop, *, commit_prefix: str) -> DreamResult:
                     tools=store.build_dream_tools(),
                     on_progress=silent,
                     runtime=loop.dream_runtime(),
+                    on_runtime_admitted=log_admitted_runtime,
                 )
                 if MemoryStore.dream_run_completed(response):
                     store.set_last_dream_cursor(last_cursor)

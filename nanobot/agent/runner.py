@@ -108,7 +108,7 @@ class AgentCheckpoint(AgentCheckpointState):
 
 ContinuationCallback = Callable[[], Awaitable[str | None]]
 CheckpointCallback = Callable[[AgentCheckpoint], Awaitable[None]]
-InjectionCallback = Callable[[], Awaitable[Iterable[Any] | None]]
+InjectionCallback = Callable[[], Awaitable[Iterable[dict[str, Any]] | None]]
 
 _PERSISTED_MODEL_ERROR_PLACEHOLDER = "[Assistant reply unavailable due to model error.]"
 _MAX_EMPTY_RETRIES = 2
@@ -381,17 +381,8 @@ class AgentRunner:
             return []
         injected_messages: list[dict[str, Any]] = []
         for item in items:
-            if item is None:
-                continue
-            if isinstance(item, dict):
-                message_item = cast(dict[str, Any], item)
-                if message_item.get("role") == "user" and "content" in message_item:
-                    if self._has_injection_content(message_item.get("content")):
-                        injected_messages.append(message_item)
-                continue
-            content = getattr(item, "content") if hasattr(item, "content") else str(item)
-            if self._has_injection_content(content):
-                injected_messages.append({"role": "user", "content": content})
+            if item.get("role") == "user" and self._has_injection_content(item.get("content")):
+                injected_messages.append(item)
         return injected_messages
 
     @staticmethod

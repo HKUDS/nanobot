@@ -71,6 +71,7 @@ class TranscriptInput:
     session_summary: SessionSummary | None = None
     runtime_context_blocks: Sequence[RuntimeContextBlock] | None = None
     input_metadata: Mapping[str, Any] | None = None
+    expand_explicit_skills: bool = True
 
     @property
     def message_count(self) -> int:
@@ -312,6 +313,7 @@ class ContextBuilder:
                 runtime_context_blocks=transcript.runtime_context_blocks,
                 include_memory=include_memory,
                 has_cron=has_cron,
+                expand_explicit_skills=transcript.expand_explicit_skills,
             )
             if transcript.input_metadata:
                 current["_meta"] = {**current.get("_meta", {}), **transcript.input_metadata}
@@ -341,17 +343,19 @@ class ContextBuilder:
         runtime_context_blocks: Sequence[RuntimeContextBlock] | None = None,
         include_memory: bool = True,
         has_cron: bool = True,
+        expand_explicit_skills: bool = True,
     ) -> dict[str, Any]:
         """Build only the fresh turn message without merging it into history."""
         content = self.build_user_content(current_message, image_paths=media)
         blocks: list[RuntimeContextBlock] = []
         if current_role == "user":
             blocks.extend(runtime_context_blocks or ())
-            skill_context = self.build_explicit_skill_context(
-                current_message, include_memory=include_memory, has_cron=has_cron,
-            )
-            if skill_context is not None and skill_context not in blocks:
-                blocks.append(skill_context)
+            if expand_explicit_skills and "$" in current_message:
+                skill_context = self.build_explicit_skill_context(
+                    current_message, include_memory=include_memory, has_cron=has_cron,
+                )
+                if skill_context is not None and skill_context not in blocks:
+                    blocks.append(skill_context)
         merged, runtime_context_meta = append_runtime_context(content, blocks)
         current: dict[str, Any] = {"role": current_role, "content": merged}
         if current_role == "user" and runtime_context_meta is not None:
