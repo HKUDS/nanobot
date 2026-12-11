@@ -8,6 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { motion } from "motion/react";
 import {
   ChevronDown,
   ChevronRight,
@@ -20,7 +21,8 @@ import {
 import { useTranslation } from "react-i18next";
 import { DisclosureContent } from "@/components/ui/disclosure";
 import { LoadingRing } from "@/components/ui/loading-ring";
-import { BlurMorph, MorphCopyIcon } from "@/components/ui/motion-primitives";
+import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
+import { BlurMorph, MorphCopyIcon, ShakeBox, useMotionAllowed } from "@/components/ui/motion-primitives";
 
 import { AttachmentTile } from "@/components/AttachmentTile";
 import { CodeBlock } from "@/components/CodeBlock";
@@ -303,10 +305,15 @@ export function MessageBubble({
     () => mergeMcpMentionPresets(mcpPresets, message.mcpPresets),
     [mcpPresets, message.mcpPresets],
   );
+  const motionAllowed = useMotionAllowed();
+  const [launchedLive] = useState(
+    () => message.role === "user" && message.deliveryStatus === "sending",
+  );
   const { edgeState, completeSeal } = usePendingEdgeState(
     message.id,
     message.role === "user" ? message.processingStatus : undefined,
     temporary || message.role !== "user",
+    message.role === "user" ? message.deliveryStatus : undefined,
   );
 
   if (message.kind === "turn_stopped") {
@@ -349,8 +356,9 @@ export function MessageBubble({
     const isFailed = message.deliveryStatus === "failed";
     const processingStatus = message.processingStatus;
     const showProcessingStatus = !temporary && processingStatus === "pending";
-    const mediaEdgeState: PendingEdgeState = showTextBubble ? "solid" : edgeState;
-    const mediaSealEnd = showTextBubble ? undefined : completeSeal;
+    const showDashedSurface = showProcessingStatus || (!temporary && isSending);
+    const mediaEdgeState: PendingEdgeState = edgeState;
+    const mediaSealEnd = completeSeal;
     const userMedia = message.images?.length
       ? <ImageGallery images={media} align="right" size="compact" edgeState={mediaEdgeState} onSealEnd={mediaSealEnd} />
       : media.length ? <MessageMedia media={media} align="right" pending={isSending} edgeState={mediaEdgeState} onSealEnd={mediaSealEnd} /> : null;
@@ -385,17 +393,15 @@ export function MessageBubble({
         />
       </>
     );
-    return (
-      <div className="group relative ml-auto flex w-fit max-w-[min(85%,36rem)] flex-col items-end gap-1.5">
+    const userStackClassName = cn(
+      "group relative ml-auto flex w-fit max-w-[min(85%,36rem)] flex-col items-end gap-1.5",
+      launchedLive && motionAllowed && "origin-bottom-right",
+    );
+    const userStackChildren = (
+      <>
         {!showTextBubble ? contextMenu : null}
         {!showTextBubble ? sendingIndicator : null}
-        {userMedia ? (
-          !showTextBubble ? (
-            <div className={cn("transition-opacity duration-200 ease-out motion-reduce:transition-none", isSending && "opacity-65")}>
-              {userMedia}
-            </div>
-          ) : userMedia
-        ) : null}
+        {userMedia}
         {quotedContext ? (
           <UserQuotedContext
             text={quotedContext}
@@ -412,9 +418,7 @@ export function MessageBubble({
             bodyClassName={cn(
               "ml-auto w-fit text-left text-reading whitespace-pre-wrap [overflow-wrap:anywhere]",
               temporary ? "border border-dashed border-muted-foreground/40 bg-transparent" : "user-message-surface bg-secondary/70",
-              showProcessingStatus && "user-message-surface-dashed",
-              "transition-opacity duration-200 ease-out motion-reduce:transition-none",
-              isSending && "opacity-65",
+              showDashedSurface && "user-message-surface-dashed",
             )}
             edgeState={edgeState}
             onSealEnd={completeSeal}
@@ -434,14 +438,28 @@ export function MessageBubble({
           </span>
         ) : null}
         {isFailed ? (
-            <div className="flex min-h-6 items-center justify-end gap-1.5 text-muted-foreground">
-              <UserDeliveryStatus
-                status={message.deliveryStatus}
-                errorKind={message.deliveryErrorKind}
-                errorDetail={message.deliveryErrorDetail}
-              />
-            </div>
+          <ShakeBox trigger={isFailed} className="flex min-h-6 items-center justify-end gap-1.5 text-muted-foreground">
+            <UserDeliveryStatus
+              status={message.deliveryStatus}
+              errorKind={message.deliveryErrorKind}
+              errorDetail={message.deliveryErrorDetail}
+            />
+          </ShakeBox>
         ) : null}
+      </>
+    );
+    return launchedLive && motionAllowed ? (
+      <motion.div
+        initial={{ opacity: 0, y: 14, scale: 0.965 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={MOTION_SPRINGS.smooth}
+        className={userStackClassName}
+      >
+        {userStackChildren}
+      </motion.div>
+    ) : (
+      <div className={userStackClassName}>
+        {userStackChildren}
       </div>
     );
   }

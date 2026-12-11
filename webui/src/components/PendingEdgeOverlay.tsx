@@ -1,7 +1,7 @@
 import "./pending-edge-overlay.css";
 
 import { useCallback, useEffect, useState } from "react";
-import type { InputProcessingStatus } from "@/lib/types";
+import type { InputProcessingStatus, MessageDeliveryStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export type PendingEdgeState = "solid" | "pending" | "sealing";
@@ -19,33 +19,54 @@ export function usePendingEdgeState(
   messageId: string,
   processingStatus: InputProcessingStatus | undefined,
   disabled: boolean,
+  deliveryStatus?: MessageDeliveryStatus,
 ): { edgeState: PendingEdgeState; completeSeal: () => void } {
   const [tracked, setTracked] = useState<{
     id: string;
     status: InputProcessingStatus | undefined;
+    delivery: MessageDeliveryStatus | undefined;
     sealing: boolean;
   }>({
     id: messageId,
     status: processingStatus,
+    delivery: deliveryStatus,
     sealing: false,
   });
 
-  if (tracked.id !== messageId || tracked.status !== processingStatus) {
+  if (
+    tracked.id !== messageId ||
+    tracked.status !== processingStatus ||
+    tracked.delivery !== deliveryStatus
+  ) {
+    const consumedFromPending =
+      tracked.status === "pending" && processingStatus === "consumed";
+    const acceptedFromSending =
+      tracked.delivery === "sending" &&
+      deliveryStatus === "accepted" &&
+      processingStatus !== "pending";
+    const continuingSeal =
+      tracked.sealing &&
+      processingStatus !== "pending" &&
+      deliveryStatus !== "sending" &&
+      deliveryStatus !== "failed" &&
+      !(tracked.status === "pending" && processingStatus === undefined);
     const shouldSeal =
       !disabled &&
       tracked.id === messageId &&
-      ((tracked.status === "pending" && processingStatus === "consumed") ||
-        (tracked.sealing && processingStatus === undefined));
+      (consumedFromPending || acceptedFromSending || continuingSeal);
     setTracked({
       id: messageId,
       status: processingStatus,
+      delivery: deliveryStatus,
       sealing: shouldSeal,
     });
   }
 
+  const isPending =
+    deliveryStatus === "sending" || processingStatus === "pending";
   const edgeState: PendingEdgeState = disabled
     ? "solid"
-    : processingStatus === "pending"
+    : isPending
       ? "pending"
       : tracked.sealing
         ? "sealing"

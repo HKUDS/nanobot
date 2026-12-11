@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { ImageIcon } from "@/icons";
 import { useTranslation } from "react-i18next";
 
@@ -73,7 +73,7 @@ export function ImageGallery({ images, align = "left", size = "large", edgeState
         const image = visible[position];
         const remaining = images.length - visible.length;
         const overflow = position === visible.length - 1 && remaining > 0;
-        return <ImageThumbnail key={`${image.url ?? image.name}-${position}`}
+        return <ImageThumbnail key={position}
           image={image} size={size} frame={frame} edgeState={edgeState}
           onSealEnd={position === 0 ? onSealEnd : undefined}
           onLoad={(value) => { if (image.url) remember(image.url, value); }}
@@ -107,7 +107,48 @@ export function ImageThumbnail({ image, size = "large", frame, onOpen, label, ov
   onError?: () => void;
 }) {
   const { t } = useTranslation();
-  const [failed, setFailed] = useState(false);
+  const [displayedUrl, setDisplayedUrl] = useState(image.url);
+  const [failedUrl, setFailedUrl] = useState<string | undefined>(undefined);
+  const onLoadRef = useRef(onLoad);
+  onLoadRef.current = onLoad;
+
+  const canPredecodeSwap =
+    Boolean(displayedUrl) &&
+    Boolean(image.url) &&
+    displayedUrl !== image.url &&
+    (displayedUrl!.startsWith("data:") || displayedUrl!.startsWith("blob:")) &&
+    typeof Image !== "undefined" &&
+    typeof Image.prototype?.decode === "function";
+
+  if (!canPredecodeSwap && displayedUrl !== image.url) {
+    setDisplayedUrl(image.url);
+  }
+
+  useEffect(() => {
+    const targetUrl = image.url;
+    if (!canPredecodeSwap || !targetUrl) return;
+    let active = true;
+    const preload = new Image();
+    preload.src = targetUrl;
+    preload.decode().then(
+      () => {
+        if (!active) return;
+        if (preload.naturalWidth > 0 && preload.naturalHeight > 0) {
+          onLoadRef.current?.({ width: preload.naturalWidth, height: preload.naturalHeight });
+        }
+        setDisplayedUrl(targetUrl);
+      },
+      () => {
+        if (active) setDisplayedUrl(targetUrl);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [canPredecodeSwap, image.url]);
+
+  const activeUrl = canPredecodeSwap ? displayedUrl : image.url;
+  const failed = Boolean(activeUrl) && failedUrl === activeUrl;
   const classes = cn(
     "relative block max-w-full shrink-0 overflow-hidden rounded-control bg-muted/25",
     edgeState === "solid" && "ring-1 ring-inset ring-border/60",
@@ -117,14 +158,14 @@ export function ImageThumbnail({ image, size = "large", frame, onOpen, label, ov
   const style: CSSProperties | undefined = frame ? { ...frame, position: "absolute" } : undefined;
   const unavailable = t("message.attachmentUnavailable");
   const edgeOverlay = <PendingEdgeOverlay state={edgeState} solidTone="media" onSealEnd={onSealEnd} />;
-  const intrinsic = frame ? undefined : signedImageDimensions(image.url);
-  const content = image.url && !failed ? <img src={image.url} alt={image.name ?? ""} width={intrinsic?.width} height={intrinsic?.height}
-    loading="lazy" decoding="async" draggable={false}
+  const intrinsic = frame ? undefined : signedImageDimensions(image.url) ?? signedImageDimensions(activeUrl);
+  const content = activeUrl && !failed ? <img src={activeUrl} alt={image.name ?? ""} width={intrinsic?.width} height={intrinsic?.height}
+    loading={activeUrl.startsWith("data:") || activeUrl.startsWith("blob:") ? undefined : "lazy"} decoding="async" draggable={false}
     onLoad={(event) => {
       const { naturalWidth, naturalHeight } = event.currentTarget;
       onLoad?.({ width: naturalWidth, height: naturalHeight });
     }}
-    onError={() => { setFailed(true); onError?.(); }}
+    onError={() => { setFailedUrl(activeUrl); onError?.(); }}
     className={cn(
       "block w-full object-contain text-transparent transition-transform duration-200 ease-out motion-safe:group-hover:scale-[1.03]",
       frame ? "h-full" : "h-auto max-h-[22rem]",
@@ -134,7 +175,7 @@ export function ImageThumbnail({ image, size = "large", frame, onOpen, label, ov
       <ImageIcon className="h-4 w-4 shrink-0" aria-hidden />
       <span className="min-w-0 truncate">{unavailable}</span>
     </span>;
-  if (!onOpen || ((!image.url || failed) && !overlay)) return <span id={image.referenceId} tabIndex={image.referenceId ? -1 : undefined} className={classes} style={style}>{content}{edgeOverlay}</span>;
+  if (!onOpen || ((!activeUrl || failed) && !overlay)) return <span id={image.referenceId} tabIndex={image.referenceId ? -1 : undefined} className={classes} style={style}>{content}{edgeOverlay}</span>;
   return <button id={image.referenceId} type="button" onClick={onOpen} style={style}
     aria-label={label ?? (image.name ? `${t("lightbox.open")}: ${image.name}` : t("lightbox.open"))}
     className={cn(classes, "group cursor-zoom-in p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background")}>

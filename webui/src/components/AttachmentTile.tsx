@@ -34,7 +34,7 @@ export function AttachmentTile({ attachment, className, inline = false, variant 
   if (attachment.kind === "image" && hasUrl && !failed) {
     return (
       <span className={cn("not-prose my-3 block max-w-full", className)}>
-        <ImageThumbnail key={attachment.url} image={attachment}
+        <ImageThumbnail image={attachment}
           size={variant === "compact" ? "compact" : "large"} edgeState={edgeState} onSealEnd={onSealEnd}
           onOpen={() => setImageOpen(true)} onError={() => setFailedUrl(attachment.url)} />
         <ImageLightbox images={[attachment]} index={imageOpen ? 0 : null}

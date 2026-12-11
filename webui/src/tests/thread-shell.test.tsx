@@ -947,6 +947,83 @@ describe("ThreadShell", () => {
     expect(new ComposerDraftStore().get("new:chat", true)).toBeUndefined();
   });
 
+  it("clears the composer immediately on attachment send, recalls failed uploads when empty, and offers toast retry when a new draft is started", async () => {
+    let finishFirstUpload!: () => void;
+    let failFirstUpload!: (error: Error) => void;
+    const client = {
+      ...makeClient(),
+      sendAttachments: vi.fn(() => new Promise<void>((resolve, reject) => {
+        finishFirstUpload = resolve;
+        failFirstUpload = reject;
+      })),
+    };
+    const store = new ComposerDraftStore();
+    store.set("websocket:active-attach", {
+      text: "inspect this clip",
+      sessionMentions: [],
+      quotedContext: null,
+      attachments: [{ path: "/project/demo.mp4", name: "demo.mp4", size: 12, mime: "video/mp4", kind: "video", url: "" }],
+    });
+    render(wrap(client, (
+      <ThreadShell
+        session={session("active-attach")}
+        title="Attachment handoff"
+        draftStore={store}
+        onToggleSidebar={() => {}}
+      />
+    )));
+    await screen.findByTestId("composer-chip");
+    expect(screen.getByRole("textbox")).toHaveValue("inspect this clip");
+
+    // 1. At t=0 on Send, composer clears immediately and stays unlocked while upload is pending.
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(client.sendAttachments).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("textbox")).toHaveValue("");
+    expect(screen.getByRole("textbox")).not.toBeDisabled();
+    expect(screen.queryByTestId("composer-chip")).not.toBeInTheDocument();
+    expect(screen.getByText("inspect this clip")).toBeVisible();
+
+    // 2. Upload failure while composer is empty recalls the single copy back into the composer.
+    await act(async () => {
+      failFirstUpload(new Error("upload interrupted"));
+    });
+    await waitFor(() => expect(screen.getByRole("textbox")).toHaveValue("inspect this clip"));
+    expect(within(await screen.findByTestId("composer-chip")).getByRole("button", { name: "demo.mp4" })).toBeVisible();
+    // Recalled out of the thread so there is never a duplicate failed bubble alongside the composer draft.
+    expect(screen.queryAllByText("inspect this clip")).toHaveLength(1);
+    expect(screen.getByRole("alert")).toHaveTextContent("upload interrupted");
+
+    // 3. Re-send, then start typing a new draft in the composer before the upload fails.
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(client.sendAttachments).toHaveBeenCalledTimes(2);
+    const nextInput = screen.getByRole("textbox");
+    expect(nextInput).toHaveValue("");
+    fireEvent.change(nextInput, { target: { value: "follow-up question in progress" } });
+
+    const secondTurnId = (client.sendAttachments.mock.calls[1] as unknown[])[3] as { turnId: string };
+    await act(async () => {
+      client._emitError({
+        kind: "turn_rejected",
+        detail: "attachment_rejected",
+        reason: "temporary 503",
+        chatId: "active-attach",
+        turnId: secondTurnId.turnId,
+      });
+      failFirstUpload(new Error("temporary 503"));
+    });
+    // New composer draft is preserved untouched; failed bubble stays in thread and Toast offers Retry.
+    expect(screen.getByRole("textbox")).toHaveValue("follow-up question in progress");
+    expect(screen.queryByTestId("composer-chip")).not.toBeInTheDocument();
+    const retryBtn = await screen.findByRole("button", { name: "Retry" });
+
+    fireEvent.click(retryBtn);
+    expect(client.sendAttachments).toHaveBeenCalledTimes(3);
+    expect(screen.getByRole("textbox")).toHaveValue("follow-up question in progress");
+    await act(async () => {
+      finishFirstUpload();
+    });
+  });
+
   it("persists regular and new-topic drafts across reloads while excluding temporary chats and scoping quotes per session", async () => {
     for (const temporary of [false, true]) {
       const client = makeClient();

@@ -300,7 +300,12 @@ export class ThreadTranscript {
       for (const id of unit.rows) this.byRow.delete(id);
       for (const key of unit.sources) this.bySource.delete(key);
     }
-    for (const row of this.messages) if (row.role === "user" && row.turnId === turn) this.registerInput(row, false);
+    let hasTurnRow = false;
+    for (const row of this.messages) if (row.role === "user" && row.turnId === turn) {
+      hasTurnRow = true;
+      this.registerInput(row, false);
+    }
+    if (!hasTurnRow) this.knownTurns.delete(turn);
   }
 
   registerInput(row: UIMessage, received = true): void {
