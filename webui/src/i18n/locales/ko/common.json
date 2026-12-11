@@ -773,6 +773,7 @@
       "about": "정보",
       "capabilities": "기능",
       "overview": "개요",
+      "usage": "사용량",
       "appearance": "외관",
       "notifications": "알림",
       "models": "모델",
@@ -1022,7 +1023,41 @@
         "system": "보조 호출"
       },
       "failedRequests": "실패 {{count}}회",
-      "estimatedShare": "토큰의 {{percent}}가 추정치"
+      "estimatedShare": "토큰의 {{percent}}가 추정치",
+      "modeSwitcher": "토큰 활동 보기",
+      "modes": {
+        "daily": "일간",
+        "weekly": "주간"
+      },
+      "thisWeek": "이번 주",
+      "weeklyTrend": "주간 토큰 활동",
+      "intensityLess": "적음",
+      "intensityMore": "많음",
+      "avgShort": "평균 {{value}}",
+      "weekOverWeek": "전주 대비",
+      "activeDaysLabel": "활동 일수",
+      "peakDayLabel": "일일 최고치",
+      "peakDayValue": "최고 {{peak}}",
+      "modelsArenaTitle": "모델 및 추이",
+      "modelRankingTitle": "자주 쓰는 모델",
+      "throughputLabel": "출력 속도",
+      "ttftLabel": "첫 토큰 지연 시간",
+      "cacheShort": "캐시",
+      "requestsShort": "{{count}}회",
+      "kpiDailyAndYear": "일 평균 {{daily}}, 연간 {{year}}",
+      "cacheSavedSummary": "캐시에서 {{tokens}} 재사용",
+      "cacheNotObserved": "제공자 미보고",
+      "requestsMeta": "성공률 {{rate}}, 최고 {{peak}}",
+      "volume30d": "30일 사용량",
+      "dailyAverageLabel": "일평균",
+      "breakdownSwitcher": "30일 분류 보기",
+      "breakdownModes": {
+        "models": "모델별",
+        "cache": "캐시 및 출력"
+      },
+      "mostUsedBadge": "최다 사용",
+      "showMoreModels": "모델 {{count}}개 더 보기",
+      "showFewerModels": "접기"
     },
     "providers": {
       "manageProviders": "제공업체 관리",

@@ -773,6 +773,7 @@
       "about": "À propos",
       "capabilities": "Fonctionnalités",
       "overview": "Vue d’ensemble",
+      "usage": "Utilisation",
       "appearance": "Apparence",
       "notifications": "Notifications",
       "models": "Modèles",
@@ -1022,7 +1023,41 @@
         "system": "Appels auxiliaires"
       },
       "failedRequests": "{{count}} échecs",
-      "estimatedShare": "{{percent}} des tokens sont estimés"
+      "estimatedShare": "{{percent}} des tokens sont estimés",
+      "modeSwitcher": "Vue d'activité des tokens",
+      "modes": {
+        "daily": "Jour",
+        "weekly": "Semaine"
+      },
+      "thisWeek": "Cette semaine",
+      "weeklyTrend": "Activité hebdomadaire",
+      "intensityLess": "Moins",
+      "intensityMore": "Plus",
+      "avgShort": "Moy. {{value}}",
+      "weekOverWeek": "vs sem. préc.",
+      "activeDaysLabel": "Jours actifs",
+      "peakDayLabel": "Pic journalier",
+      "peakDayValue": "Pic {{peak}}",
+      "modelsArenaTitle": "Modèles et tendances",
+      "modelRankingTitle": "Modèles favoris",
+      "throughputLabel": "Débit de sortie",
+      "ttftLabel": "Temps avant premier token",
+      "cacheShort": "Cache",
+      "requestsShort": "{{count}} req",
+      "kpiDailyAndYear": "{{daily}}/j, {{year}} sur 12 mois",
+      "cacheSavedSummary": "{{tokens}} servis du cache",
+      "cacheNotObserved": "Non communiqué par le fournisseur",
+      "requestsMeta": "{{rate}} réussies, Pic {{peak}}",
+      "volume30d": "Volume sur 30 jours",
+      "dailyAverageLabel": "Moy. / jour",
+      "breakdownSwitcher": "Vue de répartition sur 30 jours",
+      "breakdownModes": {
+        "models": "Par modèle",
+        "cache": "Cache et sortie"
+      },
+      "mostUsedBadge": "Le plus utilisé",
+      "showMoreModels": "Afficher {{count}} autres modèles",
+      "showFewerModels": "Afficher moins"
     },
     "providers": {
       "manageProviders": "Gérer les fournisseurs",

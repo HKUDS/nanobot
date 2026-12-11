@@ -417,5 +417,22 @@ describe("Settings overview and appearance", () => {
     };
     renderSettingsView({ initialSection: "overview", initialSettings: tzPayload });
     expect(screen.getByLabelText(/2026-06-03: 1,500 tokens, 2 requests/)).toBeInTheDocument();
+
+    // Clicking View details from Settings Overview opens the dedicated Usage studio section.
+    resetOverviewView();
+    const studioMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/settings") return jsonResponse(usagePayload);
+      if (url.startsWith("/api/settings/usage")) return jsonResponse(usagePayload.usage);
+      return jsonResponse({});
+    });
+    vi.stubGlobal("fetch", studioMock);
+    renderSettingsView({ initialSection: "overview", initialSettings: usagePayload, showSidebar: true });
+    fireEvent.click(screen.getByRole("button", { name: "View details" }));
+    expect(await screen.findByTestId("token-usage-page")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Usage" })).toHaveAttribute("aria-current", "page");
+    await waitFor(() => {
+      expect(studioMock.mock.calls.some(([input]) => String(input) === "/api/settings/usage?details=true")).toBe(true);
+    });
   });
 });

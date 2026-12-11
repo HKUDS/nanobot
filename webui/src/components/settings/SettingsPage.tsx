@@ -30,6 +30,7 @@ import {
 import { providerFormFromRow } from "@/components/settings/models/providerForm";
 import { AboutSettings, AppearanceSettings, OverviewSettings } from "@/components/settings/overview/OverviewSettings";
 import { TokenUsageOverview } from "@/components/settings/TokenUsageOverview";
+import { TokenUsagePage } from "@/components/settings/TokenUsagePage";
 import { NotificationSettings } from "@/components/settings/notifications/NotificationSettings";
 import { standaloneSectionTitle } from "@/components/settings/SettingsSidebar";
 import { GatewaySettingsSidebar } from "@/components/settings/GatewaySettingsSidebar";
@@ -315,9 +316,17 @@ export function SettingsPage({
             settings={settings}
             showBrandLogos={localPrefs.brandLogos}
             onSelectSection={selectSection}
-            usageCard={<TokenUsageOverview initialUsage={settings.usage} timeZone={settings.agent.timezone} />}
+            usageCard={
+              <TokenUsageOverview
+                initialUsage={settings.usage}
+                timeZone={settings.agent.timezone}
+                onOpenUsagePage={() => selectSection("usage")}
+              />
+            }
           />
         );
+      case "usage":
+        return <TokenUsagePage initialUsage={settings.usage} timeZone={settings.agent.timezone} />;
       case "about":
         return <AboutSettings settings={settings} />;
       case "notifications":

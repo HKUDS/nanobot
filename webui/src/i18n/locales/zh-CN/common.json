@@ -773,6 +773,7 @@
       "about": "关于",
       "capabilities": "功能",
       "overview": "总览",
+      "usage": "用量",
       "appearance": "外观",
       "notifications": "通知",
       "models": "模型",
@@ -1186,7 +1187,7 @@
       "voiceInput": "语音转写"
     },
     "usage": {
-      "shortTitle": "Token 用量",
+      "shortTitle": "Token 活动",
       "viewDetails": "查看详情",
       "cacheHitRate": "缓存命中率",
       "dailyTrend": "每日 Token",
@@ -1216,7 +1217,41 @@
       },
       "systemHelp": "包括内部任务和未标注来源的调用",
       "failedRequests": "{{count}} 次失败",
-      "estimatedShare": "{{percent}} 的 Token 为本地估算"
+      "estimatedShare": "{{percent}} 的 Token 为本地估算",
+      "modeSwitcher": "Token 活动视图",
+      "modes": {
+        "daily": "每天",
+        "weekly": "每周"
+      },
+      "thisWeek": "本周",
+      "weeklyTrend": "每周 Token 活动",
+      "intensityLess": "少",
+      "intensityMore": "多",
+      "avgShort": "均值 {{value}}",
+      "weekOverWeek": "较上周",
+      "activeDaysLabel": "活跃天数",
+      "peakDayLabel": "单日峰值",
+      "peakDayValue": "峰值 {{peak}}",
+      "modelsArenaTitle": "模型与趋势",
+      "modelRankingTitle": "最喜欢的模型",
+      "throughputLabel": "输出速度",
+      "ttftLabel": "首字延迟",
+      "cacheShort": "缓存",
+      "requestsShort": "{{count}} 次请求",
+      "kpiDailyAndYear": "日均 {{daily}}，全年 {{year}}",
+      "cacheSavedSummary": "缓存复用 {{tokens}}",
+      "cacheNotObserved": "提供商未上报缓存",
+      "requestsMeta": "成功率 {{rate}}，峰值 {{peak}}",
+      "volume30d": "近 30 天用量",
+      "dailyAverageLabel": "日均",
+      "breakdownSwitcher": "近 30 天趋势维度",
+      "breakdownModes": {
+        "models": "按模型",
+        "cache": "缓存与输出"
+      },
+      "mostUsedBadge": "最常用",
+      "showMoreModels": "展开其余 {{count}} 个模型",
+      "showFewerModels": "收起"
     },
     "providers": {
       "manageProviders": "管理提供商",

@@ -1,19 +1,40 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TokenUsageCard } from "@/components/settings/TokenUsageCard";
+import { TokenUsageDailyComposition } from "@/components/settings/TokenUsageDailyComposition";
 import { TokenUsageModelTrend } from "@/components/settings/TokenUsageModelTrend";
+import { TokenUsageStudio } from "@/components/settings/TokenUsageStudio";
+import { buildDailyWindow } from "@/components/settings/usage-activity";
 import type { SettingsPayload } from "@/lib/types";
 
 type Usage = NonNullable<SettingsPayload["usage"]>;
 function day(date: string, tokens: number): Usage["days"][number] {
-  return { date, total_tokens: tokens, input_tokens: tokens, output_tokens: 0,
-    cache_read_tokens: 0, cache_write_tokens: 0, cache_read_observed_input_tokens: 0,
-    cache_write_observed_input_tokens: 0, requests: 1 };
+  return {
+    date,
+    total_tokens: tokens,
+    input_tokens: tokens,
+    output_tokens: 0,
+    cache_read_tokens: 0,
+    cache_write_tokens: 0,
+    cache_read_observed_input_tokens: 0,
+    cache_write_observed_input_tokens: 0,
+    requests: 1,
+  };
 }
-function usage(days: Usage["days"]): Usage {
-  return { days, total_tokens: 999999, total_tokens_30d: 999999, total_tokens_365d: 1_500_000,
-    peak_day_tokens: 999999, current_streak_days: 0, longest_streak_days: 0,
-    active_days_30d: 0, requests_30d: 0, updated_at: "2026-09-09T00:00:00Z" };
+function usage(days: Usage["days"], extra: Partial<Usage> = {}): Usage {
+  return {
+    days,
+    total_tokens: 999999,
+    total_tokens_30d: 999999,
+    total_tokens_365d: 1_500_000,
+    peak_day_tokens: 999999,
+    current_streak_days: 0,
+    longest_streak_days: 0,
+    active_days_30d: 0,
+    requests_30d: 0,
+    updated_at: "2026-09-09T00:00:00Z",
+    ...extra,
+  };
 }
 
 describe("Token usage card", () => {
@@ -26,13 +47,67 @@ describe("Token usage card", () => {
     vi.useRealTimers();
   });
 
-  it("renders 30-day totals, cache partitions, read-only legacy breakdown, and dynamic legend entries", () => {
-    const today = { ...day("2026-09-09", 300), input_tokens: 240, output_tokens: 60, cache_read_tokens: 120, cache_read_observed_input_tokens: 180, cache_miss_tokens: 60, cache_unknown_tokens: 60, estimated_tokens: 100,
-      sources: { user: day("2026-09-09", 200) } };
-    render(<TokenUsageCard timeZone="UTC" usage={usage([
-      day("2026-08-10", 9000), day("2026-08-11", 100), today, day("2026-09-10", 9000),
-    ])} />);
+  it("renders activity heatmap, mode switching (Daily/Weekly), daily avg/cache/peak strip, and source breakdown", () => {
+    const today = {
+      ...day("2026-09-09", 300),
+      input_tokens: 240,
+      output_tokens: 60,
+      cache_read_tokens: 120,
+      cache_read_observed_input_tokens: 180,
+      cache_miss_tokens: 60,
+      cache_unknown_tokens: 60,
+      estimated_tokens: 100,
+      sources: { user: day("2026-09-09", 200) },
+    };
+    render(
+      <TokenUsageCard
+        timeZone="UTC"
+        usage={usage(
+          [day("2026-08-10", 9000), day("2026-08-11", 100), today, day("2026-09-10", 9000)],
+          { peak_day_tokens: 9000 },
+        )}
+      />,
+    );
+
     expect(screen.getByLabelText("400 tokens in the last 30 days")).toBeInTheDocument();
+    const heatmapGroup = screen.getByRole("group", { name: "Daily tokens" });
+    const cells = within(heatmapGroup).getAllByRole("img");
+    const activeCells = cells.filter((cell) => cell.tabIndex === 0);
+    expect(activeCells).toHaveLength(3);
+    expect(activeCells[0]).toHaveAccessibleName(/2026-08-10: 9,000 tokens, 1 requests/);
+    expect(activeCells[1]).toHaveAccessibleName(/2026-08-11: 100 tokens, 1 requests/);
+    expect(activeCells[2]).toHaveAccessibleName(/Cached input: 120, Cache write: 0, Cache miss: 60, Unknown status: 60, Output: 60/);
+    expect(screen.getByText("13.3")).toBeInTheDocument();
+    expect(screen.getByText("66.7%")).toBeInTheDocument();
+    expect(screen.getAllByText("50%")).toHaveLength(2);
+    expect(screen.getByText("Unclassified")).toBeInTheDocument();
+
+    // Switch between Daily and Weekly via the Liquid Glass mode capsule.
+    const tabs = screen.getByRole("tablist", { name: "Token activity view" });
+    expect(within(tabs).getAllByRole("tab")).toHaveLength(2);
+    const weeklyTab = within(tabs).getByRole("tab", { name: "Weekly" });
+    fireEvent.click(weeklyTab);
+    expect(weeklyTab).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("group", { name: "Weekly token activity" })).toBeInTheDocument();
+
+    // Keyboard navigation wraps cleanly back to Daily.
+    fireEvent.keyDown(weeklyTab, { key: "ArrowRight" });
+    expect(within(tabs).getByRole("tab", { name: "Daily" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("renders 30-day cache partitions, read-only legacy breakdown, and dynamic legend entries in daily composition", () => {
+    const today = {
+      ...day("2026-09-09", 300),
+      input_tokens: 240,
+      output_tokens: 60,
+      cache_read_tokens: 120,
+      cache_read_observed_input_tokens: 180,
+      cache_miss_tokens: 60,
+      cache_unknown_tokens: 60,
+      estimated_tokens: 100,
+    };
+    const days30 = buildDailyWindow(usage([day("2026-08-11", 100), today]), "2026-09-09", 30);
+    render(<TokenUsageDailyComposition days={days30} />);
     const bars = within(screen.getByRole("group", { name: "Daily tokens" })).getAllByRole("img");
     expect(bars).toHaveLength(30);
     expect(bars.filter((bar) => bar.tabIndex === 0)).toEqual([bars[0], bars[29]]);
@@ -45,8 +120,6 @@ describe("Token usage card", () => {
     expect(segments?.[2]).toHaveStyle({ height: "20%" });
     expect(segments?.[3]).toHaveStyle({ height: "20%" });
     expect(bars[0]).toHaveAccessibleName(/Cache miss: 0, Unknown status: 100/);
-    expect(screen.getAllByText("50%")).toHaveLength(2);
-    expect(screen.getByText("Unclassified")).toBeInTheDocument();
     expect(screen.getByText("13.3")).toBeInTheDocument();
     expect(screen.getByText(/Sep 9/)).toBeInTheDocument();
 
@@ -54,38 +127,64 @@ describe("Token usage card", () => {
       cleanup();
       const output = read === 0 ? 20 : 40;
       const total = read + 100 + output;
-      const partitionToday = { ...day("2026-09-09", total), input_tokens: read + 100, output_tokens: output,
-        cache_read_tokens: read, cache_write_tokens: 100,
-        cache_read_observed_input_tokens: read, cache_write_observed_input_tokens: read + 100,
-        cache_miss_tokens: 0, cache_unknown_tokens: 0 };
-      render(<TokenUsageCard usage={usage([partitionToday])} />);
+      const partitionToday = {
+        ...day("2026-09-09", total),
+        input_tokens: read + 100,
+        output_tokens: output,
+        cache_read_tokens: read,
+        cache_write_tokens: 100,
+        cache_read_observed_input_tokens: read,
+        cache_write_observed_input_tokens: read + 100,
+        cache_miss_tokens: 0,
+        cache_unknown_tokens: 0,
+      };
+      render(<TokenUsageDailyComposition days={buildDailyWindow(usage([partitionToday]), "2026-09-09", 30)} />);
       const bar = within(screen.getByRole("group", { name: "Daily tokens" })).getAllByRole("img")[29];
-      expect(bar, `cached input=${read}`).toHaveAccessibleName(new RegExp(`Cached input: ${read}, Cache write: 100, Cache miss: 0, Unknown status: 0, Output: ${output}`));
+      expect(bar, `cached input=${read}`).toHaveAccessibleName(
+        new RegExp(`Cached input: ${read}, Cache write: 100, Cache miss: 0, Unknown status: 0, Output: ${output}`),
+      );
       const barSegments = Array.from(bar.firstElementChild!.children);
-      const values = [read, 100, output].filter(value => value > 0);
+      const values = [read, 100, output].filter((value) => value > 0);
       expect(barSegments, `cached input=${read}`).toHaveLength(values.length);
-      barSegments.forEach((segment, index) => expect(segment, `cached input=${read} seg=${index}`).toHaveStyle({ height: `${values[index] / total * 100}%` }));
+      barSegments.forEach((segment, index) =>
+        expect(segment, `cached input=${read} seg=${index}`).toHaveStyle({ height: `${(values[index] / total) * 100}%` }),
+      );
     }
 
     cleanup();
-    render(<TokenUsageCard usage={usage([{ ...day("2026-09-09", 240), input_tokens: 200, output_tokens: 40,
-      cache_read_tokens: 100, cache_write_tokens: 100,
-      cache_read_observed_input_tokens: 100, cache_write_observed_input_tokens: 200 }])} />);
+    const legacy = {
+      ...day("2026-09-09", 240),
+      input_tokens: 200,
+      output_tokens: 40,
+      cache_read_tokens: 100,
+      cache_write_tokens: 100,
+      cache_read_observed_input_tokens: 100,
+      cache_write_observed_input_tokens: 200,
+    };
+    render(<TokenUsageDailyComposition days={buildDailyWindow(usage([legacy]), "2026-09-09", 30)} />);
     const legacyBar = within(screen.getByRole("group", { name: "Daily tokens" })).getAllByRole("img")[29];
     expect(legacyBar).toHaveAccessibleName(/Cached input: 100, Cache write: 0, Cache miss: 0, Unknown status: 100, Output: 40/);
     expect(legacyBar.firstElementChild?.children).toHaveLength(3);
-    expect(legacyBar.firstElementChild?.children[1]).toHaveStyle({ height: `${100 / 240 * 100}%` });
+    expect(legacyBar.firstElementChild?.children[1]).toHaveStyle({ height: `${(100 / 240) * 100}%` });
 
     cleanup();
     const legendToday = { ...day("2026-09-09", 1000), cache_read_tokens: 200, cache_read_observed_input_tokens: 400 };
-    const { rerender } = render(<TokenUsageCard usage={usage([legendToday])} />);
+    const { rerender } = render(<TokenUsageDailyComposition days={buildDailyWindow(usage([legendToday]), "2026-09-09", 30)} />);
     expect(screen.getByText("Cached input")).toBeInTheDocument();
     expect(screen.queryByText("Cache write")).not.toBeInTheDocument();
-    rerender(<TokenUsageCard usage={usage([{ ...legendToday, cache_write_tokens: 150, cache_write_observed_input_tokens: 400, cache_miss_tokens: 50, cache_unknown_tokens: 600 }])} />);
+    rerender(
+      <TokenUsageDailyComposition
+        days={buildDailyWindow(
+          usage([{ ...legendToday, cache_write_tokens: 150, cache_write_observed_input_tokens: 400, cache_miss_tokens: 50, cache_unknown_tokens: 600 }]),
+          "2026-09-09",
+          30,
+        )}
+      />,
+    );
     expect(screen.getByText("Cache write")).toBeInTheDocument();
   });
 
-  it("renders empty, unavailable, and locally estimated token usage states", () => {
+  it("renders empty, unavailable, and locally estimated token usage states and opens the studio dialog", () => {
     render(<TokenUsageCard usage={usage([])} />);
     expect(screen.getByRole("status")).toHaveTextContent("No token usage in the last 30 days.");
 
@@ -101,16 +200,106 @@ describe("Token usage card", () => {
     expect(screen.getByText("-")).toBeInTheDocument();
   });
 
+  it("renders 3-card KPI strip, switchable 30-day breakdown, and model leaderboard in TokenUsageStudio", () => {
+    const studioUsage = usage(
+      [
+        {
+          ...day("2026-09-09", 2000),
+          input_tokens: 1600,
+          output_tokens: 400,
+          cache_read_tokens: 1200,
+          cache_read_observed_input_tokens: 1600,
+          sources: { user: day("2026-09-09", 1800), dream: day("2026-09-09", 200) },
+        },
+      ],
+      {
+        total_tokens_30d: 2000,
+        total_tokens_365d: 8000,
+        requests_30d: 20,
+        failed_requests_30d: 1,
+        cache_read_tokens_30d: 1200,
+        cache_read_observed_input_tokens_30d: 1600,
+        cache_read_rate_30d: 0.75,
+        providers_30d: [
+          {
+            ...day("2026-09-09", 1500),
+            provider: "openai",
+            model: "gpt-5.4",
+            cache_read_tokens: 900,
+            cache_read_observed_input_tokens: 1200,
+            reported_tokens: 1500,
+            estimated_tokens: 0,
+            requests: 15,
+            successful_requests: 15,
+            failed_requests: 0,
+            reported_requests: 15,
+            estimated_requests: 0,
+            measured_output_tokens: 600,
+            generation_ms: 10_000,
+            ttft_ms: 15_000,
+            timed_requests: 10,
+            duration_ms: 25_000,
+          },
+        ],
+        model_days_30d: [
+          {
+            date: "2026-09-09",
+            provider: "openai",
+            model: "gpt-5.4",
+            total_tokens: 1500,
+            measured_output_tokens: 600,
+            generation_ms: 10_000,
+            ttft_ms: 15_000,
+            timed_requests: 10,
+            cache_read_tokens: 900,
+            cache_read_observed_input_tokens: 1200,
+          },
+        ],
+      },
+    );
+
+    render(<TokenUsageStudio usage={studioUsage} timeZone="UTC" />);
+    expect(screen.getByText("30-day volume")).toBeInTheDocument();
+    expect(screen.getByText("Cache hit rate")).toBeInTheDocument();
+    expect(screen.getByText("Requests")).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "24-hour rhythm" })).not.toBeInTheDocument();
+
+    // Default 30-day chart shows Model trends; switching tab reveals Cache & output breakdown.
+    expect(screen.getByRole("group", { name: "Model trends" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Daily tokens" })).not.toBeInTheDocument();
+
+    const breakdownTabs = screen.getByRole("tablist", { name: "30-day breakdown view" });
+    const cacheTab = within(breakdownTabs).getByRole("tab", { name: "Cache & output" });
+    fireEvent.click(cacheTab);
+    expect(cacheTab).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("group", { name: "Daily tokens" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Model trends" })).not.toBeInTheDocument();
+
+    fireEvent.keyDown(cacheTab, { key: "ArrowLeft" });
+    expect(within(breakdownTabs).getByRole("tab", { name: "By model" })).toHaveAttribute("aria-selected", "true");
+
+    const modelList = screen.getByRole("list", { name: "Favorite models" });
+    expect(within(modelList).getByText("gpt-5.4")).toBeInTheDocument();
+    expect(within(modelList).getByText("Most used")).toBeInTheDocument();
+    expect(within(modelList).getByText("60 tok/s")).toBeInTheDocument();
+    expect(within(modelList).getByText("TTFT 1.5s")).toBeInTheDocument();
+  });
+
   it("renders model trend plot layout and merges provider-prefixed and bare model ids", () => {
     const plotDays = Array.from({ length: 30 }, (_, index) => {
       const date = `2026-09-${String(index + 1).padStart(2, "0")}`;
       return { date, usage: day(date, index === 0 ? 30_000_000 : index === 1 ? 1 : 0) };
     });
-    const { container } = render(<TokenUsageModelTrend days={plotDays} modelDays={[
-      { date: plotDays[0].date, provider: "openai", model: "a", total_tokens: 20_000_000 },
-      { date: plotDays[0].date, provider: "xai", model: "b", total_tokens: 10_000_000 },
-      { date: plotDays[1].date, provider: "openai", model: "a", total_tokens: 1 },
-    ]} />);
+    const { container } = render(
+      <TokenUsageModelTrend
+        days={plotDays}
+        modelDays={[
+          { date: plotDays[0].date, provider: "openai", model: "a", total_tokens: 20_000_000 },
+          { date: plotDays[0].date, provider: "xai", model: "b", total_tokens: 10_000_000 },
+          { date: plotDays[1].date, provider: "openai", model: "a", total_tokens: 1 },
+        ]}
+      />,
+    );
     const plot = container.querySelector("[data-model-usage-plot]")!;
     const bars = within(screen.getByRole("group", { name: "Model trends" })).getAllByRole("img");
     expect(plot).toContainElement(bars[0]);
@@ -120,7 +309,7 @@ describe("Token usage card", () => {
     expect(plot).not.toContainElement(screen.getByText("Sep 1"));
     expect(bars[0].firstElementChild).toHaveStyle({ height: "100%" });
     expect(bars[0].firstElementChild?.children).toHaveLength(2);
-    expect(bars[1].firstElementChild).toHaveStyle({ height: `${1 / 30_000_000 * 100}%` });
+    expect(bars[1].firstElementChild).toHaveStyle({ height: `${(1 / 30_000_000) * 100}%` });
     expect(bars[2].children).toHaveLength(0);
 
     cleanup();
@@ -130,21 +319,53 @@ describe("Token usage card", () => {
       const key = date.toISOString().slice(0, 10);
       return { date: key, usage: day(key, index === 29 ? 1000 : 0) };
     });
-    render(<TokenUsageModelTrend days={days} models={[
-      { ...day("2026-09-09", 600), provider: "openai_codex", model: "openai-codex/gpt-6",
-        cache_read_tokens: 100, cache_read_observed_input_tokens: 200,
-        reported_tokens: 600, estimated_tokens: 0, successful_requests: 1, failed_requests: 0,
-        reported_requests: 1, estimated_requests: 0, generation_ms: 0, measured_output_tokens: 0,
-        ttft_ms: 0, timed_requests: 0, duration_ms: 0 },
-      { ...day("2026-09-09", 400), provider: "openai_codex", model: "gpt-6",
-        cache_read_tokens: 50, cache_read_observed_input_tokens: 100,
-        reported_tokens: 400, estimated_tokens: 0, successful_requests: 1, failed_requests: 0,
-        reported_requests: 1, estimated_requests: 0, generation_ms: 0, measured_output_tokens: 0,
-        ttft_ms: 0, timed_requests: 0, duration_ms: 0 },
-    ]} modelDays={[
-      { date: "2026-09-09", provider: "openai_codex", model: "openai-codex/gpt-6", total_tokens: 600 },
-      { date: "2026-09-09", provider: "openai_codex", model: "gpt-6", total_tokens: 400 },
-    ]} />);
+    render(
+      <TokenUsageModelTrend
+        days={days}
+        models={[
+          {
+            ...day("2026-09-09", 600),
+            provider: "openai_codex",
+            model: "openai-codex/gpt-6",
+            cache_read_tokens: 100,
+            cache_read_observed_input_tokens: 200,
+            reported_tokens: 600,
+            estimated_tokens: 0,
+            successful_requests: 1,
+            failed_requests: 0,
+            reported_requests: 1,
+            estimated_requests: 0,
+            generation_ms: 0,
+            measured_output_tokens: 0,
+            ttft_ms: 0,
+            timed_requests: 0,
+            duration_ms: 0,
+          },
+          {
+            ...day("2026-09-09", 400),
+            provider: "openai_codex",
+            model: "gpt-6",
+            cache_read_tokens: 50,
+            cache_read_observed_input_tokens: 100,
+            reported_tokens: 400,
+            estimated_tokens: 0,
+            successful_requests: 1,
+            failed_requests: 0,
+            reported_requests: 1,
+            estimated_requests: 0,
+            generation_ms: 0,
+            measured_output_tokens: 0,
+            ttft_ms: 0,
+            timed_requests: 0,
+            duration_ms: 0,
+          },
+        ]}
+        modelDays={[
+          { date: "2026-09-09", provider: "openai_codex", model: "openai-codex/gpt-6", total_tokens: 600 },
+          { date: "2026-09-09", provider: "openai_codex", model: "gpt-6", total_tokens: 400 },
+        ]}
+      />,
+    );
     expect(screen.getAllByText("gpt-6")).toHaveLength(1);
     expect(screen.getByLabelText("gpt-6: Total tokens: 1,000 (100%), Cache hit rate: 50%")).toBeInTheDocument();
   });
@@ -156,10 +377,26 @@ describe("Token usage card", () => {
       const key = date.toISOString().slice(0, 10);
       return { date: key, usage: day(key, index === 29 ? 1500 : 0) };
     });
-    render(<TokenUsageModelTrend days={metricsDays} modelDays={[
-      { date: "2026-09-09", provider: "openai", model: "fast", total_tokens: 1000, measured_output_tokens: 400, generation_ms: 8000, ttft_ms: 3200, timed_requests: 1, cache_read_tokens: 700, cache_read_observed_input_tokens: 1000 },
-      { date: "2026-09-09", provider: "openai", model: "legacy", total_tokens: 500 },
-    ]} />);
+    render(
+      <TokenUsageModelTrend
+        days={metricsDays}
+        modelDays={[
+          {
+            date: "2026-09-09",
+            provider: "openai",
+            model: "fast",
+            total_tokens: 1000,
+            measured_output_tokens: 400,
+            generation_ms: 8000,
+            ttft_ms: 3200,
+            timed_requests: 1,
+            cache_read_tokens: 700,
+            cache_read_observed_input_tokens: 1000,
+          },
+          { date: "2026-09-09", provider: "openai", model: "legacy", total_tokens: 500 },
+        ]}
+      />,
+    );
     const metricsColumn = screen.getAllByRole("img")[29];
     const label = metricsColumn.getAttribute("aria-label") ?? "";
     expect(label).toContain("fast: 1,000, 50 tok/s, 3.2s to first token, 70% cache hit");
@@ -172,13 +409,37 @@ describe("Token usage card", () => {
       const key = date.toISOString().slice(0, 10);
       return { date: key, usage: day(key, index === 29 ? 2200 : 0) };
     });
-    render(<TokenUsageModelTrend days={cappedDays}
-      models={[{ ...day("2026-09-09", 600), provider: "provider", model: "model-5",
-        cache_read_tokens: 120, cache_read_observed_input_tokens: 150,
-        reported_tokens: 600, estimated_tokens: 0, successful_requests: 1, failed_requests: 0,
-        reported_requests: 1, estimated_requests: 0, generation_ms: 0, measured_output_tokens: 0,
-        ttft_ms: 0, timed_requests: 0, duration_ms: 0 }]}
-      modelDays={Array.from({ length: 6 }, (_, index) => ({ date: "2026-09-09", provider: "provider", model: `model-${index}`, total_tokens: (index + 1) * 100 }))} />);
+    render(
+      <TokenUsageModelTrend
+        days={cappedDays}
+        models={[
+          {
+            ...day("2026-09-09", 600),
+            provider: "provider",
+            model: "model-5",
+            cache_read_tokens: 120,
+            cache_read_observed_input_tokens: 150,
+            reported_tokens: 600,
+            estimated_tokens: 0,
+            successful_requests: 1,
+            failed_requests: 0,
+            reported_requests: 1,
+            estimated_requests: 0,
+            generation_ms: 0,
+            measured_output_tokens: 0,
+            ttft_ms: 0,
+            timed_requests: 0,
+            duration_ms: 0,
+          },
+        ]}
+        modelDays={Array.from({ length: 6 }, (_, index) => ({
+          date: "2026-09-09",
+          provider: "provider",
+          model: `model-${index}`,
+          total_tokens: (index + 1) * 100,
+        }))}
+      />,
+    );
     const column = screen.getAllByRole("img")[29];
     expect(screen.getAllByRole("img").filter((bar) => bar.tabIndex === 0)).toEqual([column]);
     expect(column).toHaveAccessibleName(/2026-09-09: 2,200 tokens/);

@@ -773,6 +773,7 @@
       "about": "Tentang",
       "capabilities": "Fitur",
       "overview": "Ringkasan",
+      "usage": "Penggunaan",
       "appearance": "Tampilan",
       "notifications": "Notifikasi",
       "models": "Model",
@@ -1022,7 +1023,41 @@
         "system": "Panggilan pendukung"
       },
       "failedRequests": "{{count}} gagal",
-      "estimatedShare": "{{percent}} token diperkirakan"
+      "estimatedShare": "{{percent}} token diperkirakan",
+      "modeSwitcher": "Tampilan aktivitas token",
+      "modes": {
+        "daily": "Harian",
+        "weekly": "Mingguan"
+      },
+      "thisWeek": "Minggu ini",
+      "weeklyTrend": "Aktivitas token mingguan",
+      "intensityLess": "Sedikit",
+      "intensityMore": "Banyak",
+      "avgShort": "Rata-rata {{value}}",
+      "weekOverWeek": "vs minggu lalu",
+      "activeDaysLabel": "Hari aktif",
+      "peakDayLabel": "Puncak harian",
+      "peakDayValue": "Puncak {{peak}}",
+      "modelsArenaTitle": "Model & tren",
+      "modelRankingTitle": "Model favorit",
+      "throughputLabel": "Kecepatan keluaran",
+      "ttftLabel": "Waktu ke token pertama",
+      "cacheShort": "Cache",
+      "requestsShort": "{{count}} perm.",
+      "kpiDailyAndYear": "{{daily}}/hari, {{year}} 12 bln",
+      "cacheSavedSummary": "{{tokens}} dilayani dari cache",
+      "cacheNotObserved": "Tidak dilaporkan penyedia",
+      "requestsMeta": "{{rate}} berhasil, Puncak {{peak}}",
+      "volume30d": "Volume 30 hari",
+      "dailyAverageLabel": "Rata-rata/hari",
+      "breakdownSwitcher": "Tampilan rincian 30 hari",
+      "breakdownModes": {
+        "models": "Per model",
+        "cache": "Cache & output"
+      },
+      "mostUsedBadge": "Paling sering",
+      "showMoreModels": "Tampilkan {{count}} model lainnya",
+      "showFewerModels": "Tampilkan lebih sedikit"
     },
     "providers": {
       "manageProviders": "Kelola penyedia",

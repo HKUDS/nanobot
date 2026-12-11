@@ -1,24 +1,17 @@
-import { Fragment, useId, useState } from "react";
-import { LayoutGroup, motion } from "motion/react";
+import { Fragment, useState } from "react";
+import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
-import { SegmentedHighlight, useMotionAllowed } from "@/components/ui/motion-primitives";
+import { useMotionAllowed } from "@/components/ui/motion-primitives";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import type { SettingsPayload } from "@/lib/types";
 import { usageFormats, usageSpeed } from "@/lib/usage-number";
 import { normalizeUsageModel } from "@/lib/usage-model";
 import { cn } from "@/lib/utils";
 import { UsageAxis, UsageDateAxis, usageAxisTicks, usagePeakCenter } from "@/components/settings/usage-chart";
+import { USAGE_MODEL_COLORS } from "@/components/settings/usage-activity";
 
 type Usage = NonNullable<SettingsPayload["usage"]>;
-const COLORS = [
-  "bg-[var(--usage-series-first)]",
-  "bg-[var(--usage-series-second)]",
-  "bg-stone-700 dark:bg-stone-300",
-  "bg-orange-300 dark:bg-orange-200",
-  "bg-zinc-500 dark:bg-neutral-500",
-  "bg-neutral-400 dark:bg-neutral-600",
-];
 
 export function TokenUsageModelTrend({ days, modelDays, models }: {
   days: { date: string; usage?: Usage["days"][number] }[];
@@ -26,7 +19,6 @@ export function TokenUsageModelTrend({ days, modelDays, models }: {
   models?: Usage["providers_30d"];
 }) {
   const { t, i18n } = useTranslation();
-  const chartId = useId();
   const motionAllowed = useMotionAllowed();
   const [hoveredDayIndex, setHoveredDayIndex] = useState<number | null>(null);
   const [hoveredSeries, setHoveredSeries] = useState<number | null>(null);
@@ -83,7 +75,7 @@ export function TokenUsageModelTrend({ days, modelDays, models }: {
   const peak = Math.max(0, ...columns.map(column => column.total));
   if (!peak || !series.length) return null;
   const labels = [...series.map(([, item]) => item.label), otherLabel];
-  const color = (index: number) => index === series.length ? COLORS[5] : COLORS[index];
+  const color = (index: number) => index === series.length ? USAGE_MODEL_COLORS[5] : USAGE_MODEL_COLORS[index];
   const hasOther = columns.some(column => column.values[series.length] > 0);
   const title = t("settings.usage.modelTrend", { defaultValue: "Model usage over time" });
   const average = total / columns.length;
@@ -98,35 +90,20 @@ export function TokenUsageModelTrend({ days, modelDays, models }: {
     value == null ? ["-", ""] : [seconds(value), "s"];
   const spoken = (stats: { speed: number | null; ttft: number | null; hit: number | null }) =>
     `${stats.speed == null ? "" : `, ${Math.round(stats.speed)} tok/s`}${stats.ttft == null ? "" : `, ${seconds(stats.ttft)}s to first token`}${stats.hit == null ? "" : `, ${percent(stats.hit)} cache hit`}`;
-  return <section className="mt-2">
-    <div className="relative pl-11">
-      <div className="relative h-[clamp(144px,30vh,280px)]" data-model-usage-plot>
+  return <section className="mt-2 select-none">
+    <div className="relative pl-10">
+      <div className="relative h-[clamp(144px,22vh,200px)]" data-model-usage-plot>
         <UsageAxis ticks={ticks} format={compact} gridlineAttribute="data-model-usage-gridline" />
-        <LayoutGroup id={chartId}>
-          <div className="pointer-events-none absolute inset-0 grid grid-cols-[repeat(30,minmax(0,1fr))]" aria-hidden>
-            {columns.map((column, colIndex) => (
-              <div key={column.date} className="relative h-full pr-1">
-                {hoveredDayIndex === colIndex ? (
-                  <SegmentedHighlight
-                    layoutId={`model-usage-day-highlight-${chartId}`}
-                    transition={MOTION_SPRINGS.snappy}
-                    className="absolute inset-y-0 left-0 right-1 rounded-t-sm bg-foreground/[0.06] dark:bg-foreground/[0.09]"
-                  />
-                ) : null}
-              </div>
-            ))}
-          </div>
-        </LayoutGroup>
       <div
         role="group"
         aria-label={title}
-        className="relative grid h-full grid-cols-[repeat(30,minmax(0,1fr))]"
+        className="relative grid h-full grid-cols-[repeat(30,minmax(0,1fr))] gap-[3px]"
         onPointerLeave={() => setHoveredDayIndex(null)}
       >
         <TooltipProvider delayDuration={0} disableHoverableContent>
           {columns.map((column, colIndex) => {
             if (column.total === 0) {
-              return <span key={column.date} role="img" aria-label={`${column.date}: ${exact(0)} tokens`} />;
+              return <span key={column.date} role="img" aria-label={`${column.date}: ${exact(0)} tokens`} className="flex h-full items-end after:block after:h-[2px] after:w-full after:rounded-full after:bg-foreground/[0.06]" />;
             }
             const isHovered = hoveredDayIndex === colIndex;
             const isDimmed = hoveredDayIndex !== null && !isHovered;
@@ -140,21 +117,20 @@ export function TokenUsageModelTrend({ days, modelDays, models }: {
                 onFocus={() => setHoveredDayIndex(colIndex)}
                 onBlur={() => setHoveredDayIndex((current) => (current === colIndex ? null : current))}
                 className={cn(
-                  "flex min-w-0 items-end pr-1 transition-opacity duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-orange-500",
-                  isDimmed && "opacity-45",
+                  "flex min-w-0 cursor-pointer items-end rounded-sm transition-opacity duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring",
+                  isDimmed && "opacity-40",
                 )}
               >
                 <motion.span
-                  initial={motionAllowed ? { scaleY: 0, opacity: 0.45 } : false}
-                  animate={motionAllowed ? { scaleY: 1, scaleX: isHovered ? 1.06 : 1, opacity: 1 } : undefined}
+                  initial={motionAllowed ? { scaleY: 0, opacity: 0.4 } : false}
+                  animate={motionAllowed ? { scaleY: 1, opacity: 1 } : undefined}
                   transition={{
-                    scaleY: { ...MOTION_SPRINGS.gentle, delay: Math.min(colIndex * 0.01, 0.3) },
-                    opacity: { duration: 0.25, delay: Math.min(colIndex * 0.01, 0.3) },
-                    scaleX: MOTION_SPRINGS.snappy,
+                    scaleY: { ...MOTION_SPRINGS.gentle, delay: Math.min(colIndex * 0.01, 0.28) },
+                    opacity: { duration: 0.22, delay: Math.min(colIndex * 0.01, 0.28) },
                   }}
                   className={cn(
-                    "flex w-full origin-bottom flex-col-reverse overflow-hidden rounded-t-sm transition-[filter] duration-150",
-                    isHovered && "brightness-105",
+                    "flex w-full min-h-[2px] origin-bottom flex-col-reverse overflow-hidden rounded-t-[4px] transition-[filter] duration-150",
+                    isHovered && "brightness-95 dark:brightness-110",
                   )}
                   style={{ height: `${column.total / peak * 100}%` }}
                 >
@@ -202,7 +178,7 @@ export function TokenUsageModelTrend({ days, modelDays, models }: {
     </div>
     <TooltipProvider delayDuration={0} disableHoverableContent>
       <div
-        className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 text-[11px] text-muted-foreground sm:grid-cols-3"
+        className="mt-3.5 flex flex-wrap gap-1.5 text-[11px] text-muted-foreground"
         onPointerLeave={() => setHoveredSeries(null)}
       >
         {labels.map((label, index) => {
@@ -224,11 +200,11 @@ export function TokenUsageModelTrend({ days, modelDays, models }: {
                 onFocus={() => setHoveredSeries(index)}
                 onBlur={() => setHoveredSeries((current) => (current === index ? null : current))}
                 className={cn(
-                  "flex min-w-0 items-center gap-1.5 rounded-sm transition-opacity duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-orange-500",
-                  hoveredSeries !== null && hoveredSeries !== index && "opacity-45",
+                  "inline-flex max-w-full cursor-default items-center gap-1.5 rounded-full bg-foreground/[0.04] px-2.5 py-0.5 transition-[opacity,background-color] duration-150 hover:bg-foreground/[0.07] focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring",
+                  hoveredSeries !== null && hoveredSeries !== index && "opacity-40",
                 )}
               >
-                <span aria-hidden className={cn("size-2 shrink-0 rounded-sm", color(index))} /><span className="truncate">{label}</span>
+                <span aria-hidden className={cn("size-2 shrink-0 rounded-full", color(index))} /><span className="truncate">{label}</span>
               </span>
             </TooltipTrigger>
             <TooltipContent className="max-w-[85vw] select-none p-3">

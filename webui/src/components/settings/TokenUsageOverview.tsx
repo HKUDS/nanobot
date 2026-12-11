@@ -7,16 +7,29 @@ import { useClient } from "@/providers/ClientProvider";
 
 type Usage = NonNullable<SettingsPayload["usage"]>;
 
-export function TokenUsageOverview({ initialUsage, timeZone }: { initialUsage?: Usage; timeZone?: string }) {
+export function useUsagePolling({
+  initialUsage,
+  timeZone,
+  details,
+}: {
+  initialUsage?: Usage;
+  timeZone?: string;
+  details: boolean;
+}) {
   const { client, getToken } = useClient();
   const pageVisible = usePageVisibility();
-  const [details, setDetails] = useState(false);
   const [usage, setUsage] = useState(initialUsage);
-  const [modelsLoading, setModelsLoading] = useState(false);
-  const cache = useMemo<{ overview?: Usage; models?: Usage }>(() => ({ overview: initialUsage }), [client, initialUsage, timeZone]);
-  const previousDetails = useRef(false);
+  const [loading, setLoading] = useState(details && !initialUsage?.model_days_30d);
+  const cache = useMemo<{ overview?: Usage; models?: Usage }>(
+    () => ({
+      overview: initialUsage,
+      models: initialUsage?.model_days_30d ? initialUsage : undefined,
+    }),
+    [client, initialUsage, timeZone],
+  );
+  const previousDetails = useRef(details);
 
-  useEffect(() => setUsage(cache.overview), [cache]);
+  useEffect(() => setUsage(details ? (cache.models ?? cache.overview) : cache.overview), [cache, details]);
   useEffect(() => {
     const closingDetails = previousDetails.current && !details;
     previousDetails.current = details;
@@ -28,7 +41,7 @@ export function TokenUsageOverview({ initialUsage, timeZone }: { initialUsage?: 
       if (refreshing) return;
       refreshing = true;
       const key = details ? "models" : "overview";
-      if (details) setModelsLoading(!cache.models);
+      if (details) setLoading(!cache.models);
       try {
         const next = await fetchSettingsUsage(getToken(), { details, cached: cache[key], signal: controller.signal });
         if (!controller.signal.aborted) {
@@ -38,7 +51,7 @@ export function TokenUsageOverview({ initialUsage, timeZone }: { initialUsage?: 
       } catch {
         // Keep the last telemetry snapshot during transient failures.
       } finally {
-        if (!controller.signal.aborted) setModelsLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
         refreshing = false;
       }
     };
@@ -52,5 +65,27 @@ export function TokenUsageOverview({ initialUsage, timeZone }: { initialUsage?: 
     };
   }, [cache, details, getToken, pageVisible]);
 
-  return <TokenUsageCard usage={usage} timeZone={timeZone} detailsLoading={modelsLoading} onDetailsOpenChange={setDetails} />;
+  return { usage, loading };
+}
+
+export function TokenUsageOverview({
+  initialUsage,
+  timeZone,
+  onOpenUsagePage,
+}: {
+  initialUsage?: Usage;
+  timeZone?: string;
+  onOpenUsagePage?: () => void;
+}) {
+  const [details, setDetails] = useState(false);
+  const { usage, loading } = useUsagePolling({ initialUsage, timeZone, details });
+  return (
+    <TokenUsageCard
+      usage={usage}
+      timeZone={timeZone}
+      detailsLoading={loading}
+      onDetailsOpenChange={setDetails}
+      onOpenUsagePage={onOpenUsagePage}
+    />
+  );
 }

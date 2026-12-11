@@ -773,6 +773,7 @@
       "about": "Acerca de",
       "capabilities": "Funciones",
       "overview": "Resumen",
+      "usage": "Uso",
       "appearance": "Apariencia",
       "notifications": "Notificaciones",
       "models": "Modelos",
@@ -1022,7 +1023,41 @@
         "system": "Llamadas auxiliares"
       },
       "failedRequests": "{{count}} fallidas",
-      "estimatedShare": "El {{percent}} de los tokens es estimado"
+      "estimatedShare": "El {{percent}} de los tokens es estimado",
+      "modeSwitcher": "Vista de actividad de tokens",
+      "modes": {
+        "daily": "Diario",
+        "weekly": "Semanal"
+      },
+      "thisWeek": "Esta semana",
+      "weeklyTrend": "Actividad semanal de tokens",
+      "intensityLess": "Menos",
+      "intensityMore": "Más",
+      "avgShort": "Prom. {{value}}",
+      "weekOverWeek": "vs semana ant.",
+      "activeDaysLabel": "Días activos",
+      "peakDayLabel": "Pico diario",
+      "peakDayValue": "Pico {{peak}}",
+      "modelsArenaTitle": "Modelos y tendencias",
+      "modelRankingTitle": "Modelos favoritos",
+      "throughputLabel": "Velocidad de salida",
+      "ttftLabel": "Tiempo al primer token",
+      "cacheShort": "Caché",
+      "requestsShort": "{{count}} sol.",
+      "kpiDailyAndYear": "{{daily}}/día, {{year}} en 12m",
+      "cacheSavedSummary": "{{tokens}} servidos desde caché",
+      "cacheNotObserved": "No reportado por el proveedor",
+      "requestsMeta": "{{rate}} éxito, Pico {{peak}}",
+      "volume30d": "Volumen en 30 días",
+      "dailyAverageLabel": "Prom. diario",
+      "breakdownSwitcher": "Vista de desglose de 30 días",
+      "breakdownModes": {
+        "models": "Por modelo",
+        "cache": "Caché y salida"
+      },
+      "mostUsedBadge": "Más usado",
+      "showMoreModels": "Mostrar {{count}} modelos más",
+      "showFewerModels": "Mostrar menos"
     },
     "providers": {
       "manageProviders": "Gestionar proveedores",

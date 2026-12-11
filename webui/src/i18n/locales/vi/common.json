@@ -773,6 +773,7 @@
       "about": "Giới thiệu",
       "capabilities": "Tính năng",
       "overview": "Tổng quan",
+      "usage": "Mức dùng",
       "appearance": "Giao diện",
       "notifications": "Thông báo",
       "models": "Mô hình",
@@ -1022,7 +1023,41 @@
         "system": "Lượt gọi phụ trợ"
       },
       "failedRequests": "{{count}} lần lỗi",
-      "estimatedShare": "{{percent}} token là ước tính"
+      "estimatedShare": "{{percent}} token là ước tính",
+      "modeSwitcher": "Chế độ xem hoạt động token",
+      "modes": {
+        "daily": "Theo ngày",
+        "weekly": "Theo tuần"
+      },
+      "thisWeek": "Tuần này",
+      "weeklyTrend": "Hoạt động token theo tuần",
+      "intensityLess": "Ít",
+      "intensityMore": "Nhiều",
+      "avgShort": "TB {{value}}",
+      "weekOverWeek": "so với tuần trước",
+      "activeDaysLabel": "Ngày hoạt động",
+      "peakDayLabel": "Đỉnh trong ngày",
+      "peakDayValue": "Đỉnh {{peak}}",
+      "modelsArenaTitle": "Mô hình & xu hướng",
+      "modelRankingTitle": "Mô hình yêu thích",
+      "throughputLabel": "Tốc độ xuất",
+      "ttftLabel": "Độ trễ token đầu tiên",
+      "cacheShort": "Đệm",
+      "requestsShort": "{{count}} yêu cầu",
+      "kpiDailyAndYear": "{{daily}}/ngày, {{year}} 12th",
+      "cacheSavedSummary": "{{tokens}} lấy từ bộ nhớ đệm",
+      "cacheNotObserved": "Nhà cung cấp không báo cáo",
+      "requestsMeta": "{{rate}} thành công, Đỉnh {{peak}}",
+      "volume30d": "Tổng dùng 30 ngày",
+      "dailyAverageLabel": "TB/ngày",
+      "breakdownSwitcher": "Chế độ phân tích 30 ngày",
+      "breakdownModes": {
+        "models": "Theo mô hình",
+        "cache": "Bộ nhớ đệm & đầu ra"
+      },
+      "mostUsedBadge": "Dùng nhiều nhất",
+      "showMoreModels": "Hiển thị thêm {{count}} mô hình",
+      "showFewerModels": "Thu gọn"
     },
     "providers": {
       "manageProviders": "Quản lý nhà cung cấp",

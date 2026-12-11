@@ -773,6 +773,7 @@
       "about": "nanobot について",
       "capabilities": "機能",
       "overview": "概要",
+      "usage": "使用量",
       "appearance": "外観",
       "notifications": "通知",
       "models": "モデル",
@@ -1022,7 +1023,41 @@
         "system": "補助処理"
       },
       "failedRequests": "失敗 {{count}} 件",
-      "estimatedShare": "トークンの {{percent}} は推定値"
+      "estimatedShare": "トークンの {{percent}} は推定値",
+      "modeSwitcher": "トークン活動ビュー",
+      "modes": {
+        "daily": "日別",
+        "weekly": "週別"
+      },
+      "thisWeek": "今週",
+      "weeklyTrend": "週別トークン活動",
+      "intensityLess": "少",
+      "intensityMore": "多",
+      "avgShort": "平均 {{value}}",
+      "weekOverWeek": "前週比",
+      "activeDaysLabel": "活動日数",
+      "peakDayLabel": "日別ピーク",
+      "peakDayValue": "ピーク {{peak}}",
+      "modelsArenaTitle": "モデルと推移",
+      "modelRankingTitle": "よく使うモデル",
+      "throughputLabel": "出力スループット",
+      "ttftLabel": "初回トークンまでの時間",
+      "cacheShort": "キャッシュ",
+      "requestsShort": "{{count}} 件",
+      "kpiDailyAndYear": "{{daily}}/日、年間 {{year}}",
+      "cacheSavedSummary": "{{tokens}} をキャッシュから供給",
+      "cacheNotObserved": "プロバイダー未報告",
+      "requestsMeta": "成功 {{rate}}、ピーク {{peak}}",
+      "volume30d": "30日間の使用量",
+      "dailyAverageLabel": "1日平均",
+      "breakdownSwitcher": "30日間の内訳表示",
+      "breakdownModes": {
+        "models": "モデル別",
+        "cache": "キャッシュと出力"
+      },
+      "mostUsedBadge": "最多利用",
+      "showMoreModels": "他 {{count}} 件のモデルを表示",
+      "showFewerModels": "折りたたむ"
     },
     "providers": {
       "manageProviders": "プロバイダーを管理",
