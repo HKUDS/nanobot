@@ -31,6 +31,7 @@ from nanobot.session.recovery import (
     REQUEST_ORIGIN_METADATA_KEY,
     pending_followups,
 )
+from nanobot.session.sqlite_store import SessionConflictError
 from nanobot.triggers.local_session_turns import LOCAL_TRIGGER_META
 from nanobot.webui.recovery import RecoveryCoordinator
 
@@ -1267,8 +1268,9 @@ async def test_automation_settles_on_session_conflict_early_exit_and_dispatch_er
                 else:
                     await loop.sessions.state.reset(key)
                 release.set()
-                with pytest.raises(AutomationTurnError):
+                with pytest.raises(AutomationTurnError) as exc_info:
                     await asyncio.wait_for(task, timeout=5)
+                assert isinstance(exc_info.value.__cause__, SessionConflictError)
                 assert key not in loop._pending_queues
                 assert loop.pending_automations_for_session(key) == set()
                 notices = []
@@ -1334,7 +1336,7 @@ async def test_automation_settles_on_session_conflict_early_exit_and_dispatch_er
             assert following is not None and following.content == "recovered"
             assert loop.pending_automations_for_session(key) == set()
 
-    # 5. Secondary failure inside SessionConflictError handling (read_header error) still settles.
+    # 5. Secondary read_header failure during SessionConflictError handling preserves primary conflict.
     with monkeypatch.context() as mp:
         async with _open_loop(tmp_path / "conflict_read_header_fail") as loop:
             key = "websocket:test"
@@ -1357,8 +1359,9 @@ async def test_automation_settles_on_session_conflict_early_exit_and_dispatch_er
                     AsyncMock(side_effect=RuntimeError("header storage unavailable")),
                 )
                 release.set()
-                with pytest.raises(AutomationTurnError, match="header storage unavailable"):
+                with pytest.raises(AutomationTurnError) as exc_info:
                     await asyncio.wait_for(task, timeout=5)
+                assert isinstance(exc_info.value.__cause__, SessionConflictError)
                 assert loop.pending_automations_for_session(key) == set()
             finally:
                 release.set()

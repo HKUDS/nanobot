@@ -887,6 +887,9 @@ async def test_deleted_session_during_automation_does_not_deadlock_cron_triggers
             await settle(agent)
             with agent.maintenance():
                 assert agent.bus.admission.paused
+                assert not list(store.inbox_dir.glob("*.json"))
+                assert not list(store.processing_dir.glob("*.json"))
+                assert not list(store.failed_dir.glob("*.json"))
         finally:
             release.set()
             worker.cancel()
