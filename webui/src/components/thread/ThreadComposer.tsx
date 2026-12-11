@@ -1139,7 +1139,7 @@ export function ThreadComposer({
   useLayoutEffect(() => {
     if (!draftKey || !draftStore || !draftAttachmentsReady) return;
     if (!draftText && images.length === 0 && !quotedContext) {
-      draftStore.delete(draftKey);
+      draftStore.discard(draftKey);
       return;
     }
     draftStore.set(draftKey, {
@@ -1629,7 +1629,7 @@ export function ThreadComposer({
       if (!validatePrompt(prompt)) return;
       if (queuedPrompt) {
         sendQueuedPrompt(prompt, options);
-        if (draftKey) draftStore?.delete(draftKey);
+        if (draftKey) draftStore?.discard(draftKey);
         clear();
         clearComposerText(!hasTouchPrimaryPointer);
         onQuotedContextChange?.(null);
@@ -1640,7 +1640,7 @@ export function ThreadComposer({
     const finishSend = () => {
       // A pending send can finish after this composer unmounts and a newer draft is started.
       if (draftKey && draftStore && draftStore.get(draftKey) !== submittedDraft) return;
-      if (draftKey) draftStore?.delete(draftKey);
+      if (draftKey) draftStore?.discard(draftKey);
       if (hasTouchPrimaryPointer) textareaRef.current?.blur();
       if ((!isStreaming && !isUserShell) || finalizeActiveTurn) clearQueuedPrompt();
       // Bubble owns the data URL copy; safe to revoke every staged blob

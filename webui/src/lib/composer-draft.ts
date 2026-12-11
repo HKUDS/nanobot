@@ -58,13 +58,33 @@ export function clearStoredComposerDrafts(): void {
 }
 
 export class ComposerDraftStore extends Map<string, ComposerDraft> {
+  // Last persisted value read or written by this tab; other tabs share localStorage, not this map.
+  private readonly saved = new Map<string, string>();
+
+  private removeOwnSavedDraft(key: string): void {
+    const expected = this.saved.get(key);
+    this.saved.delete(key);
+    try {
+      if (expected !== undefined && localStorage.getItem(STORAGE_PREFIX + key) === expected) removeStoredDraft(key);
+    } catch { /* Storage is optional. */ }
+  }
+
+  discard(key: string): void {
+    this.removeOwnSavedDraft(key);
+    super.delete(key);
+  }
+
   override get(key: string, persist = false): ComposerDraft | undefined {
     const cached = super.get(key);
     if (cached || !persist) return cached;
     try {
       const raw = localStorage.getItem(STORAGE_PREFIX + key);
-      const draft = raw ? readDraft(raw) : undefined;
-      if (draft) super.set(key, draft);
+      if (!raw) return undefined;
+      const draft = readDraft(raw);
+      if (draft) {
+        super.set(key, draft);
+        this.saved.set(key, raw);
+      }
       return draft;
     } catch {
       return undefined;
@@ -85,7 +105,7 @@ export class ComposerDraftStore extends Map<string, ComposerDraft> {
     super.set(key, unchanged ? previous : draft);
     if (!persist || unchanged) return this;
     if (!draft.text && !draft.quotedContext && !draft.attachments.some(isLocalAttachment)) {
-      removeStoredDraft(key);
+      this.removeOwnSavedDraft(key);
       return this;
     }
     try {
@@ -96,16 +116,19 @@ export class ComposerDraftStore extends Map<string, ComposerDraft> {
         attachments: draft.attachments.filter(isLocalAttachment),
         anchors: draft.anchors,
       });
-      if (raw.length <= MAX_STORED_CHARS) localStorage.setItem(STORAGE_PREFIX + key, raw);
-      else removeStoredDraft(key);
+      if (raw.length <= MAX_STORED_CHARS) {
+        localStorage.setItem(STORAGE_PREFIX + key, raw);
+        this.saved.set(key, raw);
+      } else this.removeOwnSavedDraft(key);
     } catch {
-      // Keep the in-memory draft, but do not restore an older saved version after refresh.
-      removeStoredDraft(key);
+      // Keep the in-memory edit without restoring this tab's stale version after refresh.
+      this.removeOwnSavedDraft(key);
     }
     return this;
   }
 
   override delete(key: string): boolean {
+    this.saved.delete(key);
     removeStoredDraft(key);
     return super.delete(key);
   }

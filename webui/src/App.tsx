@@ -1237,7 +1237,7 @@ function Shell({
   const onDismissNewChat = () => {
     const key = "new:chat";
     const draft = draftStore.get(key, true);
-    draftStore.delete(key);
+    draftStore.discard(key);
     // Overview normally keeps the composer mounted; this one has been dismissed.
     setChatVisited(false);
     setDraftWorkspaceScope(null);
