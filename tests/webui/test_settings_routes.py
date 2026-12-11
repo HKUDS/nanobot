@@ -647,7 +647,8 @@ async def test_mcp_proxy_mutation_persists_reloads_and_keeps_oauth_credentials(
                 saved = load_config(p)
                 return saved.tools.mcp_servers, saved.network
 
-            async def connect(servers, _registry, *, network, _attempts=attempts, _handshake=handshake):
+            async def connect(servers, _registry, *, network, attempts, _attempts=attempts, _handshake=handshake):
+                assert "team-docs" in attempts
                 cfg = servers["team-docs"]
                 _attempts.append(list(servers))
                 await _handshake.wait()
@@ -713,7 +714,7 @@ async def test_mcp_proxy_mutation_persists_reloads_and_keeps_oauth_credentials(
                 fail = False
                 assert await save() == "applying"
                 await wait_status("applied")
-                assert storage.has_credentials() is True
+                assert storage.credential_state() == "available"
                 assert attempts == [["team-docs"], ["team-docs"]]
                 saved = load_config(config_path)
                 saved.network.proxy = "http://different.example:8080"
