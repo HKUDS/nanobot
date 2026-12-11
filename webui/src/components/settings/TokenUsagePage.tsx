@@ -65,8 +65,12 @@ export function TokenUsagePage({
 
   return (
     <div className="settings-stack select-none" data-testid="token-usage-page">
-      <TokenUsageCard usage={usage} timeZone={timeZone} variant="studio" />
-      <TokenUsageStudio usage={usage} timeZone={timeZone} loading={loading} />
+      <TokenUsageStudio
+        usage={usage}
+        timeZone={timeZone}
+        loading={loading}
+        activityCard={<TokenUsageCard usage={usage} timeZone={timeZone} variant="studio" />}
+      />
     </div>
   );
 }

@@ -33,7 +33,6 @@ def empty_usage_payload() -> dict[str, Any]:
         "failed_requests_30d": 0,
         "providers_30d": [],
         "model_days_30d": [],
-        "hourly_30d": [],
         "updated_at": None,
     }
 

@@ -164,7 +164,6 @@ class LLMUsageStore:
         connection.execute("PRAGMA synchronous = NORMAL")
         connection.execute("PRAGMA temp_store = MEMORY")
         connection.create_function("llm_usage_local_day", 2, self._local_day, deterministic=True)
-        connection.create_function("llm_usage_local_hour", 2, self._local_hour, deterministic=True)
         connection.executescript(
             """
             CREATE TABLE IF NOT EXISTS llm_calls (
@@ -212,7 +211,6 @@ class LLMUsageStore:
         connection.execute("PRAGMA query_only = ON")
         connection.execute("PRAGMA temp_store = MEMORY")
         connection.create_function("llm_usage_local_day", 2, self._local_day, deterministic=True)
-        connection.create_function("llm_usage_local_hour", 2, self._local_hour, deterministic=True)
         return connection
 
     @staticmethod
@@ -221,13 +219,6 @@ class LLMUsageStore:
             return None
         dt = datetime.fromtimestamp(started_at_ms / 1000, timezone.utc)
         return dt.astimezone(_zone(timezone_name)).date().isoformat()
-
-    @staticmethod
-    def _local_hour(started_at_ms: object, timezone_name: object) -> int | None:
-        if not isinstance(started_at_ms, int) or not isinstance(timezone_name, str):
-            return None
-        dt = datetime.fromtimestamp(started_at_ms / 1000, timezone.utc)
-        return dt.astimezone(_zone(timezone_name)).hour
 
     def close(self) -> None:
         with self._lock:
@@ -366,54 +357,6 @@ class LLMUsageStore:
             aggregate["sources"][str(row["source"])] = values
         return list(by_date.values())
 
-    def _hourly_rows(
-        self,
-        *,
-        connection: sqlite3.Connection,
-        start_ms: int,
-        end_ms: int,
-        timezone_name: str,
-    ) -> list[dict[str, Any]]:
-        query = """
-            SELECT llm_usage_local_hour(started_at_ms, ?) AS hour, source,
-                   COALESCE(SUM(total_tokens), 0) AS total_tokens,
-                   COALESCE(SUM(input_tokens), 0) AS input_tokens,
-                   COALESCE(SUM(output_tokens), 0) AS output_tokens,
-                   COALESCE(SUM(cache_read_tokens), 0) AS cache_read_tokens,
-                   COUNT(*) AS requests
-            FROM llm_calls
-            WHERE started_at_ms >= ? AND started_at_ms < ?
-            GROUP BY hour, source
-            ORDER BY hour, source
-        """
-        buckets: list[dict[str, Any]] = [
-            {
-                "hour": hour,
-                "total_tokens": 0,
-                "input_tokens": 0,
-                "output_tokens": 0,
-                "cache_read_tokens": 0,
-                "requests": 0,
-                "sources": {},
-            }
-            for hour in range(24)
-        ]
-        for row in connection.execute(query, (timezone_name, start_ms, end_ms)).fetchall():
-            hour = row["hour"]
-            if not isinstance(hour, int) or not (0 <= hour < 24):
-                continue
-            bucket = buckets[hour]
-            tokens = max(0, int(row["total_tokens"] or 0))
-            bucket["total_tokens"] += tokens
-            bucket["input_tokens"] += max(0, int(row["input_tokens"] or 0))
-            bucket["output_tokens"] += max(0, int(row["output_tokens"] or 0))
-            bucket["cache_read_tokens"] += max(0, int(row["cache_read_tokens"] or 0))
-            bucket["requests"] += max(0, int(row["requests"] or 0))
-            if tokens > 0:
-                source = str(row["source"])
-                bucket["sources"][source] = bucket["sources"].get(source, 0) + tokens
-        return buckets
-
     @staticmethod
     def _midnight_ms(value: date, zone: timezone | ZoneInfo) -> int:
         return int(datetime.combine(value, datetime.min.time(), tzinfo=zone).timestamp() * 1000)
@@ -511,12 +454,6 @@ class LLMUsageStore:
                     (zone_name, last_30_start_ms, end_ms),
                 )
             ] if include_models else []
-            hourly_30d = self._hourly_rows(
-                connection=connection,
-                start_ms=last_30_start_ms,
-                end_ms=end_ms,
-                timezone_name=zone_name,
-            ) if include_models else []
 
             if is_full_history:
                 totals_30 = _sum_rows(row for row in daily if row["date"] >= last_30_date)
@@ -572,7 +509,6 @@ class LLMUsageStore:
                 if include_models:
                     payload["providers_30d"] = providers_30d
                     payload["model_days_30d"] = model_days_30d
-                    payload["hourly_30d"] = hourly_30d
                 if view != "history":
                     payload["revision"] = hashlib.sha256(
                         json.dumps(payload, sort_keys=True).encode("utf-8")
@@ -585,7 +521,6 @@ class LLMUsageStore:
                     **({
                         "providers_30d": providers_30d,
                         "model_days_30d": model_days_30d,
-                        "hourly_30d": hourly_30d,
                     } if view == "models" else {}),
                 }
                 payload["revision"] = hashlib.sha256(

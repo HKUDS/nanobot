@@ -1,10 +1,9 @@
-import { useMemo, useRef, useState } from "react";
-import { motion } from "motion/react";
+import { useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { LayoutGroup } from "motion/react";
 import { useTranslation } from "react-i18next";
 
 import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
-import { BlurMorph, RollingNumber, useMotionAllowed } from "@/components/ui/motion-primitives";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { BlurMorph, RollingNumber, SegmentedHighlight } from "@/components/ui/motion-primitives";
 import { useLiquidGlass } from "@/lib/liquid-glass";
 import type { SettingsPayload } from "@/lib/types";
 import { usageFormats } from "@/lib/usage-number";
@@ -14,7 +13,6 @@ import { TokenUsageDailyComposition } from "@/components/settings/TokenUsageDail
 import { TokenUsageModelTrend } from "@/components/settings/TokenUsageModelTrend";
 import {
   buildDailyWindow,
-  summarizeHourlyRhythm,
   summarizeModelLeaderboard,
   summarizeSources,
   todayInTimeZone,
@@ -23,6 +21,7 @@ import {
 } from "@/components/settings/usage-activity";
 
 type Usage = NonNullable<SettingsPayload["usage"]>;
+type BreakdownMode = "models" | "cache";
 
 const MODEL_DOT_CLASSES = [
   "bg-[var(--usage-series-first)]",
@@ -46,7 +45,7 @@ function GlassSubcard({
   children,
   className,
 }: {
-  children: React.ReactNode;
+  children: ReactNode;
   className?: string;
 }) {
   const ref = useRef<HTMLElement>(null);
@@ -96,178 +95,76 @@ function KpiCard({
   );
 }
 
-function formatHourRange(hour: number): string {
-  const start = String(hour).padStart(2, "0");
-  const end = String((hour + 1) % 24).padStart(2, "0");
-  return `${start}:00 – ${end}:00`;
-}
-
-function HourlyRhythmSection({
-  usage,
-  locale,
+function BreakdownSwitcher({
+  mode,
+  onChange,
 }: {
-  usage: Usage;
-  locale: string;
+  mode: BreakdownMode;
+  onChange: (next: BreakdownMode) => void;
 }) {
   const { t } = useTranslation();
-  const motionAllowed = useMotionAllowed();
-  const [hoveredHour, setHoveredHour] = useState<number | null>(null);
-  const rhythm = useMemo(() => summarizeHourlyRhythm(usage.hourly_30d), [usage.hourly_30d]);
-  const { display, exact, percent } = usageFormats(locale);
+  const groupId = useId();
+  const capsuleRef = useRef<HTMLDivElement>(null);
+  const buttonRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  useLiquidGlass(capsuleRef, { rim: "along", refract: true });
 
-  if (rhythm.totalTokens <= 0) return null;
+  const options: Array<{ value: BreakdownMode; label: string }> = [
+    { value: "models", label: t("settings.usage.breakdownModes.models", { defaultValue: "By model" }) },
+    { value: "cache", label: t("settings.usage.breakdownModes.cache", { defaultValue: "Cache & output" }) },
+  ];
 
-  const activeBucket = hoveredHour !== null ? rhythm.hours[hoveredHour] : null;
-  const sourceLabels: Record<string, string> = {
-    user: t("settings.usage.sources.user", { defaultValue: "Chat" }),
-    api: t("settings.usage.sources.api", { defaultValue: "API" }),
-    cron: t("settings.usage.sources.cron", { defaultValue: "Automations" }),
-    dream: t("settings.usage.sources.dream", { defaultValue: "Memory" }),
-    system: t("settings.usage.sources.system", { defaultValue: "Auxiliary calls" }),
+  const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    let nextIndex: number | null = null;
+    if (event.key === "ArrowRight") nextIndex = (index + 1) % options.length;
+    if (event.key === "ArrowLeft") nextIndex = (index - 1 + options.length) % options.length;
+    if (event.key === "Home") nextIndex = 0;
+    if (event.key === "End") nextIndex = options.length - 1;
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const target = options[nextIndex];
+    if (!target) return;
+    onChange(target.value);
+    buttonRefs.current[nextIndex]?.focus();
   };
 
   return (
-    <GlassSubcard className="select-none space-y-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <div className="flex flex-wrap items-baseline gap-2">
-          <h4 className="text-sm font-medium text-foreground">
-            {t("settings.usage.hourlyTitle", { defaultValue: "24-hour rhythm" })}
-          </h4>
-          <BlurMorph contentKey={activeBucket ? `h-${activeBucket.hour}` : "peak"} inline>
-            <span className="inline-flex items-baseline gap-2 text-[11px] tabular-nums text-muted-foreground">
-              {activeBucket ? (
-                <>
-                  <span>{formatHourRange(activeBucket.hour)}</span>
-                  <span className="text-foreground/80">{display(activeBucket.totalTokens)}</span>
-                </>
-              ) : rhythm.peakHour !== null ? (
-                t("settings.usage.peakHourSummary", {
-                  defaultValue: "Peak {{range}}",
-                  range: formatHourRange(rhythm.peakHour),
-                })
-              ) : (
-                t("settings.usage.last30Days", { defaultValue: "Last 30 days" })
+    <LayoutGroup id={groupId}>
+      <div
+        ref={capsuleRef}
+        role="tablist"
+        aria-label={t("settings.usage.breakdownSwitcher", { defaultValue: "30-day breakdown view" })}
+        className="token-glass-switcher inline-flex items-center gap-0.5 rounded-full p-0.5 text-[11.5px]"
+      >
+        {options.map((option, index) => {
+          const active = option.value === mode;
+          return (
+            <button
+              key={option.value}
+              ref={(node) => { buttonRefs.current[index] = node; }}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              tabIndex={active ? 0 : -1}
+              onClick={() => onChange(option.value)}
+              onKeyDown={(event) => handleKeyDown(event, index)}
+              className={cn(
+                "relative rounded-full px-2.5 py-1 font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                active ? "text-foreground" : "text-muted-foreground hover:text-foreground",
               )}
-            </span>
-          </BlurMorph>
-        </div>
-        {rhythm.backgroundShare > 0 && (
-          <span className="text-[11px] tabular-nums text-muted-foreground">
-            {t("settings.usage.backgroundShare", {
-              defaultValue: "Background {{percent}}",
-              percent: rhythm.backgroundShare < 0.001 ? `<${percent(0.001)}` : percent(rhythm.backgroundShare),
-            })}
-          </span>
-        )}
+            >
+              {active ? (
+                <SegmentedHighlight
+                  layoutId={`token-breakdown-pill-${groupId}`}
+                  transition={MOTION_SPRINGS.snappy}
+                  className="token-glass-switcher-pill absolute inset-0 rounded-full"
+                />
+              ) : null}
+              <span className="relative z-10 whitespace-nowrap">{option.label}</span>
+            </button>
+          );
+        })}
       </div>
-
-      <div onPointerLeave={() => setHoveredHour(null)}>
-        <div
-          className="grid h-24 grid-cols-[repeat(24,minmax(0,1fr))] items-end gap-1"
-          role="group"
-          aria-label={t("settings.usage.hourlyTitle", { defaultValue: "24-hour rhythm" })}
-        >
-          <TooltipProvider delayDuration={0} disableHoverableContent>
-            {rhythm.hours.map((bucket) => {
-              const heightPct = rhythm.peakTokens > 0 && bucket.totalTokens > 0
-                ? Math.max(7, (bucket.totalTokens / rhythm.peakTokens) * 100)
-                : 0;
-              const isHovered = hoveredHour === bucket.hour;
-              const isDimmed = hoveredHour !== null && !isHovered;
-              const label = `${formatHourRange(bucket.hour)}: ${exact(bucket.totalTokens)} tokens, ${bucket.requests} requests`;
-
-              if (bucket.totalTokens === 0) {
-                return (
-                  <span key={bucket.hour} role="img" aria-label={label} className="flex h-full items-end">
-                    <span className="h-[3px] w-full rounded-full bg-foreground/[0.06]" />
-                  </span>
-                );
-              }
-
-              const interactivePct = (bucket.interactiveTokens / bucket.totalTokens) * 100;
-              const backgroundPct = (bucket.backgroundTokens / bucket.totalTokens) * 100;
-
-              return (
-                <Tooltip key={bucket.hour}>
-                  <TooltipTrigger asChild>
-                    <span
-                      tabIndex={0}
-                      role="img"
-                      aria-label={label}
-                      onPointerEnter={() => setHoveredHour(bucket.hour)}
-                      onFocus={() => setHoveredHour(bucket.hour)}
-                      onBlur={() => setHoveredHour((current) => (current === bucket.hour ? null : current))}
-                      className={cn(
-                        "flex h-full cursor-pointer items-end rounded-sm transition-opacity duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring",
-                        isDimmed && "opacity-40",
-                      )}
-                    >
-                      <motion.span
-                        initial={motionAllowed ? { scaleY: 0, opacity: 0.4 } : false}
-                        animate={motionAllowed ? { scaleY: 1, opacity: 1 } : undefined}
-                        transition={{ ...MOTION_SPRINGS.gentle, delay: Math.min(bucket.hour * 0.01, 0.24) }}
-                        className={cn(
-                          "flex w-full origin-bottom flex-col-reverse overflow-hidden rounded-t-[4px] transition-[filter] duration-150",
-                          isHovered && "brightness-110",
-                        )}
-                        style={{ height: `${heightPct}%` }}
-                      >
-                        {interactivePct > 0 && (
-                          <span className="token-rhythm-bar-interactive w-full shrink-0" style={{ height: `${interactivePct}%` }} />
-                        )}
-                        {backgroundPct > 0 && (
-                          <span className="token-rhythm-bar-background w-full shrink-0" style={{ height: `${backgroundPct}%` }} />
-                        )}
-                      </motion.span>
-                    </span>
-                  </TooltipTrigger>
-                  <TooltipContent className="min-w-48 select-none p-3">
-                    <div className="mb-2 flex items-baseline justify-between gap-6 text-xs font-medium tabular-nums">
-                      <span>{formatHourRange(bucket.hour)}</span>
-                      <span title={exact(bucket.totalTokens)}>{display(bucket.totalTokens)}</span>
-                    </div>
-                    <dl className="space-y-1.5 text-xs">
-                      {Object.entries(bucket.sources)
-                        .filter(([, tokens]) => tokens > 0)
-                        .sort((a, b) => b[1] - a[1])
-                        .map(([source, tokens]) => (
-                          <div key={source} className="flex justify-between gap-6">
-                            <dt className="text-muted-foreground">{sourceLabels[source] ?? source}</dt>
-                            <dd className="tabular-nums">{display(tokens)}</dd>
-                          </div>
-                        ))}
-                      <div className="flex justify-between gap-6 border-t border-border/50 pt-1.5">
-                        <dt className="text-muted-foreground">{t("settings.usage.requests", { defaultValue: "Requests" })}</dt>
-                        <dd className="tabular-nums">{display(bucket.requests)}</dd>
-                      </div>
-                    </dl>
-                  </TooltipContent>
-                </Tooltip>
-              );
-            })}
-          </TooltipProvider>
-        </div>
-
-        <div className="mt-2 flex items-center justify-between text-[10.5px] tabular-nums text-muted-foreground/80" aria-hidden>
-          <span>00:00</span>
-          <span>06:00</span>
-          <span>12:00</span>
-          <span>18:00</span>
-          <span>23:00</span>
-        </div>
-
-        <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
-          <span className="flex items-center gap-1.5">
-            <span aria-hidden className="token-rhythm-bar-interactive inline-block size-2 rounded-sm" />
-            {t("settings.usage.interactiveWork", { defaultValue: "Interactive" })}
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span aria-hidden className="token-rhythm-bar-background inline-block size-2 rounded-sm" />
-            {t("settings.usage.backgroundWork", { defaultValue: "Background (Memory / Automations)" })}
-          </span>
-        </div>
-      </div>
-    </GlassSubcard>
+    </LayoutGroup>
   );
 }
 
@@ -284,123 +181,169 @@ function ModelLeaderboardSection({
 }) {
   const { t } = useTranslation();
   const { display, exact, percent, seconds } = usageFormats(locale);
+  const [breakdownMode, setBreakdownMode] = useState<BreakdownMode>("models");
+  const [showAllModels, setShowAllModels] = useState(false);
   const leaderboard = useMemo(
     () => summarizeModelLeaderboard(usage.providers_30d, usage.model_days_30d),
     [usage.model_days_30d, usage.providers_30d],
   );
   const total30d = days.reduce((sum, day) => sum + (day.usage?.total_tokens ?? 0), 0);
   const estimated30d = days.reduce((sum, day) => sum + (day.usage?.estimated_tokens ?? 0), 0);
-  const hasModels = Boolean(usage.model_days_30d?.length || leaderboard.length);
+  const hasModelTrend = Boolean(usage.model_days_30d?.length);
+  const hasComposition = total30d > 0 && days.length > 0;
+  const hasModels = Boolean(hasModelTrend || leaderboard.length);
+  const canSwitch = hasModelTrend && hasComposition;
+  const effectiveMode: BreakdownMode = canSwitch
+    ? breakdownMode
+    : hasModelTrend
+      ? "models"
+      : "cache";
+  const visibleModels = showAllModels ? leaderboard : leaderboard.slice(0, 5);
+  const hiddenModelCount = Math.max(0, leaderboard.length - 5);
+  const topModelTokens = leaderboard[0]?.totalTokens ?? 0;
 
   return (
     <GlassSubcard className="select-none space-y-5">
-      <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <h4 className="text-sm font-medium text-foreground">
-          {t("settings.usage.modelsArenaTitle", { defaultValue: "Models & performance" })}
-        </h4>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-baseline gap-2">
+          <h4 className="text-sm font-medium text-foreground">
+            {t("settings.usage.modelsArenaTitle", { defaultValue: "Models & trends" })}
+          </h4>
+          {estimated30d > 0 && total30d > 0 && (
+            <span className="text-[11px] text-muted-foreground">
+              {t("settings.usage.estimatedShare", {
+                defaultValue: "{{percent}} of tokens are estimated",
+                percent: percent(estimated30d / total30d),
+              })}
+            </span>
+          )}
+        </div>
+        {canSwitch && <BreakdownSwitcher mode={breakdownMode} onChange={setBreakdownMode} />}
       </div>
 
-      {estimated30d > 0 && total30d > 0 && (
-        <p className="text-[11px] text-muted-foreground">
-          {t("settings.usage.estimatedShare", {
-            defaultValue: "{{percent}} of tokens are estimated",
-            percent: percent(estimated30d / total30d),
-          })}
-        </p>
-      )}
-
-      <BlurMorph contentKey={hasModels ? "ready" : loading ? "loading" : "empty"} variant="block">
-        {hasModels ? (
+      <BlurMorph
+        contentKey={hasModels || hasComposition ? `ready-${effectiveMode}` : loading ? "loading" : "empty"}
+        variant="block"
+      >
+        {hasModels || hasComposition ? (
           <div className="space-y-6">
-            {usage.model_days_30d?.length ? (
+            {effectiveMode === "models" && usage.model_days_30d?.length ? (
               <TokenUsageModelTrend
                 days={days}
                 modelDays={usage.model_days_30d}
                 models={usage.providers_30d}
               />
+            ) : hasComposition ? (
+              <TokenUsageDailyComposition days={days} embedded />
             ) : null}
 
             {leaderboard.length > 0 && (
               <div className="border-t token-glass-divider pt-5">
-                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 pb-2.5 text-[11px] font-medium text-muted-foreground sm:grid-cols-[minmax(0,1fr)_3.25rem_3.5rem_3.75rem_5.25rem]">
-                  <span>{t("settings.usage.modelRankingTitle", { defaultValue: "Model breakdown" })}</span>
-                  <span className="hidden text-right sm:block" title={t("settings.usage.throughputLabel", { defaultValue: "Output throughput" })}>
-                    tok/s
-                  </span>
-                  <span className="hidden text-right sm:block" title={t("settings.usage.ttftLabel", { defaultValue: "Time to first token" })}>
-                    TTFT
-                  </span>
-                  <span className="hidden text-right sm:block" title={t("settings.usage.cacheHitRate", { defaultValue: "Cache hit rate" })}>
-                    {t("settings.usage.cacheShort", { defaultValue: "Cache" })}
-                  </span>
-                  <span className="text-right">
-                    {t("settings.usage.totalTokens", { defaultValue: "Total tokens" })}
-                  </span>
+                <div className="pb-2 text-[12px] font-medium text-foreground/85">
+                  {t("settings.usage.modelRankingTitle", { defaultValue: "Favorite models" })}
                 </div>
                 <div
                   className="divide-y token-glass-divider"
                   role="list"
-                  aria-label={t("settings.usage.modelRankingTitle", { defaultValue: "Model breakdown" })}
+                  aria-label={t("settings.usage.modelRankingTitle", { defaultValue: "Favorite models" })}
                 >
-                  {leaderboard.map((row, index) => {
+                  {visibleModels.map((row, index) => {
                     const dotColor = MODEL_DOT_CLASSES[Math.min(index, MODEL_DOT_CLASSES.length - 1)];
+                    const barWidth = topModelTokens > 0 && row.totalTokens > 0
+                      ? Math.max(2, (row.totalTokens / topModelTokens) * 100)
+                      : 0;
+                    const shareText = row.share > 0 && row.share < 0.001
+                      ? `<${percent(0.001)}`
+                      : percent(row.share);
                     return (
                       <div
                         key={row.key}
                         role="listitem"
-                        className="-mx-2 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 rounded-control px-2 py-2.5 transition-colors hover:bg-foreground/[0.03] sm:grid-cols-[minmax(0,1fr)_3.25rem_3.5rem_3.75rem_5.25rem]"
+                        className="-mx-2 rounded-control px-2 py-2.5 transition-colors hover:bg-foreground/[0.03]"
                       >
-                        <div className="min-w-0">
+                        <div className="flex items-baseline justify-between gap-3">
                           <div className="flex min-w-0 items-center gap-2">
                             <span aria-hidden className={cn("size-2 shrink-0 rounded-full", dotColor)} />
                             <span className="truncate text-[13px] font-medium text-foreground">{row.label}</span>
-                          </div>
-                          <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 pl-4 text-[11px] tabular-nums text-muted-foreground">
-                            <span>{row.provider}</span>
-                            {row.requests > 0 && (
-                              <span>
-                                {t("settings.usage.requestsShort", {
-                                  defaultValue: "{{count}} req",
-                                  count: display(row.requests),
-                                })}
-                              </span>
-                            )}
-                            {row.failedRequests > 0 && (
-                              <span>
-                                {t("settings.usage.failedRequests", {
-                                  defaultValue: "{{count}} failed",
-                                  count: display(row.failedRequests),
-                                })}
+                            {index === 0 && row.totalTokens > 0 && (
+                              <span className="shrink-0 rounded-full bg-[var(--usage-series-first)]/12 px-2 py-0.5 text-[10.5px] font-medium leading-none text-[#ad450b] dark:bg-[#f4a949]/15 dark:text-[#fbcb89]">
+                                {t("settings.usage.mostUsedBadge", { defaultValue: "Most used" })}
                               </span>
                             )}
                           </div>
-                          <div className="mt-1 flex flex-wrap items-baseline gap-x-3 pl-4 text-[11px] tabular-nums text-muted-foreground sm:hidden">
-                            {row.tokPerSec !== null && <span>{display(Math.round(row.tokPerSec))} tok/s</span>}
-                            {row.ttftMs !== null && <span>TTFT {seconds(row.ttftMs)}s</span>}
-                            {row.cacheHitRate !== null && (
-                              <span>{t("settings.usage.cacheShort", { defaultValue: "Cache" })} {percent(row.cacheHitRate)}</span>
+                          <div
+                            className="flex shrink-0 items-baseline gap-2.5 tabular-nums"
+                            title={`${exact(row.totalTokens)} tokens`}
+                          >
+                            <span className="text-[12.5px] font-medium text-foreground">{display(row.totalTokens)}</span>
+                            <span className="w-11 text-right text-[11.5px] text-muted-foreground">{shareText}</span>
+                          </div>
+                        </div>
+
+                        <div className="mt-1.5 pl-4" aria-hidden>
+                          <div className="h-1 w-full overflow-hidden rounded-full bg-foreground/[0.06]">
+                            {barWidth > 0 && (
+                              <div
+                                className={cn("h-full rounded-full transition-[width] duration-300", dotColor)}
+                                style={{ width: `${barWidth}%` }}
+                              />
                             )}
                           </div>
                         </div>
 
-                        <span className="hidden text-right text-[12.5px] tabular-nums text-foreground/85 sm:block">
-                          {row.tokPerSec !== null ? display(Math.round(row.tokPerSec)) : "-"}
-                        </span>
-                        <span className="hidden text-right text-[12.5px] tabular-nums text-foreground/85 sm:block">
-                          {row.ttftMs !== null ? `${seconds(row.ttftMs)}s` : "-"}
-                        </span>
-                        <span className="hidden text-right text-[12.5px] tabular-nums text-foreground/85 sm:block">
-                          {row.cacheHitRate !== null ? percent(row.cacheHitRate) : "-"}
-                        </span>
-
-                        <div className="text-right tabular-nums" title={`${exact(row.totalTokens)} tokens`}>
-                          <div className="text-[12.5px] font-medium text-foreground">{display(row.totalTokens)}</div>
-                          <div className="text-[11px] text-muted-foreground">{percent(row.share)}</div>
+                        <div className="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 pl-4 text-[11px] tabular-nums text-muted-foreground">
+                          <span>{row.provider}</span>
+                          {row.requests > 0 && (
+                            <span>
+                              {t("settings.usage.requestsShort", {
+                                defaultValue: "{{count}} req",
+                                count: display(row.requests),
+                              })}
+                            </span>
+                          )}
+                          {row.failedRequests > 0 && (
+                            <span>
+                              {t("settings.usage.failedRequests", {
+                                defaultValue: "{{count}} failed",
+                                count: display(row.failedRequests),
+                              })}
+                            </span>
+                          )}
+                          {row.cacheHitRate !== null && (
+                            <span>
+                              {t("settings.usage.cacheShort", { defaultValue: "Cache" })} {percent(row.cacheHitRate)}
+                            </span>
+                          )}
+                          {row.tokPerSec !== null && (
+                            <span title={t("settings.usage.throughputLabel", { defaultValue: "Output throughput" })}>
+                              {display(Math.round(row.tokPerSec))} tok/s
+                            </span>
+                          )}
+                          {row.ttftMs !== null && (
+                            <span title={t("settings.usage.ttftLabel", { defaultValue: "Time to first token" })}>
+                              TTFT {seconds(row.ttftMs)}s
+                            </span>
+                          )}
                         </div>
                       </div>
                     );
                   })}
                 </div>
+
+                {hiddenModelCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllModels((current) => !current)}
+                    className="mt-2 rounded-full px-2 py-1 text-[11.5px] font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {showAllModels
+                      ? t("settings.usage.showFewerModels", { defaultValue: "Show fewer" })
+                      : t("settings.usage.showMoreModels", {
+                          defaultValue: "Show {{count}} more models",
+                          count: hiddenModelCount,
+                        })}
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -492,11 +435,13 @@ export function TokenUsageStudio({
   timeZone,
   days: providedDays,
   loading,
+  activityCard,
 }: {
   usage?: Usage;
   timeZone?: string;
   days?: DailySlot[];
   loading?: boolean;
+  activityCard?: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
   const today = todayInTimeZone(timeZone);
@@ -523,10 +468,6 @@ export function TokenUsageStudio({
     ?? days30.reduce((sum, day) => sum + (day.usage?.cache_read_observed_input_tokens ?? 0), 0);
   const cacheHitRate = usage.cache_read_rate_30d
     ?? (cacheObserved30d > 0 ? cacheRead30d / cacheObserved30d : null);
-  const activeDays30d = usage.active_days_30d
-    ?? days30.filter((day) => (day.usage?.total_tokens ?? 0) > 0).length;
-  const currentStreak = usage.current_streak_days ?? 0;
-  const longestStreak = usage.longest_streak_days ?? 0;
   const requests30d = usage.requests_30d
     ?? days30.reduce((sum, day) => sum + (day.usage?.requests ?? 0), 0);
   const failed30d = usage.failed_requests_30d
@@ -539,7 +480,7 @@ export function TokenUsageStudio({
 
   return (
     <div className="token-studio-root select-none space-y-4">
-      {/* KPI Bento Strip */}
+      {/* Core KPI Strip */}
       <div className="token-kpi-grid">
         <KpiCard
           label={t("settings.usage.volume30d", { defaultValue: "30-day volume" })}
@@ -566,16 +507,6 @@ export function TokenUsageStudio({
             : t("settings.usage.cacheNotObserved", { defaultValue: "Not reported by provider" })}
         />
         <KpiCard
-          label={t("settings.usage.streakLabel", { defaultValue: "Streak" })}
-          value={t("settings.usage.daysCount", { defaultValue: "{{count}}d", count: currentStreak })}
-          numericValue={currentStreak}
-          meta={t("settings.usage.streakMeta", {
-            defaultValue: "Best {{best}}d, {{active}}/30 active",
-            best: longestStreak,
-            active: activeDays30d,
-          })}
-        />
-        <KpiCard
           label={t("settings.usage.requests", { defaultValue: "Requests" })}
           value={display(requests30d)}
           numericValue={requests30d}
@@ -593,16 +524,13 @@ export function TokenUsageStudio({
         />
       </div>
 
-      {/* Model Arena: Multi-model Trend + Performance Leaderboard */}
+      {/* Unified 30-Day Breakdown (By Model / Cache & Output) + Model Performance Leaderboard */}
       <ModelLeaderboardSection usage={usage} days={days30} locale={i18n.language} loading={loading} />
 
-      {/* 24-Hour Circadian Activity Rhythm */}
-      <HourlyRhythmSection usage={usage} locale={i18n.language} />
+      {/* Optional Long-Term Activity Card (Daily Heatmap / Weekly Bars) */}
+      {activityCard}
 
-      {/* 30-Day Cache & Output Breakdown */}
-      <TokenUsageDailyComposition days={days30} />
-
-      {/* Source Breakdown */}
+      {/* Source Attribution */}
       <SourcesSection days={days30} locale={i18n.language} />
     </div>
   );

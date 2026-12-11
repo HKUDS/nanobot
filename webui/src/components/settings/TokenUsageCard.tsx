@@ -13,7 +13,6 @@ import { cn } from "@/lib/utils";
 import { TokenUsageDetails } from "@/components/settings/TokenUsageDetails";
 import { SettingsHint } from "@/components/settings/shared/SettingsHint";
 import {
-  buildCumulativeSeries,
   buildDailyWindow,
   buildHeatmapGrid,
   buildWeeklySeries,
@@ -21,14 +20,13 @@ import {
   summarizeSources,
   todayInTimeZone,
   tokenSegments,
-  type CumulativePoint,
   type HeatmapCell,
   type KnownSourceKey,
   type WeeklyBucket,
 } from "@/components/settings/usage-activity";
 
 type Usage = NonNullable<SettingsPayload["usage"]>;
-export type UsageActivityMode = "daily" | "weekly" | "cumulative";
+export type UsageActivityMode = "daily" | "weekly";
 
 const SOURCE_DOT_CLASSES: Record<KnownSourceKey, string> = {
   user: "bg-[var(--usage-series-first)] dark:bg-[var(--inline-reference-highlight)]",
@@ -55,7 +53,6 @@ function ModeSwitcher({
   const options: Array<{ value: UsageActivityMode; label: string }> = [
     { value: "daily", label: t("settings.usage.modes.daily", { defaultValue: "Daily" }) },
     { value: "weekly", label: t("settings.usage.modes.weekly", { defaultValue: "Weekly" }) },
-    { value: "cumulative", label: t("settings.usage.modes.cumulative", { defaultValue: "Cumulative" }) },
   ];
 
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
@@ -336,7 +333,7 @@ function WeeklyPulseStage({
           </>
         )}
         <div
-          className="token-heatmap-viewport relative grid h-full items-end gap-1.5"
+          className="relative grid h-full items-end gap-1.5"
           style={{ gridTemplateColumns: `repeat(${buckets.length}, minmax(0, 1fr))` }}
           role="group"
           aria-label={t("settings.usage.weeklyTrend", { defaultValue: "Weekly token activity" })}
@@ -376,7 +373,7 @@ function WeeklyPulseStage({
                         animate={motionAllowed ? { scaleY: 1, opacity: 1 } : undefined}
                         transition={{ ...MOTION_SPRINGS.gentle, delay: Math.min(index * 0.012, 0.25) }}
                         data-hovered={isHovered ? "true" : undefined}
-                        className="token-weekly-bar block w-full origin-bottom rounded-t-[4px] transition-[box-shadow,filter] duration-150"
+                        className="token-weekly-bar block w-full origin-bottom rounded-t-[4px] transition-[filter] duration-150"
                         style={{ height: `${heightPct}%` }}
                       />
                     </span>
@@ -435,167 +432,6 @@ function WeeklyPulseStage({
   );
 }
 
-function CumulativeCurveStage({
-  points,
-  locale,
-  hoveredIndex,
-  onHoverIndex,
-}: {
-  points: CumulativePoint[];
-  locale: string;
-  hoveredIndex: number | null;
-  onHoverIndex: (index: number | null) => void;
-}) {
-  const { t } = useTranslation();
-  const gradientId = useId();
-  const svgRef = useRef<SVGSVGElement>(null);
-  const { compact } = usageFormats(locale);
-
-  const width = 600;
-  const height = 116;
-  const padTop = 10;
-  const padBottom = 6;
-  const maxVal = points[points.length - 1]?.cumulativeTokens ?? 0;
-
-  const { linePath, areaPath, coords } = useMemo(() => {
-    if (!points.length || maxVal <= 0) {
-      return { linePath: "", areaPath: "", coords: [] as Array<{ x: number; y: number }> };
-    }
-    const usableH = height - padTop - padBottom;
-    const pts = points.map((point, index) => {
-      const x = points.length === 1 ? width : (index / (points.length - 1)) * width;
-      const y = padTop + usableH * (1 - point.cumulativeTokens / maxVal);
-      return { x, y };
-    });
-    const line = pts
-      .map((pt, index) => `${index === 0 ? "M" : "L"}${pt.x.toFixed(1)},${pt.y.toFixed(1)}`)
-      .join(" ");
-    const area = `${line} L${width},${height} L0,${height} Z`;
-    return { linePath: line, areaPath: area, coords: pts };
-  }, [maxVal, points]);
-
-  const monthAnchors = useMemo(() => {
-    const anchors: Array<{ index: number; date: string }> = [];
-    let last = "";
-    points.forEach((pt, index) => {
-      if (pt.date.endsWith("-01")) {
-        const month = pt.date.slice(0, 7);
-        if (month !== last) {
-          anchors.push({ index, date: pt.date });
-          last = month;
-        }
-      }
-    });
-    if (anchors.length > 8) {
-      return anchors.filter((_, index) => index % 2 === 0);
-    }
-    return anchors;
-  }, [points]);
-
-  const activeIndex = hoveredIndex ?? (points.length ? points.length - 1 : null);
-  const activeCoord = activeIndex !== null ? coords[activeIndex] : null;
-
-  const handlePointerMove = (clientX: number) => {
-    const rect = svgRef.current?.getBoundingClientRect();
-    if (!rect || rect.width <= 0 || !points.length) return;
-    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
-    onHoverIndex(Math.round(ratio * (points.length - 1)));
-  };
-
-  return (
-    <div
-      className="select-none"
-      onPointerLeave={() => onHoverIndex(null)}
-    >
-      <div className="relative h-[126px] pt-2">
-        {maxVal > 0 && (
-          <div className="pointer-events-none absolute right-0 top-1 flex flex-col items-end gap-9 text-[10px] tabular-nums text-muted-foreground/75" aria-hidden>
-            <span>{compact(maxVal)}</span>
-            <span>{compact(maxVal / 2)}</span>
-          </div>
-        )}
-        <svg
-          ref={svgRef}
-          viewBox={`0 0 ${width} ${height}`}
-          preserveAspectRatio="none"
-          role="img"
-          tabIndex={0}
-          aria-label={t("settings.usage.cumulativeTrend", { defaultValue: "Cumulative token growth" })}
-          onPointerMove={(event) => handlePointerMove(event.clientX)}
-          onKeyDown={(event) => {
-            if (!points.length) return;
-            const current = hoveredIndex ?? points.length - 1;
-            const step = Math.max(1, Math.round(points.length / 24));
-            if (event.key === "ArrowLeft") {
-              event.preventDefault();
-              onHoverIndex(Math.max(0, current - step));
-            } else if (event.key === "ArrowRight") {
-              event.preventDefault();
-              onHoverIndex(Math.min(points.length - 1, current + step));
-            }
-          }}
-          onBlur={() => onHoverIndex(null)}
-          className="h-full w-full cursor-crosshair overflow-visible focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <defs>
-            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" style={{ stopColor: "var(--token-curve-fill-top)" }} />
-              <stop offset="100%" style={{ stopColor: "var(--token-curve-fill-bottom)" }} />
-            </linearGradient>
-          </defs>
-          <line x1="0" y1={padTop} x2={width} y2={padTop} stroke="currentColor" strokeOpacity="0.08" strokeDasharray="3 4" />
-          <line x1="0" y1={height / 2} x2={width} y2={height / 2} stroke="currentColor" strokeOpacity="0.08" strokeDasharray="3 4" />
-          <line x1="0" y1={height} x2={width} y2={height} stroke="currentColor" strokeOpacity="0.1" />
-          {areaPath && <path d={areaPath} fill={`url(#${gradientId})`} />}
-          {linePath && (
-            <path
-              d={linePath}
-              fill="none"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              vectorEffect="non-scaling-stroke"
-              className="token-curve-path"
-            />
-          )}
-          {hoveredIndex !== null && activeCoord && (
-            <>
-              <line
-                x1={activeCoord.x}
-                y1={padTop}
-                x2={activeCoord.x}
-                y2={height}
-                stroke="currentColor"
-                strokeOpacity="0.28"
-                strokeWidth="1"
-                vectorEffect="non-scaling-stroke"
-              />
-              <circle
-                cx={activeCoord.x}
-                cy={activeCoord.y}
-                r="4"
-                style={{ fill: "var(--token-curve-stroke)" }}
-              />
-            </>
-          )}
-        </svg>
-      </div>
-
-      <div className="relative mt-2.5 h-4 text-[11px] tabular-nums text-muted-foreground/80" aria-hidden>
-        {monthAnchors.map((anchor) => (
-          <span
-            key={anchor.date}
-            className="absolute top-0 whitespace-nowrap"
-            style={{ left: `${(anchor.index / Math.max(1, points.length - 1)) * 100}%` }}
-          >
-            {formatMonthShort(anchor.date, locale)}
-          </span>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 export function TokenUsageCard({
   usage,
   timeZone,
@@ -618,21 +454,19 @@ export function TokenUsageCard({
   const [mode, setMode] = useState<UsageActivityMode>("daily");
   const [hoveredCell, setHoveredCell] = useState<HeatmapCell | null>(null);
   const [hoveredWeek, setHoveredWeek] = useState<WeeklyBucket | null>(null);
-  const [hoveredCumulativeIndex, setHoveredCumulativeIndex] = useState<number | null>(null);
 
   const today = todayInTimeZone(timeZone);
   const isStudio = variant === "studio";
   const heatmapWeeks = 32;
   const weeklyCount = 20;
-  const cumulativeDays = 224;
 
   const days30 = useMemo(() => buildDailyWindow(usage, today, 30), [usage, today]);
   const heatmap = useMemo(() => buildHeatmapGrid(usage, today, heatmapWeeks), [usage, today, heatmapWeeks]);
   const weeklyBuckets = useMemo(() => buildWeeklySeries(usage, today, weeklyCount), [usage, today, weeklyCount]);
-  const cumulativePoints = useMemo(() => buildCumulativeSeries(usage, today, cumulativeDays), [usage, today, cumulativeDays]);
   const sources = useMemo(() => summarizeSources(days30), [days30]);
 
   const total30d = days30.reduce((sum, day) => sum + (day.usage?.total_tokens ?? 0), 0);
+  const dailyAverage30d = total30d / Math.max(1, days30.length);
   const hasAnyActivity = heatmap.windowTotal > 0 || total30d > 0;
 
   const { exact, compact, percent, date: formatDate } = usageFormats(i18n.language);
@@ -659,45 +493,33 @@ export function TokenUsageCard({
   const cacheObserved30 = days30.reduce((sum, d) => sum + (d.usage?.cache_read_observed_input_tokens ?? 0), 0);
   const cacheRead30 = days30.reduce((sum, d) => sum + (d.usage?.cache_read_tokens ?? 0), 0);
   const cacheHitRate = usage?.cache_read_rate_30d ?? (cacheObserved30 > 0 ? cacheRead30 / cacheObserved30 : null);
-  const currentStreak = usage?.current_streak_days ?? 0;
-  const longestStreak = usage?.longest_streak_days ?? 0;
   const peakDayTokens = Math.max(usage?.peak_day_tokens ?? 0, heatmap.peakTokens);
 
   // Resolve dynamic hero readout + caption for active mode & hover state.
   let activeValue = total30d;
   let captionKey = `mode-${mode}`;
   let captionText = t("settings.usage.last30Days", { defaultValue: "Last 30 days" });
+  let studioInlineValue: string | null = null;
 
   if (mode === "daily") {
     if (hoveredCell) {
       activeValue = hoveredCell.tokens;
       captionKey = `day-${hoveredCell.date}`;
       captionText = formatDate(hoveredCell.date);
+      studioInlineValue = compact(hoveredCell.tokens);
     }
-  } else if (mode === "weekly") {
+  } else {
     if (hoveredWeek) {
       activeValue = hoveredWeek.totalTokens;
       captionKey = `week-${hoveredWeek.startDate}`;
       captionText = `${formatDate(hoveredWeek.startDate)} – ${formatDate(hoveredWeek.endDate)}`;
+      studioInlineValue = compact(hoveredWeek.totalTokens);
     } else {
       const latestWeek = weeklyBuckets[weeklyBuckets.length - 1];
       activeValue = latestWeek?.totalTokens ?? 0;
       captionKey = "this-week";
       captionText = t("settings.usage.thisWeek", { defaultValue: "This week" });
-    }
-  } else if (mode === "cumulative") {
-    const hoveredPt = hoveredCumulativeIndex !== null ? cumulativePoints[hoveredCumulativeIndex] : null;
-    if (hoveredPt) {
-      activeValue = hoveredPt.cumulativeTokens;
-      captionKey = `cum-${hoveredPt.date}`;
-      captionText = t("settings.usage.cumulativeThrough", {
-        defaultValue: "Through {{date}}",
-        date: formatDate(hoveredPt.date),
-      });
-    } else {
-      activeValue = cumulativePoints[cumulativePoints.length - 1]?.cumulativeTokens ?? 0;
-      captionKey = `cum-total-${cumulativeDays}`;
-      captionText = t("settings.usage.cumulativeWindow", { defaultValue: "Cumulative" });
+      studioInlineValue = latestWeek ? compact(latestWeek.totalTokens) : null;
     }
   }
 
@@ -705,35 +527,39 @@ export function TokenUsageCard({
     setMode(next);
     setHoveredCell(null);
     setHoveredWeek(null);
-    setHoveredCumulativeIndex(null);
   };
 
   return (
     <div
       ref={cardRef}
       data-testid="token-usage-card"
-      className="token-glass-card min-w-0 select-none p-6"
+      className={cn(isStudio ? "token-glass-subcard p-5 sm:p-6" : "token-glass-card p-6", "min-w-0 select-none")}
     >
       <div className="space-y-5">
-        {/* Header: Title + Hero metric on left, Liquid Glass mode capsule & Details trigger on right */}
-        <div className={cn("flex items-start justify-between gap-3", hasAnyActivity && "flex-wrap")}>
+        {/* Header: Title (+ Hero metric on Overview, compact inline readout on Studio) & Liquid Glass mode capsule */}
+        <div className={cn("flex justify-between gap-3", isStudio ? "items-center" : "items-start", hasAnyActivity && "flex-wrap")}>
           <div className="min-w-0">
             <h3 className="flex flex-wrap items-baseline gap-2 text-sm font-medium leading-5 text-foreground">
               {t("settings.usage.shortTitle", { defaultValue: "Token usage" })}
               {usage && (
                 <BlurMorph contentKey={captionKey} inline>
-                  <span className="text-[11px] font-normal leading-none text-muted-foreground">
-                    {captionText}
+                  <span className="inline-flex items-baseline gap-2 text-[11px] font-normal leading-none tabular-nums text-muted-foreground">
+                    <span>{captionText}</span>
+                    {isStudio && studioInlineValue && (
+                      <span className="font-medium text-foreground/85">{studioInlineValue}</span>
+                    )}
                   </span>
                 </BlurMorph>
               )}
             </h3>
-            <p
-              className="mt-2 text-3xl font-semibold tracking-tight tabular-nums text-foreground"
-              aria-label={usage ? `${exact(total30d)} tokens in the last 30 days` : undefined}
-            >
-              <RollingNumber value={usage ? compact(activeValue) : "-"} numericValue={usage ? activeValue : undefined} />
-            </p>
+            {!isStudio && (
+              <p
+                className="mt-2 text-3xl font-semibold tracking-tight tabular-nums text-foreground"
+                aria-label={usage ? `${exact(total30d)} tokens in the last 30 days` : undefined}
+              >
+                <RollingNumber value={usage ? compact(activeValue) : "-"} numericValue={usage ? activeValue : undefined} />
+              </p>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -779,19 +605,12 @@ export function TokenUsageCard({
                   hoveredCell={hoveredCell}
                   onHoverCell={setHoveredCell}
                 />
-              ) : mode === "weekly" ? (
+              ) : (
                 <WeeklyPulseStage
                   buckets={weeklyBuckets}
                   locale={i18n.language}
                   hoveredWeek={hoveredWeek}
                   onHoverWeek={setHoveredWeek}
-                />
-              ) : (
-                <CumulativeCurveStage
-                  points={cumulativePoints}
-                  locale={i18n.language}
-                  hoveredIndex={hoveredCumulativeIndex}
-                  onHoverIndex={setHoveredCumulativeIndex}
                 />
               )}
             </BlurMorph>
@@ -800,10 +619,10 @@ export function TokenUsageCard({
             {!isStudio && (
               <div className="space-y-3 border-t token-glass-divider pt-3.5">
                 <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
-                  <div className="flex items-baseline gap-1.5" title={longestStreak > 0 ? t("settings.usage.longestStreakHint", { defaultValue: "Longest streak: {{days}} days", days: longestStreak }) : undefined}>
-                    <span className="text-muted-foreground">{t("settings.usage.streakLabel", { defaultValue: "Streak" })}</span>
+                  <div className="flex items-baseline gap-1.5" title={exact(Math.round(dailyAverage30d))}>
+                    <span className="text-muted-foreground">{t("settings.usage.dailyAverageLabel", { defaultValue: "Daily avg" })}</span>
                     <span className="font-medium tabular-nums text-foreground">
-                      {t("settings.usage.daysCount", { defaultValue: "{{count}}d", count: currentStreak })}
+                      {compact(dailyAverage30d)}
                     </span>
                   </div>
                   <div className="flex items-baseline gap-1.5">

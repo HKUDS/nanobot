@@ -13,7 +13,7 @@ test("dragging across the usage chart does not select dashboard text", async ({ 
   await dialog.getByText("Last 30 days").dblclick();
   expect(await page.evaluate(() => window.getSelection()?.toString())).toBe("");
   const kpiHeading = dialog.getByText("30-day volume");
-  const modelRow = dialog.getByRole("list", { name: "Model breakdown" }).getByRole("listitem").first();
+  const modelRow = dialog.getByRole("list", { name: "Favorite models" }).getByRole("listitem").first();
   await kpiHeading.dragTo(modelRow, { sourcePosition: { x: 4, y: 6 } });
   expect(await page.evaluate(() => window.getSelection()?.toString())).toBe("");
   await dialog.locator('[role="img"][tabindex="0"]').first().focus();

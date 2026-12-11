@@ -47,7 +47,7 @@ describe("Token usage card", () => {
     vi.useRealTimers();
   });
 
-  it("renders activity heatmap, mode switching (Daily/Weekly/Cumulative), streak/cache strip, and source breakdown", () => {
+  it("renders activity heatmap, mode switching (Daily/Weekly), daily avg/cache/peak strip, and source breakdown", () => {
     const today = {
       ...day("2026-09-09", 300),
       input_tokens: 240,
@@ -64,7 +64,7 @@ describe("Token usage card", () => {
         timeZone="UTC"
         usage={usage(
           [day("2026-08-10", 9000), day("2026-08-11", 100), today, day("2026-09-10", 9000)],
-          { current_streak_days: 4, longest_streak_days: 12, peak_day_tokens: 9000 },
+          { peak_day_tokens: 9000 },
         )}
       />,
     );
@@ -77,25 +77,21 @@ describe("Token usage card", () => {
     expect(activeCells[0]).toHaveAccessibleName(/2026-08-10: 9,000 tokens, 1 requests/);
     expect(activeCells[1]).toHaveAccessibleName(/2026-08-11: 100 tokens, 1 requests/);
     expect(activeCells[2]).toHaveAccessibleName(/Cached input: 120, Cache write: 0, Cache miss: 60, Unknown status: 60, Output: 60/);
-    expect(screen.getByText("4d")).toBeInTheDocument();
+    expect(screen.getByText("13.3")).toBeInTheDocument();
     expect(screen.getByText("66.7%")).toBeInTheDocument();
     expect(screen.getAllByText("50%")).toHaveLength(2);
     expect(screen.getByText("Unclassified")).toBeInTheDocument();
 
-    // Switch between Daily, Weekly, and Cumulative via the Liquid Glass mode capsule.
+    // Switch between Daily and Weekly via the Liquid Glass mode capsule.
     const tabs = screen.getByRole("tablist", { name: "Token activity view" });
+    expect(within(tabs).getAllByRole("tab")).toHaveLength(2);
     const weeklyTab = within(tabs).getByRole("tab", { name: "Weekly" });
     fireEvent.click(weeklyTab);
     expect(weeklyTab).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("group", { name: "Weekly token activity" })).toBeInTheDocument();
 
-    const cumulativeTab = within(tabs).getByRole("tab", { name: "Cumulative" });
-    fireEvent.click(cumulativeTab);
-    expect(cumulativeTab).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("img", { name: "Cumulative token growth" })).toBeInTheDocument();
-
-    // Keyboard navigation across tabs returns cleanly to Daily.
-    fireEvent.keyDown(cumulativeTab, { key: "ArrowRight" });
+    // Keyboard navigation wraps cleanly back to Daily.
+    fireEvent.keyDown(weeklyTab, { key: "ArrowRight" });
     expect(within(tabs).getByRole("tab", { name: "Daily" })).toHaveAttribute("aria-selected", "true");
   });
 
@@ -204,7 +200,7 @@ describe("Token usage card", () => {
     expect(screen.getByText("-")).toBeInTheDocument();
   });
 
-  it("renders 24-hour rhythm and model leaderboard in TokenUsageStudio", () => {
+  it("renders 3-card KPI strip, switchable 30-day breakdown, and model leaderboard in TokenUsageStudio", () => {
     const studioUsage = usage(
       [
         {
@@ -219,9 +215,6 @@ describe("Token usage card", () => {
       {
         total_tokens_30d: 2000,
         total_tokens_365d: 8000,
-        current_streak_days: 5,
-        longest_streak_days: 14,
-        active_days_30d: 9,
         requests_30d: 20,
         failed_requests_30d: 1,
         cache_read_tokens_30d: 1200,
@@ -262,31 +255,34 @@ describe("Token usage card", () => {
             cache_read_observed_input_tokens: 1200,
           },
         ],
-        hourly_30d: Array.from({ length: 24 }, (_, hour) => {
-          const sources: Record<string, number> = hour === 22 ? { user: 1800 } : hour === 3 ? { dream: 200 } : {};
-          return {
-            hour,
-            total_tokens: hour === 22 ? 1800 : hour === 3 ? 200 : 0,
-            input_tokens: hour === 22 ? 1400 : hour === 3 ? 160 : 0,
-            output_tokens: hour === 22 ? 400 : hour === 3 ? 40 : 0,
-            cache_read_tokens: 0,
-            requests: hour === 22 ? 18 : hour === 3 ? 2 : 0,
-            sources,
-          };
-        }),
       },
     );
 
     render(<TokenUsageStudio usage={studioUsage} timeZone="UTC" />);
-    expect(screen.getByText("5d")).toBeInTheDocument();
-    expect(screen.getByText("Peak 22:00 – 23:00")).toBeInTheDocument();
-    expect(screen.getByText("Background 10%")).toBeInTheDocument();
-    const rhythmGroup = screen.getByRole("group", { name: "24-hour rhythm" });
-    expect(within(rhythmGroup).getAllByRole("img")).toHaveLength(24);
-    const modelList = screen.getByRole("list", { name: "Model breakdown" });
+    expect(screen.getByText("30-day volume")).toBeInTheDocument();
+    expect(screen.getByText("Cache hit rate")).toBeInTheDocument();
+    expect(screen.getByText("Requests")).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "24-hour rhythm" })).not.toBeInTheDocument();
+
+    // Default 30-day chart shows Model trends; switching tab reveals Cache & output breakdown.
+    expect(screen.getByRole("group", { name: "Model trends" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Daily tokens" })).not.toBeInTheDocument();
+
+    const breakdownTabs = screen.getByRole("tablist", { name: "30-day breakdown view" });
+    const cacheTab = within(breakdownTabs).getByRole("tab", { name: "Cache & output" });
+    fireEvent.click(cacheTab);
+    expect(cacheTab).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("group", { name: "Daily tokens" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Model trends" })).not.toBeInTheDocument();
+
+    fireEvent.keyDown(cacheTab, { key: "ArrowLeft" });
+    expect(within(breakdownTabs).getByRole("tab", { name: "By model" })).toHaveAttribute("aria-selected", "true");
+
+    const modelList = screen.getByRole("list", { name: "Favorite models" });
     expect(within(modelList).getByText("gpt-5.4")).toBeInTheDocument();
-    expect(within(modelList).getByText("60")).toBeInTheDocument();
-    expect(within(modelList).getByText("1.5s")).toBeInTheDocument();
+    expect(within(modelList).getByText("Most used")).toBeInTheDocument();
+    expect(within(modelList).getByText("60 tok/s")).toBeInTheDocument();
+    expect(within(modelList).getByText("TTFT 1.5s")).toBeInTheDocument();
   });
 
   it("renders model trend plot layout and merges provider-prefixed and bare model ids", () => {

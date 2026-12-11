@@ -39,14 +39,8 @@
   --token-cell-hover-filter: brightness(0.95);
   --token-today-ring: hsl(var(--foreground) / 0.22);
 
-  /* Weekly bars, cumulative growth curve, and 24-hour rhythm accents. */
-  --token-curve-stroke: #c6681b;
-  --token-curve-glow: drop-shadow(0 0 6px rgb(239 142 48 / 0.22));
-  --token-curve-fill-top: rgb(239 142 48 / 0.24);
-  --token-curve-fill-bottom: rgb(251 203 137 / 0.02);
-  --token-bar-primary: linear-gradient(to top, rgb(239 142 48 / 0.62), #ef8e30 58%, #c6681b);
-  --token-bar-hover-glow: 0 0 12px rgb(239 142 48 / 0.34);
-  --token-bar-accent: linear-gradient(to top, rgb(32 119 129 / 0.72), var(--content-link));
+  /* Weekly activity bar fill (solid brand Amber, zero gradient). */
+  --token-bar-primary: var(--usage-series-first);
 }
 
 .dark {
@@ -81,13 +75,7 @@
   --token-cell-hover-filter: brightness(1.12);
   --token-today-ring: rgb(255 255 255 / 0.28);
 
-  --token-curve-stroke: #f4a949;
-  --token-curve-glow: drop-shadow(0 0 8px rgb(244 169 73 / 0.38));
-  --token-curve-fill-top: rgb(244 169 73 / 0.26);
-  --token-curve-fill-bottom: rgb(244 169 73 / 0.01);
-  --token-bar-primary: linear-gradient(to top, rgb(239 142 48 / 0.38), #f4a949 62%, #fbcb89);
-  --token-bar-hover-glow: 0 0 12px rgb(244 169 73 / 0.40);
-  --token-bar-accent: linear-gradient(to top, rgb(145 214 222 / 0.58), var(--content-link));
+  --token-bar-primary: var(--inline-reference-highlight);
 }
 
 /* Over custom wallpapers, dial back opacity so the artwork refracts vividly through pure neutral glass. */
@@ -229,25 +217,11 @@ html[data-custom-background].dark {
   }
 
   .token-weekly-bar {
-    background: var(--token-bar-primary);
+    background-color: var(--token-bar-primary);
   }
 
   .token-weekly-bar[data-hovered="true"] {
-    box-shadow: var(--token-bar-hover-glow);
-    filter: brightness(1.08);
-  }
-
-  .token-rhythm-bar-interactive {
-    background: var(--token-bar-primary);
-  }
-
-  .token-rhythm-bar-background {
-    background: var(--token-bar-accent);
-  }
-
-  .token-curve-path {
-    stroke: var(--token-curve-stroke);
-    filter: var(--token-curve-glow);
+    filter: var(--token-cell-hover-filter);
   }
 
   .token-studio-root {
@@ -256,13 +230,13 @@ html[data-custom-background].dark {
 
   .token-kpi-grid {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
     gap: 0.75rem;
   }
 
-  @container (min-width: 740px) {
+  @container (min-width: 560px) {
     .token-kpi-grid {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(3, minmax(0, 1fr));
     }
   }
 }

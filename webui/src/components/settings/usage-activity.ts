@@ -4,7 +4,6 @@ import { usageSpeed } from "@/lib/usage-number";
 
 export type UsagePayload = NonNullable<SettingsPayload["usage"]>;
 export type UsageDay = UsagePayload["days"][number];
-export type HourlyUsageBucket = NonNullable<UsagePayload["hourly_30d"]>[number];
 
 export const SOURCE_KEYS = ["user", "api", "cron", "dream", "system"] as const;
 export type KnownSourceKey = (typeof SOURCE_KEYS)[number] | "other";
@@ -55,13 +54,6 @@ export interface WeeklyBucket {
   deltaRatio: number | null;
 }
 
-export interface CumulativePoint {
-  date: string;
-  dailyTokens: number;
-  cumulativeTokens: number;
-  requests: number;
-}
-
 export interface SourceShare {
   source: KnownSourceKey;
   tokens: number;
@@ -84,23 +76,6 @@ export interface ModelLeaderboardRow {
   ttftMs: number | null;
   requests: number;
   failedRequests: number;
-}
-
-export interface HourlyRhythmPoint {
-  hour: number;
-  totalTokens: number;
-  interactiveTokens: number;
-  backgroundTokens: number;
-  requests: number;
-  sources: Record<string, number>;
-}
-
-export interface HourlyRhythmSummary {
-  hours: HourlyRhythmPoint[];
-  peakHour: number | null;
-  peakTokens: number;
-  totalTokens: number;
-  backgroundShare: number;
 }
 
 export function todayInTimeZone(timeZone?: string): string {
@@ -314,25 +289,6 @@ export function buildWeeklySeries(
   });
 }
 
-export function buildCumulativeSeries(
-  usage: UsagePayload | undefined,
-  today: string,
-  windowDays: number,
-): CumulativePoint[] {
-  const days = buildDailyWindow(usage, today, windowDays);
-  let running = 0;
-  return days.map((slot) => {
-    const dailyTokens = slot.usage?.total_tokens ?? 0;
-    running += dailyTokens;
-    return {
-      date: slot.date,
-      dailyTokens,
-      cumulativeTokens: running,
-      requests: slot.usage?.requests ?? 0,
-    };
-  });
-}
-
 export function summarizeSources(days: DailySlot[]): SourceShare[] {
   const bySource = new Map<KnownSourceKey, { tokens: number; requests: number }>();
   let total = 0;
@@ -479,44 +435,6 @@ export function summarizeModelLeaderboard(
     requests: entry.requests,
     failedRequests: entry.failedRequests,
   }));
-}
-
-export function summarizeHourlyRhythm(hourly?: HourlyUsageBucket[]): HourlyRhythmSummary {
-  const byHour = new Map((hourly ?? []).map((item) => [item.hour, item]));
-  let totalTokens = 0;
-  let totalBackground = 0;
-  let peakTokens = 0;
-  let peakHour: number | null = null;
-
-  const hours: HourlyRhythmPoint[] = Array.from({ length: 24 }, (_, hour) => {
-    const raw = byHour.get(hour);
-    const sources = raw?.sources ?? {};
-    const tokens = raw?.total_tokens ?? 0;
-    const background = (sources.dream ?? 0) + (sources.cron ?? 0) + (sources.system ?? 0);
-    const interactive = Math.max(0, tokens - background);
-    totalTokens += tokens;
-    totalBackground += background;
-    if (tokens > peakTokens) {
-      peakTokens = tokens;
-      peakHour = hour;
-    }
-    return {
-      hour,
-      totalTokens: tokens,
-      interactiveTokens: interactive,
-      backgroundTokens: background,
-      requests: raw?.requests ?? 0,
-      sources,
-    };
-  });
-
-  return {
-    hours,
-    peakHour,
-    peakTokens,
-    totalTokens,
-    backgroundShare: totalTokens > 0 ? totalBackground / totalTokens : 0,
-  };
 }
 
 export function formatMonthShort(isoDate: string, locale: string): string {

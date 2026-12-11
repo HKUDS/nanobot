@@ -329,22 +329,6 @@ const usage: Usage = (() => {
         duration_ms: 964_000,
       },
     ],
-    hourly_30d: Array.from({ length: 24 }, (_, hour) => {
-      const daytime = hour >= 9 && hour <= 23 ? Math.round((Math.sin((hour - 8) * 0.35) + 1.2) * 140_000) : 0;
-      const nightDream = hour === 2 || hour === 3 ? 42_000 : hour % 6 === 0 ? 18_000 : 0;
-      return {
-        hour,
-        total_tokens: daytime + nightDream,
-        input_tokens: Math.round((daytime + nightDream) * 0.85),
-        output_tokens: Math.round((daytime + nightDream) * 0.15),
-        cache_read_tokens: Math.round((daytime + nightDream) * 0.6),
-        requests: Math.round((daytime + nightDream) / 12_000),
-        sources: {
-          ...(daytime > 0 ? { user: daytime } : {}),
-          ...(nightDream > 0 ? { dream: nightDream } : {}),
-        },
-      };
-    }),
     model_days_30d: last30.flatMap((day, index) => [
       { provider: "openai", model: "gpt-5.4", share: 0.6, speed: 48 + (index % 7) },
       { provider: "anthropic", model: "claude-sonnet-4", share: 0.4, speed: 33 + (index % 5) },

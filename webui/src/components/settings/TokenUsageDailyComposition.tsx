@@ -1,9 +1,9 @@
-import { useId, useRef, useState } from "react";
-import { LayoutGroup, motion } from "motion/react";
+import { useRef, useState } from "react";
+import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 
 import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
-import { BlurMorph, RollingNumber, SegmentedHighlight, useMotionAllowed } from "@/components/ui/motion-primitives";
+import { BlurMorph, RollingNumber, useMotionAllowed } from "@/components/ui/motion-primitives";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useLiquidGlass } from "@/lib/liquid-glass";
 import { usageFormats } from "@/lib/usage-number";
@@ -11,17 +11,19 @@ import { cn } from "@/lib/utils";
 import { UsageAxis, UsageDateAxis, usageAxisTicks, usagePeakCenter } from "@/components/settings/usage-chart";
 import { tokenSegments, type DailySlot } from "@/components/settings/usage-activity";
 
+/* Solid, flat brand-palette fills (zero stripes/gradients):
+ * Cached input = soft warm amber (reused), Cache write = mid amber,
+ * Cache miss = vivid amber (fresh input), Unknown = quiet neutral,
+ * Output = brand teal, Other = brand indigo.
+ */
 const SEGMENT_CLASSES = [
-  "bg-[#fbcb89]/35 text-[#ef8e30] dark:bg-[#f4a949]/20 dark:text-[#f4a949]",
-  "bg-[#f4a949]/80 dark:bg-[#ef8e30]/60",
-  "bg-[var(--code-comment)]",
+  "bg-[#f4a949]/45 dark:bg-[#f4a949]/42",
+  "bg-[#f4a949] dark:bg-[#ef8e30]/80",
+  "bg-[var(--usage-series-first)] dark:bg-[#fbcb89]",
   "bg-foreground/15",
   "bg-[var(--content-link)]",
   "bg-[var(--usage-series-second)]",
 ];
-const CACHE_PATTERN = {
-  backgroundImage: "repeating-linear-gradient(135deg, transparent, transparent 3px, currentColor 3px, currentColor 4px)",
-};
 
 export function TokenUsageDailyComposition({
   days,
@@ -31,7 +33,6 @@ export function TokenUsageDailyComposition({
   embedded?: boolean;
 }) {
   const { t, i18n } = useTranslation();
-  const chartId = useId();
   const cardRef = useRef<HTMLElement>(null);
   useLiquidGlass(cardRef, { rim: "diagonal", enabled: !embedded });
   const motionAllowed = useMotionAllowed();
@@ -70,45 +71,32 @@ export function TokenUsageDailyComposition({
 
   const body = (
     <div className="min-w-0 select-none space-y-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <div className="flex items-baseline gap-2">
-          <h4 className="text-sm font-medium text-foreground">
-            {t("settings.usage.compositionTitle", { defaultValue: "Cache & token breakdown" })}
-          </h4>
-          {activeDay ? (
-            <BlurMorph contentKey={activeDay.date} inline>
-              <span className="text-[11px] font-normal text-muted-foreground">
-                {formatDate(activeDay.date)}
-              </span>
-            </BlurMorph>
-          ) : null}
+      {!embedded && (
+        <div className="flex flex-wrap items-baseline justify-between gap-3">
+          <div className="flex items-baseline gap-2">
+            <h4 className="text-sm font-medium text-foreground">
+              {t("settings.usage.compositionTitle", { defaultValue: "Cache & token breakdown" })}
+            </h4>
+            {activeDay ? (
+              <BlurMorph contentKey={activeDay.date} inline>
+                <span className="text-[11px] font-normal text-muted-foreground">
+                  {formatDate(activeDay.date)}
+                </span>
+              </BlurMorph>
+            ) : null}
+          </div>
+          <span className="text-sm font-medium tabular-nums text-foreground" title={exact(activeTotal)}>
+            <RollingNumber value={compact(activeTotal)} numericValue={activeTotal} />
+          </span>
         </div>
-        <span className="text-sm font-medium tabular-nums text-foreground" title={exact(activeTotal)}>
-          <RollingNumber value={compact(activeTotal)} numericValue={activeTotal} />
-        </span>
-      </div>
+      )}
 
-      <div>
-        <div className="relative pl-11">
-          <div className="relative h-28">
+      <div className={cn(embedded && "mt-2")}>
+        <div className="relative pl-10">
+          <div className={cn("relative", embedded ? "h-[clamp(144px,22vh,200px)]" : "h-32")}>
             <UsageAxis ticks={ticks} format={compact} gridlineAttribute="data-usage-gridline" />
-            <LayoutGroup id={chartId}>
-              <div className="pointer-events-none absolute inset-0 grid grid-cols-[repeat(30,minmax(0,1fr))]" aria-hidden>
-                {days.map((day, dayIndex) => (
-                  <div key={day.date} className="relative h-full pr-1">
-                    {hoveredDayIndex === dayIndex ? (
-                      <SegmentedHighlight
-                        layoutId={`usage-comp-highlight-${chartId}`}
-                        transition={MOTION_SPRINGS.snappy}
-                        className="absolute inset-y-0 left-0 right-1 rounded-t-sm bg-foreground/[0.06] dark:bg-foreground/[0.09]"
-                      />
-                    ) : null}
-                  </div>
-                ))}
-              </div>
-            </LayoutGroup>
             <div
-              className="relative grid h-full grid-cols-[repeat(30,minmax(0,1fr))]"
+              className="relative grid h-full grid-cols-[repeat(30,minmax(0,1fr))] gap-[3px]"
               role="group"
               aria-label={t("settings.usage.dailyTrend", { defaultValue: "Daily token usage" })}
               onPointerLeave={() => setHoveredDayIndex(null)}
@@ -123,7 +111,16 @@ export function TokenUsageDailyComposition({
                     tokens: exact(tokens),
                     requests: day.usage?.requests ?? 0,
                   });
-                  if (tokens === 0) return <span key={day.date} role="img" aria-label={label} />;
+                  if (tokens === 0) {
+                    return (
+                      <span
+                        key={day.date}
+                        role="img"
+                        aria-label={label}
+                        className="flex h-full items-end after:block after:h-[2px] after:w-full after:rounded-full after:bg-foreground/[0.06]"
+                      />
+                    );
+                  }
                   const isHovered = hoveredDayIndex === dayIndex;
                   const isDimmed = hoveredDayIndex !== null && !isHovered;
                   return (
@@ -137,21 +134,20 @@ export function TokenUsageDailyComposition({
                           onFocus={() => setHoveredDayIndex(dayIndex)}
                           onBlur={() => setHoveredDayIndex((current) => (current === dayIndex ? null : current))}
                           className={cn(
-                            "group flex h-full min-w-0 items-end rounded-sm pr-1 transition-opacity duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--usage-series-first)]",
-                            isDimmed && "opacity-45",
+                            "flex h-full min-w-0 cursor-pointer items-end rounded-sm transition-opacity duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring",
+                            isDimmed && "opacity-40",
                           )}
                         >
                           <motion.span
-                            initial={motionAllowed ? { scaleY: 0, opacity: 0.45 } : false}
-                            animate={motionAllowed ? { scaleY: 1, scaleX: isHovered ? 1.06 : 1, opacity: 1 } : undefined}
+                            initial={motionAllowed ? { scaleY: 0, opacity: 0.4 } : false}
+                            animate={motionAllowed ? { scaleY: 1, opacity: 1 } : undefined}
                             transition={{
-                              scaleY: { ...MOTION_SPRINGS.gentle, delay: Math.min(dayIndex * 0.01, 0.3) },
-                              opacity: { duration: 0.25, delay: Math.min(dayIndex * 0.01, 0.3) },
-                              scaleX: MOTION_SPRINGS.snappy,
+                              scaleY: { ...MOTION_SPRINGS.gentle, delay: Math.min(dayIndex * 0.01, 0.28) },
+                              opacity: { duration: 0.22, delay: Math.min(dayIndex * 0.01, 0.28) },
                             }}
                             className={cn(
-                              "flex w-full origin-bottom flex-col-reverse overflow-hidden rounded-t-sm transition-[filter] duration-150 group-hover:brightness-95",
-                              isHovered && "brightness-105",
+                              "flex w-full min-h-[2px] origin-bottom flex-col-reverse overflow-hidden rounded-t-[4px] transition-[filter] duration-150",
+                              isHovered && "brightness-95 dark:brightness-110",
                             )}
                             style={{ height: `${(tokens / peak) * 100}%` }}
                           >
@@ -163,7 +159,7 @@ export function TokenUsageDailyComposition({
                                   SEGMENT_CLASSES[index],
                                   hoveredSegment !== null && hoveredSegment !== index && "opacity-25",
                                 )}
-                                style={{ height: `${(value / tokens) * 100}%`, ...(index === 0 ? CACHE_PATTERN : {}) }}
+                                style={{ height: `${(value / tokens) * 100}%` }}
                               />
                             ))}
                           </motion.span>
@@ -180,8 +176,7 @@ export function TokenUsageDailyComposition({
                               <dt className="flex items-center gap-2 text-muted-foreground">
                                 <span
                                   aria-hidden
-                                  className={cn("size-2.5 shrink-0 rounded-sm", SEGMENT_CLASSES[index])}
-                                  style={index === 0 ? CACHE_PATTERN : undefined}
+                                  className={cn("size-2 shrink-0 rounded-full", SEGMENT_CLASSES[index])}
                                 />
                                 <span>{segmentLabels[index]}</span>
                               </dt>
@@ -224,27 +219,30 @@ export function TokenUsageDailyComposition({
           />
         </div>
         <div
-          className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-[11px] text-muted-foreground"
+          className="mt-3.5 flex flex-wrap gap-1.5 text-[11px] text-muted-foreground"
           onPointerLeave={() => setHoveredSegment(null)}
         >
-          {segmentLabels.map((label, index) => segmentTotals[index] > 0 && (
-            <span
-              key={label}
-              onPointerEnter={() => setHoveredSegment(index)}
-              onPointerLeave={() => setHoveredSegment((current) => (current === index ? null : current))}
-              className={cn(
-                "flex cursor-default items-center gap-1.5 rounded-sm transition-opacity duration-150",
-                hoveredSegment !== null && hoveredSegment !== index && "opacity-45",
-              )}
-            >
+          {segmentLabels.map((label, index) => {
+            const segTotal = segmentTotals[index];
+            if (segTotal <= 0) return null;
+            const share = segTotal / total;
+            const shareLabel = share < 0.001 ? `<${percent(0.001)}` : percent(share);
+            return (
               <span
-                aria-hidden
-                className={cn("size-2.5 rounded-sm", SEGMENT_CLASSES[index])}
-                style={index === 0 ? CACHE_PATTERN : undefined}
-              />
-              {label}
-            </span>
-          ))}
+                key={label}
+                onPointerEnter={() => setHoveredSegment(index)}
+                onPointerLeave={() => setHoveredSegment((current) => (current === index ? null : current))}
+                className={cn(
+                  "inline-flex cursor-default items-center gap-1.5 rounded-full bg-foreground/[0.04] px-2.5 py-0.5 transition-[opacity,background-color] duration-150 hover:bg-foreground/[0.07]",
+                  hoveredSegment !== null && hoveredSegment !== index && "opacity-40",
+                )}
+              >
+                <span aria-hidden className={cn("size-2 shrink-0 rounded-full", SEGMENT_CLASSES[index])} />
+                <span>{label}</span>
+                <span className="tabular-nums text-foreground/75">{shareLabel}</span>
+              </span>
+            );
+          })}
         </div>
       </div>
     </div>

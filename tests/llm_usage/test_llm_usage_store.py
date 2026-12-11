@@ -180,15 +180,6 @@ def test_usage_payload_aggregation_and_cache_partitioning(tmp_path: Path) -> Non
         ("openai", "gpt-5"),
         ("anthropic", "claude-sonnet-4"),
     }
-    assert len(payload["hourly_30d"]) == 24
-    # 23:30 UTC -> 07:30 Asia/Shanghai; 01:00 UTC -> 09:00; 02:00 UTC -> 10:00; 03:00 UTC -> 11:00.
-    assert payload["hourly_30d"][7]["total_tokens"] == 120
-    assert payload["hourly_30d"][7]["sources"] == {"user": 120}
-    assert payload["hourly_30d"][9]["total_tokens"] == 55
-    assert payload["hourly_30d"][9]["sources"] == {"api": 55}
-    assert payload["hourly_30d"][10]["total_tokens"] == 40
-    assert payload["hourly_30d"][10]["sources"] == {"dream": 40}
-    assert payload["hourly_30d"][11]["requests"] == 1
 
     # Partitions cache tokens before aggregation (write-only and mixed-observation).
     for with_read_call in (False, True):
@@ -364,12 +355,7 @@ def test_usage_payload_caching_invalidation_and_concurrency(
         assert activity["current_streak_days"] == 1
         assert activity["longest_streak_days"] == 1
         assert "providers_30d" not in activity
-        assert "hourly_30d" not in activity
         assert studio["days"] == activity["days"]
         assert studio["providers_30d"][0]["total_tokens"] == 17
         assert studio["model_days_30d"][0]["total_tokens"] == 17
-        assert len(studio["hourly_30d"]) == 24
-        assert studio["hourly_30d"][12]["total_tokens"] == 12
-        assert studio["hourly_30d"][13]["total_tokens"] == 5
-        assert studio["hourly_30d"][12]["sources"] == {"user": 12}
         assert studio["revision"] != activity["revision"]

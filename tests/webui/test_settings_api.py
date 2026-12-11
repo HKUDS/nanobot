@@ -1699,13 +1699,10 @@ def test_settings_usage_payloads_and_lazy_inclusion(
     assert light["current_streak_days"] == 1
     assert "revision" in light
     assert "providers_30d" not in light
-    assert "hourly_30d" not in light
     details = settings_usage_payload(details=True)
     assert details["days"] == light["days"]
     assert details["providers_30d"][0]["total_tokens"] == 37
     assert details["model_days_30d"][0]["total_tokens"] == 37
-    assert len(details["hourly_30d"]) == 24
-    assert sum(hour["total_tokens"] for hour in details["hourly_30d"]) == 37
 
 
 def test_update_network_safety_settings_flags_and_access_modes(
