@@ -80,7 +80,7 @@ async def spawn_process_tree(
             )
             launch = [program, "-NoProfile", "-NonInteractive", "-Command", command]
     else:
-        program = shell_program or shutil.which("bash") or "/bin/bash"
+        program = shell_program or shutil.which("bash", path=os.defpath) or "/bin/bash"
         launch = [program]
         if login and Path(program).name.lower() in {"bash", "bash.exe", "zsh", "zsh.exe"}:
             launch.append("-l")

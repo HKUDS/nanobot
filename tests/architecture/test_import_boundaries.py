@@ -113,6 +113,15 @@ def test_import_boundary_rules_reject_forbidden_dependencies() -> None:
         ]
     assert find_violations("from nanobot.config_base import Base", "nanobot.agent.tools.shell") == []
 
+    # MessageTool and ImageGenerationTool route scoped file ops through execution/files.py
+    for module in ("nanobot.agent.tools.message", "nanobot.agent.tools.image_generation"):
+        assert find_violations("from nanobot.security.workspace_access import current_tool_workspace", module) == [
+            Violation("file-tool-execution", "nanobot.security.workspace_access.current_tool_workspace", 1),
+        ], module
+        assert find_violations("from nanobot.agent.tools.path_utils import resolve_workspace_path", module) == [
+            Violation("file-tool-execution", "nanobot.agent.tools.path_utils.resolve_workspace_path", 1),
+        ], module
+
 
 def test_allowed_runtime_and_configuration_dependencies() -> None:
     config_imports = (

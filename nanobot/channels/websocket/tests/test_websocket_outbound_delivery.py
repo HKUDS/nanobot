@@ -488,7 +488,7 @@ async def test_history_recipient_snapshot_and_shell_output_rendering(
         connection = _RecordingConnection()
         channel._attach(cast(Any, connection), chat)
         with monkeypatch.context() as mp:
-            mp.setattr(channel.gateway.media, "rewrite_local_markdown_images", lambda _text: rewritten)
+            mp.setattr(channel.gateway.media, "rewrite_local_markdown_images", lambda _text, **_kw: rewritten)
             message = await history.message(
                 channel="websocket", chat_id=chat, content=output,
                 metadata={"render_as": "text", INBOUND_META_USER_SHELL: user_shell},
@@ -1266,3 +1266,82 @@ async def test_out_of_turn_compaction_refreshes_context_estimate(
     finally:
         await channel._cleanup_connection(cast(Any, connection))
         await loop.aclose()
+
+
+@pytest.mark.asyncio
+async def test_outbound_markdown_images_use_per_chat_workspace_scope(tmp_path: Path) -> None:
+    from nanobot.bus.outbound_events import StreamDeltaEvent, StreamEndEvent
+    from nanobot.security.workspace_access import build_workspace_scope
+
+    png_bytes = (
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01"
+        b"\x00\x00\x00\x01\x08\x04\x00\x00\x00\xb5\x1c\x0c\x02"
+        b"\x00\x00\x00\x0bIDATx\xdacd\xfc\xff\x1f\x00\x03\x03"
+        b"\x02\x00\xef\xbf\xa7\xdb\x00\x00\x00\x00IEND\xaeB`\x82"
+    )
+    default_ws = tmp_path / "default_ws"
+    project_b = tmp_path / "project_b"
+    media_root = tmp_path / "media"
+    default_ws.mkdir()
+    project_b.mkdir()
+    media_root.mkdir()
+    (default_ws / "secret.png").write_bytes(png_bytes)
+    (project_b / "diagram.png").write_bytes(png_bytes)
+
+    sessions = SessionManager(default_ws, sessions_root=tmp_path / "sessions")
+    bus = MessageBus()
+    config = WebSocketConfig(enabled=True, allow_from=["*"], websocket_requires_token=False)
+    gateway = build_gateway_services(
+        config=config,
+        bus=bus,
+        session_manager=sessions,
+        static_dist_path=None,
+        workspace_path=default_ws,
+        default_restrict_to_workspace=True,
+        runtime_model_name=None,
+        runtime_surface="webui",
+        runtime_capabilities_overrides=None,
+    )
+    gateway.media._media_dir = lambda channel=None: media_root / (channel or "")
+    channel = WebSocketChannel(config, bus, gateway=gateway)
+
+    chat_id = "scoped-chat-b"
+    scope_b = build_workspace_scope(project_b, "restricted", source_channel="websocket")
+    await gateway.workspaces.persist_scope(chat_id, scope_b)
+
+    connection = _RecordingConnection()
+    channel._attach(cast(Any, connection), chat_id)
+    text = (
+        f"Default: ![secret](secret.png) ![abs]({default_ws / 'secret.png'})\n"
+        "Project: ![diagram](diagram.png)"
+    )
+    try:
+        # 1. Direct OutboundMessage delivery (_send_message)
+        await channel.send(OutboundMessage(channel="websocket", chat_id=chat_id, content=text))
+        msg_payload = json.loads(await asyncio.wait_for(connection.sent.get(), timeout=2))
+        assert "![secret](secret.png)" in msg_payload["text"]
+        assert f"![abs]({default_ws / 'secret.png'})" in msg_payload["text"]
+        assert "![diagram](/api/media/" in msg_payload["text"]
+
+        # 2. Streamed delivery (_send_delta + StreamEndEvent)
+        await channel.send(OutboundMessage(
+            channel="websocket", chat_id=chat_id, content=text,
+            event=StreamDeltaEvent(stream_id="s1"),
+        ))
+        _delta_frame = json.loads(await asyncio.wait_for(connection.sent.get(), timeout=2))
+        await channel.send(OutboundMessage(
+            channel="websocket", chat_id=chat_id, content="",
+            event=StreamEndEvent(stream_id="s1"),
+        ))
+        end_payload = json.loads(await asyncio.wait_for(connection.sent.get(), timeout=2))
+        assert "![secret](secret.png)" in end_payload["text"]
+        assert f"![abs]({default_ws / 'secret.png'})" in end_payload["text"]
+        assert "![diagram](/api/media/" in end_payload["text"]
+
+        ws_media_dir = media_root / "websocket"
+        staged_names = [p.name for p in ws_media_dir.iterdir()] if ws_media_dir.exists() else []
+        assert any(name.endswith("diagram.png") for name in staged_names)
+        assert not any("secret.png" in name for name in staged_names)
+    finally:
+        await channel._cleanup_connection(cast(Any, connection))
+        await sessions.state.aclose()

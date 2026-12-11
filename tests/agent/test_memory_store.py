@@ -346,3 +346,118 @@ class TestLegacyHistoryMigration:
         e7 = MemoryStore(d7).read_unprocessed_history(since_cursor=0)
         assert len(e7) == 1 and e7[0]["timestamp"] == "2026-04-01 10:00"
         assert "Broken" in e7[0]["content"] and "migration." in e7[0]["content"]
+
+
+def _make_dir_link(link: Path, target: Path) -> None:
+    import os
+    import subprocess
+
+    if os.name == "nt":
+        result = subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(link), str(target)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if result.returncode != 0:
+            pytest.skip(result.stderr.strip() or result.stdout.strip())
+        return
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except OSError as exc:
+        pytest.skip(f"symlink creation unavailable: {exc}")
+
+
+class TestMemoryAndPromptLinkContainment:
+    def test_memory_store_and_prompt_init_refuse_linked_directories(self, tmp_path):
+        import os
+        import shutil
+
+        from nanobot.security.workspace_policy import WorkspaceBoundaryError
+        from nanobot.utils.workspace_prompts import initialize_workspace_prompt
+
+        workspace = tmp_path / "workspace"
+        outside = tmp_path / "outside"
+        workspace.mkdir()
+        outside.mkdir()
+        store = MemoryStore(workspace, max_history_entries=1)
+
+        # Seed outside files so we can prove none are created or overwritten
+        out_history = outside / "history.jsonl"
+        out_history.write_text(
+            '{"cursor": 1, "timestamp": "2026-01-01 00:00", "content": "a"}\n'
+            '{"cursor": 2, "timestamp": "2026-01-01 00:01", "content": "b"}\n',
+            encoding="utf-8",
+        )
+        orig_history = out_history.read_text(encoding="utf-8")
+        out_cursor = outside / ".cursor"
+        out_cursor.write_text("orig-cursor", encoding="utf-8")
+        out_dream = outside / ".dream_cursor"
+        out_dream.write_text("orig-dream", encoding="utf-8")
+        out_memory = outside / "MEMORY.md"
+        out_memory.write_text("orig-memory", encoding="utf-8")
+
+        shutil.rmtree(workspace / "memory")
+        mem_link = workspace / "memory"
+        _make_dir_link(mem_link, outside)
+        prompts_link = workspace / "prompts"
+        _make_dir_link(prompts_link, outside)
+        try:
+            with pytest.raises(WorkspaceBoundaryError):
+                store.append_history("summary")
+            with pytest.raises(WorkspaceBoundaryError):
+                store.set_last_dream_cursor(5)
+            with pytest.raises(WorkspaceBoundaryError):
+                store.write_memory("overwritten")
+            with pytest.raises(WorkspaceBoundaryError):
+                store.compact_history()
+
+            assert out_history.read_text(encoding="utf-8") == orig_history
+            assert out_cursor.read_text(encoding="utf-8") == "orig-cursor"
+            assert out_dream.read_text(encoding="utf-8") == "orig-dream"
+            assert out_memory.read_text(encoding="utf-8") == "orig-memory"
+
+            assert initialize_workspace_prompt(workspace / "prompts" / "dream.md", "default") is False
+            assert not (outside / "dream.md").exists()
+        finally:
+            for link in (mem_link, prompts_link):
+                if os.name == "nt":
+                    link.rmdir()
+                else:
+                    link.unlink()
+
+    def test_memory_store_and_prompt_init_refuse_file_symlinks(self, tmp_path):
+        from nanobot.security.workspace_policy import WorkspaceBoundaryError
+        from nanobot.utils.workspace_prompts import initialize_workspace_prompt
+
+        workspace = tmp_path / "workspace"
+        outside = tmp_path / "outside"
+        workspace.mkdir()
+        outside.mkdir()
+        store = MemoryStore(workspace)
+
+        target1 = outside / "target1.txt"
+        target2 = outside / "target2.txt"
+        target3 = outside / "target3.txt"
+        target1.write_text("orig1", encoding="utf-8")
+        target2.write_text("orig2", encoding="utf-8")
+        target3.write_text("orig3", encoding="utf-8")
+        try:
+            store.history_file.symlink_to(target1)
+            store._cursor_file.symlink_to(target2)
+            store._dream_cursor_file.symlink_to(target3)
+            (workspace / "prompts").mkdir()
+            (workspace / "prompts" / "dream.md").symlink_to(outside / "created.txt")
+        except OSError as exc:
+            pytest.skip(f"file symlink creation unavailable: {exc}")
+
+        with pytest.raises(WorkspaceBoundaryError):
+            store.append_history("summary")
+        with pytest.raises(WorkspaceBoundaryError):
+            store.set_last_dream_cursor(5)
+        assert target1.read_text(encoding="utf-8") == "orig1"
+        assert target2.read_text(encoding="utf-8") == "orig2"
+        assert target3.read_text(encoding="utf-8") == "orig3"
+
+        assert initialize_workspace_prompt(workspace / "prompts" / "dream.md", "default") is False
+        assert not (outside / "created.txt").exists()

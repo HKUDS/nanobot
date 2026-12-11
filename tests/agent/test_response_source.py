@@ -362,7 +362,7 @@ async def test_websocket_wire_and_history_replay_preserve_and_sanitize_sources(h
         with monkeypatch.context() as mp:
             mp.setattr("nanobot.config.paths.get_data_dir", lambda d=case_dir: d)
             gateway = MagicMock()
-            gateway.media.rewrite_local_markdown_images.side_effect = lambda text: text
+            gateway.media.rewrite_local_markdown_images.side_effect = lambda text, **_kw: text
             gateway.transcripts = WebUITranscriptRecorder(history.sessions)
             gateway.temporary_chats.should_persist_transcript = lambda _, _t=temporary: not _t
             channel = WebSocketChannel({"allowFrom": ["*"]}, MessageBus(), gateway=gateway)

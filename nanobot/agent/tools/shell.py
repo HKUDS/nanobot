@@ -36,7 +36,10 @@ from nanobot.agent.tools.schema import (
 from nanobot.agent.tools.shell_config import ExecToolConfig
 from nanobot.config.paths import get_media_dir
 from nanobot.execution.sandbox import build_sandbox_argv
-from nanobot.security.sandbox_launcher import SandboxLauncherError
+from nanobot.security.sandbox_launcher import (
+    SandboxLauncherError,
+    validate_trusted_posix_executable,
+)
 from nanobot.security.workspace_access import current_scope_allows_loopback, current_tool_workspace
 from nanobot.security.workspace_policy import is_path_within
 
@@ -420,7 +423,12 @@ class ExecTool(Tool):
             else:
                 command = self._wrap_path_export(command, env)
 
-        shell_program, shell_error = self._resolve_shell(shell)
+        shell_writable_roots = tuple(
+            Path(p) for p in (workspace_root, cwd) if p
+        ) + tuple(self.sandbox_rw_binds)
+        shell_program, shell_error = self._resolve_shell(
+            shell, writable_roots=shell_writable_roots,
+        )
         if shell_error:
             return shell_error
 
@@ -436,7 +444,7 @@ class ExecTool(Tool):
                 if isinstance(command, list):
                     payload = shlex.join(command)
                 else:
-                    interpreter = shell_program or shutil.which("bash") or "/bin/bash"
+                    interpreter = shell_program or shutil.which("bash", path=os.defpath) or "/bin/bash"
                     args = [interpreter]
                     if login and Path(interpreter).name in {"bash", "zsh"}:
                         args.append("-l")
@@ -491,49 +499,92 @@ class ExecTool(Tool):
         return f'export PATH="{path_expr}"; {command}'
 
     @staticmethod
-    def _resolve_shell(shell: str | None) -> tuple[str | None, str | None]:
+    def _resolve_shell(
+        shell: str | None,
+        *,
+        writable_roots: tuple[Path, ...] = (),
+    ) -> tuple[str | None, str | None]:
         if not shell:
             return None, None
         if "\0" in shell or "\n" in shell or "\r" in shell:
             return None, ToolResult.error("Error: shell contains invalid characters")
         if _IS_WINDOWS:
             win_allowed = {"powershell", "powershell.exe", "pwsh", "pwsh.exe", "cmd", "cmd.exe"}
-            path = Path(shell).expanduser()
-            if path.is_absolute():
-                name = path.name.lower()
-                if name not in win_allowed:
-                    return None, ToolResult.error(
-                        f"Error: unsupported shell {shell!r}. "
-                        "Allowed: powershell, pwsh, cmd"
-                    )
-                if not path.is_file():
-                    return None, ToolResult.error(f"Error: shell is not found: {shell}")
-                return str(path), None
-            if "/" in shell or "\\" in shell:
-                return None, ToolResult.error("Error: shell must be a shell name or absolute path")
-            if shell.lower() not in win_allowed:
+            if "/" in shell or "\\" in shell or ":" in shell or Path(shell).expanduser().is_absolute():
+                return None, ToolResult.error(
+                    "Error: shell must be a bare shell name (powershell, pwsh, cmd)"
+                )
+            lower = shell.lower()
+            if lower not in win_allowed:
                 return None, ToolResult.error(
                     f"Error: unsupported shell {shell!r}. "
                     "Allowed: powershell, pwsh, cmd"
                 )
-            if shell.lower() in ("cmd", "cmd.exe"):
-                resolved = os.environ.get("COMSPEC") or shutil.which("cmd") or "cmd"
+            sr = os.environ.get("SYSTEMROOT", r"C:\Windows")
+            sys32 = os.path.join(sr, "System32")
+            winps = os.path.join(sys32, "WindowsPowerShell", "v1.0")
+            if lower in ("cmd", "cmd.exe"):
+                comspec = os.environ.get("COMSPEC", "")
+                if comspec and Path(comspec).is_file() and is_path_within(comspec, sr):
+                    return comspec, None
+                resolved = shutil.which("cmd.exe", path=sys32)
+                if not resolved:
+                    return None, ToolResult.error(f"Error: shell not found: {shell}")
                 return resolved, None
-            resolved = shutil.which(shell) or shell
+            if lower in ("powershell", "powershell.exe"):
+                resolved = shutil.which("powershell.exe", path=f"{winps}{os.pathsep}{sys32}")
+                if not resolved:
+                    return None, ToolResult.error(f"Error: shell not found: {shell}")
+                return resolved, None
+            # pwsh / pwsh.exe: prefer standard Program Files installations, then PATH
+            # while rejecting anything inside agent-writable roots or temporary dirs.
+            program_roots = [
+                os.path.join(base, "PowerShell", "7")
+                for key in ("ProgramW6432", "ProgramFiles", "ProgramFiles(x86)")
+                if (base := os.environ.get(key))
+            ]
+            resolved = (
+                shutil.which("pwsh.exe", path=os.pathsep.join(program_roots))
+                if program_roots
+                else None
+            )
+            if not resolved:
+                candidate = shutil.which("pwsh.exe")
+                untrusted_roots = [
+                    *writable_roots,
+                    *(Path(v) for k in ("TEMP", "TMP") if (v := os.environ.get(k))),
+                ]
+                if candidate and not any(is_path_within(candidate, root) for root in untrusted_roots):
+                    resolved = candidate
+            if not resolved:
+                return None, ToolResult.error(f"Error: shell not found: {shell}")
             return resolved, None
         allowed = {"sh", "bash", "zsh"}
         path = Path(shell).expanduser()
         if path.is_absolute():
             if path.name not in allowed:
                 return None, ToolResult.error(f"Error: unsupported shell {shell!r}. Allowed: bash, sh, zsh")
-            if not path.is_file() or not os.access(path, os.X_OK):
-                return None, ToolResult.error(f"Error: shell is not executable: {shell}")
-            return str(path), None
+            try:
+                validated = validate_trusted_posix_executable(path, writable_roots=writable_roots)
+            except SandboxLauncherError as exc:
+                return None, ToolResult.error(f"Error: untrusted shell path {shell!r} ({exc.reason})")
+            return str(validated), None
         if "/" in shell or "\\" in shell:
-            return None, ToolResult.error("Error: shell must be a shell name or absolute path")
+            return None, ToolResult.error("Error: shell must be a bare shell name or trusted system shell path")
         if shell not in allowed:
             return None, ToolResult.error(f"Error: unsupported shell {shell!r}. Allowed: bash, sh, zsh")
-        resolved = shutil.which(shell)
+        resolved = shutil.which(shell, path=os.defpath)
+        if not resolved:
+            candidate = shutil.which(shell)
+            if candidate:
+                try:
+                    resolved = str(
+                        validate_trusted_posix_executable(
+                            Path(candidate), writable_roots=writable_roots,
+                        )
+                    )
+                except SandboxLauncherError:
+                    resolved = None
         if not resolved:
             return None, ToolResult.error(f"Error: shell not found: {shell}")
         return resolved, None
@@ -624,7 +675,7 @@ class ExecTool(Tool):
 
         should_restrict = self.restrict_to_workspace if restrict_to_workspace is None else restrict_to_workspace
         if should_restrict:
-            if "..\\" in cmd or "../" in cmd:
+            if self._has_parent_traversal(cmd):
                 return ToolResult.error(
                     "Error: Command blocked by safety guard (path traversal detected)"
                     + _WORKSPACE_BOUNDARY_NOTE
@@ -639,10 +690,43 @@ class ExecTool(Tool):
             sandbox_bind_roots = self._active_sandbox_bind_roots(
                 resolved_workspace or cwd_path
             )
+            child_env = self._build_env()
+            child_env.setdefault("PWD", str(cwd_path))
+
+            cd_error = self._check_directory_change_guard(
+                cmd, cwd, cwd_path, resolved_workspace, sandbox_bind_roots, child_env,
+            )
+            if cd_error:
+                return cd_error
 
             for raw in self._extract_absolute_paths(cmd):
                 try:
-                    expanded = os.path.expandvars(raw.strip())
+                    raw_stripped = raw.strip()
+                    if self._contains_env_var_ref(raw_stripped):
+                        expanded = self._expand_env_path(raw_stripped, child_env)
+                        if expanded is None:
+                            return ToolResult.error(
+                                "Error: Command blocked by safety guard "
+                                "(unresolved environment variable path)"
+                                + _WORKSPACE_BOUNDARY_NOTE
+                            )
+                    else:
+                        expanded = os.path.expandvars(raw_stripped)
+
+                    # Windows single-backslash drive-root-relative paths (e.g. \Windows\win.ini).
+                    if expanded.startswith("\\") and not expanded.startswith("\\\\"):
+                        drive = getattr(cwd_path, "drive", "")
+                        if not drive and re.match(r"^[A-Za-z]:", cwd):
+                            drive = cwd[:2]
+                        if drive:
+                            expanded = f"{drive}{expanded}"
+                        else:
+                            return ToolResult.error(
+                                "Error: Command blocked by safety guard "
+                                "(path outside working dir)"
+                                + _WORKSPACE_BOUNDARY_NOTE
+                            )
+
                     # Python's expanduser() intentionally does not implement
                     # shell directory-stack forms. ``~+`` is the active cwd,
                     # while ``~-`` and indexed forms can resolve outside it;
@@ -687,7 +771,8 @@ class ExecTool(Tool):
                     allowed = is_path_within(p, resolved_workspace)
                 if not allowed and sandbox_bind_roots:
                     allowed = any(is_path_within(p, root) for root in sandbox_bind_roots)
-                if p.is_absolute() and not allowed:
+                is_windows_abs = bool(re.match(r"^(?:[A-Za-z]:[\\/]|\\\\)", expanded))
+                if (p.is_absolute() or is_windows_abs) and not allowed:
                     return ToolResult.error(
                         "Error: Command blocked by safety guard (path outside working dir)"
                         + _WORKSPACE_BOUNDARY_NOTE
@@ -782,36 +867,548 @@ class ExecTool(Tool):
             return True
         return path.startswith("/dev/fd/")
 
+    _NESTED_CMD_FLAGS = frozenset({"-c", "-lc", "-command", "--command", "/c"})
+    _SHELL_INTERPRETERS = frozenset({
+        "sh", "bash", "zsh", "dash", "ksh", "ash", "cmd", "powershell", "pwsh",
+    })
+    _CMD_BOUNDARY_OPS = frozenset({";", ";;", "&&", "||", "|", "|&", "&", "(", "{"})
+    _CMD_PREFIX_KEYWORDS = frozenset({
+        "if", "then", "elif", "else", "do", "while", "until",
+        "!", "time", "builtin", "command", "env", "nohup", "exec", "(", "{",
+    })
+    _CD_STOP_OPS = frozenset({
+        "<", ">", ">>", "2>", "2>&1", "1>", "&>",
+        "|", "|&", "&", "&&", "||", ";", ";;", ")", "}",
+    })
+    _WINDOWS_ROOT_DIRS = frozenset({
+        "windows", "users", "program files", "program files (x86)",
+        "programdata", "temp", "perflogs", "recovery", "boot", "inetpub",
+    })
+    _SINGLE_CHAR_ESCAPES = frozenset("abBdDfFnNrRsStTvVwWxXuU0123456789AzZ")
+    _REGEX_SEARCH_COMMANDS = frozenset({"rg", "grep", "egrep", "fgrep"})
+    _REGEX_PATTERN_FLAGS = frozenset({"-e", "--regexp"})
+    _REGEX_VALUE_FLAGS = frozenset({
+        "-f", "--file", "-g", "--glob", "--iglob", "-t", "--type", "-T", "--type-not",
+        "-A", "-B", "-C", "--after-context", "--before-context", "--context",
+        "-m", "--max-count", "--max-depth", "-j", "--threads", "--engine",
+        "--sort", "--sortr", "--color", "--colors", "--encoding",
+        "--replace", "--pre", "--pre-glob", "--path-separator",
+        "--max-columns", "--max-filesize",
+    })
+    _ENV_VAR_TOKEN_RE = re.compile(
+        r"\$\{[Ee][Nn][Vv]:([A-Za-z_][A-Za-z0-9_]*)\}"
+        r"|\$[Ee][Nn][Vv]:([A-Za-z_][A-Za-z0-9_]*)"
+        r"|\$\{([A-Za-z_][A-Za-z0-9_]*)\}"
+        r"|\$([A-Za-z_][A-Za-z0-9_]*)"
+        r"|%([A-Za-z_][A-Za-z0-9_]*)%"
+    )
+    _ENV_VAR_PATH_START_RE = re.compile(
+        r"^(?:"
+        r"\$\{[Ee][Nn][Vv]:[A-Za-z_][A-Za-z0-9_]*\}"
+        r"|\$[Ee][Nn][Vv]:[A-Za-z_][A-Za-z0-9_]*"
+        r"|\$\{[A-Za-z_][A-Za-z0-9_]*\}"
+        r"|\$[A-Za-z_][A-Za-z0-9_]*"
+        r"|%[A-Za-z_][A-Za-z0-9_]*%"
+        r")[/\\]"
+    )
+    _WIN_DRIVE_ROOT_REL_MULTI_RE = re.compile(
+        r"^\\[^\\\s*?<>|\"'()\[\]{}^$+]+(?:\\[^\\\s*?<>|\"'()\[\]{}^$+]*)+$"
+    )
+    _WIN_DRIVE_ROOT_REL_SINGLE_RE = re.compile(
+        r"^\\[^\\\s*?<>|\"'()\[\]{}^$+]{2,}$"
+    )
+
     @staticmethod
-    def _extract_absolute_paths(command: str) -> list[str]:
-        # Windows: match drive-root paths like `C:\` as well as `C:\path\to\file`, and UNC paths like `\\server\share`
-        # NOTE: `*` is required so `C:\` (nothing after the slash) is still extracted.
-        win_paths = re.findall(
-            r"(?<![A-Za-z])(?:[A-Za-z]:[^\s\"'|><;]*|\\\\[^\s\"'|><;]+(?:\\[^\s\"'|><;]+)*)",
-            command
-        )
+    def _is_newline_token(token: str) -> bool:
+        return bool(token) and token.strip("\n") == ""
+
+    @staticmethod
+    def _tokenize_shell(
+        command: str,
+        *,
+        posix: bool,
+        preserve_newlines: bool = False,
+    ) -> list[str]:
         try:
-            lexer = shlex.shlex(command, posix=True, punctuation_chars="();<>|&")
+            punct = "();<>|&\n" if preserve_newlines else "();<>|&"
+            lexer = shlex.shlex(command, posix=posix, punctuation_chars=punct)
+            if preserve_newlines:
+                lexer.whitespace = " \t\r"
             lexer.whitespace_split = True
             lexer.commenters = ""
-            tokens = list(lexer)
+            return list(lexer)
         except ValueError:
-            # Keep malformed quoting fail-closed. The shell will normally reject
-            # it too, but a conservative raw scan must not turn it into a bypass.
-            tokens = [command]
+            return [command]
 
-        paths = [*win_paths]
-        seen = set(win_paths)
+    @classmethod
+    def _is_windows_drive_root_relative(cls, cand: str, *, raw_token: str) -> bool:
+        if not cand.startswith("\\") or cand.startswith("\\\\"):
+            return False
+        if cand == "\\":
+            return raw_token == "\\"
+        # Exclude regex word/string boundary anchors like \bfoo\b, \bmain\b, \Afoo\Z.
+        if re.fullmatch(r"\\[AbB][^\\]+\\[bBZ]", cand):
+            return False
+        parts = [part for part in cand[1:].split("\\") if part]
+        if not parts:
+            return False
+        if len(parts) >= 2:
+            if not cls._WIN_DRIVE_ROOT_REL_MULTI_RE.fullmatch(cand):
+                return False
+            # Exclude pure regex/string escape chains like \d\w, \s\d, \r\n.
+            if all(len(part) == 1 and part in cls._SINGLE_CHAR_ESCAPES for part in parts):
+                return False
+            # Exclude string/escape literals ending with a single-char escape
+            # like "\nhello\n" or "\thello\n" unless rooted at a known Windows directory.
+            if (
+                len(parts[-1]) == 1
+                and parts[-1] in cls._SINGLE_CHAR_ESCAPES
+                and parts[0].lower() not in cls._WINDOWS_ROOT_DIRS
+            ):
+                return False
+            return True
+        part = parts[0]
+        if not cls._WIN_DRIVE_ROOT_REL_SINGLE_RE.fullmatch(f"\\{part}"):
+            return False
+        if cand.endswith("\\") or part.lower() in cls._WINDOWS_ROOT_DIRS:
+            return True
+        return "." in part and not part.endswith(".")
+
+    @staticmethod
+    def _command_basename(token: str) -> str:
+        base = token.replace("\\", "/").rsplit("/", 1)[-1].lower()
+        return base[:-4] if base.endswith(".exe") else base
+
+    @classmethod
+    def _regex_pattern_token_indices(cls, tokens: list[str]) -> set[int]:
+        """Return token indices holding regex pattern arguments for rg/grep commands."""
+        pattern_indices: set[int] = set()
+        expect_cmd = True
+        in_search = False
+        has_explicit_pattern = False
+        seen_positional_pattern = False
+        end_of_opts = False
+        next_is_pattern = False
+        skip_next_value = False
+
+        for idx, raw_tok in enumerate(tokens):
+            if raw_tok in cls._CMD_BOUNDARY_OPS or cls._is_newline_token(raw_tok):
+                expect_cmd = True
+                in_search = False
+                next_is_pattern = False
+                skip_next_value = False
+                continue
+
+            if expect_cmd:
+                tok, quote = cls._strip_outer_quotes(raw_tok)
+                if quote is None and (
+                    tok.lower() in cls._CMD_PREFIX_KEYWORDS
+                    or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", tok)
+                ):
+                    continue
+                expect_cmd = False
+                in_search = cls._command_basename(tok) in cls._REGEX_SEARCH_COMMANDS
+                has_explicit_pattern = False
+                seen_positional_pattern = False
+                end_of_opts = False
+                next_is_pattern = False
+                skip_next_value = False
+                continue
+
+            if not in_search:
+                continue
+
+            if next_is_pattern:
+                pattern_indices.add(idx)
+                has_explicit_pattern = True
+                next_is_pattern = False
+                continue
+            if skip_next_value:
+                skip_next_value = False
+                continue
+
+            if raw_tok in cls._CD_STOP_OPS:
+                in_search = False
+                continue
+
+            tok, quote = cls._strip_outer_quotes(raw_tok)
+            if not end_of_opts and quote is None:
+                if tok == "--":
+                    end_of_opts = True
+                    continue
+                if tok in cls._REGEX_PATTERN_FLAGS:
+                    next_is_pattern = True
+                    continue
+                if tok.startswith(("--regexp=", "-e=")):
+                    pattern_indices.add(idx)
+                    has_explicit_pattern = True
+                    continue
+                if tok in cls._REGEX_VALUE_FLAGS:
+                    if tok in {"-f", "--file"}:
+                        has_explicit_pattern = True
+                    skip_next_value = True
+                    continue
+                if tok in {"--files", "--file"} or tok.startswith("--file="):
+                    has_explicit_pattern = True
+                    continue
+                if tok.startswith("-") and tok != "-":
+                    continue
+
+            if not has_explicit_pattern and not seen_positional_pattern:
+                pattern_indices.add(idx)
+                seen_positional_pattern = True
+
+        return pattern_indices
+
+    @staticmethod
+    def _strip_outer_quotes(token: str) -> tuple[str, str | None]:
+        if len(token) >= 2 and token[0] == token[-1] and token[0] in {"'", '"'}:
+            return token[1:-1], token[0]
+        return token, None
+
+    @classmethod
+    def _contains_env_var_ref(cls, text: str) -> bool:
+        return cls._ENV_VAR_TOKEN_RE.search(text) is not None
+
+    @classmethod
+    def _expand_env_path(cls, raw: str, env: dict[str, str]) -> str | None:
+        upper_env = {key.upper(): value for key, value in env.items()}
+        missing = False
+
+        def replace(match: re.Match[str]) -> str:
+            nonlocal missing
+            ps_braced, ps_plain, posix_braced, posix_plain, win_pct = match.groups()
+            if ps_braced or ps_plain or win_pct:
+                name = (ps_braced or ps_plain or win_pct).upper()
+                val = upper_env.get(name, "")
+            else:
+                name = posix_braced or posix_plain
+                val = env.get(name, "")
+                if not val and _IS_WINDOWS:
+                    val = upper_env.get(name.upper(), "")
+            if not val:
+                missing = True
+                return ""
+            return val
+
+        expanded = cls._ENV_VAR_TOKEN_RE.sub(replace, raw)
+        return None if missing else expanded
+
+    @classmethod
+    def _is_parent_traversal_token(cls, token: str) -> bool:
+        unquoted, _ = cls._strip_outer_quotes(token.strip())
+        candidates = [unquoted]
+        assign = re.match(
+            r"^(?:--?[A-Za-z0-9_.-]+|[A-Za-z_][A-Za-z0-9_]*)=(.+)$",
+            unquoted,
+        )
+        if assign:
+            rhs, _ = cls._strip_outer_quotes(assign.group(1))
+            candidates.append(rhs)
+        for cand in candidates:
+            cleaned = cand.lstrip("<>")
+            if (
+                cleaned == ".."
+                or cleaned.endswith("/..")
+                or cleaned.endswith("\\..")
+                or "../" in cleaned
+                or "..\\" in cleaned
+            ):
+                return True
+        return False
+
+    @classmethod
+    def _has_parent_traversal(cls, command: str) -> bool:
+        if "..\\" in command or "../" in command:
+            return True
+        for posix in (True, False):
+            tokens = cls._tokenize_shell(command, posix=posix)
+            for index, token in enumerate(tokens):
+                if cls._is_parent_traversal_token(token):
+                    return True
+                if index > 0 and tokens[index - 1].lower() in cls._NESTED_CMD_FLAGS:
+                    nested, _ = cls._strip_outer_quotes(token)
+                    if nested != command and cls._has_parent_traversal(nested):
+                        return True
+        return False
+
+    def _check_directory_change_guard(
+        self,
+        command: str,
+        cwd: str,
+        cwd_path: Path,
+        resolved_workspace: Path | None,
+        sandbox_bind_roots: list[Path],
+        env: dict[str, str],
+    ) -> str | None:
+        boundary_err = ToolResult.error(
+            "Error: Command blocked by safety guard (path outside working dir)"
+            + _WORKSPACE_BOUNDARY_NOTE
+        )
+        tokens = self._tokenize_shell(command, posix=False, preserve_newlines=True)
+        expect_cmd = True
+        active_cmd = ""
+        idx = 0
+        while idx < len(tokens):
+            raw_tok = tokens[idx]
+            if raw_tok in self._CMD_BOUNDARY_OPS or self._is_newline_token(raw_tok):
+                expect_cmd = True
+                active_cmd = ""
+                idx += 1
+                continue
+
+            # Recurse into nested shell/PowerShell/cmd strings such as
+            # `sh -c "cd"`, `powershell -Command "cd"`, or `cmd /c "cd"`.
+            # Do not parse non-shell `-c` payloads (such as `python -c "def f(x: int): ..."`)
+            # as shell directory changes.
+            if (
+                idx > 0
+                and active_cmd in self._SHELL_INTERPRETERS
+                and tokens[idx - 1].lower() in self._NESTED_CMD_FLAGS
+            ):
+                nested, quote = self._strip_outer_quotes(raw_tok)
+                if quote is not None:
+                    if nested != command:
+                        nested_err = self._check_directory_change_guard(
+                            nested, cwd, cwd_path, resolved_workspace, sandbox_bind_roots, env,
+                        )
+                        if nested_err:
+                            return nested_err
+                    idx += 1
+                    continue
+                expect_cmd = True
+
+            if not expect_cmd:
+                idx += 1
+                continue
+
+            cmd_word, cmd_quote = self._strip_outer_quotes(raw_tok)
+            if cmd_quote is None and (
+                cmd_word.lower() in self._CMD_PREFIX_KEYWORDS
+                or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", cmd_word)
+            ):
+                idx += 1
+                continue
+
+            expect_cmd = False
+            active_cmd = self._command_basename(cmd_word)
+
+            # Standalone Windows drive-switch command (e.g. `D:` or `Z:`)
+            if cmd_quote is None and re.fullmatch(r"[A-Za-z]:", cmd_word):
+                current_drive = getattr(cwd_path, "drive", "")
+                if not current_drive and re.match(r"^[A-Za-z]:", cwd):
+                    current_drive = cwd[:2]
+                if not current_drive or cmd_word.upper() != current_drive.upper():
+                    return boundary_err
+                idx += 1
+                continue
+
+            if cmd_word.lower() not in {"cd", "chdir", "set-location", "sl", "pushd"}:
+                idx += 1
+                continue
+
+            target_raw: str | None = None
+            target_quote: str | None = None
+            end_of_opts = False
+            for raw_arg in tokens[idx + 1:]:
+                if raw_arg in self._CD_STOP_OPS or self._is_newline_token(raw_arg):
+                    break
+                arg, quote = self._strip_outer_quotes(raw_arg)
+                if not end_of_opts and quote is None:
+                    lower_arg = arg.lower()
+                    if arg == "--":
+                        end_of_opts = True
+                        continue
+                    if lower_arg in {"-l", "-p", "-e", "-@", "/d", "-path", "-literalpath", "-passthru"}:
+                        continue
+                target_raw = arg
+                target_quote = quote
+                break
+
+            if not target_raw:
+                return boundary_err
+            if target_raw == "-" or re.match(r"^~(?:-|[+-]\d+)(?:[/\\]|$)", target_raw):
+                return boundary_err
+
+            expanded_target = target_raw
+            if self._contains_env_var_ref(target_raw) and not (
+                target_quote == "'" and not target_raw.startswith("%")
+            ):
+                resolved_env = self._expand_env_path(target_raw, env)
+                if resolved_env is None:
+                    return boundary_err
+                expanded_target = resolved_env
+
+            if re.fullmatch(r"[A-Za-z]:", expanded_target):
+                expanded_target = f"{expanded_target}\\"
+
+            if expanded_target.startswith("\\") and not expanded_target.startswith("\\\\"):
+                drive = getattr(cwd_path, "drive", "")
+                if not drive and re.match(r"^[A-Za-z]:", cwd):
+                    drive = cwd[:2]
+                if not drive:
+                    return boundary_err
+                expanded_target = f"{drive}{expanded_target}"
+
+            try:
+                if expanded_target == "~+":
+                    dest = cwd_path
+                elif expanded_target.startswith("~+/"):
+                    dest = (cwd_path / expanded_target[3:]).resolve()
+                else:
+                    candidate_dest = Path(expanded_target).expanduser()
+                    dest = (
+                        candidate_dest.resolve()
+                        if candidate_dest.is_absolute()
+                        else (cwd_path / candidate_dest).resolve()
+                    )
+            except Exception:
+                return boundary_err
+
+            allowed = is_path_within(dest, cwd_path)
+            if not allowed and resolved_workspace is not None:
+                allowed = is_path_within(dest, resolved_workspace)
+            if not allowed and sandbox_bind_roots:
+                allowed = any(is_path_within(dest, root) for root in sandbox_bind_roots)
+            if not allowed:
+                return boundary_err
+
+            idx += 1
+
+        return None
+
+    @classmethod
+    def _extract_windows_and_env_paths_from_token(
+        cls,
+        raw_token: str,
+        *,
+        allow_drive_root_rel: bool = True,
+    ) -> list[str]:
+        """Extract Windows paths (including quoted spaces & drive-root) and env-var paths."""
+        results: list[str] = []
+        val, outer_quote = cls._strip_outer_quotes(raw_token)
+        candidates: list[tuple[str, str | None]] = [(val, outer_quote)]
+
+        # Also inspect RHS of flag/env assignments such as `--out="C:\a b\c.txt"`.
+        if outer_quote is None:
+            assign = re.match(
+                r"^(?:--?[A-Za-z0-9_.-]+|[A-Za-z_][A-Za-z0-9_]*)=(.+)$",
+                val,
+            )
+            if assign:
+                rhs, rhs_quote = cls._strip_outer_quotes(assign.group(1))
+                candidates.append((rhs, rhs_quote))
+
+        for cand, quote in candidates:
+            if not cand:
+                continue
+            # Windows drive-letter path (e.g. C:\work secrets\key.txt, E:\, C:/Windows/System32)
+            if re.match(r"^[A-Za-z]:[\\/]", cand):
+                results.append(cand)
+                continue
+            # Windows UNC path (e.g. \\server\share\file.txt)
+            if cand.startswith("\\\\") and len(cand) > 2:
+                results.append(cand)
+                continue
+            # Embedded Windows drive/UNC path inside delimiters like `{C:\a\b}` or `file:///C:/a`
+            for match in re.finditer(
+                r"(?<![A-Za-z])(?:[A-Za-z]:[\\/][^\s\"'|><;{}()]*|\\\\[^\s\"'|><;{}()]+(?:\\[^\s\"'|><;{}()]+)*)",
+                cand,
+            ):
+                results.append(match.group(0))
+            # Windows single-backslash drive-root-relative path (e.g. \Windows\win.ini)
+            if allow_drive_root_rel and cls._is_windows_drive_root_relative(
+                cand, raw_token=raw_token,
+            ):
+                results.append(cand)
+                continue
+            # Env-var-prefixed path tokens ($VAR/..., ${VAR}/..., %VAR%\..., $env:VAR\...)
+            if cls._ENV_VAR_PATH_START_RE.match(cand):
+                if quote == "'" and not cand.startswith("%"):
+                    continue
+                results.append(cand)
+                continue
+            # Embedded env-var path inside a larger unquoted/double-quoted expression
+            if quote != "'":
+                for match in re.finditer(
+                    r"(?:(?<=^)|(?<=[\s=({,<>|;&\"']))"
+                    r"(?:\$\{[Ee][Nn][Vv]:[A-Za-z_][A-Za-z0-9_]*\}"
+                    r"|\$[Ee][Nn][Vv]:[A-Za-z_][A-Za-z0-9_]*"
+                    r"|\$\{[A-Za-z_][A-Za-z0-9_]*\}"
+                    r"|\$[A-Za-z_][A-Za-z0-9_]*"
+                    r"|%[A-Za-z_][A-Za-z0-9_]*%)"
+                    r"[/\\][^\s\"'<>|;&)]*",
+                    cand,
+                ):
+                    results.append(match.group(0))
+            elif "%" in cand:
+                for match in re.finditer(r"%[A-Za-z_][A-Za-z0-9_]*%[/\\][^\s\"'<>|;&)]*", cand):
+                    results.append(match.group(0))
+        return results
+
+    @staticmethod
+    def _extract_absolute_paths(command: str) -> list[str]:
+        paths: list[str] = []
+        seen: set[str] = set()
+
+        def add(candidate: str) -> None:
+            if candidate and candidate not in seen:
+                paths.append(candidate)
+                seen.add(candidate)
+
+        # Windows-aware tokenization (`posix=False`) preserves backslashes and
+        # spaces inside quoted Windows paths such as `"C:\work secrets\key.txt"`.
+        try:
+            win_lexer = shlex.shlex(command, posix=False, punctuation_chars="();<>|&\n")
+            win_lexer.whitespace = " \t\r"
+            win_lexer.whitespace_split = True
+            win_lexer.commenters = ""
+            win_tokens = list(win_lexer)
+            win_malformed = False
+        except ValueError:
+            win_tokens = [command]
+            win_malformed = True
+
+        if win_malformed:
+            # Fail closed on malformed quotes via raw scan.
+            for match in re.findall(
+                r"(?<![A-Za-z])(?:[A-Za-z]:[\\/][^\s\"'|><;]*|\\\\[^\s\"'|><;]+(?:\\[^\s\"'|><;]+)*)",
+                command,
+            ):
+                add(match)
+            for match in re.findall(
+                r"(?:(?<=^)|(?<=[\s\"'=<>|;&]))"
+                r"(?:\\[^\\\s*?<>|\"'()\[\]{}^$+]+(?:\\[^\\\s*?<>|\"'()\[\]{}^$+]*)+"
+                r"|(?:\$\{[Ee][Nn][Vv]:[A-Za-z_][A-Za-z0-9_]*\}|\$[Ee][Nn][Vv]:[A-Za-z_][A-Za-z0-9_]*"
+                r"|\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Za-z_][A-Za-z0-9_]*|%[A-Za-z_][A-Za-z0-9_]*%)[/\\][^\s\"'<>|;&)]*)",
+                command,
+            ):
+                if match.startswith("\\") and not ExecTool._is_windows_drive_root_relative(
+                    match, raw_token=match,
+                ):
+                    continue
+                add(match)
+        else:
+            pattern_indices = ExecTool._regex_pattern_token_indices(win_tokens)
+            for index, token in enumerate(win_tokens):
+                for path in ExecTool._extract_windows_and_env_paths_from_token(
+                    token, allow_drive_root_rel=(index not in pattern_indices),
+                ):
+                    add(path)
+                if index > 0 and win_tokens[index - 1].lower() in ExecTool._NESTED_CMD_FLAGS:
+                    nested, _ = ExecTool._strip_outer_quotes(token)
+                    if nested != command:
+                        for path in ExecTool._extract_absolute_paths(nested):
+                            add(path)
+
+        tokens = ExecTool._tokenize_shell(command, posix=True)
         for index, token in enumerate(tokens):
             for path in ExecTool._extract_posix_paths_from_token(token):
-                if path not in seen:
-                    paths.append(path)
-                    seen.add(path)
-            if index > 0 and tokens[index - 1] in {"-c", "-lc", "--command"}:
-                for path in ExecTool._extract_absolute_paths(token):
-                    if path not in seen:
-                        paths.append(path)
-                        seen.add(path)
+                add(path)
+            if index > 0 and tokens[index - 1].lower() in ExecTool._NESTED_CMD_FLAGS:
+                if token != command:
+                    for path in ExecTool._extract_absolute_paths(token):
+                        add(path)
         return paths
 
     @staticmethod
@@ -840,7 +1437,10 @@ class ExecTool(Tool):
                 raw_path = raw_path.split(",", 1)[0].split("}", 1)[0]
             raw_path = raw_path.split("?", 1)[0].split("#", 1)[0]
             if raw_path:
-                paths.append(unquote(raw_path))
+                decoded = unquote(raw_path)
+                if re.match(r"^/[A-Za-z]:/", decoded):
+                    decoded = decoded[1:]
+                paths.append(decoded)
         boundary_chars = frozenset(" \t\r\n=({,<>|;&\"'")
         i = 0
         while i < len(token):

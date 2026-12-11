@@ -264,20 +264,24 @@ async def test_cancellation_during_run_cleanup_delivers_finally_once(
             assert context.messages is not raw_messages[0]
             context.messages[1]["content"][0]["text"] = "hook-only"
 
-    original_read = type(prompt_file).read_text
+    from pathlib import Path
 
-    def read_text(path, *args, **kwargs):
+    from nanobot.security import workspace_policy
+
+    original_read = workspace_policy.read_confined_text
+
+    def read_text(path, root, *args, **kwargs):
         request = current_request_context()
-        if path == prompt_file and request is not None and request.session_key == "cli:blocker":
+        if Path(path) == prompt_file and request is not None and request.session_key == "cli:blocker":
             runtime_loop.call_soon_threadsafe(entered.set)
             try:
                 assert release.wait(5), "test did not release the other session's prompt read"
-                return original_read(path, *args, **kwargs)
+                return original_read(path, root, *args, **kwargs)
             finally:
                 runtime_loop.call_soon_threadsafe(worker_finished.set)
-        return original_read(path, *args, **kwargs)
+        return original_read(path, root, *args, **kwargs)
 
-    monkeypatch.setattr(type(prompt_file), "read_text", read_text)
+    monkeypatch.setattr(workspace_policy, "read_confined_text", read_text)
     original_snapshot = loop.runner._run_context_snapshot
     snapshot_paused = False
 

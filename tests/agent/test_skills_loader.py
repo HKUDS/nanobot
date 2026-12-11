@@ -141,17 +141,19 @@ def test_shared_skill_discovery_and_invocation(tmp_path: Path) -> None:
 
 
 def test_discovery_skips_reading_disabled_and_shadowed_shared_files(tmp_path: Path, monkeypatch) -> None:
+    from nanobot.security import workspace_policy
+
     workspace = tmp_path / "workspace"
     shared = paths.get_shared_skills_dir()
     ignored = {_write_skill(shared, name) for name in ("shadowed", "disabled")}
     _write_skill(workspace / "skills", "shadowed", body="Workspace wins")
-    read_text = Path.read_text
+    original_read = workspace_policy.read_confined_text
 
-    def checked_read(path: Path, *args, **kwargs) -> str:
-        assert path not in ignored, f"unexpected read: {path}"
-        return read_text(path, *args, **kwargs)
+    def checked_read(path: Path, root: Path, *args, **kwargs) -> str:
+        assert Path(path) not in ignored, f"unexpected read: {path}"
+        return original_read(path, root, *args, **kwargs)
 
-    monkeypatch.setattr(Path, "read_text", checked_read)
+    monkeypatch.setattr(workspace_policy, "read_confined_text", checked_read)
     loader = SkillsLoader(workspace, builtin_skills_dir=tmp_path / "builtin", disabled_skills={"disabled"})
     assert [item["name"] for item in loader.list_skills()] == ["shadowed"]
 
@@ -364,9 +366,11 @@ def test_prompt_and_context_skill_reads_cache_refresh_and_aliases(
         builder = ContextBuilder(workspace)
         builder.skills = SkillsLoader(workspace, builtin_skills_dir=builtin)
         documents = {alpha, beta}
+        from nanobot.security import workspace_policy
+
         reads: list[Path] = []
         parses: list[str] = []
-        original_read = Path.read_text
+        original_read = workspace_policy.read_confined_text
         original_parse = agent_skills.parse_skill_metadata
         original_discover = builder.skills._discover_skills
         discoveries = 0
@@ -378,10 +382,11 @@ def test_prompt_and_context_skill_reads_cache_refresh_and_aliases(
             discoveries += 1
             return original_discover()
 
-        def read(path, *args, **kwargs):
-            if path in documents:
-                reads.append(path)
-            return original_read(path, *args, **kwargs)
+        def read(path, root, *args, **kwargs):
+            p = Path(path)
+            if p in documents:
+                reads.append(p)
+            return original_read(path, root, *args, **kwargs)
 
         def parse(content):
             parses.append(content)
@@ -399,7 +404,7 @@ def test_prompt_and_context_skill_reads_cache_refresh_and_aliases(
 
         with monkeypatch.context() as mp:
             mp.setattr(builder.skills, "_discover_skills", discover)
-            mp.setattr(Path, "read_text", read)
+            mp.setattr(workspace_policy, "read_confined_text", read)
             mp.setattr(agent_skills, "parse_skill_metadata", parse)
             mp.setattr("nanobot.agent.skills.shutil.which", which)
 
@@ -411,8 +416,8 @@ def test_prompt_and_context_skill_reads_cache_refresh_and_aliases(
             assert len(parses) == len(documents)
             assert checks == ["prompt-test-cli"]
 
-            alpha.write_text(original_read(alpha).replace("First instructions", "Updated instructions"), encoding="utf-8")
-            beta.write_text(original_read(beta).replace("---\n", "---\ndescription: Updated description\n", 1), encoding="utf-8")
+            alpha.write_text(alpha.read_text(encoding="utf-8").replace("First instructions", "Updated instructions"), encoding="utf-8")
+            beta.write_text(beta.read_text(encoding="utf-8").replace("---\n", "---\ndescription: Updated description\n", 1), encoding="utf-8")
             command_available = True
             documents.add(_write_skill(skills, "gamma", body="New skill"))
             reads.clear()
@@ -538,3 +543,72 @@ def test_skill_metadata_yaml_descriptions_types_and_null_requirements(tmp_path: 
         "missing_bins": [],
         "missing_env": [],
     }
+
+
+def test_workspace_skills_reject_symlinked_root_package_and_skill_file(tmp_path: Path) -> None:
+    import os
+    import subprocess
+
+    from nanobot.webui.skills_api import webui_skill_detail_payload
+
+    def _make_dir_link(link: Path, target: Path) -> None:
+        if os.name == "nt":
+            result = subprocess.run(
+                ["cmd", "/c", "mklink", "/J", str(link), str(target)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if result.returncode != 0:
+                pytest.skip(result.stderr or result.stdout)
+            return
+        try:
+            link.symlink_to(target, target_is_directory=True)
+        except OSError as exc:
+            pytest.skip(f"symlink unavailable: {exc}")
+
+    # Case 1: workspace/skills linked to outside directory
+    ws1, bi1 = _make_dirs(tmp_path / "linked_root", create_ws_skills=False)
+    outside1 = tmp_path / "outside1"
+    _write_skill(outside1, "leak", body="SECRET_ROOT_LEAK")
+    link1 = ws1 / "skills"
+    _make_dir_link(link1, outside1)
+    try:
+        assert SkillsLoader(ws1, builtin_skills_dir=bi1).list_skills(filter_unavailable=False) == []
+        assert webui_skill_detail_payload(ws1, "leak") is None
+    finally:
+        if os.name == "nt":
+            link1.rmdir()
+        else:
+            link1.unlink()
+
+    # Case 2: workspace/skills/leak linked to outside package directory
+    ws2, bi2 = _make_dirs(tmp_path / "linked_pkg")
+    outside2 = tmp_path / "outside2"
+    outside2.mkdir()
+    (outside2 / "SKILL.md").write_text("---\nname: leak\n---\nSECRET_PKG_LEAK", encoding="utf-8")
+    link2 = ws2 / "skills" / "leak"
+    _make_dir_link(link2, outside2)
+    try:
+        assert SkillsLoader(ws2, builtin_skills_dir=bi2).list_skills(filter_unavailable=False) == []
+        assert webui_skill_detail_payload(ws2, "leak") is None
+    finally:
+        if os.name == "nt":
+            link2.rmdir()
+        else:
+            link2.unlink()
+
+    # Case 3: workspace/skills/leak/SKILL.md file symlink to outside secret
+    ws3, bi3 = _make_dirs(tmp_path / "linked_file")
+    outside3 = tmp_path / "outside3"
+    outside3.mkdir()
+    secret3 = outside3 / "secret.txt"
+    secret3.write_text("SECRET_FILE_LEAK", encoding="utf-8")
+    pkg3 = ws3 / "skills" / "leak"
+    pkg3.mkdir()
+    try:
+        (pkg3 / "SKILL.md").symlink_to(secret3)
+    except OSError:
+        return
+    assert SkillsLoader(ws3, builtin_skills_dir=bi3).list_skills(filter_unavailable=False) == []
+    assert webui_skill_detail_payload(ws3, "leak") is None

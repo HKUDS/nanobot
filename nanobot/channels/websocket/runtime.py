@@ -412,6 +412,7 @@ class WebSocketChannel(BaseChannel):
             transcripts=gateway.transcripts,
             temporary_chats=gateway.temporary_chats,
             session_projection=gateway.session_projection,
+            workspaces=gateway.workspaces,
             dialogues=dialogues,
         )
         self._commands = WebUICommandRouter(self, gateway, outbound=self._outbound, dialogues=dialogues)

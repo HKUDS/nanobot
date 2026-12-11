@@ -614,6 +614,21 @@ def _validated_skillhub_entries(
                 f"SkillHub package contains an unsafe path: {raw_name}",
                 status=422,
             )
+        if info.compress_type not in {zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED}:
+            raise SkillsMarketplaceError(
+                f"SkillHub package uses an unsupported compression method: {normalized}",
+                status=422,
+            )
+        if info.file_size < 0 or info.compress_size < 0:
+            raise SkillsMarketplaceError(
+                f"SkillHub package contains an invalid entry size: {normalized}",
+                status=422,
+            )
+        if info.compress_type == zipfile.ZIP_STORED and info.compress_size != info.file_size:
+            raise SkillsMarketplaceError(
+                f"SkillHub package has mismatched stored entry size: {normalized}",
+                status=422,
+            )
         if info.is_dir():
             continue
         if normalized in seen:
@@ -640,6 +655,7 @@ def _validated_skillhub_entries(
 
 def _validate_skillhub_archive(archive_path: Path) -> str:
     hashed: list[tuple[str, str]] = []
+    total_read = 0
     with zipfile.ZipFile(archive_path, "r") as archive:
         for info, normalized in _validated_skillhub_entries(archive):
             if _skillhub_hash_ignored(normalized):
@@ -647,6 +663,11 @@ def _validate_skillhub_archive(archive_path: Path) -> str:
             digest = hashlib.sha256()
             with archive.open(info, "r") as source:
                 for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                    total_read += len(chunk)
+                    if total_read > _SKILLHUB_MAX_UNPACKED_BYTES:
+                        raise SkillsMarketplaceError(
+                            "SkillHub package expands beyond the size limit", status=413
+                        )
                     digest.update(chunk)
             hashed.append((normalized, digest.hexdigest()))
     combined = hashlib.sha256()
@@ -669,12 +690,19 @@ def _skillhub_hash_ignored(path: str) -> bool:
 
 def _extract_skillhub_archive(archive_path: Path, destination: Path) -> None:
     destination.mkdir()
+    total_written = 0
     with zipfile.ZipFile(archive_path, "r") as archive:
         for info, normalized in _validated_skillhub_entries(archive):
             target = destination.joinpath(*PurePosixPath(normalized).parts)
             target.parent.mkdir(parents=True, exist_ok=True)
             with archive.open(info, "r") as source, target.open("wb") as output:
-                shutil.copyfileobj(source, output)
+                while chunk := source.read(1024 * 1024):
+                    total_written += len(chunk)
+                    if total_written > _SKILLHUB_MAX_UNPACKED_BYTES:
+                        raise SkillsMarketplaceError(
+                            "SkillHub package expands beyond the size limit", status=413
+                        )
+                    output.write(chunk)
             mode = (info.external_attr >> 16) & 0o777
             if mode:
                 target.chmod(mode & 0o755)

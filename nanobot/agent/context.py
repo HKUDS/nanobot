@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping, Sequence, cast
 
+from loguru import logger
+
 from nanobot.agent.memory import MemoryStore
 from nanobot.agent.skills import SkillsLoader
 from nanobot.agent.tools import mcp as mcp_tools
@@ -19,6 +21,7 @@ from nanobot.runtime_context import (
     RuntimeContextBlock,
     append_runtime_context,
 )
+from nanobot.security import workspace_policy
 from nanobot.security.workspace_access import WorkspaceScopeResolver
 from nanobot.session.manager import Session
 from nanobot.session.summary import SessionSummary, is_empty_summary
@@ -201,23 +204,28 @@ class ContextBuilder:
 
         for filename, root in sources:
             file_path = root / filename
-            if file_path.exists():
-                content = file_path.read_text(encoding="utf-8")
-                if filename == "SOUL.md" and self._is_template_content(
-                    content,
-                    "legacy/SOUL.md",
-                ):
-                    content = load_bundled_template("SOUL.md") or content
-                if not content.strip():
-                    record_source(file_path, "", loaded=False)
-                    continue
-                if filename in self._SKIPPABLE_DEFAULTS and self._is_template_content(
-                    content, filename
-                ):
-                    record_source(file_path, "", loaded=False)
-                    continue
-                parts.append(f"## {filename}\n\n{content}")
-                record_source(file_path, content)
+            try:
+                content = workspace_policy.read_confined_text(file_path, root)
+            except FileNotFoundError:
+                continue
+            except (workspace_policy.WorkspaceBoundaryError, OSError, UnicodeDecodeError) as exc:
+                logger.warning("Ignoring bootstrap file {}: {}", file_path, exc)
+                continue
+            if filename == "SOUL.md" and self._is_template_content(
+                content,
+                "legacy/SOUL.md",
+            ):
+                content = load_bundled_template("SOUL.md") or content
+            if not content.strip():
+                record_source(file_path, "", loaded=False)
+                continue
+            if filename in self._SKIPPABLE_DEFAULTS and self._is_template_content(
+                content, filename
+            ):
+                record_source(file_path, "", loaded=False)
+                continue
+            parts.append(f"## {filename}\n\n{content}")
+            record_source(file_path, content)
 
         return "\n\n".join(parts) if parts else ""
 

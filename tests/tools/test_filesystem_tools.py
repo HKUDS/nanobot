@@ -532,3 +532,80 @@ class TestWorkspaceRestriction:
         assert "Error" in child
         assert "outside" in child.lower()
         assert not child_path.exists()
+
+
+def _make_dir_link(link: Path, target: Path) -> None:
+    import subprocess
+
+    if os.name == "nt":
+        result = subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(link), str(target)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if result.returncode != 0:
+            pytest.skip(result.stderr.strip() or result.stdout.strip())
+        return
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except OSError as exc:
+        pytest.skip(f"symlink creation unavailable: {exc}")
+
+
+@pytest.mark.asyncio
+async def test_linked_workspace_subdirs_cannot_escape_read_or_dream_write(tmp_path):
+    from nanobot.agent.memory import MemoryStore
+    from nanobot.agent.tools.context import ToolContext
+    from nanobot.config.schema import ToolsConfig
+
+    for subdir_parts in (("skills",), ("memory", "wiki")):
+        case_dir = tmp_path / "_".join(subdir_parts)
+        workspace = case_dir / "workspace"
+        outside = case_dir / "outside"
+        workspace.mkdir(parents=True)
+        outside.mkdir(parents=True)
+        secret = outside / "secret.txt"
+        secret.write_text("TOP_SECRET_VALUE", encoding="utf-8")
+
+        link = workspace.joinpath(*subdir_parts)
+        link.parent.mkdir(parents=True, exist_ok=True)
+        _make_dir_link(link, outside)
+        try:
+            ctx = ToolContext(
+                config=ToolsConfig(restrict_to_workspace=True),
+                workspace=str(workspace),
+            )
+            read_result = await ReadFileTool.create(ctx).execute(path=str(secret))
+            assert read_result.is_error, subdir_parts
+            assert "outside allowed directory" in read_result, subdir_parts
+            assert "TOP_SECRET_VALUE" not in read_result
+
+            list_result = await ListDirTool.create(ctx).execute(path=str(outside))
+            assert list_result.is_error, subdir_parts
+            assert "outside allowed directory" in list_result, subdir_parts
+
+            dream_tools = MemoryStore(workspace).build_dream_tools()
+            rel_write = "/".join((*subdir_parts, "pwned.txt"))
+            write_result = await dream_tools.execute(
+                "write_file",
+                {"path": rel_write, "content": "pwned"},
+            )
+            assert "outside allowed directory" in write_result, subdir_parts
+            assert not (outside / "pwned.txt").exists(), subdir_parts
+        finally:
+            if os.name == "nt":
+                link.rmdir()
+            else:
+                link.unlink()
+
+
+def test_authorize_read_path_rejects_resolved_device_target(tmp_path, monkeypatch):
+    from pathlib import PurePosixPath
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    files = WorkspaceFiles(workspace=workspace, restrict_to_workspace=False)
+    monkeypatch.setattr(files, "_read_path", lambda _path, **_kw: PurePosixPath("/dev/zero"))
+    with pytest.raises(PermissionError, match="device path"):
+        files.authorize_read_path("zero_link", preserve_unrestricted=True)

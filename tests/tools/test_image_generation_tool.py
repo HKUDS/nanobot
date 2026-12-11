@@ -276,3 +276,52 @@ async def test_generate_image_tool_rejects_reference_outside_workspace(tmp_path:
     result = await tool.execute(prompt="edit", reference_images=[str(outside)])
 
     assert "reference_images must be inside the workspace" in result
+
+
+def test_image_generation_tool_enforces_sandbox_and_file_exclusions(tmp_path: Path) -> None:
+    from nanobot.agent.tools.context import ToolContext
+    from nanobot.agent.tools.shell_config import ExecToolConfig
+    from nanobot.config.schema import ProvidersConfig, ToolsConfig
+    from nanobot.execution.files import exclude_file_paths
+    from nanobot.providers.image_generation import ImageGenerationError
+    from nanobot.security.workspace_access import (
+        bind_workspace_scope,
+        build_workspace_scope,
+        reset_workspace_scope,
+    )
+
+    workspace = tmp_path / "workspace"
+    project = tmp_path / "project"
+    outside = tmp_path / "outside"
+    (workspace / "memory").mkdir(parents=True)
+    project.mkdir()
+    outside.mkdir()
+    outside_png = outside / "secret.png"
+    outside_png.write_bytes(PNG_BYTES)
+    private_png = workspace / "memory" / "private.png"
+    private_png.write_bytes(PNG_BYTES)
+
+    ctx = ToolContext(
+        config=ToolsConfig(
+            restrict_to_workspace=False,
+            image_generation=ImageGenerationToolConfig(enabled=True),
+            exec=ExecToolConfig(sandbox="seatbelt"),
+        ),
+        workspace=str(workspace),
+        providers_config=ProvidersConfig(),
+    )
+    tool = ImageGenerationTool.create(ctx)
+    assert isinstance(tool, ImageGenerationTool)
+
+    # 1. WebUI full-access scope cannot bypass exec.sandbox workspace containment.
+    token = bind_workspace_scope(build_workspace_scope(project, "full"))
+    try:
+        with pytest.raises(ImageGenerationError, match="inside the workspace"):
+            tool._resolve_reference_image(str(outside_png))
+    finally:
+        reset_workspace_scope(token)
+
+    # 2. Transient-session exclude_file_paths blocks private memory images.
+    with exclude_file_paths(workspace / "memory"):
+        with pytest.raises(ImageGenerationError):
+            tool._resolve_reference_image("memory/private.png")

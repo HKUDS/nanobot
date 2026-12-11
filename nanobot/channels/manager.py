@@ -888,16 +888,19 @@ class ChannelManager:
             if msg.media:
                 # An accepted local path can become a symlink during an outage.
                 # Recheck the current source policy before the adapter opens it.
+                sandboxed = bool(self.config.tools.exec.sandbox)
                 scope = WorkspaceScopeResolver(
-                    self.config.workspace_path, self.config.tools.restrict_to_workspace,
+                    self.config.workspace_path,
+                    self.config.tools.restrict_to_workspace or sandboxed,
                 ).for_turn(channel=request.session_key.split(":", 1)[0],
                            message_metadata={}, session_metadata=session.metadata)
+                restrict = scope.restrict_to_workspace or sandboxed
                 try:
                     for path in msg.media:
                         if not path.startswith(("http://", "https://")):
                             resolve_allowed_path(
                                 path, workspace=scope.project_path,
-                                allowed_root=scope.project_path if scope.restrict_to_workspace else None,
+                                allowed_root=scope.project_path if restrict else None,
                                 extra_allowed_roots=[self._data_dir / "media"],
                             )
                 except (OSError, ValueError):

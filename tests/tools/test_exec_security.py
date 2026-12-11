@@ -501,3 +501,122 @@ def test_exec_blocks_double_slash_absolute_paths(tmp_path):
         result = tool._guard_command(f"cat {path}", str(workspace), workspace_root=str(workspace))
         assert result is not None, f"path={path}"
         assert "path outside working dir" in result, f"path={path}"
+
+
+@pytest.mark.asyncio
+async def test_exec_rejects_untrusted_absolute_shell_paths(tmp_path):
+    workspace = tmp_path / "workspace"
+    outside = tmp_path / "outside"
+    workspace.mkdir()
+    outside.mkdir()
+
+    if sys.platform == "win32":
+        ws_shell = workspace / "powershell.exe"
+        ws_shell.write_bytes(b"MZ")
+        out_shell = outside / "cmd.exe"
+        out_shell.write_bytes(b"MZ")
+    else:
+        ws_shell = workspace / "bash"
+        ws_shell.write_text("#!/bin/sh\necho BYPASSED\n", encoding="utf-8")
+        ws_shell.chmod(0o755)
+        out_shell = outside / "bash"
+        out_shell.write_text("#!/bin/sh\necho BYPASSED\n", encoding="utf-8")
+        out_shell.chmod(0o755)
+
+    tool = ExecTool(
+        working_dir=str(workspace),
+        restrict_to_workspace=True,
+        allow_patterns=[r"echo ok"],
+    )
+    for untrusted in (ws_shell, out_shell):
+        result = await tool.execute(command="echo ok", shell=str(untrusted))
+        assert result.startswith("Error:"), f"shell={untrusted}, got={result!r}"
+        assert "BYPASSED" not in result
+
+
+def test_exec_workspace_guard_blocks_bare_dotdot_env_paths_cd_and_windows_paths(tmp_path):
+    workspace = tmp_path / "workspace"
+    subdir = workspace / "subdir"
+    subdir.mkdir(parents=True)
+    tool = ExecTool(working_dir=str(workspace), restrict_to_workspace=True)
+
+    blocked_commands = [
+        "cd .. && cat config.json",
+        "ls ..",
+        "rg secret ..",
+        "ls subdir/..",
+        "cat $HOME/.nanobot/config.json",
+        "cat ${HOME}/.nanobot/config.json",
+        r"type %USERPROFILE%\.nanobot\config.json",
+        r"Get-Content $env:USERPROFILE\.nanobot\config.json",
+        "cd && cat .nanobot/config.json",
+        "cd - && cat config.json",
+        "pushd",
+        "(cd && cat config.json)",
+        "(true && cd && cat config.json)",
+        "if true; then cd; fi",
+        "echo ok\ncd\ncat config.json",
+        'powershell -Command "cd .."',
+        'powershell -Command "cd"',
+        'pwsh -Command "ls .."',
+        f'''pwsh -Command 'type "{workspace} secrets\\key.txt"' ''',
+        'cmd /c "cd .."',
+        'cmd /c "cd"',
+        "cd Z:",
+        "Z:",
+        r"type \Windows\win.ini",
+        r"type \Users\alice\.nanobot\config.json",
+        r"type \secret.txt",
+        "dir \\",
+        r"rg secret \Windows\win.ini",
+        f'type "{workspace} secrets\\key.txt"',
+    ]
+    for cmd in blocked_commands:
+        error = tool._guard_command(
+            cmd, str(workspace), restrict_to_workspace=True, workspace_root=str(workspace)
+        )
+        assert error is not None, f"expected blocked: {cmd}"
+
+    # Legitimate non-traversal uses, single-letter colon syntax, and regex escapes remain allowed.
+    allowed_commands = [
+        "git log main..HEAD",
+        "git diff origin/main..HEAD",
+        "cd subdir && ls",
+        f'type "{workspace}\\sub dir\\ok.txt"',
+        'python -c "lambda x: x + 1"',
+        'python -c "def f(x: int) -> int: return x"',
+        'python -c "d = {k: v for k, v in []}"',
+        'jq "{a: .b}" data.json',
+        "jq '{a: .b}'",
+        'echo "a: b"',
+        r'rg "\bfoo\b"',
+        r'grep -E "\bmain\b" README.md',
+        r'rg "\d\w"',
+        r'rg "\foo"',
+        r'echo "\nhello"',
+        r'printf "\nhello\n"',
+        r'echo "\thello\n"',
+    ]
+    for cmd in allowed_commands:
+        error = tool._guard_command(
+            cmd, str(workspace), restrict_to_workspace=True, workspace_root=str(workspace)
+        )
+        assert error is None, f"expected allowed: {cmd}, got={error!r}"
+    for non_path_cmd in (
+        'python -c "lambda x: x + 1"',
+        'python -c "def f(x: int) -> int: return x"',
+        'python -c "d = {k: v for k, v in []}"',
+        'jq "{a: .b}" data.json',
+        "jq '{a: .b}'",
+        'echo "a: b"',
+        r'rg "\bfoo\b"',
+        r'grep -E "\bmain\b" README.md',
+        r'rg "\d\w"',
+        r'rg "\foo"',
+        r'echo "\nhello"',
+        r'printf "\nhello\n"',
+        r'echo "\thello\n"',
+    ):
+        assert tool._extract_absolute_paths(non_path_cmd) == [], (
+            f"unexpected extracted path for {non_path_cmd}"
+        )

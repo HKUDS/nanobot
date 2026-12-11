@@ -63,6 +63,7 @@ class CliAppsTool(Tool):
         return cls(
             workspace=Path(ctx.workspace),
             restrict_to_workspace=ctx.config.restrict_to_workspace,
+            sandbox_restricts_workspace=bool(ctx.config.exec.sandbox),
             runtime=CliAppsRuntimeConfig(
                 install_timeout=cfg.install_timeout,
                 run_timeout=cfg.run_timeout,
@@ -75,10 +76,12 @@ class CliAppsTool(Tool):
         *,
         workspace: Path,
         restrict_to_workspace: bool = False,
+        sandbox_restricts_workspace: bool = False,
         runtime: CliAppsRuntimeConfig | None = None,
     ) -> None:
         self.workspace = workspace
         self.restrict_to_workspace = restrict_to_workspace
+        self.sandbox_restricts_workspace = sandbox_restricts_workspace
         self.runtime = runtime or CliAppsRuntimeConfig()
 
     @property
@@ -131,6 +134,7 @@ class CliAppsTool(Tool):
         access = current_tool_workspace(
             self.workspace,
             restrict_to_workspace=self.restrict_to_workspace,
+            sandbox_restricts_workspace=self.sandbox_restricts_workspace,
         )
         workspace = access.project_path or self.workspace
         manager = CliAppManager(workspace=workspace, runtime=self.runtime)
