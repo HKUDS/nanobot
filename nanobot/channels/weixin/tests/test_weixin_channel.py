@@ -711,11 +711,22 @@ async def test_media_aes_upload_and_download_fallbacks(tmp_path, monkeypatch) ->
         {"upload_full_url": "https://upload-full.example.test/path?foo=bar", "upload_param": "should-not-be-used"},
         {"ret": 0},
     ])
+    class HeaderOnlyAck(httpx.AsyncByteStream):
+        closed = False
+
+        def __aiter__(self):
+            raise AssertionError("CDN acknowledgments require only the response headers")
+
+        async def aclose(self):
+            self.closed = True
+
+    ack = HeaderOnlyAck()
     with monkeypatch.context() as mp:
         urls_u1 = _patch_weixin_media(
-            mp, lambda _req: httpx.Response(200, headers={"x-encrypted-param": "dl-param"})
+            mp, lambda _req: httpx.Response(200, headers={"x-encrypted-param": "dl-param"}, stream=ack)
         )
         await ch_u1._send_media_file("wx-user", str(media_file), "ctx-1")
+    assert ack.closed
     assert urls_u1 == ["https://upload-full.example.test/path?foo=bar"]
 
     ch_u2, _ = _make_channel()

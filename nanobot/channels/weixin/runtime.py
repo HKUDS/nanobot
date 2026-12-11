@@ -370,7 +370,7 @@ class WeixinChannel(BaseChannel):
             timeout=httpx.Timeout(60.0, connect=30.0),
             follow_redirects=False,
             trust_env=False,
-            transport=PinnedDNSAsyncTransport(),
+            transport=PinnedDNSAsyncTransport(public_only=True),
         )
 
 
@@ -2385,19 +2385,18 @@ class WeixinChannel(BaseChannel):
             )
 
         async with self._new_media_http_client() as media_client:
-            cdn_resp = await media_client.post(
-                cdn_upload_url,
+            async with media_client.stream(
+                "POST", cdn_upload_url,
                 content=encrypted_data,
                 headers={"Content-Type": "application/octet-stream"},
-            )
-        if 300 <= cdn_resp.status_code < 400:
-            raise UnsafeURLRequestError(
-                f"CDN upload redirect refused: status={cdn_resp.status_code}",
-                request=cdn_resp.request,
-            )
-        cdn_resp.raise_for_status()
-
-        download_param = cdn_resp.headers.get("x-encrypted-param", "")
+            ) as cdn_resp:
+                if cdn_resp.is_redirect:
+                    raise UnsafeURLRequestError(
+                        f"CDN upload redirect refused: status={cdn_resp.status_code}",
+                        request=cdn_resp.request,
+                    )
+                cdn_resp.raise_for_status()
+                download_param = cdn_resp.headers.get("x-encrypted-param", "")
         if not download_param:
             raise RuntimeError(
                 "CDN upload response missing x-encrypted-param header; "

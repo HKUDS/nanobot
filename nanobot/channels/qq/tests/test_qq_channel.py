@@ -1,4 +1,5 @@
 import asyncio
+import ipaddress
 import socket
 import tempfile
 from pathlib import Path
@@ -17,6 +18,7 @@ if not QQ_AVAILABLE:
     pytest.skip("QQ dependencies not installed (qq-botpy)", allow_module_level=True)
 
 import aiohttp
+import httpx
 
 from nanobot.bus.events import OutboundMessage
 from nanobot.bus.queue import MessageBus
@@ -275,6 +277,51 @@ async def test_read_media_bytes_blocks_redirect_ssrf_dns_rebind_and_oversize(
     finally:
         if channel._http is not None:
             await channel._http.close()
+
+
+@pytest.mark.asyncio
+async def test_send_remote_attachment_preserves_caption(tmp_path, monkeypatch) -> None:
+    from nanobot.security.network import PinnedDNSAsyncTransport
+
+    channel = QQChannel(QQConfig(media_dir=str(tmp_path)), MessageBus())
+    channel._client = _FakeClient()
+    channel._post_base64file = AsyncMock(return_value={"file_info": "image"})
+    ip = "93.184.216.34"
+    requests = []
+
+    def resolve(host, port, *args):
+        assert host == "media.example"
+        return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", (ip, 0))]
+
+    def respond(request):
+        requests.append(request.url.path)
+        return httpx.Response(200, content=b"image")
+
+    monkeypatch.setattr(socket, "getaddrinfo", resolve)
+    monkeypatch.setattr(qq, "PinnedDNSAsyncTransport", lambda **kw: PinnedDNSAsyncTransport(
+        inner=httpx.MockTransport(respond), **kw,
+    ))
+    msg = OutboundMessage(channel="qq", chat_id="user1", content="caption", media=["https://media.example/photo.png"])
+    calls = channel._client.api.c2c_calls
+    await channel.send(msg)
+    assert [c["msg_type"] for c in calls] == [7, 0]
+    assert calls[-1]["content"] == "caption"
+    assert requests == ["/photo.png"]
+
+    # A tool-only exception does not grant the channel access to a non-public CDN.
+    ip = "192.0.2.1"
+    monkeypatch.setattr("nanobot.security.network._allowed_networks", [ipaddress.ip_network(ip)])
+    await channel.send(msg)
+    assert [c["content"] for c in calls[-2:]] == ["[Attachment send failed: photo.png]", "caption"]
+    assert requests == ["/photo.png"]
+
+    # Expire the total budget at the next await, independently of HTTPX's per-read timeout.
+    ip = "93.184.216.34"
+    monkeypatch.setattr(qq, "QQ_REMOTE_MEDIA_TIMEOUT_S", 0)
+    await channel.send(msg)
+    assert [c["content"] for c in calls[-2:]] == ["[Attachment send failed: photo.png]", "caption"]
+    assert len(calls) == 6
+    channel._post_base64file.assert_awaited_once()
 
 
 @pytest.mark.asyncio

@@ -466,7 +466,7 @@ class DingTalkChannel(BaseChannel):
 
     def _new_media_http_client(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(
-            transport=PinnedDNSAsyncTransport(),
+            transport=PinnedDNSAsyncTransport(public_only=True),
             trust_env=False,
             timeout=self._MEDIA_HTTP_TIMEOUT,
         )

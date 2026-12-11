@@ -74,6 +74,7 @@ except ImportError:  # pragma: no cover
 QQ_FILE_TYPE_IMAGE = 1
 QQ_FILE_TYPE_FILE = 4
 QQ_MAX_OUTBOUND_REMOTE_MEDIA_BYTES = 20 * 1024 * 1024
+QQ_REMOTE_MEDIA_TIMEOUT_S = 120
 
 _IMAGE_EXTS = {
     ".png",
@@ -583,8 +584,8 @@ class QQChannel(BaseChannel):
                 return None, None
 
         try:
-            async with httpx.AsyncClient(
-                transport=PinnedDNSAsyncTransport(),
+            async with asyncio.timeout(QQ_REMOTE_MEDIA_TIMEOUT_S), httpx.AsyncClient(
+                transport=PinnedDNSAsyncTransport(public_only=True),
                 trust_env=False,
                 timeout=httpx.Timeout(10.0, connect=10.0, read=60.0, write=30.0, pool=10.0),
             ) as client:
