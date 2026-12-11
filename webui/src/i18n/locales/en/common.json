@@ -1042,6 +1042,8 @@
       "statusConfigured": "Configured",
       "statusMissingCredentials": "Needs key",
       "connectingLabel": "Connecting",
+      "signInAgain": "Sign in again",
+      "signInAgainFor": "Sign in to {{name}} again",
       "continueSignIn": "Continue sign-in",
       "preparingSignIn": "Preparing secure sign-in",
       "openSignInToContinue": "Open the sign-in page to continue.",

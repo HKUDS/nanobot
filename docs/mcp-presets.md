@@ -5,6 +5,8 @@ Open **Apps → MCP** in the WebUI to pick a built-in service preset, enter its 
 > [!TIP]
 > If a remote HTTP/SSE service needs a proxy, configure **Settings → Advanced → Shared proxy** first, then enable **Use proxy** in that service's connection dialog before clicking **Connect**.
 
+If a service no longer accepts your sign-in, choose **Sign in again** in the chat notice or on its card in **Apps → MCP**. If the service is temporarily unreachable, retry the connection instead; you do not need to sign in again.
+
 ## Hosted Services
 
 Browser OAuth presets open your provider's sign-in page directly. API-key presets ask for your token and attach it automatically.

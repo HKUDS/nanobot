@@ -9,7 +9,9 @@ import aiohttp
 import pytest
 import pytest_asyncio
 from aiohttp import web
+from mcp.shared.auth import OAuthClientInformationFull, OAuthMetadata, OAuthToken
 
+from nanobot.agent.tools.base import ToolResult
 from nanobot.agent.tools.mcp import MCPProvider, MCPToolWrapper, connect_mcp_servers
 from nanobot.agent.tools.mcp_oauth import MCPOAuthStorage
 from nanobot.agent.tools.registry import ToolRegistry
@@ -34,6 +36,7 @@ class _RecordingMCPProxy:
     rpc_methods: list[str] = field(default_factory=list)
     token_grants: list[str] = field(default_factory=list)
     proxy_fails: bool = False
+    refuse_refresh: int | None = None
     terminate_next_call: bool = False
     initialized: int = 0
 
@@ -70,13 +73,17 @@ class _RecordingMCPProxy:
             else:
                 assert grant == "refresh_token"
                 assert token_request["refresh_token"] == ["local-refresh-token"]
+                if self.refuse_refresh == 400:
+                    return web.json_response({"error": "invalid_grant"}, status=400)
+                if self.refuse_refresh == 503:
+                    return web.Response(status=503)
             return web.json_response({
                 "access_token": "local-access-token", "refresh_token": "local-refresh-token",
                 "token_type": "Bearer", "expires_in": 3600,
             })
         if request.path != "/mcp":
             return web.Response(status=404)
-        if request.headers.get("Authorization") != "Bearer local-access-token":
+        if self.refuse_refresh or request.headers.get("Authorization") != "Bearer local-access-token":
             return web.Response(status=401, headers={
                 "WWW-Authenticate": (
                     f'Bearer resource_metadata="{self.origin}/.well-known/oauth-protected-resource"'
@@ -237,6 +244,57 @@ async def test_oauth_discovery_tokens_reconnect_and_tool_calls_share_real_proxy(
         assert all(route == "shared" for _, _, route in fixture.origin_requests)
     finally:
         await manager.cancel(started["flow_id"])
+        await provider.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("live, refusal", [(False, 400), (False, 503), (True, 400), (True, 503)])
+async def test_refused_oauth_refresh_runtime_status(recording_mcp_proxy, live, refusal):
+    fixture = recording_mcp_proxy
+    cfg = MCPServerConfig(type="streamableHttp", url=f"{fixture.origin}/mcp", auth="oauth",
+                          enabled_tools=["echo"], tool_timeout=2, use_proxy=True)
+    storage = MCPOAuthStorage("local", cfg.url)
+    await storage.set_oauth_metadata(OAuthMetadata.model_validate({
+        "issuer": fixture.origin, "token_endpoint": f"{fixture.origin}/token",
+        "authorization_endpoint": f"{fixture.origin}/authorize", "response_types_supported": ["code"],
+    }))
+    await storage.set_client_info(OAuthClientInformationFull(
+        client_id="local-test-client", redirect_uris=["http://127.0.0.1/auth/mcp/callback"],
+    ))
+    original = OAuthToken(access_token="local-access-token", refresh_token="local-refresh-token", expires_in=3600)
+    await storage.set_tokens(original)
+    network = NetworkConfig(proxy=fixture.proxy)
+    registry = ToolRegistry()
+    provider = MCPProvider({"local": cfg}, registry, network=network, server_loader=lambda: ({"local": cfg}, network))
+    try:
+        if live:
+            await asyncio.wait_for(provider.connect(), timeout=5)
+            assert provider.runtime_snapshot().statuses["local"] == "connected"
+        fixture.refuse_refresh = refusal
+        if live:
+            tool = registry.get("mcp_local_echo")
+            assert isinstance(tool, MCPToolWrapper)
+            result = await tool.execute()
+            assert isinstance(result, ToolResult) and result.is_error
+            assert result.error_code == ("mcp_authorization_required" if refusal == 400 else None)
+        else:
+            await asyncio.wait_for(provider.connect(), timeout=5)
+        expected = "authorization_required" if refusal == 400 else "failed"
+        assert provider.runtime_snapshot().statuses["local"] == expected
+        assert await storage.get_tokens() == (None if refusal == 400 else original)
+        if refusal == 400:
+            await provider.connect()
+            await provider.reload()
+            assert provider.runtime_snapshot().statuses["local"] == expected
+            await provider.aclose()
+            provider = MCPProvider({"local": cfg}, registry, network=network, server_loader=lambda: ({"local": cfg}, network))
+            await provider.connect()
+            assert provider.runtime_snapshot().statuses["local"] == "authorization_required"
+            fixture.refuse_refresh = None
+            await storage.set_tokens(original)
+            assert (await provider.reload())["ok"]
+            assert provider.runtime_snapshot().statuses["local"] == "connected"
+    finally:
         await provider.aclose()
 
 

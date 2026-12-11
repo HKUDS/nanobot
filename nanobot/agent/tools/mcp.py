@@ -10,6 +10,7 @@ import traceback
 import urllib.parse
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Iterable, Mapping
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
+from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar, cast
 
@@ -70,7 +71,16 @@ _SANITIZE_RE = re.compile(r"_+")
 _ReconnectCallback = Callable[[str, str, Tool], Awaitable[Tool | None]]
 _MCPResultT = TypeVar("_MCPResultT")
 MCPServerLoader = Callable[[], tuple[Mapping[str, "MCPServerConfig"], NetworkConfig]]
-MCPRuntimeStatus = Literal["connecting", "connected", "failed"]
+MCPRuntimeStatus = Literal["connecting", "connected", "failed", "authorization_required"]
+
+
+@dataclass
+class _ConnectionAttempt:
+    # One attempt outlives connect() when the SDK owns a live HTTP task.
+    status: MCPRuntimeStatus = "connecting"
+
+    def require_authorization(self) -> None:
+        self.status = "authorization_required"
 
 
 class MCPConnection(Protocol):
@@ -560,8 +570,13 @@ class _MCPWrapperBase(Tool):
         self._replay_safe = replay_safe
         self._reconnect: _ReconnectCallback | None = None
 
-    def set_reconnect_handler(self, reconnect: _ReconnectCallback) -> None:
+    _needs_authorization: Callable[[str], bool] | None = None
+
+    def set_reconnect_handler(
+        self, reconnect: _ReconnectCallback, needs_authorization: Callable[[str], bool] | None = None,
+    ) -> None:
         self._reconnect = reconnect
+        self._needs_authorization = needs_authorization
 
     async def _refresh_session_after_termination(
         self,
@@ -601,6 +616,27 @@ class _MCPWrapperBase(Tool):
         )
 
     async def _request_with_recovery(
+        self,
+        request: Callable[[ClientSession], Awaitable[_MCPResultT]],
+        timeout: float,
+        capability_kind: Literal["tool", "resource", "prompt"],
+    ) -> _MCPResultT | ToolResult:
+        def needs_auth() -> bool:
+            return self._needs_authorization is not None and self._needs_authorization(self._server_name)
+
+        if not needs_auth():
+            result = await self._request_with_retries(request, timeout, capability_kind)
+            if not isinstance(result, ToolResult) or not result.is_error or not needs_auth():
+                return result
+            # Preserve unknown-outcome guidance for non-replayable requests.
+            detail = f" {result}"
+        else:
+            detail = ""
+        return ToolResult.error(
+            f"MCP server requires browser authorization.{detail}", error_code="mcp_authorization_required",
+        )
+
+    async def _request_with_retries(
         self,
         request: Callable[[ClientSession], Awaitable[_MCPResultT]],
         timeout: float,
@@ -1008,6 +1044,7 @@ async def connect_mcp_servers(
     registry: ToolRegistry,
     *,
     oauth_handlers: Mapping[str, MCPOAuthHandlers] | None = None,
+    attempts: Mapping[str, _ConnectionAttempt] | None = None,
     network: NetworkConfig | None = None,
 ) -> dict[str, MCPConnection]:
     """Connect to configured MCP servers and register their tools, resources, prompts.
@@ -1079,6 +1116,8 @@ async def connect_mcp_servers(
                         cfg.url,
                         (oauth_handlers or {}).get(name),
                     )
+                    if attempts and name in attempts:
+                        oauth_auth.on_authorization_required = attempts[name].require_authorization
                 except MCPAuthorizationRequiredError:
                     logger.info("MCP server '{}': waiting for browser authorization", name)
                     return None
@@ -1382,7 +1421,10 @@ async def connect_mcp_servers(
             try:
                 result = await connect_single_server(name, cfg)
             except Exception as e:
-                _log_mcp_connection_failure(name, e, proxy=selected_proxies.get(name))
+                if attempts and name in attempts and attempts[name].status == "authorization_required":
+                    logger.info("MCP server '{}': waiting for browser authorization", name)
+                else:
+                    _log_mcp_connection_failure(name, e, proxy=selected_proxies.get(name))
                 continue
             if result[1] is not None:
                 server_stacks[result[0]] = result[1]
@@ -1439,7 +1481,7 @@ class MCPProvider:
         self._registry = registry
         self._server_loader = server_loader or _load_current_servers
         self._connections: dict[str, MCPConnection] = {}
-        self._runtime_statuses: dict[str, MCPRuntimeStatus] = {}
+        self._attempts: dict[str, _ConnectionAttempt] = {}
         self._proxy_attempts: dict[str, MCPProxyEvidence] = {}
         self._proxy_jobs: dict[str, tuple[str, asyncio.Task[None]]] = {}
         self._workers: set[asyncio.Task[None]] = set()
@@ -1473,16 +1515,19 @@ class MCPProvider:
     def runtime_snapshot(self) -> MCPRuntimeSnapshot:
         """Read live display metadata without starting connections or retaining old handles."""
         proxy = self._proxy_attempts.copy()
+        statuses = {name: attempt.status for name, attempt in self._attempts.items() if name in self._servers}
         for name, conn in self._connections.items():
             if self._servers[name].url:
                 target = conn.active_target
                 if target is not None:
                     proxy[name] = MCPProxyEvidence(target, "applied")
+                elif statuses.get(name) == "connected":
+                    statuses[name] = "failed"
         for name, (target, _) in self._proxy_jobs.items():
             proxy[name] = MCPProxyEvidence(target, "applying")
         return MCPRuntimeSnapshot(
             proxy=proxy if not self._closing else {},
-            statuses={name: status for name, status in self._runtime_statuses.items() if name in self._servers},
+            statuses=statuses,
             icons={name: conn.icons for name, conn in self._connections.items()},
         )
 
@@ -1510,9 +1555,12 @@ class MCPProvider:
         self._proxy_attempts.pop(name, None)
         if target is not None:
             self._proxy_attempts[name] = MCPProxyEvidence(target, "applying")
-        self._runtime_statuses[name] = "connecting"
+        attempt = self._attempts[name] = _ConnectionAttempt()
         try:
-            connected = await connect_mcp_servers({name: cfg}, self._registry, network=network)
+            connect = connect_mcp_servers
+            if cfg.auth == "oauth":
+                connect = partial(connect, attempts={name: attempt})
+            connected = await connect({name: cfg}, self._registry, network=network)
             if self._closing:
                 await _close_mcp_connections(connected)
                 return False
@@ -1520,7 +1568,11 @@ class MCPProvider:
             self._attach_reconnect_handlers(connected)
             return name in connected
         finally:
-            self._runtime_statuses[name] = "connected" if name in self._connections else "failed"
+            if attempt.status == "connecting":
+                if name in self._connections:
+                    attempt.status = "connected"
+                elif not self._skip_pending_oauth(name, cfg):
+                    attempt.status = "failed"
             # Only a live handle may override this terminal state with "applied".
             if target is not None:
                 self._proxy_attempts[name] = MCPProxyEvidence(target, "failed")
@@ -1536,8 +1588,7 @@ class MCPProvider:
                 cfg = self._servers.get(name)
                 if cfg is None or name in self._connections or name in self._proxy_jobs:
                     continue
-                if _authorization_pending(name, cfg):
-                    self._runtime_statuses.pop(name, None)
+                if self._skip_pending_oauth(name, cfg):
                     self._proxy_attempts.pop(name, None)
                     continue
                 try:
@@ -1603,7 +1654,7 @@ class MCPProvider:
             if only is not None:
                 current_names.intersection_update({only})
                 next_names.intersection_update({only})
-            authorization_pending = {name for name in next_names if _authorization_pending(name, next_servers[name])}
+            authorization_pending = {name for name in next_names if self._skip_pending_oauth(name, next_servers[name])}
             removed = sorted(current_names - next_names)
             added = sorted(next_names - current_names)
             changed = sorted(
@@ -1612,6 +1663,7 @@ class MCPProvider:
                 if _server_signature(current_servers[name])
                 != _server_signature(next_servers[name])
                 or self._remote_connection_mismatch(name, next_servers[name], next_network)
+                or (name in self._connections and self._needs_authorization(name))
             )
 
             tools_removed = 0
@@ -1620,10 +1672,10 @@ class MCPProvider:
                 await self._close_server(name)
 
             for name in [*removed, *authorization_pending]:
-                self._runtime_statuses.pop(name, None)
                 self._proxy_attempts.pop(name, None)
 
             for name in removed:
+                self._attempts.pop(name, None)
                 self._servers.pop(name)
                 self._networks.pop(name)
             self._servers.update({name: next_servers[name] for name in next_names})
@@ -1686,6 +1738,25 @@ class MCPProvider:
                 "requires_restart": False,
             }
 
+    def _needs_authorization(self, name: str) -> bool:
+        attempt = self._attempts.get(name)
+        return attempt is not None and attempt.status == "authorization_required"
+
+    def _skip_pending_oauth(self, name: str, cfg: MCPServerConfig) -> bool:
+        if cfg.auth != "oauth":
+            return False
+        from nanobot.agent.tools.mcp_oauth import MCPOAuthStorage
+
+        state = MCPOAuthStorage(name, cfg.url).credential_state()
+        if state == "available":
+            return False
+        if state == "rejected":
+            self._attempts[name] = _ConnectionAttempt("authorization_required")
+        else:
+            # Installed but never authorized (or explicitly reset), not a failed attempt.
+            self._attempts.pop(name, None)
+        return True
+
     def _remote_connection_mismatch(self, name: str, cfg: MCPServerConfig, network: NetworkConfig) -> bool:
         connection = self._connections.get(name)
         if not cfg.url or connection is None:
@@ -1722,7 +1793,7 @@ class MCPProvider:
                 if not _tool_belongs_to_server(tool, tool_name, server_name):
                     continue
                 if isinstance(tool, _MCPWrapperBase):
-                    tool.set_reconnect_handler(reconnect)
+                    tool.set_reconnect_handler(reconnect, self._needs_authorization)
 
     async def _refresh_terminated_server(
         self,
@@ -1731,7 +1802,7 @@ class MCPProvider:
         stale_tool: Tool,
     ) -> Tool | None:
         async with self._operation(server_name):
-            if self._closing:
+            if self._closing or self._needs_authorization(server_name):
                 return None
             cfg = self._servers.get(server_name)
             if cfg is None:
@@ -1783,19 +1854,11 @@ class MCPProvider:
         async with self._operation(None):
             connections = dict(self._connections)
             self._connections.clear()
-            self._runtime_statuses.clear()
+            self._attempts.clear()
             self._proxy_attempts.clear()
             for name in self._servers:
                 _unregister_server_tools(self._registry, name)
             await _close_mcp_connections(connections)
-
-
-def _authorization_pending(name: str, cfg: MCPServerConfig) -> bool:
-    if cfg.auth != "oauth":
-        return False
-    from nanobot.agent.tools.mcp_oauth import mcp_oauth_has_credentials
-
-    return not mcp_oauth_has_credentials(name, cfg.url)
 
 
 def _server_signature(cfg: Any) -> Any:

@@ -1042,6 +1042,8 @@
       "statusConfigured": "מוגדר",
       "statusMissingCredentials": "נדרש מפתח",
       "connectingLabel": "מתחבר",
+      "signInAgain": "כניסה מחדש",
+      "signInAgainFor": "יש להיכנס שוב אל {{name}}",
       "continueSignIn": "המשך הכניסה לחשבון",
       "preparingSignIn": "מכין כניסה מאובטחת",
       "openSignInToContinue": "כדי להמשיך יש לפתוח את דף הכניסה.",

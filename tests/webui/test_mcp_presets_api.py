@@ -270,7 +270,15 @@ async def test_oauth_presets_lifecycle_and_instance_endpoint_setup(
         row = next(item for item in refresh_failed["presets"] if item["name"] == "xmind")
         assert row["configured"] is False
         assert row["status"] == "authorization_required"
-        assert row["runtime_status"] == "failed"
+        # A stale failed attempt cannot turn missing OAuth credentials into a Retry action.
+        assert "runtime_status" not in row
+
+        rejected = await mcp_presets_settings_action(
+            None, {}, mcp_runtime_snapshot=lambda: MCPRuntimeSnapshot({"xmind": "authorization_required"}),
+        )
+        row = next(item for item in rejected["presets"] if item["name"] == "xmind")
+        assert row["runtime_status"] == "authorization_required"
+        assert row["configured"] is False
 
         stale_connected = mcp_presets_payload(runtime_snapshot=MCPRuntimeSnapshot({"xmind": "connected"}))
         assert "runtime_status" not in next(item for item in stale_connected["presets"] if item["name"] == "xmind")

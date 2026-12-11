@@ -535,7 +535,7 @@ async def test_untrusted_issuer_transient_and_unrecoverable_refresh_errors(
         auth = await create_mcp_oauth_auth("linear", server_url)
 
         async def respond_503(_request: httpx.Request) -> httpx.Response:
-            return httpx.Response(503, text="temporarily unavailable")
+            return httpx.Response(503, stream=httpx.ByteStream(b'{"error":"invalid_grant"}'))
 
         with pytest.raises(MCPTokenRefreshError, match="will retry later"):
             async with httpx.AsyncClient(
@@ -544,8 +544,15 @@ async def test_untrusted_issuer_transient_and_unrecoverable_refresh_errors(
             ) as client:
                 await client.get(server_url)
 
-        stored = await MCPOAuthStorage("linear", server_url).get_tokens()
-        assert stored == original
+        async def timeout(request: httpx.Request) -> httpx.Response:
+            raise httpx.ReadTimeout("token endpoint timed out", request=request)
+
+        with pytest.raises(httpx.ReadTimeout):
+            async with httpx.AsyncClient(transport=httpx.MockTransport(timeout), auth=auth) as client:
+                await client.get(server_url)
+
+        assert storage.credential_state() == "available"
+        assert await storage.get_tokens() == original
 
     # Unrecoverable refresh errors require re-authorization or surface unexpected redirect failures.
     for error, clears_client in (("invalid_grant", False), ("invalid_client", True)):
@@ -578,7 +585,7 @@ async def test_untrusted_issuer_transient_and_unrecoverable_refresh_errors(
 
                 async def respond_unrecoverable(request: httpx.Request, err: str = error) -> httpx.Response:
                     if request.url.path == "/oauth/token":
-                        return httpx.Response(400, json={"error": err})
+                        return httpx.Response(400, stream=httpx.ByteStream(json.dumps({"error": err}).encode()))
                     if str(request.url) == server_url:
                         return httpx.Response(401, headers={
                             "WWW-Authenticate": (

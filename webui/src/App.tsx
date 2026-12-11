@@ -20,6 +20,7 @@ import { LazyRemoteConnectionsPage } from "@/components/remote/LazyRemoteConnect
 import { matchSidebarShortcut } from "@/lib/sidebar-shortcuts";
 import { isChannelChatAlias } from "@/lib/session-identity";
 import { invalidateToolsCatalog } from "@/lib/tools-catalog-cache";
+import { openMcpLoginWindow, type McpLoginRequest } from "@/lib/mcp-login";
 import type { SettingsSectionKey } from "@/components/settings/SettingsView";
 import { StartupShell } from "@/components/StartupShell";
 import { ComposerDraftStore } from "@/lib/composer-draft";
@@ -1589,6 +1590,24 @@ function Shell({
     navigate({ view: "apps", activeKey, settingsSection: "apps" });
   }, [activeKey, navigate]);
 
+  const pendingMcpLogin = useRef<McpLoginRequest | null>(null);
+  const clearPendingMcpLogin = useCallback(() => {
+    pendingMcpLogin.current?.popup?.close();
+    pendingMcpLogin.current = null;
+  }, []);
+  useEffect(() => clearPendingMcpLogin, [client, getToken, clearPendingMcpLogin]);
+  useEffect(() => { if (view !== "apps") clearPendingMcpLogin(); }, [view, clearPendingMcpLogin]);
+  const onMcpLogin = useCallback((name: string) => {
+    clearPendingMcpLogin();
+    pendingMcpLogin.current = { name, popup: openMcpLoginWindow() };
+    onOpenApps();
+  }, [clearPendingMcpLogin, onOpenApps]);
+  const takeMcpLogin = useCallback(() => {
+    const request = pendingMcpLogin.current;
+    pendingMcpLogin.current = null;
+    return request;
+  }, []);
+
   const onOpenAutomations = useCallback(() => {
     setSessionSearchOpen(false);
     navigate({ view: "automations", activeKey, settingsSection: "automations" });
@@ -2379,6 +2398,7 @@ function Shell({
                               settingsLoading={settingsLoading}
                               onOpenModelSettings={onOpenModelSettings}
                               onInspectImagePreset={onInspectImagePreset}
+                              onMcpLogin={onMcpLogin}
                               onOpenSandboxSettings={onOpenSandboxSettings}
                               skills={skills}
                             />
@@ -2447,6 +2467,7 @@ function Shell({
                             settingsLoading={settingsLoading}
                             onOpenModelSettings={onOpenModelSettings}
                             onInspectImagePreset={onInspectImagePreset}
+                            onMcpLogin={onMcpLogin}
                             onOpenSandboxSettings={onOpenSandboxSettings}
                             skills={skills}
                           />
@@ -2463,6 +2484,7 @@ function Shell({
                     onBackToChat={onBackToChat}
                   /> : <Suspense fallback={<StartupShell embedded />}>
                     <SettingsView
+                      takeMcpLogin={takeMcpLogin}
                       registerExitGuard={registerSettingsExitGuard}
                       themePreference={themePreference}
                       initialSection={settingsInitialSection}

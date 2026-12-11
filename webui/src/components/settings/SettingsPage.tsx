@@ -59,6 +59,7 @@ import type { ChatSummary, SessionAutomationJob, SkillSummary } from "@/lib/type
 import { cn } from "@/lib/utils";
 
 interface SettingsPageProps {
+  takeMcpLogin?: () => import("@/lib/mcp-login").McpLoginRequest | null;
   registerExitGuard?: (guard: SettingsExitGuard | null) => void;
   focusTarget?: SettingsFocusTarget;
   controller: SettingsController;
@@ -88,6 +89,7 @@ interface SettingsPageProps {
 type SectionEditOwner = Pick<EditCompletion, "commit" | "needsCompletion">;
 
 export function SettingsPage({
+  takeMcpLogin,
   registerExitGuard,
   focusTarget,
   controller,
@@ -152,6 +154,13 @@ export function SettingsPage({
     token,
     transcriptionDirty,
   } = controller;
+  useEffect(() => {
+    if (activeSection !== "apps") return;
+    const login = takeMcpLogin?.();
+    if (!login) return;
+    setMcpSetupName(login.name);
+    void systemActions.handleMcpOAuthConnect(login.name, false, {}, login.popup);
+  }, [activeSection, systemActions, takeMcpLogin]);
   const channelSearch = useSettledSearch(channelsQuery);
   const appsSearch = useSettledSearch(systemState.appsQuery);
   const installedSearch = useSettledSearch(skillsSearch.view === "installed" ? skillsSearch.search.value : "");

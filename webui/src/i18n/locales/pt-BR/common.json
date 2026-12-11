@@ -1042,6 +1042,8 @@
       "statusConfigured": "Configurado",
       "statusMissingCredentials": "Precisa de chave",
       "connectingLabel": "Conectando",
+      "signInAgain": "Entrar novamente",
+      "signInAgainFor": "Entre novamente em {{name}}",
       "continueSignIn": "Continuar login",
       "preparingSignIn": "Preparando login seguro",
       "openSignInToContinue": "Abra a página de login para continuar.",

@@ -121,6 +121,7 @@ export function settingsPayload(): SettingsPayload {
 
 type SettingsViewTestOptions = Partial<Pick<
   React.ComponentProps<typeof SettingsView>,
+  | "takeMcpLogin"
   | "registerExitGuard"
   | "initialSection"
   | "focusTarget"
@@ -150,6 +151,7 @@ export function renderSettingsView(options: SettingsViewTestOptions = {}) {
       },
     } as never} token="tok" webuiCapabilities={options.webuiCapabilities}>
       <SettingsView
+        takeMcpLogin={options.takeMcpLogin}
         registerExitGuard={options.registerExitGuard}
         themePreference={options.themePreference ?? "light"}
         initialSection={options.initialSection ?? "apps"}

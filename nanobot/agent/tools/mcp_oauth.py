@@ -19,7 +19,7 @@ from contextlib import aclosing, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, TypedDict, cast
+from typing import Any, Literal, TypedDict, cast
 
 import httpx
 from filelock import AsyncFileLock, BaseAsyncFileLock, FileLock
@@ -52,6 +52,7 @@ _LOGO_URI = AnyHttpUrl(
 class _StoredServer(TypedDict, total=False):
     server_fingerprint: str
     write_lease: str
+    authorization_rejected: bool
     tokens: dict[str, Any]
     expires_at: float
     token_issuer: str
@@ -115,6 +116,8 @@ def _stored_server(value: object) -> _StoredServer | None:
     fingerprint = raw.get("server_fingerprint")
     if isinstance(fingerprint, str):
         entry["server_fingerprint"] = fingerprint
+    if raw.get("authorization_rejected") is True:
+        entry["authorization_rejected"] = True
     write_lease = raw.get("write_lease")
     if isinstance(write_lease, str) and write_lease:
         entry["write_lease"] = write_lease
@@ -386,6 +389,7 @@ class MCPOAuthStorage:
             entry.pop("expires_at", None)
             entry.pop("token_issuer", None)
         else:
+            entry.pop("authorization_rejected", None)
             entry["tokens"] = tokens.model_dump(mode="json", exclude_none=True)
             if tokens.expires_in is None:
                 entry.pop("expires_at", None)
@@ -403,9 +407,11 @@ class MCPOAuthStorage:
 
         await asyncio.to_thread(self._update_entry_sync, update)
 
-    async def clear_tokens(self) -> None:
+    async def clear_tokens(self, *, rejected: bool = False) -> None:
         def update(entry: _StoredServer) -> None:
             self._replace_tokens(entry, None)
+            if rejected:
+                entry["authorization_rejected"] = True
 
         await asyncio.to_thread(self._update_entry_sync, update, create=False)
 
@@ -508,6 +514,8 @@ class MCPOAuthStorage:
                 return False
 
             self._replace_tokens(entry, tokens)
+            if tokens is None:
+                entry["authorization_rejected"] = True
             if clear_client:
                 entry.pop("client_info", None)
             _write_store_unlocked(path, payload)
@@ -547,14 +555,14 @@ class MCPOAuthStorage:
         if not claimed:
             raise MCPAuthorizationRequiredError("MCP authorization was cancelled")
 
-    def has_credentials(self) -> bool:
+    def credential_state(self) -> Literal["available", "missing", "rejected"]:
         entry = self._read_entry_sync()
         raw_tokens = entry.get("tokens") if entry is not None else None
-        if not isinstance(raw_tokens, dict):
-            return False
-        tokens = cast(dict[str, object], raw_tokens)
-        access_token = tokens.get("access_token")
-        return isinstance(access_token, str) and bool(access_token)
+        if isinstance(raw_tokens, dict):
+            access_token = raw_tokens.get("access_token")
+            if isinstance(access_token, str) and access_token:
+                return "available"
+        return "rejected" if entry and entry.get("authorization_rejected") else "missing"
 
 
 class MCPTokenRefreshError(RuntimeError):
@@ -605,6 +613,7 @@ class _RefreshingOAuthClientProvider(OAuthClientProvider):
         callback_handler: Callable[[], Awaitable[tuple[str, str | None]]] | None = None,
         timeout: float = 300.0,
     ) -> None:
+        self.on_authorization_required: Callable[[], None] | None = None
         self._nanobot_storage = storage
         self._refresh_attempted = ContextVar("mcp_oauth_refresh_attempted", default=False)
         self._refresh_after_discovery = ContextVar(
@@ -668,7 +677,12 @@ class _RefreshingOAuthClientProvider(OAuthClientProvider):
             raise MCPTokenRefreshError("MCP OAuth refresh response has no storage lease")
 
         if response.status_code != 200:
-            error = _oauth_error_code(response)
+            error = None
+            # RFC 6749 token errors are 400 (or 401 for failed client auth).
+            # A proxy/server outage is not authoritative about the grant.
+            if response.status_code in {400, 401}:
+                await response.aread()
+                error = _oauth_error_code(response)
             if error in {"invalid_grant", "invalid_client", "unauthorized_client"}:
                 clear_client = error != "invalid_grant"
                 cleared = await self._nanobot_storage.finish_refresh(
@@ -679,6 +693,8 @@ class _RefreshingOAuthClientProvider(OAuthClientProvider):
                 await self._release_refresh_claim()
                 if not cleared:
                     return await self._reload_after_lost_claim(lease)
+                if self.on_authorization_required is not None:
+                    self.on_authorization_required()
                 self.context.clear_tokens()
                 self._token_issuer = None
                 if clear_client:
@@ -817,6 +833,8 @@ class _RefreshingOAuthClientProvider(OAuthClientProvider):
                             except StopAsyncIteration:
                                 return
                 except _OAuthAuthorizationInterrupted as exc:
+                    if self.on_authorization_required is not None:
+                        self.on_authorization_required()
                     logger.info(
                         "MCP server '{}': OAuth request stopped at browser authorization",
                         self._nanobot_storage.server_name,
@@ -845,7 +863,7 @@ async def create_mcp_oauth_auth(
     server_name: str,
     server_url: str,
     handlers: MCPOAuthHandlers | None = None,
-) -> OAuthClientProvider:
+) -> _RefreshingOAuthClientProvider:
     """Build the official MCP SDK OAuth provider for one configured server."""
     storage = MCPOAuthStorage(server_name, server_url)
     if handlers is not None:
@@ -857,14 +875,14 @@ async def create_mcp_oauth_auth(
         redirect_handler = handlers.redirect_handler
         callback_handler = handlers.callback_handler
     else:
-        if not await asyncio.to_thread(storage.has_credentials):
+        if await asyncio.to_thread(storage.credential_state) != "available":
             # Do not perform discovery or dynamic registration from a background
             # startup. Interactive OAuth begins only after an explicit user action.
             raise MCPAuthorizationRequiredError("MCP server requires browser authorization")
         redirect_uri = await storage.redirect_uri() or _DEFAULT_REDIRECT_URI
 
         async def authorization_required(_authorization_url: str) -> None:
-            await storage.clear_tokens()
+            await storage.clear_tokens(rejected=True)
             raise MCPAuthorizationRequiredError("MCP server requires browser authorization")
 
         redirect_handler = authorization_required
@@ -890,7 +908,7 @@ async def create_mcp_oauth_auth(
 
 def mcp_oauth_has_credentials(server_name: str, server_url: str) -> bool:
     """Return whether this exact configured MCP instance has an access token."""
-    return MCPOAuthStorage(server_name, server_url).has_credentials()
+    return MCPOAuthStorage(server_name, server_url).credential_state() == "available"
 
 
 def delete_mcp_oauth_credentials(server_name: str) -> bool:

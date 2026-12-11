@@ -166,8 +166,8 @@ async def test_mcp_connection_lifecycle_and_cancellation(monkeypatch: pytest.Mon
         connect = AsyncMock()
         mp.setattr("nanobot.agent.tools.mcp.connect_mcp_servers", connect)
         mp.setattr(
-            "nanobot.agent.tools.mcp_oauth.mcp_oauth_has_credentials",
-            lambda _name, _url: False,
+            "nanobot.agent.tools.mcp_oauth.MCPOAuthStorage.credential_state",
+            lambda self: "missing",
         )
         await provider.connect()
         connect.assert_not_awaited()
@@ -456,7 +456,7 @@ async def test_mcp_reload_lifecycle_timeout_retry_and_oauth(
 
         attempted: list[str] = []
 
-        async def _fake_oauth_connect(servers, _registry, *, network):
+        async def _fake_oauth_connect(servers, _registry, *, network, attempts):
             attempted.extend(servers)
             stack = AsyncExitStack()
             await stack.__aenter__()
@@ -464,8 +464,8 @@ async def test_mcp_reload_lifecycle_timeout_retry_and_oauth(
 
         mp.setattr("nanobot.agent.tools.mcp.connect_mcp_servers", _fake_oauth_connect)
         mp.setattr(
-            "nanobot.agent.tools.mcp_oauth.mcp_oauth_has_credentials",
-            lambda name, _url: name == "linear",
+            "nanobot.agent.tools.mcp_oauth.MCPOAuthStorage.credential_state",
+            lambda self: "available" if self.server_name == "linear" else "missing",
         )
         provider, _registry = _make_provider(mcp_servers={"notion": notion})
 

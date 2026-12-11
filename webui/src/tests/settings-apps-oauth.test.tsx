@@ -1,7 +1,12 @@
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { SettingsView } from "@/components/settings/SettingsView";
+import { ToastProvider } from "@/components/ui/toast";
 import i18n from "@/i18n";
+import { ClientProvider } from "@/providers/ClientProvider";
+import type { NanobotClient } from "@/lib/nanobot-client";
+import { getToolsCatalog } from "@/lib/tools-catalog-cache";
 import {
   installSettingsViewTestHooks,
   jsonResponse,
@@ -497,8 +502,90 @@ describe("SettingsView Apps catalog", () => {
     }
   });
 
+  it("uses the chat action's existing popup and starts one sign-in for that app", async () => {
+    const popup = { document: { body: {} }, location: { replace: vi.fn() }, focus: vi.fn(), close: vi.fn() };
+    const takeMcpLogin = vi.fn().mockReturnValueOnce({ name: "xmind", popup });
+    vi.stubGlobal("open", vi.fn());
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith("mcp-presets")) return jsonResponse({ presets: [xmindMcpPreset], installed_count: 1 });
+      if (String(input).endsWith("cli-apps")) return jsonResponse({ apps: [], installed_count: 0 });
+      return jsonResponse(settingsPayload());
+    }));
+    requestMutationMock.mockResolvedValue({ name: "xmind", flow_id: "chat-flow", status: "connected",
+      authorization_url: "https://accounts.xmind.test/sign-in" });
+    renderSettingsView({ initialSection: "apps", takeMcpLogin });
+    await waitFor(() => expect(popup.location.replace).toHaveBeenCalledWith("https://accounts.xmind.test/sign-in"));
+    expect(window.open).not.toHaveBeenCalled();
+    expect(requestMutationMock.mock.calls.filter(([action]) => action === "settings.mcp.oauth_start"))
+      .toEqual([["settings.mcp.oauth_start", { name: "xmind" }, 30_000]]);
+  });
+
+  it("keeps re-sign-in on the affected card until the gateway reports that its runtime connected", async () => {
+    const affected = {
+      ...xmindMcpPreset, installed: true, configured: true, status: "configured",
+      runtime_status: "authorization_required", proxy_apply_status: "failed",
+    };
+    const other = { ...affected, name: "docs", display_name: "Docs", runtime_status: "connected", proxy_apply_status: "applied" };
+    let recovered = false;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
+      if (String(input) === "/api/settings/mcp-presets") return jsonResponse({
+        presets: [recovered ? { ...affected, runtime_status: "connected", proxy_apply_status: "applied" } : affected, other],
+        installed_count: 2,
+      });
+      return jsonResponse(settingsPayload());
+    }));
+    vi.stubGlobal("open", vi.fn(() => null));
+    requestMutationMock.mockResolvedValue({ name: "xmind", flow_id: "flow-xmind", status: "connected", expires_in: 300 });
+    const client = { status: "open", onStatus: () => () => {}, requestMutation: requestMutationMock } as unknown as NanobotClient;
+    renderSettingsView({ initialSection: "apps", client });
+    const action = () => screen.findByRole("button", { name: "Sign in to Xmind again" });
+    expect(await action()).toHaveTextContent("Sign in again");
+    expect(screen.getByRole("button", { name: "Manage Docs" })).toBeInTheDocument();
+    expect(window.open).not.toHaveBeenCalled();
+    await act(async () => fireEvent.click(await action()));
+    expect(requestMutationMock).toHaveBeenCalledWith("settings.mcp.oauth_start", { name: "xmind" }, 30_000);
+    expect(await action()).toBeEnabled(); // Flow completed; runtime has not recovered.
+    recovered = true;
+    await act(() => getToolsCatalog(client, "tok").loadMcpPresets());
+    expect(await screen.findByRole("button", { name: "Manage Xmind" })).toHaveTextContent("Manage");
+    expect(screen.queryByRole("button", { name: "Sign in to Xmind again" })).not.toBeInTheDocument();
+  });
+
+  it("reveals a selected re-sign-in behind the ready-only filter and keeps its popup recovery accessible", async () => {
+    const preset = { ...xmindMcpPreset, installed: true, runtime_status: "authorization_required" };
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
+      if (String(input) === "/api/settings/mcp-presets") return jsonResponse({ presets: [preset], installed_count: 1 });
+      if (String(input).includes("mcp-oauth/status")) return new Promise<Response>(() => {});
+      return jsonResponse(settingsPayload());
+    }));
+    vi.stubGlobal("open", vi.fn(() => null));
+    requestMutationMock.mockResolvedValue({ name: "xmind", flow_id: "blocked", status: "authorization_required",
+      authorization_url: "https://accounts.xmind.test/authorize", expires_in: 300 });
+    const client = { status: "open", onStatus: () => () => {}, requestMutation: requestMutationMock } as unknown as NanobotClient;
+    const view = (takeMcpLogin: () => { name: string; popup: null } | null) => (
+      <ClientProvider client={client} token="tok">
+        <SettingsView initialSection="apps" takeMcpLogin={takeMcpLogin} themePreference="light"
+          onChangeTheme={vi.fn()} onBackToChat={vi.fn()} onModelNameChange={vi.fn()} />
+      </ClientProvider>
+    );
+    const { rerender } = render(view(() => null), { wrapper: ToastProvider });
+    await screen.findByRole("button", { name: "Sign in to Xmind again" });
+    await showOnlyReadyTools(true);
+    expect(screen.queryByRole("heading", { name: "Xmind" })).not.toBeInTheDocument();
+    rerender(view(vi.fn().mockReturnValueOnce({ name: "xmind", popup: null })));
+    expect(await screen.findByRole("button", { name: "Continue sign-in" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeVisible();
+    expect(screen.queryByRole("dialog", { name: "Xmind" })).not.toBeInTheDocument();
+    expect(window.open).not.toHaveBeenCalled();
+    expect(requestMutationMock).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(await screen.findByRole("button", { name: "Sign in to Xmind again" })).toBeVisible();
+  });
+
   it("reports runtime failures, refreshes connecting snapshots, and reconnects unusable custom MCPs", async () => {
-    // 1. Shows real OAuth runtime failure, zh-CN localization, and restarts authorization
+    // 1. A transient OAuth runtime failure retries the saved connection without signing in.
     {
       const failedPreset = {
         ...xmindMcpPreset,
@@ -551,10 +638,11 @@ describe("SettingsView Apps catalog", () => {
         fireEvent.click(reconnect);
 
         await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
-          "settings.mcp.oauth_start",
-          { name: "xmind", reset: true, use_proxy: "false" },
-          30_000,
+          "settings.mcp.reconnect",
+          { name: "xmind" },
+          20_000,
         ));
+        expect(window.open).not.toHaveBeenCalled();
       } finally {
         await act(async () => { await i18n.changeLanguage("en"); });
       }

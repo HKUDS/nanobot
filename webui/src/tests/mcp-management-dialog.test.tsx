@@ -149,6 +149,18 @@ describe("McpManagementDialog", () => {
     expect(within(describedDialog).getByText("markdown", { selector: "mark" })).toBeVisible();
   });
 
+  it("re-signs in to the saved server even if its credential is no longer configured", () => {
+    const onAction = vi.fn();
+    const onOAuthConnect = vi.fn();
+    renderDialog({
+      initialTab: "connection", onAction, onOAuthConnect,
+      preset: { ...connectedPreset, auth: "oauth", configured: false, runtime_status: "authorization_required" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in again" }));
+    expect(onOAuthConnect).toHaveBeenCalledWith("docs");
+    expect(onAction).not.toHaveBeenCalled();
+  });
+
   it("handles proxy edits, retries, guidance, OAuth reconnect flags, and stdio hiding", async () => {
     for (const transport of ["streamableHttp", "sse"] as const) {
       const onAction = vi.fn();

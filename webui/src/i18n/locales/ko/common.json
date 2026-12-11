@@ -1224,6 +1224,8 @@
       "statusConfigured": "설정됨",
       "statusMissingCredentials": "키 필요",
       "connectingLabel": "연결 중",
+      "signInAgain": "다시 로그인",
+      "signInAgainFor": "{{name}}에 다시 로그인하세요",
       "continueSignIn": "로그인 계속",
       "preparingSignIn": "안전한 로그인을 준비하는 중",
       "openSignInToContinue": "계속하려면 로그인 페이지를 여세요.",
