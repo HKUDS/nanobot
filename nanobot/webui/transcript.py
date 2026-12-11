@@ -147,6 +147,11 @@ def _sanitize_turn_usage(value: object) -> dict[str, int] | None:
     }
 
 
+def markdown_image_labels(text: str) -> str:
+    """Keep inline image labels, not destinations that may be local paths or signed media URLs."""
+    return _MARKDOWN_LOCAL_IMAGE_RE.sub(r"\1", text) if "![" in text else text
+
+
 def rewrite_local_markdown_images(
     text: str,
     *,

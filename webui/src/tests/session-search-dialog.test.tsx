@@ -263,6 +263,26 @@ describe("SessionSearchDialog", () => {
     expect(select).toHaveBeenCalledWith(session(2).key, { messageId: hit.messageId, cursor: hit.cursor });
   });
 
+  it("searches an unopened channel by its catalog alias and opens the matching message", async () => {
+    const channel = { ...session(1), key: "telegram:123", kind: "channel" as const, channel: "telegram", chatId: "channel.dGVsZWdyYW06MTIz" };
+    const hit = { chatId: channel.chatId, preview: "地点代号是 蓝鲸灯塔。", messageId: "middle", cursor: "at-middle", generation: "g" };
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json({ matches: [hit] }));
+    vi.stubGlobal("fetch", fetch);
+    const select = vi.fn();
+    const stale = { ...channel, key: "telegram:124", chatId: "channel.dGVsZWdyYW06MTI0", title: "Superseded content" };
+    const cache = new ThreadMessageCache(() => false);
+    cache.setLoadedMessages(stale.key, [[{ id: "stale", role: "assistant", content: hit.preview, createdAt: 1 }]]);
+    render(<SessionSearchDialog open getToken={() => "test"} sessions={[channel, stale, session(2)]} messageCache={cache} activeKey={null}
+      loading={false} onSelect={select} onOpenChange={() => {}} />);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "蓝鲸灯塔" } });
+    await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body)).chatIds).toContain(channel.chatId);
+    const row = await screen.findByRole("button", { name: /蓝鲸灯塔/ });
+    expect(screen.queryByText(stale.title)).not.toBeInTheDocument();
+    fireEvent.click(row);
+    expect(select).toHaveBeenCalledWith(channel.key, { messageId: "middle", cursor: "at-middle", generation: "g" });
+  });
+
   it("keeps a slow history scan when catalog recency reorders the same conversations", async () => {
     let finish!: (response: Response) => void;
     const fetch = vi.fn<typeof globalThis.fetch>(() => new Promise<Response>(resolve => { finish = resolve; }));

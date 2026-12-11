@@ -120,6 +120,28 @@ describe("webui API helpers", () => {
     expect(matches.map(m => m.chatId)).toEqual([...ids.slice(0, 60), ...ids.slice(4096, 4136)]);
   });
 
+  it("splits longer channel aliases by request size without dropping or reordering them", async () => {
+    const ids = Array.from({ length: 350 }, (_, i) => `channel.${"x".repeat(1800)}${i}`);
+    const batches: string[][] = [];
+    vi.stubGlobal("fetch", async (_url: string, { body }: RequestInit) => {
+      expect(new Blob([String(body)]).size).toBeLessThanOrEqual(320 * 1024);
+      batches.push(JSON.parse(String(body)).chatIds);
+      return Response.json({ matches: [] });
+    });
+    await searchSessionHistory("token", "查".repeat(256), ids, new AbortController().signal);
+    expect(batches).toHaveLength(2);
+    expect(batches.flat()).toEqual(ids);
+  });
+
+  it("submits a single oversized ID once and propagates the gateway rejection", async () => {
+    const id = "a".repeat(320 * 1024);
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json({ error: "Request too large" }, { status: 413 }));
+    vi.stubGlobal("fetch", fetch);
+    await expect(searchSessionHistory("token", "body", [id], new AbortController().signal)).rejects.toThrow();
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body)).chatIds).toEqual([id]);
+  });
+
   it("fetches subagent threads and splits large task windows into bounded reads", async () => {
     await fetchSubagentThread("tok", "websocket:chat-1", "task-1");
     expect(fetch).toHaveBeenCalledWith(

@@ -241,15 +241,16 @@ export function SessionSearchDialog({
     return candidates.sort((a, b) => a.rank - b.rank || b.entry.updatedMs - a.entry.updatedMs);
   }, [enrichedSessions, parsed]);
 
-  const chatIds = useMemo(() => candidates.filter(c => c.rank === 3 && c.entry.session.channel === "websocket")
+  const chatIds = useMemo(() => candidates.filter(c => c.rank === 3)
     .map(c => c.entry.session.chatId), [candidates]);
   const history = useHistorySearch(open && !search.pending ? getToken : undefined, parsed.textQuery, chatIds);
 
   const sessionResults = useMemo<SessionSearchResult[]>(() => {
     const results: SessionSearchResult[] = [];
     for (const { entry, rank } of candidates) {
-      const hit: ({ preview: string } & SearchMessageTarget) | undefined = rank === 3 ? history.matches?.get(entry.session.chatId) ?? (messageCache
-        && findLoadedMessage(messageCache.readLoadedMessages(entry.session.key), parsed.textQuery)) : undefined;
+      const hit: ({ preview: string } & SearchMessageTarget) | undefined = rank === 3 ? history.matches?.get(entry.session.chatId) ?? (
+        entry.session.kind !== "channel" && messageCache
+          ? findLoadedMessage(messageCache.readLoadedMessages(entry.session.key), parsed.textQuery) : undefined) : undefined;
       if (rank === 3 && !hit && (history.pending || !parsed.terms.every(term => entry.summaryText.includes(term)))) continue;
       results.push({
         session: entry.session,

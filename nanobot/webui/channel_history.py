@@ -244,7 +244,7 @@ def _channel_text_record(key: str, role: str, message: dict[str, Any]) -> dict[s
     return _session_user_event(key, fields)
 
 
-def _channel_record(
+def channel_message_record(
     key: str, chat_id: str, generation: str, index: int, message: dict[str, Any],
     *, finished_tools: Collection[str] = (),
 ) -> dict[str, Any] | None:
@@ -297,7 +297,7 @@ def build_channel_thread(
         if page.before is not None and index >= page.before and more_after:
             finished_tools.clear()
             continue
-        row = _channel_record(key, chat_id, generation, index, message, finished_tools=finished_tools)
+        row = channel_message_record(key, chat_id, generation, index, message, finished_tools=finished_tools)
         finished_tools.clear()
         if row is None:
             continue
@@ -359,7 +359,7 @@ def build_channel_prompt_index(
     prompts: list[PromptSummary] = []
     answers: dict[str, str] = {}
     for index, message in messages:
-        row = _channel_record(key, chat_id, generation, index, message)
+        row = channel_message_record(key, chat_id, generation, index, message)
         if row is None:
             continue
         if row["event"] == "message":

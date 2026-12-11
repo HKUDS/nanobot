@@ -194,14 +194,22 @@ export const HISTORY_SEARCH_LIMIT = 100;
 
 export async function searchSessionHistory(token: string, query: string, chatIds: string[], signal: AbortSignal) {
   const matches: HistorySearchHit[] = [];
-  // WebUI IDs are at most 64 unescaped ASCII bytes. A full 4096-ID batch
-  // and a 256-character query fit within the gateway's 320 KiB body limit.
-  const batchSize = 4096;
-  for (let start = 0; start < chatIds.length && matches.length < HISTORY_SEARCH_LIMIT; start += batchSize) {
+  // Catalog aliases are unescaped ASCII but can be much longer than native IDs.
+  // Reserve 4 KiB for the query and JSON framing within the gateway's 320 KiB cap.
+  for (let start = 0; start < chatIds.length && matches.length < HISTORY_SEARCH_LIMIT;) {
+    let end = start;
+    let bytes = 0;
+    while (end < chatIds.length && end - start < 4096) {
+      const cost = chatIds[end].length + 3; // Quotes and a comma.
+      if (end > start && bytes + cost > 316 * 1024) break;
+      bytes += cost;
+      end++;
+    }
     const page = await request<{ matches: HistorySearchHit[] }>("/api/session-search", token, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ query, chatIds: chatIds.slice(start, start + batchSize) }), signal,
+      body: JSON.stringify({ query, chatIds: chatIds.slice(start, end) }), signal,
     });
+    start = end;
     matches.push(...page.matches.slice(0, HISTORY_SEARCH_LIMIT - matches.length));
   }
   return { matches };
