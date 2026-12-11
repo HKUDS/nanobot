@@ -209,56 +209,30 @@ function RequestAPIPreview() {
 type Usage = NonNullable<SettingsPayload["usage"]>;
 const usage: Usage = (() => {
   const now = new Date();
+  const sourceEntry = (tokens: number, requests: number) => ({
+    input_tokens: Math.round(tokens * 0.84),
+    output_tokens: Math.round(tokens * 0.16),
+    cache_read_tokens: Math.round(tokens * 0.62),
+    cache_write_tokens: Math.round(tokens * 0.06),
+    cache_read_observed_input_tokens: Math.round(tokens * 0.78),
+    cache_write_observed_input_tokens: Math.round(tokens * 0.78),
+    total_tokens: tokens,
+    requests,
+  });
   const days: Usage["days"] = Array.from({ length: 220 }, (_, index) => {
     const date = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 219 + index));
-    const wave = Math.sin(index * 0.27) + Math.cos(index * 0.11);
-    const scale = index % 9 === 0 ? 0 : Math.max(1, Math.round((wave + 2.2) * (index > 160 ? 3.2 : 1.8)));
-    const spike = index === 182 || index === 204 ? 26 : 1;
-    const units = scale * spike;
+    const scale = index % 9 === 0 ? 0 : Math.max(1, Math.round((Math.sin(index * 0.27) + Math.cos(index * 0.11) + 2.2) * (index > 160 ? 3.2 : 1.8)));
+    const units = scale * (index === 182 || index === 204 ? 26 : 1);
     const totalTokens = units * 5000;
     return {
       date: date.toISOString().slice(0, 10),
-      input_tokens: units * 4200,
-      output_tokens: units * 800,
-      cache_read_tokens: units * 3100,
-      cache_write_tokens: units * 300,
-      cache_read_observed_input_tokens: units * 3900,
-      cache_write_observed_input_tokens: units * 3900,
+      ...sourceEntry(totalTokens, Math.max(1, units)),
       cache_miss_tokens: units * 500,
       cache_unknown_tokens: units * 300,
-      total_tokens: totalTokens,
-      requests: Math.max(1, units),
       sources: totalTokens > 0 ? {
-        user: {
-          input_tokens: Math.round(units * 4000),
-          output_tokens: Math.round(units * 760),
-          cache_read_tokens: Math.round(units * 3000),
-          cache_write_tokens: Math.round(units * 280),
-          cache_read_observed_input_tokens: Math.round(units * 3750),
-          cache_write_observed_input_tokens: Math.round(units * 3750),
-          total_tokens: Math.round(totalTokens * 0.94),
-          requests: Math.max(1, Math.round(units * 0.9)),
-        },
-        dream: {
-          input_tokens: Math.round(units * 140),
-          output_tokens: Math.round(units * 25),
-          cache_read_tokens: Math.round(units * 80),
-          cache_write_tokens: Math.round(units * 15),
-          cache_read_observed_input_tokens: Math.round(units * 110),
-          cache_write_observed_input_tokens: Math.round(units * 110),
-          total_tokens: Math.round(totalTokens * 0.04),
-          requests: 1,
-        },
-        cron: {
-          input_tokens: Math.round(units * 60),
-          output_tokens: Math.round(units * 15),
-          cache_read_tokens: Math.round(units * 20),
-          cache_write_tokens: Math.round(units * 5),
-          cache_read_observed_input_tokens: Math.round(units * 40),
-          cache_write_observed_input_tokens: Math.round(units * 40),
-          total_tokens: Math.round(totalTokens * 0.02),
-          requests: 1,
-        },
+        user: sourceEntry(Math.round(totalTokens * 0.94), Math.max(1, Math.round(units * 0.9))),
+        dream: sourceEntry(Math.round(totalTokens * 0.04), 1),
+        cron: sourceEntry(Math.round(totalTokens * 0.02), 1),
       } : undefined,
     };
   });
@@ -267,6 +241,15 @@ const usage: Usage = (() => {
   const totalAll = days.reduce((sum, day) => sum + day.total_tokens, 0);
   const cacheRead30 = last30.reduce((sum, day) => sum + day.cache_read_tokens, 0);
   const cacheObserved30 = last30.reduce((sum, day) => sum + day.cache_read_observed_input_tokens, 0);
+  const providerSummary = (provider: string, model: string, share: number, requests: number, measured: number, genMs: number, ttftMs: number) => {
+    const tokens = Math.round(total30 * share);
+    return {
+      provider, model, ...sourceEntry(tokens, requests),
+      reported_tokens: tokens, estimated_tokens: 0,
+      successful_requests: requests - 1, failed_requests: 1, reported_requests: requests, estimated_requests: 0,
+      measured_output_tokens: measured, generation_ms: genMs, ttft_ms: ttftMs, timed_requests: requests, duration_ms: genMs + ttftMs,
+    };
+  };
   return {
     days,
     total_tokens: totalAll,
@@ -276,58 +259,11 @@ const usage: Usage = (() => {
     cache_read_observed_input_tokens_30d: cacheObserved30,
     cache_read_rate_30d: cacheObserved30 > 0 ? cacheRead30 / cacheObserved30 : null,
     peak_day_tokens: Math.max(...days.map((day) => day.total_tokens)),
-    current_streak_days: 14,
-    longest_streak_days: 28,
-    active_days_30d: last30.filter((day) => day.total_tokens > 0).length,
     requests_30d: last30.reduce((sum, day) => sum + day.requests, 0),
     failed_requests_30d: 2,
     providers_30d: [
-      {
-        provider: "openai",
-        model: "gpt-5.4",
-        input_tokens: Math.round(total30 * 0.5),
-        output_tokens: Math.round(total30 * 0.1),
-        total_tokens: Math.round(total30 * 0.6),
-        cache_read_tokens: Math.round(total30 * 0.36),
-        cache_write_tokens: Math.round(total30 * 0.04),
-        cache_read_observed_input_tokens: Math.round(total30 * 0.48),
-        cache_write_observed_input_tokens: Math.round(total30 * 0.48),
-        reported_tokens: Math.round(total30 * 0.6),
-        estimated_tokens: 0,
-        requests: 220,
-        successful_requests: 219,
-        failed_requests: 1,
-        reported_requests: 220,
-        estimated_requests: 0,
-        measured_output_tokens: 52_000,
-        generation_ms: 940_000,
-        ttft_ms: 198_000,
-        timed_requests: 220,
-        duration_ms: 1_138_000,
-      },
-      {
-        provider: "anthropic",
-        model: "claude-sonnet-4",
-        input_tokens: Math.round(total30 * 0.33),
-        output_tokens: Math.round(total30 * 0.07),
-        total_tokens: Math.round(total30 * 0.4),
-        cache_read_tokens: Math.round(total30 * 0.25),
-        cache_write_tokens: Math.round(total30 * 0.03),
-        cache_read_observed_input_tokens: Math.round(total30 * 0.31),
-        cache_write_observed_input_tokens: Math.round(total30 * 0.31),
-        reported_tokens: Math.round(total30 * 0.4),
-        estimated_tokens: 0,
-        requests: 140,
-        successful_requests: 139,
-        failed_requests: 1,
-        reported_requests: 140,
-        estimated_requests: 0,
-        measured_output_tokens: 34_000,
-        generation_ms: 810_000,
-        ttft_ms: 154_000,
-        timed_requests: 140,
-        duration_ms: 964_000,
-      },
+      providerSummary("openai", "gpt-5.4", 0.6, 220, 52_000, 940_000, 198_000),
+      providerSummary("anthropic", "claude-sonnet-4", 0.4, 140, 34_000, 810_000, 154_000),
     ],
     model_days_30d: last30.flatMap((day, index) => [
       { provider: "openai", model: "gpt-5.4", share: 0.6, speed: 48 + (index % 7) },
@@ -337,16 +273,9 @@ const usage: Usage = (() => {
       const measured = Math.round(totalTokens * 0.4);
       const generationMs = Math.round((measured / speed) * 1000);
       return {
-        date: day.date,
-        provider,
-        model,
-        total_tokens: totalTokens,
-        measured_output_tokens: measured,
-        generation_ms: generationMs,
-        ttft_ms: Math.round(generationMs * 0.6),
-        timed_requests: 1,
-        cache_read_tokens: Math.round(totalTokens * 0.5),
-        cache_read_observed_input_tokens: Math.round(totalTokens * 0.8),
+        date: day.date, provider, model, total_tokens: totalTokens, measured_output_tokens: measured,
+        generation_ms: generationMs, ttft_ms: Math.round(generationMs * 0.6), timed_requests: 1,
+        cache_read_tokens: Math.round(totalTokens * 0.5), cache_read_observed_input_tokens: Math.round(totalTokens * 0.8),
       };
     })),
   };

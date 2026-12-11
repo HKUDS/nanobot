@@ -1,114 +1,34 @@
-import { useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { LayoutGroup, motion } from "motion/react";
+import { useMemo, useRef, useState } from "react";
+import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { ChevronRight } from "@/icons";
 
 import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
-import { BlurMorph, RollingNumber, SegmentedHighlight, useMotionAllowed } from "@/components/ui/motion-primitives";
+import { BlurMorph, RollingNumber, useMotionAllowed } from "@/components/ui/motion-primitives";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useLiquidGlass } from "@/lib/liquid-glass";
 import type { SettingsPayload } from "@/lib/types";
 import { usageFormats } from "@/lib/usage-number";
 import { cn } from "@/lib/utils";
 import { TokenUsageDetails } from "@/components/settings/TokenUsageDetails";
-import { SettingsHint } from "@/components/settings/shared/SettingsHint";
+import { UsageGlassTabs, UsageSourceLabel } from "@/components/settings/usage-chart";
 import {
+  USAGE_SOURCE_COLORS,
   buildDailyWindow,
   buildHeatmapGrid,
   buildWeeklySeries,
   formatMonthShort,
+  formatSharePercent,
   summarizeSources,
+  summarizeWindowMetrics,
   todayInTimeZone,
   tokenSegments,
   type HeatmapCell,
-  type KnownSourceKey,
   type WeeklyBucket,
 } from "@/components/settings/usage-activity";
 
 type Usage = NonNullable<SettingsPayload["usage"]>;
 export type UsageActivityMode = "daily" | "weekly";
-
-const SOURCE_DOT_CLASSES: Record<KnownSourceKey, string> = {
-  user: "bg-[var(--usage-series-first)] dark:bg-[var(--inline-reference-highlight)]",
-  dream: "bg-[var(--content-link)]",
-  cron: "bg-[var(--usage-series-second)] dark:bg-[var(--mcp-badge-fg)]",
-  api: "bg-[#c6681b] dark:bg-[#fbcb89]",
-  system: "bg-[var(--code-comment)]",
-  other: "bg-foreground/25",
-};
-
-function ModeSwitcher({
-  mode,
-  onChange,
-}: {
-  mode: UsageActivityMode;
-  onChange: (next: UsageActivityMode) => void;
-}) {
-  const { t } = useTranslation();
-  const groupId = useId();
-  const capsuleRef = useRef<HTMLDivElement>(null);
-  const buttonRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  useLiquidGlass(capsuleRef, { rim: "along", refract: true });
-
-  const options: Array<{ value: UsageActivityMode; label: string }> = [
-    { value: "daily", label: t("settings.usage.modes.daily", { defaultValue: "Daily" }) },
-    { value: "weekly", label: t("settings.usage.modes.weekly", { defaultValue: "Weekly" }) },
-  ];
-
-  const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    let nextIndex: number | null = null;
-    if (event.key === "ArrowRight") nextIndex = (index + 1) % options.length;
-    if (event.key === "ArrowLeft") nextIndex = (index - 1 + options.length) % options.length;
-    if (event.key === "Home") nextIndex = 0;
-    if (event.key === "End") nextIndex = options.length - 1;
-    if (nextIndex === null) return;
-    event.preventDefault();
-    const target = options[nextIndex];
-    if (!target) return;
-    onChange(target.value);
-    buttonRefs.current[nextIndex]?.focus();
-  };
-
-  return (
-    <LayoutGroup id={groupId}>
-      <div
-        ref={capsuleRef}
-        role="tablist"
-        aria-label={t("settings.usage.modeSwitcher", { defaultValue: "Token activity view" })}
-        className="token-glass-switcher inline-flex items-center gap-0.5 rounded-full p-0.5 text-[11.5px]"
-      >
-        {options.map((option, index) => {
-          const active = option.value === mode;
-          return (
-            <button
-              key={option.value}
-              ref={(node) => { buttonRefs.current[index] = node; }}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              tabIndex={active ? 0 : -1}
-              onClick={() => onChange(option.value)}
-              onKeyDown={(event) => handleKeyDown(event, index)}
-              className={cn(
-                "relative rounded-full px-2.5 py-1 font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                active ? "text-foreground" : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {active ? (
-                <SegmentedHighlight
-                  layoutId={`token-mode-pill-${groupId}`}
-                  transition={MOTION_SPRINGS.snappy}
-                  className="token-glass-switcher-pill absolute inset-0 rounded-full"
-                />
-              ) : null}
-              <span className="relative z-10 whitespace-nowrap">{option.label}</span>
-            </button>
-          );
-        })}
-      </div>
-    </LayoutGroup>
-  );
-}
 
 function DailyHeatmapStage({
   grid,
@@ -127,10 +47,7 @@ function DailyHeatmapStage({
   const { display, exact, percent } = usageFormats(locale);
 
   return (
-    <div
-      className="select-none"
-      onPointerLeave={() => onHoverCell(null)}
-    >
+    <div className="select-none" onPointerLeave={() => onHoverCell(null)}>
       <div className="token-heatmap-viewport overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <div
           className="grid min-w-[440px] gap-[3px] sm:gap-[4px]"
@@ -161,11 +78,6 @@ function DailyHeatmapStage({
                     requests: cell.usage?.requests ?? 0,
                   });
                   const interactive = cell.tokens > 0 || (cell.usage?.requests ?? 0) > 0;
-                  const fullLabel = interactive
-                    ? `${baseLabel}; ${segments.map((value, index) => `${segmentLabels[index]}: ${exact(value)}`).join(", ")}`
-                    : baseLabel;
-                  const isHovered = hoveredCell?.date === cell.date;
-
                   if (!interactive) {
                     return (
                       <span
@@ -178,7 +90,8 @@ function DailyHeatmapStage({
                       />
                     );
                   }
-
+                  const fullLabel = `${baseLabel}; ${segments.map((value, index) => `${segmentLabels[index]}: ${exact(value)}`).join(", ")}`;
+                  const isHovered = hoveredCell?.date === cell.date;
                   return (
                     <Tooltip key={cell.date}>
                       <TooltipTrigger asChild>
@@ -247,7 +160,6 @@ function DailyHeatmapStage({
           </TooltipProvider>
         </div>
 
-        {/* Month axis aligned directly beneath the heatmap columns */}
         <div className="relative mt-2.5 h-4 min-w-[440px] text-[11px] tabular-nums text-muted-foreground/80" aria-hidden>
           {grid.months.map((anchor) => (
             <span
@@ -261,15 +173,10 @@ function DailyHeatmapStage({
         </div>
       </div>
 
-      {/* Subtle luminance legend */}
       <div className="mt-2 flex items-center justify-end gap-1.5 text-[10.5px] text-muted-foreground/75" aria-hidden>
         <span>{t("settings.usage.intensityLess", { defaultValue: "Less" })}</span>
         {([0, 1, 2, 3, 4, 5] as const).map((level) => (
-          <span
-            key={level}
-            data-level={level}
-            className="token-heatmap-cell inline-block size-2.5 rounded-[2.5px]"
-          />
+          <span key={level} data-level={level} className="token-heatmap-cell inline-block size-2.5 rounded-[2.5px]" />
         ))}
         <span>{t("settings.usage.intensityMore", { defaultValue: "More" })}</span>
       </div>
@@ -304,11 +211,9 @@ function WeeklyPulseStage({
     let last = "";
     buckets.forEach((bucket, index) => {
       const month = bucket.startDate.slice(0, 7);
-      if (month !== last) {
-        if (!anchors.length || index - anchors[anchors.length - 1].index >= 3) {
-          anchors.push({ index, date: bucket.startDate });
-          last = month;
-        }
+      if (month !== last && (!anchors.length || index - anchors[anchors.length - 1].index >= 3)) {
+        anchors.push({ index, date: bucket.startDate });
+        last = month;
       }
     });
     return anchors;
@@ -319,10 +224,7 @@ function WeeklyPulseStage({
       <div className="relative h-[126px] pt-5">
         {peak > 0 && average > 0 && (
           <>
-            <span
-              aria-hidden
-              className="pointer-events-none absolute right-0 top-0 text-[10px] tabular-nums text-muted-foreground/80"
-            >
+            <span aria-hidden className="pointer-events-none absolute right-0 top-0 text-[10px] tabular-nums text-muted-foreground/80">
               {t("settings.usage.avgShort", { defaultValue: "Avg {{value}}", value: compact(average) })}
             </span>
             <div
@@ -457,18 +359,14 @@ export function TokenUsageCard({
 
   const today = todayInTimeZone(timeZone);
   const isStudio = variant === "studio";
-  const heatmapWeeks = 32;
-  const weeklyCount = 20;
-
   const days30 = useMemo(() => buildDailyWindow(usage, today, 30), [usage, today]);
-  const heatmap = useMemo(() => buildHeatmapGrid(usage, today, heatmapWeeks), [usage, today, heatmapWeeks]);
-  const weeklyBuckets = useMemo(() => buildWeeklySeries(usage, today, weeklyCount), [usage, today, weeklyCount]);
+  const heatmap = useMemo(() => buildHeatmapGrid(usage, today, 32), [usage, today]);
+  const weeklyBuckets = useMemo(() => buildWeeklySeries(usage, today, 20), [usage, today]);
   const sources = useMemo(() => summarizeSources(days30), [days30]);
+  const metrics = useMemo(() => summarizeWindowMetrics(usage, days30), [usage, days30]);
 
-  const total30d = days30.reduce((sum, day) => sum + (day.usage?.total_tokens ?? 0), 0);
-  const dailyAverage30d = total30d / Math.max(1, days30.length);
-  const hasAnyActivity = heatmap.windowTotal > 0 || total30d > 0;
-
+  const peakDayTokens = Math.max(metrics.peakDay, heatmap.peakTokens);
+  const hasAnyActivity = heatmap.windowTotal > 0 || metrics.total30d > 0;
   const { exact, compact, percent, date: formatDate } = usageFormats(i18n.language);
 
   const segmentLabels = [
@@ -480,23 +378,7 @@ export function TokenUsageCard({
     t("settings.usage.otherTokens", { defaultValue: "Other tokens" }),
   ];
 
-  const sourceLabels: Record<KnownSourceKey, string> = {
-    user: t("settings.usage.sources.user", { defaultValue: "Chat" }),
-    api: t("settings.usage.sources.api", { defaultValue: "API" }),
-    cron: t("settings.usage.sources.cron", { defaultValue: "Automations" }),
-    dream: t("settings.usage.sources.dream", { defaultValue: "Memory" }),
-    system: t("settings.usage.sources.system", { defaultValue: "Auxiliary calls" }),
-    other: t("settings.usage.unclassified", { defaultValue: "Unclassified" }),
-  };
-
-  // Compute cache hit rate over 30d from the daily slots when summary isn't prefilled.
-  const cacheObserved30 = days30.reduce((sum, d) => sum + (d.usage?.cache_read_observed_input_tokens ?? 0), 0);
-  const cacheRead30 = days30.reduce((sum, d) => sum + (d.usage?.cache_read_tokens ?? 0), 0);
-  const cacheHitRate = usage?.cache_read_rate_30d ?? (cacheObserved30 > 0 ? cacheRead30 / cacheObserved30 : null);
-  const peakDayTokens = Math.max(usage?.peak_day_tokens ?? 0, heatmap.peakTokens);
-
-  // Resolve dynamic hero readout + caption for active mode & hover state.
-  let activeValue = total30d;
+  let activeValue = metrics.total30d;
   let captionKey = `mode-${mode}`;
   let captionText = t("settings.usage.last30Days", { defaultValue: "Last 30 days" });
   let studioInlineValue: string | null = null;
@@ -508,35 +390,26 @@ export function TokenUsageCard({
       captionText = formatDate(hoveredCell.date);
       studioInlineValue = compact(hoveredCell.tokens);
     }
+  } else if (hoveredWeek) {
+    activeValue = hoveredWeek.totalTokens;
+    captionKey = `week-${hoveredWeek.startDate}`;
+    captionText = `${formatDate(hoveredWeek.startDate)} – ${formatDate(hoveredWeek.endDate)}`;
+    studioInlineValue = compact(hoveredWeek.totalTokens);
   } else {
-    if (hoveredWeek) {
-      activeValue = hoveredWeek.totalTokens;
-      captionKey = `week-${hoveredWeek.startDate}`;
-      captionText = `${formatDate(hoveredWeek.startDate)} – ${formatDate(hoveredWeek.endDate)}`;
-      studioInlineValue = compact(hoveredWeek.totalTokens);
-    } else {
-      const latestWeek = weeklyBuckets[weeklyBuckets.length - 1];
-      activeValue = latestWeek?.totalTokens ?? 0;
-      captionKey = "this-week";
-      captionText = t("settings.usage.thisWeek", { defaultValue: "This week" });
-      studioInlineValue = latestWeek ? compact(latestWeek.totalTokens) : null;
-    }
+    const latestWeek = weeklyBuckets[weeklyBuckets.length - 1];
+    activeValue = latestWeek?.totalTokens ?? 0;
+    captionKey = "this-week";
+    captionText = t("settings.usage.thisWeek", { defaultValue: "This week" });
+    studioInlineValue = latestWeek ? compact(latestWeek.totalTokens) : null;
   }
-
-  const handleModeChange = (next: UsageActivityMode) => {
-    setMode(next);
-    setHoveredCell(null);
-    setHoveredWeek(null);
-  };
 
   return (
     <div
       ref={cardRef}
       data-testid="token-usage-card"
-      className={cn(isStudio ? "token-glass-subcard p-5 sm:p-6" : "token-glass-card p-6", "min-w-0 select-none")}
+      className={cn("token-glass-surface min-w-0 select-none", isStudio ? "p-5 sm:p-6" : "p-6")}
     >
       <div className="space-y-5">
-        {/* Header: Title (+ Hero metric on Overview, compact inline readout on Studio) & Liquid Glass mode capsule */}
         <div className={cn("flex justify-between gap-3", isStudio ? "items-center" : "items-start", hasAnyActivity && "flex-wrap")}>
           <div className="min-w-0">
             <h3 className="flex flex-wrap items-baseline gap-2 text-sm font-medium leading-5 text-foreground">
@@ -555,7 +428,7 @@ export function TokenUsageCard({
             {!isStudio && (
               <p
                 className="mt-2 text-3xl font-semibold tracking-tight tabular-nums text-foreground"
-                aria-label={usage ? `${exact(total30d)} tokens in the last 30 days` : undefined}
+                aria-label={usage ? `${exact(metrics.total30d)} tokens in the last 30 days` : undefined}
               >
                 <RollingNumber value={usage ? compact(activeValue) : "-"} numericValue={usage ? activeValue : undefined} />
               </p>
@@ -563,7 +436,21 @@ export function TokenUsageCard({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {usage && hasAnyActivity && <ModeSwitcher mode={mode} onChange={handleModeChange} />}
+            {usage && hasAnyActivity && (
+              <UsageGlassTabs
+                value={mode}
+                ariaLabel={t("settings.usage.modeSwitcher", { defaultValue: "Token activity view" })}
+                options={[
+                  { value: "daily", label: t("settings.usage.modes.daily", { defaultValue: "Daily" }) },
+                  { value: "weekly", label: t("settings.usage.modes.weekly", { defaultValue: "Weekly" }) },
+                ]}
+                onChange={(next) => {
+                  setMode(next);
+                  setHoveredCell(null);
+                  setHoveredWeek(null);
+                }}
+              />
+            )}
             {usage && !isStudio && (
               onOpenUsagePage ? (
                 <button
@@ -587,7 +474,6 @@ export function TokenUsageCard({
           </div>
         </div>
 
-        {/* Visualization stage */}
         {!usage || !hasAnyActivity ? (
           <p className="pb-2 text-sm text-muted-foreground" role="status">
             {!usage
@@ -615,27 +501,22 @@ export function TokenUsageCard({
               )}
             </BlurMorph>
 
-            {/* Compact telemetry footer strip */}
             {!isStudio && (
               <div className="space-y-3 border-t token-glass-divider pt-3.5">
                 <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
-                  <div className="flex items-baseline gap-1.5" title={exact(Math.round(dailyAverage30d))}>
+                  <div className="flex items-baseline gap-1.5" title={exact(Math.round(metrics.dailyAverage30d))}>
                     <span className="text-muted-foreground">{t("settings.usage.dailyAverageLabel", { defaultValue: "Daily avg" })}</span>
-                    <span className="font-medium tabular-nums text-foreground">
-                      {compact(dailyAverage30d)}
-                    </span>
+                    <span className="font-medium tabular-nums text-foreground">{compact(metrics.dailyAverage30d)}</span>
                   </div>
                   <div className="flex items-baseline gap-1.5">
                     <span className="text-muted-foreground">{t("settings.usage.cacheHitRate", { defaultValue: "Cache hit rate" })}</span>
                     <span className="font-medium tabular-nums text-foreground">
-                      {cacheHitRate !== null ? percent(cacheHitRate) : "-"}
+                      {metrics.cacheHitRate !== null ? percent(metrics.cacheHitRate) : "-"}
                     </span>
                   </div>
                   <div className="flex items-baseline gap-1.5" title={exact(peakDayTokens)}>
                     <span className="text-muted-foreground">{t("settings.usage.peakDayLabel", { defaultValue: "Peak day" })}</span>
-                    <span className="font-medium tabular-nums text-foreground">
-                      {compact(peakDayTokens)}
-                    </span>
+                    <span className="font-medium tabular-nums text-foreground">{compact(peakDayTokens)}</span>
                   </div>
                 </div>
 
@@ -645,7 +526,7 @@ export function TokenUsageCard({
                       {sources.map((item) => (
                         <span
                           key={item.source}
-                          className={cn("h-full", SOURCE_DOT_CLASSES[item.source])}
+                          className={cn("h-full", USAGE_SOURCE_COLORS[item.source])}
                           style={{ width: `${Math.max(item.share * 100, 0.8)}%` }}
                         />
                       ))}
@@ -653,20 +534,12 @@ export function TokenUsageCard({
                     <dl className="flex flex-wrap gap-x-5 gap-y-1.5 text-[11.5px]" aria-label={t("settings.usage.bySource", { defaultValue: "Usage by source" })}>
                       {sources.map((item) => (
                         <div key={item.source} className="flex min-w-0 items-center gap-1.5">
-                          <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", SOURCE_DOT_CLASSES[item.source])} />
+                          <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", USAGE_SOURCE_COLORS[item.source])} />
                           <dt className="min-w-0 break-words text-muted-foreground">
-                            {item.source === "system" ? (
-                              <SettingsHint
-                                description={t("settings.usage.systemHelp", {
-                                  defaultValue: "Auxiliary calls include chat title generation, other internal tasks, and calls without a recorded source.",
-                                })}
-                              >
-                                {sourceLabels[item.source]}
-                              </SettingsHint>
-                            ) : sourceLabels[item.source]}
+                            <UsageSourceLabel source={item.source} />
                           </dt>
                           <dd className="shrink-0 tabular-nums text-foreground/85" title={`${exact(item.tokens)} tokens`}>
-                            {item.share < 0.001 ? `<${percent(0.001)}` : percent(item.share)}
+                            {formatSharePercent(item.share, percent)}
                           </dd>
                         </div>
                       ))}

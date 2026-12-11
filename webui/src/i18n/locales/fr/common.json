@@ -1038,7 +1038,6 @@
       "activeDaysLabel": "Jours actifs",
       "peakDayLabel": "Pic journalier",
       "peakDayValue": "Pic {{peak}}",
-      "compositionTitle": "Cache et répartition des tokens",
       "modelsArenaTitle": "Modèles et tendances",
       "modelRankingTitle": "Modèles favoris",
       "throughputLabel": "Débit de sortie",

@@ -1232,7 +1232,6 @@
       "activeDaysLabel": "Active days",
       "peakDayLabel": "Peak day",
       "peakDayValue": "Peak {{peak}}",
-      "compositionTitle": "Cache & token breakdown",
       "modelsArenaTitle": "Models & trends",
       "modelRankingTitle": "Favorite models",
       "throughputLabel": "Output throughput",

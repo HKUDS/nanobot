@@ -1038,7 +1038,6 @@
       "activeDaysLabel": "活動日数",
       "peakDayLabel": "日別ピーク",
       "peakDayValue": "ピーク {{peak}}",
-      "compositionTitle": "キャッシュとトークン内訳",
       "modelsArenaTitle": "モデルと推移",
       "modelRankingTitle": "よく使うモデル",
       "throughputLabel": "出力スループット",

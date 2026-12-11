@@ -1232,7 +1232,6 @@
       "activeDaysLabel": "活跃天数",
       "peakDayLabel": "单日峰值",
       "peakDayValue": "峰值 {{peak}}",
-      "compositionTitle": "缓存与 Token 构成",
       "modelsArenaTitle": "模型与趋势",
       "modelRankingTitle": "最喜欢的模型",
       "throughputLabel": "输出速度",

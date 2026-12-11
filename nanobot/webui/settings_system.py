@@ -190,10 +190,10 @@ def system_settings_payload(
 
 
 def settings_usage_payload(config: Config, *, details: bool = False) -> dict[str, Any]:
-    """Return the rolling activity history, with per-model telemetry in details mode."""
+    """Return the rolling usage history, adding per-model telemetry in details mode."""
     return llm_usage_payload(
         timezone_name=config.agents.defaults.timezone,
-        view="studio" if details else "activity",
+        view="models" if details else "overview",
     )
 
 

@@ -1232,7 +1232,6 @@
       "activeDaysLabel": "Dias ativos",
       "peakDayLabel": "Pico diário",
       "peakDayValue": "Pico {{peak}}",
-      "compositionTitle": "Cache e composição de tokens",
       "modelsArenaTitle": "Modelos e tendências",
       "modelRankingTitle": "Modelos favoritos",
       "throughputLabel": "Taxa de saída",

@@ -1038,7 +1038,6 @@
       "activeDaysLabel": "활동 일수",
       "peakDayLabel": "일일 최고치",
       "peakDayValue": "최고 {{peak}}",
-      "compositionTitle": "캐시 및 토큰 구성",
       "modelsArenaTitle": "모델 및 추이",
       "modelRankingTitle": "자주 쓰는 모델",
       "throughputLabel": "출력 속도",

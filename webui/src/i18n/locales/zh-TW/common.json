@@ -1038,7 +1038,6 @@
       "activeDaysLabel": "活躍天數",
       "peakDayLabel": "單日峰值",
       "peakDayValue": "峰值 {{peak}}",
-      "compositionTitle": "快取與 Token 組成",
       "modelsArenaTitle": "模型與趨勢",
       "modelRankingTitle": "最常使用的模型",
       "throughputLabel": "輸出速度",

@@ -62,7 +62,7 @@ def record_llm_call(call: LLMCallRecord) -> None:
 def llm_usage_payload(
     *,
     days: int = 371,
-    view: Literal["history", "overview", "models", "activity", "studio"] = "history",
+    view: Literal["history", "overview", "models"] = "history",
     timezone_name: str | None = None,
 ) -> dict[str, Any]:
     try:

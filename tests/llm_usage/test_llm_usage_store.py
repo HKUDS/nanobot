@@ -317,24 +317,29 @@ def test_usage_payload_caching_invalidation_and_concurrency(
         dash_kwargs = {"now": datetime(2026, 6, 3, 23, tzinfo=timezone.utc), "timezone_name": "UTC"}
         overview = dash_store.usage_payload(view="overview", **dash_kwargs)
         models = dash_store.usage_payload(view="models", **dash_kwargs)
-        assert overview["range_start"] == "2026-05-05"
+        assert overview["range_start"] == "2025-05-29"
         assert overview["range_end"] == "2026-06-03"
-        assert sum(day["total_tokens"] for day in overview["days"]) == 12
-        assert set(overview) == {"days", "range_start", "range_end", "revision"}
+        assert overview["total_tokens"] == 112
+        assert overview["total_tokens_30d"] == 12
+        assert overview["total_tokens_365d"] == 112
+        assert overview["peak_day_tokens"] == 100
+        assert "providers_30d" not in overview
+        assert "revision" in overview
         assert models["days"] == overview["days"]
         assert models["providers_30d"][0]["total_tokens"] == 12
         assert models["model_days_30d"][0]["total_tokens"] == 12
         assert models["revision"] != overview["revision"]
         assert dash_store.usage_payload(view="overview", **dash_kwargs) == overview
         assert dash_store.usage_payload(view="models", **dash_kwargs) == models
-        assert queries == [(_timestamp("2026-05-05T00:00:00+00:00"),
+        assert queries == [(_timestamp("2025-04-30T00:00:00+00:00"),
                             _timestamp("2026-06-04T00:00:00+00:00"))] * 2
 
         other = LLMUsageStore(dash_path)
         other.record(_call("2026-06-03T13:00:00+00:00", usage=LLMUsage.reported(input_tokens=5, output_tokens=0)))
         other.close()
         refreshed = dash_store.usage_payload(view="overview", **dash_kwargs)
-        assert sum(day["total_tokens"] for day in refreshed["days"]) == 17
+        assert refreshed["total_tokens_30d"] == 17
+        assert refreshed["total_tokens"] == 117
         assert refreshed["revision"] != overview["revision"]
         assert dash_store.usage_payload(view="models", **dash_kwargs)["providers_30d"][0]["total_tokens"] == 17
 
@@ -345,17 +350,3 @@ def test_usage_payload_caching_invalidation_and_concurrency(
         assert next_day["days"] == refreshed["days"]
         assert next_day["range_end"] == "2026-06-04"
         assert next_day["revision"] != refreshed["revision"]
-
-        activity = dash_store.usage_payload(view="activity", **dash_kwargs)
-        studio = dash_store.usage_payload(view="studio", **dash_kwargs)
-        assert activity["total_tokens"] == 117
-        assert activity["total_tokens_30d"] == 17
-        assert activity["total_tokens_365d"] == 117
-        assert activity["peak_day_tokens"] == 100
-        assert activity["current_streak_days"] == 1
-        assert activity["longest_streak_days"] == 1
-        assert "providers_30d" not in activity
-        assert studio["days"] == activity["days"]
-        assert studio["providers_30d"][0]["total_tokens"] == 17
-        assert studio["model_days_30d"][0]["total_tokens"] == 17
-        assert studio["revision"] != activity["revision"]
