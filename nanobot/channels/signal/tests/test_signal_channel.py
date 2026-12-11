@@ -474,6 +474,56 @@ async def test_dm_receive_policies_allowlist_variants_and_pairing(monkeypatch: p
         assert ch_paired.is_allowed("19995550002") is True
         assert ch_paired.is_allowed("+19995559999") is False
 
+        # End-to-end paired DM delivers real message content through the bus
+        bus_paired = MessageBus()
+        published_paired: list[InboundMessage] = []
+
+        async def record_paired(msg: InboundMessage) -> None:
+            published_paired.append(msg)
+
+        bus_paired.publish_inbound = record_paired  # type: ignore[method-assign]
+        ch_paired_e2e = SignalChannel(
+            SignalConfig(
+                enabled=True,
+                phone_number="+10000000000",
+                dm=SignalDMConfig(enabled=True, policy="allowlist", allow_from=[]),
+            ),
+            bus_paired,
+        )
+        ch_paired_e2e._http = _FakeHTTPClient()  # type: ignore[assignment]
+        await ch_paired_e2e._handle_receive_notification(
+            _dm_envelope(source_number="+19995550002", message="hello paired")
+        )
+        assert len(published_paired) == 1
+        assert published_paired[0].content == "hello paired"
+        assert published_paired[0].chat_id == "+19995550002"
+
+    # 4. group.allow_from=['*'] must not bypass DM allowlist or suppress DM pairing reply
+    bus_denied = MessageBus()
+    published_denied: list[InboundMessage] = []
+
+    async def record_denied(msg: InboundMessage) -> None:
+        published_denied.append(msg)
+
+    bus_denied.publish_inbound = record_denied  # type: ignore[method-assign]
+    ch_dm_denied = SignalChannel(
+        SignalConfig(
+            enabled=True,
+            phone_number="+10000000000",
+            dm=SignalDMConfig(enabled=True, policy="allowlist", allow_from=["+1111"]),
+            group=SignalGroupConfig(enabled=True, policy="allowlist", allow_from=["*"]),
+        ),
+        bus_denied,
+    )
+    ch_dm_denied._http = _FakeHTTPClient()  # type: ignore[assignment]
+    await ch_dm_denied._handle_receive_notification(
+        _dm_envelope(source_number="+1888", message="unauthorized dm")
+    )
+    assert published_denied == []
+    assert len(ch_dm_denied._http.posts) == 1  # type: ignore[attr-defined]
+    sent_dm_text = ch_dm_denied._http.posts[0]["json"]["params"]["message"]  # type: ignore[attr-defined]
+    assert "pairing" in sent_dm_text.lower() or "pair" in sent_dm_text.lower()
+
 
 @pytest.mark.asyncio
 async def test_dm_receive_ignored_envelopes_metadata_and_error_cleanup() -> None:

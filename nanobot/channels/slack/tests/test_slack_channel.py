@@ -17,7 +17,12 @@ from nanobot.bus.events import OutboundMessage
 from nanobot.bus.outbound_events import ProgressEvent, outbound_message_for_event
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.manager import ChannelManager
-from nanobot.channels.slack.runtime import SLACK_MAX_MESSAGE_LEN, SlackChannel, SlackConfig
+from nanobot.channels.slack.runtime import (
+    SLACK_MAX_MESSAGE_LEN,
+    SlackChannel,
+    SlackConfig,
+    SlackDMConfig,
+)
 from nanobot.config.live_settings import SettingsStore
 from nanobot.config.network import NetworkConfig
 from nanobot.config.schema import AgentDefaults
@@ -590,6 +595,53 @@ async def test_dm_socket_events_session_and_threading() -> None:
     kwargs = channel._handle_message.await_args.kwargs
     assert kwargs["session_key"] == "slack:D123:1700000000.000100"
     assert kwargs["metadata"]["slack"]["thread_ts"] == "1700000000.000100"
+
+
+@pytest.mark.asyncio
+async def test_dm_allowlist_denies_unapproved_sender_and_sends_pairing_reply() -> None:
+    bus = MessageBus()
+    published: list[object] = []
+    original_publish = bus.publish_inbound
+
+    async def record_publish(msg):
+        published.append(msg)
+        await original_publish(msg)
+
+    bus.publish_inbound = record_publish  # type: ignore[method-assign]
+
+    channel = SlackChannel(
+        SlackConfig(
+            enabled=True,
+            dm=SlackDMConfig(enabled=True, policy="allowlist", allow_from=["U_OK"]),
+        ),
+        bus,
+    )
+    channel._bot_user_id = "UBOT"
+    fake_web = _FakeAsyncWebClient()
+    channel._web_client = fake_web
+    client = SimpleNamespace(send_socket_mode_response=AsyncMock())
+    req = SimpleNamespace(
+        type="events_api",
+        envelope_id="env-dm-denied",
+        payload={
+            "event": {
+                "type": "message",
+                "user": "U_UNAPPROVED",
+                "channel": "D999",
+                "channel_type": "im",
+                "text": "secret command",
+                "ts": "1700000000.000300",
+            }
+        },
+    )
+
+    await channel._on_socket_request(client, req)
+
+    assert published == []
+    assert len(fake_web.chat_post_calls) == 1
+    assert fake_web.chat_post_calls[0]["channel"] == "D999"
+    sent_text = str(fake_web.chat_post_calls[0]["text"] or "")
+    assert "pairing" in sent_text.lower() or "pair" in sent_text.lower()
 
 
 @pytest.mark.asyncio
