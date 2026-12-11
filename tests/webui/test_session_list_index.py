@@ -26,6 +26,7 @@ from nanobot.session.manager import SessionManager
 from nanobot.session.model_selection import SESSION_MODEL_PRESET_METADATA_KEY
 from nanobot.session.recovery import RECOVERY_METADATA_KEY
 from nanobot.session.types import SESSION_TYPE_KEY, SessionType
+from nanobot.webui import session_identity
 from nanobot.webui.gateway_services import build_gateway_services
 from nanobot.webui.metadata import WEBUI_PRESET_DRAFT_KEY
 from nanobot.webui.session_identity import (
@@ -394,7 +395,20 @@ async def test_api_session_list_activity_and_concurrent_handle_allocation(tmp_pa
         for key in ("websocket:talked", "websocket:empty"):
             await manager.state.get(key)
             await manager.state.update_metadata(key, {"title": "New title"})
+
+        session_catalog_key_patterns.cache_clear()
+        session_identity._channel_titles.cache_clear()
+        loop_thread = threading.get_ident()
+        scan_threads: list[int] = []
+        discover = session_identity.discover_plugins
+
+        def track_discovery():
+            scan_threads.append(threading.get_ident())
+            return discover()
+
+        monkeypatch.setattr(session_identity, "discover_plugins", track_discovery)
         response = await get()
+        assert scan_threads and loop_thread not in scan_threads
         assert response.status_code == 200
         activity = {row["key"]: row["conversation_activity_ms"] for row in json.loads(response.body)["sessions"]}
         assert activity == {

@@ -161,7 +161,7 @@ class ActiveDialogueFeed:
             rows, accepted = await sessions.state.query_metadata(
                 lambda stored: _project(stored, sessions.types, slots, sequence=self._sequence, cold=cold,
                                         target=target, hints=hints or {}),
-                archived=False, keys=lookup, key_patterns=session_catalog_key_patterns(),
+                archived=False, keys=lookup, key_patterns=await asyncio.to_thread(session_catalog_key_patterns),
             )
             if rows:
                 self._sequence = max(self._sequence, max(row.sequence for row in rows))

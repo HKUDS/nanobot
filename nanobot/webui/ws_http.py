@@ -1060,7 +1060,7 @@ class GatewayHTTPHandler:
             return render(handles, stored) if handles is not None else None
 
         state = self.session_manager.state
-        patterns = session_catalog_key_patterns()
+        patterns = await asyncio.to_thread(session_catalog_key_patterns)
         response = await state.query_webui_catalog(snapshot, archived=archived, key_patterns=patterns)
         if response is not None:
             return response
