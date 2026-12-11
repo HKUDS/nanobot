@@ -68,7 +68,8 @@ test("theme surfaces, custom backgrounds, live system theme, tab sync, and expla
   }
 
   {
-    const context = await browser.newContext({ baseURL });
+    // Keep the explanation controls on screen: scrolling dismisses an open tooltip.
+    const context = await browser.newContext({ baseURL, viewport: { width: 1280, height: 1440 } });
     try {
       const page = await context.newPage();
       await page.route("**/api/**", (route) => route.abort());
@@ -97,8 +98,7 @@ test("theme surfaces, custom backgrounds, live system theme, tab sync, and expla
       await page.reload();
       await expect(expanded).toHaveAttribute("aria-pressed", "true");
       const activity = page.getByRole("button", { name: "Activity details", exact: true });
-      // The reload can reset the scroll position. Radix dismisses an open hint on ancestor scroll.
-      await activity.scrollIntoViewIfNeeded();
+      await expect(activity).toBeInViewport({ ratio: 1 });
       await activity.focus();
       await expect(page.getByRole("tooltip")).toHaveText("Keep activity details expanded by default.");
       await activity.press("Escape");
