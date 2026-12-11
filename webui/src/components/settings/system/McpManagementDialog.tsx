@@ -174,7 +174,7 @@ export function McpManagementDialog({
     };
     onOpenChange(false);
     if (needsSignIn) {
-      onOAuthConnect(preset.name);
+      onOAuthConnect(preset.name, false, connectionValues);
     } else if (retrySavedConnection) {
       onAction("reconnect", preset.name);
     } else if (isOAuth) {

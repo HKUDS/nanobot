@@ -478,6 +478,7 @@ export interface ToolProgressEvent {
   error?: unknown;
   /** Gateway-owned classification; never inferred from command output. */
   error_code?: string;
+  mcp_server?: string;
   files?: unknown[];
   embeds?: unknown[];
 }

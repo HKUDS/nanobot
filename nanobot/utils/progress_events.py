@@ -142,8 +142,9 @@ def build_tool_event_finish_payloads(context: AgentHookContext) -> list[dict[str
         if context.tool_batch_id:
             payload["batch_id"] = context.tool_batch_id
         if phase == "error":
-            if event.get("error_code"):
-                payload["error_code"] = event["error_code"]
+            for key in ("error_code", "mcp_server"):
+                if event.get(key):
+                    payload[key] = event[key]
             if isinstance(result, str) and result.strip():
                 payload["error"] = result.strip()
             else:

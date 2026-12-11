@@ -633,7 +633,8 @@ class _MCPWrapperBase(Tool):
         else:
             detail = ""
         return ToolResult.error(
-            f"MCP server requires browser authorization.{detail}", error_code="mcp_authorization_required",
+            f"MCP server requires browser authorization.{detail}",
+            error_code="mcp_authorization_required", mcp_server=self._server_name,
         )
 
     async def _request_with_retries(

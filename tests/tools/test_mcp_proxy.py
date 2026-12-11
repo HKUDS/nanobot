@@ -274,9 +274,10 @@ async def test_refused_oauth_refresh_runtime_status(recording_mcp_proxy, live, r
         if live:
             tool = registry.get("mcp_local_echo")
             assert isinstance(tool, MCPToolWrapper)
-            result = await tool.execute()
+            result = await registry.execute(tool.name, {})
             assert isinstance(result, ToolResult) and result.is_error
             assert result.error_code == ("mcp_authorization_required" if refusal == 400 else None)
+            assert result.mcp_server == ("local" if refusal == 400 else None)
         else:
             await asyncio.wait_for(provider.connect(), timeout=5)
         expected = "authorization_required" if refusal == 400 else "failed"

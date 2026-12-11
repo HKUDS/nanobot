@@ -1,7 +1,6 @@
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 
-import { resolveMcpCall, splitMcpToolName } from "@/components/thread/activity/tool-event-utils";
 import { useToast } from "@/components/ui/toast";
 import type { NanobotClient } from "@/lib/nanobot-client";
 import type { ToolsCatalog } from "@/lib/tools-catalog-cache";
@@ -16,18 +15,18 @@ export function McpLoginNotice({ client, chatId, catalog, onLogin }: {
     if (!notify) return;
     let active = true;
     const off = client.onChat(chatId, event => {
-      const mentions = event.event === "user_message" ? event.mcp_presets ?? [] : [];
-      const failed = event.event === "message" ? event.tool_events?.flatMap(tool => {
-        const call = tool.phase === "error" && tool.error_code === "mcp_authorization_required"
-          && resolveMcpCall(tool.name ?? "", tool.arguments);
-        return call ? [call.toolName] : [];
-      }) ?? [] : [];
-      if (!mentions.length && !failed.length) return;
+      const names = new Set(event.event === "user_message" ? event.mcp_presets?.map(p => p.name) : []);
+      if (event.event === "message") {
+        for (const tool of event.tool_events ?? []) {
+          if (tool.phase === "error" && tool.error_code === "mcp_authorization_required" && tool.mcp_server) {
+            names.add(tool.mcp_server);
+          }
+        }
+      }
+      if (!names.size) return;
       void catalog.loadMcpPresets().then(() => {
         if (!active) return;
         const presets = new Map(catalog.getSnapshot().mcpPresets?.presets.map(p => [p.name, p]));
-        const names = new Set(mentions.map(mention => mention.name));
-        for (const name of failed) names.add(splitMcpToolName(name, presets).serverName);
         for (const name of names) {
           const preset = presets.get(name);
           if (preset?.auth !== "oauth" || preset.runtime_status !== "authorization_required") continue;

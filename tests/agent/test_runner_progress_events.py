@@ -17,9 +17,10 @@ _DEFAULTS = AgentDefaults()
 
 
 @pytest.mark.asyncio
-async def test_tool_error_code_is_display_metadata_not_model_content() -> None:
+@pytest.mark.parametrize(("code", "server"), [("sandbox_launcher_missing", None), ("mcp_authorization_required", "docs")])
+async def test_tool_error_code_is_display_metadata_not_model_content(code, server) -> None:
     provider, tools = MagicMock(), MagicMock()
-    tool_call = ToolCallRequest(id="sandbox-call", name="exec", arguments={"command": "printf test"})
+    tool_call = ToolCallRequest(id="failed-call", name="mcp_docs_team_find" if server else "exec", arguments={})
     responses = iter([
         LLMResponse(content="", tool_calls=[tool_call]),
         LLMResponse(content="Please check the installation.", tool_calls=[]),
@@ -27,8 +28,8 @@ async def test_tool_error_code_is_display_metadata_not_model_content() -> None:
     provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, **kw: next(responses))
     tools.get_definitions.return_value = []
     tools.prepare_call.return_value = (None, tool_call.arguments, None)
-    text = "Error: sandbox launcher not found: bwrap"
-    tools.execute = AsyncMock(return_value=ToolResult.error(text, error_code="sandbox_launcher_missing"))
+    text = "Error: sign in again" if server else "Error: sandbox launcher not found: bwrap"
+    tools.execute = AsyncMock(return_value=ToolResult.error(text, error_code=code, mcp_server=server))
     events: list[dict] = []
 
     async def on_progress(content: str, *, tool_hint: bool = False, tool_events: list[dict] | None = None) -> None:
@@ -42,7 +43,8 @@ async def test_tool_error_code_is_display_metadata_not_model_content() -> None:
 
     finished = events[-1]
     assert finished["phase"] == "error"
-    assert finished["error_code"] == "sandbox_launcher_missing"
+    assert finished["error_code"] == code
+    assert finished.get("mcp_server") == server
     assert finished["error"] == with_tool_error_hint(text)
     request = provider.chat_stream_with_retry.call_args.kwargs
     tool_message = next(message for message in request["messages"] if message["role"] == "tool")

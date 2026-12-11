@@ -156,8 +156,11 @@ describe("McpManagementDialog", () => {
       initialTab: "connection", onAction, onOAuthConnect,
       preset: { ...connectedPreset, auth: "oauth", configured: false, runtime_status: "authorization_required" },
     });
+    const proxy = screen.getByRole("switch", { name: "Use proxy" });
+    expect(proxy).not.toBeChecked();
+    fireEvent.click(proxy);
     fireEvent.click(screen.getByRole("button", { name: "Sign in again" }));
-    expect(onOAuthConnect).toHaveBeenCalledWith("docs");
+    expect(onOAuthConnect).toHaveBeenCalledWith("docs", false, { use_proxy: "true" });
     expect(onAction).not.toHaveBeenCalled();
   });
 

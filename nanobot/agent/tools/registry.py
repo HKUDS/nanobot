@@ -213,6 +213,7 @@ class ToolRegistry:
                 return ToolResult.error(
                     with_tool_error_hint(str(result)),
                     error_code=result.error_code if isinstance(result, ToolResult) else None,
+                    mcp_server=result.mcp_server if isinstance(result, ToolResult) else None,
                 )
             return result
         except Exception as e:
