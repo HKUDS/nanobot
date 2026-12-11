@@ -527,12 +527,16 @@ def test_install_pip_preinstalled_metadata_and_atomic_state(
             raise AssertionError(f"unexpected install command: {argv}")
 
         mp.setattr(manager, "_run_argv", fail_run)
+        mp.setenv("PATH", str(case / "empty-bin"))
+        before = manager.payload(cache_only=True)
+        assert not next(app for app in before["apps"] if app["name"] == "feishu")["available"]
         mp.setattr(
             "nanobot.apps.cli.service.shutil.which",
             lambda command: str(resolved) if command == "lark-cli" else None,
         )
 
         payload = manager.install("feishu")
+        assert next(app for app in payload["apps"] if app["name"] == "feishu")["status"] == "installed"
 
         assert payload["last_action"]["ok"] is True
         assert payload["last_action"]["installed"] is True
