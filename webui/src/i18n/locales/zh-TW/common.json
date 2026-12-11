@@ -1730,7 +1730,8 @@
     "voice": {
       "selectProvider": "選擇供應商",
       "configureProvider": "設定供應商",
-      "languageAuto": "自動"
+      "languageAuto": "自動",
+      "invalidLanguage": "請輸入 2 或 3 個英文字母（例如 zh），或留空以自動偵測。關閉視窗即可放棄這次修改。"
     }
   },
   "chat": {

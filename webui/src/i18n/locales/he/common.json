@@ -1730,7 +1730,8 @@
     "voice": {
       "selectProvider": "בחירת ספק",
       "configureProvider": "הגדרת ספק",
-      "languageAuto": "אוטומטי"
+      "languageAuto": "אוטומטי",
+      "invalidLanguage": "יש להזין 2 או 3 אותיות לטיניות, למשל zh, או להשאיר את השדה ריק לזיהוי אוטומטי. סגירת החלון תבטל את השינוי הזה."
     }
   },
   "chat": {

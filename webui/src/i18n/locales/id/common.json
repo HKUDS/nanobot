@@ -1730,7 +1730,8 @@
     "voice": {
       "selectProvider": "Pilih penyedia",
       "configureProvider": "Konfigurasi penyedia",
-      "languageAuto": "Otomatis"
+      "languageAuto": "Otomatis",
+      "invalidLanguage": "Masukkan 2 atau 3 huruf, misalnya zh, atau kosongkan untuk mendeteksi bahasa secara otomatis. Tutup jendela untuk membatalkan perubahan ini."
     }
   },
   "chat": {

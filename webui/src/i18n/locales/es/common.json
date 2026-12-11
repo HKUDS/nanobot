@@ -1730,7 +1730,8 @@
     "voice": {
       "selectProvider": "Seleccionar proveedor",
       "configureProvider": "Configurar proveedor",
-      "languageAuto": "Automático"
+      "languageAuto": "Automático",
+      "invalidLanguage": "Usa 2 o 3 letras, como zh, o deja el campo vacío para detectar el idioma. Cierra la ventana para descartar este cambio."
     }
   },
   "chat": {
