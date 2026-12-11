@@ -79,9 +79,9 @@ An administrator can put two existing gateways behind one authenticated reverse 
    }
    ```
 
-3. The top bar shows the current host, including on narrow screens. Select its name and choose the other host to open it in the same tab. If a draft has an unsent file from your device, your browser asks before you leave. Cancel to keep the file, or open the other host in a new tab. Files are not transferred between hosts.
+3. The top bar shows the current host, including on narrow screens. Select its name and choose the other host. It opens in the same tab unless you have a temporary conversation or an unsent file from your device. In that case it opens in a new tab, leaving your original conversation and file intact.
 
-Each gateway handles its own chats, files and actions; a directory entry does not grant access. If the target is offline or refuses access, use the browser's **Back** button to return.
+Each gateway handles its own chats, files and actions; a directory entry does not grant access. If the target is offline or refuses access, go back to the original tab or use the browser's **Back** button.
 
 To disable hosted switching, remove `hostLinks` and restart. Remove it before rolling back to a version that does not support it. Hosted users cannot add SSH connections or borrow the gateway machine's SSH keys. This is navigation between separate sites, not remote pairing or session sync.
 

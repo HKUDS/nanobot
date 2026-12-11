@@ -30,3 +30,4 @@ export interface EmbeddedPicker extends EmbeddedHost {
   open: (anchor: HostAnchor) => void;
 }
 export const HostNavigationContext = createContext<HostPicker | EmbeddedPicker | null>(null);
+export const KeepHostTabContext = createContext<() => boolean>(() => false);

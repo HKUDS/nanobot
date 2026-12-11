@@ -15,6 +15,7 @@ import { GatewayOfflineBanner } from "@/components/GatewayOfflineBanner";
 import { StarPrompt } from "@/components/StarPrompt";
 import { WorkspaceTopBar } from "@/components/session/WorkspaceTopBar";
 import { RemoteInstances } from "@/components/remote/RemoteInstances";
+import { KeepHostTabContext } from "@/components/remote/host-navigation";
 import { useRemoteConnections } from "@/components/remote/remote-context";
 import { LazyRemoteConnectionsPage } from "@/components/remote/LazyRemoteConnectionsPage";
 import { matchSidebarShortcut } from "@/lib/sidebar-shortcuts";
@@ -22,7 +23,7 @@ import { isChannelChatAlias } from "@/lib/session-identity";
 import { invalidateToolsCatalog } from "@/lib/tools-catalog-cache";
 import type { SettingsSectionKey } from "@/components/settings/SettingsView";
 import { StartupShell } from "@/components/StartupShell";
-import { ComposerDraftStore } from "@/lib/composer-draft";
+import { ComposerDraftStore, hasBrowserFiles } from "@/lib/composer-draft";
 import { LazyThreadShell as ThreadShell, preloadThreadShell } from "@/components/thread/lazy-thread-shell";
 import { ThreadVisibilityContext } from "@/hooks/useThreadVisibility";
 import { type SettingsExitGuard, type SettingsFocusTarget } from "@/components/settings/contracts";
@@ -767,21 +768,22 @@ function Shell({
     setTemporaryChatEnabled(false);
   }, [activeKey, view]);
 
+  const hasUnsavedWork = useCallback(() => {
+    const temporary = draftStore.get("new:temporary");
+    return Object.keys(temporarySessionsRef.current).length > 0
+      || Boolean(temporary && (temporary.text.trim() || temporary.attachments.length || temporary.quotedContext))
+      || hasBrowserFiles(draftStore);
+  }, [draftStore]);
+
   useEffect(() => {
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-      const hasActiveTemporary = Object.keys(temporarySessionsRef.current).length > 0;
-      const tempDraft = draftStore.get("new:temporary");
-      const hasTemporaryDraft = Boolean(
-        tempDraft
-        && (tempDraft.text.trim().length > 0 || tempDraft.attachments.length > 0 || tempDraft.quotedContext),
-      );
-      if (!hasActiveTemporary && !hasTemporaryDraft && !draftStore.hasBrowserFiles()) return;
+      if (!hasUnsavedWork()) return;
       event.preventDefault();
       event.returnValue = "";
     };
     window.addEventListener("beforeunload", handleBeforeUnload);
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
-  }, [draftStore]);
+  }, [hasUnsavedWork]);
 
   useEffect(() => () => {
     for (const session of Object.values(temporarySessionsRef.current)) {
@@ -2154,6 +2156,7 @@ function Shell({
 
   return (
     <ThemeProvider theme={theme}>
+      <KeepHostTabContext.Provider value={hasUnsavedWork}>
       <ChannelPairingProvider>
       <StarPrompt ready={localActive && !managingConnections && !loading && !sidebarStateLoading} />
       <div
@@ -2530,6 +2533,7 @@ function Shell({
         ) : null}
       </div>
       </ChannelPairingProvider>
+      </KeepHostTabContext.Provider>
     </ThemeProvider>
   );
 }

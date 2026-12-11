@@ -1,6 +1,6 @@
 import { SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
 
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   Check,
@@ -25,7 +25,7 @@ import { floatingPanelRowClassName } from "@/components/ui/floating-surface";
 import { cn } from "@/lib/utils";
 import type { ConnectionStatus } from "@/lib/types";
 import type { HostAnchor } from "./host-bridge";
-import type { HostPicker, EmbeddedPicker } from "./host-navigation";
+import { KeepHostTabContext, type HostPicker, type EmbeddedPicker } from "./host-navigation";
 import { HostConnectionStatus } from "./HostConnectionStatus";
 
 function HostMenuContent({ picker, side = "top" }: { picker: HostPicker; side?: "top" | "bottom" }) {
@@ -72,6 +72,8 @@ function HostMenuItems({ picker, variant = "menu", onSelectDone }: {
   }, [searchable]);
 
   const isSheet = variant === "sheet";
+  const keepTab = useContext(KeepHostTabContext);
+  const linkProps = { rel: "noreferrer", target: picker.localLabel && keepTab() ? "_blank" : undefined };
   const sheetRow = cn(floatingPanelRowClassName, "min-h-11 gap-2.5 px-3 py-2 text-start");
   const renderEntry = (
     key: string,
@@ -79,8 +81,8 @@ function HostMenuItems({ picker, variant = "menu", onSelectDone }: {
     content: JSX.Element,
     props: { "aria-label"?: string; "aria-describedby"?: string; title?: string; "aria-current"?: "true" | undefined },
   ) => typeof onAction === "string" ? (
-    isSheet ? <a key={key} href={onAction} rel="noreferrer" className={sheetRow} {...props}>{content}</a>
-      : <DropdownMenuItem key={key} asChild className="gap-2.5" {...props}><a href={onAction} rel="noreferrer">{content}</a></DropdownMenuItem>
+    isSheet ? <a key={key} href={onAction} {...linkProps} className={sheetRow} {...props}>{content}</a>
+      : <DropdownMenuItem key={key} asChild className="gap-2.5" {...props}><a href={onAction} {...linkProps}>{content}</a></DropdownMenuItem>
   ) : isSheet ? (
     <button
       key={key}

@@ -148,8 +148,8 @@ test("renames a lone session from its breadcrumb title and reopens the editor fr
   await expect(page.getByRole("button", { name: "Reviewed release checklist" })).toBeVisible();
 });
 
-test("switching hosted WebUIs does not silently discard an unsent file", async ({ page }) => {
-  await page.route(reviewHost + "/**", route => route.fulfill({ contentType: "text/plain", body: "Review host" }));
+test("switching hosted WebUIs keeps an unsent file in its original tab", async ({ page, context }) => {
+  await context.route(reviewHost + "/**", route => route.fulfill({ contentType: "text/plain", body: "Review host" }));
   await openReview(page, { hosted: true });
   const editor = page.getByRole("textbox", { name: `Message ${title}` });
   await editor.fill("Keep this draft");
@@ -158,21 +158,21 @@ test("switching hosted WebUIs does not silently discard an unsent file", async (
   });
   const attachment = page.getByRole("button", { name: "Remove attachment", description: "notes.txt" });
   await expect(attachment).toBeAttached();
-  const dialogs: string[] = [];
-  page.on("dialog", async dialog => { dialogs.push(dialog.type()); await dialog.dismiss(); });
   const switchToReview = async () => {
     await page.getByRole("button", { name: "Switch host" }).click();
     await page.getByRole("menuitem", { name: "Review review.example.test" }).click();
   };
-  await switchToReview();
-  await expect.poll(() => dialogs).toEqual(["beforeunload"]);
+  const [review] = await Promise.all([context.waitForEvent("page", { timeout: 5_000 }), switchToReview()]);
+  await expect(review).toHaveURL(reviewHost + "/");
+  await expect(review.locator("body")).toHaveText("Review host");
+  expect(await review.evaluate(() => window.opener === null)).toBe(true);
+  await review.close();
   await expect(editor).toHaveValue("Keep this draft");
   await expect(attachment).toBeAttached();
 
   await attachment.click();
   await switchToReview();
   await expect(page).toHaveURL(reviewHost + "/");
-  expect(dialogs).toHaveLength(1);
 });
 
 test.describe("mobile overflow menu", () => {

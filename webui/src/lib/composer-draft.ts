@@ -57,11 +57,14 @@ export function clearStoredComposerDrafts(): void {
   } catch { /* Storage is optional. */ }
 }
 
-export class ComposerDraftStore extends Map<string, ComposerDraft> {
-  hasBrowserFiles(): boolean {
-    return [...this.values()].some(draft => draft.attachments.some(file => !isLocalAttachment(file)));
+export function hasBrowserFiles(drafts: ReadonlyMap<string, ComposerDraft>): boolean {
+  for (const draft of drafts.values()) {
+    if (draft.attachments.some(file => !isLocalAttachment(file))) return true;
   }
+  return false;
+}
 
+export class ComposerDraftStore extends Map<string, ComposerDraft> {
   override get(key: string, persist = false): ComposerDraft | undefined {
     const cached = super.get(key);
     if (cached || !persist) return cached;
