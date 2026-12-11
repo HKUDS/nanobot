@@ -771,10 +771,7 @@
     },
     "search": {
       "trigger": "Search settings",
-      "placeholder": "Search settings or config keys…",
-      "noResults": "No matching settings",
-      "sectionsGroup": "Sections",
-      "settingsGroup": "Settings"
+      "placeholder": "Search…"
     },
     "nav": {
       "about": "About",

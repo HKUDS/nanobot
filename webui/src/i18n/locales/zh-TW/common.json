@@ -771,10 +771,7 @@
     },
     "search": {
       "trigger": "搜尋設定",
-      "placeholder": "搜尋設定項目或設定鍵…",
-      "noResults": "沒有符合的設定",
-      "sectionsGroup": "區段",
-      "settingsGroup": "設定項目"
+      "placeholder": "搜尋…"
     },
     "nav": {
       "about": "關於",

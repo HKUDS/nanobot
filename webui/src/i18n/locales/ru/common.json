@@ -771,10 +771,7 @@
     },
     "search": {
       "trigger": "Поиск настроек",
-      "placeholder": "Поиск настроек или ключей конфигурации…",
-      "noResults": "Подходящих настроек нет",
-      "sectionsGroup": "Разделы",
-      "settingsGroup": "Параметры"
+      "placeholder": "Поиск…"
     },
     "nav": {
       "about": "О программе",

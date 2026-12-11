@@ -771,10 +771,7 @@
     },
     "search": {
       "trigger": "Buscar ajustes",
-      "placeholder": "Buscar ajustes o claves de configuración…",
-      "noResults": "No hay ajustes coincidentes",
-      "sectionsGroup": "Secciones",
-      "settingsGroup": "Ajustes"
+      "placeholder": "Buscar…"
     },
     "nav": {
       "about": "Acerca de",

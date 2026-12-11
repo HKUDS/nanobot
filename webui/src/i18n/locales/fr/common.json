@@ -771,10 +771,7 @@
     },
     "search": {
       "trigger": "Rechercher dans les réglages",
-      "placeholder": "Rechercher un réglage ou une clé…",
-      "noResults": "Aucun réglage correspondant",
-      "sectionsGroup": "Sections",
-      "settingsGroup": "Réglages"
+      "placeholder": "Rechercher…"
     },
     "nav": {
       "about": "À propos",

@@ -771,10 +771,7 @@
     },
     "search": {
       "trigger": "Cari pengaturan",
-      "placeholder": "Cari pengaturan atau kunci konfigurasi…",
-      "noResults": "Tidak ada pengaturan yang cocok",
-      "sectionsGroup": "Bagian",
-      "settingsGroup": "Pengaturan"
+      "placeholder": "Cari…"
     },
     "nav": {
       "about": "Tentang",

@@ -39,7 +39,6 @@ const LOCALIZED_SETTINGS_COPY_KEYS = [
   "settings.sidebar.ariaLabel",
   "settings.search.trigger",
   "settings.search.placeholder",
-  "settings.search.noResults",
   "settings.nav.overview",
   "settings.nav.appearance",
   "settings.nav.models",

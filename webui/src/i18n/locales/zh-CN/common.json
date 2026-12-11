@@ -771,10 +771,7 @@
     },
     "search": {
       "trigger": "搜索设置",
-      "placeholder": "搜索设置项或配置键…",
-      "noResults": "没有匹配的设置",
-      "sectionsGroup": "分区",
-      "settingsGroup": "配置项"
+      "placeholder": "搜索…"
     },
     "nav": {
       "about": "关于",

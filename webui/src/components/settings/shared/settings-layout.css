@@ -7,43 +7,9 @@
   50% { opacity: 0.55; }
 }
 
-@keyframes settings-search-highlight-pulse {
-  0% {
-    background-color: hsl(var(--primary) / 0.14);
-    box-shadow: inset 0 0 0 1.5px hsl(var(--primary) / 0.35);
-  }
-  70% {
-    background-color: hsl(var(--primary) / 0.08);
-    box-shadow: inset 0 0 0 1px hsl(var(--primary) / 0.22);
-  }
-  100% {
-    background-color: transparent;
-    box-shadow: inset 0 0 0 0 transparent;
-  }
-}
-
 @media (prefers-reduced-motion: no-preference) {
   .settings-restart-pending { animation: settings-restart-breathe 3s ease-in-out infinite; }
   .settings-restart-pending:hover, .settings-restart-pending:focus-visible { animation: none; }
-}
-
-[data-settings-search-highlight="true"] {
-  border-radius: var(--radius-control);
-  background-color: hsl(var(--primary) / 0.1);
-  box-shadow: inset 0 0 0 1.5px hsl(var(--primary) / 0.32);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  [data-settings-search-highlight="true"] {
-    animation: settings-search-highlight-pulse 1.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-  }
-}
-
-@media (forced-colors: active) {
-  [data-settings-search-highlight="true"] {
-    outline: 2px solid Highlight;
-    outline-offset: -2px;
-  }
 }
 
 @layer components {

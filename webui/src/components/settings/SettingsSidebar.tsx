@@ -12,7 +12,6 @@ import {
   ModelsIcon,
   OverviewIcon,
   RestartIcon,
-  Search,
   StopIcon,
   SystemIcon,
   type IconComponent,
@@ -27,6 +26,11 @@ import {
   SidebarSelectionHighlight,
 } from "@/components/SidebarSelectionHighlight";
 import { isCapabilitySection, type SettingsSectionKey } from "@/components/settings/contracts";
+import { SettingsSidebarSearch } from "@/components/settings/SettingsSidebarSearch";
+import type {
+  SettingsSearchDestination,
+  SettingsSearchItem,
+} from "@/components/settings/settings-search-index";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -64,7 +68,9 @@ interface SettingsSidebarProps {
   activeSection: SettingsSectionKey;
   onSelectSection: (section: SettingsSectionKey) => void;
   onBackToChat: () => void;
-  onOpenSearch?: () => void;
+  searchItems?: readonly SettingsSearchItem[];
+  onSelectSearchDestination?: (destination: SettingsSearchDestination) => void;
+  onSearchEnglishLoaded?: () => void;
   onLogout?: () => void;
   onStopInstance?: (trigger: HTMLButtonElement) => void;
   stopDisabled?: boolean;
@@ -82,7 +88,9 @@ export function SettingsSidebar(props: SettingsSidebarProps) {
     activeSection,
     onSelectSection,
     onBackToChat,
-    onOpenSearch,
+    searchItems,
+    onSelectSearchDestination,
+    onSearchEnglishLoaded,
     onLogout,
     onStopInstance,
     stopDisabled,
@@ -120,40 +128,29 @@ export function SettingsSidebar(props: SettingsSidebarProps) {
         hostChromeInset ? "pt-10 lg:pt-[4.75rem]" : "pt-4 lg:pt-10",
       )}
     >
-      {!hideBackButton ? (
-        <button
-          type="button"
-          onClick={onBackToChat}
-          aria-label={t("settings.backToChat")}
-          className={cn(
-            "touch-target mb-2 inline-flex h-9 w-9 items-center justify-center rounded-xl text-ui text-sidebar-content transition-colors duration-150 motion-reduce:transition-none focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-ring hover:text-foreground lg:mb-3",
-            hostChromeInset && "-ml-1",
-          )}
-        >
-          <ChevronLeft className="h-4 w-4" aria-hidden />
-        </button>
-      ) : null}
-
-      {onOpenSearch ? (
-        <button
-          type="button"
-          onClick={onOpenSearch}
-          aria-label={t("settings.search.trigger")}
-          aria-keyshortcuts="/ Control+F Meta+F"
-          className={cn(
-            SIDEBAR_ROW,
-            "mb-2.5 border border-border/45 bg-settings-surface/75 text-sidebar-content transition-colors settings-hover hover:border-border/75 hover:text-foreground focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-ring dark:border-white/[0.08]",
-          )}
-        >
-          <Search className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-          <span className="min-w-0 flex-1 truncate">{t("settings.search.trigger")}</span>
-          <kbd
-            aria-hidden
-            className="shrink-0 rounded-md border border-border/55 bg-background/70 px-1.5 py-0.5 font-mono text-[11px] leading-none text-muted-foreground/80 dark:border-white/[0.1]"
-          >
-            /
-          </kbd>
-        </button>
+      {!hideBackButton || (searchItems && onSelectSearchDestination) ? (
+        <div className="mb-2 flex items-center gap-1 lg:mb-2.5">
+          {!hideBackButton ? (
+            <button
+              type="button"
+              onClick={onBackToChat}
+              aria-label={t("settings.backToChat")}
+              className={cn(
+                "touch-target inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-ui text-sidebar-content transition-colors duration-150 motion-reduce:transition-none focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-ring hover:text-foreground",
+                hostChromeInset && "-ml-1",
+              )}
+            >
+              <ChevronLeft className="h-4 w-4" aria-hidden />
+            </button>
+          ) : null}
+          {searchItems && onSelectSearchDestination ? (
+            <SettingsSidebarSearch
+              items={searchItems}
+              onSelect={onSelectSearchDestination}
+              onEnglishLoaded={onSearchEnglishLoaded}
+            />
+          ) : null}
+        </div>
       ) : null}
 
       <nav
@@ -242,7 +239,9 @@ function MobileSettingsNavigation({
   restartLabel,
   onSelectSection,
   onBackToChat,
-  onOpenSearch,
+  searchItems,
+  onSelectSearchDestination,
+  onSearchEnglishLoaded,
   onLogout,
   onStopInstance,
   stopDisabled,
@@ -285,7 +284,7 @@ function MobileSettingsNavigation({
       <div
         className={cn(
           "grid h-11 items-center px-3",
-          onOpenSearch && !hideHostSwitcher && hostNavigation
+          searchItems && onSelectSearchDestination && !hideHostSwitcher && hostNavigation
             ? "grid-cols-[4.75rem_minmax(0,1fr)_4.75rem]"
             : "grid-cols-[2.25rem_minmax(0,1fr)_2.25rem]",
         )}
@@ -356,18 +355,13 @@ function MobileSettingsNavigation({
           </DropdownMenuContent>
         </DropdownMenu>
         <div className="flex items-center justify-end gap-1">
-          {onOpenSearch ? (
-            <Button
-              size="icon"
-              type="button"
-              variant="ghost"
-              onClick={onOpenSearch}
-              aria-label={t("settings.search.trigger")}
-              aria-keyshortcuts="/ Control+F Meta+F"
-              className="h-9 w-9 rounded-xl p-0 text-sidebar-content hover:text-foreground"
-            >
-              <Search className="h-4 w-4" aria-hidden />
-            </Button>
+          {searchItems && onSelectSearchDestination ? (
+            <SettingsSidebarSearch
+              mobile
+              items={searchItems}
+              onSelect={onSelectSearchDestination}
+              onEnglishLoaded={onSearchEnglishLoaded}
+            />
           ) : null}
           {!hideHostSwitcher && hostNavigation && <HostSwitcher collapsed />}
         </div>

@@ -220,32 +220,32 @@ test.describe("settings shell exit guard, restart notice, and narrow sign out", 
     await expect(page.getByTestId("settings-fixture-events")).toHaveText("logout");
   });
 
-  test("searches settings across sections and nested capability dialogs on desktop and mobile", async ({ page }) => {
+  test("searches settings from the minimal sidebar magnifying glass popover on desktop and mobile", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(`${fixture}&mode=shell`);
 
+    await expect(page.getByRole("listbox", { name: "Search settings" })).toHaveCount(0);
     await page.getByRole("button", { name: "Search settings" }).click();
-    const searchDialog = page.getByRole("dialog", { name: "Search settings" });
-    await expect(searchDialog).toBeVisible();
 
-    const searchInput = searchDialog.getByRole("textbox", { name: "Search settings" });
+    const searchInput = page.getByRole("textbox", { name: "Search settings" });
+    await expect(searchInput).toBeVisible();
+    await expect(page.getByRole("listbox", { name: "Search settings" })).toHaveCount(0);
+
     await searchInput.fill("Code wrapping");
-    await searchInput.press("Enter");
-    await expect(searchDialog).toHaveCount(0);
+    const popup = page.getByRole("listbox", { name: "Search settings" });
+    await expect(popup).toBeVisible();
+    await popup.getByRole("option", { name: /Code wrapping/ }).click();
 
+    await expect(popup).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Search settings" })).toBeVisible();
     const codeWrapSwitch = page.getByRole("switch", { name: "Code wrapping" });
     await expect(codeWrapSwitch).toBeVisible();
     await expect(codeWrapSwitch).toBeFocused();
-    await expect(page.locator("[data-settings-target='appearance:code-wrap']")).toHaveAttribute(
-      "data-settings-search-highlight",
-      "true",
-    );
 
-    // Nested capability dialog + advanced disclosure jump via "/" shortcut
-    await page.keyboard.press("/");
-    await expect(searchDialog).toBeVisible();
-    await searchInput.fill("Jina reader");
-    await searchDialog.getByRole("button", { name: /Jina reader/ }).click();
+    // Nested capability dialog jump
+    await page.getByRole("button", { name: "Search settings" }).click();
+    await page.getByRole("textbox", { name: "Search settings" }).fill("Jina reader");
+    await page.getByRole("listbox", { name: "Search settings" }).getByRole("option", { name: /Jina reader/ }).click();
 
     const jinaSwitch = page.getByRole("switch", { name: "Jina reader" });
     await expect(jinaSwitch).toBeVisible();
@@ -253,12 +253,13 @@ test.describe("settings shell exit guard, restart notice, and narrow sign out", 
     await page.keyboard.press("Escape");
     await expect(jinaSwitch).toHaveCount(0);
 
-    // Mobile header search button
+    // Mobile header search popover
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole("button", { name: "Search settings" }).click();
-    await expect(searchDialog).toBeVisible();
-    await searchInput.fill("gateway.port");
-    await searchInput.press("Enter");
+    const mobileInput = page.getByRole("textbox", { name: "Search settings" });
+    await expect(mobileInput).toBeVisible();
+    await mobileInput.fill("gateway.port");
+    await page.getByRole("listbox", { name: "Search settings" }).getByRole("option", { name: /Gateway port/ }).click();
 
     const portInput = page.getByRole("spinbutton", { name: "Gateway port" });
     await expect(portInput).toBeVisible();

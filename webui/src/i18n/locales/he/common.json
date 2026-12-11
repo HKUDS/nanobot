@@ -771,10 +771,7 @@
     },
     "search": {
       "trigger": "חיפוש בהגדרות",
-      "placeholder": "חיפוש הגדרות או מפתחות תצורה…",
-      "noResults": "אין הגדרות תואמות",
-      "sectionsGroup": "קטגוריות",
-      "settingsGroup": "הגדרות"
+      "placeholder": "חיפוש…"
     },
     "nav": {
       "about": "אודות",

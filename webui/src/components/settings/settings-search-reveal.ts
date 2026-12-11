@@ -18,19 +18,12 @@ function findVisibleTarget(id: string | undefined): HTMLElement | null {
   const byId = document.getElementById(id);
   if (byId instanceof HTMLElement && isVisibleTarget(byId)) return byId;
 
-  const matches = document.querySelectorAll<HTMLElement>("[data-settings-target]");
-  for (const node of matches) {
+  for (const node of document.querySelectorAll<HTMLElement>("[data-settings-target]")) {
     if (node.dataset.settingsTarget === id && isVisibleTarget(node)) {
       return node;
     }
   }
   return null;
-}
-
-export function clearSettingsSearchHighlights(): void {
-  for (const node of document.querySelectorAll<HTMLElement>("[data-settings-search-highlight]")) {
-    node.removeAttribute("data-settings-search-highlight");
-  }
 }
 
 export function revealSettingsSearchTarget(
@@ -43,22 +36,19 @@ export function revealSettingsSearchTarget(
     (allowFallback ? findVisibleTarget(fallbackTargetId) : null);
   if (!element) return null;
 
-  clearSettingsSearchHighlights();
-
-  const highlightHost =
+  const rowHost =
     element.closest<HTMLElement>(
       ".settings-row, .appearance-reading-card, .background-settings-row, [data-settings-highlight-host]",
     ) ?? element;
 
-  highlightHost.setAttribute("data-settings-search-highlight", "true");
-  highlightHost.scrollIntoView?.({ block: "center" });
+  rowHost.scrollIntoView?.({ block: "center" });
 
   const control = element.matches(FOCUSABLE_SELECTOR)
     ? element
-    : (highlightHost.querySelector<HTMLElement>(".settings-control") ?? highlightHost).querySelector<HTMLElement>(
+    : (rowHost.querySelector<HTMLElement>(".settings-control") ?? rowHost).querySelector<HTMLElement>(
         FOCUSABLE_SELECTOR,
       );
   control?.focus({ preventScroll: true });
 
-  return highlightHost;
+  return rowHost;
 }

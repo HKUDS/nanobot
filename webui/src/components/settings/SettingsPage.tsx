@@ -1,6 +1,6 @@
 import { useSettledSearch } from "@/components/ui/search";
 import { ChevronLeft, RestartIcon } from "@/icons";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogLayoutContext, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { useAutomationDeletion } from "@/components/AutomationDeletion";
@@ -35,10 +35,12 @@ import { TokenUsagePage } from "@/components/settings/TokenUsagePage";
 import { NotificationSettings } from "@/components/settings/notifications/NotificationSettings";
 import { standaloneSectionTitle } from "@/components/settings/SettingsSidebar";
 import { GatewaySettingsSidebar } from "@/components/settings/GatewaySettingsSidebar";
-import { SettingsSearchDialog } from "@/components/settings/SettingsSearchDialog";
-import type { SettingsSearchDestination } from "@/components/settings/settings-search-index";
-import { clearSettingsSearchHighlights, revealSettingsSearchTarget } from "@/components/settings/settings-search-reveal";
-import { hasAnyOverlayMounted, hasOpenDialogSurface } from "@/lib/dom-overlays";
+import {
+  buildSettingsSearchItems,
+  type SettingsSearchDestination,
+} from "@/components/settings/settings-search-index";
+import { revealSettingsSearchTarget } from "@/components/settings/settings-search-reveal";
+import i18n from "@/i18n";
 import {
   NanobotFeatureInstallDialog,
   SettingsGroup,
@@ -131,11 +133,9 @@ export function SettingsPage({
   const mobile = useMediaQuery("(max-width: 1023px)");
   const [automationDetailReturn, setAutomationDetailReturn] =
     useState<SessionAutomationJob | null>(null);
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [searchClosingForJump, setSearchClosingForJump] = useState(false);
+  const [searchEnglishReady, setSearchEnglishReady] = useState(0);
   const [searchReveal, setSearchReveal] = useState<(SettingsSearchDestination & { nonce: number }) | null>(null);
   const searchRevealNonce = useRef(0);
-  const highlightTimerRef = useRef<number | null>(null);
   const scrollportRef = useRef<HTMLDivElement | null>(null);
   const {
     modelState,
@@ -241,48 +241,45 @@ export function SettingsPage({
       }
     });
   };
-  const handleSelectSearchDestination = (destination: SettingsSearchDestination) => {
-    setSearchClosingForJump(true);
+  const handleSelectSearchDestination = useCallback((destination: SettingsSearchDestination) => {
     selectSection(destination.section, () => {
       searchRevealNonce.current += 1;
       setSearchReveal({ ...destination, nonce: searchRevealNonce.current });
     });
-  };
-  useEffect(() => {
-    if (!showSidebar) return;
-    const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey) return;
-      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "f") {
-        if (!searchOpen && hasOpenDialogSurface()) return;
-        event.preventDefault();
-        setSearchOpen(true);
-        return;
-      }
-      if (event.key === "/" && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
-        if (searchOpen || hasAnyOverlayMounted()) return;
-        const target = event.target instanceof HTMLElement ? event.target : null;
-        if (
-          target &&
-          (target.tagName === "INPUT" ||
-            target.tagName === "TEXTAREA" ||
-            target.tagName === "SELECT" ||
-            target.isContentEditable ||
-            Boolean(target.closest('[role="combobox"], [role="textbox"], [role="spinbutton"], [contenteditable="true"]')))
-        ) {
-          return;
-        }
-        event.preventDefault();
-        setSearchOpen(true);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [searchOpen, showSidebar]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeSection]);
+
+  const sandboxSupported = webuiCapabilities.includes("webui.sandbox-settings.v1");
+  const activeLocale = i18n.resolvedLanguage ?? i18n.language ?? "en";
+  const hasEnglishBundle = i18n.hasResourceBundle("en", "common");
+  const searchItems = useMemo(() => {
+    if (!showSidebar) return undefined;
+    const englishT =
+      activeLocale !== "en" && i18n.hasResourceBundle("en", "common")
+        ? i18n.getFixedT("en", "common")
+        : null;
+    return buildSettingsSearchItems({
+      t,
+      englishT,
+      settings,
+      runtimeValue: controller.runtimeConfigState.value,
+      sandboxSupported,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    activeLocale,
+    controller.runtimeConfigState.value,
+    hasEnglishBundle,
+    sandboxSupported,
+    searchEnglishReady,
+    settings,
+    showSidebar,
+    t,
+  ]);
 
   useEffect(() => {
-    if (!searchReveal || searchClosingForJump) return;
+    if (!searchReveal) return;
     if (!searchReveal.targetId) {
-      clearSettingsSearchHighlights();
       scrollportRef.current?.scrollTo?.({ top: 0 });
       setSearchReveal(null);
       return;
@@ -297,30 +294,17 @@ export function SettingsPage({
         searchReveal.fallbackTargetId,
         attempts >= maxAttempts,
       );
-      if (host) {
-        if (highlightTimerRef.current !== null) window.clearTimeout(highlightTimerRef.current);
-        highlightTimerRef.current = window.setTimeout(() => {
-          host.removeAttribute("data-settings-search-highlight");
-          highlightTimerRef.current = null;
-        }, 1800);
+      if (host || attempts >= maxAttempts) {
         setSearchReveal(null);
         return;
       }
-      if (attempts < maxAttempts) {
-        frameId = window.requestAnimationFrame(tryReveal);
-      } else {
-        setSearchReveal(null);
-      }
+      frameId = window.requestAnimationFrame(tryReveal);
     };
     frameId = window.requestAnimationFrame(tryReveal);
     return () => {
       if (frameId !== null) window.cancelAnimationFrame(frameId);
     };
-  }, [searchClosingForJump, searchReveal]);
-  useEffect(() => () => {
-    if (highlightTimerRef.current !== null) window.clearTimeout(highlightTimerRef.current);
-    clearSettingsSearchHighlights();
-  }, []);
+  }, [searchReveal]);
   // Credential repair retains the capability draft in this controller rather than discarding it.
   const configureCapabilityProviders = () => selectSectionNow("models");
   const requestExit = useCallback<SettingsExitGuard>((leave, { promptRestart = true } = {}) => {
@@ -830,7 +814,9 @@ export function SettingsPage({
       activeSection={activeSection}
       onSelectSection={(section) => selectSection(section)}
       onBackToChat={backToChat}
-      onOpenSearch={() => setSearchOpen(true)}
+      searchItems={searchItems}
+      onSelectSearchDestination={handleSelectSearchDestination}
+      onSearchEnglishLoaded={() => setSearchEnglishReady((count) => count + 1)}
       onLogout={onLogout ? () => requestExit(onLogout) : undefined}
       hostChromeInset={hostChromeInset}
       onRestart={settings ? restartViaSettingsSurface : undefined}
@@ -960,21 +946,6 @@ export function SettingsPage({
         onCancel={(job) => setAutomationDetailReturn(job)}
         onSave={systemActions.handleAutomationEdit}
       />
-
-      {showSidebar ? (
-        <SettingsSearchDialog
-          open={searchOpen}
-          onOpenChange={setSearchOpen}
-          onJumpSettled={() => setSearchClosingForJump(false)}
-          activeSection={activeSection}
-          settings={settings}
-          localPrefs={localPrefs}
-          themePreference={themePreference}
-          runtimeValue={controller.runtimeConfigState.value}
-          sandboxSupported={webuiCapabilities.includes("webui.sandbox-settings.v1")}
-          onSelect={handleSelectSearchDestination}
-        />
-      ) : null}
 
       <div
         ref={scrollportRef}

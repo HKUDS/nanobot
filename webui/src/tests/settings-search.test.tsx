@@ -22,52 +22,48 @@ function payloadWithRuntimeConfig() {
       "tools.exec.sandbox": "",
       "tools.web.enable": false,
       "tools.web.use_proxy": false,
-      "network.proxy": "http://alice:super-secret@127.0.0.1:7890",
+      "network.proxy": "http://127.0.0.1:7890",
       "gateway.host": "127.0.0.1",
       "gateway.port": 18790,
     },
   };
 }
 
-describe("Settings search", () => {
+describe("Settings sidebar search", () => {
   installSettingsViewTestHooks();
 
-  it("opens via sidebar button or keyboard shortcuts, ignores / inside inputs, and restores focus on Escape", async () => {
+  it("expands from the magnifying glass, shows a popup only when matches exist, and collapses on Escape or outside click", async () => {
     await setAppLanguage("en");
     const user = userEvent.setup();
     renderSettingsView({
-      initialSection: "advanced",
+      initialSection: "overview",
       showSidebar: true,
       initialSettings: payloadWithRuntimeConfig(),
     });
 
     const trigger = screen.getByRole("button", { name: "Search settings" });
+    expect(screen.queryByRole("textbox", { name: "Search settings" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("listbox", { name: "Search settings" })).not.toBeInTheDocument();
+
     await user.click(trigger);
-    const dialog = await screen.findByRole("dialog", { name: "Search settings" });
-    expect(within(dialog).getByRole("textbox", { name: "Search settings" })).toHaveFocus();
+    const input = screen.getByRole("textbox", { name: "Search settings" });
+    expect(input).toHaveFocus();
+    // Empty query shows no popup.
+    expect(screen.queryByRole("listbox", { name: "Search settings" })).not.toBeInTheDocument();
 
+    // Unmatched query shows no popup.
+    await user.type(input, "zzzz-no-such-setting");
+    await waitFor(() => {
+      expect(screen.queryByRole("listbox", { name: "Search settings" })).not.toBeInTheDocument();
+    });
+
+    // Escape collapses back to the magnifying glass button and restores focus.
     await user.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search settings" })).not.toBeInTheDocument());
-    expect(trigger).toHaveFocus();
-
-    // Typing "/" inside a form input must edit the field instead of hijacking input.
-    const hostInput = screen.getByRole("textbox", { name: "Gateway address" });
-    await user.click(hostInput);
-    await user.keyboard("/");
-    expect(screen.queryByRole("dialog", { name: "Search settings" })).not.toBeInTheDocument();
-
-    // Pressing "/" outside inputs opens search; Ctrl+F also opens search.
-    hostInput.blur();
-    await user.keyboard("/");
-    expect(await screen.findByRole("dialog", { name: "Search settings" })).toBeVisible();
-    await user.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search settings" })).not.toBeInTheDocument());
-
-    await user.keyboard("{Control>}f{/Control}");
-    expect(await screen.findByRole("dialog", { name: "Search settings" })).toBeVisible();
+    expect(screen.queryByRole("textbox", { name: "Search settings" })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Search settings" })).toHaveFocus());
   });
 
-  it("switches sections, focuses the target control, highlights the row, and redacts proxy credentials", async () => {
+  it("jumps to the clicked setting across sections and collapses back to the icon", async () => {
     await setAppLanguage("en");
     const user = userEvent.setup();
     renderSettingsView({
@@ -77,24 +73,20 @@ describe("Settings search", () => {
     });
 
     await user.click(screen.getByRole("button", { name: "Search settings" }));
-    const dialog = await screen.findByRole("dialog", { name: "Search settings" });
-    const searchInput = within(dialog).getByRole("textbox", { name: "Search settings" });
+    const input = screen.getByRole("textbox", { name: "Search settings" });
+    await user.type(input, "network.proxy");
 
-    await user.type(searchInput, "network.proxy");
-    await waitFor(() => {
-      expect(within(dialog).getByText("http://127.0.0.1:7890")).toBeVisible();
-    });
-    expect(dialog.textContent).not.toContain("super-secret");
+    const list = await screen.findByRole("listbox", { name: "Search settings" });
+    await user.click(within(list).getByRole("option", { name: /proxy/i }));
 
-    await user.keyboard("{Enter}");
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search settings" })).not.toBeInTheDocument());
+    expect(screen.queryByRole("textbox", { name: "Search settings" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Search settings" })).toBeVisible();
 
     const proxyInput = await screen.findByRole("textbox", { name: /proxy/i });
     await waitFor(() => expect(proxyInput).toHaveFocus());
-    expect(proxyInput.closest("[data-settings-search-highlight='true']")).not.toBeNull();
   });
 
-  it("opens nested capability dialogs and advanced options even when the capability is currently off", async () => {
+  it("opens nested capability dialogs when jumping to a deep setting", async () => {
     await setAppLanguage("en");
     const user = userEvent.setup();
     renderSettingsView({
@@ -104,19 +96,17 @@ describe("Settings search", () => {
     });
 
     await user.click(screen.getByRole("button", { name: "Search settings" }));
-    const dialog = await screen.findByRole("dialog", { name: "Search settings" });
-    const searchInput = within(dialog).getByRole("textbox", { name: "Search settings" });
+    const input = screen.getByRole("textbox", { name: "Search settings" });
+    await user.type(input, "Jina reader");
 
-    await user.type(searchInput, "Jina reader");
-    const jinaOption = await within(dialog).findByRole("button", { name: /Jina reader/i });
-    await user.click(jinaOption);
+    const list = await screen.findByRole("listbox", { name: "Search settings" });
+    await user.click(within(list).getByRole("option", { name: /Jina reader/i }));
 
     const jinaSwitch = await screen.findByRole("switch", { name: "Jina reader" });
     await waitFor(() => expect(jinaSwitch).toHaveFocus());
-    expect(jinaSwitch.closest("[data-settings-search-highlight='true']")).not.toBeNull();
   });
 
-  it("matches Chinese aliases, English technical terms, and config keys in zh-CN and works on mobile header", async () => {
+  it("supports Chinese aliases and English terms in zh-CN and works on mobile header", async () => {
     await loadAllLocaleResources();
     await setAppLanguage("zh-CN");
     try {
@@ -140,20 +130,19 @@ describe("Settings search", () => {
         initialSettings: payloadWithRuntimeConfig(),
       });
 
-      const mobileTrigger = screen.getByRole("button", { name: "搜索设置" });
-      await user.click(mobileTrigger);
-      const dialog = await screen.findByRole("dialog", { name: "搜索设置" });
-      const searchInput = within(dialog).getByRole("textbox", { name: "搜索设置" });
+      await user.click(screen.getByRole("button", { name: "搜索设置" }));
+      const input = await screen.findByRole("textbox", { name: "搜索设置" });
 
-      // Search with Chinese synonym "沙盒" (UI label uses "命令沙箱")
-      await user.type(searchInput, "沙盒");
-      expect(await within(dialog).findByRole("button", { name: /命令沙箱/ })).toBeVisible();
+      await user.type(input, "沙盒");
+      const list = await screen.findByRole("listbox", { name: "搜索设置" });
+      expect(within(list).getByRole("option", { name: /命令沙箱/ })).toBeVisible();
 
-      // Search with English term "code wrap" while UI is in zh-CN
-      await user.clear(searchInput);
-      await user.type(searchInput, "code wrap");
-      const wrapItem = await within(dialog).findByRole("button", { name: /代码换行/ });
-      await user.click(wrapItem);
+      await user.clear(input);
+      await user.type(input, "code wrap");
+      const wrapOption = await within(await screen.findByRole("listbox", { name: "搜索设置" })).findByRole("option", {
+        name: /代码换行/,
+      });
+      await user.click(wrapOption);
 
       const wrapSwitch = await screen.findByRole("switch", { name: "代码换行" });
       await waitFor(() => expect(wrapSwitch).toHaveFocus());

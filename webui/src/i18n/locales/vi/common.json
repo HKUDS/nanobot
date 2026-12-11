@@ -771,10 +771,7 @@
     },
     "search": {
       "trigger": "Tìm cài đặt",
-      "placeholder": "Tìm cài đặt hoặc khóa cấu hình…",
-      "noResults": "Không có cài đặt phù hợp",
-      "sectionsGroup": "Mục",
-      "settingsGroup": "Mục cài đặt"
+      "placeholder": "Tìm kiếm…"
     },
     "nav": {
       "about": "Giới thiệu",
