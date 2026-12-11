@@ -58,6 +58,13 @@ class AutomationTurnCoordinator:
         turn = _turn(msg)
         return turn is not None and turn.key is not None
 
+    def is_pending(self, msg: InboundMessage) -> bool:
+        if not self._pending:
+            return False
+        turn = _turn(msg)
+        pending = self._pending.get(turn.key) if turn and turn.key else None
+        return pending is not None and not pending.future.done()
+
     def should_defer(self, msg: InboundMessage) -> bool:
         turn = _turn(msg)
         return turn is not None and turn.defer

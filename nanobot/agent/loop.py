@@ -1449,8 +1449,13 @@ class AgentLoop:
         return await self._pending_queues.enqueue_if_idle(message, prepare_input)
 
     async def _enqueue_session_message(self, msg: InboundMessage) -> None:
-        if self.subagents.accepts_result(msg, msg.session_key):
-            await self._pending_queues.enqueue(msg)
+        if not self.subagents.accepts_result(msg, msg.session_key):
+            self._automation_turns.complete(
+                msg,
+                error=AutomationTurnError("subagent result target is no longer active"),
+            )
+            return
+        await self._pending_queues.enqueue(msg)
 
     def _start_session_worker(self, session_key: str, inbox: SessionInbox) -> None:
         task = asyncio.create_task(self._run_session_queue(session_key, inbox))
@@ -1467,22 +1472,29 @@ class AgentLoop:
                 item = pending.next_turn()
                 if item is None:
                     break
-                session = self.sessions.state.peek_header(session_key)
-                log_content = session is None or (
-                    session.policy.persist and session.policy.log_content
-                )
+                log_content = True
                 try:
+                    session = self.sessions.state.peek_header(session_key)
+                    log_content = session is None or (
+                        session.policy.persist and session.policy.log_content
+                    )
                     await self._dispatch_one(item, pending)
                 except asyncio.CancelledError as exc:
                     self._automation_turns.complete(item, error=exc)
                     raise
-                except Exception:
+                except Exception as exc:
+                    self._automation_turns.complete(item, error=exc)
                     logger.opt(exception=log_content).error(
                         "Session worker failed one message for {}; continuing FIFO",
                         session_key,
                     )
         except asyncio.CancelledError as exc:
             await self._cancel_pending_messages(session_key, pending, exc)
+            raise
+        except BaseException as exc:
+            self._pending_queues.detach(session_key, pending)
+            for queued in pending.drain():
+                self._automation_turns.complete(queued, error=exc)
             raise
         finally:
             self._pending_queues.detach(session_key, pending)
@@ -1508,22 +1520,21 @@ class AgentLoop:
         pending: asyncio.Queue[InboundMessage],
     ) -> None:
         session_key = msg.session_key
-        # The request context is reset before errors reach this boundary, and
-        # discard may evict the session while a turn is still unwinding.
-        session = self.sessions.state.peek_header(session_key)
-        log_content = session is None or (
-            session.policy.persist and session.policy.log_content
-        )
         recovery_task_registered = False
         recovery_admission = self._recovery_admission
         current_task: asyncio.Task[Any] | None = None
-        lock = self._get_session_lock(session_key)
-        gate = self._concurrency_gate or nullcontext()
-
-        delivery = self.turn_delivery_factory.unrouted(msg, session_key)
         processing = False
         skip_idle = False
         try:
+            # The request context is reset before errors reach this boundary, and
+            # discard may evict the session while a turn is still unwinding.
+            session = self.sessions.state.peek_header(session_key)
+            log_content = session is None or (
+                session.policy.persist and session.policy.log_content
+            )
+            lock = self._get_session_lock(session_key)
+            gate = self._concurrency_gate or nullcontext()
+            delivery = self.turn_delivery_factory.unrouted(msg, session_key)
             async with AsyncExitStack() as execution:
                 try:
                     if recovery_admission is not None:
@@ -1535,6 +1546,10 @@ class AgentLoop:
                                 recovery_task_registered = True
                         if not await recovery_admission.admit(msg):
                             logger.info("Skipped stale recovery for session {}", session_key)
+                            self._automation_turns.complete(
+                                msg,
+                                error=AutomationTurnError("turn was rejected by recovery admission"),
+                            )
                             return
                     await execution.enter_async_context(lock)
                     await execution.enter_async_context(gate)
@@ -1543,6 +1558,10 @@ class AgentLoop:
                         session is None or session.generation != msg.session_generation
                     ):
                         skip_idle = True
+                        self._automation_turns.complete(
+                            msg,
+                            error=AutomationTurnError("required session generation was replaced"),
+                        )
                         return
                     processing = True
                     delivery = self.turn_delivery_factory.create(
@@ -1619,6 +1638,7 @@ class AgentLoop:
                         if current is None or (generation is not None and current.generation != generation):
                             self.runtime_event_publisher.clear_turn(session_key, run_id=delivery.run_id)
                             skip_idle = True
+                            self._automation_turns.complete(msg, error=exc)
                             return
                     logger.opt(exception=log_content).error(
                         "Error processing message for session {}", session_key,
@@ -1631,6 +1651,9 @@ class AgentLoop:
                 finally:
                     if (processing or delivery.completed) and not skip_idle:
                         await delivery.idle()
+        except BaseException as exc:
+            self._automation_turns.complete(msg, error=exc)
+            raise
         finally:
             if (
                 recovery_task_registered
@@ -1638,6 +1661,11 @@ class AgentLoop:
                 and recovery_admission is not None
             ):
                 recovery_admission.unregister_recovery_task(session_key, current_task)
+            if self._automation_turns.is_pending(msg):
+                self._automation_turns.complete(
+                    msg,
+                    error=AutomationTurnError("automation turn ended without a result"),
+                )
 
     async def aclose(self) -> None:
         """Stop active work, then close resources owned by the agent loop.
