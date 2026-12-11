@@ -339,16 +339,20 @@ class Session:
                     entry["content"] = replay_user_image_blocks(cast(list[object], content))
         return out
 
+    def invalidate_model_context(self) -> None:
+        """Drop continuation and usage when the transcript no longer matches the model input."""
+        self.provider_state = None
+        self.metadata.pop("_last_usage", None)
+
     def clear(self) -> None:
         """Clear all messages and reset session to initial state."""
         self.messages = []
         self._message_offset = 0
         self.last_archived = 0
-        self.provider_state = None
+        self.invalidate_model_context()
         self.updated_at = datetime.now()
         self.metadata.pop("_last_summary", None)
         self.metadata.pop("_stopped_at_iteration_limit", None)
-        self.metadata.pop("_last_usage", None)
 
 class SessionPayload(TypedDict):
     key: str
