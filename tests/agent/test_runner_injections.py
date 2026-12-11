@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import base64
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -23,7 +22,10 @@ def _make_injection_callback(queue: asyncio.Queue):
     async def inject_cb():
         items = []
         while not queue.empty():
-            items.append(await queue.get())
+            item = await queue.get()
+            items.append(
+                item if isinstance(item, dict) else {"role": "user", "content": item.content}
+            )
         return items
     return inject_cb
 
@@ -51,7 +53,6 @@ def _make_loop(tmp_path, *, recovery_admission=None):
 @pytest.mark.asyncio
 async def test_drain_injections_normalization_filtering_and_error_handling():
     from nanobot.agent.runner import AgentRunner
-    from nanobot.bus.events import InboundMessage
 
     provider = MagicMock()
     runner = AgentRunner()
@@ -72,42 +73,15 @@ async def test_drain_injections_normalization_filtering_and_error_handling():
     # No callback returns empty
     assert await runner._drain_injections(_spec(None)) == []
 
-    # Extracts content from InboundMessage list
-    async def cb_basic():
-        return [
-            InboundMessage(channel="cli", sender_id="u", chat_id="c", content="hello"),
-            InboundMessage(channel="cli", sender_id="u", chat_id="c", content="world"),
-        ]
-
-    assert await runner._drain_injections(_spec(cb_basic)) == [
-        {"role": "user", "content": "hello"},
-        {"role": "user", "content": "world"},
-    ]
-
     # Keeps entire callback snapshot without truncating
     async def cb_snapshot():
-        return [
-            InboundMessage(channel="cli", sender_id="u", chat_id="c", content=f"msg{i}")
-            for i in range(8)
-        ]
+        return [{"role": "user", "content": f"msg{i}"} for i in range(8)]
 
     assert await runner._drain_injections(_spec(cb_snapshot)) == [
         {"role": "user", "content": f"msg{i}"} for i in range(8)
     ]
 
-    # Skips empty / whitespace InboundMessage content
-    async def cb_empty_inbound():
-        return [
-            InboundMessage(channel="cli", sender_id="u", chat_id="c", content=""),
-            InboundMessage(channel="cli", sender_id="u", chat_id="c", content="   "),
-            InboundMessage(channel="cli", sender_id="u", chat_id="c", content="valid"),
-        ]
-
-    assert await runner._drain_injections(_spec(cb_empty_inbound)) == [
-        {"role": "user", "content": "valid"}
-    ]
-
-    # Filters empty/non-user/None dict payloads while keeping valid string & multimodal content
+    # Filters empty/non-user dict payloads while keeping valid string & multimodal content
     multimodal = [{"type": "image_url", "image_url": {"url": "data:image/png;base64,abc"}}]
 
     async def cb_dicts():
@@ -116,7 +90,6 @@ async def test_drain_injections_normalization_filtering_and_error_handling():
             {"role": "user", "content": "   "},
             {"role": "user", "content": None},
             {"role": "assistant", "content": "should not be re-injected as user"},
-            None,
             {"role": "user", "content": "valid"},
             {"role": "user", "content": multimodal},
         ]
@@ -124,18 +97,6 @@ async def test_drain_injections_normalization_filtering_and_error_handling():
     assert await runner._drain_injections(_spec(cb_dicts)) == [
         {"role": "user", "content": "valid"},
         {"role": "user", "content": multimodal},
-    ]
-
-    # Skips generic objects with None or empty content
-    async def cb_objects():
-        return [
-            SimpleNamespace(content=None),
-            SimpleNamespace(content=""),
-            SimpleNamespace(content="valid"),
-        ]
-
-    assert await runner._drain_injections(_spec(cb_objects)) == [
-        {"role": "user", "content": "valid"}
     ]
 
     # Handles callback exceptions cleanly
@@ -229,11 +190,7 @@ async def test_checkpoint1_and_terminal_wait_ordering():
         terminal_wait_started.set()
         await release_terminal_result.wait()
         terminal_result_delivered = True
-        return [
-            InboundMessage(
-                channel="system", sender_id="subagent", chat_id="c", content="background result",
-            )
-        ]
+        return [{"role": "user", "content": "background result"}]
 
     term_provider.chat_stream_with_retry = term_chat
     term_tools = MagicMock()

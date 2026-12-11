@@ -668,18 +668,22 @@ class AgentLoop:
             return True
         return False
 
+    def _session_tools(self, tools: ToolRegistry | None, session: Session | None) -> ToolRegistry:
+        allowed = tools if tools is not None else self.tools
+        if session is not None and session.policy.disabled_tools:
+            return allowed.excluding(session.policy.disabled_tools)
+        return allowed
+
     def _build_transcript_input(self, ctx: TurnContext) -> TranscriptInput:
+        is_internal_continuation = turn_continuation.internal_continuation_inbound(ctx.msg.metadata)
         return TranscriptInput(
             history=ctx.history,
             current_message=ctx.msg.content,
             media=ctx.msg.media if ctx.kind is TurnKind.USER else None,
             session_summary=ctx.pending_summary,
             runtime_context_blocks=ctx.runtime_context_blocks,
-            input_metadata=(
-                None
-                if turn_continuation.internal_continuation_inbound(ctx.msg.metadata)
-                else input_history_metadata(ctx.msg)
-            ),
+            input_metadata=None if is_internal_continuation else input_history_metadata(ctx.msg),
+            expand_explicit_skills=ctx.original_user_text is not None,
         )
 
     async def _request_context_for_turn(self, ctx: TurnContext, scope: WorkspaceScope) -> RequestContext:
@@ -724,7 +728,7 @@ class AgentLoop:
         assert ctx.request_context is not None
         return await self._resolve_runtime_context_for_request(
             ctx.request_context,
-            ctx.tools if ctx.tools is not None else self.tools,
+            self._session_tools(ctx.tools, ctx.session),
             include_memory=ctx.session.policy.persist,
         )
 
@@ -1092,33 +1096,36 @@ class AgentLoop:
             session_metadata=_prompt_scope_metadata(session.metadata) if session is not None else None,
         )
         include_memory = session is None or session.policy.persist
-        allowed_tools = tools if tools is not None else self.tools
-        has_cron = allowed_tools.has("cron")
-        effective_tools = tool_view(
-            allowed_tools,
-            disabled=session.policy.disabled_tools if session is not None else frozenset(),
-        )
+        effective_tools = tool_view(self._session_tools(tools, session))
+        has_cron = effective_tools.has("cron")
 
-        if request_context is None:
+        workspace = effective_scope.project_path if request_context is None else request_ctx.workspace
+        session_generation = (
+            session.generation if session is not None else request_ctx.session_generation
+        )
+        log_content = (
+            request_ctx.log_content and not ephemeral
+            and (session is None or session.policy.log_content)
+        )
+        persist_session = (
+            request_ctx.persist_session and not ephemeral
+            and (session is None or session.policy.persist)
+        )
+        if (
+            request_ctx.workspace != workspace
+            or request_ctx.workspace_scope != effective_scope
+            or request_ctx.session_generation != session_generation
+            or request_ctx.log_content != log_content
+            or request_ctx.persist_session != persist_session
+        ):
             request_ctx = dataclasses.replace(
                 request_ctx,
-                workspace=effective_scope.project_path,
+                workspace=workspace,
+                workspace_scope=effective_scope,
+                session_generation=session_generation,
+                log_content=log_content,
+                persist_session=persist_session,
             )
-        request_ctx = dataclasses.replace(
-            request_ctx,
-            workspace_scope=effective_scope,
-            session_generation=(
-                session.generation if session is not None else request_ctx.session_generation
-            ),
-            log_content=(
-                request_ctx.log_content and not ephemeral
-                and (session is None or session.policy.log_content)
-            ),
-            persist_session=(
-                request_ctx.persist_session and not ephemeral
-                and (session is None or session.policy.persist)
-            ),
-        )
         with ExitStack() as turn_scope_stack:
             turn_scope_stack.callback(
                 reset_file_states, bind_file_states(self._file_state_store.for_session(active_session_key)),
@@ -1191,6 +1198,7 @@ class AgentLoop:
                 run_extra_hooks_for_ephemeral=run_extra_hooks_for_ephemeral,
                 log_content=request_ctx.log_content,
             ))
+            tool_definitions = effective_tools.get_definitions()
             result = await self.runner.run(AgentRunSpec(
                 initial_messages=None,
                 reply_target=(
@@ -1221,14 +1229,14 @@ class AgentLoop:
                     self.consolidator.summarize_transcript,
                     runtime=runtime,
                     session_key=consolidation_session_key,
-                    tools=effective_tools.get_definitions(),
+                    tools=tool_definitions,
                     persist=session is not None and not ephemeral,
                 ),
                 consolidate_provider_compaction=partial(
                     self.consolidator.summarize_provider_compaction,
                     runtime=runtime,
                     session_key=consolidation_session_key,
-                    tools=effective_tools.get_definitions(),
+                    tools=tool_definitions,
                     persist=session is not None and not ephemeral,
                 ),
                 injection_callback=pending_inputs.drain if pending_inputs is not None else None,
@@ -1972,10 +1980,7 @@ class AgentLoop:
         session = ctx.session
         await ctx.delivery.bind_session_generation(session.generation)
         ctx.ephemeral = ctx.ephemeral or not session.policy.persist
-        tools = ctx.tools if ctx.tools is not None else self.tools
-        if session.policy.disabled_tools:
-            tools = tools.excluding(session.policy.disabled_tools)
-        ctx.tools = tools
+        ctx.tools = self._session_tools(ctx.tools, session)
 
         if ctx.kind is TurnKind.SYSTEM:
             logger.info("Processing system message from {}", msg.sender_id)
@@ -2044,7 +2049,7 @@ class AgentLoop:
         if result is not None:
             ctx.outbound = result
             ctx.delivery.after_command_reply = cmd_ctx.after_reply
-            if cmd_ctx.raw.lower() == "/new":
+            if cmd_ctx.rebind_session_generation:
                 current = await self.sessions.state.get_header(ctx.session_key)
                 await ctx.delivery.bind_session_generation(current.generation)
             # Shortcut commands skip BUILD and SAVE, so we must persist the
@@ -2079,12 +2084,6 @@ class AgentLoop:
                 session, input_metadata=ctx.msg.metadata if ctx.kind is TurnKind.USER else None,
             )
             ctx.runtime = runtime
-        if ctx.session_key.startswith("dream:"):
-            logger.info(
-                "Dream run using model={} (preset={})",
-                runtime.model,
-                runtime.model_preset or "default",
-            )
         if ctx.on_runtime_admitted is not None:
             await ctx.on_runtime_admitted(runtime)
         is_subagent = ctx.kind is TurnKind.SYSTEM and ctx.msg.sender_id == "subagent"
@@ -2127,7 +2126,8 @@ class AgentLoop:
                 media=ctx.msg.media if ctx.kind is TurnKind.USER else None,
                 runtime_context_blocks=ctx.runtime_context_blocks,
                 include_memory=session.policy.persist,
-                has_cron=(ctx.tools if ctx.tools is not None else self.tools).has("cron"),
+                has_cron=self._session_tools(ctx.tools, session).has("cron"),
+                expand_explicit_skills=False,
             )
             task_id = ctx.msg.metadata.get("subagent_task_id") if is_subagent else None
             already_staged = False

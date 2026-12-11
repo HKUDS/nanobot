@@ -163,6 +163,7 @@ async def cmd_new(ctx: CommandContext) -> OutboundMessage:
             )
 
     await shield_and_drain(reset_and_schedule_archive())
+    ctx.rebind_session_generation = True
     ctx.record_exchange = False
     return command_reply(ctx.msg, "/new", line("new.done"), outcome="session_reset")
 

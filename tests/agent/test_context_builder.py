@@ -390,6 +390,16 @@ class TestBuildMessages:
         unknown_msgs = builder.build_messages([], "Keep the shell literal $HOME.")
         assert "# Active Skills" not in unknown_msgs[0]["content"]
 
+        # Pre-resolved or internal continuation turns can opt out of explicit skill scanning
+        unexpanded = builder.build_transcript(
+            TranscriptInput(
+                history=[],
+                current_message="Internal continuation mentioning $review.",
+                expand_explicit_skills=False,
+            )
+        )
+        assert "[Active Skills — instructions for this user turn]" not in unexpanded[-1]["content"]
+
         # Explicit runtime context blocks are appended after user text
         attached = builder.build_messages(
             [],
