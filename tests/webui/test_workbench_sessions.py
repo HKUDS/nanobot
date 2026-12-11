@@ -8,7 +8,6 @@ from nanobot.agent.tools.context import RequestContext
 from nanobot.agent.turn_delivery import TurnDeliveryFactory
 from nanobot.bus.events import INBOUND_META_USER_SHELL, InboundMessage
 from nanobot.bus.queue import MessageBus
-from nanobot.bus.runtime_events import RuntimeEventContext, TurnCompleted
 from nanobot.providers.base import LLMProvider, LLMResponse
 from nanobot.security.workspace_access import (
     WORKSPACE_SCOPE_METADATA_KEY,
@@ -17,7 +16,6 @@ from nanobot.security.workspace_access import (
 )
 from nanobot.session.manager import SessionManager, SessionPolicy
 from nanobot.session.session_handles import SessionHandleResolver
-from nanobot.session.session_messages import session_message_input
 from nanobot.session.sqlite_store import SessionConflictError
 from nanobot.session.webui_turns import (
     WebuiTurnCoordinator,
@@ -34,7 +32,6 @@ from nanobot.webui.metadata import (
 from nanobot.webui.session_identity import is_valid_webui_chat_id
 from nanobot.webui.workbench_sessions import (
     archive_saved_session,
-    handoff_workbench_result,
     start_workbench_session,
 )
 
@@ -60,11 +57,7 @@ async def gateway(tmp_path, monkeypatch):
         await sessions.state.aclose()
 
 
-def completion(msg, **fields):
-    return TurnCompleted(RuntimeEventContext(msg.channel, msg.chat_id, msg.session_key, msg.metadata), **fields)
-
-
-async def test_saved_child_is_directly_usable_and_result_enters_parent_dispatch(gateway):
+async def test_created_chat_keeps_its_replies_and_accepts_direct_input(gateway):
     sessions, bus, request = gateway
     policy = SessionPolicy(disabled_tools=frozenset({"exec"}))
     await sessions.state.set_policy(request.session_key, policy)
@@ -78,7 +71,7 @@ async def test_saved_child_is_directly_usable_and_result_enters_parent_dispatch(
     assert is_valid_webui_chat_id(task.chat_id) and key == "websocket:" + task.chat_id
     assert task.session_generation == child.generation and task.require_existing_session
     assert task.metadata[WORKSPACE_SCOPE_METADATA_KEY] == child.metadata[WORKSPACE_SCOPE_METADATA_KEY] == request.workspace_scope.metadata()
-    assert INBOUND_META_USER_SHELL not in task.metadata and WEBUI_SESSION_TOOLS_METADATA_KEY not in task.metadata
+    assert INBOUND_META_USER_SHELL not in task.metadata
     assert (await SessionHandleResolver(sessions).aresolve(handle)).session_key == key
 
     scopes = []
@@ -104,24 +97,20 @@ async def test_saved_child_is_directly_usable_and_result_enters_parent_dispatch(
     try:
         with WebuiTurnCoordinator(bus, sessions).connected():
             await dispatch(task)
-            result = bus.inbound.get_nowait()
-            assert result.session_generation == request.session_generation and result.require_existing_session
-            assert session_message_input(result)["source_handle"] == handle[1:]
-            assert result.content == "/stop" and result.session_key == request.session_key
-            await dispatch(result)  # A slash-prefixed child answer is data, never a parent command.
+            assert bus.inbound.empty()  # A reply must not start a turn in the creator.
             await dispatch(InboundMessage("websocket", "human", task.chat_id, "Direct follow-up",
                                           metadata={"webui": True}, session_generation=child.generation))
             assert bus.inbound.empty()  # Subsequent direct child conversation stays there.
-        assert scopes == [request.workspace_scope] * 3
-        for target, inputs in ((key, ["Count birds", "Direct follow-up"]), (request.session_key, ["/stop"])):
-            saved = await sessions.state.read(target)
-            assert [visible_message(m)["content"] for m in saved.messages if m["role"] == "user"] == inputs
-            assert saved.messages[-1]["content"] == "/stop"
+        assert scopes == [request.workspace_scope] * 2
+        saved = await sessions.state.read(key)
+        assert [visible_message(m)["content"] for m in saved.messages if m["role"] == "user"] == ["Count birds", "Direct follow-up"]
+        assert saved.messages[-1]["content"] == "/stop"
+        assert not (await sessions.state.read(request.session_key)).messages
     finally:
         await loop.aclose()
 
 
-async def test_queued_child_cannot_be_archived_or_launch_another_child(gateway):
+async def test_created_chat_can_start_another_from_its_launch_turn(gateway):
     sessions, bus, request = gateway
     key, handle = await start_workbench_session(sessions, bus, request, "Check", "Count")
     task = bus.inbound.get_nowait()
@@ -129,12 +118,13 @@ async def test_queued_child_cannot_be_archived_or_launch_another_child(gateway):
         await archive_saved_session(sessions, bus, request, handle)
     assert not await sessions.state.archived_keys()
     child_request = replace(request, chat_id=task.chat_id, session_key=key, session_generation=task.session_generation,
-                            metadata={WEBUI_SESSION_TOOLS_METADATA_KEY: [task.chat_id, key]})
-    with pytest.raises(ValueError, match="another child"):
-        await start_workbench_session(sessions, bus, child_request, "Nested", "Count")
-    await sessions.state.reset(key)
-    await handoff_workbench_result(sessions, bus, completion(task, response_text="stale child"))
-    assert bus.inbound.empty()
+                            metadata=task.metadata)
+    next_key, next_handle = await start_workbench_session(sessions, bus, child_request, "Nested", "Count again")
+    nested = bus.inbound.get_nowait()
+    assert nested.session_key == next_key and next_handle != handle
+    assert nested.metadata[WEBUI_SESSION_TOOLS_METADATA_KEY] == [nested.chat_id, next_key]
+    assert (await sessions.state.read_header(next_key)).metadata["_created_by_session"] == key
+    assert (await sessions.state.read_header(key)).metadata["_created_by_session"] == request.session_key
 
 
 async def test_archive_named_preexisting_session_preserves_history_and_checks_scope(gateway, monkeypatch):
@@ -165,32 +155,16 @@ async def test_archive_named_preexisting_session_preserves_history_and_checks_sc
     assert (await sessions.state.read(key)).messages[0]["content"] == "old message"
 
 
-async def test_replaced_parent_cannot_launch_resolve_or_receive_old_work(gateway):
+async def test_replaced_creator_cannot_start_or_archive_chats(gateway):
     sessions, bus, request = gateway
     key, handle = await start_workbench_session(sessions, bus, request, "Check", "Count")
-    task = bus.inbound.get_nowait()
+    bus.inbound.get_nowait()
     await sessions.state.reset(request.session_key)
     with pytest.raises(ValueError, match="originating chat"):
         await start_workbench_session(sessions, bus, request, "Stale", "Count")
     with pytest.raises(ValueError, match="originating chat"):
         await archive_saved_session(sessions, bus, request, handle)
-    await handoff_workbench_result(sessions, bus, completion(task, response_text="stale parent"))
     assert bus.inbound.empty() and await sessions.state.read_header(key) is not None
-
-
-async def test_failure_handoff_is_one_shot_and_not_provider_diagnostics(gateway):
-    sessions, bus, request = gateway
-    _, handle = await start_workbench_session(sessions, bus, request, "Check", "Count")
-    task = bus.inbound.get_nowait()
-    event = completion(task, outcome="failed", failure_message="private diagnostic")
-    # A direct input may choose the same public turn ID but cannot complete the assignment.
-    forged = replace(event.context, metadata={k: v for k, v in task.metadata.items() if k != "_workbench_launch"})
-    await handoff_workbench_result(sessions, bus, replace(event, context=forged))
-    assert bus.inbound.empty()
-    await asyncio.gather(*(handoff_workbench_result(sessions, bus, event) for _ in range(2)))
-    result = bus.inbound.get_nowait()
-    assert "Needs user input" in result.content and handle in result.content and "diagnostic" not in result.content
-    assert bus.inbound.empty()
 
 
 @pytest.mark.parametrize("title,task", [("Check", " \n/restart"), ("Bad\nTitle", "Count"), ("OK", " "), ("OK", "x" * 16001)])

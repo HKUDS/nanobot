@@ -47,8 +47,8 @@ _TITLE = {"type": "string", "minLength": 1, "maxLength": WEBUI_TITLE_MAX_CHARS}
 _RENAME = _Operation("rename_session", "Set a short sidebar title for the current saved WebUI chat.",
                      {"title": _TITLE}, ("title",))
 _START = _Operation(
-    "start_session", "Start an independent saved chat on a task in the same project. Returns its @handle "
-    "without waiting. Use once per assignment; use send_session_message to follow up, not another start.",
+    "start_session", "Start an independent saved chat with an initial message in the same project. "
+    "Returns its @handle without waiting. Replies stay in that chat.",
     {"title": _TITLE, "task": {"type": "string", "minLength": 1, "maxLength": 16000}},
     ("title", "task"),
 )

@@ -544,8 +544,6 @@ class WebuiTurnCoordinator:
         )
 
     async def _handle_turn_completed_event(self, event: TurnCompleted) -> None:
-        from nanobot.webui.workbench_sessions import handoff_workbench_result
-
         if not self._is_websocket_event(event.context):
             return
         msg = self._ctx_msg(event.context)
@@ -578,7 +576,6 @@ class WebuiTurnCoordinator:
                 failure_model=failure_model,
                 failure_detail=event.failure_message,
             )
-        await handoff_workbench_result(self.sessions, self.bus, event)
         if event.outcome == "completed" and is_webui_session_key(event.context.session_key):
             turn_id = event.context.metadata.get(WEBUI_TURN_METADATA_KEY)
             if isinstance(turn_id, str) and turn_id:
