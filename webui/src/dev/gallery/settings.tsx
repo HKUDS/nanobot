@@ -283,9 +283,13 @@ const usage: Usage = (() => {
 
 function UsagePreview() {
   const { t } = useGalleryTranslation();
-  const [mode, setMode] = useState<"active" | "empty" | "unavailable">("active");
-  return <><StatePicker label={t("controls.usage.state")} value={mode} options={["active", "empty", "unavailable"]} onChange={setMode} />
-    <TokenUsageCard usage={mode === "unavailable" ? undefined : mode === "empty" ? { ...usage, days: [], model_days_30d: [] } : usage} timeZone="UTC" /></>;
+  const [mode, setMode] = useState<"active" | "loading" | "empty" | "unavailable">("active");
+  return <><StatePicker label={t("controls.usage.state")} value={mode} options={["active", "loading", "empty", "unavailable"]} onChange={setMode} />
+    <TokenUsageCard
+      usage={mode === "unavailable" || mode === "loading" ? undefined : mode === "empty" ? { ...usage, days: [], model_days_30d: [] } : usage}
+      loading={mode === "loading"}
+      timeZone="UTC"
+    /></>;
 }
 
 function OverviewPreview() {
@@ -469,7 +473,7 @@ export const settingsExamples: ComponentExample[] = [
   { title: "controls.requestAPI.title", files: ["models/ProviderAPIControl", "models/ModelAPIControl"], Preview: RequestAPIPreview,
     description: "controls.requestAPI.description", options: "controls.requestAPI.options",
     code: '<ProviderAPIControl value={api} onChange={setAPI} />\n<ModelAPIControl provider={provider} automaticAPI="responses" value={modelAPI} onChange={setModelAPI} />' },
-  { title: "controls.usage.title", files: ["TokenUsageCard", "TokenUsageDetails", "TokenUsageModelTrend"], Preview: UsagePreview,
+  { title: "controls.usage.title", files: ["TokenUsageCard", "TokenUsageDetails", "TokenUsageModelTrend", "TokenUsageSkeleton"], Preview: UsagePreview,
     description: "controls.usage.description", options: "controls.usage.options",
     code: '<TokenUsageCard usage={usage} timeZone="UTC" />' },
   { title: "controls.overview.title", files: ["overview/OverviewSettings"], Preview: OverviewPreview,

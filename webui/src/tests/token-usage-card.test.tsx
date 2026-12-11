@@ -198,6 +198,35 @@ describe("Token usage card", () => {
     render(<TokenUsageCard />);
     expect(screen.getByRole("status")).toHaveTextContent("Usage data is unavailable.");
     expect(screen.getByText("-")).toBeInTheDocument();
+
+    cleanup();
+    const { container: loadingCardContainer } = render(<TokenUsageCard loading />);
+    expect(screen.getByRole("status", { name: "Loading token usage" })).toHaveAttribute("aria-busy", "true");
+    expect(loadingCardContainer.querySelector('[data-usage-card-skeleton="loading"]')).toBeInTheDocument();
+    expect(screen.queryByText("Usage data is unavailable.")).not.toBeInTheDocument();
+  });
+
+  it("renders studio loading skeletons, model breakdown skeletons, and static placeholder with retry toast on failure", () => {
+    const { container, rerender } = render(
+      <TokenUsageStudio loading activityCard={<TokenUsageCard variant="studio" />} />,
+    );
+    expect(screen.getByRole("status", { name: "Loading token usage" })).toHaveAttribute("aria-busy", "true");
+    expect(container.querySelector('[data-usage-studio-skeleton="loading"]')).toBeInTheDocument();
+    expect(screen.queryByText("Usage data is unavailable.")).not.toBeInTheDocument();
+
+    const onRetry = vi.fn();
+    rerender(
+      <TokenUsageStudio loading={false} onRetry={onRetry} activityCard={<TokenUsageCard variant="studio" />} />,
+    );
+    expect(container.querySelector('[data-usage-studio-skeleton="static"]')).toBeInTheDocument();
+    expect(container.querySelector('[aria-busy="true"]')).toBeNull();
+    expect(screen.getByRole("alert")).toHaveTextContent("Usage data is unavailable.");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+
+    rerender(<TokenUsageStudio usage={usage([])} loading />);
+    expect(container.querySelector('[data-usage-models-skeleton="loading"]')).toBeInTheDocument();
+    expect(screen.queryByText("common.loading")).not.toBeInTheDocument();
   });
 
   it("renders 3-card KPI strip, switchable 30-day breakdown, and model leaderboard in TokenUsageStudio", () => {

@@ -1197,6 +1197,7 @@
       "otherModels": "其他模型",
       "unclassified": "未分类",
       "unavailable": "暂时无法获取用量数据。",
+      "loading": "正在加载用量数据",
       "noActivity": "近 30 天暂无 Token 用量。",
       "last30Days": "近 30 天",
       "cachedInput": "缓存命中",

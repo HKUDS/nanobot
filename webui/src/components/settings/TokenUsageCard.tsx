@@ -11,6 +11,7 @@ import type { SettingsPayload } from "@/lib/types";
 import { usageFormats } from "@/lib/usage-number";
 import { cn } from "@/lib/utils";
 import { TokenUsageDetails } from "@/components/settings/TokenUsageDetails";
+import { TokenUsageCardSkeleton } from "@/components/settings/TokenUsageSkeleton";
 import { UsageGlassTabs, UsageSourceLabel } from "@/components/settings/usage-chart";
 import {
   USAGE_SOURCE_COLORS,
@@ -337,6 +338,8 @@ function WeeklyPulseStage({
 export function TokenUsageCard({
   usage,
   timeZone,
+  loading,
+  unavailablePlaceholder,
   onDetailsOpenChange,
   onOpenUsagePage,
   detailsLoading,
@@ -344,6 +347,8 @@ export function TokenUsageCard({
 }: {
   usage?: Usage;
   timeZone?: string;
+  loading?: boolean;
+  unavailablePlaceholder?: boolean;
   detailsLoading?: boolean;
   onDetailsOpenChange?: (open: boolean) => void;
   onOpenUsagePage?: () => void;
@@ -403,12 +408,21 @@ export function TokenUsageCard({
     studioInlineValue = latestWeek ? compact(latestWeek.totalTokens) : null;
   }
 
+  const showCardSkeleton = !usage && Boolean(loading || unavailablePlaceholder);
+
   return (
     <div
       ref={cardRef}
       data-testid="token-usage-card"
       className={cn("token-glass-surface min-w-0 select-none", isStudio ? "p-5 sm:p-6" : "p-6")}
     >
+      {showCardSkeleton ? (
+        <TokenUsageCardSkeleton
+          title={t("settings.usage.shortTitle", { defaultValue: "Token usage" })}
+          animated={Boolean(loading)}
+          studio={isStudio}
+        />
+      ) : (
       <div className="space-y-5">
         <div className={cn("flex justify-between gap-3", isStudio ? "items-center" : "items-start", hasAnyActivity && "flex-wrap")}>
           <div className="min-w-0">
@@ -551,6 +565,7 @@ export function TokenUsageCard({
           </>
         )}
       </div>
+      )}
     </div>
   );
 }

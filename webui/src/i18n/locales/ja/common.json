@@ -1004,6 +1004,7 @@
       "otherModels": "その他のモデル",
       "unclassified": "未分類",
       "unavailable": "使用量データを取得できません。",
+      "loading": "使用量データを読み込んでいます",
       "noActivity": "過去30日間のトークン使用はありません。",
       "last30Days": "過去 30 日間",
       "cachedInput": "キャッシュヒット",

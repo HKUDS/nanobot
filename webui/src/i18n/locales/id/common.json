@@ -1004,6 +1004,7 @@
       "otherModels": "Model lain",
       "unclassified": "Tidak dikategorikan",
       "unavailable": "Data penggunaan tidak tersedia.",
+      "loading": "Memuat data penggunaan",
       "noActivity": "Tidak ada penggunaan token dalam 30 hari terakhir.",
       "last30Days": "30 hari terakhir",
       "cachedInput": "Input tersedia di cache",

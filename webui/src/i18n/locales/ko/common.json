@@ -1004,6 +1004,7 @@
       "otherModels": "기타 모델",
       "unclassified": "미분류",
       "unavailable": "사용량 데이터를 사용할 수 없습니다.",
+      "loading": "사용량 데이터를 불러오는 중",
       "noActivity": "최근 30일 동안 토큰 사용량이 없습니다.",
       "last30Days": "최근 30일",
       "cachedInput": "캐시 적중",
