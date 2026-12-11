@@ -572,13 +572,9 @@
           "label": "Ứng dụng CLI",
           "help": "Cho phép cài đặt, quản lý và chạy ứng dụng CLI.\n\nCho phép tác nhân quản lý và chạy ứng dụng dòng lệnh."
         },
-        "tools_my_enable": {
-          "label": "Xem cấu hình",
-          "help": "Cho phép agent xem cấu hình của mình.\n\nCho phép tác nhân xem cấu hình của mình."
-        },
-        "tools_my_allow_set": {
-          "label": "Sửa cấu hình",
-          "help": "Cho phép agent thay đổi cấu hình của mình.\n\nCho phép công cụ tự quản lý cập nhật cấu hình."
+        "tools_learn_about_runtime_enable": {
+          "label": "Kiểm tra môi trường chạy",
+          "help": "Cho phép tác nhân xem cài đặt và trạng thái hiện tại của môi trường chạy."
         },
         "tools_exec_timeout": {
           "label": "Thời gian chạy lệnh",
@@ -2162,12 +2158,10 @@
       "sendingMessage": "Đang gửi tin nhắn",
       "sentMessage": "Đã gửi tin nhắn",
       "sendMessageFailed": "Gửi thất bại",
-      "updatingAgentSettings": "Đang cập nhật cài đặt",
-      "updatedAgentSettings": "Đã cập nhật cài đặt",
       "updateAgentSettingsFailed": "Cập nhật cài đặt thất bại",
-      "checkingAgentSettings": "Đang xem cài đặt",
-      "checkedAgentSettings": "Đã xem cài đặt",
-      "checkAgentSettingsFailed": "Xem cài đặt thất bại",
+      "inspectingRuntime": "Đang kiểm tra môi trường chạy",
+      "inspectedRuntime": "Đã kiểm tra môi trường chạy",
+      "inspectRuntimeFailed": "Không thể kiểm tra môi trường chạy",
       "schedulingAutomation": "Đang tạo lịch chạy",
       "scheduledAutomation": "Đã tạo lịch chạy",
       "scheduleAutomationFailed": "Tạo lịch chạy thất bại",

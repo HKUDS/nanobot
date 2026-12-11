@@ -100,40 +100,32 @@ def test_onboard_backfill_workspace_restriction_and_env_only_runtime(tmp_path, m
     assert not (env_dir / "config.json").exists()
 
 
-def test_legacy_my_tool_keys_migration_and_precedence(tmp_path) -> None:
-    # Legacy myEnabled/mySet keys migrate on load and are rewritten on save
-    legacy_path = tmp_path / "legacy_my.json"
-    legacy_path.write_text(
-        json.dumps({"tools": {"myEnabled": False, "mySet": True}}),
-        encoding="utf-8",
-    )
-    config = load_config(legacy_path)
-    assert config.tools.my.enable is False
-    assert config.tools.my.allow_set is True
-    save_config(config, legacy_path)
-    saved = json.loads(legacy_path.read_text(encoding="utf-8"))
-    tools = saved["tools"]
-    assert "myEnabled" not in tools
-    assert "mySet" not in tools
-    assert tools["my"] == {"enable": False, "allowSet": True}
+@pytest.mark.parametrize(("settings", "enabled"), [
+    ({}, True),
+    ({"mySet": True}, True),
+    ({"myEnabled": False, "mySet": True}, False),
+    ({"my": None, "myEnabled": False}, False),
+    ({"my": {"enable": False, "allowSet": True}}, False),
+    ({"my": {"allowSet": True}, "myEnabled": False}, False),
+    ({"my": {"enable": True}, "myEnabled": False}, True),
+    ({"learnAboutRuntime": {}, "my": {"enable": False}}, False),
+    ({"learnAboutRuntime": {"enable": False}, "my": {"enable": True}}, False),
+    ({"learn_about_runtime": {"enable": True}, "myEnabled": False}, True),
+])
+def test_runtime_inspection_migration_keeps_enablement_but_not_write_grants(
+    tmp_path, settings, enabled,
+) -> None:
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"tools": {**settings, "maxSessionMessagesPerMinute": 37}}), encoding="utf-8")
 
-    # New tools.my keys take precedence over legacy keys when both are present
-    precedence_path = tmp_path / "precedence_my.json"
-    precedence_path.write_text(
-        json.dumps(
-            {
-                "tools": {
-                    "myEnabled": False,
-                    "mySet": False,
-                    "my": {"enable": True, "allowSet": True},
-                }
-            }
-        ),
-        encoding="utf-8",
-    )
-    precedence_config = load_config(precedence_path)
-    assert precedence_config.tools.my.enable is True
-    assert precedence_config.tools.my.allow_set is True
+    config = load_config(path)
+    assert config.tools.learn_about_runtime.enable is enabled
+    save_config(config, path)
+    tools = json.loads(path.read_text(encoding="utf-8"))["tools"]
+    assert not {"my", "myEnabled", "mySet", "learn_about_runtime"}.intersection(tools)
+    assert tools["learnAboutRuntime"] == {"enable": enabled}
+    assert tools["maxSessionMessagesPerMinute"] == 37
+    assert load_config(path).tools.learn_about_runtime.enable is enabled
 
 
 def test_security_and_webui_tool_config_defaults_aliases_and_ssrf_reset(tmp_path) -> None:

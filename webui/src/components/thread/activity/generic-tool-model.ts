@@ -273,10 +273,8 @@ function activityLabel(
       return activityStatus(t, status, "managingSubtasks", "managedSubtasks", "manageSubtasksFailed");
     case "message":
       return activityStatus(t, status, "sendingMessage", "sentMessage", "sendMessageFailed");
-    case "my":
-      return action === "set" || action === "modify"
-        ? activityStatus(t, status, "updatingAgentSettings", "updatedAgentSettings", "updateAgentSettingsFailed")
-        : activityStatus(t, status, "checkingAgentSettings", "checkedAgentSettings", "checkAgentSettingsFailed");
+    case "learn_about_runtime":
+      return activityStatus(t, status, "inspectingRuntime", "inspectedRuntime", "inspectRuntimeFailed");
     case "cron":
       if (action === "add") return activityStatus(t, status, "schedulingAutomation", "scheduledAutomation", "scheduleAutomationFailed");
       if (action === "remove") return activityStatus(t, status, "removingAutomation", "removedAutomation", "removeAutomationFailed");
@@ -355,7 +353,7 @@ function activityDetail(items: GenericToolRunItem[], family: ToolFamily, name: s
       return safeText(fieldValue(trace, "label"));
     case "message":
       return safeText(fieldValue(trace, "channel"));
-    case "my":
+    case "learn_about_runtime":
       return safeText(fieldValue(trace, "key"));
     case "cron":
       return safeText(fieldValue(trace, "name"));

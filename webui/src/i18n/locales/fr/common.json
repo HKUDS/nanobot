@@ -572,13 +572,9 @@
           "label": "Applications CLI",
           "help": "Autorisez l’installation, la gestion et l’exécution d’applications CLI.\n\nAutorise l’agent à gérer et à exécuter ces applications."
         },
-        "tools_my_enable": {
-          "label": "Voir la configuration",
-          "help": "Autorisez l’agent à consulter sa configuration.\n\nAutorise l’agent à consulter sa configuration."
-        },
-        "tools_my_allow_set": {
-          "label": "Modifier la configuration",
-          "help": "Autorisez l’agent à modifier sa configuration.\n\nAutorise l’outil d’autogestion à modifier la configuration."
+        "tools_learn_about_runtime_enable": {
+          "label": "Inspection de l’environnement",
+          "help": "Autorise l’agent à consulter les paramètres et l’état de son environnement d’exécution."
         },
         "tools_exec_timeout": {
           "label": "Durée des commandes",
@@ -2162,12 +2158,10 @@
       "sendingMessage": "Envoi du message",
       "sentMessage": "Message envoyé",
       "sendMessageFailed": "Échec d’envoi",
-      "updatingAgentSettings": "Mise à jour des réglages",
-      "updatedAgentSettings": "Réglages mis à jour",
       "updateAgentSettingsFailed": "Échec mise à jour réglages",
-      "checkingAgentSettings": "Vérification des réglages",
-      "checkedAgentSettings": "Réglages vérifiés",
-      "checkAgentSettingsFailed": "Échec vérification réglages",
+      "inspectingRuntime": "Inspection de l’environnement",
+      "inspectedRuntime": "Environnement inspecté",
+      "inspectRuntimeFailed": "Échec de l’inspection de l’environnement",
       "schedulingAutomation": "Création planification",
       "scheduledAutomation": "Planification créée",
       "scheduleAutomationFailed": "Échec création planification",

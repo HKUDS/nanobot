@@ -572,13 +572,9 @@
           "label": "CLI 앱",
           "help": "CLI 앱 설치, 관리 및 실행을 허용합니다.\n\n에이전트의 CLI 앱 관리와 실행을 허용합니다."
         },
-        "tools_my_enable": {
-          "label": "설정 확인",
-          "help": "에이전트가 자신의 설정을 확인하도록 허용합니다."
-        },
-        "tools_my_allow_set": {
-          "label": "설정 변경",
-          "help": "에이전트가 자신의 설정을 변경하도록 허용합니다.\n\n자체 관리 도구의 설정 수정을 허용합니다."
+        "tools_learn_about_runtime_enable": {
+          "label": "실행 환경 점검",
+          "help": "에이전트가 현재 실행 환경의 설정과 상태를 확인하도록 허용합니다."
         },
         "tools_exec_timeout": {
           "label": "명령 실행 시간",
@@ -2162,12 +2158,10 @@
       "sendingMessage": "메시지 전송 중",
       "sentMessage": "메시지 전송됨",
       "sendMessageFailed": "전송 실패",
-      "updatingAgentSettings": "설정 변경 중",
-      "updatedAgentSettings": "설정 변경됨",
       "updateAgentSettingsFailed": "설정 변경 실패",
-      "checkingAgentSettings": "설정 확인 중",
-      "checkedAgentSettings": "설정 확인됨",
-      "checkAgentSettingsFailed": "설정 확인 실패",
+      "inspectingRuntime": "실행 환경 확인 중",
+      "inspectedRuntime": "실행 환경 확인됨",
+      "inspectRuntimeFailed": "실행 환경 확인 실패",
       "schedulingAutomation": "예약 생성 중",
       "scheduledAutomation": "예약 생성됨",
       "scheduleAutomationFailed": "예약 생성 실패",

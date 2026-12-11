@@ -321,18 +321,10 @@ export const RUNTIME_FIELDS: readonly RuntimeFieldSpec[] = [
   },
   {
     group: "tools",
-    path: "tools.my.enable",
-    label: "Profile (my) tool",
-    description: "Allow the agent to read user profile notes.",
+    path: "tools.learn_about_runtime.enable",
+    label: "Runtime inspection",
+    description: "Allow the agent to read its current runtime settings and status.",
     kind: "boolean",
-  },
-  {
-    group: "tools",
-    path: "tools.my.allow_set",
-    label: "Allow profile updates",
-    description: "Allow the agent to write updates to profile notes.",
-    kind: "boolean",
-    when: { path: "tools.my.enable", value: true },
   },
   {
     group: "tools",

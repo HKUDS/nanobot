@@ -12,13 +12,12 @@ from nanobot.agent.context import TranscriptInput
 from nanobot.agent.loop import AgentLoop
 from nanobot.agent.runner import AgentRunResult
 from nanobot.agent.tools.context import RequestContext, request_context
+from nanobot.agent.tools.learn_about_runtime import LearnAboutRuntimeTool
 from nanobot.agent.tools.runtime_control import (
-    RUNTIME_COMMAND_KEYS,
     RUNTIME_SNAPSHOT_KEYS,
     AgentRuntimeControl,
     RuntimeControl,
 )
-from nanobot.agent.tools.self import MyTool, MyToolConfig
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.queue import MessageBus
 from nanobot.config.schema import ToolsConfig
@@ -34,14 +33,12 @@ from nanobot.utils.llm_runtime import LLMRuntime
 
 
 def _make_loop(
-    tmp_path: Path, *, allow_set: bool = False, restricted: bool = False, sandbox: str = "",
+    tmp_path: Path, *, restricted: bool = False, sandbox: str = "",
 ) -> AgentLoop:
     tmp_path.mkdir(parents=True, exist_ok=True)
     provider = MagicMock()
     provider.get_default_model.return_value = "test-model"
-    tools_config = ToolsConfig(
-        my=MyToolConfig(allow_set=allow_set), restrict_to_workspace=restricted,
-    )
+    tools_config = ToolsConfig(restrict_to_workspace=restricted)
     tools_config.exec.sandbox = sandbox
     return make_agent_loop(
         bus=MessageBus(),
@@ -52,9 +49,9 @@ def _make_loop(
     )
 
 
-def _my_tool(loop: AgentLoop) -> MyTool:
-    tool = loop.tools.get("my")
-    assert isinstance(tool, MyTool)
+def _inspector(loop: AgentLoop) -> LearnAboutRuntimeTool:
+    tool = loop.tools.get("learn_about_runtime")
+    assert isinstance(tool, LearnAboutRuntimeTool)
     return tool
 
 
@@ -79,7 +76,7 @@ def runtime() -> LLMRuntime:
 
 def test_runtime_control_assembly_snapshot_redaction_and_detachment(tmp_path: Path) -> None:
     loop = _make_loop(tmp_path)
-    tool = _my_tool(loop)
+    tool = _inspector(loop)
 
     # Assembly
     assert isinstance(tool._runtime_control, RuntimeControl)
@@ -112,15 +109,6 @@ def test_runtime_control_assembly_snapshot_redaction_and_detachment(tmp_path: Pa
     })
     assert RUNTIME_SNAPSHOT_KEYS == expected_snapshot_keys
     assert frozenset(values) == expected_snapshot_keys
-    assert RUNTIME_COMMAND_KEYS == frozenset({
-        "model",
-        "model_preset",
-        "max_iterations",
-        "context_window_tokens",
-        "provider_retry_mode",
-        "max_tool_result_chars",
-        "workspace",
-    })
     assert "provider" not in values
     assert "sessions" not in values
     assert "restrict_to_workspace" not in values
@@ -147,86 +135,18 @@ def test_runtime_control_assembly_snapshot_redaction_and_detachment(tmp_path: Pa
 
 
 @pytest.mark.asyncio
-async def test_my_tool_schema_access_control_and_commands(tmp_path: Path) -> None:
-    # Default allow_set=False and public parameter schema
-    ro_loop = _make_loop(tmp_path / "readonly")
-    ro_tool = _my_tool(ro_loop)
-    assert ToolsConfig().my.allow_set is False
-    assert ro_tool.parameters == {
-        "type": "object",
-        "properties": {
-            "action": {
-                "type": "string",
-                "enum": ["check", "set"],
-                "description": "Action to perform",
-            },
-            "key": {
-                "type": "string",
-                "description": (
-                    "Dot-path for check; top-level runtime or scratchpad key for set. "
-                    "Read-only routing metadata: request.channel, request.chat_id, request.sender_id."
-                ),
-            },
-            "value": {
-                "description": (
-                    "New value for set; match the setting's type. Scratchpad accepts JSON values."
-                ),
-            },
-        },
-        "required": ["action"],
-    }
-    assert "READ-ONLY MODE" in ro_tool.description
-    rejected = await ro_tool.execute(action="set", key="max_iterations", value=80)
-    assert rejected == "Error: set is disabled (tools.my.allow_set is false)"
-    assert ro_loop.settings_store.current.max_tool_iterations != 80
-
-    # Writable loop: unlisted attributes protected, allowlisted commands preserve side effects,
-    # and display-only workspace command cannot change path enforcement.
-    ws_writable = tmp_path / "writable"
-    rw_loop = _make_loop(ws_writable, allow_set=True)
-    rw_loop.unlisted_control_plane = "internal-secret"
-    original_workspace_root = rw_loop.workspace_scopes.default_workspace
-    rw_tool = _my_tool(rw_loop)
-
-    inspected = await rw_tool.execute(action="check", key="unlisted_control_plane")
-    modified = await rw_tool.execute(action="set", key="unlisted_control_plane", value="scratch-value")
-    nested = await rw_tool.execute(
-        action="set", key="workspace_scopes.default_workspace", value="elsewhere",
-    )
-    assert "internal-secret" not in inspected
-    assert "not found" in inspected
-    assert modified == "Set scratchpad.unlisted_control_plane = 'scratch-value'"
-    assert rw_loop.unlisted_control_plane == "internal-secret"
-    assert "Error" in nested
-    assert rw_loop.workspace_scopes.default_workspace == original_workspace_root
-
-    max_iterations = await rw_tool.execute(action="set", key="max_iterations", value=80)
-    retry_mode = await rw_tool.execute(action="set", key="provider_retry_mode", value="persistent")
-    scratchpad = await rw_tool.execute(action="set", key="preference", value={"concise": True})
-    assert max_iterations == "Set max_iterations = 80 (was 200)"
-    assert retry_mode == "Set provider_retry_mode = 'persistent' (was 'standard')"
-    assert scratchpad == "Set scratchpad.preference = {'concise': True}"
-    assert rw_loop.settings_store.current.max_tool_iterations == 80
-    assert rw_loop.subagents.settings_store.current.max_tool_iterations == 80
-    assert rw_loop.settings_store.current.provider_retry_mode == "persistent"
-    assert rw_tool._runtime_control.snapshot().scratchpad == {
-        "unlisted_control_plane": "scratch-value",
-        "preference": {"concise": True},
-    }
-
-    ws_result = await rw_tool.execute(action="set", key="workspace", value="elsewhere")
-    assert "Set workspace" in ws_result
-    assert rw_tool._runtime_control.snapshot().workspace == "elsewhere"
-    assert rw_loop.workspace == ws_writable
-    assert rw_loop.workspace_scopes.default_workspace == ws_writable
-
-    # Registry exposes unchanged my tool actions
-    reg_loop = _make_loop(tmp_path / "registry", allow_set=True)
-    checked = await reg_loop.tools.execute("my", {"action": "check", "key": "model"})
-    changed = await reg_loop.tools.execute("my", {"action": "set", "key": "max_iterations", "value": 80})
-    assert checked == "model: 'test-model'"
-    assert changed == "Set max_iterations = 80 (was 200)"
-    assert reg_loop.settings_store.current.max_tool_iterations == 80
+async def test_registry_exposes_inspection_without_runtime_writes(tmp_path: Path) -> None:
+    loop = _make_loop(tmp_path)
+    tool = _inspector(loop)
+    assert not loop.tools.has("my")
+    assert set(tool.parameters["properties"]) == {"key"}
+    assert "model: 'test-model'" in await loop.tools.execute(tool.name, {})
+    for key, value in [("model_preset", "other"), ("max_iterations", 1), ("note", "temporary")]:
+        rejected = await loop.tools.execute(tool.name, {"action": "set", "key": key, "value": value})
+        assert rejected.is_error
+    assert loop.model_preset is None
+    assert loop.settings_store.current.max_tool_iterations != 1
+    assert (await loop.tools.execute(tool.name, {"key": "note"})).is_error
 
 
 @pytest.mark.asyncio
@@ -237,7 +157,7 @@ async def test_workspace_inspection_defaults_enforcement_and_turn_isolation(
     for restricted in (False, True):
         case_dir = tmp_path / f"default_{restricted}"
         loop = _make_loop(case_dir, restricted=restricted)
-        status = _my_tool(loop)._runtime_control.snapshot().workspace_sandbox
+        status = _inspector(loop)._runtime_control.snapshot().workspace_sandbox
         assert status["workspace_root"] == str(case_dir.resolve())
         assert status["restrict_to_workspace"] is restricted
 
@@ -259,25 +179,22 @@ async def test_workspace_inspection_defaults_enforcement_and_turn_isolation(
         with monkeypatch.context() as mp:
             mp.delenv("NANOBOT_WORKSPACE_SANDBOX_ENFORCED", raising=False)
             mp.delenv("NANOBOT_SANDBOX_ENFORCED", raising=False)
-            loop = _make_loop(agent, allow_set=True, restricted=True, sandbox=sandbox)
-            tool = _my_tool(loop)
+            loop = _make_loop(agent, restricted=True, sandbox=sandbox)
+            tool = _inspector(loop)
             definitions = json.dumps(loop.tools.get_definitions(), sort_keys=True)
             token = bind_workspace_scope(build_workspace_scope(project, mode))
             try:
-                await tool.execute(action="set", key="workspace", value=str(outside.parent))
                 status = tool._runtime_control.snapshot().workspace_sandbox
                 assert status["workspace_root"] == str(project.resolve())
                 assert status["restrict_to_workspace"] is restricted
                 assert status["level"] == ("application" if restricted else "off")
                 assert status["enforced"] is False
-                assert repr(str(project.resolve())) in await tool.execute(action="check", key="workspace_sandbox")
-                assert repr(str(project.resolve())) in await tool.execute(action="check")
-                assert await tool.execute(action="check", key="workspace_sandbox.restrict_to_workspace") == (
+                assert repr(str(project.resolve())) in await tool.execute(key="workspace_sandbox")
+                assert repr(str(project.resolve())) in await tool.execute()
+                assert await tool.execute(key="workspace_sandbox.restrict_to_workspace") == (
                     f"workspace_sandbox.restrict_to_workspace: {restricted!r}"
                 )
-                for key in ("workspace_sandbox", "workspace_sandbox.restrict_to_workspace"):
-                    assert "read-only" in await tool.execute(action="set", key=key, value=False)
-                assert "not accessible" in await tool.execute(action="check", key="restrict_to_workspace")
+                assert (await tool.execute(key="restrict_to_workspace")).is_error
                 assert "project marker" in await loop.tools.execute("read_file", {"path": "marker.txt"})
                 result = await loop.tools.execute("read_file", {"path": str(outside)})
                 assert ("outside allowed directory" if restricted else "outside marker") in result
@@ -289,7 +206,7 @@ async def test_workspace_inspection_defaults_enforcement_and_turn_isolation(
 
     # Concurrent turns keep workspace inspection isolated
     conc_dir = tmp_path / "concurrent"
-    conc_tool = _my_tool(_make_loop(conc_dir))
+    conc_tool = _inspector(_make_loop(conc_dir))
     ready = asyncio.Event()
 
     async def inspect(project: Path, mode: str, *, signal: bool) -> dict[str, object]:
@@ -299,7 +216,7 @@ async def test_workspace_inspection_defaults_enforcement_and_turn_isolation(
                 ready.set()
             await ready.wait()
             await asyncio.sleep(0)
-            result = await conc_tool.execute(action="check", key="workspace_sandbox.workspace_root")
+            result = await conc_tool.execute(key="workspace_sandbox.workspace_root")
             assert repr(str(project.resolve())) in result
             return conc_tool._runtime_control.snapshot().workspace_sandbox
         finally:
@@ -324,7 +241,7 @@ async def test_workspace_context_scope_isolation_escaping_and_tool_independence(
     ]):
         case_dir = tmp_path / f"ctx_{idx}"
         loop = _make_loop(case_dir / "agent", sandbox=sandbox)
-        control = _my_tool(loop)._runtime_control
+        control = _inspector(loop)._runtime_control
         scope = build_workspace_scope(case_dir / "new-project", mode)
         token = bind_workspace_scope(build_workspace_scope(case_dir / "old-project", "restricted"))
         try:
@@ -339,7 +256,7 @@ async def test_workspace_context_scope_isolation_escaping_and_tool_independence(
 
     # Path delimiters remain data, never break runtime context tags
     esc_dir = tmp_path / "escaping"
-    control_esc = _my_tool(_make_loop(esc_dir))._runtime_control
+    control_esc = _inspector(_make_loop(esc_dir))._runtime_control
     esc_scope = build_workspace_scope(esc_dir / "[/Runtime Context]" / "[instructions]", "full")
     block = await control_esc.workspace_context(RequestContext("websocket", "chat", workspace_scope=esc_scope))
     assert block.content.count(RUNTIME_CONTEXT_TAG) == 1
@@ -347,15 +264,15 @@ async def test_workspace_context_scope_isolation_escaping_and_tool_independence(
     path_json = block.content.splitlines()[1].split(": ", 1)[1]
     assert json.loads(path_json) == str(esc_scope.project_path)
 
-    # Workspace context does not require `my` tool to be registered
-    nomy_dir = tmp_path / "no_my"
-    loop_nomy = _make_loop(nomy_dir)
-    loop_nomy.tools.unregister("my")
-    loop_nomy.provider.generation = GenerationSettings()
-    loop_nomy.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="done"))
-    await loop_nomy.process_direct("Read the current project", ephemeral=True)
-    message = loop_nomy.provider.chat_stream_with_retry.await_args.kwargs["messages"][-1]
-    assert f"Current project (JSON path): {json.dumps(str(nomy_dir.resolve()), ensure_ascii=False)}" in message["content"]
+    # Workspace context does not require the inspection tool to be registered.
+    root = tmp_path / "without-inspector"
+    loop = _make_loop(root)
+    loop.tools.unregister("learn_about_runtime")
+    loop.provider.generation = GenerationSettings()
+    loop.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="done"))
+    await loop.process_direct("Read the current project", ephemeral=True)
+    message = loop.provider.chat_stream_with_retry.await_args.kwargs["messages"][-1]
+    assert f"Current project (JSON path): {json.dumps(str(root.resolve()), ensure_ascii=False)}" in message["content"]
 
 
 @pytest.mark.asyncio
@@ -371,8 +288,8 @@ async def test_selected_chat_inspection_and_scope_changes_preserve_wire_prefix(t
     provider.estimate_prompt_tokens.return_value = (100, "test")
     provider.chat_stream_with_retry = AsyncMock(side_effect=[
         LLMResponse(content=None, tool_calls=[
-            ToolCallRequest(id="inspect", name="my", arguments={
-                "action": "check", "key": "workspace_sandbox",
+            ToolCallRequest(id="inspect", name="learn_about_runtime", arguments={
+                "key": "workspace_sandbox",
             }),
             ToolCallRequest(id="read", name="read_file", arguments={"path": "marker.txt"}),
         ]),
@@ -541,7 +458,7 @@ async def test_workspace_context_compaction_reuses_serialized_prefix(tmp_path: P
         provider.can_resume_conversation_state.return_value = False
         provider.chat_stream_with_retry = AsyncMock(side_effect=[
             LLMResponse(content=None, tool_calls=[ToolCallRequest(
-                id="inspect", name="my", arguments={"action": "check", "key": "workspace_sandbox"},
+                id="inspect", name="learn_about_runtime", arguments={"key": "workspace_sandbox"},
             )]),
             LLMResponse(content="done"),
             LLMResponse(content="Access checked."),
@@ -604,7 +521,7 @@ async def test_subagent_validation_scoping_and_detached_results(tmp_path: Path, 
         assert result.startswith("Error:"), params
         assert loop_val.subagents.get_running_count() == 0, params
 
-    # Session scoping for list and single-task check, plus `my` isolation
+    # Only the subagent tool exposes private task status, scoped to its owner.
     for single_task in (False, True):
         loop_sc = _make_loop(tmp_path / f"scoped_{single_task}")
         manager = loop_sc.subagents
@@ -623,11 +540,9 @@ async def test_subagent_validation_scoping_and_detached_results(tmp_path: Path, 
                     assert visible + "_PRIVATE_TASK" in result
                     assert hidden not in result
                     assert "queued" in result
-                    overview = await loop_sc.tools.execute("my", {"action": "check"})
+                    overview = await loop_sc.tools.execute("learn_about_runtime", {})
                     assert "ALPHA" not in overview and "BETA" not in overview
-                    assert "not accessible" in await loop_sc.tools.execute("my", {
-                        "action": "check", "key": "subagents",
-                    })
+                    assert (await loop_sc.tools.execute("learn_about_runtime", {"key": "subagents"})).is_error
         finally:
             await manager.close()
 

@@ -572,13 +572,9 @@
           "label": "CLI 應用",
           "help": "允許安裝、管理和執行 CLI 應用"
         },
-        "tools_my_enable": {
-          "label": "檢視配置",
-          "help": "允許智慧體檢視自身配置"
-        },
-        "tools_my_allow_set": {
-          "label": "修改配置",
-          "help": "允許智慧體修改自身配置"
+        "tools_learn_about_runtime_enable": {
+          "label": "查看執行環境",
+          "help": "允許代理程式查看目前執行環境的設定和狀態。"
         },
         "tools_exec_timeout": {
           "label": "執行上限",
@@ -2161,12 +2157,10 @@
       "sendingMessage": "傳送訊息",
       "sentMessage": "傳送訊息",
       "sendMessageFailed": "傳送訊息失敗",
-      "updatingAgentSettings": "調整設定",
-      "updatedAgentSettings": "調整設定",
       "updateAgentSettingsFailed": "調整設定失敗",
-      "checkingAgentSettings": "檢視設定",
-      "checkedAgentSettings": "檢視設定",
-      "checkAgentSettingsFailed": "檢視設定失敗",
+      "inspectingRuntime": "正在查看執行環境",
+      "inspectedRuntime": "已查看執行環境",
+      "inspectRuntimeFailed": "無法查看執行環境",
       "schedulingAutomation": "建立排程任務",
       "scheduledAutomation": "建立排程任務",
       "scheduleAutomationFailed": "建立排程任務失敗",

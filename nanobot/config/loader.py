@@ -349,25 +349,25 @@ def _migrate_config(data: dict[str, Any]) -> dict[str, Any]:
     ):
         tools["restrictToWorkspace"] = exec_cfg.pop("restrictToWorkspace")
 
-    # Move tools.myEnabled / tools.mySet → tools.my.{enable, allowSet}.
-    # The old flat keys shipped in the initial MyTool landing; wrapping them in a
-    # sub-config keeps `web` / `exec` / `my` symmetric and gives room to grow.
-    if "myEnabled" in tools or "mySet" in tools:
-        my_cfg = tools.get("my")
-        if my_cfg is None:
-            my_cfg = {}
-            tools["my"] = my_cfg
-        if not isinstance(my_cfg, dict):
-            return data
-        my_cfg = cast(dict[str, Any], my_cfg)
-        if "myEnabled" in tools and "enable" not in my_cfg:
-            my_cfg["enable"] = tools.pop("myEnabled")
+    # Keep the explicit enable flag (new > nested legacy > flat legacy).
+    # The read-only tool has no equivalent for either legacy write grant.
+    if "my" in tools or "myEnabled" in tools:
+        name = "learnAboutRuntime"
+        if name not in tools and "learn_about_runtime" in tools:
+            name = "learn_about_runtime"
+        legacy = tools.pop("my", {})
+        if legacy is None and ("myEnabled" in tools or "mySet" in tools):
+            legacy = {}  # Flat-key profiles could have a null nested section.
+        if isinstance(legacy, dict):
+            legacy = cast(dict[str, Any], legacy)
+            current = _as_config_object(tools.setdefault(name, {}))
+            if current is not None and ("enable" in legacy or "myEnabled" in tools):
+                current.setdefault("enable", legacy.get("enable", tools.get("myEnabled")))
         else:
-            tools.pop("myEnabled", None)
-        if "mySet" in tools and "allowSet" not in my_cfg:
-            my_cfg["allowSet"] = tools.pop("mySet")
-        else:
-            tools.pop("mySet", None)
+            # Let schema validation report a malformed tool section.
+            tools.setdefault(name, legacy)
+        tools.pop("myEnabled", None)
+    tools.pop("mySet", None)
 
     return data
 

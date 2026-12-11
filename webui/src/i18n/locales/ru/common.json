@@ -572,13 +572,9 @@
           "label": "CLI-приложения",
           "help": "Разрешить установку, управление и запуск CLI-приложений.\n\nРазрешить агенту управлять CLI-приложениями и запускать их."
         },
-        "tools_my_enable": {
-          "label": "Просмотр конфигурации",
-          "help": "Разрешить агенту просматривать свою конфигурацию."
-        },
-        "tools_my_allow_set": {
-          "label": "Изменение конфигурации",
-          "help": "Разрешить агенту изменять свою конфигурацию.\n\nРазрешить инструменту самоуправления обновлять конфигурацию."
+        "tools_learn_about_runtime_enable": {
+          "label": "Проверка среды выполнения",
+          "help": "Разрешить агенту просматривать текущие настройки и состояние среды выполнения."
         },
         "tools_exec_timeout": {
           "label": "Время выполнения команд",
@@ -2136,12 +2132,10 @@
       "sendingMessage": "Отправка сообщения",
       "sentMessage": "Сообщение отправлено",
       "sendMessageFailed": "Не удалось отправить",
-      "updatingAgentSettings": "Обновление настроек",
-      "updatedAgentSettings": "Настройки обновлены",
       "updateAgentSettingsFailed": "Не удалось обновить настройки",
-      "checkingAgentSettings": "Проверка настроек",
-      "checkedAgentSettings": "Настройки проверены",
-      "checkAgentSettingsFailed": "Не удалось проверить настройки",
+      "inspectingRuntime": "Проверка среды выполнения",
+      "inspectedRuntime": "Среда выполнения проверена",
+      "inspectRuntimeFailed": "Не удалось проверить среду выполнения",
       "schedulingAutomation": "Создание расписания",
       "scheduledAutomation": "Расписание создано",
       "scheduleAutomationFailed": "Не удалось создать расписание",

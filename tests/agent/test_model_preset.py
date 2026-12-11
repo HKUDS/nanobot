@@ -1,19 +1,15 @@
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
 from agent.session_helpers import make_agent_loop
 from nanobot.agent.context import ContextBuilder
 from nanobot.agent.loop import AgentLoop
-from nanobot.agent.tools.context import RequestContext, request_context
 from nanobot.agent.tools.registry import ToolRegistry
-from nanobot.agent.tools.runtime_control import AgentRuntimeControl
-from nanobot.agent.tools.self import MyTool
 from nanobot.bus.queue import MessageBus
 from nanobot.config.schema import Config, ModelPresetConfig
 from nanobot.providers.factory import ProviderSnapshot
-from nanobot.session.model_selection import SessionModelPreset
 
 
 def _provider(default_model: str, max_tokens: int = 123) -> MagicMock:
@@ -36,13 +32,6 @@ def _make_loop(case_dir, presets=None, active_preset=None):
         context_window_tokens=1000,
         model_presets=presets or {},
         model_preset=active_preset,
-    )
-
-
-def _my_tool(loop: AgentLoop) -> MyTool:
-    return MyTool(
-        runtime_control=AgentRuntimeControl(loop),
-        modify_allowed=True,
     )
 
 
@@ -215,110 +204,6 @@ def test_model_preset_behavior_across_config_refresh(tmp_path) -> None:
     assert clear_loop.provider is webui_provider
     assert clear_loop.model == "anthropic/claude-opus-4-5"
     assert clear_loop.context_window_tokens == 200_000
-
-
-async def test_self_tool_inspect_and_instance_model_preset_modifications(tmp_path) -> None:
-    # Inspect reports the active model preset.
-    inspect_loop = _make_loop(
-        tmp_path / "inspect",
-        presets={"fast": ModelPresetConfig(model="openai/gpt-4.1")},
-        active_preset="fast",
-    )
-    assert "model_preset: 'fast'" in _my_tool(inspect_loop)._inspect_all()
-
-    # Modifying model_preset selects a preset, rejects unknown presets with available list,
-    # switches back to default, and direct model modification clears active preset.
-    modify_loop = _make_loop(
-        tmp_path / "modify",
-        presets={
-            "default": ModelPresetConfig(model="base-model", context_window_tokens=1000),
-            "fast": ModelPresetConfig(model="openai/gpt-4.1", context_window_tokens=32_768),
-        },
-    )
-    tool = _my_tool(modify_loop)
-
-    unknown_result = await tool._modify("model_preset", "missing")
-    assert unknown_result == "Error: model_preset 'missing' not found. Available: default, fast."
-    assert modify_loop.model_preset is None
-    assert modify_loop.model == "base-model"
-
-    set_result = await tool._modify("model_preset", "fast")
-    assert "Error" not in set_result
-    assert modify_loop.model_preset == "fast"
-    assert modify_loop.model == "openai/gpt-4.1"
-
-    back_result = await tool._modify("model_preset", "default")
-    assert "Error" not in back_result
-    assert "model is now 'base-model'" in back_result
-    assert modify_loop.model_preset == "default"
-    assert modify_loop.model == "base-model"
-    assert modify_loop.context_window_tokens == 1000
-
-    # Setting model directly clears active preset.
-    clear_loop = _make_loop(
-        tmp_path / "clear_preset",
-        presets={"fast": ModelPresetConfig(model="openai/gpt-4.1")},
-        active_preset="fast",
-    )
-    clear_result = await _my_tool(clear_loop)._modify("model", "anthropic/claude-opus-4-5")
-    assert "Error" not in clear_result
-    assert clear_loop.model_preset is None
-    assert clear_loop.model == "anthropic/claude-opus-4-5"
-
-
-async def test_self_tool_session_scoped_preset_and_instance_change_guards(tmp_path) -> None:
-    # Setting model_preset inside request_context updates only the current session.
-    session_loop = _make_loop(
-        tmp_path / "session_preset",
-        presets={
-            "default": ModelPresetConfig(model="base-model"),
-            "fast": ModelPresetConfig(model="openai/gpt-4.1"),
-        },
-    )
-    with request_context(RequestContext(
-        channel="cli",
-        chat_id="one",
-        session_key="cli:one",
-        metadata={"source": "self-tool"},
-    )):
-        result = await _my_tool(session_loop)._modify("model_preset", "fast")
-    assert "for the next turn" in result
-    assert SessionModelPreset.from_metadata(
-        session_loop.sessions.get_or_create("cli:one").metadata
-    ).base_preset == "fast"
-    assert session_loop.model_preset is None
-    assert session_loop.model == "base-model"
-
-    # Provider configuration errors during session preset update are surfaced cleanly.
-    error_loop = _make_loop(tmp_path / "session_error")
-    error_loop.set_session_model_preset = AsyncMock(
-        side_effect=ValueError("No API key configured for provider 'openai'.")
-    )
-    with request_context(RequestContext(
-        channel="cli",
-        chat_id="one",
-        session_key="cli:one",
-    )):
-        error_result = await _my_tool(error_loop)._modify("model_preset", "broken")
-    assert error_result == "Error: No API key configured for provider 'openai'."
-
-    # Instance-wide runtime changes (model, context_window_tokens) are rejected inside a session.
-    for key, value in (("model", "other-model"), ("context_window_tokens", 8_192)):
-        guard_loop = _make_loop(tmp_path / f"guard_{key}")
-        guard_tool = _my_tool(guard_loop)
-        session = guard_loop.sessions.get_or_create("cli:one")
-        with request_context(RequestContext(
-            channel="cli",
-            chat_id="one",
-            session_key=session.key,
-            runtime=(await guard_loop.runtime_for_session(session)),
-        )):
-            guard_result = await guard_tool._modify(key, value)
-        other_runtime = await guard_loop.runtime_for_session(guard_loop.sessions.get_or_create("cli:two"))
-        assert "instance-wide and disabled" in guard_result, key
-        assert "model_preset" in guard_result, key
-        assert other_runtime.model == "base-model", key
-        assert other_runtime.context_window_tokens == 1000, key
 
 
 def test_from_config_default_preset_and_static_loader(tmp_path) -> None:

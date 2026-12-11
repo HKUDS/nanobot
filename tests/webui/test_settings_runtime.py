@@ -39,12 +39,14 @@ def test_runtime_config_contract_patch_persistence_and_policies(tmp_path):
         "tools.exec.timeout": 0,
         "tools.exec.allowed_env_keys": ["MY_TOKEN"],
         "tools.image_generation.save_dir": "images",
+        "tools.learn_about_runtime.enable": False,
     }, local_browser=True, config_path=path)
     saved = load_config(path)
     assert saved.agents.defaults.max_tool_iterations == 71
     assert saved.agents.defaults.timezone == "Asia/Shanghai"
     assert saved.tools.exec.timeout == 0
     assert saved.tools.exec.allowed_env_keys == ["MY_TOKEN"]
+    assert not saved.tools.learn_about_runtime.enable
     assert saved.providers.openai.api_key == "${PRIVATE_API_KEY}"
     assert saved.channels.telegram == {"token": "keep-me", "streaming": False}
     assert payload["requires_restart"]
@@ -117,6 +119,8 @@ def test_proxy_and_invalid_runtime_patches_are_atomic(tmp_path):
         {"agents.defaults.workspace": "/not-editable-from-settings"},
         {"providers.openai.api_key": "bad"},
         {"tools.exec": {"enable": False}},
+        {"tools.my.allow_set": True},
+        {"tools.learn_about_runtime.allow_set": True},
         {"agents.defaults.max_concurrent_subagents": 0},
         {"agents.defaults.max_tool_iterations": True},
         {"agents.defaults.session_ttl_minutes": -1},

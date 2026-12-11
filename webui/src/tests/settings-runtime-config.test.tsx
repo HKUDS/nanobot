@@ -89,6 +89,22 @@ describe("Runtime configuration settings", () => {
     expect(screen.getByRole("switch", { name: "Web access" })).toBeInTheDocument();
   });
 
+  it("can turn off runtime inspection without granting write access", async () => {
+    const payload = runtimeSettings();
+    const path = "tools.learn_about_runtime.enable";
+    payload.runtime_config[path] = true;
+    requestMutationMock.mockResolvedValue({ ...payload, runtime_config: { ...payload.runtime_config, [path]: false } });
+    renderSettingsView({ initialSection: "runtime", initialSettings: payload });
+    const toggle = screen.getByRole("switch", { name: "Runtime inspection" });
+    expect(toggle).toBeChecked();
+    expect(screen.queryByRole("switch", { name: "Edit config" })).not.toBeInTheDocument();
+    fireEvent.click(toggle);
+    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+      "settings.runtime_config.update", { values: { [path]: false } }, 20_000,
+    ));
+    expect(toggle).not.toBeChecked();
+  });
+
   it("manages memory consolidation switch and unavailable fallback, and saves sandbox backends with path visibility", async () => {
     const payload = runtimeSettings();
     requestMutationMock.mockResolvedValue({ ...payload, runtime_config: { ...payload.runtime_config, "agents.defaults.dream.enabled": false } });

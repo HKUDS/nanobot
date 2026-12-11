@@ -84,7 +84,6 @@ async def test_model_command_listing_switching_and_session_isolation(tmp_path) -
     case_dir = tmp_path / "lifecycle"
     case_dir.mkdir()
     loop = _make_loop(case_dir)
-    assert loop.tools_config.my.allow_set is False
 
     listed = await cmd_model(_ctx(loop, "/model"))
     assert "Current model: `base-model`" in message_text(listed)

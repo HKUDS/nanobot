@@ -19,7 +19,7 @@ from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, Settings
 from nanobot.agent.tools.cli_apps_config import CliAppsToolConfig
 from nanobot.agent.tools.filesystem_config import FileToolsConfig
 from nanobot.agent.tools.image_generation_config import ImageGenerationToolConfig
-from nanobot.agent.tools.self_config import MyToolConfig
+from nanobot.agent.tools.learn_about_runtime_config import LearnAboutRuntimeToolConfig
 from nanobot.agent.tools.shell_config import ExecToolConfig
 from nanobot.agent.tools.web_config import (
     WebFetchConfig as WebFetchConfig,
@@ -450,7 +450,7 @@ class ToolsConfig(Base):
     exec: ExecToolConfig = Field(default_factory=ExecToolConfig)
     file: FileToolsConfig = Field(default_factory=FileToolsConfig)
     cli_apps: CliAppsToolConfig = Field(default_factory=CliAppsToolConfig)
-    my: MyToolConfig = Field(default_factory=MyToolConfig)
+    learn_about_runtime: LearnAboutRuntimeToolConfig = Field(default_factory=LearnAboutRuntimeToolConfig)
     image_generation: ImageGenerationToolConfig = Field(
         default_factory=ImageGenerationToolConfig,
     )

@@ -72,4 +72,4 @@ nanobot gateway
 - [Chat Apps](./chat-apps.md)
 - [Security configuration](./configuration.md#security)
 - [Pairing](./configuration.md#pairing)
-- [Runtime self-inspection](./my-tool.md)
+- [Runtime self-inspection](./runtime-inspection.md)

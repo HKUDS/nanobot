@@ -46,7 +46,7 @@ async def test_subagent_tool_building_isolation_and_config_toggles(tmp_path, mon
     tools = sm_default._build_tools()
     assert tools.has("read_file")
     assert tools.has("write_file")
-    for excluded in ("message", "spawn", "subagent", "send_session_message", "read_session", "my"):
+    for excluded in ("message", "spawn", "subagent", "send_session_message", "read_session", "learn_about_runtime"):
         assert not tools.has(excluded), excluded
 
     # Each _build_tools() call isolates file-read state.

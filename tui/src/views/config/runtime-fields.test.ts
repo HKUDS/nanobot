@@ -9,6 +9,12 @@ import {
 } from "./runtime-fields"
 
 describe("runtime-fields", () => {
+  test("matches the gateway's editable runtime keys", async () => {
+    const fixture = new URL("../../../../tests/webui/fixtures/runtime-config-keys.json", import.meta.url)
+    const paths: string[] = await Bun.file(fixture).json()
+    expect(RUNTIME_FIELDS.map((field) => field.path).sort()).toEqual(paths.sort())
+  })
+
   test("covers all WebUI runtime groups and enforces conditional visibility", () => {
     const groupIds = new Set(RUNTIME_GROUPS.map((g) => g.id))
     for (const field of RUNTIME_FIELDS) {

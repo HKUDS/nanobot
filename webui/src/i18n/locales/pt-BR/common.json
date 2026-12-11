@@ -572,13 +572,9 @@
           "label": "Apps CLI",
           "help": "Permita instalar, gerenciar e executar apps CLI.\n\nPermite que o agente gerencie e execute aplicativos de linha de comando."
         },
-        "tools_my_enable": {
-          "label": "Ver configuração",
-          "help": "Permita que o agente consulte sua configuração.\n\nPermite que o agente consulte sua própria configuração."
-        },
-        "tools_my_allow_set": {
-          "label": "Editar configuração",
-          "help": "Permita que o agente altere sua configuração.\n\nPermite que a ferramenta de autogerenciamento atualize a configuração."
+        "tools_learn_about_runtime_enable": {
+          "label": "Inspeção do ambiente",
+          "help": "Permite ao agente consultar as configurações e o estado do ambiente de execução."
         },
         "tools_exec_timeout": {
           "label": "Duração dos comandos",
@@ -2119,12 +2115,10 @@
       "sendingMessage": "Enviando mensagem",
       "sentMessage": "Mensagem enviada",
       "sendMessageFailed": "Falha ao enviar",
-      "updatingAgentSettings": "Atualizando ajustes",
-      "updatedAgentSettings": "Ajustes atualizados",
       "updateAgentSettingsFailed": "Falha ao atualizar ajustes",
-      "checkingAgentSettings": "Verificando ajustes",
-      "checkedAgentSettings": "Ajustes verificados",
-      "checkAgentSettingsFailed": "Falha ao verificar ajustes",
+      "inspectingRuntime": "Consultando o ambiente",
+      "inspectedRuntime": "Ambiente consultado",
+      "inspectRuntimeFailed": "Falha ao consultar o ambiente",
       "schedulingAutomation": "Criando agendamento",
       "scheduledAutomation": "Agendamento criado",
       "scheduleAutomationFailed": "Falha ao criar agendamento",

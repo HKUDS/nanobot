@@ -572,13 +572,9 @@
           "label": "CLI 应用",
           "help": "允许安装、管理和运行 CLI 应用"
         },
-        "tools_my_enable": {
-          "label": "查看配置",
-          "help": "允许智能体查看自身配置"
-        },
-        "tools_my_allow_set": {
-          "label": "修改配置",
-          "help": "允许智能体修改自身配置"
+        "tools_learn_about_runtime_enable": {
+          "label": "查看运行环境",
+          "help": "允许智能体查看当前运行环境的设置和状态。"
         },
         "tools_exec_timeout": {
           "label": "运行上限",
@@ -2133,12 +2129,10 @@
       "sendingMessage": "发送消息",
       "sentMessage": "发送消息",
       "sendMessageFailed": "发送消息失败",
-      "updatingAgentSettings": "调整设置",
-      "updatedAgentSettings": "调整设置",
       "updateAgentSettingsFailed": "调整设置失败",
-      "checkingAgentSettings": "查看设置",
-      "checkedAgentSettings": "查看设置",
-      "checkAgentSettingsFailed": "查看设置失败",
+      "inspectingRuntime": "正在查看运行环境",
+      "inspectedRuntime": "已查看运行环境",
+      "inspectRuntimeFailed": "查看运行环境失败",
       "schedulingAutomation": "创建定时任务",
       "scheduledAutomation": "创建定时任务",
       "scheduleAutomationFailed": "创建定时任务失败",
