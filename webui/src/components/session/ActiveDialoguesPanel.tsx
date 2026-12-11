@@ -975,7 +975,7 @@ function PanelList({ controls, mobileGroupId, onSelectMobileGroup, alignedToGrip
     {onOpenOverview && (
       <div className={cn(floatingPanelFooterClassName, toolbarMenuOpen && "pointer-events-none")}>
         <button type="button" tabIndex={tabIndex} onClick={onOpenOverview}
-          className={cn(floatingPanelRowClassName, alignedToGrip && controls.groupBy !== "none" && "px-0 ps-7 pe-2.5")}>
+          className={cn(floatingPanelRowClassName, !mobile && "min-h-6 py-0", alignedToGrip && controls.groupBy !== "none" && "px-0 ps-7 pe-2.5")}>
           {t("common.viewAll")}
         </button>
       </div>
