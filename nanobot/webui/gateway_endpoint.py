@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 import hmac
 from collections.abc import Callable
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from websockets.asyncio.server import ServerConnection
 from websockets.http11 import Request as WsRequest
@@ -48,6 +49,7 @@ class WebUIGatewayEndpoint:
         self._http = http
         self._tokens = tokens
         self.webui_connections: set[ServerConnection] = set()
+        self._active_loop_connections: set[ServerConnection] = set()
 
     async def process_request(
         self,
@@ -86,7 +88,7 @@ class WebUIGatewayEndpoint:
     ) -> Any:
         """Authorize a WebSocket upgrade and remember trusted WebUI connections."""
         if is_trusted_proxy_authenticated_request(connection, headers or {}, self._config):
-            self.webui_connections.add(connection)
+            self._track_webui_connection(connection)
             return None
 
         supplied = query_first(query, "token")
@@ -111,11 +113,32 @@ class WebUIGatewayEndpoint:
         """Consume one issued token and record its WebUI audience when present."""
         audience = self._tokens.take_issued_token_audience(token)
         if audience == "webui":
-            self.webui_connections.add(connection)
+            self._track_webui_connection(connection)
         return audience is not None
+
+    def _track_webui_connection(self, connection: ServerConnection) -> None:
+        self.webui_connections.add(connection)
+        raw_waiter: object = getattr(connection, "connection_lost_waiter", None)
+        if isinstance(raw_waiter, asyncio.Future):
+            waiter = cast(asyncio.Future[object], raw_waiter)
+            if waiter.done():
+                if connection not in self._active_loop_connections:
+                    self.webui_connections.discard(connection)
+            else:
+                def _discard_if_inactive(_fut: asyncio.Future[object]) -> None:
+                    if connection not in self._active_loop_connections:
+                        self.webui_connections.discard(connection)
+
+                waiter.add_done_callback(_discard_if_inactive)
+
+    def mark_connection_active(self, connection: ServerConnection) -> None:
+        """Record that a handshake-authorized connection entered the message loop."""
+        self._active_loop_connections.add(connection)
 
     def discard_connection(self, connection: ServerConnection) -> None:
         self.webui_connections.discard(connection)
+        self._active_loop_connections.discard(connection)
 
     def clear(self) -> None:
         self.webui_connections.clear()
+        self._active_loop_connections.clear()
