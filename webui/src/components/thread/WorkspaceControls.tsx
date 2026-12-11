@@ -34,7 +34,6 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogTrigger, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { SidebarSelectionHighlight, SIDEBAR_SELECTION_ITEM_CLASS } from "@/components/SidebarSelectionHighlight";
-import { HostConnectionStatus } from "@/components/remote/HostConnectionStatus";
 import type { WorkspaceScopePayload, ProjectDirectory, WorkspaceDirectoriesPayload, WorkspacesPayload } from "@/lib/types";
 import { createWorkspaceDirectoryCache } from "@/lib/workspace-directory-cache";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
@@ -569,7 +568,12 @@ export function WorkspaceProjectPicker({ disabled, scope, defaultScope, controls
   const hostLabel = <>
     <span className="relative flex shrink-0">
       <Laptop className="size-4 text-muted-foreground" />
-      {hostOnline && <span className="absolute -bottom-px -right-px flex rounded-full ring-[1.5px] ring-muted"><HostConnectionStatus state="open" compact /></span>}
+      {hostOnline && <span className="absolute bottom-[1px] right-[0.5px] flex">
+        <span role="status" title={t("connection.open")} className="inline-flex">
+          <span aria-hidden className="h-[5px] w-[5px] rounded-full bg-emerald-500 ring-[1.5px] ring-muted" />
+          <span className="sr-only">{t("connection.open")}</span>
+        </span>
+      </span>}
     </span>
     <span className="truncate">{hostName}</span>
   </>;
