@@ -23,6 +23,8 @@ class ChannelValidationContext:
 
     allow_local_service_access: bool = False
     network: NetworkConfig = dataclass_field(default_factory=NetworkConfig)
+    saved_values: dict[str, Any] = dataclass_field(default_factory=dict)
+    submitted_fields: frozenset[str] = frozenset()
 
 
 # Keep callback contracts precise for static consumers. The public adapters below

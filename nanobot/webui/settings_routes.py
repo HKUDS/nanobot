@@ -171,6 +171,7 @@ _CHANNEL_CONNECT_WS = {f"settings.channel.connect.{action}": action for action i
 _CHANNEL_NAME_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _LOCAL_BROWSER_ACTIONS = frozenset({
     "runtime-config-update", "features-enable", "channel-configure", "channel-connect",
+    "cli-install", "cli-update", "cli-uninstall",
     "update-channel", "version-check", "update-plan-create", "update-plan-read",
     "update-job-prepare", "update-job-settle", "update-job-execute", "update-job-retry",
 })

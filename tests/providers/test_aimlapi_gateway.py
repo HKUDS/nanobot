@@ -55,7 +55,11 @@ def test_existing_aimlapi_custom_provider_remains_independent() -> None:
     assert not resolve_settings_provider(config, "aimlapi_gateway")[0].is_named_custom
 
 
-def test_catalog_filters_non_chat_models_before_deduplication() -> None:
+def test_catalog_filters_non_chat_models_before_deduplication(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "nanobot.webui.settings_models.resolve_url_target",
+        lambda *_args, **_kwargs: (True, "", ("93.184.216.34",)),
+    )
     config = Config.model_validate({"providers": {"aimlapiGateway": {"apiKey": "test-key"}}})
 
     def get(url: str, **kwargs: object) -> httpx.Response:
@@ -77,7 +81,11 @@ def test_catalog_filters_non_chat_models_before_deduplication() -> None:
     assert payload["models"][0]["max_output_tokens"] == 128000
 
 
-def test_custom_endpoint_accepts_standard_openai_model_catalog() -> None:
+def test_custom_endpoint_accepts_standard_openai_model_catalog(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "nanobot.webui.settings_models.resolve_url_target",
+        lambda *_args, **_kwargs: (True, "", ("93.184.216.34",)),
+    )
     config = Config.model_validate({"providers": {"aimlapiGateway": {
         "apiKey": "test-key", "apiBase": "https://proxy.example/v1",
     }}})

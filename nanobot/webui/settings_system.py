@@ -711,6 +711,17 @@ class SystemSettingsHandler:
         action: str,
         operations: SystemSettingsOperations,
     ) -> SettingsRouteResult:
+        if action in {"install", "update"} and not self.allow_feature_package_install(request):
+            return SettingsRouteResult.failure(
+                403,
+                "Installing or updating CLI apps from a remote WebUI is disabled. "
+                "Use localhost or enable remote package installation.",
+            )
+        if action == "uninstall" and not request.local_browser:
+            return SettingsRouteResult.failure(
+                403,
+                "Uninstalling CLI apps from a remote WebUI is disabled.",
+            )
         try:
             payload = await asyncio.to_thread(
                 operations.cli_apps_action,

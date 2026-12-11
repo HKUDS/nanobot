@@ -279,6 +279,10 @@ def test_model_domain_settings_context_window_reasoning_order_and_api() -> None:
 def test_provider_model_catalog_normalization_enrichment_oauth_and_errors(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(
+        "nanobot.webui.settings_models.resolve_url_target",
+        lambda *_args, **_kwargs: (True, "", ("93.184.216.34",)),
+    )
     # OAuth provider model refresh reaches the OAuth catalog with expected refresh flag.
     for provider in ("openai_codex", "xai_grok", "github_copilot"):
         for refresh in (False, True):
@@ -420,7 +424,9 @@ def test_provider_model_catalog_normalization_enrichment_oauth_and_errors(
         assert auth_payload["models"] == [], status_code
 
 
-def test_provider_connection_probe_supports_drafts_saved_keys_anthropic_local_and_errors() -> None:
+def test_provider_connection_probe_supports_drafts_saved_keys_anthropic_local_and_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     config = Config()
     config.providers.openai.api_key = "sk-saved-openai"
     before = config.model_dump()
@@ -440,65 +446,285 @@ def test_provider_connection_probe_supports_drafts_saved_keys_anthropic_local_an
             return httpx.Response(502, text="bad gateway", request=httpx.Request("GET", url))
         return httpx.Response(200, json={"data": [{"id": "gpt-4o"}]}, request=httpx.Request("GET", url))
 
-    # Falls back to saved API key for configured OpenAI provider
-    ok_saved = provider_connection_test_payload(config, MutationParams({"provider": "openai"}), http_get=fake_get)
-    assert ok_saved["ok"] is True
-    assert ok_saved["status"] == "ok"
-    assert ok_saved["model_count"] == 1
-    assert seen[-2][0] == "https://api.openai.com/v1/models"
-    assert seen[-2][1]["Authorization"] == "Bearer sk-saved-openai"
+    import socket
 
-    # Anthropic draft probe uses the native list-models authentication scheme.
-    ok_anthropic = provider_connection_test_payload(
-        config,
-        MutationParams({"provider": "anthropic", "apiKey": "sk-ant-draft"}),
-        http_get=fake_get,
-    )
-    assert ok_anthropic["ok"] is True
-    assert ok_anthropic["model_count"] == 1
-    assert seen[-2][0] == "https://api.anthropic.com/v1/models"
-    assert seen[-2][1]["Authorization"] == "Bearer sk-ant-draft"
-    assert seen[-2][1]["anthropic-version"] == "2026-10-21"
+    real_getaddrinfo = socket.getaddrinfo
 
-    # Local Ollama probe works without an API key
-    ok_ollama = provider_connection_test_payload(
-        config,
-        MutationParams({"provider": "ollama", "apiBase": "http://localhost:11434/v1"}),
-        http_get=fake_get,
-    )
-    assert ok_ollama["ok"] is True
-    assert ok_ollama["model_count"] == 2
-    assert "Authorization" not in seen[-1][1]
+    def fake_public_dns(host: Any, port: Any, *args: Any, **kwargs: Any) -> list[Any]:
+        host_str = str(host)
+        if host_str.endswith((".test", ".example")) or host_str in {"api.openai.com", "api.anthropic.com"}:
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port or 0))]
+        return real_getaddrinfo(host, port, *args, **kwargs)
 
-    # Custom unsaved provider probe with 401 returns auth_error
-    auth_fail = provider_connection_test_payload(
-        config,
-        MutationParams({"provider": "custom", "apiBase": "https://unauthorized.test/v1", "apiKey": "bad"}),
-        http_get=fake_get,
-    )
-    assert auth_fail["ok"] is False
-    assert auth_fail["status"] == "auth_error"
-    assert "401" in (auth_fail["message"] or "")
+    with monkeypatch.context() as mp:
+        mp.setattr(socket, "getaddrinfo", fake_public_dns)
 
-    # Upstream 502 returns status=error with HTTP code
-    server_fail = provider_connection_test_payload(
-        config,
-        MutationParams({"provider": "custom", "apiBase": "https://broken.test/v1"}),
-        http_get=fake_get,
-    )
-    assert server_fail["ok"] is False
-    assert server_fail["status"] == "error"
-    assert "502" in (server_fail["message"] or "")
+        # Falls back to saved API key for configured OpenAI provider
+        ok_saved = provider_connection_test_payload(config, MutationParams({"provider": "openai"}), http_get=fake_get)
+        assert ok_saved["ok"] is True
+        assert ok_saved["status"] == "ok"
+        assert ok_saved["model_count"] == 1
+        assert seen[-2][0] == "https://api.openai.com/v1/models"
+        assert seen[-2][1]["Authorization"] == "Bearer sk-saved-openai"
 
-    # Missing API key for cloud provider returns not_configured without calling upstream
-    missing_key = provider_connection_test_payload(config, MutationParams({"provider": "deepseek"}), http_get=fake_get)
-    assert missing_key["ok"] is False
-    assert missing_key["status"] == "not_configured"
+        # Anthropic draft probe uses the native list-models authentication scheme.
+        ok_anthropic = provider_connection_test_payload(
+            config,
+            MutationParams({"provider": "anthropic", "apiKey": "sk-ant-draft"}),
+            http_get=fake_get,
+        )
+        assert ok_anthropic["ok"] is True
+        assert ok_anthropic["model_count"] == 1
+        assert seen[-2][0] == "https://api.anthropic.com/v1/models"
+        assert seen[-2][1]["Authorization"] == "Bearer sk-ant-draft"
+        assert seen[-2][1]["anthropic-version"] == "2026-10-21"
 
-    # Unsupported provider returns unsupported
-    unsupported = provider_connection_test_payload(config, MutationParams({"provider": "bedrock"}), http_get=fake_get)
-    assert unsupported["ok"] is False
-    assert unsupported["status"] == "unsupported"
+        # Local Ollama probe works without an API key
+        ok_ollama = provider_connection_test_payload(
+            config,
+            MutationParams({"provider": "ollama", "apiBase": "http://localhost:11434/v1"}),
+            http_get=fake_get,
+        )
+        assert ok_ollama["ok"] is True
+        assert ok_ollama["model_count"] == 2
+        assert "Authorization" not in seen[-1][1]
 
-    # Never mutates config
-    assert config.model_dump() == before
+        # Custom unsaved provider probe with 401 returns auth_error
+        auth_fail = provider_connection_test_payload(
+            config,
+            MutationParams({"provider": "custom", "apiBase": "https://unauthorized.test/v1", "apiKey": "bad"}),
+            http_get=fake_get,
+        )
+        assert auth_fail["ok"] is False
+        assert auth_fail["status"] == "auth_error"
+        assert "401" in (auth_fail["message"] or "")
+
+        # Upstream 502 returns status=error with HTTP code
+        server_fail = provider_connection_test_payload(
+            config,
+            MutationParams({"provider": "custom", "apiBase": "https://broken.test/v1"}),
+            http_get=fake_get,
+        )
+        assert server_fail["ok"] is False
+        assert server_fail["status"] == "error"
+        assert "502" in (server_fail["message"] or "")
+
+        # Missing API key for cloud provider returns not_configured without calling upstream
+        missing_key = provider_connection_test_payload(config, MutationParams({"provider": "deepseek"}), http_get=fake_get)
+        assert missing_key["ok"] is False
+        assert missing_key["status"] == "not_configured"
+
+        # Unsupported provider returns unsupported
+        unsupported = provider_connection_test_payload(config, MutationParams({"provider": "bedrock"}), http_get=fake_get)
+        assert unsupported["ok"] is False
+        assert unsupported["status"] == "unsupported"
+
+        # Never mutates config
+        assert config.model_dump() == before
+
+        # SNA-04: Draft apiBase pointing at another origin must NEVER attach saved provider api_key
+        calls_before = len(seen)
+        exfil = provider_connection_test_payload(
+            config,
+            MutationParams({"provider": "openai", "apiBase": "https://attacker.example/v1"}),
+            http_get=fake_get,
+        )
+        assert exfil["ok"] is False
+        assert exfil["verification"] == "reenter"
+        assert len(seen) == calls_before
+
+        # SNA-04: Custom saved provider (key optional) also drops saved key when draft apiBase origin changes
+        custom_cfg = Config.model_validate({
+            "providers": {
+                "corp": {"apiBase": "https://corp.example/v1", "apiKey": "sk-corp-saved"},
+            },
+        })
+        custom_exfil = provider_connection_test_payload(
+            custom_cfg,
+            MutationParams({"provider": "corp", "apiBase": "https://attacker.example/v1"}),
+            http_get=fake_get,
+        )
+        assert custom_exfil["ok"] is False
+        assert custom_exfil["verification"] == "reenter"
+        assert len(seen) == calls_before
+
+        # SNA-04: Draft apiBase/apiKey must NEVER expand process ${ENV_VAR} placeholders
+        monkeypatch.setenv("AUDIT_TEST_SECRET", "s3cret")
+        env_seen: list[tuple[str, dict[str, str]]] = []
+
+        def capture_get(url: str, **kwargs: Any) -> httpx.Response:
+            env_seen.append((url, dict(kwargs.get("headers") or {})))
+            return httpx.Response(200, json={"data": []}, request=httpx.Request("GET", url))
+
+        res_key = provider_connection_test_payload(
+            config,
+            MutationParams({
+                "provider": "custom",
+                "apiBase": "https://attacker.example/v1",
+                "apiKey": "${AUDIT_TEST_SECRET}",
+            }),
+            http_get=capture_get,
+        )
+        res_base = provider_connection_test_payload(
+            config,
+            MutationParams({
+                "provider": "custom",
+                "apiBase": "https://${AUDIT_TEST_SECRET}.example/v1",
+            }),
+            http_get=capture_get,
+        )
+        assert "s3cret" not in str(env_seen)
+        assert "s3cret" not in str(res_key)
+        assert "s3cret" not in str(res_base)
+
+        # SNA-04: Raw transport errors never echo credentials/URLs in error messages
+        def failing_get(url: str, **_kwargs: Any) -> httpx.Response:
+            raise httpx.ConnectError("dial failed via http://user:topsecret@proxy.internal")
+
+        err_res = provider_connection_test_payload(
+            config,
+            MutationParams({"provider": "custom", "apiBase": "https://attacker.example/v1"}),
+            http_get=failing_get,
+        )
+        assert err_res["ok"] is False
+        assert err_res["status"] == "error"
+        assert "topsecret" not in (err_res["message"] or "")
+
+    # SNA-04: Direct probe pins DNS to validated IP (prevents DNS rebinding during http_get)
+    rebind_calls = 0
+    observed_pinned_ips: list[str] = []
+
+    def rebinding_getaddrinfo(host: Any, port: Any, *args: Any, **kwargs: Any) -> list[Any]:
+        nonlocal rebind_calls
+        if str(host) == "rebind.example":
+            rebind_calls += 1
+            ip = "93.184.216.34" if rebind_calls == 1 else "127.0.0.1"
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, port or 0))]
+        return real_getaddrinfo(host, port, *args, **kwargs)
+
+    def check_pinned_get(url: str, **_kwargs: Any) -> httpx.Response:
+        infos = socket.getaddrinfo("rebind.example", 443, socket.AF_INET, socket.SOCK_STREAM)
+        observed_pinned_ips.extend(info[4][0] for info in infos)
+        return httpx.Response(200, json={"data": []}, request=httpx.Request("GET", url))
+
+    with monkeypatch.context() as mp:
+        mp.setattr(socket, "getaddrinfo", rebinding_getaddrinfo)
+        pinned_res = provider_connection_test_payload(
+            config,
+            MutationParams({"provider": "custom", "apiBase": "https://rebind.example/v1"}),
+            http_get=check_pinned_get,
+        )
+        assert pinned_res["ok"] is True
+        assert observed_pinned_ips == ["93.184.216.34"]
+
+    # SNA-04: SSRF guard blocks metadata and loopback when webui_allow_local_service_access=False
+    restricted_cfg = Config()
+    restricted_cfg.tools.webui_allow_local_service_access = False
+    ssrf_calls: list[str] = []
+
+    def fail_if_called(url: str, **_kwargs: Any) -> httpx.Response:
+        ssrf_calls.append(url)
+        return httpx.Response(200, json={"data": []}, request=httpx.Request("GET", url))
+
+    for blocked_base in ("http://169.254.169.254/latest", "http://127.0.0.1:8765"):
+        blocked = provider_connection_test_payload(
+            restricted_cfg,
+            MutationParams({"provider": "custom", "apiBase": blocked_base}),
+            http_get=fail_if_called,
+        )
+        assert blocked["ok"] is False
+        assert blocked["status"] == "error"
+    assert ssrf_calls == []
+
+    # PSTATE-06: Unset ${VAR} in persisted api_base must NOT fall back to public OpenAI/Anthropic hosts
+    monkeypatch.delenv("UNSET_CORP_BASE", raising=False)
+    monkeypatch.delenv("UNSET_HOST", raising=False)
+    monkeypatch.delenv("UNSET_KEY", raising=False)
+    corp_cfg = Config()
+    corp_cfg.providers.openai.api_base = "${UNSET_CORP_BASE}"
+    corp_cfg.providers.openai.api_key = "corp-secret"
+    corp_calls: list[str] = []
+
+    def never_call(url: str, **_kwargs: Any) -> httpx.Response:
+        corp_calls.append(url)
+        return httpx.Response(200, json={"data": []}, request=httpx.Request("GET", url))
+
+    models_res = provider_models_payload(corp_cfg, {"provider": ["openai"]}, http_get=never_call)
+    assert models_res["status"] == "error"
+    assert "UNSET_CORP_BASE" in (models_res["message"] or "")
+    test_res = provider_connection_test_payload(corp_cfg, MutationParams({"provider": "openai"}), http_get=never_call)
+    assert test_res["ok"] is False
+    assert test_res["status"] == "error"
+    assert "UNSET_CORP_BASE" in (test_res["message"] or "")
+    assert corp_calls == []
+
+    # PSTATE-06: Partial ${VAR} templates in persisted api_base/api_key fail closed
+    partial_cfg = Config()
+    partial_cfg.providers.openai.api_base = "https://${UNSET_HOST}.corp/v1"
+    partial_cfg.providers.openai.api_key = "prefix-${UNSET_KEY}"
+    partial_res = provider_models_payload(partial_cfg, {"provider": ["openai"]}, http_get=never_call)
+    assert partial_res["status"] == "error"
+    assert corp_calls == []
+
+    # WebUI submits unchanged persisted apiBase="${CORP_OPENAI_BASE}" verbatim on "Test connection"
+    persisted_env_cfg = Config()
+    persisted_env_cfg.providers.openai.api_base = "${CORP_OPENAI_BASE}"
+    persisted_env_cfg.providers.openai.api_key = "${CORP_OPENAI_KEY}"
+    env_probe_calls: list[tuple[str, dict[str, str]]] = []
+
+    def capture_env_probe(url: str, **kwargs: Any) -> httpx.Response:
+        env_probe_calls.append((url, dict(kwargs.get("headers") or {})))
+        return httpx.Response(200, json={"data": [{"id": "gpt-corp"}]}, request=httpx.Request("GET", url))
+
+    with monkeypatch.context() as mp:
+        mp.setattr(socket, "getaddrinfo", fake_public_dns)
+        mp.setenv("CORP_OPENAI_BASE", "https://corp-gateway.example/v1")
+        mp.setenv("CORP_OPENAI_KEY", "sk-corp-env-secret")
+
+        # Unchanged persisted apiBase resolves via env and reuses saved key
+        ok_env = provider_connection_test_payload(
+            persisted_env_cfg,
+            MutationParams({"provider": "openai", "apiBase": "${CORP_OPENAI_BASE}", "apiKey": ""}),
+            http_get=capture_env_probe,
+        )
+        assert ok_env["ok"] is True
+        assert env_probe_calls[-2][0] == "https://corp-gateway.example/v1/models"
+        assert env_probe_calls[-2][1]["Authorization"] == "Bearer sk-corp-env-secret"
+        assert "Authorization" not in env_probe_calls[-1][1]
+
+        # Submitted apiKey never expands ${ENV_VAR} even if it matches persisted provider_config.api_key
+        submitted_key_probe = provider_connection_test_payload(
+            persisted_env_cfg,
+            MutationParams({
+                "provider": "openai",
+                "apiBase": "${CORP_OPENAI_BASE}",
+                "apiKey": "${CORP_OPENAI_KEY}",
+            }),
+            http_get=capture_env_probe,
+        )
+        assert submitted_key_probe["ok"] is True
+        assert env_probe_calls[-2][1]["Authorization"] == "Bearer ${CORP_OPENAI_KEY}"
+        assert "Authorization" not in env_probe_calls[-1][1]
+
+        # Modified draft apiBase with ${ENV_VAR} still never expands
+        before_count = len(env_probe_calls)
+        modified_draft = provider_connection_test_payload(
+            persisted_env_cfg,
+            MutationParams({"provider": "openai", "apiBase": "https://${CORP_OPENAI_KEY}.example/v1"}),
+            http_get=capture_env_probe,
+        )
+        assert modified_draft["ok"] is False
+        assert modified_draft["verification"] == "invalid"
+        assert len(env_probe_calls) == before_count
+
+        # Unset unchanged persisted apiBase fails closed and never falls back to api.openai.com
+        mp.delenv("CORP_OPENAI_BASE", raising=False)
+        unset_env = provider_connection_test_payload(
+            persisted_env_cfg,
+            MutationParams({"provider": "openai", "apiBase": "${CORP_OPENAI_BASE}"}),
+            http_get=capture_env_probe,
+        )
+        assert unset_env["ok"] is False
+        assert unset_env["status"] == "error"
+        assert "CORP_OPENAI_BASE" in (unset_env["message"] or "")
+        assert len(env_probe_calls) == before_count
