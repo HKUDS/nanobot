@@ -1,3 +1,5 @@
+import asyncio
+import socket
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -147,6 +149,132 @@ async def test_read_media_bytes_paths_and_missing_file() -> None:
     data, filename = await channel._read_media_bytes("/nonexistent/path/image.png")
     assert data is None
     assert filename is None
+
+
+@pytest.mark.asyncio
+async def test_read_media_bytes_blocks_redirect_ssrf_dns_rebind_and_oversize(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    public_ip = "93.184.216.34"
+    secret_requests: list[bytes] = []
+
+    async def serve_secret(reader, writer):
+        try:
+            req = await reader.readuntil(b"\r\n\r\n")
+            secret_requests.append(req.split(b"\r\n", 1)[0])
+            writer.write(
+                b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 15\r\n"
+                b"Connection: close\r\n\r\ninternal secret"
+            )
+            await writer.drain()
+        finally:
+            writer.close()
+            await writer.wait_closed()
+
+    secret_server = await asyncio.start_server(serve_secret, "127.0.0.1", 0)
+    secret_port = secret_server.sockets[0].getsockname()[1]
+
+    async def serve_redirect(reader, writer):
+        try:
+            await reader.readuntil(b"\r\n\r\n")
+            writer.write(
+                f"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{secret_port}/secret\r\n"
+                f"Content-Length: 0\r\nConnection: close\r\n\r\n".encode("ascii")
+            )
+            await writer.drain()
+        finally:
+            writer.close()
+            await writer.wait_closed()
+
+    chunks_sent = 0
+
+    async def serve_oversized(reader, writer):
+        nonlocal chunks_sent
+        try:
+            await reader.readuntil(b"\r\n\r\n")
+            payload = b"x" * 65536
+            writer.write(
+                f"HTTP/1.1 200 OK\r\nContent-Length: {len(payload)}\r\n"
+                f"Connection: close\r\n\r\n".encode("ascii")
+            )
+            for offset in range(0, len(payload), 1024):
+                writer.write(payload[offset : offset + 1024])
+                chunks_sent += 1
+                await writer.drain()
+        except (ConnectionResetError, BrokenPipeError):
+            pass
+        finally:
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except OSError:
+                pass
+
+    redir_server = await asyncio.start_server(serve_redirect, "127.0.0.1", 0)
+    redir_port = redir_server.sockets[0].getsockname()[1]
+    big_server = await asyncio.start_server(serve_oversized, "127.0.0.1", 0)
+    big_port = big_server.sockets[0].getsockname()[1]
+
+    original_getaddrinfo = socket.getaddrinfo
+    rebind_lookups: list[str | bytes] = []
+
+    def fake_getaddrinfo(host, port_arg, family=0, type_=0, proto=0, flags=0):
+        if host in ("public.example", b"public.example"):
+            return [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", (public_ip, port_arg or 0))]
+        if host in ("rebind.example", b"rebind.example"):
+            rebind_lookups.append(host)
+            ip = public_ip if len(rebind_lookups) == 1 else "127.0.0.1"
+            return [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", (ip, port_arg or 0))]
+        return original_getaddrinfo(host, port_arg, family, type_, proto, flags)
+
+    loop = asyncio.get_running_loop()
+    original_create_connection = loop.create_connection
+    original_sock_connect = loop.sock_connect
+    connections: list[tuple[str, int]] = []
+
+    async def routed_connection(protocol_factory, host=None, port_arg=None, **kwargs):
+        if host is None:
+            return await original_create_connection(protocol_factory, host, port_arg, **kwargs)
+        connections.append((host, port_arg))
+        if host == public_ip and port_arg in (redir_port, big_port):
+            return await original_create_connection(protocol_factory, "127.0.0.1", port_arg, **kwargs)
+        if host == public_ip:
+            raise OSError("Test stopped connection to validated public IP")
+        return await original_create_connection(protocol_factory, host, port_arg, **kwargs)
+
+    async def routed_sock_connect(sock, address):
+        host, port_arg = address[0], address[1]
+        connections.append((host, port_arg))
+        if host == public_ip and port_arg in (redir_port, big_port):
+            return await original_sock_connect(sock, ("127.0.0.1", port_arg))
+        if host == public_ip:
+            raise OSError("Test stopped connection to validated public IP")
+        return await original_sock_connect(sock, address)
+
+    monkeypatch.setattr("nanobot.security.network._allowed_networks", [])
+    monkeypatch.setattr(socket, "getaddrinfo", fake_getaddrinfo)
+    monkeypatch.setattr(loop, "create_connection", routed_connection)
+    monkeypatch.setattr(loop, "sock_connect", routed_sock_connect)
+    monkeypatch.setattr(qq, "QQ_MAX_OUTBOUND_REMOTE_MEDIA_BYTES", 1024, raising=False)
+
+    channel = QQChannel(QQConfig(app_id="app", secret="secret"), MessageBus())
+    try:
+        async with secret_server, redir_server, big_server:
+            # 1. Public URL redirecting 302 -> loopback secret server must be blocked
+            assert await channel._read_media_bytes(f"http://public.example:{redir_port}/redir.txt") == (None, None)
+            assert secret_requests == []
+
+            # 2. DNS-rebinding host must never connect to loopback
+            assert await channel._read_media_bytes(f"http://rebind.example:{secret_port}/secret") == (None, None)
+            assert secret_requests == []
+            assert ("127.0.0.1", secret_port) not in connections
+
+            # 3. Oversized response stream must abort and return (None, None)
+            assert await channel._read_media_bytes(f"http://public.example:{big_port}/huge.bin") == (None, None)
+            assert chunks_sent >= 1
+    finally:
+        if channel._http is not None:
+            await channel._http.close()
 
 
 @pytest.mark.asyncio

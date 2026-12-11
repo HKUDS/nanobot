@@ -467,12 +467,7 @@ class SlackChannel(BaseChannel):
 
         if not self._is_allowed(sender_id, chat_id, channel_type):
             if channel_type == "im" and self.config.dm.enabled:
-                await self._handle_message(
-                    sender_id=sender_id,
-                    chat_id=chat_id,
-                    content="",
-                    is_dm=True,
-                )
+                await self._send_pairing_reply(sender_id, chat_id)
             return
 
         if channel_type != "im" and not self._should_respond_in_channel(event_type, text, chat_id):

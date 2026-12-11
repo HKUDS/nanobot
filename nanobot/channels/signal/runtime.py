@@ -388,11 +388,14 @@ class SignalChannel(BaseChannel):
     def _sender_approved_via_pairing(self, sender_id: str) -> bool:
         """Return True if any normalized variant of sender_id is in the pairing store.
 
-        Pairing approval may be recorded under any of the identifier forms
-        signal exposes (phone with/without ``+``, UUID, ACI), so we check
-        each part of the pipe-joined composite against ``is_approved``.
+        Pairing approval may be recorded under the composite sender_id or any of
+        the identifier forms signal exposes (phone with/without ``+``, UUID,
+        ACI), so check the raw value and each part against ``is_approved``.
         """
-        for part in str(sender_id).split("|"):
+        raw = str(sender_id)
+        if is_approved(self.name, raw):
+            return True
+        for part in raw.split("|"):
             for variant in self._normalize_signal_id(part):
                 if is_approved(self.name, variant):
                     return True
@@ -413,8 +416,7 @@ class SignalChannel(BaseChannel):
         ``_check_inbound_policy`` is the authoritative gate for DM/group
         access, so we skip the base-class ``is_allowed()`` check and publish
         directly to the bus.  The denied-DM pairing path calls
-        ``super()._handle_message`` instead, which goes through
-        ``is_allowed`` and issues a pairing code.
+        ``_send_pairing_reply`` directly to issue a pairing code.
         """
         meta = metadata or {}
         if self.supports_streaming:
@@ -730,16 +732,10 @@ class SignalChannel(BaseChannel):
             timestamp=timestamp,
         )
         if not allowed:
-            # Mirror Slack: let denied DMs reach the base-class
-            # _handle_message so it can reply with a pairing code.
-            # Group denials stay dropped.
+            # Mirror Slack: reply with a pairing code for denied DMs when DMs
+            # are enabled. Group denials stay dropped.
             if not is_group_message and self.config.dm.enabled:
-                await super()._handle_message(
-                    sender_id=sender_id,
-                    chat_id=chat_id,
-                    content="",
-                    is_dm=True,
-                )
+                await self._send_pairing_reply(sender_id, chat_id)
             return
 
         content, media_paths = self._assemble_inbound_content(
@@ -824,7 +820,10 @@ class SignalChannel(BaseChannel):
             self.logger.debug("Ignoring DM from {} (DMs disabled)", sender_id)
             return False, chat_id
         if self.config.dm.policy == "allowlist":
-            if not self._sender_matches_allowlist(sender_id, self.config.dm.allow_from):
+            if not (
+                self._sender_matches_allowlist(sender_id, self.config.dm.allow_from)
+                or self._sender_approved_via_pairing(sender_id)
+            ):
                 self.logger.debug(
                     "Ignoring DM from {} (policy: {})", sender_id, self.config.dm.policy
                 )

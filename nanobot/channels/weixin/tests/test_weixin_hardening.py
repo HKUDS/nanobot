@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import socket
 import time
 from unittest.mock import AsyncMock, Mock
 
@@ -26,6 +27,7 @@ from nanobot.channels.weixin.runtime import (
     split_weixin_message,
 )
 from nanobot.config.schema import Config
+from nanobot.security.network import UnsafeURLRequestError
 
 
 def _channel(**config: object) -> WeixinChannel:
@@ -406,3 +408,142 @@ async def test_weixin_outbound_quota_retry_streaming_and_progress() -> None:
     assert first.args[2] == second.args[2] == "ctx-1"
     assert first.kwargs["run_id"] == second.kwargs["run_id"]
     assert first.kwargs["reserve_budget"] == second.kwargs["reserve_budget"] == 1
+
+
+@pytest.mark.asyncio
+async def test_weixin_media_download_and_upload_ssrf_redirects_and_size_cap(
+    tmp_path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import nanobot.channels.weixin.runtime as weixin_runtime
+
+    public_ip = "93.184.216.34"
+    secret_hits: list[bytes] = []
+
+    async def serve_secret(reader, writer):
+        try:
+            req = await reader.readuntil(b"\r\n\r\n")
+            secret_hits.append(req.split(b"\r\n", 1)[0])
+            writer.write(
+                b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n"
+                b"x-encrypted-param: leaked\r\nContent-Length: 15\r\n"
+                b"Connection: close\r\n\r\ninternal secret"
+            )
+            await writer.drain()
+        finally:
+            writer.close()
+            await writer.wait_closed()
+
+    secret_server = await asyncio.start_server(serve_secret, "127.0.0.1", 0)
+    secret_port = secret_server.sockets[0].getsockname()[1]
+
+    async def serve_redirect(reader, writer):
+        try:
+            await reader.readuntil(b"\r\n\r\n")
+            writer.write(
+                f"HTTP/1.1 307 Temporary Redirect\r\n"
+                f"Location: http://127.0.0.1:{secret_port}/latest\r\n"
+                f"Content-Length: 0\r\nConnection: close\r\n\r\n".encode("ascii")
+            )
+            await writer.drain()
+        finally:
+            writer.close()
+            await writer.wait_closed()
+
+    async def serve_oversized(reader, writer):
+        try:
+            await reader.readuntil(b"\r\n\r\n")
+            payload = b"z" * 65536
+            writer.write(
+                f"HTTP/1.1 200 OK\r\nContent-Length: {len(payload)}\r\n"
+                f"Connection: close\r\n\r\n".encode("ascii")
+            )
+            for offset in range(0, len(payload), 1024):
+                writer.write(payload[offset : offset + 1024])
+                await writer.drain()
+        except (ConnectionResetError, BrokenPipeError):
+            pass
+        finally:
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except OSError:
+                pass
+
+    redir_server = await asyncio.start_server(serve_redirect, "127.0.0.1", 0)
+    redir_port = redir_server.sockets[0].getsockname()[1]
+    big_server = await asyncio.start_server(serve_oversized, "127.0.0.1", 0)
+    big_port = big_server.sockets[0].getsockname()[1]
+
+    original_getaddrinfo = socket.getaddrinfo
+
+    def fake_getaddrinfo(host, port_arg, family=0, type_=0, proto=0, flags=0):
+        if host in ("public.example", b"public.example"):
+            return [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", (public_ip, port_arg or 0))]
+        return original_getaddrinfo(host, port_arg, family, type_, proto, flags)
+
+    loop = asyncio.get_running_loop()
+    original_create_connection = loop.create_connection
+
+    async def routed_connection(protocol_factory, host=None, port_arg=None, **kwargs):
+        if host == public_ip and port_arg in (redir_port, big_port):
+            return await original_create_connection(protocol_factory, "127.0.0.1", port_arg, **kwargs)
+        if host == public_ip:
+            raise OSError("Test stopped connection to validated public IP")
+        return await original_create_connection(protocol_factory, host, port_arg, **kwargs)
+
+    dl_dir = tmp_path / "dl"
+    dl_dir.mkdir()
+    media_file = tmp_path / "sample.jpg"
+    media_file.write_bytes(b"hello-weixin")
+
+    monkeypatch.setattr("nanobot.security.network._allowed_networks", [])
+    monkeypatch.setattr(socket, "getaddrinfo", fake_getaddrinfo)
+    monkeypatch.setattr(loop, "create_connection", routed_connection)
+    monkeypatch.setattr(weixin_runtime, "get_media_dir", lambda _name: dl_dir)
+    monkeypatch.setattr(weixin_runtime, "WEIXIN_MAX_MEDIA_DOWNLOAD_BYTES", 1024, raising=False)
+
+    ch = _channel(token="bot-token")
+    ch._client = ch._new_http_client(httpx.Timeout(10.0, connect=5.0))
+    try:
+        async with secret_server, redir_server, big_server:
+            # 1a. Direct private full_url download is blocked
+            res_priv = await ch._download_media_item(
+                {"media": {"full_url": f"http://127.0.0.1:{secret_port}/webui/bootstrap"}},
+                "image",
+            )
+            assert res_priv is None
+            assert secret_hits == []
+
+            # 1b. Public full_url redirecting to private IP is blocked
+            res_redir = await ch._download_media_item(
+                {"media": {"full_url": f"http://public.example:{redir_port}/img"}},
+                "image",
+            )
+            assert res_redir is None
+            assert secret_hits == []
+
+            # 2. Oversized media download stream aborts without writing payload
+            res_big = await ch._download_media_item(
+                {"media": {"full_url": f"http://public.example:{big_port}/big.bin"}},
+                "image",
+            )
+            assert res_big is None
+            assert list(dl_dir.iterdir()) == []
+
+            # 3a. Private upload_full_url in _send_media_file is rejected
+            ch._api_post = AsyncMock(
+                return_value={"upload_full_url": f"http://127.0.0.1:{secret_port}/internal"}
+            )
+            with pytest.raises(UnsafeURLRequestError):
+                await ch._send_media_file("wx-user", str(media_file), "ctx-1")
+            assert secret_hits == []
+
+            # 3b. Redirecting upload_full_url in _send_media_file is rejected without following
+            ch._api_post = AsyncMock(
+                return_value={"upload_full_url": f"http://public.example:{redir_port}/upload"}
+            )
+            with pytest.raises(UnsafeURLRequestError):
+                await ch._send_media_file("wx-user", str(media_file), "ctx-1")
+            assert secret_hits == []
+    finally:
+        await ch._client.aclose()
