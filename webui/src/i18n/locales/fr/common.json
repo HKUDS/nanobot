@@ -1731,7 +1731,7 @@
       "selectProvider": "Choisir un fournisseur",
       "configureProvider": "Configurer le fournisseur",
       "languageAuto": "Automatique",
-      "invalidLanguage": "Saisissez 2 ou 3 lettres, par exemple zh, ou laissez le champ vide pour détecter la langue. Fermez la fenêtre pour annuler cette modification."
+      "invalidLanguage": "2 ou 3 lettres, p. ex. fr"
     }
   },
   "chat": {

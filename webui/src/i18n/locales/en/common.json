@@ -1731,7 +1731,7 @@
       "selectProvider": "Select provider",
       "configureProvider": "Configure provider",
       "languageAuto": "Auto",
-      "invalidLanguage": "Use 2 or 3 letters, such as zh, or leave it blank for auto-detection. Close to discard this edit."
+      "invalidLanguage": "Use 2 or 3 letters, e.g. en"
     }
   },
   "chat": {

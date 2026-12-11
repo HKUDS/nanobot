@@ -1731,7 +1731,7 @@
       "selectProvider": "Chọn nhà cung cấp",
       "configureProvider": "Cấu hình nhà cung cấp",
       "languageAuto": "Tự động",
-      "invalidLanguage": "Nhập 2 hoặc 3 chữ cái Latinh, ví dụ zh, hoặc để trống để tự động nhận diện ngôn ngữ. Đóng cửa sổ để bỏ thay đổi này."
+      "invalidLanguage": "Dùng 2–3 chữ cái Latinh, ví dụ: vi"
     }
   },
   "chat": {

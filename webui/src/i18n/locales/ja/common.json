@@ -1731,7 +1731,7 @@
       "selectProvider": "プロバイダーを選択",
       "configureProvider": "プロバイダーを設定",
       "languageAuto": "自動",
-      "invalidLanguage": "zh のように英字を 2～3 文字入力するか、自動検出するには空欄にしてください。閉じるとこの変更は破棄されます。"
+      "invalidLanguage": "英字2～3文字（例：ja）"
     }
   },
   "chat": {
