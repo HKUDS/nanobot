@@ -8,6 +8,7 @@ jobs.json + don't silently overwrite corrupt store``.
 
 from __future__ import annotations
 
+import asyncio
 import errno
 import json
 from pathlib import Path
@@ -199,17 +200,17 @@ def test_action_log_recovery_on_save_and_cleanup_failures(
     )
     action_path = store_path.parent / "action.jsonl"
     pending_actions = action_path.read_bytes()
-    real_write_text = Path.write_text
-
-    def fail_cleanup(path: Path, *args, **kwargs):
-        if path == action_path:
-            raise OSError("simulated action log cleanup failure")
-        return real_write_text(path, *args, **kwargs)
-
     gateway = CronService(store_path)
     gateway._running = True
+    real_atomic_write = gateway._atomic_write
+
+    def fail_cleanup(path: Path, content: str) -> None:
+        if path == action_path:
+            raise OSError("simulated action log cleanup failure")
+        real_atomic_write(path, content)
+
     with monkeypatch.context() as patch:
-        patch.setattr(Path, "write_text", fail_cleanup)
+        patch.setattr(gateway, "_atomic_write", fail_cleanup)
         with pytest.raises(OSError, match="simulated action log cleanup failure"):
             gateway._load_store()
 
@@ -359,3 +360,269 @@ def test_corrupt_store_offline_add_and_in_memory_snapshot(tmp_path: Path) -> Non
     jobs = service.list_jobs(include_disabled=True)
     assert len(jobs) == 1
     assert jobs[0].name == "Daily Loving Message"
+
+    # A second read after quarantine must still preserve the snapshot instead of wiping to [].
+    jobs_second = service.list_jobs(include_disabled=True)
+    assert len(jobs_second) == 1
+    assert jobs_second[0].name == "Daily Loving Message"
+
+    service._save_store()
+    reloaded = CronService(store_path).list_jobs(include_disabled=True)
+    assert len(reloaded) == 1
+    assert reloaded[0].name == "Daily Loving Message"
+
+
+def test_transient_os_error_does_not_quarantine_cron_store(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, store_path = _seeded_store(tmp_path)
+    fresh = CronService(store_path)
+    original_read = fresh._read_store_bytes
+    calls = 0
+
+    def flaky_read() -> bytes:
+        nonlocal calls
+        if calls == 0:
+            calls += 1
+            raise PermissionError("transient sharing violation")
+        return original_read()
+
+    with monkeypatch.context() as mp:
+        mp.setattr(fresh, "_read_store_bytes", flaky_read)
+        with pytest.raises(PermissionError, match="transient sharing violation"):
+            fresh.list_jobs(include_disabled=True)
+
+    assert store_path.exists()
+    assert list(store_path.parent.glob("jobs.json.corrupt-*")) == []
+    jobs = fresh.list_jobs(include_disabled=True)
+    assert len(jobs) == 1
+    assert jobs[0].name == "Daily Loving Message"
+
+
+@pytest.mark.asyncio
+async def test_concurrent_worker_list_jobs_does_not_overwrite_timer_execution(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import threading
+    import time as time_mod
+
+    store_path = tmp_path / "cron" / "jobs.json"
+    executed: list[str] = []
+    timer_in_job = asyncio.Event()
+    release_timer = asyncio.Event()
+
+    async def on_job(job: CronJob) -> str:
+        executed.append(job.id)
+        timer_in_job.set()
+        await asyncio.wait_for(release_timer.wait(), timeout=5)
+        return "done"
+
+    service = CronService(store_path, on_job=on_job)
+    service._running = True
+    job = service.add_job(
+        name="Due job",
+        schedule=CronSchedule(kind="every", every_ms=60_000),
+        message="run",
+        session_key="websocket:chat-1",
+        origin_channel="websocket",
+        origin_chat_id="chat-1",
+    )
+    job.state.next_run_at_ms = int(time_mod.time() * 1000) - 1000
+    service._save_store()
+    service._store = None  # Force fresh load on both callers.
+
+    worker_loaded = threading.Event()
+    release_worker = threading.Event()
+    orig_load_jobs = service._load_jobs
+    worker_tid: list[int] = []
+
+    def gated_load_jobs():
+        result = orig_load_jobs()
+        if worker_tid and threading.get_ident() == worker_tid[0]:
+            worker_loaded.set()
+            assert release_worker.wait(timeout=5)
+        return result
+
+    monkeypatch.setattr(service, "_load_jobs", gated_load_jobs)
+
+    def run_worker():
+        worker_tid.append(threading.get_ident())
+        service.list_jobs(include_disabled=True)
+
+    thread = threading.Thread(target=run_worker)
+    releaser = threading.Timer(0.1, release_worker.set)
+    thread.start()
+    try:
+        assert await asyncio.to_thread(worker_loaded.wait, 5)
+        releaser.start()
+        timer_task = asyncio.create_task(service._run_timer())
+        # Give timer_task a chance to race ahead if _load_store is unsynchronized.
+        try:
+            await asyncio.wait_for(timer_in_job.wait(), timeout=0.05)
+        except TimeoutError:
+            pass
+        await asyncio.to_thread(thread.join, 5)
+        release_timer.set()
+        await asyncio.wait_for(timer_task, timeout=5)
+    finally:
+        releaser.cancel()
+        release_worker.set()
+        release_timer.set()
+        thread.join(timeout=5)
+        service.stop()
+
+    assert executed == [job.id]
+    persisted = CronService(store_path).get_job(job.id)
+    assert persisted is not None
+    assert persisted.state.last_status == "ok"
+    assert len(persisted.state.run_history) == 1
+
+
+@pytest.mark.asyncio
+async def test_merge_action_write_failure_recovers_without_deadlock_or_clobbering_disk(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import time as time_mod
+
+    # 1. When self._store is None, a transient _merge_action write error must not leave _store_dirty stuck True.
+    empty_dir = tmp_path / "cold_start"
+    empty_dir.mkdir()
+    store_path = empty_dir / "cron" / "jobs.json"
+    seed = CronService(store_path)
+    seed._running = True
+    job_a = seed.add_job(
+        name="Seed job",
+        schedule=CronSchedule(kind="every", every_ms=60_000),
+        message="run a",
+        session_key="websocket:chat-a",
+        origin_channel="websocket",
+        origin_chat_id="chat-a",
+    )
+    job_a.state.next_run_at_ms = int(time_mod.time() * 1000) - 1000
+    seed._save_store()
+    seed.stop()
+
+    # Queue an external CLI action while gateway is not yet loaded.
+    cli = CronService(store_path)
+    job_b = cli.add_job(
+        name="CLI job",
+        schedule=CronSchedule(kind="every", every_ms=60_000),
+        message="run b",
+        session_key="websocket:chat-b",
+        origin_channel="websocket",
+        origin_chat_id="chat-b",
+    )
+
+    executed: list[str] = []
+
+    async def on_job(job: CronJob) -> str:
+        executed.append(job.id)
+        return "ok"
+
+    gateway = CronService(store_path, on_job=on_job)
+    gateway._running = True
+    gateway._arm_timer = lambda: None
+    assert gateway._store is None
+
+    fail_once = {"failed": False}
+    real_write = gateway._atomic_write
+
+    def flaky_write(path: Path, content: str) -> None:
+        if not fail_once["failed"] and path == store_path:
+            fail_once["failed"] = True
+            raise OSError(errno.ENOSPC, "transient disk full")
+        real_write(path, content)
+
+    try:
+        with monkeypatch.context() as mp:
+            mp.setattr(gateway, "_atomic_write", flaky_write)
+            await gateway._run_timer()
+            assert fail_once["failed"] is True
+            assert gateway._store is None
+            assert gateway._store_dirty is False
+
+            # Next tick after disk recovers must merge action.jsonl and execute due job.
+            await gateway._run_timer()
+    finally:
+        gateway.stop()
+
+    assert executed == [job_a.id]
+    persisted_ids = {j.id for j in CronService(store_path).list_jobs(include_disabled=True)}
+    assert persisted_ids == {job_a.id, job_b.id}
+
+    # 2. When self._store holds a prior snapshot, a transient _merge_action write error
+    #    must not mark the stale snapshot dirty and clobber external jobs.json edits.
+    warm_dir = tmp_path / "warm_start"
+    warm_dir.mkdir()
+    warm_path = warm_dir / "cron" / "jobs.json"
+    warm_gw = CronService(warm_path, on_job=on_job)
+    warm_gw._running = True
+    warm_gw._arm_timer = lambda: None
+    orig_job = warm_gw.add_job(
+        name="Original name",
+        schedule=CronSchedule(kind="every", every_ms=60_000),
+        message="keep",
+        session_key="websocket:chat-1",
+        origin_channel="websocket",
+        origin_chat_id="chat-1",
+    )
+    assert warm_gw._store is not None
+
+    # External editor updates jobs.json directly, and CLI appends an action to action.jsonl.
+    raw_disk = json.loads(warm_path.read_text(encoding="utf-8"))
+    raw_disk["jobs"][0]["name"] = "Externally edited"
+    warm_path.write_text(json.dumps(raw_disk, indent=2), encoding="utf-8")
+    added_cli = CronService(warm_path).add_job(
+        name="Added via CLI",
+        schedule=CronSchedule(kind="every", every_ms=60_000),
+        message="cli",
+        session_key="websocket:chat-2",
+        origin_channel="websocket",
+        origin_chat_id="chat-2",
+    )
+
+    fail_warm = {"failed": False}
+    real_warm_write = warm_gw._atomic_write
+
+    def flaky_warm_write(path: Path, content: str) -> None:
+        if not fail_warm["failed"] and path == warm_path:
+            fail_warm["failed"] = True
+            raise OSError(errno.ENOSPC, "transient disk full")
+        real_warm_write(path, content)
+
+    try:
+        with monkeypatch.context() as mp:
+            mp.setattr(warm_gw, "_atomic_write", flaky_warm_write)
+            await warm_gw._run_timer()
+            assert fail_warm["failed"] is True
+            assert warm_gw._store_dirty is False
+
+            # Next tick after disk recovers must keep the external edit AND merge the CLI add.
+            await warm_gw._run_timer()
+    finally:
+        warm_gw.stop()
+
+    after_jobs = {j.id: j for j in CronService(warm_path).list_jobs(include_disabled=True)}
+    assert set(after_jobs) == {orig_job.id, added_cli.id}
+    assert after_jobs[orig_job.id].name == "Externally edited"
+
+
+def test_corrupt_store_non_dict_entries_nested_fields_and_bad_version_quarantine(
+    tmp_path: Path,
+) -> None:
+    malformed_cases = [
+        ("non_dict_job", {"version": 1, "jobs": ["not-a-dict"]}),
+        ("bad_nested_schedule", {"version": 1, "jobs": [{"id": "j1", "name": "bad", "schedule": "oops"}]}),
+        ("bool_version", {"version": True, "jobs": []}),
+        ("string_version", {"version": "1", "jobs": []}),
+    ]
+    for label, payload in malformed_cases:
+        case_dir = tmp_path / label
+        store_path = case_dir / "cron" / "jobs.json"
+        store_path.parent.mkdir(parents=True)
+        store_path.write_text(json.dumps(payload), encoding="utf-8")
+        service = CronService(store_path)
+        with pytest.raises(RuntimeError, match="corrupt.*restore jobs.json"):
+            service.list_jobs(include_disabled=True)
+        assert not store_path.exists(), label
+        assert len(list(store_path.parent.glob("jobs.json.corrupt-*"))) == 1, label

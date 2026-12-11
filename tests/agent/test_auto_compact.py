@@ -24,6 +24,7 @@ from nanobot.providers.base import LLMResponse
 from nanobot.runtime_context import public_history_message
 from nanobot.sdk.clients import RuntimeClient
 from nanobot.session.keys import HEARTBEAT_SESSION_KEY
+from nanobot.session.manager import SessionPolicy
 
 
 def _make_loop(
@@ -526,7 +527,7 @@ class TestAutoCompact:
             await loop2.auto_compact._archive("cli:test", runtime=loop2.llm_runtime())
             assert len(archived_messages) == 12
             entry = loop2.auto_compact._summaries.get("cli:test")
-            assert entry is not None and entry["text"] == "User said hello."
+            assert entry is not None and entry.summary["text"] == "User said hello."
             loop2.sessions.invalidate("cli:test")
             after = loop2.sessions.get_or_create("cli:test")
             meta = after.metadata.get("_last_summary")
@@ -698,7 +699,7 @@ class TestAutoCompactEdgeCases:
             await loop1.auto_compact._archive("cli:test", runtime=loop1.llm_runtime())
             after = loop1.sessions.get_or_create("cli:test")
             assert len(after.messages) == 13 and after.get_history(max_messages=12) == []
-            assert loop1.auto_compact._summaries["cli:test"]["text"] == "(nothing)"
+            assert loop1.auto_compact._summaries["cli:test"].summary["text"] == "(nothing)"
             assert after.metadata["_last_summary"]["text"] == "(nothing)"
         finally:
             await loop1.aclose()
@@ -888,7 +889,7 @@ class TestProactiveAutoCompact:
             after_exp = loop3.sessions.get_or_create("cli:test")
             assert len(after_exp.messages) == 11 and after_exp.get_history(max_messages=10) == []
             assert len(archived) == 10
-            assert loop3.auto_compact._summaries["cli:test"]["text"] == "User chatted about old things."
+            assert loop3.auto_compact._summaries["cli:test"].summary["text"] == "User chatted about old things."
             assert len(loop3.sessions.get_or_create("dream:20260602-155256").messages) == 12
             assert "dream:20260602-155256" not in loop3.auto_compact._archiving
             assert "dream:20260602-155256" not in loop3.auto_compact._summaries
@@ -1074,3 +1075,87 @@ class TestProactiveAutoCompact:
             assert "_last_summary" not in loop_sp.sessions.get_or_create("cli:test").metadata
         finally:
             await loop_sp.aclose()
+
+
+class TestAutoCompactPolicyAndLifecycleSafety:
+    @pytest.mark.asyncio
+    async def test_compact_idle_preserves_policy_and_skips_transient_sessions(self, tmp_path):
+        loop = _make_loop(tmp_path / "policy_and_transient", session_ttl_minutes=15)
+        try:
+            durable = await loop.sessions.state.get("cli:priv")
+            _add_turns(durable, 1, prefix="secret")
+            await loop.sessions.state.finish_turn(durable)
+            policy = SessionPolicy(log_content=False, disabled_tools=frozenset({"exec"}))
+            await loop.sessions.state.set_policy("cli:priv", policy)
+            loop.consolidator.archive_session = AsyncMock(return_value="Private summary.")
+
+            summary = await loop.consolidator.compact_idle_session("cli:priv", runtime=loop.llm_runtime())
+            assert summary == "Private summary."
+            identity = loop.sessions.state.peek_identity("cli:priv")
+            assert identity is not None
+            assert identity.policy.log_content is False
+            assert "exec" in identity.policy.disabled_tools
+
+            transient = await loop.sessions.state.register_transient("websocket:tmp")
+            _add_turns(transient, 1, prefix="temp")
+            await loop.sessions.state.finish_turn(transient)
+            transient_summary = await loop.consolidator.compact_idle_session(
+                "websocket:tmp", runtime=loop.llm_runtime(),
+            )
+            assert transient_summary == ""
+            assert [row["key"] for row in loop.sessions.list_sessions()] == ["cli:priv"]
+            still_transient = await loop.sessions.state.read_header("websocket:tmp")
+            assert still_transient is not None and still_transient.policy.persist is False
+        finally:
+            await loop.aclose()
+
+    @pytest.mark.asyncio
+    async def test_archive_does_not_resurrect_deleted_session(self, tmp_path):
+        loop = _make_loop(tmp_path / "delete_race", session_ttl_minutes=15)
+        try:
+            session = loop.sessions.get_or_create("cli:deleted")
+            _add_turns(session, 2, prefix="old")
+            session.updated_at = datetime.now() - timedelta(minutes=20)
+            loop.sessions.save(session)
+            loop.consolidator.archive_session = AsyncMock(return_value="Should not run.")
+
+            async with loop._get_session_lock("cli:deleted"):
+                archive_task = asyncio.create_task(
+                    loop.auto_compact._archive("cli:deleted", runtime=loop.llm_runtime())
+                )
+                await asyncio.sleep(0)
+                await loop.sessions.state.delete("cli:deleted")
+
+            await archive_task
+            assert await loop.sessions.state.read_header("cli:deleted") is None
+            assert loop.sessions.list_sessions() == []
+            loop.consolidator.archive_session.assert_not_awaited()
+        finally:
+            await loop.aclose()
+
+    @pytest.mark.asyncio
+    async def test_cached_summary_does_not_leak_across_reset_or_delete(self, tmp_path):
+        for action in ("reset", "delete"):
+            loop = _make_loop(tmp_path / f"summary_leak_{action}", session_ttl_minutes=15)
+            try:
+                key = "cli:fresh"
+                session = loop.sessions.get_or_create(key)
+                _add_turns(session, 2, prefix="old")
+                session.updated_at = datetime.now() - timedelta(minutes=20)
+                loop.sessions.save(session)
+                loop.consolidator.compact_idle_session = _make_fake_compact(
+                    loop, summary="OLD_GENERATION_SECRET_SUMMARY",
+                )
+                await loop.auto_compact._archive(key, runtime=loop.llm_runtime())
+                assert key in loop.auto_compact._summaries
+
+                if action == "reset":
+                    await loop.sessions.state.reset(key)
+                else:
+                    await loop.sessions.state.delete(key)
+
+                await loop.process_direct("fresh start", session_key=key)
+                sent_sys = loop.provider.chat_stream_with_retry.await_args_list[-1].kwargs["messages"][0]["content"]
+                assert "OLD_GENERATION_SECRET_SUMMARY" not in sent_sys
+            finally:
+                await loop.aclose()

@@ -51,12 +51,17 @@ def load_config(config_path: Path | None = None) -> Config:
     return _load_config(config_path or get_config_path(), Config)[0]
 
 
+def load_existing_config(config_path: Path | None = None) -> Config:
+    """Read an existing config file; fail if absent instead of synthesizing defaults."""
+    return _load_config(config_path or get_config_path(), None)[0]
+
+
 def load_config_for_setup(config_path: Path | None = None) -> tuple[Config, bool]:
     """Return the profile and whether setup is creating it rather than loading it."""
     return _load_config(config_path or get_config_path(), Config.for_new_profile)
 
 
-def _load_config(path: Path, if_missing: Callable[[], Config]) -> tuple[Config, bool]:
+def _load_config(path: Path, if_missing: Callable[[], Config] | None) -> tuple[Config, bool]:
     try:
         stat = path.stat()
         cache_key = (
@@ -75,7 +80,13 @@ def _load_config(path: Path, if_missing: Callable[[], Config]) -> tuple[Config, 
             return clone, False
         with path.open(encoding="utf-8") as handle:
             data = json.load(handle)
-    except FileNotFoundError:
+    except FileNotFoundError as exc:
+        if if_missing is None:
+            raise ConfigLoadError(
+                path,
+                kind="io_error",
+                summary="Configuration file is missing.",
+            ) from exc
         try:
             config = if_missing()
         except SettingsError as exc:

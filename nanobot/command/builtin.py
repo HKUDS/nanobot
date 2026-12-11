@@ -133,10 +133,26 @@ async def cmd_status(ctx: CommandContext) -> OutboundMessage:
     ))
 
 
+def _is_non_persistent_session(ctx: CommandContext) -> bool:
+    if ctx.session is not None:
+        return not ctx.session.policy.persist
+    sessions = getattr(ctx.loop, "sessions", None)
+    identity = sessions.state.peek_identity(ctx.key) if sessions is not None else None
+    return identity is not None and not identity.policy.persist
+
+
 async def cmd_new(ctx: CommandContext) -> OutboundMessage:
     """Stop active task and start a fresh session."""
+    if _is_non_persistent_session(ctx):
+        ctx.record_exchange = False
+        return command_reply(
+            ctx.msg,
+            "/new",
+            "`/new` isn't available in a temporary session. Use a persistent session to reset conversation history.",
+        )
     loop = ctx.loop
     await loop._cancel_active_tasks(ctx.key)  # pyright: ignore[reportPrivateUsage]
+    loop.auto_compact.discard_summary(ctx.key)
     loop.discard_session_file_state(ctx.key)
     session = ctx.session or await loop.sessions.state.get_replay(ctx.key)
     snapshot = list(session.messages)
@@ -169,6 +185,13 @@ async def cmd_new(ctx: CommandContext) -> OutboundMessage:
 
 async def cmd_compact(ctx: CommandContext) -> OutboundMessage | None:
     """Compact the current session without resetting the conversation."""
+    if _is_non_persistent_session(ctx):
+        ctx.record_exchange = False
+        return command_reply(
+            ctx.msg,
+            "/compact",
+            "`/compact` isn't available in a temporary session. Use a persistent session to compact conversation history.",
+        )
     loop = ctx.loop
     session = ctx.session or await loop.sessions.state.get_header(ctx.key)
     runtime = ctx.runtime or await loop.runtime_for_session(session)
@@ -225,17 +248,25 @@ async def cmd_model(ctx: CommandContext) -> OutboundMessage:
         else:
             parts = [line("model.current", model=runtime.model), line("model.preset", preset=runtime.model_preset or "default"), available]
     else:
-        try:
-            runtime = await loop.set_session_model_preset(ctx.key, name)
-        except UnknownModelPresetError as exc:
-            parts = [line("model.notFound", preset=exc.name), available]
-        except (KeyError, ValueError) as exc:
-            parts = [line("model.failed", error=_command_error_message(exc)), "", available]
+        if not ctx.commit_session:
+            ctx.record_exchange = False
+            parts = [
+                "`/model` switching isn't available in an ephemeral run. "
+                "Use a persistent session or pass a model preset directly.",
+                available,
+            ]
         else:
-            switched_preset = runtime.model_preset or "default"
-            parts = [line("model.switched", preset=switched_preset), line("model.scope"),
-                     line("model.name", model=runtime.model), line("model.window", tokens=runtime.context_window_tokens),
-                     line("model.max", tokens=runtime.generation.max_tokens)]
+            try:
+                runtime = await loop.set_session_model_preset(ctx.key, name)
+            except UnknownModelPresetError as exc:
+                parts = [line("model.notFound", preset=exc.name), available]
+            except (KeyError, ValueError) as exc:
+                parts = [line("model.failed", error=_command_error_message(exc)), "", available]
+            else:
+                switched_preset = runtime.model_preset or "default"
+                parts = [line("model.switched", preset=switched_preset), line("model.scope"),
+                         line("model.name", model=runtime.model), line("model.window", tokens=runtime.context_window_tokens),
+                         line("model.max", tokens=runtime.generation.max_tokens)]
     return command_reply(ctx.msg, "/model", *parts, switched_preset=switched_preset)
 
 
@@ -454,6 +485,13 @@ async def cmd_skill(ctx: CommandContext) -> OutboundMessage:
 
 async def cmd_trigger(ctx: CommandContext) -> OutboundMessage:
     """Create a local trigger bound to the current session."""
+    if _is_non_persistent_session(ctx):
+        ctx.record_exchange = False
+        return command_reply(
+            ctx.msg,
+            "/trigger",
+            "`/trigger` isn't available in a temporary session. Use a persistent session to create triggers.",
+        )
     name = ctx.args.strip()
     if not name:
         return command_reply(ctx.msg, "/trigger", line("trigger.usage"), "", line("palette.trigger.description"))

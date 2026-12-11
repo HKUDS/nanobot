@@ -875,6 +875,102 @@ async def test_sdk_goal_direct_runs_and_ephemeral_restrictions(tmp_path, monkeyp
 
 
 @pytest.mark.asyncio
+async def test_sdk_ephemeral_slash_commands_do_not_mutate_sessions(tmp_path):
+    from nanobot.bus.events import InboundMessage
+    from nanobot.bus.queue import MessageBus
+    from nanobot.config.schema import ModelPresetConfig
+    from nanobot.providers.base import LLMResponse
+    from nanobot.session.model_selection import SessionModelPreset
+    from nanobot.triggers.local_store import LocalTriggerStore
+
+    presets = {
+        "fast": ModelPresetConfig(
+            model="fast-model",
+            max_tokens=4096,
+            context_window_tokens=32_768,
+        ),
+    }
+
+    for existing_session in (False, True):
+        for command in ("/new", "/compact", "/model fast", "/trigger demo"):
+            slug = command.lstrip("/").replace(" ", "_")
+            case_dir = _case_dir(tmp_path, f"eph_cmd_{existing_session}_{slug}")
+            provider = _fake_provider("test-model")
+            provider.aclose = AsyncMock()
+            provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="should not run"))
+            trigger_store = LocalTriggerStore(case_dir)
+            loop = make_agent_loop(
+                bus=MessageBus(),
+                provider=provider,
+                workspace=case_dir,
+                model="test-model",
+                model_presets=presets,
+                local_trigger_store=trigger_store,
+            )
+            bot = Nanobot(loop)
+            key = "sdk:ephemeral-cmd"
+            try:
+                if existing_session:
+                    session = await loop.sessions.state.get(key)
+                    session.add_message("user", "Durable question")
+                    session.add_message("assistant", "Durable answer")
+                    await loop.sessions.state.finish_turn(session)
+                before = loop.sessions.read_session_file(key)
+
+                result = await bot.run(command, session_key=key, ephemeral=True)
+                await asyncio.gather(*list(loop._background_tasks), return_exceptions=True)
+
+                assert result.content
+                provider.chat_stream_with_retry.assert_not_awaited()
+                assert loop.sessions.read_session_file(key) == before
+                assert loop.context.memory.read_unprocessed_history(0) == []
+                assert trigger_store.list_triggers(include_disabled=True) == []
+                current = await loop.sessions.state.read(key)
+                if existing_session:
+                    assert current is not None and current.policy.persist
+                    assert [row["content"] for row in current.messages] == [
+                        "Durable question",
+                        "Durable answer",
+                    ]
+                    assert SessionModelPreset.from_metadata(current.metadata).base_preset is None
+                else:
+                    assert current is None
+            finally:
+                await bot.aclose()
+
+    # Registered WebUI Temporary Chat still allows in-memory /model switching without touching SQLite.
+    temp_dir = _case_dir(tmp_path, "temp_chat_model_switch")
+    provider = _fake_provider("test-model")
+    provider.aclose = AsyncMock()
+    loop = make_agent_loop(
+        bus=MessageBus(),
+        provider=provider,
+        workspace=temp_dir,
+        model="test-model",
+        model_presets=presets,
+    )
+    try:
+        temp_key = "websocket:temp-model-chat"
+        await loop.sessions.state.register_transient(temp_key)
+        msg = InboundMessage(
+            channel="websocket",
+            sender_id="user",
+            chat_id="temp-model-chat",
+            content="/model fast",
+            metadata={"webui": True},
+        )
+        reply = await loop._process_message(msg)
+        assert reply is not None
+        assert getattr(reply.event, "switched_preset", None) == "fast"
+        assert loop.sessions.list_sessions() == []
+        cached = await loop.sessions.state.read_header(temp_key)
+        assert cached is not None and cached.policy.persist is False
+        assert SessionModelPreset.from_metadata(cached.metadata).base_preset == "fast"
+    finally:
+        await loop.aclose()
+
+
+@pytest.mark.asyncio
 async def test_sdk_goal_tool_cannot_write_after_session_generation_changes(tmp_path):
     from nanobot.agent.hook import AgentHook
     from nanobot.bus.queue import MessageBus

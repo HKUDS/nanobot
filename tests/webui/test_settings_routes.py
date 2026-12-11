@@ -21,6 +21,7 @@ from nanobot.config.schema import MCPServerConfig
 from nanobot.runtime_admission import RuntimeBusyError
 from nanobot.webui.http_utils import http_json_response
 from nanobot.webui.mcp_presets_api import custom_mcp_action
+from nanobot.webui.settings_apply import SettingsApplyState
 from nanobot.webui.settings_contracts import MutationParams
 from nanobot.webui.settings_routes import _SETTINGS_ROUTES, WebUISettingsRouter
 from nanobot.webui.settings_services import WebUISettingsServices
@@ -30,6 +31,7 @@ def _router(
     *,
     authorized: bool = True,
     config_path: Path | None = None,
+    apply_state: SettingsApplyState | None = None,
     mcp_runtime_snapshot: Callable[[], MCPRuntimeSnapshot] | None = None,
     mcp_reload: Callable[[], Awaitable[dict[str, object]]] | None = None,
     mcp_apply_proxy: Callable[[str, str], None] | None = None,
@@ -40,6 +42,7 @@ def _router(
     return WebUISettingsRouter(
         settings=WebUISettingsServices.create(
             config_path or get_config_path(),
+            apply_state=apply_state,
             rename_model_preset=rename_model_preset,
             refresh_runtime_config=refresh_runtime_config,
         ),
@@ -1253,4 +1256,33 @@ async def test_model_probe_route_enforces_ws_and_dispatches_probe(
     )
     assert probe_res.status_code == 200
     assert probe_res.result == {"status": "ok", "message": "hello", "elapsed_seconds": 0.4}
+
+
+@pytest.mark.asyncio
+async def test_delete_dream_override_model_preset_updates_live_settings_store(
+    tmp_path: Path,
+) -> None:
+    from nanobot.config.live_settings import SettingsStore
+    from nanobot.config.loader import load_config, save_config
+    from nanobot.config.schema import Config, ModelPresetConfig
+    from nanobot.webui.settings_apply import SettingsApplyState
+
+    cfg_path = tmp_path / "config.json"
+    cfg = Config()
+    cfg.model_presets["dream-fast"] = ModelPresetConfig(model="openai/gpt-4.1-mini")
+    cfg.agents.defaults.dream.model_override = "dream-fast"
+    save_config(cfg, cfg_path)
+
+    store = SettingsStore.from_defaults(cfg.agents.defaults)
+    assert store.current.dream_model_preset == "dream-fast"
+    apply_state = SettingsApplyState(load_config(cfg_path), store.apply_config)
+    router = _router(config_path=cfg_path, apply_state=apply_state)
+
+    response = await _mutate(
+        router,
+        _mutation_request("/api/settings/model-configurations/delete", {"name": "dream-fast"}),
+    )
+    assert response.status_code == 200, response
+    assert load_config(cfg_path).agents.defaults.dream.model_override is None
+    assert store.current.dream_model_preset is None
 

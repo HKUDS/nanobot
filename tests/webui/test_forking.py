@@ -125,3 +125,16 @@ async def test_fork_copies_prefix_and_boundary_in_the_session_transaction(histor
 async def test_fork_missing_source_leaves_no_partial_session(history):
     assert await forking.create_webui_chat_fork(history.sessions, source_chat_id="missing", before_user_index=1) is None
     assert await history.sessions.state.list_sessions() == []
+
+
+async def test_fork_rejects_non_persistent_transient_session(history):
+    sessions = history.sessions
+    transient = await sessions.state.register_transient("websocket:temp-1")
+    transient.add_message("user", "private prompt")
+    transient.add_message("assistant", "private reply")
+    await sessions.state.finish_turn(transient)
+
+    result = await forking.create_webui_chat_fork(sessions, source_chat_id="temp-1", before_user_index=1)
+    assert result is None
+    assert sessions.list_sessions() == []
+    assert await sessions.state.list_sessions() == []

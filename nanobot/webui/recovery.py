@@ -119,7 +119,16 @@ class RecoveryCoordinator:
         """Reject stale queued recoveries and let new user input supersede them."""
         recovery_id = message.metadata.get(RECOVERY_INBOUND_METADATA_KEY)
         if isinstance(recovery_id, str):
-            session = await self.sessions.state.get_header(message.session_key)
+            session = await self.sessions.state.read_header(message.session_key)
+            if (
+                session is None
+                or not session.policy.persist
+                or (
+                    message.session_generation is not None
+                    and session.generation != message.session_generation
+                )
+            ):
+                return False
             state = recovery_state_from_metadata(session.metadata)
             return bool(
                 state
@@ -133,13 +142,31 @@ class RecoveryCoordinator:
             chat_id = webui_chat_id(message.session_key)
         if chat_id is None:
             return True
-        session = await self.sessions.state.get_header(message.session_key)
+        session = await self.sessions.state.read_header(message.session_key)
+        if (
+            session is None
+            or not session.policy.persist
+            or (
+                message.session_generation is not None
+                and session.generation != message.session_generation
+            )
+        ):
+            return True
         state = recovery_state_from_metadata(session.metadata)
         if state and state["status"] in {"resuming", "awaiting_user", "failed"}:
             await self._cancel_active_recovery(message.session_key)
             # Cancellation may have committed the checkpoint or completed the
             # recovery. Classify a fresh owner draft after that handoff.
-            session = await self.sessions.state.get_replay(message.session_key)
+            session = await self.sessions.state.read_replay(message.session_key)
+            if (
+                session is None
+                or not session.policy.persist
+                or (
+                    message.session_generation is not None
+                    and session.generation != message.session_generation
+                )
+            ):
+                return True
             state = recovery_state_from_metadata(session.metadata)
             if not state or state["status"] not in {"resuming", "awaiting_user", "failed"}:
                 return True
@@ -164,17 +191,30 @@ class RecoveryCoordinator:
         failure_provider: str | None = None,
         failure_model: str | None = None,
         failure_detail: str | None = None,
+        session_generation: str | None = None,
     ) -> None:
         """Offer explicit continuation of committed model failures or resolve recovery."""
         chat_id = webui_chat_id(session_key)
         if chat_id is None:
             return
         if failure_kind != "model":
-            header = await self.sessions.state.get_header(session_key)
+            header = await self.sessions.state.read_header(session_key)
+            if (
+                header is None
+                or not header.policy.persist
+                or (session_generation is not None and header.generation != session_generation)
+            ):
+                return
             state = recovery_state_from_metadata(header.metadata)
             if not state or state["status"] != "resuming":
                 return
-        session = await self.sessions.state.get_replay(session_key)
+        session = await self.sessions.state.read_replay(session_key)
+        if (
+            session is None
+            or not session.policy.persist
+            or (session_generation is not None and session.generation != session_generation)
+        ):
+            return
         state = recovery_state_from_metadata(session.metadata)
         if failure_kind == "model":
             # The turn has already saved its transcript and tool results. Use
@@ -225,7 +265,9 @@ class RecoveryCoordinator:
             raise RecoveryActionError("missing chat_id")
         if not isinstance(recovery_id, str) or not recovery_id:
             raise RecoveryActionError("missing recovery_id")
-        session = await self.sessions.state.get_replay(webui_session_key(chat_id))
+        session = await self.sessions.state.read_replay(webui_session_key(chat_id))
+        if session is None or not session.policy.persist:
+            raise RecoveryActionError("recovery state is stale", status=409)
         state = recovery_state_from_metadata(session.metadata)
         if not state or state["recovery_id"] != recovery_id:
             raise RecoveryActionError("recovery state is stale", status=409)

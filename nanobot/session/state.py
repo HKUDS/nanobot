@@ -1195,7 +1195,7 @@ class SessionState:
         def commit() -> Session | None:
             def write() -> Session | None:
                 source = self._load(source_key)
-                if source is None:
+                if source is None or not source.policy.persist:
                     return None
                 target = fork_session(
                     source, target_key, before_user_index, exclude_metadata=frozenset(self._generation_exclusions),

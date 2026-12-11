@@ -456,6 +456,16 @@ class WebUICommandRouter:
             )
             return
         if command_type == "fork_chat":
+            if connection not in self._webui_connections:
+                await self.send_webui_protocol_error(connection, "access_denied", **request_fields)
+                return
+            source_chat_id = envelope.get("source_chat_id")
+            if is_valid_webui_chat_id(source_chat_id):
+                try:
+                    self._temporary_chats.validate_fork(source_chat_id)
+                except TemporaryChatError as exc:
+                    await self.send_webui_protocol_error(connection, exc.detail, **request_fields)
+                    return
             await handle_webui_fork_chat(self, connection, envelope, **request_fields)
             return
         if command_type == "discard_temporary_chat":

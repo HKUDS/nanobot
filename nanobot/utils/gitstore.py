@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, cast
 from loguru import logger
 
 from nanobot.config.paths import DREAM_CURSOR_PATH
+from nanobot.utils.atomic_file import atomic_write_bytes, atomic_write_text
 
 if TYPE_CHECKING:
     from dulwich.objects import Blob, Commit, ObjectID, Tree
@@ -644,15 +645,13 @@ class GitStore:
                     content = self._read_blob_from_tree(repo, tree, filepath)
                     if content is not None:
                         dest = self._workspace / filepath
-                        dest.parent.mkdir(parents=True, exist_ok=True)
-                        dest.write_text(content, encoding="utf-8")
+                        atomic_write_text(dest, content)
                         restored.append(filepath)
                 for filepath in current_pages - target_pages.keys():
                     self._directory_path(filepath).unlink()
                 for filepath, blob_id in target_pages.items():
                     dest = self._directory_path(filepath)
-                    dest.parent.mkdir(parents=True, exist_ok=True)
-                    dest.write_bytes(cast("Blob", repo[blob_id]).data)
+                    atomic_write_bytes(dest, cast("Blob", repo[blob_id]).data)
 
             if not restored and not self._tracked_dirs:
                 return None

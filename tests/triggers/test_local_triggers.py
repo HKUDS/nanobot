@@ -699,3 +699,71 @@ def test_local_trigger_types_from_dict_coercion_and_null_defaults() -> None:
         }
     )
     assert null_history.run_history == []
+
+
+@pytest.mark.asyncio
+async def test_corrupt_and_transient_trigger_store_errors_preserve_store_and_deliveries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from nanobot.triggers.local_runner import _run_delivery
+    from nanobot.triggers.local_store import TriggerStoreError
+
+    # 1. Corrupt store stays quarantined across repeated reads and does not drop queued deliveries.
+    corrupt_dir = tmp_path / "corrupt"
+    corrupt_dir.mkdir()
+    store = LocalTriggerStore(corrupt_dir)
+    trigger = store.create(
+        name="Watch build",
+        channel="websocket",
+        chat_id="chat-1",
+        session_key="websocket:chat-1",
+    )
+    store.enqueue(trigger.id, "build finished")
+    claimed = store.claim_deliveries()
+    assert len(claimed) == 1
+
+    store.store_path.write_text("{corrupt json", encoding="utf-8")
+    with pytest.raises(TriggerStoreError):
+        store.get(trigger.id)
+    # Second call must still raise TriggerStoreError instead of treating missing file as empty.
+    with pytest.raises(TriggerStoreError):
+        store.get(trigger.id)
+
+    await _run_delivery(
+        store,
+        claimed[0],
+        submit_turn=AsyncMock(),
+        is_channel_enabled=_channel_is_enabled,
+    )
+    # Delivery must be re-queued for retry, never permanently dropped as "trigger not found".
+    assert len(list(store.inbox_dir.glob("*.json"))) == 1
+
+    # 2. Transient PermissionError must not rename triggers.json to .corrupt-*.
+    transient_dir = tmp_path / "transient"
+    transient_dir.mkdir()
+    transient_store = LocalTriggerStore(transient_dir)
+    kept = transient_store.create(
+        name="Keep me",
+        channel="websocket",
+        chat_id="chat-2",
+        session_key="websocket:chat-2",
+    )
+    orig_read = transient_store._read_store_bytes
+    injected = False
+
+    def flaky_read():
+        nonlocal injected
+        if not injected:
+            injected = True
+            raise PermissionError("transient sharing violation")
+        return orig_read()
+
+    with monkeypatch.context() as mp:
+        mp.setattr(transient_store, "_read_store_bytes", flaky_read)
+        with pytest.raises(PermissionError, match="transient sharing violation"):
+            transient_store.get(kept.id)
+
+    assert transient_store.store_path.exists()
+    assert list(transient_store.root.glob("triggers.json.corrupt-*")) == []
+    reloaded = transient_store.get(kept.id)
+    assert reloaded is not None and reloaded.name == "Keep me"

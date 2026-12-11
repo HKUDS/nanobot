@@ -789,6 +789,37 @@ def test_update_and_delete_model_configuration_lifecycle(
         assert "spare" not in load_config(config_path).model_presets
         assert load_config(config_path).agents.defaults.fallback_models == ["primary"]
 
+    # Delete clears dream.model_override instead of writing schema-invalid config.json
+    with monkeypatch.context() as mp:
+        config = Config()
+        config.model_presets = {
+            "dream-fast": ModelPresetConfig(model="openai/gpt-4.1-mini"),
+        }
+        config.agents.defaults.dream.model_override = "dream-fast"
+        config_path = _use_config(tmp_path, mp, "delete_dream_preset", config)
+
+        payload = delete_model_configuration({"name": ["dream-fast"]}, config_path=config_path)
+        assert {row["name"] for row in payload["model_presets"]} == {"default"}
+        reloaded = load_config(config_path)
+        assert "dream-fast" not in reloaded.model_presets
+        assert reloaded.agents.defaults.dream.model_override is None
+
+    # _save_settings_config strips input values and Pydantic URLs on validation failure
+    with monkeypatch.context() as mp:
+        from nanobot.webui.settings_api import _save_settings_config
+
+        config = Config()
+        config.providers.openai.api_key = "sk-top-secret-do-not-leak"
+        config.agents.defaults.dream.model_override = "missing-preset"
+        config_path = _use_config(tmp_path, mp, "validation_error_redaction", Config())
+        with pytest.raises(WebUISettingsError) as invalid:
+            _save_settings_config(config, config_path)
+        detail = str(invalid.value)
+        assert "sk-top-secret-do-not-leak" not in detail
+        assert "input_value" not in detail
+        assert "errors.pydantic.dev" not in detail
+        assert "missing-preset" in detail
+
 
 def test_model_call_order_and_legacy_migration(
     tmp_path: Path,

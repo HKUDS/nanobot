@@ -84,6 +84,7 @@ class SessionClient:
     async def clear(self, session_key: str) -> SessionSnapshot:
         """Reset state and invalidate results from an older execution."""
         await self._state.reset(session_key)
+        self._loop.auto_compact.discard_summary(session_key)
         self._loop.discard_session_file_state(session_key)
         return snapshot_from_session(await self._state.get(session_key))
 

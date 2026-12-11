@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import threading
 import weakref
@@ -31,6 +32,7 @@ from nanobot.utils.cancellation import shield_and_drain
 from nanobot.utils.gitstore import MEMORY_CONTENT_PATHS, MEMORY_WIKI_PATH, GitStore
 from nanobot.utils.helpers import (
     atomic_write_lines,
+    atomic_write_text,
     build_assistant_message,
     ensure_dir,
     estimate_prompt_tokens_chain,
@@ -79,7 +81,7 @@ class MemoryStore:
         self._malformed_entry_logged = False
         self._oversize_logged = False
         self._dream_prompt_oversize_logged = False
-        self._append_lock = threading.Lock()
+        self._append_lock = threading.RLock()
         self.dream_lock = asyncio.Lock()
         self._git = GitStore.for_memory(workspace)
         self._maybe_migrate_legacy_history()
@@ -121,10 +123,10 @@ class MemoryStore:
             if entries:
                 self._write_entries(entries)
                 last_cursor = entries[-1]["cursor"]
-                self._cursor_file.write_text(str(last_cursor), encoding="utf-8")
+                atomic_write_text(self._cursor_file, str(last_cursor))
                 # Default to "already processed" so upgrades do not replay the
                 # user's entire historical archive into Dream on first start.
-                self._dream_cursor_file.write_text(str(last_cursor), encoding="utf-8")
+                atomic_write_text(self._dream_cursor_file, str(last_cursor))
 
             backup_path = self._next_legacy_backup_path()
             self.legacy_history_file.replace(backup_path)
@@ -222,7 +224,7 @@ class MemoryStore:
         return self.read_file(self.memory_file)
 
     def write_memory(self, content: str) -> None:
-        self.memory_file.write_text(content, encoding="utf-8")
+        atomic_write_text(self.memory_file, content)
 
 
     def _normalize_history_entry(
@@ -282,9 +284,19 @@ class MemoryStore:
             record = {"cursor": cursor, "timestamp": ts, "content": content}
             if session_key:
                 record["session_key"] = session_key
-            with open(self.history_file, "a", encoding="utf-8") as f:
-                f.write(json.dumps(record, ensure_ascii=False) + "\n")
-            self._cursor_file.write_text(str(cursor), encoding="utf-8")
+            payload = (json.dumps(record, ensure_ascii=False) + "\n").encode("utf-8")
+            with open(self.history_file, "ab+") as f:
+                f.seek(0, os.SEEK_END)
+                size = f.tell()
+                if size > 0:
+                    f.seek(size - 1)
+                    if f.read(1) != b"\n":
+                        payload = b"\n" + payload
+                    f.seek(0, os.SEEK_END)
+                f.write(payload)
+                f.flush()
+                os.fsync(f.fileno())
+            atomic_write_text(self._cursor_file, str(cursor))
         return cursor
 
     @staticmethod
@@ -344,69 +356,73 @@ class MemoryStore:
 
     def _next_cursor(self) -> int:
         cursor_counter = self._read_cursor_counter()
+        dream_cursor = max(self.get_last_dream_cursor(), 0)
+        floor = max(cursor_counter or 0, dream_cursor)
         last = self._read_last_entry() or {}
         last_cursor = self._valid_cursor(last.get("cursor"))
-        if cursor_counter is not None:
-            if last_cursor is not None:
-                return max(cursor_counter, last_cursor) + 1
-            max_history_cursor = max((c for _, _, c in self._iter_valid_entries()), default=0)
-            return max(cursor_counter, max_history_cursor) + 1
-
         # Fast path: trust the tail when intact.  Otherwise scan the whole
         # file and take ``max`` — that stays correct even if the monotonic
         # invariant was broken by external writes.
         if last_cursor is not None:
-            return last_cursor + 1
-        return max((c for _, _, c in self._iter_valid_entries()), default=0) + 1
+            return max(floor, last_cursor) + 1
+        max_history_cursor = max((c for _, _, c in self._iter_valid_entries()), default=0)
+        return max(floor, max_history_cursor) + 1
 
     def read_unprocessed_history(self, since_cursor: int) -> list[dict[str, Any]]:
         """Return history entries with a valid cursor > *since_cursor*."""
-        return [e for _, e, c in self._iter_valid_entries() if c > since_cursor]
+        with self._append_lock:
+            return [e for _, e, c in self._iter_valid_entries() if c > since_cursor]
 
     def compact_history(self) -> None:
         """Drop oldest processed entries without discarding pending Dream input."""
         if self.max_history_entries <= 0:
             return
-        entries = self._read_entries()
-        if len(entries) <= self.max_history_entries:
-            return
-        last_dream_cursor = self.get_last_dream_cursor()
-        first_unprocessed = next(
-            (
-                index
-                for index, entry in enumerate(entries)
-                if (
-                    (cursor := self._valid_cursor(entry.get("cursor"))) is not None
-                    and cursor > last_dream_cursor
-                )
-            ),
-            len(entries),
-        )
-        keep_from = min(len(entries) - self.max_history_entries, first_unprocessed)
-        kept = entries[keep_from:]
-        if len(kept) > self.max_history_entries:
-            logger.warning(
-                "History compaction retained {} unprocessed entries beyond the configured "
-                "limit of {}",
-                len(kept),
-                self.max_history_entries,
+        with self._append_lock:
+            entries = self._read_entries()
+            if len(entries) <= self.max_history_entries:
+                return
+            last_dream_cursor = self.get_last_dream_cursor()
+            first_unprocessed = next(
+                (
+                    index
+                    for index, entry in enumerate(entries)
+                    if (
+                        (cursor := self._valid_cursor(entry.get("cursor"))) is not None
+                        and cursor > last_dream_cursor
+                    )
+                ),
+                len(entries),
             )
-        self._write_entries(kept)
+            keep_from = min(len(entries) - self.max_history_entries, first_unprocessed)
+            kept = entries[keep_from:]
+            if len(kept) > self.max_history_entries:
+                logger.warning(
+                    "History compaction retained {} unprocessed entries beyond the configured "
+                    "limit of {}",
+                    len(kept),
+                    self.max_history_entries,
+                )
+            self._write_entries(kept)
 
 
     def _iter_entries(self) -> Iterator[tuple[range, dict[str, Any]]]:
         with suppress(FileNotFoundError):
-            with open(self.history_file, "r", encoding="utf-8") as f:
+            with open(self.history_file, "rb") as f:
                 line_number = 1
-                for line in f:
+                for raw_line in f:
+                    try:
+                        line = raw_line.decode("utf-8")
+                    except UnicodeDecodeError:
+                        line_number += 1
+                        continue
                     # Match read_file's splitlines, including Unicode separators
                     # that JSON leaves unescaped inside string values.
-                    lines = range(line_number, line_number + len(line.splitlines()))
+                    lines = range(line_number, line_number + max(1, len(line.splitlines())))
                     line_number = lines.stop
-                    line = line.strip()
-                    if line:
+                    stripped = line.strip()
+                    if stripped:
                         try:
-                            parsed: object = json.loads(line)
+                            parsed: object = json.loads(stripped)
                         except json.JSONDecodeError:
                             continue
                         if isinstance(parsed, dict):
@@ -447,10 +463,11 @@ class MemoryStore:
         return 0
 
     def set_last_dream_cursor(self, cursor: int) -> None:
-        self._dream_cursor_file.write_text(str(cursor), encoding="utf-8")
+        atomic_write_text(self._dream_cursor_file, str(cursor))
 
     def get_latest_cursor(self) -> int:
-        return max(self._next_cursor() - 1, 0)
+        with self._append_lock:
+            return max(self._next_cursor() - 1, 0)
 
     @property
     def dream_prompt_file(self) -> Path:
@@ -1233,8 +1250,9 @@ class Consolidator:
         """Replace archived history with a summary checkpoint."""
         lock = self.get_lock(session_key)
         async with lock:
-            await self.sessions.state.discard(session_key)
-            session = await self.sessions.state.get_replay(session_key)
+            session = await self.sessions.state.read_replay(session_key)
+            if session is None or not session.policy.persist:
+                return ""
 
             messages_to_archive = session.replay_messages()
             has_new_messages = any(

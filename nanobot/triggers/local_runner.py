@@ -94,9 +94,15 @@ async def _run_delivery(
         _write_delivery_run_record(
             store, delivery, status="retrying" if retried else "error", error=error,
         )
-        store.record_delivery(
-            delivery.trigger_id, status="error", error=error, run_at_ms=delivery.created_at_ms,
-        )
+        try:
+            store.record_delivery(
+                delivery.trigger_id, status="error", error=error, run_at_ms=delivery.created_at_ms,
+            )
+        except Exception:
+            logger.exception(
+                "Trigger: failed to record delivery error for {}",
+                delivery.trigger_id,
+            )
         logger.exception(
             "Trigger: failed delivery {} for {}{}", delivery.id, delivery.trigger_id,
             "; queued retry" if retried else "; moved to failed queue",

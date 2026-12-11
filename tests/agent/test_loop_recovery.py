@@ -14,6 +14,7 @@ from nanobot.agent.session_inbox import SessionInboxes
 from nanobot.agent.turn_delivery import TurnDeliveryFactory
 from nanobot.bus.events import InboundMessage, OutboundMessage
 from nanobot.bus.queue import MessageBus
+from nanobot.bus.runtime_events import RuntimeEventContext, TurnCompleted
 from nanobot.providers.base import GenerationSettings, LLMProvider, LLMResponse, ToolCallRequest
 from nanobot.providers.openai_compat_provider import OpenAICompatProvider
 from nanobot.runtime_context import public_history_message
@@ -26,7 +27,7 @@ from nanobot.session.recovery import (
 )
 from nanobot.session.turn_continuation import INTERNAL_CONTINUATION_META
 from nanobot.session.webui_turns import WebuiTurnCoordinator, WebuiTurnRoutePolicy
-from nanobot.webui.recovery import RecoveryCoordinator
+from nanobot.webui.recovery import RecoveryActionError, RecoveryCoordinator
 from nanobot.webui.transcript import WebUITranscriptRecorder
 
 
@@ -693,3 +694,93 @@ def test_persisted_automation_input_blocks_prior_prompt_attribution(tmp_path: Pa
     assert all("_hidden_history" not in row for row in public)
     wire = OpenAICompatProvider._sanitize_messages(OpenAICompatProvider(api_key="test"), replay, model="test-model")
     assert all("_hidden_history" not in row and AUTOMATION_HISTORY_META not in row for row in wire)
+
+
+@pytest.mark.asyncio
+async def test_recovery_and_turn_end_do_not_resurrect_deleted_or_transient_sessions(
+    tmp_path: Path,
+) -> None:
+    # 1. Stale handle_action must reject with 409 without creating a SQLite row.
+    bus = MessageBus()
+    sessions = SessionManager(tmp_path / "action")
+    recovery = RecoveryCoordinator(sessions, bus)
+    try:
+        with pytest.raises(RecoveryActionError) as exc_info:
+            await recovery.handle_action("dismiss", {"chat_id": "nonexistent-or-deleted", "recovery_id": "stale"})
+        assert exc_info.value.status == 409
+        assert await sessions.state.read_header("websocket:nonexistent-or-deleted") is None
+        assert sessions.list_sessions() == []
+    finally:
+        await sessions.state.aclose()
+
+    # 2. Queued message for a discarded Temporary Chat must not be resurrected by admit().
+    provider = MagicMock(aclose=AsyncMock())
+    provider.get_default_model.return_value = "test-model"
+    provider.generation = GenerationSettings()
+    provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="unexpected"))
+    loop, recovery_admit = _recovery_loop(tmp_path / "admit", provider)
+    try:
+        transient = await loop.sessions.state.register_transient("websocket:temp-1")
+        gen = transient.generation
+        await loop.sessions.state.discard("websocket:temp-1")
+        queued = InboundMessage(
+            channel="websocket",
+            sender_id="user",
+            chat_id="temp-1",
+            content="queued after discard",
+            session_generation=gen,
+            metadata={"webui": True},
+        )
+        await loop._dispatch_one(queued, asyncio.Queue())
+        assert await loop.sessions.state.read_header("websocket:temp-1") is None
+        assert loop.sessions.list_sessions() == []
+        provider.chat_stream_with_retry.assert_not_awaited()
+    finally:
+        await loop.aclose()
+
+    # 3. TurnCompleted for deleted/discarded/live-transient chats must not resurrect or persist recovery metadata.
+    bus3 = MessageBus()
+    sessions3 = SessionManager(tmp_path / "turn_end")
+    recovery3 = RecoveryCoordinator(sessions3, bus3)
+    coordinator = WebuiTurnCoordinator(bus3, sessions3, recovery=recovery3)
+    try:
+        deleted = await sessions3.state.get("websocket:deleted")
+        deleted_gen = deleted.generation
+        await sessions3.state.delete("websocket:deleted")
+
+        discarded = await sessions3.state.register_transient("websocket:temp-2")
+        discarded_gen = discarded.generation
+        await sessions3.state.discard("websocket:temp-2")
+
+        live_temp = await sessions3.state.register_transient("websocket:temp-live")
+        live_temp.add_message("user", "private")
+        await sessions3.state.finish_turn(live_temp)
+
+        for chat_id, key, gen in (
+            ("deleted", "websocket:deleted", deleted_gen),
+            ("temp-2", "websocket:temp-2", discarded_gen),
+            ("temp-live", "websocket:temp-live", live_temp.generation),
+        ):
+            for failure_kind in (None, "model"):
+                event = TurnCompleted(
+                    context=RuntimeEventContext(
+                        session_key=key,
+                        channel="websocket",
+                        chat_id=chat_id,
+                        metadata={"webui": True, "webui_turn_id": f"turn-{chat_id}-{failure_kind}"},
+                        session_generation=gen,
+                    ),
+                    outcome="failed" if failure_kind else "completed",
+                    failure_kind=failure_kind,
+                    failure_error_kind="connection" if failure_kind else None,
+                )
+                await coordinator._handle_turn_completed_event(event)
+
+        assert await sessions3.state.read_header("websocket:deleted") is None
+        assert await sessions3.state.read_header("websocket:temp-2") is None
+        live_after = await sessions3.state.read_header("websocket:temp-live")
+        assert live_after is not None and live_after.policy.persist is False
+        assert RECOVERY_METADATA_KEY not in live_after.metadata
+        assert sessions3.list_sessions() == []
+    finally:
+        await sessions3.state.aclose()

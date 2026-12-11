@@ -14,8 +14,18 @@ from loguru import logger
 
 from nanobot.triggers.invocation import trigger_command
 from nanobot.triggers.local_types import LocalTrigger, TriggerDelivery, TriggerRunRecord
+from nanobot.utils.atomic_file import read_atomic_bytes
 from nanobot.utils.helpers import atomic_write_text, truncate_text
 from nanobot.utils.run_records import write_run_record as write_automation_run_record
+
+_CORRUPT_STORE_ERRORS = (
+    json.JSONDecodeError,
+    UnicodeDecodeError,
+    ValueError,
+    TypeError,
+    KeyError,
+    AttributeError,
+)
 
 _TRIGGER_ID_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 _MAX_RUN_HISTORY = 20
@@ -49,6 +59,7 @@ class LocalTriggerStore:
         self.failed_dir = self.root / "failed"
         self.runs_dir = self.root / "runs"
         self._lock = FileLock(str(self.root / ".lock"))
+        self._quarantined_error: str | None = None
 
     def command_for(self, trigger_id: str) -> str:
         return trigger_command(trigger_id, self.workspace_path, gateway_workspace=self._gateway_workspace)
@@ -319,28 +330,43 @@ class LocalTriggerStore:
         self.failed_dir.mkdir(parents=True, exist_ok=True)
         self.runs_dir.mkdir(parents=True, exist_ok=True)
 
+    def _read_store_bytes(self) -> bytes:
+        return read_atomic_bytes(self.store_path)
+
     def _load_triggers_unlocked(self) -> list[LocalTrigger]:
-        if not self.store_path.exists():
+        try:
+            raw_bytes = self._read_store_bytes()
+        except FileNotFoundError:
+            if self._quarantined_error is not None:
+                raise TriggerStoreError(self._quarantined_error) from None
             return []
         try:
-            data = json.loads(self.store_path.read_text(encoding="utf-8"))
+            data = json.loads(raw_bytes.decode("utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError("trigger store root must be a JSON object")
             store_data = cast(dict[str, Any], data)
-            raw_triggers = cast(list[Any], store_data.get("triggers", []))
-            return [
+            raw_triggers = store_data.get("triggers", [])
+            if not isinstance(raw_triggers, list):
+                raise ValueError("trigger store 'triggers' must be a list")
+            triggers = [
                 LocalTrigger.from_dict(cast(dict[str, Any], raw))
-                for raw in raw_triggers
+                for raw in cast(list[Any], raw_triggers)
                 if isinstance(raw, dict)
             ]
-        except Exception as exc:
+        except _CORRUPT_STORE_ERRORS as exc:
             backup = self.store_path.with_suffix(
                 self.store_path.suffix + f".corrupt-{int(time.time())}"
             )
             with suppress(OSError):
                 os.replace(self.store_path, backup)
-            raise TriggerStoreError(
+            message = (
                 f"trigger store at {self.store_path} could not be loaded and was preserved "
                 "as a .corrupt-<ts> backup"
-            ) from exc
+            )
+            self._quarantined_error = message
+            raise TriggerStoreError(message) from exc
+        self._quarantined_error = None
+        return triggers
 
     def _save_triggers_unlocked(self, triggers: list[LocalTrigger]) -> None:
         payload = {
@@ -348,6 +374,7 @@ class LocalTriggerStore:
             "triggers": [trigger.to_dict() for trigger in triggers],
         }
         self._atomic_write(self.store_path, json.dumps(payload, indent=2, ensure_ascii=False))
+        self._quarantined_error = None
 
     @staticmethod
     def _find_unlocked(

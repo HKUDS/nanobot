@@ -1,6 +1,6 @@
 import asyncio
 import signal
-from collections.abc import Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from contextlib import ExitStack, suppress
 from dataclasses import asdict, replace
 from functools import partial
@@ -60,6 +60,26 @@ from nanobot.webui.sidebar_state import ensure_webui_session_archives
 if TYPE_CHECKING:
     from nanobot.update_profiles import ProfileReceipt
     from nanobot.update_restart import GatewayStartup
+    from nanobot.webui.settings_apply import SettingsApplyState
+
+
+async def _reload_gateway_config_file(
+    *,
+    load_existing: Callable[[], Config],
+    apply_state: SettingsApplyState,
+    reload_image: Callable[[], Awaitable[dict[str, Any]]],
+    invalidate_runtime_config: Callable[[], None],
+) -> bool:
+    """Reload config.json after a file change without clobbering state on transient gaps."""
+    try:
+        await apply_state.file_changed(load_existing, reload_image)
+    except Exception:
+        # An editor may leave an invalid or incomplete file. Keep the running
+        # configuration and the watcher so the next valid save can recover.
+        logger.exception("Could not apply the changed gateway configuration")
+        return False
+    invalidate_runtime_config()
+    return True
 
 __all__ = ["_run_gateway"]
 
@@ -783,10 +803,11 @@ def _run_claimed_gateway(
         )
 
     from nanobot.agent.web_runtime import apply_web_fields
-    from nanobot.config.loader import load_config
+    from nanobot.config.loader import load_config, load_existing_config
     from nanobot.webui.settings_apply import SettingsApplyState
 
     load_saved_config = partial(load_config, Path(config_path))
+    reload_saved_config = partial(load_existing_config, Path(config_path))
     apply_state = SettingsApplyState(
         load_saved_config(), agent.settings_store.apply_config,
         partial(apply_web_fields, active=config, registry=tools, config_path=Path(config_path)),
@@ -821,13 +842,12 @@ def _run_claimed_gateway(
     )
 
     async def _config_file_changed() -> None:
-        agent.invalidate_runtime_config()
-        try:
-            await apply_state.file_changed(load_saved_config, _webui_image_generation_reload)
-        except Exception:
-            # An editor may leave an invalid or incomplete file. Keep the running
-            # configuration and the watcher so the next valid save can recover.
-            logger.exception("Could not apply the changed gateway configuration")
+        await _reload_gateway_config_file(
+            load_existing=reload_saved_config,
+            apply_state=apply_state,
+            reload_image=_webui_image_generation_reload,
+            invalidate_runtime_config=agent.invalidate_runtime_config,
+        )
 
     async def _pick_heartbeat_target() -> tuple[str, str]:
         archived_keys = await ensure_webui_session_archives(session_manager.state)

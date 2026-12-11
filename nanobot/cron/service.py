@@ -1,5 +1,6 @@
 import asyncio
 import json
+import threading
 import time
 import uuid
 from copy import deepcopy
@@ -7,12 +8,13 @@ from dataclasses import asdict, replace
 from datetime import datetime
 from pathlib import Path
 from types import EllipsisType
-from typing import Any, Callable, Coroutine, Literal
+from typing import Any, Callable, Coroutine, Literal, cast
 
 from filelock import FileLock
 from loguru import logger
 
 from nanobot.cron.binding import CronBinding, CronBindingError, binding_revision
+from nanobot.cron.session_delivery import persistable_origin_metadata
 from nanobot.cron.session_turns import is_bound_cron_job
 from nanobot.cron.types import (
     CronJob,
@@ -24,10 +26,19 @@ from nanobot.cron.types import (
     CronStore,
 )
 from nanobot.runtime_admission import RuntimeAdmission
-from nanobot.runtime_context import RUNTIME_CONTEXT_INPUT_META
+from nanobot.utils.atomic_file import read_atomic_bytes
 from nanobot.utils.helpers import atomic_write_text
 from nanobot.utils.run_records import (
     write_run_record as write_automation_run_record,
+)
+
+_CORRUPT_STORE_ERRORS = (
+    json.JSONDecodeError,
+    UnicodeDecodeError,
+    ValueError,
+    TypeError,
+    KeyError,
+    AttributeError,
 )
 
 
@@ -139,18 +150,6 @@ def _disable_malformed_legacy_job(job: CronJob) -> None:
     logger.warning("Cron: disabled malformed legacy job '{}' ({}): {}", job.name, job.id, reason)
 
 
-def _persistable_origin_metadata(metadata: dict[str, Any]) -> dict[str, Any]:
-    snapshot: dict[str, Any] = {}
-    for key, value in metadata.items():
-        if key == RUNTIME_CONTEXT_INPUT_META:
-            continue
-        try:
-            snapshot[key] = json.loads(json.dumps(value, ensure_ascii=False, allow_nan=False))
-        except (TypeError, ValueError, RecursionError):
-            continue
-    return snapshot
-
-
 def _normalize_agent_turn_job(job: CronJob) -> bool:
     """Make routing metadata persistable and migrate legacy user cron payloads.
 
@@ -160,7 +159,8 @@ def _normalize_agent_turn_job(job: CronJob) -> bool:
     a runtime legacy execution path.
     """
     payload = job.payload
-    origin_metadata = _persistable_origin_metadata(payload.origin_metadata)
+    channel = payload.origin_channel or payload.channel
+    origin_metadata = persistable_origin_metadata(channel, payload.origin_metadata)
     changed = origin_metadata != payload.origin_metadata
     payload.origin_metadata = origin_metadata
 
@@ -175,7 +175,9 @@ def _normalize_agent_turn_job(job: CronJob) -> bool:
     payload.origin_channel = payload.origin_channel or payload.channel
     payload.origin_chat_id = payload.origin_chat_id or payload.to
     if not payload.origin_metadata:
-        payload.origin_metadata = _persistable_origin_metadata(payload.channel_meta or {})
+        payload.origin_metadata = persistable_origin_metadata(
+            payload.origin_channel, payload.channel_meta or {},
+        )
 
     payload.deliver = False
     payload.channel = None
@@ -208,12 +210,14 @@ class CronService:
         self._action_path = store_path.parent / "action.jsonl"
         self._run_records_dir = store_path.parent / "runs"
         self._lock = FileLock(str(self._action_path.parent) + ".lock")
+        self._state_lock = threading.RLock()
         self.on_job = on_job
         self._store: CronStore | None = None
         self._timer_task: asyncio.Task[None] | None = None
         self._running = False
         self._active_executions = 0
         self._store_dirty = False
+        self._quarantined_error: str | None = None
         self.max_sleep_ms = max_sleep_ms
 
     def _should_persist_store(self) -> bool:
@@ -254,35 +258,54 @@ class CronService:
             changed = self._enforce_agent_binding(job) or changed
         return changed
 
+    def _read_store_bytes(self) -> bytes:
+        return read_atomic_bytes(self.store_path)
+
     def _load_jobs(self) -> tuple[list[CronJob], int]:
         """A missing store starts empty; an unreadable store needs manual recovery."""
-        jobs: list[CronJob] = []
-        version = 1
-        if self.store_path.exists():
+        try:
+            raw_bytes = self._read_store_bytes()
+        except FileNotFoundError:
+            if self._quarantined_error is not None:
+                raise _UnreadableStoreError(self._quarantined_error) from None
+            return [], 1
+        try:
+            data = json.loads(raw_bytes.decode("utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError("cron store root must be a JSON object")
+            store_data = cast(dict[str, Any], data)
+            raw_version = store_data.get("version", 1)
+            if not isinstance(raw_version, int) or isinstance(raw_version, bool):
+                raise ValueError("cron store 'version' must be an integer")
+            raw_jobs = store_data.get("jobs", [])
+            if not isinstance(raw_jobs, list):
+                raise ValueError("cron store 'jobs' must be a list")
+            jobs: list[CronJob] = []
+            version: int = raw_version
+            for raw in cast(list[Any], raw_jobs):
+                if not isinstance(raw, dict):
+                    raise ValueError("cron store job entry must be a JSON object")
+                job = CronJob.from_store_dict(cast(dict[str, Any], raw))
+                _normalize_agent_turn_job(job)
+                jobs.append(job)
+        except _CORRUPT_STORE_ERRORS as load_error:
+            backup = self.store_path.with_suffix(
+                self.store_path.suffix + f".corrupt-{int(time.time())}"
+            )
             try:
-                data = json.loads(self.store_path.read_text(encoding="utf-8"))
-                jobs = []
-                version = data.get("version", 1)
-                for j in data.get("jobs", []):
-                    job = CronJob.from_store_dict(j)
-                    _normalize_agent_turn_job(job)
-                    jobs.append(job)
-            except Exception as load_error:
-                backup = self.store_path.with_suffix(
-                    self.store_path.suffix + f".corrupt-{int(time.time())}"
-                )
-                try:
-                    self.store_path.rename(backup)
-                except OSError as rename_error:
-                    recovery = f"Backup rename failed ({rename_error}); inspect the original path."
-                else:
-                    recovery = f"Inspect the backup at {backup}."
-                message = (
-                    f"Could not load cron store at {self.store_path} (possibly corrupt). "
-                    f"{recovery} Repair or restore jobs.json manually."
-                )
-                logger.exception(message)
-                raise _UnreadableStoreError(message) from load_error
+                self.store_path.rename(backup)
+            except OSError as rename_error:
+                recovery = f"Backup rename failed ({rename_error}); inspect the original path."
+            else:
+                recovery = f"Inspect the backup at {backup}."
+            message = (
+                f"Could not load cron store at {self.store_path} (possibly corrupt). "
+                f"{recovery} Repair or restore jobs.json manually."
+            )
+            self._quarantined_error = message
+            logger.exception(message)
+            raise _UnreadableStoreError(message) from load_error
+        self._quarantined_error = None
         return jobs, version
 
     def _merge_action(self, store: CronStore) -> None:
@@ -305,12 +328,16 @@ class CronService:
             if isinstance(job_id, str) and job_id:
                 jobs_map.pop(job_id, None)
 
-        with self._lock:
+        with self._state_lock, self._lock:
+            if not self._action_path.exists():
+                return
             with open(self._action_path, "r", encoding="utf-8") as f:
                 changed = False
                 for line in f:
                     try:
                         line = line.strip()
+                        if not line:
+                            continue
                         action = json.loads(line)
                         if "action" not in action:
                             continue
@@ -325,8 +352,12 @@ class CronService:
             store.jobs = list(jobs_map.values())
             if self._should_persist_store() and changed:
                 # Keep accepted actions recoverable until the merged snapshot is durable.
-                self._save_store()
-                self._action_path.write_text("", encoding="utf-8")
+                # Do not mark self._store_dirty here: no job side effects occurred and
+                # action.jsonl has not been cleared, so a failed write leaves disk state
+                # intact for retry on the next load.
+                self._write_store(store)
+                self._quarantined_error = None
+                self._atomic_write(self._action_path, "")
         return
 
     def _load_store(self, *, reload_during_execution: bool = False) -> CronStore:
@@ -334,32 +365,36 @@ class CronService:
         # Never replace state that a previous save failed to persist.  Reloading
         # the older on-disk snapshot here could make an already executed job due
         # again and repeat its side effect.
-        if self._store_dirty and self._store:
-            return self._store
-        if self._active_executions > 0 and self._store and not reload_during_execution:
-            return self._store
-        try:
-            jobs, version = self._load_jobs()
-        except _UnreadableStoreError:
-            if self._store is None:
-                raise
-            return self._store
-        self._store = CronStore(version=version, jobs=jobs)
-        self._merge_action(self._store)
-        if self._enforce_store_agent_bindings() and self._should_persist_store():
-            self._save_store()
+        with self._state_lock:
+            if self._store_dirty and self._store:
+                return self._store
+            if self._active_executions > 0 and self._store and not reload_during_execution:
+                return self._store
+            try:
+                jobs, version = self._load_jobs()
+            except _UnreadableStoreError:
+                if self._store is None:
+                    raise
+                self._store_dirty = True
+                return self._store
+            store = CronStore(version=version, jobs=jobs)
+            self._merge_action(store)
+            self._store = store
+            if self._enforce_store_agent_bindings() and self._should_persist_store():
+                self._save_store()
 
-        return self._store
+            return self._store
 
     def _save_store(self) -> None:
-        if not self._store:
-            return
-
-        # Set this before serialization/write so every exceptional exit keeps
-        # the in-memory snapshot authoritative until a later save succeeds.
-        self._store_dirty = True
-        self._write_store(self._store)
-        self._store_dirty = False
+        with self._state_lock:
+            if not self._store:
+                return
+            # Set this before serialization/write so every exceptional exit keeps
+            # the in-memory snapshot authoritative until a later save succeeds.
+            self._store_dirty = True
+            self._write_store(self._store)
+            self._store_dirty = False
+            self._quarantined_error = None
 
     def _write_store(self, store: CronStore) -> None:
         self.store_path.parent.mkdir(parents=True, exist_ok=True)
@@ -382,23 +417,26 @@ class CronService:
 
     async def start(self) -> None:
         """Start the cron service."""
-        self._running = True
-        try:
-            self._load_store()
-        except _UnreadableStoreError:
-            self._running = False
-            raise
-        self._recompute_next_runs()
-        self._save_store()
-        self._arm_timer()
-        logger.info("Cron service started with {} jobs", len(self._store.jobs if self._store else []))
+        with self._state_lock:
+            self._running = True
+            try:
+                self._load_store()
+            except _UnreadableStoreError:
+                self._running = False
+                raise
+            self._recompute_next_runs()
+            self._save_store()
+            self._arm_timer()
+            count = len(self._store.jobs if self._store else [])
+        logger.info("Cron service started with {} jobs", count)
 
     def stop(self) -> None:
         """Stop the cron service."""
-        self._running = False
-        if self._timer_task:
-            self._timer_task.cancel()
-            self._timer_task = None
+        with self._state_lock:
+            self._running = False
+            if self._timer_task:
+                self._timer_task.cancel()
+                self._timer_task = None
 
     def _recompute_next_runs(self) -> None:
         if not self._store:
@@ -453,38 +491,42 @@ class CronService:
             await self._run_timer()
 
     async def _run_timer(self) -> None:
-        reload_store = self._active_executions == 0
-        self._active_executions += 1
+        with self._state_lock:
+            reload_store = self._active_executions == 0
+            self._active_executions += 1
         try:
             # A prior tick may have completed external side effects but failed
             # to persist their advanced schedule.  Persist that exact snapshot
             # before reloading or executing anything else; otherwise the older
             # disk state can replay the same job.
-            if self._store_dirty:
-                self._save_store()
-                return
+            with self._state_lock:
+                if self._store_dirty and self._store:
+                    self._save_store()
+                    return
 
-            store = self._load_store(reload_during_execution=reload_store)
+                store = self._load_store(reload_during_execution=reload_store)
 
-            now = _now_ms()
-            due_jobs = [
-                j for j in store.jobs
-                if j.enabled and j.state.next_run_at_ms and now >= j.state.next_run_at_ms
-            ]
+                now = _now_ms()
+                due_ids = [
+                    j.id for j in store.jobs
+                    if j.enabled and j.state.next_run_at_ms and now >= j.state.next_run_at_ms
+                ]
 
-            for candidate in due_jobs:
+            for job_id in due_ids:
                 # Earlier callbacks may delete, disable, or reschedule later jobs.
-                job = self.get_job(candidate.id)
-                if (
-                    job is None
-                    or not job.enabled
-                    or not job.state.next_run_at_ms
-                    or job.state.next_run_at_ms > _now_ms()
-                ):
-                    continue
+                with self._state_lock:
+                    job = self.get_job(job_id)
+                    if (
+                        job is None
+                        or not job.enabled
+                        or not job.state.next_run_at_ms
+                        or job.state.next_run_at_ms > _now_ms()
+                    ):
+                        continue
                 await self._execute_job(job)
 
-            self._save_store()
+            with self._state_lock:
+                self._save_store()
         except Exception:
             logger.exception(
                 "Cron: tick failed ({}); "
@@ -492,72 +534,79 @@ class CronService:
                 self.store_path,
             )
         finally:
-            self._active_executions -= 1
-            # Always re-arm the timer, even on unexpected failures, so a
-            # single bad tick cannot silently stop all future jobs.
-            self._arm_timer()
+            with self._state_lock:
+                self._active_executions -= 1
+                # Always re-arm the timer, even on unexpected failures, so a
+                # single bad tick cannot silently stop all future jobs.
+                self._arm_timer()
 
     async def _execute_job(self, job: CronJob) -> None:
-        schedule = job.schedule
+        with self._state_lock:
+            schedule = job.schedule
         start_ms = _now_ms()
         logger.info("Cron: executing job '{}' ({})", job.name, job.id)
         result: str | CronRunResult | None = None
+        last_status: Literal["ok", "error", "skipped"] = "ok"
+        last_error: str | None = None
 
         try:
             if self.on_job:
                 result = await self.on_job(job)
 
-            job.state.last_error = result.error if isinstance(result, CronRunResult) else None
-            if job.state.last_error:
-                job.state.last_status = "error"
-                logger.warning("Cron: job '{}' failed: {}", job.name, job.state.last_error)
+            last_error = result.error if isinstance(result, CronRunResult) else None
+            if last_error:
+                last_status = "error"
+                logger.warning("Cron: job '{}' failed: {}", job.name, last_error)
             else:
-                job.state.last_status = "ok"
+                last_status = "ok"
                 logger.info("Cron: job '{}' completed", job.name)
 
         except CronJobSkippedError as e:
-            job.state.last_status = "skipped"
-            job.state.last_error = str(e) or None
-            logger.warning("Cron: job '{}' skipped: {}", job.name, job.state.last_error or "")
+            last_status = "skipped"
+            last_error = str(e) or None
+            logger.warning("Cron: job '{}' skipped: {}", job.name, last_error or "")
         except asyncio.CancelledError as e:
             current = asyncio.current_task()
             if current is not None and current.cancelling():
                 raise
-            job.state.last_status = "error"
-            job.state.last_error = str(e) or e.__class__.__name__
+            last_status = "error"
+            last_error = str(e) or e.__class__.__name__
             logger.exception("Cron: job '{}' was cancelled", job.name)
         except Exception as e:
-            job.state.last_status = "error"
-            job.state.last_error = str(e)
+            last_status = "error"
+            last_error = str(e)
             logger.exception("Cron: job '{}' failed", job.name)
 
         end_ms = _now_ms()
-        job.state.last_run_at_ms = start_ms
-        job.updated_at_ms = end_ms
+        with self._state_lock:
+            job.state.last_status = last_status
+            job.state.last_error = last_error
+            job.state.last_run_at_ms = start_ms
+            job.updated_at_ms = end_ms
 
-        job.state.run_history.append(CronRunRecord(
-            run_at_ms=start_ms,
-            status=job.state.last_status,
-            duration_ms=end_ms - start_ms,
-            error=job.state.last_error,
-            run_id=result.run_id if isinstance(result, CronRunResult) else None,
-            session_key=job.payload.session_key,
-        ))
-        job.state.run_history = job.state.run_history[-self._MAX_RUN_HISTORY:]
+            job.state.run_history.append(CronRunRecord(
+                run_at_ms=start_ms,
+                status=job.state.last_status,
+                duration_ms=end_ms - start_ms,
+                error=job.state.last_error,
+                run_id=result.run_id if isinstance(result, CronRunResult) else None,
+                session_key=job.payload.session_key,
+            ))
+            job.state.run_history = job.state.run_history[-self._MAX_RUN_HISTORY:]
 
-        # Completion belongs to the schedule that started this run.
-        if job.schedule is not schedule:
-            return
+            # Completion belongs to the schedule that started this run.
+            if job.schedule is not schedule:
+                return
 
-        if job.schedule.kind == "at":
-            if job.delete_after_run:
-                store = self._load_store()
-                store.jobs = [item for item in store.jobs if item.id != job.id]
+            if job.schedule.kind == "at":
+                if job.delete_after_run:
+                    store = self._load_store()
+                    store.jobs = [item for item in store.jobs if item.id != job.id]
+                else:
+                    job.enabled = False
+                    job.state.next_run_at_ms = None
             else:
-                job.enabled = False
-                job.state.next_run_at_ms = None
-        else:
-            job.state.next_run_at_ms = _compute_next_run(job.schedule, _now_ms())
+                job.state.next_run_at_ms = _compute_next_run(job.schedule, _now_ms())
 
     def _append_action(
         self,
@@ -579,50 +628,53 @@ class CronService:
         execution snapshot, including a turn waiting in a session inbox.
         No await separates validation, persistence, and publication.
         """
-        if not self._running or self._active_executions or self._store_dirty:
-            raise CronBindingError("busy", "automation scheduler is busy; try again when tasks finish")
-        with self._lock:
-            store = self._load_store()
-            job = next((j for j in store.jobs if j.id == job_id), None)
-            if job is None or not is_bound_cron_job(job):
-                raise CronBindingError("unavailable", "automation has no movable chat")
-            if binding_revision(job) != revision:
-                raise CronBindingError("conflict", "automation changed; reopen it before changing the chat")
-            if not message.strip():
-                raise CronBindingError("empty", "automation message must not be empty")
-            candidate = deepcopy(store)
-            moved = next(j for j in candidate.jobs if j.id == job_id)
-            for run in moved.state.run_history:
-                if run.session_key is None:
-                    run.session_key = job.payload.session_key
-            moved.payload.session_key = binding.session_key
-            moved.payload.origin_channel = binding.channel
-            moved.payload.origin_chat_id = binding.chat_id
-            moved.payload.origin_metadata = _persistable_origin_metadata(binding.metadata)
-            moved.payload.binding_version += 1
-            moved.payload.message = message
-            moved.updated_at_ms = max(_now_ms(), job.updated_at_ms + 1)
-            try:
-                self._write_store(candidate)
-            except OSError as write_error:
-                # Directory fsync can fail after replace. Reconcile that exact
-                # commit instead of claiming that the old binding survived.
+        with self._state_lock:
+            if not self._running or self._active_executions or self._store_dirty:
+                raise CronBindingError("busy", "automation scheduler is busy; try again when tasks finish")
+            with self._lock:
+                store = self._load_store()
+                job = next((j for j in store.jobs if j.id == job_id), None)
+                if job is None or not is_bound_cron_job(job):
+                    raise CronBindingError("unavailable", "automation has no movable chat")
+                if binding_revision(job) != revision:
+                    raise CronBindingError("conflict", "automation changed; reopen it before changing the chat")
+                if not message.strip():
+                    raise CronBindingError("empty", "automation message must not be empty")
+                candidate = deepcopy(store)
+                moved = next(j for j in candidate.jobs if j.id == job_id)
+                for run in moved.state.run_history:
+                    if run.session_key is None:
+                        run.session_key = job.payload.session_key
+                moved.payload.session_key = binding.session_key
+                moved.payload.origin_channel = binding.channel
+                moved.payload.origin_chat_id = binding.chat_id
+                moved.payload.origin_metadata = persistable_origin_metadata(binding.channel, binding.metadata)
+                moved.payload.binding_version += 1
+                moved.payload.message = message
+                moved.updated_at_ms = max(_now_ms(), job.updated_at_ms + 1)
                 try:
-                    jobs, _ = self._load_jobs()
-                except _UnreadableStoreError as load_error:
-                    raise write_error from load_error
-                if jobs != candidate.jobs:
-                    raise
-                logger.warning("Cron: binding saved, but directory sync failed for {}", job_id)
-            self._store = candidate
-            self._arm_timer()
-            return moved
+                    self._write_store(candidate)
+                except OSError as write_error:
+                    # Directory fsync can fail after replace. Reconcile that exact
+                    # commit instead of claiming that the old binding survived.
+                    try:
+                        jobs, _ = self._load_jobs()
+                    except _UnreadableStoreError as load_error:
+                        raise write_error from load_error
+                    if jobs != candidate.jobs:
+                        raise
+                    logger.warning("Cron: binding saved, but directory sync failed for {}", job_id)
+                self._store = candidate
+                self._quarantined_error = None
+                self._arm_timer()
+                return moved
 
     def list_jobs(self, include_disabled: bool = False) -> list[CronJob]:
         """List all jobs."""
-        store = self._load_store()
-        jobs = store.jobs if include_disabled else [j for j in store.jobs if j.enabled]
-        return sorted(jobs, key=lambda j: j.state.next_run_at_ms or float('inf'))
+        with self._state_lock:
+            store = self._load_store()
+            jobs = list(store.jobs) if include_disabled else [j for j in store.jobs if j.enabled]
+            return sorted(jobs, key=lambda j: j.state.next_run_at_ms or float('inf'))
 
     def list_bound_cron_jobs_for_session(
         self,
@@ -681,93 +733,98 @@ class CronService:
         )
         _normalize_agent_turn_job(job)
         self._enforce_agent_binding(job)
-        if self._should_persist_store():
-            store = self._load_store()
-            store.jobs.append(job)
-            self._save_store()
-            self._arm_timer()
-        else:
-            self._append_action("add", asdict(job))
+        with self._state_lock:
+            if self._should_persist_store():
+                store = self._load_store()
+                store.jobs.append(job)
+                self._save_store()
+                self._arm_timer()
+            else:
+                self._append_action("add", asdict(job))
 
         logger.info("Cron: added job '{}' ({})", name, job.id)
         return job
 
     def register_system_job(self, job: CronJob) -> CronJob:
         """Register an internal system job (idempotent on restart)."""
-        store = self._load_store()
-        now = _now_ms()
-        existing = next((j for j in store.jobs if j.id == job.id), None)
-        persisted_ms = (
-            existing.state.next_run_at_ms
-            if existing is not None and existing.enabled and existing.schedule == job.schedule
-            else None
-        )
-        job.state = CronJobState(next_run_at_ms=_resume_next_run(job.schedule, persisted_ms, now))
-        job.created_at_ms = now
-        job.updated_at_ms = now
-        store.jobs = [j for j in store.jobs if j.id != job.id]
-        store.jobs.append(job)
-        self._save_store()
-        self._arm_timer()
+        with self._state_lock:
+            store = self._load_store()
+            now = _now_ms()
+            existing = next((j for j in store.jobs if j.id == job.id), None)
+            persisted_ms = (
+                existing.state.next_run_at_ms
+                if existing is not None and existing.enabled and existing.schedule == job.schedule
+                else None
+            )
+            job.state = CronJobState(next_run_at_ms=_resume_next_run(job.schedule, persisted_ms, now))
+            job.created_at_ms = now
+            job.updated_at_ms = now
+            store.jobs = [j for j in store.jobs if j.id != job.id]
+            store.jobs.append(job)
+            self._save_store()
+            self._arm_timer()
         logger.info("Cron: registered system job '{}' ({})", job.name, job.id)
         return job
 
     def remove_system_job(self, job_id: str) -> bool:
         """Remove a protected system job during startup reconciliation."""
-        store = self._load_store()
-        before = len(store.jobs)
-        store.jobs = [j for j in store.jobs if j.id != job_id]
-        removed = len(store.jobs) < before
-        if removed:
-            self._save_store()
-            self._arm_timer()
-            logger.info("Cron: removed system job {}", job_id)
-        return removed
+        with self._state_lock:
+            store = self._load_store()
+            before = len(store.jobs)
+            store.jobs = [j for j in store.jobs if j.id != job_id]
+            removed = len(store.jobs) < before
+            if removed:
+                self._save_store()
+                self._arm_timer()
+                logger.info("Cron: removed system job {}", job_id)
+            return removed
 
     def remove_job(self, job_id: str) -> Literal["removed", "protected", "not_found"]:
         """Remove a job by ID, unless it is a protected system job."""
-        store = self._load_store()
-        job = next((j for j in store.jobs if j.id == job_id), None)
-        if job is None:
-            return "not_found"
-        if job.payload.kind == "system_event":
-            logger.info("Cron: refused to remove protected system job {}", job_id)
-            return "protected"
+        with self._state_lock:
+            store = self._load_store()
+            job = next((j for j in store.jobs if j.id == job_id), None)
+            if job is None:
+                return "not_found"
+            if job.payload.kind == "system_event":
+                logger.info("Cron: refused to remove protected system job {}", job_id)
+                return "protected"
 
-        before = len(store.jobs)
-        store.jobs = [j for j in store.jobs if j.id != job_id]
-        removed = len(store.jobs) < before
+            before = len(store.jobs)
+            store.jobs = [j for j in store.jobs if j.id != job_id]
+            removed = len(store.jobs) < before
 
-        if removed:
-            if self._should_persist_store():
-                self._save_store()
-                self._arm_timer()
-            else:
-                self._append_action("del", {"job_id": job_id})
-            logger.info("Cron: removed job {}", job_id)
-            return "removed"
-
-        return "not_found"
-
-    def enable_job(self, job_id: str, enabled: bool = True) -> CronJob | None:
-        """Enable or disable a job."""
-        store = self._load_store()
-        for job in store.jobs:
-            if job.id == job_id:
-                job.enabled = enabled
-                job.updated_at_ms = _now_ms()
-                self._enforce_agent_binding(job)
-                if job.enabled:
-                    job.state.next_run_at_ms = _compute_next_run(job.schedule, _now_ms())
-                else:
-                    job.state.next_run_at_ms = None
+            if removed:
                 if self._should_persist_store():
                     self._save_store()
                     self._arm_timer()
                 else:
-                    self._append_action("update", asdict(job))
-                return job
-        return None
+                    self._append_action("del", {"job_id": job_id})
+                logger.info("Cron: removed job {}", job_id)
+                return "removed"
+
+            return "not_found"
+
+    def enable_job(self, job_id: str, enabled: bool = True) -> CronJob | None:
+        """Enable or disable a job."""
+        with self._state_lock:
+            store = self._load_store()
+            for job in store.jobs:
+                if job.id == job_id:
+                    job.enabled = enabled
+                    job.updated_at_ms = _now_ms()
+                    self._enforce_agent_binding(job)
+                    if job.enabled:
+                        job.state.next_run_at_ms = _compute_next_run(job.schedule, _now_ms())
+                    else:
+                        job.state.next_run_at_ms = None
+                    if self._should_persist_store():
+                        self._save_store()
+                        self._arm_timer()
+                    else:
+                        self._append_action("update", asdict(job))
+                    return job
+            return None
 
     def update_job(
         self,
@@ -787,47 +844,48 @@ class CronService:
         to update; omit (sentinel ``...``) to leave unchanged.
         Preserve the next occurrence unless the schedule actually changes.
         """
-        store = self._load_store()
-        job = next((j for j in store.jobs if j.id == job_id), None)
-        if job is None:
-            return "not_found"
-        if job.payload.kind == "system_event":
-            return "protected"
+        with self._state_lock:
+            store = self._load_store()
+            job = next((j for j in store.jobs if j.id == job_id), None)
+            if job is None:
+                return "not_found"
+            if job.payload.kind == "system_event":
+                return "protected"
 
-        schedule_changed = schedule is not None and schedule != job.schedule
-        if schedule is not None:
-            _validate_schedule_for_add(schedule)
-            if schedule_changed:
-                job.schedule = replace(schedule)
-        if name is not None:
-            job.name = name
-        if message is not None:
-            job.payload.message = message
-        if deliver is not None:
-            job.payload.deliver = deliver
-        if channel is not ...:
-            job.payload.channel = channel
-        if to is not ...:
-            job.payload.to = to
-        if delete_after_run is not None:
-            job.delete_after_run = delete_after_run
-        _normalize_agent_turn_job(job)
-        self._enforce_agent_binding(job)
+            schedule_changed = schedule is not None and schedule != job.schedule
+            if schedule is not None:
+                _validate_schedule_for_add(schedule)
+                if schedule_changed:
+                    job.schedule = replace(schedule)
+            if name is not None:
+                job.name = name
+            if message is not None:
+                job.payload.message = message
+            if deliver is not None:
+                job.payload.deliver = deliver
+            if channel is not ...:
+                job.payload.channel = channel
+            if to is not ...:
+                job.payload.to = to
+            if delete_after_run is not None:
+                job.delete_after_run = delete_after_run
+            _normalize_agent_turn_job(job)
+            self._enforce_agent_binding(job)
 
-        job.updated_at_ms = _now_ms()
-        if not job.enabled:
-            job.state.next_run_at_ms = None
-        elif schedule_changed:
-            job.state.next_run_at_ms = _compute_next_run(job.schedule, _now_ms())
+            job.updated_at_ms = _now_ms()
+            if not job.enabled:
+                job.state.next_run_at_ms = None
+            elif schedule_changed:
+                job.state.next_run_at_ms = _compute_next_run(job.schedule, _now_ms())
 
-        if self._should_persist_store():
-            self._save_store()
-            self._arm_timer()
-        else:
-            self._append_action("update", asdict(job))
+            if self._should_persist_store():
+                self._save_store()
+                self._arm_timer()
+            else:
+                self._append_action("update", asdict(job))
 
-        logger.info("Cron: updated job '{}' ({})", job.name, job.id)
-        return job
+            logger.info("Cron: updated job '{}' ({})", job.name, job.id)
+            return job
 
     async def run_job(self, job_id: str, force: bool = False) -> bool:
         """Manually run a job without disturbing the service's running state."""
@@ -835,42 +893,48 @@ class CronService:
             return await self._run_job(job_id, force)
 
     async def _run_job(self, job_id: str, force: bool) -> bool:
-        reload_store = self._active_executions == 0
-        self._active_executions += 1
+        with self._state_lock:
+            reload_store = self._active_executions == 0
+            self._active_executions += 1
         try:
             # A manual run is another side-effecting entrypoint.  Do not start
             # it while the result of a previous timer execution is still only
             # in memory.
-            if self._store_dirty:
-                self._save_store()
-            store = self._load_store(reload_during_execution=reload_store)
-            for job in store.jobs:
-                if job.id == job_id:
-                    if self._is_unbound_agent_job(job):
-                        self._enforce_agent_binding(job)
-                        self._save_store()
-                        return False
-                    if not force and not job.enabled:
-                        return False
-                    await self._execute_job(job)
+            with self._state_lock:
+                if self._store_dirty and self._store:
                     self._save_store()
-                    return True
-            return False
+                store = self._load_store(reload_during_execution=reload_store)
+                target = next((job for job in store.jobs if job.id == job_id), None)
+                if target is None:
+                    return False
+                if self._is_unbound_agent_job(target):
+                    self._enforce_agent_binding(target)
+                    self._save_store()
+                    return False
+                if not force and not target.enabled:
+                    return False
+            await self._execute_job(target)
+            with self._state_lock:
+                self._save_store()
+            return True
         finally:
-            self._active_executions -= 1
-            if self._running and self._active_executions == 0:
-                self._arm_timer()
+            with self._state_lock:
+                self._active_executions -= 1
+                if self._running and self._active_executions == 0:
+                    self._arm_timer()
 
     def get_job(self, job_id: str) -> CronJob | None:
         """Get a job by ID."""
-        store = self._load_store()
-        return next((j for j in store.jobs if j.id == job_id), None)
+        with self._state_lock:
+            store = self._load_store()
+            return next((j for j in store.jobs if j.id == job_id), None)
 
     def status(self) -> dict[str, object]:
         """Get service status."""
-        store = self._load_store()
-        return {
-            "enabled": self._running,
-            "jobs": len(store.jobs),
-            "next_wake_at_ms": self._get_next_wake_ms(),
-        }
+        with self._state_lock:
+            store = self._load_store()
+            return {
+                "enabled": self._running,
+                "jobs": len(store.jobs),
+                "next_wake_at_ms": self._get_next_wake_ms(),
+            }

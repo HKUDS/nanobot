@@ -792,6 +792,50 @@ async def test_temporary_chat_isolation_and_access_guards(tmp_path) -> None:
     assert conn in channel._subs["ordinary-chat"]
     assert "ordinary-chat" in channel._conn_chats[conn]
 
+    # Temporary Chat must not broadcast session_updated to other clients or allow fork_chat.
+    _, _, sessions, channel = _make("fork_and_broadcast")
+    owner, other, unauth = AsyncMock(), AsyncMock(), AsyncMock()
+    channel._attach(other, "other-chat")
+    channel._attach(unauth, "unauth-chat")
+    channel._webui_connections.add(other)
+    chat_id = await _new_temporary_chat(channel, owner)
+    transient = await sessions.state.read(f"websocket:{chat_id}")
+    assert transient is not None
+    transient.add_message("user", "secret question")
+    transient.add_message("assistant", "secret answer")
+    await sessions.state.finish_turn(transient)
+    owner.send.reset_mock()
+    other.send.reset_mock()
+    unauth.send.reset_mock()
+
+    await channel.send(OutboundMessage(
+        channel="websocket",
+        chat_id=chat_id,
+        content="",
+        event=TurnEndEvent(),
+        metadata={"_history_generation": transient.generation},
+    ))
+    assert not any(
+        payload.get("event") == "session_updated" and payload.get("chat_id") == chat_id
+        for payload in _sent_ws_payloads(other) + _sent_ws_payloads(unauth) + _sent_ws_payloads(owner)
+    )
+
+    for caller, expected_detail in (
+        (other, "temporary_chat_unavailable"),
+        (owner, "temporary_chat_unavailable"),
+        (unauth, "access_denied"),
+    ):
+        caller.send.reset_mock()
+        await channel._dispatch_envelope(
+            caller,
+            "client",
+            {"type": "fork_chat", "source_chat_id": chat_id, "before_user_index": 1},
+        )
+        [error] = _sent_ws_payloads(caller)
+        assert error["event"] == "error"
+        assert error["detail"] == expected_detail
+    assert sessions.list_sessions() == []
+
 
 async def _recv_ws_event(client: Any, event: str) -> dict[str, Any]:
     """Receive until a specific websocket event appears."""
@@ -4843,6 +4887,7 @@ async def test_fork_chat_copies_only_prefix_session_and_transcript(history,
         gateway=_basic_handler(bus, session_manager=sessions, workspace_path=tmp_path),
     )
     conn = AsyncMock()
+    channel._webui_connections.add(conn)
 
     await channel._dispatch_envelope(
         conn,

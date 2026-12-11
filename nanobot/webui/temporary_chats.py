@@ -128,6 +128,11 @@ class WebUITemporaryChats:
             return
         raise TemporaryChatError("temporary_chat_unavailable")
 
+    def validate_fork(self, chat_id: str) -> None:
+        """Reject attempts to fork a non-persistent session."""
+        if self._cached_session_is_transient(chat_id) or chat_id in self._known_transient_chat_ids:
+            raise TemporaryChatError("temporary_chat_unavailable")
+
     def validate_workspace_update(self, chat_id: str) -> None:
         """Prevent non-persistent sessions from acquiring durable workspace state."""
         if self._cached_session_is_transient(chat_id):
