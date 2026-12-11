@@ -19,13 +19,14 @@ import type { RuntimeConfigController } from "./RuntimeConfigSettings";
 import type { SettingsFocusTarget } from "@/components/settings/contracts";
 import { RUNTIME_CONFIG_FIELDS } from "./runtime-config-fields";
 
-export function SandboxSettings({ settings, state, client, isRestarting, children, focusTarget }: {
+export function SandboxSettings({ settings, state, client, isRestarting, children, focusTarget, advancedOpenSignal }: {
   settings: SettingsPayload;
   state: RuntimeConfigController;
   client: NanobotClient;
   isRestarting: boolean;
   children: ReactNode;
   focusTarget?: SettingsFocusTarget;
+  advancedOpenSignal?: number;
 }) {
   const { t } = useTranslation();
   const saved = settings.advanced.exec_sandbox_status!;
@@ -121,7 +122,7 @@ export function SandboxSettings({ settings, state, client, isRestarting, childre
           {error ? <p id="sandbox-settings-error" role="alert" className="mt-2 text-caption text-destructive">{error}</p> : null}
         </AnimatedPresencePanel>
       </div>
-      <SettingsAdvancedOptions initialOpen={focusTarget === "sandbox-launcher"}>
+      <SettingsAdvancedOptions initialOpen={focusTarget === "sandbox-launcher"} openSignal={advancedOpenSignal}>
         {saved.supported_backend ? <div className="settings-list-inset pb-4 pt-2">
           <label htmlFor="runtime-tools.exec.sandbox_launcher" className="text-control-label">{tx("path")}</label>
           <p id="sandbox-launcher-help" className="mb-3 mt-1 text-caption leading-5 text-muted-foreground">{tx("pathHelp")}</p>

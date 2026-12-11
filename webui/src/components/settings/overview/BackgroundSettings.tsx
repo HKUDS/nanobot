@@ -54,7 +54,7 @@ export function BackgroundSettings() {
   };
 
   return <>
-    <button ref={trigger} type="button" className="settings-disclosure-row background-settings-row w-full text-left transition-colors settings-hover"
+    <button ref={trigger} type="button" data-settings-target="appearance:background" className="settings-disclosure-row background-settings-row w-full text-left transition-colors settings-hover"
       aria-label={t("settings.appearance.background")} disabled={!background.ready && !background.loadError}
       onClick={() => background.loadError ? background.retry() : setDialogOpen(true)}>
       <span className="text-control-label text-foreground">{t("settings.appearance.background")}</span>

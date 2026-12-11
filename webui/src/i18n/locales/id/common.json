@@ -769,6 +769,13 @@
       "title": "Pengaturan",
       "ariaLabel": "Bagian pengaturan"
     },
+    "search": {
+      "trigger": "Cari pengaturan",
+      "placeholder": "Cari pengaturan atau kunci konfigurasi…",
+      "noResults": "Tidak ada pengaturan yang cocok",
+      "sectionsGroup": "Bagian",
+      "settingsGroup": "Pengaturan"
+    },
     "nav": {
       "about": "Tentang",
       "capabilities": "Fitur",

@@ -194,15 +194,17 @@ export function SettingsInput(props: ComponentProps<typeof Input>) {
 export function SettingsRow({
   title,
   description,
+  targetId,
   children,
 }: {
   title: ReactNode;
   description?: string;
+  targetId?: string;
   children?: ReactNode;
 }) {
   const titleId = useId();
   return (
-    <div className="settings-row">
+    <div className="settings-row" data-settings-target={targetId}>
       <div className="min-w-0">
         <div id={titleId} className="select-none text-control-label text-foreground">
           {description ? <SettingsHint description={description}>{title}</SettingsHint> : title}
@@ -219,13 +221,15 @@ export function ReadOnlyRow({
   title,
   value,
   description,
+  targetId,
 }: {
   title: string;
   value: string;
   description?: string;
+  targetId?: string;
 }) {
   return (
-    <SettingsRow title={title} description={description}>
+    <SettingsRow title={title} description={description} targetId={targetId}>
       <span className="block max-w-full truncate text-left text-ui text-muted-foreground sm:max-w-[320px] sm:text-right">
         {value}
       </span>

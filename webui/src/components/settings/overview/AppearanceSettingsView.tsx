@@ -66,7 +66,7 @@ export function AppearanceSettingsView({ themePreference, onChangeTheme, localPr
   const editHelp = { summary: "summaryHelp", diff: "diffHelp", collapsed_diff: "collapsedHelp" } as const;
 
   return <div className="settings-stack appearance-page">
-    <section>
+    <section data-settings-target="appearance:theme" data-settings-highlight-host="">
       <SettingsSectionTitle>{t("settings.rows.theme")}</SettingsSectionTitle>
       <fieldset>
         <legend className="sr-only">{t("settings.rows.theme")}</legend>
@@ -116,7 +116,7 @@ export function AppearanceSettingsView({ themePreference, onChangeTheme, localPr
       <ReadingSettings preferences={localPrefs} onChange={onChangeLocalPrefs} />
       <div className="mt-2">
         <SettingsGroup>
-          <SettingsRow title={t("settings.rows.codeWrap")} description={t("settings.help.codeWrap")}>
+          <SettingsRow targetId="appearance:code-wrap" title={t("settings.rows.codeWrap")} description={t("settings.help.codeWrap")}>
             <ToggleButton checked={localPrefs.codeWrap}
               onChange={(codeWrap) => onChangeLocalPrefs((previous) => ({ ...previous, codeWrap }))}
               ariaLabel={t("settings.rows.codeWrap")}
@@ -129,9 +129,9 @@ export function AppearanceSettingsView({ themePreference, onChangeTheme, localPr
     <section>
       <SettingsSectionTitle>{t("settings.sections.interface")}</SettingsSectionTitle>
       <SettingsGroup>
-        <SettingsRow title={t("settings.rows.language")}><LanguageSwitcher /></SettingsRow>
+        <SettingsRow targetId="appearance:language" title={t("settings.rows.language")}><LanguageSwitcher /></SettingsRow>
         <BackgroundSettings />
-        <SettingsRow title={t("settings.rows.brandLogos")} description={t("settings.legal.thirdPartyBrands")}>
+        <SettingsRow targetId="appearance:brand-logos" title={t("settings.rows.brandLogos")} description={t("settings.legal.thirdPartyBrands")}>
           <ToggleButton checked={localPrefs.brandLogos}
             onChange={(brandLogos) => onChangeLocalPrefs((previous) => ({ ...previous, brandLogos }))}
             ariaLabel={t("settings.rows.brandLogos")}
@@ -146,6 +146,7 @@ export function AppearanceSettingsView({ themePreference, onChangeTheme, localPr
       </SettingsSectionTitle>
       <SettingsGroup>
         <SettingsRow
+          targetId="appearance:activity-mode"
           title={
             <AnimatedSettingsHint
               contentKey={localPrefs.activityMode}
@@ -162,6 +163,7 @@ export function AppearanceSettingsView({ themePreference, onChangeTheme, localPr
         </SettingsRow>
         <div className="settings-group-divider">
           <SettingsRow
+            targetId="appearance:file-edit-display"
             title={
               <AnimatedSettingsHint
                 contentKey={localPrefs.fileEditDisplayMode}

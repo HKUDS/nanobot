@@ -35,6 +35,10 @@ import { TokenUsagePage } from "@/components/settings/TokenUsagePage";
 import { NotificationSettings } from "@/components/settings/notifications/NotificationSettings";
 import { standaloneSectionTitle } from "@/components/settings/SettingsSidebar";
 import { GatewaySettingsSidebar } from "@/components/settings/GatewaySettingsSidebar";
+import { SettingsSearchDialog } from "@/components/settings/SettingsSearchDialog";
+import type { SettingsSearchDestination } from "@/components/settings/settings-search-index";
+import { clearSettingsSearchHighlights, revealSettingsSearchTarget } from "@/components/settings/settings-search-reveal";
+import { hasAnyOverlayMounted, hasOpenDialogSurface } from "@/lib/dom-overlays";
 import {
   NanobotFeatureInstallDialog,
   SettingsGroup,
@@ -127,6 +131,12 @@ export function SettingsPage({
   const mobile = useMediaQuery("(max-width: 1023px)");
   const [automationDetailReturn, setAutomationDetailReturn] =
     useState<SessionAutomationJob | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchClosingForJump, setSearchClosingForJump] = useState(false);
+  const [searchReveal, setSearchReveal] = useState<(SettingsSearchDestination & { nonce: number }) | null>(null);
+  const searchRevealNonce = useRef(0);
+  const highlightTimerRef = useRef<number | null>(null);
+  const scrollportRef = useRef<HTMLDivElement | null>(null);
   const {
     modelState,
     modelActions,
@@ -212,17 +222,105 @@ export function SettingsPage({
     return Boolean(channelCompletion.current) ||
       [...latestEditOwners.current.values()].flat().some((edits) => edits.needsCompletion());
   }, []);
-  const selectSection = (section: SettingsSectionKey) => {
+  const selectSection = (section: SettingsSectionKey, onSelected?: () => void) => {
+    if (section === activeSection) {
+      onSelected?.();
+      return;
+    }
     const owners = editOwners.get(isCapabilitySection(activeSection) ? "capabilities" : activeSection) ?? [];
     const channel = activeSection === "channels" ? channelCompletion.current : null;
     if (!channel && !owners.some((edits) => edits.needsCompletion())) {
       selectSectionNow(section);
+      onSelected?.();
       return;
     }
     void Promise.all([...owners.map((edits) => edits.commit()), channel?.() ?? true]).then((results) => {
-      if (results.every(Boolean)) selectSectionNow(section);
+      if (results.every(Boolean)) {
+        selectSectionNow(section);
+        onSelected?.();
+      }
     });
   };
+  const handleSelectSearchDestination = (destination: SettingsSearchDestination) => {
+    setSearchClosingForJump(true);
+    selectSection(destination.section, () => {
+      searchRevealNonce.current += 1;
+      setSearchReveal({ ...destination, nonce: searchRevealNonce.current });
+    });
+  };
+  useEffect(() => {
+    if (!showSidebar) return;
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey) return;
+      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "f") {
+        if (!searchOpen && hasOpenDialogSurface()) return;
+        event.preventDefault();
+        setSearchOpen(true);
+        return;
+      }
+      if (event.key === "/" && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+        if (searchOpen || hasAnyOverlayMounted()) return;
+        const target = event.target instanceof HTMLElement ? event.target : null;
+        if (
+          target &&
+          (target.tagName === "INPUT" ||
+            target.tagName === "TEXTAREA" ||
+            target.tagName === "SELECT" ||
+            target.isContentEditable ||
+            Boolean(target.closest('[role="combobox"], [role="textbox"], [role="spinbutton"], [contenteditable="true"]')))
+        ) {
+          return;
+        }
+        event.preventDefault();
+        setSearchOpen(true);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [searchOpen, showSidebar]);
+
+  useEffect(() => {
+    if (!searchReveal || searchClosingForJump) return;
+    if (!searchReveal.targetId) {
+      clearSettingsSearchHighlights();
+      scrollportRef.current?.scrollTo?.({ top: 0 });
+      setSearchReveal(null);
+      return;
+    }
+    let frameId: number | null = null;
+    let attempts = 0;
+    const maxAttempts = searchReveal.featureDialog || searchReveal.openAdvanced ? 12 : 6;
+    const tryReveal = () => {
+      attempts += 1;
+      const host = revealSettingsSearchTarget(
+        searchReveal.targetId,
+        searchReveal.fallbackTargetId,
+        attempts >= maxAttempts,
+      );
+      if (host) {
+        if (highlightTimerRef.current !== null) window.clearTimeout(highlightTimerRef.current);
+        highlightTimerRef.current = window.setTimeout(() => {
+          host.removeAttribute("data-settings-search-highlight");
+          highlightTimerRef.current = null;
+        }, 1800);
+        setSearchReveal(null);
+        return;
+      }
+      if (attempts < maxAttempts) {
+        frameId = window.requestAnimationFrame(tryReveal);
+      } else {
+        setSearchReveal(null);
+      }
+    };
+    frameId = window.requestAnimationFrame(tryReveal);
+    return () => {
+      if (frameId !== null) window.cancelAnimationFrame(frameId);
+    };
+  }, [searchClosingForJump, searchReveal]);
+  useEffect(() => () => {
+    if (highlightTimerRef.current !== null) window.clearTimeout(highlightTimerRef.current);
+    clearSettingsSearchHighlights();
+  }, []);
   // Credential repair retains the capability draft in this controller rather than discarding it.
   const configureCapabilityProviders = () => selectSectionNow("models");
   const requestExit = useCallback<SettingsExitGuard>((leave, { promptRestart = true } = {}) => {
@@ -243,6 +341,7 @@ export function SettingsPage({
   const runtimeConfiguration = (page: RuntimeConfigPage) => settings && (
     <RuntimeConfigSettings page={page} settings={settings} state={controller.runtimeConfigState} client={client}
       focusTarget={page === "advanced" ? focusTarget : undefined}
+      advancedOpenSignal={page === "advanced" && searchReveal?.section === "advanced" && searchReveal.openAdvanced ? searchReveal.nonce : undefined}
       sandboxSupported={webuiCapabilities.includes("webui.sandbox-settings.v1")}
       onRestart={showSidebar ? undefined : restartViaSettingsSurface} isRestarting={restartInProgress}
       remoteBrowserAccess={remoteBrowserAccess}>
@@ -283,27 +382,34 @@ export function SettingsPage({
               {pending ? <RestartRequiredNotice message={t("settings.status.savedRestartApply")}
                 onRestart={restartViaSettingsSurface} isRestarting={restartInProgress} /> : null}
             </div>
-            <SettingsFeature onClose={() => { void controller.imageEdits.commit(); }} title={t("settings.rows.imageGeneration")} enabled={capabilityState.imageGenerationForm.enabled}
+            <SettingsFeature targetId="capabilities:image"
+              openSignal={searchReveal?.featureDialog === "image" ? searchReveal.nonce : undefined}
+              onClose={() => { void controller.imageEdits.commit(); }} title={t("settings.rows.imageGeneration")} enabled={capabilityState.imageGenerationForm.enabled}
               error={capabilityState.imageGenerationForm.enabled && !settings.image_generation.providers.find((provider) => provider.name === capabilityState.imageGenerationForm.provider)?.configured
                 ? t("settings.image.missingCredential") : capabilityState.capabilityErrors.image}
               disabled={restartInProgress || capabilityState.imageGenerationSaving} initialOpen={activeSection === "image"}
               onChange={(enabled) => capabilityState.setImageGenerationForm((prev) => ({ ...prev, enabled }))}>
               {renderSection("image", true)}
             </SettingsFeature>
-            <SettingsFeature onClose={() => { void controller.transcriptionEdits.commit(); }} title={t("settings.rows.transcription")} enabled={capabilityState.transcriptionForm.enabled}
+            <SettingsFeature targetId="capabilities:voice"
+              openSignal={searchReveal?.featureDialog === "voice" ? searchReveal.nonce : undefined}
+              onClose={() => { void controller.transcriptionEdits.commit(); }} title={t("settings.rows.transcription")} enabled={capabilityState.transcriptionForm.enabled}
               error={capabilityState.capabilityErrors.voice}
               disabled={restartInProgress || capabilityState.transcriptionSaving} initialOpen={activeSection === "voice"}
               onChange={(enabled) => capabilityState.setTranscriptionForm((prev) => ({ ...prev, enabled }))}>
               {renderSection("voice", true)}
             </SettingsFeature>
-            <SettingsFeature onClose={() => { void controller.webEdits.commit(); }} title={t("settings.runtimeConfig.groups.web.title")}
+            <SettingsFeature targetId="runtime-tools.web.enable"
+              openSignal={searchReveal?.featureDialog === "browser" ? searchReveal.nonce : undefined}
+              onClose={() => { void controller.webEdits.commit(); }} title={t("settings.runtimeConfig.groups.web.title")}
               enabled={settings.runtime_config ? state.value("tools.web.enable") === true : settings.web.enable}
               disabled={restartInProgress || state.saving === "web" || !settings.runtime_config}
               initialOpen={activeSection === "browser"} error={state.errors.web || capabilityState.capabilityErrors.web}
               onChange={(enabled) => toggleRuntime("tools.web.enable", enabled)}>
               {renderSection("browser", true)}
             </SettingsFeature>
-            <SettingsFeature title={t("settings.runtimeConfig.fields.agents_defaults_dream_enabled.label")}
+            <SettingsFeature targetId="runtime-agents.defaults.dream.enabled"
+              title={t("settings.runtimeConfig.fields.agents_defaults_dream_enabled.label")}
               enabled={state.value("agents.defaults.dream.enabled") === true}
               disabled={restartInProgress || state.saving === "memory" || !settings.runtime_config} error={state.errors.memory}
               onChange={(enabled) => toggleRuntime("agents.defaults.dream.enabled", enabled)} />
@@ -440,6 +546,7 @@ export function SettingsPage({
           <div className="settings-stack">
             <ImageGenerationSettings
               editCompletion={controller.imageEdits}
+              advancedOpenSignal={searchReveal?.featureDialog === "image" && searchReveal.openAdvanced ? searchReveal.nonce : undefined}
               error={capabilityState.capabilityErrors.image}
               embedded={embedded}
               token={token}
@@ -464,6 +571,7 @@ export function SettingsPage({
         return (
           <TranscriptionSettings
             editCompletion={controller.transcriptionEdits}
+            advancedOpenSignal={searchReveal?.featureDialog === "voice" && searchReveal.openAdvanced ? searchReveal.nonce : undefined}
             error={capabilityState.capabilityErrors.voice}
             embedded={embedded}
             settings={settings}
@@ -485,6 +593,7 @@ export function SettingsPage({
             {!embedded ? runtimeConfiguration("browser") : null}
             <WebSettings
               editCompletion={controller.webEdits}
+              advancedOpenSignal={searchReveal?.featureDialog === "browser" && searchReveal.openAdvanced ? searchReveal.nonce : undefined}
               error={capabilityState.capabilityErrors.web || controller.runtimeConfigState.errors.web}
               embedded={embedded}
               enabled={settings.runtime_config
@@ -719,8 +828,9 @@ export function SettingsPage({
     <GatewaySettingsSidebar
       requestExit={requestExit}
       activeSection={activeSection}
-      onSelectSection={selectSection}
+      onSelectSection={(section) => selectSection(section)}
       onBackToChat={backToChat}
+      onOpenSearch={() => setSearchOpen(true)}
       onLogout={onLogout ? () => requestExit(onLogout) : undefined}
       hostChromeInset={hostChromeInset}
       onRestart={settings ? restartViaSettingsSurface : undefined}
@@ -851,7 +961,23 @@ export function SettingsPage({
         onSave={systemActions.handleAutomationEdit}
       />
 
+      {showSidebar ? (
+        <SettingsSearchDialog
+          open={searchOpen}
+          onOpenChange={setSearchOpen}
+          onJumpSettled={() => setSearchClosingForJump(false)}
+          activeSection={activeSection}
+          settings={settings}
+          localPrefs={localPrefs}
+          themePreference={themePreference}
+          runtimeValue={controller.runtimeConfigState.value}
+          sandboxSupported={webuiCapabilities.includes("webui.sandbox-settings.v1")}
+          onSelect={handleSelectSearchDestination}
+        />
+      ) : null}
+
       <div
+        ref={scrollportRef}
         data-settings-scrollport=""
         className={cn(
           "min-w-0 flex-1 overflow-y-auto bg-settings-canvas [scrollbar-gutter:stable]",

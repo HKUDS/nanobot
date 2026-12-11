@@ -769,6 +769,13 @@
       "title": "Réglages",
       "ariaLabel": "Sections des réglages"
     },
+    "search": {
+      "trigger": "Rechercher dans les réglages",
+      "placeholder": "Rechercher un réglage ou une clé…",
+      "noResults": "Aucun réglage correspondant",
+      "sectionsGroup": "Sections",
+      "settingsGroup": "Réglages"
+    },
     "nav": {
       "about": "À propos",
       "capabilities": "Fonctionnalités",

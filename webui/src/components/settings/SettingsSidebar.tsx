@@ -12,6 +12,7 @@ import {
   ModelsIcon,
   OverviewIcon,
   RestartIcon,
+  Search,
   StopIcon,
   SystemIcon,
   type IconComponent,
@@ -63,6 +64,7 @@ interface SettingsSidebarProps {
   activeSection: SettingsSectionKey;
   onSelectSection: (section: SettingsSectionKey) => void;
   onBackToChat: () => void;
+  onOpenSearch?: () => void;
   onLogout?: () => void;
   onStopInstance?: (trigger: HTMLButtonElement) => void;
   stopDisabled?: boolean;
@@ -80,6 +82,7 @@ export function SettingsSidebar(props: SettingsSidebarProps) {
     activeSection,
     onSelectSection,
     onBackToChat,
+    onOpenSearch,
     onLogout,
     onStopInstance,
     stopDisabled,
@@ -128,6 +131,28 @@ export function SettingsSidebar(props: SettingsSidebarProps) {
           )}
         >
           <ChevronLeft className="h-4 w-4" aria-hidden />
+        </button>
+      ) : null}
+
+      {onOpenSearch ? (
+        <button
+          type="button"
+          onClick={onOpenSearch}
+          aria-label={t("settings.search.trigger")}
+          aria-keyshortcuts="/ Control+F Meta+F"
+          className={cn(
+            SIDEBAR_ROW,
+            "mb-2.5 border border-border/45 bg-settings-surface/75 text-sidebar-content transition-colors settings-hover hover:border-border/75 hover:text-foreground focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-ring dark:border-white/[0.08]",
+          )}
+        >
+          <Search className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+          <span className="min-w-0 flex-1 truncate">{t("settings.search.trigger")}</span>
+          <kbd
+            aria-hidden
+            className="shrink-0 rounded-md border border-border/55 bg-background/70 px-1.5 py-0.5 font-mono text-[11px] leading-none text-muted-foreground/80 dark:border-white/[0.1]"
+          >
+            /
+          </kbd>
         </button>
       ) : null}
 
@@ -217,6 +242,7 @@ function MobileSettingsNavigation({
   restartLabel,
   onSelectSection,
   onBackToChat,
+  onOpenSearch,
   onLogout,
   onStopInstance,
   stopDisabled,
@@ -256,7 +282,14 @@ function MobileSettingsNavigation({
     <aside className={cn("shrink-0 bg-settings-canvas",
       hostChromeInset ? "pt-10" : "pt-[env(safe-area-inset-top)]")}
     >
-      <div className="grid h-11 grid-cols-[2.25rem_minmax(0,1fr)_2.25rem] items-center px-3">
+      <div
+        className={cn(
+          "grid h-11 items-center px-3",
+          onOpenSearch && !hideHostSwitcher && hostNavigation
+            ? "grid-cols-[4.75rem_minmax(0,1fr)_4.75rem]"
+            : "grid-cols-[2.25rem_minmax(0,1fr)_2.25rem]",
+        )}
+      >
         {!hideBackButton ? (
           <Button size="icon" type="button" variant="ghost" onClick={onBackToChat}
             aria-label={t("settings.backToChat")}
@@ -322,7 +355,22 @@ function MobileSettingsNavigation({
             ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
-        {!hideHostSwitcher && hostNavigation && <HostSwitcher collapsed />}
+        <div className="flex items-center justify-end gap-1">
+          {onOpenSearch ? (
+            <Button
+              size="icon"
+              type="button"
+              variant="ghost"
+              onClick={onOpenSearch}
+              aria-label={t("settings.search.trigger")}
+              aria-keyshortcuts="/ Control+F Meta+F"
+              className="h-9 w-9 rounded-xl p-0 text-sidebar-content hover:text-foreground"
+            >
+              <Search className="h-4 w-4" aria-hidden />
+            </Button>
+          ) : null}
+          {!hideHostSwitcher && hostNavigation && <HostSwitcher collapsed />}
+        </div>
       </div>
       {onRestart && (restartPending || isRestarting) ? (
         <div className="flex min-h-11 items-center justify-between gap-2 px-4 pb-1">

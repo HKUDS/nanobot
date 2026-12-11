@@ -182,6 +182,7 @@ export function RuntimeSettings({
         <SettingsSectionTitle>{tx("settings.observability.title", "Observability")}</SettingsSectionTitle>
         <SettingsGroup>
           <SettingsRow
+            targetId="runtime-agents.defaults.langfuse_enabled"
             title="Langfuse"
             description={
               settings.observability?.configured
@@ -233,6 +234,7 @@ export function RuntimeSettings({
             </BlurMorph>
             <span className="ms-3 inline-flex">
               <ToggleButton
+                id="runtime-agents.defaults.langfuse_enabled"
                 label={t("settings.observability.allow")}
                 checked={runtimeConfig.value(LANGFUSE_TRACING_FIELD.path) === true}
                 disabled={!settings.runtime_config || isRestarting || runtimeConfig.saving === LANGFUSE_TRACING_FIELD.group}
@@ -254,11 +256,12 @@ export function RuntimeSettings({
         <SettingsGroup>
           {!isNativeHost ? (
             <ReadOnlyRow
+              targetId="runtime:gateway"
               title={tx("settings.rows.gateway", "Gateway")}
               value={`${settings.runtime.gateway_host}:${settings.runtime.gateway_port}`}
             />
           ) : null}
-          <ReadOnlyRow title={t("settings.rows.configPath")} value={settings.runtime.config_path} />
+          <ReadOnlyRow targetId="runtime:config-path" title={t("settings.rows.configPath")} value={settings.runtime.config_path} />
           {!settings.runtime_config ? (
             <ReadOnlyRow title={tx("settings.rows.workspacePath", "Default workspace")} value={settings.runtime.workspace_path} />
           ) : null}

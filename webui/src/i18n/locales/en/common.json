@@ -769,6 +769,13 @@
       "title": "Settings",
       "ariaLabel": "Settings sections"
     },
+    "search": {
+      "trigger": "Search settings",
+      "placeholder": "Search settings or config keys…",
+      "noResults": "No matching settings",
+      "sectionsGroup": "Sections",
+      "settingsGroup": "Settings"
+    },
     "nav": {
       "about": "About",
       "capabilities": "Capabilities",

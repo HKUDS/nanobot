@@ -769,6 +769,13 @@
       "title": "설정",
       "ariaLabel": "설정 섹션"
     },
+    "search": {
+      "trigger": "설정 검색",
+      "placeholder": "설정 항목 또는 구성 키 검색…",
+      "noResults": "일치하는 설정이 없습니다",
+      "sectionsGroup": "섹션",
+      "settingsGroup": "설정 항목"
+    },
     "nav": {
       "about": "정보",
       "capabilities": "기능",

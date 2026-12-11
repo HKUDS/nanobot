@@ -49,6 +49,7 @@ export function imageGenerationFormFromPayload(payload: SettingsPayload): ImageG
 
 export function ImageGenerationSettings({
   embedded = false,
+  advancedOpenSignal,
   editCompletion,
   error,
   children,
@@ -67,6 +68,7 @@ export function ImageGenerationSettings({
   requiresRestartPending,
 }: {
   embedded?: boolean;
+  advancedOpenSignal?: number;
   editCompletion?: EditCompletion;
   error?: string;
   children?: ReactNode;
@@ -128,7 +130,7 @@ export function ImageGenerationSettings({
           </SettingsRow>
           ) : null}
           <AnimatedPresencePanel open={embedded || form.enabled}>
-          <SettingsRow title={tx("settings.rows.imageProvider", "Image provider")}
+          <SettingsRow targetId="image:provider" title={tx("settings.rows.imageProvider", "Image provider")}
             description={selectedProvider?.uses_images_api ? t("settings.image.imagesApiHint") : undefined}>
             <ProviderPicker
               providers={settings.image_generation.providers}
@@ -162,7 +164,7 @@ export function ImageGenerationSettings({
               </span>
             </BlurMorph>
           </SettingsRow>
-          <SettingsRow title={tx("settings.rows.imageModel", "Image model")}>
+          <SettingsRow targetId="image:model" title={tx("settings.rows.imageModel", "Image model")}>
             <ModelIdPicker
               token={token}
               settings={settings}
@@ -182,7 +184,7 @@ export function ImageGenerationSettings({
               onChange={(model) => { edits.complete(); onChangeForm((prev) => ({ ...prev, model })); }}
             />
           </SettingsRow>
-          <SettingsRow title={tx("settings.rows.defaultAspectRatio", "Default aspect ratio")}>
+          <SettingsRow targetId="image:aspect-ratio" title={tx("settings.rows.defaultAspectRatio", "Default aspect ratio")}>
             <ProviderPicker
               providers={aspectOptions}
               value={form.defaultAspectRatio}
@@ -193,7 +195,7 @@ export function ImageGenerationSettings({
               }}
             />
           </SettingsRow>
-          <SettingsRow title={tx("settings.rows.defaultImageSize", "Default size")}>
+          <SettingsRow targetId="image:size" title={tx("settings.rows.defaultImageSize", "Default size")}>
             <ProviderPicker
               providers={sizeOptions}
               value={form.defaultImageSize}
@@ -204,7 +206,7 @@ export function ImageGenerationSettings({
               }}
             />
           </SettingsRow>
-          <SettingsAdvancedOptions>
+          <SettingsAdvancedOptions openSignal={advancedOpenSignal}>
           {settings.image_generation.request_overrides_supported && (
             <div className="settings-list-inset space-y-3 py-3">
               <p className="text-[13px] text-muted-foreground">{t("settings.image.requestOverridesHint")}</p>
@@ -216,7 +218,7 @@ export function ImageGenerationSettings({
               />
             </div>
           )}
-          <SettingsRow title={tx("settings.rows.maxImagesPerTurn", "Max images per request")}>
+          <SettingsRow targetId="image:max-images" title={tx("settings.rows.maxImagesPerTurn", "Max images per request")}>
             <NumberInput
               value={form.maxImagesPerTurn}
               min={1}

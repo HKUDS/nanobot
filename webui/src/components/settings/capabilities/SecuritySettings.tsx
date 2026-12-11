@@ -76,6 +76,7 @@ export function AdvancedSettings({
         </SettingsSectionTitle>
         <SettingsGroup>
           <SettingsRow
+            targetId="advanced:local-service-access"
             title={tx("settings.rows.localServiceAccess", "Local Service Access")}
             description={tx(
               isNativeHostSurface ? "settings.help.localServiceAccessNative" : "settings.help.localServiceAccess",
@@ -94,6 +95,7 @@ export function AdvancedSettings({
             />
           </SettingsRow>
           <SettingsRow
+            targetId="advanced:default-access"
             title={tx("settings.rows.webuiDefaultAccess", "Default access")}
             description={tx(
               isNativeHostSurface ? "settings.help.webuiDefaultAccessNative" : "settings.help.webuiDefaultAccess",

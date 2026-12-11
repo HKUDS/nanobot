@@ -108,7 +108,7 @@ export function BrowserNotificationSettings({ localPrefs, onChangeLocalPrefs }: 
     setFeedback(lastNotificationProblem() ?? result);
   }
   return <div>
-    <SettingsRow title={t("settings.rows.browserNotifications")}
+    <SettingsRow targetId="notifications:browser" title={t("settings.rows.browserNotifications")}
       description={t("settings.help.browserNotifications")}>
       <>
         <AnimatedPresencePanel open={enabled} className="inline-flex items-center">
@@ -142,7 +142,7 @@ export function BrowserNotificationSettings({ localPrefs, onChangeLocalPrefs }: 
       <div className="settings-list-inset" aria-hidden="true">
         <div className="border-t border-border/40" />
       </div>
-      <SettingsRow title={t("settings.rows.notificationReplyPreview")} description={t("settings.help.notificationReplyPreview")}>
+      <SettingsRow targetId="notifications:reply-preview" title={t("settings.rows.notificationReplyPreview")} description={t("settings.help.notificationReplyPreview")}>
         <ToggleButton checked={localPrefs.notificationReplyPreview}
           onChange={(notificationReplyPreview) => onChangeLocalPrefs((previous) => ({ ...previous, notificationReplyPreview }))}
           ariaLabel={t("settings.rows.notificationReplyPreview")}
