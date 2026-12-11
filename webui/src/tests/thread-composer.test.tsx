@@ -2927,6 +2927,20 @@ describe("session composer drafts", () => {
     })], { quotedContext: "quoted answer" });
   });
 
+  it("keeps a second tab's saved draft when the first tab sends", async () => {
+    const key = "websocket:shared";
+    const composer = () => <ThreadComposer draftKey={key} draftStore={new ComposerDraftStore()} persistDraft onSend={() => true} />;
+    const first = render(composer());
+    const second = render(composer());
+    fireEvent.change(within(first.container).getByRole("textbox"), { target: { value: "send this" } });
+    fireEvent.change(within(second.container).getByRole("textbox"), { target: { value: "still editing" } });
+    fireEvent.click(within(first.container).getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(within(first.container).getByRole("textbox")).toHaveValue(""));
+    second.unmount();
+    const refreshed = render(composer());
+    expect(within(refreshed.container).getByRole("textbox")).toHaveValue("still editing");
+  });
+
   it("clears only accepted unchanged drafts and preserves newer drafts edited during an async send", async () => {
     for (const accepted of [true, false]) {
       resetComposerTest();

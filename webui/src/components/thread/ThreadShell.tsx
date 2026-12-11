@@ -1158,7 +1158,7 @@ function ThreadShellContent({
       setSubmittedViewportTurn({ chatId, turnId: submitted.turnId });
     }
     if (pending.draft && activeDraftStore.get(pending.draftKey) === pending.draft) {
-      activeDraftStore.delete(pending.draftKey);
+      activeDraftStore.discard(pending.draftKey);
     }
     if (submitted?.delivery) {
       if (pending.images?.length && "turnId" in submitted) {

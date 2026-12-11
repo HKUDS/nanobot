@@ -1068,7 +1068,7 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
 
       const scopeClient = makeClient();
-      const scopedStore: ComposerDraftStore = new Map([
+      const scopedStore = new ComposerDraftStore([
         ["websocket:draft-a", { text: "draft A", attachments: [], sessionMentions: [], quotedContext: "quote A" }],
         ["websocket:draft-b", { text: "draft B", attachments: [], sessionMentions: [], quotedContext: "quote B" }],
       ]);
