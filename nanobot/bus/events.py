@@ -26,6 +26,9 @@ RUNTIME_CONTROL_SESSION_DISCARD = "session_discard"
 # Transport-provided turn correlation; the persisted spelling is retained for clients.
 INBOUND_META_TURN_ID = "webui_turn_id"
 INBOUND_META_LOCAL_MEDIA = "local_media_paths"
+INBOUND_META_MESSAGE_SOURCE = "_webui_message_source"
+# Set by authenticated WebUI ingress, never copied from an envelope's metadata.
+INBOUND_META_RESTART_CONTROL = "_webui_restart_control"
 
 
 @dataclass

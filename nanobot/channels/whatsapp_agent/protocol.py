@@ -17,7 +17,6 @@ API_BASE = "https://api.whatsapp.com/agent/v1"
 USER_AGENT = "nanobot-whatsapp-agent"
 
 TEXT_MAX_CHARS = 4096
-CAPTION_MAX_CHARS = 1024
 
 # Per-method rolling-window limits from the Developer Manual, section 6.
 RATE_LIMITS = {
@@ -30,10 +29,7 @@ RATE_LIMITS = {
 # error.code values that carry a specific recovery contract.
 CODE_INVALID_TOKEN = 100
 CODE_RATE_LIMITED = 130429
-CODE_NOT_CREATOR = 131005
-CODE_BAD_REQUEST = 131009
 CODE_NOT_ACCEPTED = 131016
-CODE_MEDIA_REJECTED = 131053
 CODE_POLL_REPLACED = 1752041
 
 MEDIA_LIMITS = {
@@ -465,11 +461,7 @@ __all__ = [
     "ACCEPTED_UPLOAD_MIME",
     "API_BASE",
     "APIError",
-    "CAPTION_MAX_CHARS",
-    "CODE_BAD_REQUEST",
-    "CODE_MEDIA_REJECTED",
     "CODE_NOT_ACCEPTED",
-    "CODE_NOT_CREATOR",
     "CODE_POLL_REPLACED",
     "InboundMedia",
     "InboundMessage",

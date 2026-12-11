@@ -22,6 +22,7 @@ from nanobot.webui.metadata import WEBUI_PRESET_DRAFT_KEY
 from nanobot.webui.session_identity import (
     channel_session_chat_id,
     is_valid_webui_chat_id,
+    session_catalog_key_patterns,
     webui_chat_id,
 )
 from nanobot.webui.session_list_index import conversation_activity_ms
@@ -160,7 +161,7 @@ class ActiveDialogueFeed:
             rows, accepted = await sessions.state.query_metadata(
                 lambda stored: _project(stored, sessions.types, slots, sequence=self._sequence, cold=cold,
                                         target=target, hints=hints or {}),
-                archived=False, keys=lookup, webui_only=True,
+                archived=False, keys=lookup, key_patterns=session_catalog_key_patterns(),
             )
             if rows:
                 self._sequence = max(self._sequence, max(row.sequence for row in rows))

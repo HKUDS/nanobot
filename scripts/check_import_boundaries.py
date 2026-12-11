@@ -105,9 +105,33 @@ IMPORT_RULES = (
     ),
     ImportRule(
         "session-storage",
-        ("nanobot.session.manager", "nanobot.session.history", "nanobot.session.summary",
-         "nanobot.session.recovery"),
+        (
+            "nanobot.session.manager",
+            "nanobot.session.history",
+            "nanobot.session.summary",
+            "nanobot.session.recovery",
+            "nanobot.session.sqlite_store",
+            "nanobot.session.sqlite_catalog",
+            "nanobot.session.sqlite_archive",
+            "nanobot.session.state",
+        ),
         (*_ADAPTERS, "nanobot.agent"),
+    ),
+    ImportRule(
+        "cron-services",
+        ("nanobot.cron",),
+        _ADAPTERS,
+    ),
+    ImportRule(
+        "trigger-services",
+        ("nanobot.triggers",),
+        _ADAPTERS,
+        allowed_targets=("nanobot.channels.notification_routes",),
+    ),
+    ImportRule(
+        "core-utilities",
+        ("nanobot.utils",),
+        _ADAPTERS,
     ),
     ImportRule(
         "security-primitives",

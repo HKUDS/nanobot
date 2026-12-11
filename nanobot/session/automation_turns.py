@@ -13,9 +13,6 @@ from nanobot.session.automation_spec import (
 from nanobot.session.automation_spec import (
     automation_history_overrides_for_spec as automation_history_overrides_for_spec,
 )
-from nanobot.session.automation_spec import (
-    automation_trigger as automation_trigger,
-)
 
 
 @lru_cache(maxsize=1)

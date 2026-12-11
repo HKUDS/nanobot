@@ -19,7 +19,6 @@ from nanobot.agent.hooks import create_file_edit_activity_hook
 from nanobot.agent.runner import AgentCheckpoint, AgentRunner, AgentRunSpec
 from nanobot.agent.session_activity import SessionActivity
 from nanobot.agent.subagent_sessions import SubagentSessions
-from nanobot.agent.subagent_status import SubagentState as SubagentState
 from nanobot.agent.subagent_status import SubagentStatus
 from nanobot.agent.tools.base import Tool, ToolResult
 from nanobot.agent.tools.context import (

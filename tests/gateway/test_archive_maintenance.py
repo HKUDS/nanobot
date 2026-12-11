@@ -156,7 +156,7 @@ async def test_maintenance_yields_to_an_already_admitted_sidebar_read(tmp_path):
         assert release.wait(5)
         return [row['key'] for row in rows]
 
-    sidebar = asyncio.create_task(state.query_webui_catalog(project, archived=True))
+    sidebar = asyncio.create_task(state.query_webui_catalog(project, archived=True, key_patterns=("websocket:*",)))
     try:
         assert await asyncio.to_thread(started.wait, 3)
         assert not await asyncio.wait_for(state.compress_archived(key, cutoff), 1)

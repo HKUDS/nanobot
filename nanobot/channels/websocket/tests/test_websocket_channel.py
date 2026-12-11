@@ -4900,7 +4900,7 @@ async def test_sessions_list_context_snapshot_and_off_loop_session_io(
             ]
             session_manager.state.archives_imported = AsyncMock(return_value=True)
             session_manager.state.query_webui_catalog = AsyncMock(
-                side_effect=lambda project, *, archived=None: project([], []),
+                side_effect=lambda project, *, key_patterns, archived=None: project([], []),
             )
             mp.setattr(ws_http_module, "list_webui_sessions", lambda _sm, _stored, _s=sessions: _s)
             handle = session_handle_for_name("websocket:chat-1", "luma")

@@ -425,7 +425,7 @@ async def test_snapshot_consistency_during_writes_and_catalog_queries(tmp_path, 
         await state2.import_messages(key, [], metadata={"title": "Before", "session_handle": "luma"})
         with monkeypatch.context() as mp:
             mp.setattr(store2, "list_handle_metadata", paused_headers)
-            read = asyncio.create_task(state2.query_webui_catalog(title_and_name))
+            read = asyncio.create_task(state2.query_webui_catalog(title_and_name, key_patterns=("websocket:*",)))
             try:
                 assert await asyncio.to_thread(before_headers.wait, 5)
                 assert await asyncio.to_thread(store2.update_metadata, key, {"title": "After", "session_handle": "sora"})
@@ -433,7 +433,7 @@ async def test_snapshot_consistency_during_writes_and_catalog_queries(tmp_path, 
                 writer_done.set()
                 first_snapshot = await read
         assert first_snapshot == ("Before", "luma")
-        assert await state2.query_webui_catalog(title_and_name) == ("After", "sora")
+        assert await state2.query_webui_catalog(title_and_name, key_patterns=("websocket:*",)) == ("After", "sora")
     finally:
         await state2.aclose()
 
