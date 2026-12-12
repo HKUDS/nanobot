@@ -14,11 +14,18 @@ test("Markdown fences keep their source but wait for the scrollport before highl
     window.getSelection()!.addRange(range);
     return range.toString();
   });
-  await far.scrollIntoViewIfNeeded();
-  await expect(far).toBeInViewport();
+  // Stop just below the nested scrollport, inside its prefetch margin.
+  await far.evaluate(section => {
+    const scroller = section.parentElement!;
+    scroller.scrollTop += section.getBoundingClientRect().top - scroller.getBoundingClientRect().bottom - 100;
+  });
+  await expect(far).not.toBeInViewport();
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   expect(await page.evaluate(() => window.getSelection()?.toString())).toBe(selected);
   await page.evaluate(() => window.getSelection()?.removeAllRanges());
+  await expect(far.getByTestId("highlighted-code")).toBeAttached();
+  await far.scrollIntoViewIfNeeded();
+  await expect(far).toBeInViewport();
   await expect(far.getByTestId("highlighted-code")).toBeVisible();
   expect(await sourceText(far)).toBe(await sourceText(near));
 });

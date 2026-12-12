@@ -1,6 +1,6 @@
 import "./code-content.css";
 
-import { Component, Suspense, lazy, memo, startTransition, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Component, Suspense, lazy, memo, startTransition, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { MorphCopyIcon } from "@/components/ui/motion-primitives";
@@ -96,7 +96,7 @@ function CodeTextBlock({
     <pre
       className={cn(
         "m-0 bg-transparent font-mono text-code text-foreground/90",
-        compact ? "overflow-visible" : "overflow-x-auto",
+        compact && chrome === "none" ? "overflow-visible" : "overflow-x-auto",
         showLineNumbers ? "whitespace-pre" : "whitespace-pre-wrap",
         chrome === "default"
           ? "py-4 pl-5 pr-[var(--code-action-gutter,3.5rem)]"
@@ -163,11 +163,17 @@ export const CodeBlock = memo(function CodeBlock({
     const lines = code.split("\n");
     return lines.length <= 2_000 && !lines.some(line => line.length > 2_000);
   }, [code, useViewportHighlight]);
-  const deferHighlight = highlight && !renderAnsi && withinHighlightBudget
+  const pending = highlight && !renderAnsi && withinHighlightBudget && highlightedSource !== code
     && (deferUntilVisible || (useViewportHighlight && code.length > 8_000));
-  const near = useNearViewport(rootRef, deferUntilVisible && !renderAnsi);
-  useEffect(() => {
-    if (!deferHighlight || !near) return;
+  const near = useNearViewport(rootRef, deferUntilVisible && pending);
+  useLayoutEffect(() => {
+    if (!pending) return;
+    // Recycled rows can mount already in view, before the observer fires.
+    if (!near) {
+      const rect = rootRef.current?.getBoundingClientRect();
+      if (!rect?.height || rect.bottom <= 0 || rect.top >= window.innerHeight
+        || rect.right <= 0 || rect.left >= window.innerWidth) return;
+    }
     function enhance() {
       const selection = document.getSelection();
       if (rootRef.current && selection && !selection.isCollapsed && selection.rangeCount
@@ -176,9 +182,11 @@ export const CodeBlock = memo(function CodeBlock({
         return;
       }
       document.removeEventListener("selectionchange", enhance);
-      startTransition(() => setHighlightedSource(code));
+      // Only the already-visible mount needs to finish before paint.
+      if (!near) setHighlightedSource(code);
+      else startTransition(() => setHighlightedSource(code));
     }
-    // File tabs need a paint before enhancement. Markdown has already waited for visibility.
+    // Keep large file tabs responsive by painting the plain source first.
     let frame: number | undefined;
     if (useViewportHighlight) {
       frame = requestAnimationFrame(() => { frame = requestAnimationFrame(enhance); });
@@ -187,11 +195,12 @@ export const CodeBlock = memo(function CodeBlock({
       if (frame !== undefined) cancelAnimationFrame(frame);
       document.removeEventListener("selectionchange", enhance);
     };
-  }, [code, deferHighlight, near, useViewportHighlight]);
+  }, [code, pending, near, useViewportHighlight]);
   const { copied, copy: onCopy } = useCopyFeedback(plainCode);
   const copyLabel = copied ? t("code.copied") : t("code.copyAria");
+  // A single source column preserves the text without building three spans per line.
   const plainBlock = <CodeTextBlock code={code} chrome={chrome} showLineNumbers={showLineNumbers}
-    testId="plain-code-fallback" compact={useViewportHighlight} />;
+    testId="plain-code-fallback" compact={useViewportHighlight || pending} />;
 
   return (
     <div
@@ -214,7 +223,7 @@ export const CodeBlock = memo(function CodeBlock({
           renderText={(value) => renderAnsiText(value, isDark ? "dark" : "light")}
           compact={useViewportHighlight}
         />
-      ) : highlight && withinHighlightBudget && (!deferHighlight || highlightedSource === code) ? (
+      ) : highlight && withinHighlightBudget && !pending ? (
         <CodeHighlightBoundary code={code} language={syntaxLanguage} fallback={plainBlock}>
           <Suspense fallback={plainBlock}>
             <LazyHighlightedCode

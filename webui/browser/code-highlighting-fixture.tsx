@@ -31,6 +31,6 @@ export function CodeHighlightingFixture() {
     <section aria-label="File preview"><div data-file-preview-scroll className="code-content h-80 overflow-auto border">
       <CodeBlock language="html" code={preview} chrome="none" showLineNumbers wrapLongLines={wrap} viewportHighlight />
     </div></section>
-    <section aria-label="Distant code" className="mt-[200vh]"><MarkdownText>{markdown}</MarkdownText></section>
+    <section aria-label="Distant code" style={{ marginTop: "200vh" }}><MarkdownText>{markdown}</MarkdownText></section>
   </main></ThemeProvider>;
 }

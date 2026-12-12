@@ -1,11 +1,13 @@
 import { useEffect, useState, type RefObject } from "react";
 
 const awaiting = new WeakMap<Element, () => void>();
+// rootMargin alone does not extend nested scrollports such as the chat pane.
+const margin = { rootMargin: "320px 0px", scrollMargin: "320px 0px" };
 let observer: IntersectionObserver | undefined;
 
 /** Share one observer for decorations that only need to be enabled once. */
 export function useNearViewport(ref: RefObject<Element | null>, defer: boolean) {
-  const [seen, setSeen] = useState(!defer);
+  const [seen, setSeen] = useState(false);
   const ready = !defer || seen || typeof IntersectionObserver === "undefined";
   useEffect(() => {
     const element = ref.current;
@@ -17,7 +19,7 @@ export function useNearViewport(ref: RefObject<Element | null>, defer: boolean) 
         awaiting.get(target)?.();
         awaiting.delete(target);
       }
-    }, { rootMargin: "320px 0px" });
+    }, margin);
     awaiting.set(element, () => setSeen(true));
     shared.observe(element);
     return () => { shared.unobserve(element); awaiting.delete(element); };
