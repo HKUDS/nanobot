@@ -16,24 +16,12 @@ import { providerBrand } from "@/lib/provider-brand";
 import { PROVIDER_ICONS } from "@/lib/provider-icons";
 import type { ProviderModelsPayload, SettingsPayload } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import {
+  DEFERRED_MODEL_LIST_PROVIDERS,
+  DEFERRED_MODEL_LIST_QUERY_MIN_LENGTH,
+} from "../../../../../packages/client-events/provider-catalog";
 
 export { formatContextWindow, formatModelContextWindow } from "@/lib/model-context-format";
-
-const DEFERRED_MODEL_LIST_PROVIDERS = new Set([
-  "aihubmix",
-  "aimlapi_gateway",
-  "byteplus",
-  "byteplus_coding_plan",
-  "huggingface",
-  "modelscope",
-  "novita",
-  "openrouter",
-  "orcarouter",
-  "siliconflow",
-  "volcengine",
-  "volcengine_coding_plan",
-]);
-const DEFERRED_MODEL_LIST_QUERY_MIN_LENGTH = 2;
 
 export function normalizeContextWindowTokens(value: number | null | undefined): number {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 200_000;

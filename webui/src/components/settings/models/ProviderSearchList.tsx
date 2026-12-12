@@ -10,6 +10,11 @@ import { IconSearchField, SearchMark, SearchSummary, useSettledSearch } from "@/
 import { ComboboxOption, useComboboxNavigation } from "@/components/ui/combobox";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import type { SettingsPayload } from "@/lib/types";
+import {
+  normalizeProviderSearchText,
+  providerDisplayRank,
+  providerSearchAlias,
+} from "../../../../../packages/client-events/provider-catalog";
 
 type ProviderChoice = SettingsPayload["providers"][number] & { variants?: SettingsPayload["providers"] };
 
@@ -19,36 +24,6 @@ const PROVIDER_GROUPS = [
   { id: "platform", labelKey: "settings.providers.providerGroupPlatform", label: "Inference platforms (API key)" },
   { id: "local", labelKey: "settings.providers.providerGroupLocal", label: "Local" },
 ] as const;
-
-const PROVIDER_DISPLAY_RANK = new Map([
-  "openai", "anthropic", "gemini", "deepseek", "openrouter",
-  "dashscope", "moonshot", "zhipu", "minimax", "minimax_anthropic",
-  "volcengine", "siliconflow", "groq", "mistral",
-  "ollama", "lm_studio", "vllm",
-].map((name, index) => [name, index]));
-
-
-const PROVIDER_SEARCH_ALIASES: Record<string, string> = {
-  aimlapi_gateway: "AI/ML API",
-  anthropic: "claude 克劳德 克勞德",
-  deepseek: "深度求索 深度探索",
-  zhipu: "智谱 智譜 glm z.ai",
-  dashscope: "阿里云 百炼 百煉 bailian 通义 通義 千问 千問 qwen",
-  moonshot: "月之暗面 kimi",
-  kimi_coding: "月之暗面 kimi code coding",
-  volcengine: "火山引擎 豆包 doubao",
-  volcengine_coding_plan: "火山引擎 豆包 doubao",
-  minimax: "海螺 稀宇",
-  minimax_anthropic: "海螺 稀宇",
-  ovms: "OpenVINO Model Server Intel",
-  shengsuanyun: "胜算云 勝算雲",
-  siliconflow: "硅基流动 矽基流動 硅基流動",
-  stepfun: "阶跃星辰 階躍星辰",
-  xiaomi_mimo: "小米 mimo",
-  longcat: "美团 美團",
-  qianfan: "百度 千帆 文心",
-  ant_ling: "蚂蚁 螞蟻 百灵 百靈",
-};
 
 export function ProviderSearchList({ providers, showBrandLogos, query, onQueryChange, onSelect, onCustom, onClose,
   listRef, onScroll, selectedValue }: {
@@ -73,10 +48,9 @@ export function ProviderSearchList({ providers, showBrandLogos, query, onQueryCh
   }, [mobile]);
   const search = useSettledSearch(query);
   const filtered = useMemo(() => {
-    const normalize = (value: string) => value.toLocaleLowerCase().replace(/[\s_.()-]+/g, "");
-    const normalizedQuery = normalize(search.query);
-    return providers.filter((choice) => (choice.variants ?? [choice]).some((provider) => normalize(
-      `${provider.name} ${provider.label} ${PROVIDER_SEARCH_ALIASES[provider.name] ?? ""}
+    const normalizedQuery = normalizeProviderSearchText(search.query);
+    return providers.filter((choice) => (choice.variants ?? [choice]).some((provider) => normalizeProviderSearchText(
+      `${provider.name} ${provider.label} ${providerSearchAlias(provider.name)}
       ${provider.endpoint_presets?.choices.map((choice) => choice.plan).join(" ") ?? ""}`,
     ).includes(normalizedQuery)));
   }, [providers, search.query]);
@@ -154,9 +128,7 @@ function sortProvidersForDisplay(
   providers: SettingsPayload["providers"],
 ): SettingsPayload["providers"] {
   return [...providers].sort(
-    (left, right) =>
-      (PROVIDER_DISPLAY_RANK.get(left.name) ?? Number.MAX_SAFE_INTEGER)
-      - (PROVIDER_DISPLAY_RANK.get(right.name) ?? Number.MAX_SAFE_INTEGER),
+    (left, right) => providerDisplayRank(left.name) - providerDisplayRank(right.name),
   );
 }
 

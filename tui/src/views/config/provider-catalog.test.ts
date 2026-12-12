@@ -105,6 +105,23 @@ describe("provider-catalog", () => {
     expect(on.extraBody).toEqual({ service_tier: "priority" })
     expect(toggles[0]!.isEnabled(on.extraBody)).toBe(true)
     expect(toggles[0]!.apply(on.extraBody, false).extraBody).toEqual({})
+
+    expect(providerRequestToggles(provider({ name: "openai", providerApiConfigurable: false }))).toEqual([])
+    const [openaiSearch] = providerRequestToggles(provider({ name: "openai", providerApiConfigurable: true }))
+    expect(openaiSearch!.isEnabled({ tools: [{ type: "web_search_preview" }] })).toBe(true)
+    expect(openaiSearch!.apply(null, true)).toEqual({
+      extraBody: { tools: [{ type: "web_search" }] },
+      forceResponses: true,
+    })
+    expect(openaiSearch!.apply({ tools: [{ type: "web_search_preview" }] }, false)).toEqual({
+      extraBody: {},
+      forceResponses: false,
+    })
+
+    const [grokSearch] = providerRequestToggles(provider({ name: "xai_grok", authType: "oauth" }))
+    expect(grokSearch!.isEnabled(null)).toBe(true)
+    expect(grokSearch!.apply(null, false)).toEqual({ extraBody: { tools: [] } })
+    expect(grokSearch!.isEnabled({ tools: [] })).toBe(false)
   })
 
   test("validates OAuth authorization payloads strictly", () => {
