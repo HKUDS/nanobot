@@ -9,6 +9,7 @@ import { ThreadVisibilityContext } from "@/hooks/useThreadVisibility";
 import { normalizeActivityTimeline } from "@/lib/activity-timeline";
 import { composerUsageSnapshots } from "@/lib/model-request";
 import { ThreadMessageCache } from "@/lib/thread-message-cache";
+import { ThreadTranscript } from "@/lib/thread-transcript";
 import type { NanobotClient, StreamError } from "@/lib/nanobot-client";
 import type {
   ConnectionStatus,
@@ -408,6 +409,73 @@ describe("useNanobotStream", () => {
       expect(result.current.messages.map(m => m.responseSources)).toEqual([[b], [a, b]]);
       act(() => fake.emit("sources", { event: "stream_end", chat_id: "sources", response_sources: [] }));
       expect(result.current.messages[1].responseSources).toEqual([]);
+    });
+
+    await runScenario(async () => {
+      vi.useFakeTimers({
+        toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame", "performance"],
+      });
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("coalesce-fast-path", EMPTY_MESSAGES), {
+        wrapper: wrap(fake.client),
+      });
+      const projectSpy = vi.spyOn(ThreadTranscript.prototype, "project");
+      const stringifySpy = vi.spyOn(JSON, "stringify");
+      const stringifyTargets = () => stringifySpy.mock.calls.map(([arg]) => arg);
+
+      // 1. Coalesces 40 deltas without response_sources / response_input_ids in 1 projection pass and 0 metadata JSON.stringify calls.
+      await act(async () => {
+        for (let i = 0; i < 40; i += 1) {
+          fake.emit("coalesce-fast-path", {
+            event: "delta",
+            chat_id: "coalesce-fast-path",
+            turn_id: "turn-1",
+            stream_id: "answer-1",
+            turn_seq: i + 1,
+            text: `a${i}`,
+          });
+        }
+        await vi.advanceTimersByTimeAsync(68);
+      });
+      expect(projectSpy).toHaveBeenCalledTimes(1);
+      expect(stringifyTargets()).not.toContain(undefined);
+      expect(result.current.messages.at(-1)?.content).toBe(
+        Array.from({ length: 40 }, (_, i) => `a${i}`).join(""),
+      );
+
+      // 2. Coalesces deltas carrying distinct array instances with identical response_sources & response_input_ids without JSON.stringify,
+      //    while splitting when response_sources or response_input_ids change.
+      projectSpy.mockClear();
+      stringifySpy.mockClear();
+      await act(async () => {
+        for (let i = 0; i < 10; i += 1) {
+          fake.emit("coalesce-fast-path", {
+            event: "delta",
+            chat_id: "coalesce-fast-path",
+            turn_id: "turn-2",
+            stream_id: "answer-2",
+            turn_seq: i + 1,
+            text: `b${i}`,
+            response_sources: [{ provider: "openai", model: "gpt-5", preset: "default", fallback: false }],
+            response_input_ids: ["user:turn-2"],
+          });
+        }
+        fake.emit("coalesce-fast-path", {
+          event: "delta",
+          chat_id: "coalesce-fast-path",
+          turn_id: "turn-2",
+          stream_id: "answer-2",
+          turn_seq: 11,
+          text: ":fallback",
+          response_sources: [{ provider: "xai", model: "grok", preset: "backup", fallback: true }],
+          response_input_ids: ["user:turn-2"],
+        });
+        await vi.advanceTimersByTimeAsync(68);
+      });
+      expect(projectSpy).toHaveBeenCalledTimes(2);
+      expect(
+        stringifyTargets().some((arg) => Array.isArray(arg) && arg.some((item) => typeof item === "object" || item === "user:turn-2")),
+      ).toBe(false);
     });
   });
 

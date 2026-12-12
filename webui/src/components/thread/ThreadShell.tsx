@@ -24,7 +24,7 @@ import { SubagentTasksProvider } from "@/components/thread/SubagentTasks";
 import { SubagentTaskDock } from "@/components/thread/SubagentTaskDock";
 import { latestSubagentInputKey } from "@/lib/subagent-tasks";
 import { SessionInfoPopover } from "@/components/thread/SessionInfoPopover";
-import { ComposerDraftStore, mergeDraftQuotes, type ComposerDraft, type DraftQuotes } from "@/lib/composer-draft";
+import { ComposerDraftStore, mergeDraftQuotes, type ComposerDraft, type DraftQuote, type DraftQuotes } from "@/lib/composer-draft";
 import type { QuoteSelection } from "./AssistantSelectionAction";
 import { revealQuote, useQuoteHighlights } from "./quote-ranges";
 import { ThreadComposer } from "@/components/thread/ThreadComposer";
@@ -208,7 +208,11 @@ type FilePreviewAvailabilityCacheEntry = {
   revision: number;
 };
 
+const EMPTY_SESSIONS: ChatSummary[] = [];
+const EMPTY_TEMPORARY_CHAT_IDS: readonly string[] = [];
 const EMPTY_TITLE_OVERRIDES: Record<string, string> = {};
+const EMPTY_SKILLS: SkillSummary[] = [];
+const NOOP = () => {};
 
 interface ThreadShellProps {
   session: ChatSummary | null;
@@ -371,12 +375,12 @@ function ThreadShellContent({
   session,
   openingHistoryKey = null,
   searchTarget,
-  sessions = [],
+  sessions = EMPTY_SESSIONS,
   titleOverrides = EMPTY_TITLE_OVERRIDES,
   title,
   temporary = false,
   temporaryReadOnly = false,
-  temporaryChatIds = [],
+  temporaryChatIds = EMPTY_TEMPORARY_CHAT_IDS,
   messageCache,
   filePreviewStore,
   draftStore,
@@ -389,7 +393,7 @@ function ThreadShellContent({
   onForkChat,
   onTurnEnd,
   theme = "light",
-  onToggleTheme = () => {},
+  onToggleTheme = NOOP,
   hideSidebarToggleForHostChrome = false,
   hideSidebarToggle = false,
   hideThemeButton = false,
@@ -420,7 +424,7 @@ function ThreadShellContent({
   onOpenModelSettings,
   onInspectImagePreset,
   onOpenSandboxSettings,
-  skills = [],
+  skills = EMPTY_SKILLS,
   notify,
 }: ThreadShellProps & { notify: ReturnType<typeof useToast> }) {
   const { t } = useTranslation();
@@ -1402,12 +1406,41 @@ function ThreadShellContent({
     [chatId, onForkChat],
   );
 
+  const modelOptionsControl = useMemo(
+    () => ({ data: modelOptionsData, onChange: selectModelOptions }),
+    [modelOptionsData, selectModelOptions],
+  );
+  const subagentInputKey = useMemo(
+    () => latestSubagentInputKey(displayMessages),
+    [displayMessages],
+  );
+  const handleRevealQuote = useCallback((item: DraftQuote) => {
+    viewportRef.current?.cancelAutoScroll();
+    if (!shellRef.current || !revealQuote(shellRef.current, item)) {
+      showThreadToastRef.current?.({ tone: "info", message: t("message.quoteUnavailable") });
+    }
+  }, [t]);
+  const narrowGoalViewport = useNarrowGoalViewport();
+  const hasVisibleGoal = Boolean(currentGoalState && (currentGoalState.active || currentGoalState.status === "blocked"));
+  const goalElement = useMemo(
+    () => hasVisibleGoal && !narrowGoalViewport && currentGoalState
+      ? <GoalIsland key={historyKey} goal={currentGoalState} cancelDisabled={!online} onCancel={cancelGoal} />
+      : undefined,
+    [cancelGoal, currentGoalState, hasVisibleGoal, historyKey, narrowGoalViewport, online],
+  );
+  const footerGoalElement = useMemo(
+    () => hasVisibleGoal && narrowGoalViewport && currentGoalState
+      ? <GoalIsland key={historyKey} goal={currentGoalState} cancelDisabled={!online} onCancel={cancelGoal} placement="footer" />
+      : undefined,
+    [cancelGoal, currentGoalState, hasVisibleGoal, historyKey, narrowGoalViewport, online],
+  );
+
   const composer = (renderContextUsage: ComposerUsageControl | undefined) => (
     <ShakeBox
       trigger={restoredDraft?.chatId === chatId ? restoredDraft.revision : 0}
       className={composerVariant === "hero" ? "thread-composer-stack is-hero" : "thread-composer-stack"}
     >
-      <SubagentTaskDock inputKey={latestSubagentInputKey(displayMessages)} />
+      <SubagentTaskDock inputKey={subagentInputKey} />
       <ThreadComposer
         key={session ? `${draftKey}:${restoredDraft?.chatId === chatId ? restoredDraft.revision : 0}` : draftKey}
         draftKey={draftKey}
@@ -1431,7 +1464,7 @@ function ThreadShellContent({
         modelDetail={modelBadge.model}
         modelPreset={activeModelPreset}
         modelPresets={modelPresetOptions}
-        modelOptionsControl={{ data: modelOptionsData, onChange: selectModelOptions }}
+        modelOptionsControl={modelOptionsControl}
         onModelMenuOpenChange={setModelMenuOpen}
         onModelPresetChange={handleModelPresetChange}
         modelProvider={modelBadge.provider}
@@ -1473,12 +1506,7 @@ function ThreadShellContent({
         ingressLimits={ingressLimits}
         quotedContext={quotedContext}
         onQuotedContextChange={setQuotedContext}
-        onRevealQuote={item => {
-          viewportRef.current?.cancelAutoScroll();
-          if (!shellRef.current || !revealQuote(shellRef.current, item)) {
-            showThreadToast?.({ tone: "info", message: t("message.quoteUnavailable") });
-          }
-        }}
+        onRevealQuote={handleRevealQuote}
         {...session && {
           activeTurnId: turnActive && chatId ? client.getRunTurnId(chatId) ?? historyActiveTurnId : null,
           completedTurnIds: messagesReady && !recoveryNeedsDecision
@@ -1553,14 +1581,6 @@ function ThreadShellContent({
     />
   ) : undefined;
 
-  const narrowGoalViewport = useNarrowGoalViewport();
-  const hasVisibleGoal = Boolean(currentGoalState && (currentGoalState.active || currentGoalState.status === "blocked"));
-  const goalElement = hasVisibleGoal && !narrowGoalViewport
-    ? <GoalIsland key={historyKey} goal={currentGoalState!} cancelDisabled={!online} onCancel={cancelGoal} />
-    : undefined;
-  const footerGoalElement = hasVisibleGoal && narrowGoalViewport
-    ? <GoalIsland key={historyKey} goal={currentGoalState!} cancelDisabled={!online} onCancel={cancelGoal} placement="footer" />
-    : undefined;
   const actionsPortaled = actionsPortalTarget !== undefined;
   const goalPortaled = goalPortalTarget !== undefined;
   const threadHeaderActions = (
