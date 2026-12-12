@@ -43,6 +43,7 @@ from nanobot.runtime_context import (
 from nanobot.session.history_visibility import is_hidden_history_message
 from nanobot.session.summary import (
     SUMMARY_CONTINUATION_TEXT,
+    RecoveredToolBatch,
     SessionSummaryCheckpoint,
     is_empty_summary,
 )
@@ -175,6 +176,8 @@ class ContextCompactionState:
     consolidate_history: HistoryConsolidator
     consolidate_provider_compaction: ProviderCompactionConsolidator | None
     summary_checkpoint: SessionSummaryCheckpoint | None = None
+    recovered_batch: RecoveredToolBatch | None = None
+    recovered_prefix_summary: str | None = None
 
     @classmethod
     def from_transcript(
@@ -186,7 +189,8 @@ class ContextCompactionState:
     ) -> tuple[list[dict[str, Any]], ContextCompactionState]:
         """Build the raw transcript and its initial H/delta boundary."""
         messages = list(transcript_builder(transcript_input))
-        accepted_history_boundary = 1 + len(transcript_input.history)
+        recovered = transcript_input.recovered_batch
+        accepted_history_boundary = recovered.transcript_boundary if recovered else 1 + len(transcript_input.history)
 
         def build_summary_transcript(summary: str) -> list[dict[str, Any]]:
             return transcript_builder(
@@ -207,6 +211,11 @@ class ContextCompactionState:
             raw_messages=messages,
             accepted_messages=deepcopy(messages[:accepted_history_boundary]),
             raw_accepted_boundary=accepted_history_boundary,
+            recovered_batch=recovered,
+            recovered_prefix_summary=(
+                (transcript_input.session_summary or {}).get("text") or "(nothing)"
+                if recovered and accepted_history_boundary == 1 else None
+            ),
             summary_transcript_builder=build_summary_transcript,
             consolidate_history=consolidate_history,
             consolidate_provider_compaction=consolidate_provider_compaction,
@@ -288,8 +297,11 @@ class ModelRequestState:
     # Reported usage per runner round; recovery requests update the same slot.
     recent_round_usages: list[LLMUsage | None] = field(default_factory=list)
 
-    async def commit_summary(self, text: str, boundary: int) -> None:
-        summary = SessionSummaryCheckpoint(summary=text, transcript_boundary=boundary)
+    async def commit_summary(self, text: str, boundary: int, replacements: dict[str, str] | None = None) -> None:
+        recovered = self.compaction.recovered_batch
+        if recovered is not None and recovered.transcript_boundary != boundary:
+            recovered = None
+        summary = SessionSummaryCheckpoint(text, boundary, recovered, replacements if recovered else None)
         if self.checkpoint_summary is not None:
             await shield_and_drain(self.checkpoint_summary(summary))
         self.compaction.summary_checkpoint = summary
@@ -635,7 +647,10 @@ class ContextGovernor:
                 prefix = MeasuredArchivePrefix(
                     state.config.provider, state.config.model, state.messages, state.tool_definitions, usage.input_tokens,
                 )
-            summary = await compaction.consolidate_history(
+            # A previous checkpoint may already cover everything before the
+            # recovered batch. Its system prefix alone needs no archive call.
+            summary = (compaction.recovered_prefix_summary if compaction.raw_accepted_boundary == 1 else None)
+            summary = summary or await compaction.consolidate_history(
                 await self.prepare_in_background(deepcopy, consolidation_prefix),
                 prefix,
             )
@@ -647,12 +662,11 @@ class ContextGovernor:
                     source=_source,
                 )
 
-            # Fresh user input defines the next task. Only ongoing work without
-            # new user input needs a temporary instruction to resume after H is replaced.
+            # The retry question comes *after* the recovered call/result pair.
+            needs_opener = compaction.recovered_batch is not None and delta_messages and delta_messages[0].get("tool_calls")
             continuation = (
-                []
-                if any(message.get("role") == "user" for message in delta_messages)
-                else [{"role": "user", "content": SUMMARY_CONTINUATION_TEXT}]
+                [{"role": "user", "content": SUMMARY_CONTINUATION_TEXT}]
+                if needs_opener or not any(m.get("role") == "user" for m in delta_messages) else []
             )
             summary_transcript = await self.prepare_in_background(
                 self._summary_transcript, compaction, summary,
@@ -682,7 +696,7 @@ class ContextGovernor:
             # establish a new provider-owned state at the rewritten boundary.
             state.conversation.replace_transcript(compaction.raw_messages)
             state.usage = None
-            await state.commit_summary(summary, compaction.raw_accepted_boundary)
+            await state.commit_summary(summary, compaction.raw_accepted_boundary, replacements)
         except (Exception, asyncio.CancelledError) as exc:
             await state.events.emit(
                 ContextCompactionEvent(

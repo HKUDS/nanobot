@@ -28,12 +28,25 @@ class SessionSummary(TypedDict):
     last_active: str
 
 
+RECOVERED_TOOL_BATCH = "_recovered_tool_batch"
+
+
+@dataclass(frozen=True, slots=True)
+class RecoveredToolBatch:
+    """Start of a settled but unsent tool round in model input and in storage."""
+
+    transcript_boundary: int
+    session_boundary: int
+
+
 @dataclass(frozen=True, slots=True)
 class SessionSummaryCheckpoint:
     """A replacement summary and the raw transcript boundary it covers."""
 
     summary: str
     transcript_boundary: int
+    recovered_batch: RecoveredToolBatch | None = None
+    replacements: Mapping[str, str] | None = None
 
 
 def session_summary_from_metadata(

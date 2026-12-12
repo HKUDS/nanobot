@@ -21,7 +21,13 @@ from nanobot.session.history_visibility import HIDDEN_HISTORY_META, is_hidden_hi
 from nanobot.session.image_attachments import replay_user_image_blocks
 from nanobot.session.location import SessionLocation
 from nanobot.session.message_content import message_text, text_history_blocks
-from nanobot.session.summary import SUMMARY_CONTINUATION_TEXT, is_summary_checkpoint
+from nanobot.session.summary import (
+    RECOVERED_TOOL_BATCH,
+    SUMMARY_CONTINUATION_TEXT,
+    RecoveredToolBatch,
+    SessionSummaryCheckpoint,
+    is_summary_checkpoint,
+)
 from nanobot.session.types import PARENT_SESSION_KEY, SESSION_TYPE_KEY, SessionTypes
 from nanobot.utils.helpers import (
     estimate_message_tokens,
@@ -208,6 +214,50 @@ class Session:
             view="model" if include_runtime_context else "public",
         )
 
+    def unfitted_tool_batch(self) -> int | None:
+        # Only the last tool response can still be pending. An actual subsequent
+        # assistant response proves the earlier batch was consumed; a recovery
+        # notice or a newly persisted user question does not.
+        for index in range(len(self.messages) - 1, self.last_archived - self.message_offset - 1, -1):
+            row = self.messages[index]
+            if (row.get("role") != "assistant" or row.get("_command") or row.get("_recovery_interrupted")
+                    or row.get("_channel_delivery") or row.get("injected_event")):
+                continue
+            if row.get(RECOVERED_TOOL_BATCH) and row.get("tool_calls"):
+                return index
+            break
+        return None
+
+    def get_turn_history(self, *, extend_to_user: bool) -> tuple[list[dict[str, Any]], RecoveredToolBatch | None]:
+        history = self.get_history(extend_to_user=extend_to_user)
+        index = self.unfitted_tool_batch()
+        if index is not None:
+            calls = self.messages[index]["tool_calls"]
+            has_unarchived_prefix = any(
+                not m.get("_command") and not is_summary_checkpoint(m)
+                for m in self.messages[self.last_archived - self.message_offset : index]
+            )
+            for i in reversed(range(len(history))):
+                if history[i].get("tool_calls") is calls:
+                    boundary = i + 1 if has_unarchived_prefix else 1
+                    return history, RecoveredToolBatch(boundary, self.message_offset + index)
+        return history, None
+
+    def commit_recovered_summary(self, checkpoint: SessionSummaryCheckpoint) -> None:
+        batch = checkpoint.recovered_batch
+        assert batch is not None
+        start = batch.session_boundary - self.message_offset
+        if not 0 <= start < len(self.messages) or not self.messages[start].get(RECOVERED_TOOL_BATCH):
+            raise ValueError("recovered tool batch no longer matches the summary boundary")
+        for index in range(start + 1, len(self.messages)):
+            row = self.messages[index]
+            if row.get("role") != "tool":
+                break
+            if checkpoint.replacements and (notice := checkpoint.replacements.get(row.get("tool_call_id", ""))):
+                self.messages[index] = {**row, "_replay_content": notice}
+        self.messages[start] = {**self.messages[start], RECOVERED_TOOL_BATCH: False}
+        self.commit_summary_checkpoint(checkpoint.summary, insert_at=batch.session_boundary)
+
     def get_text_history(
         self, *, max_tokens: int = 0, include_runtime_context: bool = True,
     ) -> list[dict[str, Any]]:
@@ -257,6 +307,8 @@ class Session:
                 message = public_history_message(message)
             content = message.get("content", "")
             role = message.get("role")
+            if role == "tool":
+                content = message.get("_replay_content", content)
             if role == "user" and view != "model" and isinstance(content, list):
                 content = text_history_blocks(cast(list[object], content))
             cli_apps = cast(object, message.get("cli_apps"))
@@ -289,6 +341,8 @@ class Session:
             if role == "assistant" and isinstance(content, str) and not content.strip():
                 if not any(key in message for key in ("tool_calls", "reasoning_content", "thinking_blocks")):
                     continue
+            if not out and isinstance(message.get(RECOVERED_TOOL_BATCH), bool) and message.get("tool_calls"):
+                out.append({"role": "user", "content": SUMMARY_CONTINUATION_TEXT})
             entry: dict[str, Any] = {"role": message["role"], "content": content}
             if include_runtime_context and "input_id" in message and not is_hidden_history_message(message):
                 entry["_meta"] = {"input_id": message["input_id"]}

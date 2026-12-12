@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from copy import deepcopy
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -959,6 +960,111 @@ async def test_portable_compaction_survives_restart(tmp_path, monkeypatch, stop)
             assert replay[-1]["content"] == ("done" if answered else f"result {calls[-1]}")
     finally:
         await reopened.state.aclose()
+
+
+@pytest.mark.parametrize("interrupt_after_fit", [False, True])
+async def test_archive_retry_preserves_pending_file_read_boundary(tmp_path, monkeypatch, interrupt_after_fit):
+    # With the suite's offline byte tokenizer each read fits on its own, but not the batch.
+    payloads = {
+        "accepted": "already seen", "large": "large record; " * 5_000, "small": "small record; " * 3_000,
+    }
+    for name, content in payloads.items():
+        (tmp_path / name).write_text(content, encoding="utf-8")
+
+    def read(name):
+        return ToolCallRequest(name, "read_file", {"path": str(tmp_path / name)})
+
+    def results(messages):
+        return {m["tool_call_id"]: m["content"] for m in messages if m["role"] == "tool"}
+
+    provider = MagicMock(spec=LLMProvider)
+    provider.provider_name = "test"
+    provider.generation = GenerationSettings(max_tokens=100)
+    provider.chat_stream_with_retry = AsyncMock(side_effect=[
+        LLMResponse(content=None, tool_calls=[read("accepted")]),
+        LLMResponse(content=None, tool_calls=[read("large"), read("small")]),
+        *([RuntimeError("interrupted after fitting")] if interrupt_after_fit else []),
+        LLMResponse(content="retried"), LLMResponse(content="done"),
+    ])
+    archive = AsyncMock(side_effect=[ArchiveError("archive unavailable"), "accepted history summary"])
+
+    def open_loop():
+        loop = make_agent_loop(
+            workspace=tmp_path, bus=MessageBus(), provider=provider, model="test-model", context_window_tokens=100_000,
+        )
+        monkeypatch.setattr(loop.consolidator, "summarize_transcript", archive)
+        read_file = loop.tools.get("read_file")
+        execute = AsyncMock(wraps=read_file.execute)
+        monkeypatch.setattr(read_file, "execute", execute)
+        return loop, execute
+
+    key = "test:pending-read-retry"
+    loop, execute = open_loop()
+    try:
+        with pytest.raises(ArchiveError, match="archive unavailable"):
+            await loop.process_direct("inspect the files", session_key=key)
+        assert provider.chat_stream_with_retry.await_count == 2
+        assert execute.await_count == 3
+    finally:
+        await loop.aclose()
+
+    loop, execute = open_loop()
+    try:
+        # An idle scan or /new archive between the failed turn and the retry cannot archive unread bodies.
+        assert await loop.consolidator.compact_idle_session(key, runtime=loop.llm_runtime()) == ""
+        snapshot = await loop.sessions.state.read_replay(key)
+        assert snapshot is not None
+        raw_archive = AsyncMock(return_value="reset summary")
+        with monkeypatch.context() as mp:
+            mp.setattr(loop.consolidator.archiver, "archive", raw_archive)
+            assert await loop.consolidator.archive_session(
+                snapshot, archive_end=snapshot.total_message_count, runtime=loop.llm_runtime(),
+            ) == "reset summary"
+        assert list(results(raw_archive.await_args.kwargs["history"])) == ["accepted"]
+
+        if not interrupt_after_fit:
+            checkpointed = deepcopy(snapshot)
+            unfitted_idx = checkpointed.unfitted_tool_batch()
+            assert unfitted_idx is not None
+            checkpointed.commit_summary_checkpoint(
+                "prior checkpoint", insert_at=checkpointed.message_offset + unfitted_idx,
+            )
+            turn_history, batch = checkpointed.get_turn_history(extend_to_user=False)
+            assert batch is not None and batch.transcript_boundary == 1
+            assert turn_history[0]["role"] == "user"
+            assert turn_history[1]["role"] == "assistant"
+        if interrupt_after_fit:
+            with pytest.raises(RuntimeError, match="interrupted after fitting"):
+                await loop.process_direct("retry", session_key=key)
+            execute.assert_not_awaited()
+            await loop.aclose()
+            loop, execute = open_loop()
+        await loop.process_direct("retry", session_key=key)
+        assert archive.await_count == 2
+        for attempt in archive.await_args_list:
+            archived = results(attempt.args[0])
+            assert list(archived) == ["accepted"]
+            assert payloads["accepted"] in archived["accepted"]
+
+        request = provider.chat_stream_with_retry.await_args.kwargs["messages"]
+        assert request[1]["role"] == "user"
+        delivered = results(request)
+        assert set(delivered) == {"large", "small"}
+        assert "read_file result was not sent" in delivered["large"]
+        assert "large record; " not in delivered["large"]
+        assert payloads["small"] in delivered["small"]
+
+        await loop.process_direct("what did you see?", session_key=key)
+        assert provider.chat_stream_with_retry.await_count == 4 + int(interrupt_after_fit)
+        session = await loop.sessions.state.get(key)
+        assert payloads["large"] in results(session.messages)["large"]
+        replay = provider.chat_stream_with_retry.await_args.kwargs["messages"]
+        assert results(replay) == delivered
+        assert not any("large record; " in str(m.get("content")) for m in replay)
+        assert archive.await_count == 2
+        execute.assert_not_awaited()
+    finally:
+        await loop.aclose()
 
 
 async def test_recovered_file_read_results_survive_session_replay(tmp_path):
