@@ -884,7 +884,7 @@ export function WorkspaceTopBar({
           <HostSwitcher
             collapsed
             menuSide="bottom"
-            className="!min-h-0 !min-w-0 hidden h-7 w-7 rounded-full p-0 text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.09] md:inline-flex [&_span[aria-hidden]]:ring-background [&_svg]:h-4 [&_svg]:w-4"
+            className="!min-h-0 !min-w-0 hidden h-7 w-7 rounded-full p-0 text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.09] data-[hosted]:inline-flex max-md:max-w-20 md:inline-flex [&_span[aria-hidden]]:ring-background [&_svg]:h-4 [&_svg]:w-4"
           />
 
           {/* Unified Global Navigation & Preferences Menu (desktop + mobile) */}

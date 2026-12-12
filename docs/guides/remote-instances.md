@@ -2,6 +2,8 @@
 
 Use your local nanobot WebUI to connect directly to a nanobot instance already running on a remote Linux server—without manually setting up SSH port forwarding or exposing a public admin port.
 
+If the WebUI you are already using is itself on a server, see [Switch between hosted WebUIs](#switch-between-hosted-webuis) instead. You do not need nanobot on your computer for that setup.
+
 Open your local WebUI, click the host name (**Local**) at the bottom of the sidebar, and choose **Manage connections…**. From there, pick one of two ways to connect:
 
 - **Quick pairing (recommended for Linux servers):** Copy one command, run it on the server, and click the return link—no SSH key setup or config path needed.
@@ -62,6 +64,26 @@ Open a server's **… → Version & compatibility** in **Manage connections…**
 - **Update this computer:** Update your local nanobot installation and reconnect.
 
 See [Updating nanobot](../updating.md) for update steps.
+
+## Switch between hosted WebUIs
+
+An administrator can put two existing gateways behind one authenticated reverse proxy, each on its own HTTPS hostname. For example, the proxy on A routes `build.example.com` to A and `review.example.com` to B over a private connection. B's gateway port need not be public.
+
+1. Protect **each** hostname, including its WebSocket upgrades, with its own access policy. Strip any client-supplied identity header and set it only after authentication. Only the proxy should be able to reach these listeners. Use host-scoped authentication cookies.
+2. On each gateway, configure [trusted proxy authentication](../websocket.md#trusted-proxy-no-token-bootstrap) for the direct proxy peer and set `publicWsUrl` to **that gateway's** public WebSocket URL. Add the same directory under `channels.websocket.trustedProxyAuth` on both gateways, then restart them:
+
+   ```json
+   "hostLinks": {
+     "https://build.example.com": "Build",
+     "https://review.example.com": "Review"
+   }
+   ```
+
+3. The top bar shows the current host, including on narrow screens. Select its name and choose the other host. It opens in the same tab unless you have a temporary conversation or an unsent file from your device. In that case it opens in a new tab, leaving your original conversation and file intact.
+
+Each gateway handles its own chats, files and actions; a directory entry does not grant access. If the target is offline or refuses access, go back to the original tab or use the browser's **Back** button.
+
+To disable hosted switching, remove `hostLinks` and restart. Remove it before rolling back to a version that does not support it. Hosted users cannot add SSH connections or borrow the gateway machine's SSH keys. This is navigation between separate sites, not remote pairing or session sync.
 
 ## Troubleshooting
 

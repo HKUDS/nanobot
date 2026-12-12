@@ -1052,6 +1052,60 @@ async def test_http_access_control_and_method_restrictions(gateway):
             assert (await gateway.http.dispatch(connection, unauth)).status_code == 401
 
 
+async def test_trusted_proxy_lists_configured_webuis_without_ssh_access(gateway):
+    from nanobot.channels.websocket.runtime import TrustedProxyAuthConfig
+
+    links = {"https://a.example.test": "Build", "https://b.example.test": "Review"}
+    gateway.http.config.trusted_proxy_auth = TrustedProxyAuthConfig.model_validate({
+        "trustedPeerCidrs": ["127.0.0.1/32"], "assertionHeader": "X-Verified-User", "hostLinks": links,
+    })
+    token = gateway.tokens.issue_api_token(60)
+    profile_id = await save(gateway.http.remote_instances)
+    for peer, host, asserted, status in (
+        ("127.0.0.1", "a.example.test", True, 200),
+        ("127.0.0.1", "127.0.0.1", True, 200),
+        ("127.0.0.1", "a.example.test", False, 403),
+        ("192.0.2.7", "a.example.test", True, 403),
+    ):
+        connection = SimpleNamespace(remote_address=(peer, 10000))
+        headers = Headers({"Host": host, "Authorization": f"Bearer {token}"})
+        if asserted:
+            headers["X-Verified-User"] = "operator"
+        response = await gateway.http.dispatch(connection, Request("/api/remote-instances", headers))
+        assert response.status_code == status
+        if status == 200:
+            assert json.loads(response.body) == {"available": False, "profiles": [], "host_links": links}
+            probe = await gateway.http.dispatch(connection, Request(f"/api/remote-instances?check={profile_id}", headers))
+            assert probe.status_code == 403
+        mutation = await gateway.http.dispatch_webui_mutation(
+            SimpleNamespace(remote_address=connection.remote_address, request=SimpleNamespace(headers=headers)),
+            "remote.connect", {"id": profile_id},
+        )
+        assert mutation.status_code == 403
+
+
+@pytest.mark.parametrize("origin", ["http://b.example", "https://user@b.example", "https://b.example/chat",
+                                    "https://b.example/?token=value", "https://b.example/#/login"])
+def test_proxy_host_links_accept_only_https_origins(origin):
+    with pytest.raises(ValidationError):
+        WebSocketConfig.model_validate({"trustedProxyAuth": {
+            "trustedPeerCidrs": ["127.0.0.1/32"], "assertionHeader": "X-Verified-User",
+            "hostLinks": {origin: "Review"},
+        }})
+
+
+def test_proxy_host_links_normalize_origins_and_reject_duplicates():
+    proxy = {"trustedPeerCidrs": ["127.0.0.1/32"], "assertionHeader": "X-Verified-User",
+             "hostLinks": {"https://B.example:443/": " Review "}}
+    config = WebSocketConfig.model_validate({"trustedProxyAuth": proxy})
+    assert config.trusted_proxy_auth is not None
+    assert config.trusted_proxy_auth.host_links == {"https://b.example": "Review"}
+    with pytest.raises(ValidationError, match="must be unique"):
+        WebSocketConfig.model_validate({"trustedProxyAuth": {**proxy, "hostLinks": {
+            "https://B.example:443/": "Review", "https://b.example": "Another name",
+        }}})
+
+
 async def test_native_file_picker_behavior_errors_locking_and_local_only(tmp_path, gateway, monkeypatch):
     from nanobot.webui import native_file_picker
 

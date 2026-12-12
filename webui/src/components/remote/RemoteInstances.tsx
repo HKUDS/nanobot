@@ -108,10 +108,15 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
     // The session module owns attempt-scoped errors, including cancelled work.
     void hosts.connect(id).catch(() => {});
   };
+  const links = directory?.host_links;
+  const localName = links ? window.location.host : directory?.machine_name || "nanobot";
+  const localLabel = links && (links[window.location.origin] || localName);
+  const destinations = Object.entries(links || {}).filter(([origin]) => origin !== window.location.origin);
   const picker: HostPicker = {
-    kind: "shell", name: selected?.name || t("remote.localShort"), hostname: selected?.hostname || directory?.machine_name || "nanobot",
-    localName: directory?.machine_name || "nanobot", currentId: selected?.id || null, recentIds: hosts.recentIds,
-    profiles: groupRemoteProfiles(directory?.profiles || [], selected?.id || null)
+    kind: "shell", name: selected?.name || localLabel || t("remote.localShort"), hostname: selected?.hostname || localName,
+    localName, localLabel, currentId: selected?.id || null, recentIds: hosts.recentIds,
+    profiles: links ? destinations.map(([href, name]) => ({ id: href, href, name, host: new URL(href).host }))
+      : groupRemoteProfiles(directory?.profiles || [], selected?.id || null)
       .map(({ profile: { id, name, host } }) => ({ id, name, host, state: hostStates[id] })),
     pending, error: message, offline: !!offline, offlineLabel: compatibilityFailure ? t(recoveryTitle) : undefined,
     select: (id) => {
@@ -119,7 +124,7 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
       else if (managing) void connect(id).catch(() => {});
       else switchHost(id);
     },
-    manage, watchDirectory: hosts.watchDirectory,
+    manage: links ? undefined : manage, watchDirectory: links ? undefined : hosts.watchDirectory,
     cancel: hosts.cancel, clearError: hosts.clearError, restoreFocus: () => { if (!managementOpen.current) restoreFocus(); },
   };
   useEffect(() => { if (selected) document.title = selected.name; }, [selected]);
@@ -151,7 +156,7 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
     closeManagement: bridge.embedded ? bridge.leaveManagement : () => changeManagement(false), selectLocal,
     openHostIds: frames.map((frame) => frame.connection.id),
     directoryError: hosts.directoryError, refresh: hosts.refresh, watchDirectory: hosts.watchDirectory, rename: hosts.rename, connect, disconnect: hosts.disconnect, remove: hosts.remove, cancel: hosts.cancel }}>
-    <HostNavigationContext.Provider value={bridge.embedded || (available || selected ? picker : null)}>
+    <HostNavigationContext.Provider value={bridge.embedded || (available || selected || destinations.length ? picker : null)}>
       <div data-theme-surface className="flex h-full min-h-0 flex-col bg-background">
         <div className="relative min-h-0 flex-1 overflow-hidden">
           <div ref={localPanel} data-host-view="local" aria-hidden={!!selected} {...(selected ? { inert: "" } : {})}

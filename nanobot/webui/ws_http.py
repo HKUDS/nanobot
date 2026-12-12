@@ -663,7 +663,8 @@ class GatewayHTTPHandler:
     def _allow_remote_instances(self, connection: Any, headers: Any) -> bool:
         # A public/reverse-proxied WebUI must not gain access to host SSH credentials.
         if not (_is_loopback_host(self.config.host)
-                and _is_local_browser_request(connection, headers)):
+                and _is_local_browser_request(connection, headers)
+                and not _is_trusted_proxy_authenticated_request(connection, headers, self.config)):
             return False
         try:
             origin = headers.get("Origin", "")
@@ -676,9 +677,15 @@ class GatewayHTTPHandler:
     async def _read_remote_instances(self, connection: Any, request: WsRequest) -> Response:
         if not self.check_api_token(request):
             return _http_error(401, "Unauthorized")
-        if not self._allow_remote_instances(connection, request.headers):
-            return _http_error(403, "remote_connections_local_only")
         parsed = urlsplit(request.path)
+        if not self._allow_remote_instances(connection, request.headers):
+            proxy = self.config.trusted_proxy_auth
+            if (proxy and proxy.host_links and getattr(request, "_nanobot_trusted_proxy_authenticated", False)
+                    and not parsed.query and not parsed.fragment):
+                # Navigation only. Never enumerate saved SSH profiles or probe a destination here.
+                return _http_json_response({"available": False, "profiles": [], "host_links": proxy.host_links},
+                                           extra_headers=_NO_STORE_HEADERS)
+            return _http_error(403, "remote_connections_local_only")
         try:
             if parsed.fragment or len(parsed.query) > 4096:
                 raise ValueError
