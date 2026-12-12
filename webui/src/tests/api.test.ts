@@ -64,6 +64,7 @@ import {
   updateModelConfiguration,
   updateMcpServerTools,
   updateNetworkSafetySettings,
+  testProviderConnection,
   updateProviderSettings,
   updateSkillEnabled,
   updateWebSearchSettings,
@@ -925,6 +926,14 @@ describe("webui API helpers", () => {
     await vi.advanceTimersByTimeAsync(20_000);
 
     await pending;
+  });
+
+  it("sends unsaved provider checks only over the authenticated WebSocket", async () => {
+    const draft = { provider: "minimax", apiKey: "draft-key", apiBase: "https://api.minimax.cn/v1" };
+    requestMutation.mockResolvedValueOnce({ status: "ok", ok: true, provider: "minimax", model_count: 1 });
+    await expect(testProviderConnection(mutationTransport, draft)).resolves.toEqual({ status: "ok", ok: true, provider: "minimax", model_count: 1 });
+    expect(requestMutation).toHaveBeenCalledWith("settings.provider.test", draft, 20_000);
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("serializes provider updates, custom creation, and fetches provider models", async () => {

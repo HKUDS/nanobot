@@ -1578,3 +1578,17 @@ def test_moonshot_kimi_k3_reasoning_controls() -> None:
             assert "reasoning_effort" not in kw, ctx
             assert "temperature" not in kw, ctx
             assert "extra_body" not in kw, ctx
+
+
+@pytest.mark.parametrize("effort", ["none", "minimal", "xhigh", "max"])
+def test_minimax_responses_uses_supported_reasoning_effort(effort):
+    provider = OpenAICompatProvider(
+        api_key="test", api_base="https://api.minimax.cn/v1",
+        default_model="MiniMax-Internal-Model", spec=find_by_name("minimax"),
+    )
+    assert provider._should_use_responses_api(None, effort)
+    body = provider._build_responses_body(
+        messages=[{"role": "user", "content": "hello"}], tools=None, model=None,
+        max_tokens=1024, temperature=1.0, reasoning_effort=effort, tool_choice=None,
+    )
+    assert body["reasoning"] == {"effort": "low" if effort in ("none", "minimal") else effort}

@@ -16,8 +16,8 @@ describe("settings provider icons", () => {
 
   it("shows inset brand logos on a single white tile after loading", () => {
     const providers = [
-      "openai_codex", "anthropic", "deepseek", "gemini", "xai_grok", "longcat", "openrouter", "github_copilot",
-      "aimlapi_gateway", "edenai", "opencode", "opencode_zen", "opencode_go", "kimi_coding",
+      "openai_codex", "anthropic", "deepseek", "gemini", "longcat", "openrouter", "github_copilot",
+      "edenai", "kimi_coding",
     ];
     for (const provider of providers) {
       __clearLogoFallbackCacheForTests();
@@ -50,8 +50,9 @@ describe("settings provider icons", () => {
 
   it("does not double-frame primary tiles while preserving unknown fallback assets", () => {
     const providers = [
-      "aihubmix", "bedrock", "exa", "groq", "lm_studio", "minimax", "minimax_anthropic",
-      "modelscope", "moonshot", "olostep", "shengsuanyun", "tavily", "xiaomi_mimo", "zhipu",
+      "aihubmix", "aimlapi_gateway", "bedrock", "exa", "groq", "lm_studio", "minimax", "minimax_anthropic",
+      "modelscope", "moonshot", "olostep", "opencode", "opencode_zen", "opencode_go",
+      "shengsuanyun", "tavily", "xai", "xai_grok", "xai-grok", "xiaomi_mimo", "zhipu",
     ];
     for (const provider of providers) {
       __clearLogoFallbackCacheForTests();
@@ -80,6 +81,15 @@ describe("settings provider icons", () => {
       expect(icon, provider).not.toHaveClass("bg-transparent");
       cleanup();
     }
+  });
+
+  it.each(["aimlapi_gateway", "opencode", "xai_grok"])("fills the compact provider picker icon for %s", (provider) => {
+    const { getByTestId } = render(<ProviderIcon provider={provider} showBrandLogos compact />);
+    const icon = getByTestId(`provider-logo-${provider}`);
+    const image = icon.querySelector("img")!;
+    fireEvent.load(image);
+    expect(icon).toHaveClass("h-6", "w-6", "rounded-[7px]", "bg-transparent");
+    expect(image).toHaveClass("h-6", "w-6", "object-contain");
   });
 
   it("handles image failures, disabled logos, and unknown or custom providers without changing footprint", () => {

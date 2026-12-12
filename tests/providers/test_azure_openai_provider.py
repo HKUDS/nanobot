@@ -424,3 +424,9 @@ async def test_chat_stream_text_tool_calls_and_errors() -> None:
     err_res = await provider.chat_stream([{"role": "user", "content": "Hi"}])
     assert "Connection failed" in err_res.content
     assert err_res.finish_reason == "error"
+
+
+@pytest.mark.parametrize("suffix", ["/openai/v1", "/openai/v1/"])
+def test_init_accepts_documented_v1_base_url(suffix):
+    provider = AzureOpenAIProvider(api_key="test", api_base=f"https://res.openai.azure.com{suffix}")
+    assert str(provider._client.base_url) == "https://res.openai.azure.com/openai/v1/"
