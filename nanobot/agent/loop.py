@@ -1479,7 +1479,6 @@ class AgentLoop:
             if message.session_generation is not None and (
                 previous is None or previous.generation != message.session_generation
             ):
-                self.auto_compact.discard_summary(key)
                 self.discard_session_file_state(key)
             return True
 
