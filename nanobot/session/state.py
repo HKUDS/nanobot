@@ -654,6 +654,7 @@ class SessionState:
             fields_to_merge.append("provider_state")
         else:
             metadata_keys.discard("_last_usage")
+            metadata_keys.discard("_archive_input_digest")
         missing = object()
         for key in metadata_keys:
             before = baseline.metadata.get(key, missing)
@@ -679,12 +680,13 @@ class SessionState:
         current.updated_at = max(current.updated_at, draft.updated_at)
         return current, current.message_offset + self._changed_start(before_messages, current.messages)
 
-    async def _submit_draft(self, draft: Session) -> None:
+    async def _submit_draft(self, draft: Session, *, journal: str | None = None) -> None:
         def commit() -> Session:
             # The caller owns this draft and awaits settlement before using it again.
             def write() -> tuple[Session, int]:
                 current, message_start = self._apply_turn(draft)
                 self._commit(current, message_start=message_start)
+                self._queue_summary(current, journal)
                 return current, message_start
 
             current, message_start = self._store.run_write(write)
@@ -777,9 +779,9 @@ class SessionState:
 
         return await self._execute(key, open_session, operation_name="open_with_metadata")
 
-    async def prepare_input(self, session: Session) -> None:
+    async def prepare_input(self, session: Session, *, journal: str | None = None) -> None:
         """Commit the prepared input and recovery baseline before external execution."""
-        await self._submit_draft(session)
+        await self._submit_draft(session, journal=journal)
 
     async def finish_turn(self, session: Session) -> None:
         """Commit the assembled transcript and clear its recovery checkpoint."""
@@ -805,7 +807,9 @@ class SessionState:
                 current = self._store.load_message_window(current, baseline.message_offset)
         return self._matches_turn_history(current, baseline)
 
-    async def checkpoint_view(self, draft: Session, payload: Mapping[str, Any]) -> None:
+    async def checkpoint_view(
+        self, draft: Session, payload: Mapping[str, Any], *, journal: str | None = None,
+    ) -> None:
         """Store a turn's recovery boundary without publishing unrelated draft edits."""
         baseline = draft._baseline  # pyright: ignore[reportPrivateUsage]
         generation = baseline.generation if baseline is not None else None
@@ -832,6 +836,7 @@ class SessionState:
                     self._commit(current)
                 else:
                     self._store.save_runtime_checkpoint(current)
+                    self._queue_summary(current, journal)
                 return current
 
             current = self._store.run_write(write)
@@ -946,8 +951,22 @@ class SessionState:
             key, lambda session: acknowledge_pending_followups(session, values), history=False,
         ))
 
+    def _queue_summary(self, session: Session, text: str | None) -> None:
+        if text and session.policy.persist:
+            self._store.queue_summary(session.key, text)
+
+    async def pending_summaries(self) -> list[tuple[str, str, str]]:
+        """Return (entry ID, session key, text) in commit order."""
+        return await self._execute(None, self._store.pending_summaries, write=False, barrier=False)
+
+    async def acknowledge_summary(self, entry_id: str) -> None:
+        await self._execute(
+            None, lambda: self._store.acknowledge_summary(entry_id),
+            operation_name="acknowledge_summary", barrier=False,
+        )
+
     async def commit_summary(
-        self, source: Session, summary: str, *, archive_end: int,
+        self, source: Session, summary: str, *, archive_end: int, journal: str | None = None,
     ) -> None:
         offset = source.message_offset
         local_end = archive_end - offset
@@ -962,7 +981,11 @@ class SessionState:
             session.commit_summary_checkpoint(
                 summary, insert_at=archive_end, last_active=source.updated_at,
             )
+            if archive_end < source.total_message_count:
+                # Count the inserted marker but not messages that arrived during compaction.
+                session.metadata["_last_summary"]["captured_end"] = source.total_message_count + 1
             session.invalidate_model_context()
+            self._queue_summary(session, journal)
 
         await self._execute(
             source.key,

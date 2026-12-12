@@ -253,6 +253,8 @@ class MemoryStore:
         *,
         max_chars: int | None = None,
         session_key: str | None = None,
+        checkpoint_id: str | None = None,
+        recovering: bool = False,
     ) -> int:
         """Append *entry* to history.jsonl and return its auto-incrementing cursor.
 
@@ -278,8 +280,20 @@ class MemoryStore:
         # Cursor allocation and the append must be atomic: concurrent writers
         # could otherwise read the same current cursor and emit duplicates.
         with self._append_lock:
+            if recovering and checkpoint_id:
+                # A crash can leave either a torn line or a complete but unacknowledged entry.
+                with open(self.history_file, "a+b") as journal:
+                    if journal.tell():
+                        journal.seek(-1, 2)
+                        if journal.read() != b"\n":
+                            journal.write(b"\n")
+                for _, previous, cursor in self._iter_valid_entries():
+                    if previous.get("checkpoint_id") == checkpoint_id:
+                        return cursor
             cursor = self._next_cursor()
             record = {"cursor": cursor, "timestamp": ts, "content": content}
+            if checkpoint_id:
+                record["checkpoint_id"] = checkpoint_id
             if session_key:
                 record["session_key"] = session_key
             with open(self.history_file, "a", encoding="utf-8") as f:
@@ -396,7 +410,7 @@ class MemoryStore:
 
     def _iter_entries(self) -> Iterator[tuple[range, dict[str, Any]]]:
         with suppress(FileNotFoundError):
-            with open(self.history_file, "r", encoding="utf-8") as f:
+            with open(self.history_file, "r", encoding="utf-8", errors="replace") as f:
                 line_number = 1
                 for line in f:
                     # Match read_file's splitlines, including Unicode separators
