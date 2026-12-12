@@ -1078,6 +1078,7 @@ async def connect_mcp_servers(
                         name,
                         cfg.url,
                         (oauth_handlers or {}).get(name),
+                        client_metadata_url=cfg.oauth_client_metadata_url,
                     )
                 except MCPAuthorizationRequiredError:
                     logger.info("MCP server '{}': waiting for browser authorization", name)
@@ -1795,7 +1796,7 @@ def _authorization_pending(name: str, cfg: MCPServerConfig) -> bool:
         return False
     from nanobot.agent.tools.mcp_oauth import mcp_oauth_has_credentials
 
-    return not mcp_oauth_has_credentials(name, cfg.url)
+    return not mcp_oauth_has_credentials(name, cfg.url, cfg.oauth_client_metadata_url)
 
 
 def _server_signature(cfg: Any) -> Any:

@@ -167,7 +167,7 @@ async def test_mcp_connection_lifecycle_and_cancellation(monkeypatch: pytest.Mon
         mp.setattr("nanobot.agent.tools.mcp.connect_mcp_servers", connect)
         mp.setattr(
             "nanobot.agent.tools.mcp_oauth.mcp_oauth_has_credentials",
-            lambda _name, _url: False,
+            lambda _name, _url, _client: False,
         )
         await provider.connect()
         connect.assert_not_awaited()
@@ -465,7 +465,7 @@ async def test_mcp_reload_lifecycle_timeout_retry_and_oauth(
         mp.setattr("nanobot.agent.tools.mcp.connect_mcp_servers", _fake_oauth_connect)
         mp.setattr(
             "nanobot.agent.tools.mcp_oauth.mcp_oauth_has_credentials",
-            lambda name, _url: name == "linear",
+            lambda name, _url, _client: name == "linear",
         )
         provider, _registry = _make_provider(mcp_servers={"notion": notion})
 

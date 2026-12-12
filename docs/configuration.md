@@ -2257,6 +2257,10 @@ The [MCP service presets](./mcp-presets.md) include hosted services with browser
 
 nanobot opens the server's authorization page and handles the callback through the gateway. The tools become available immediately when hot reload succeeds; otherwise the WebUI asks for a restart. OAuth tokens and dynamic client registration data are stored in the nanobot data directory under `auth/mcp.json`; they are not written to `config.json`. Removing the MCP server from Apps also removes its saved OAuth credentials. Normal gateway startup never opens a browser or registers a new OAuth client when credentials are missing—interactive authorization starts only after a user clicks **Connect**.
 
+For HTTP callbacks on `127.0.0.1` or `[::1]`, nanobot uses its [public client metadata document](https://nanobot.wiki/oauth/client-metadata.json) when the authorization server supports it. You don't need a public gateway. Other callbacks use dynamic client registration by default.
+
+If your provider requires a client metadata document for a custom callback, set `"oauthClientMetadataUrl": "https://example.com/oauth/client.json"` on that MCP server in `config.json`, then choose **Connect**. Use an HTTPS URL the authorization server can read. The document's `client_id` must equal that URL, and `redirect_uris` must include your WebUI callback (for example, `https://bot.example.com/auth/mcp/callback`). Servers without metadata document support still use dynamic registration.
+
 For a remotely accessed WebUI, HTTPS is recommended. Configure `channels.websocket.publicWsUrl` with the browser-facing `wss://` endpoint so nanobot can register the matching HTTPS callback and finish automatically. A loopback WebUI may use HTTP. When a remote WebUI is served over plain HTTP, nanobot instead registers a localhost callback and asks you to paste the complete callback URL from the browser address bar after authorization.
 
 > [!IMPORTANT]
