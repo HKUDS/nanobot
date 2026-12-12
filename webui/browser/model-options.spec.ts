@@ -42,7 +42,7 @@ test("current-chat model options preserve the compact preset menu across widths 
       const track = (await dialog.locator(".reasoning-effort-track").boundingBox())!;
       const thumb = (await dialog.locator(".reasoning-effort-thumb").boundingBox())!;
       expect(track.height).toBe(20);
-      expect(thumb.height).toBe(16);
+      expect(thumb.height).toBe(track.height);
       await expectSpeedCircle(fast, track);
       const stops = await dialog.locator(".reasoning-effort-tick").evaluateAll((elements) =>
         elements.map((element) => element.getBoundingClientRect().x),

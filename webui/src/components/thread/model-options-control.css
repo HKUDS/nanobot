@@ -8,13 +8,12 @@
 
 .reasoning-effort-slider {
   --effort-track-size: 20px;
-  --effort-thumb-size: 16px;
   --effort-axis-inset: calc(var(--effort-track-size) / 2);
   position: relative;
   display: grid;
   align-items: center;
   flex: none;
-  inline-size: calc(var(--effort-steps) * (var(--effort-thumb-size) + 4px) + 2 * var(--effort-axis-inset));
+  inline-size: calc((var(--effort-steps) + 1) * var(--effort-track-size));
   max-inline-size: calc(100% - var(--effort-gap));
   block-size: 36px;
   cursor: grab;
@@ -94,7 +93,7 @@
 }
 
 .reasoning-effort-thumb {
-  --marker-size: var(--effort-thumb-size);
+  --marker-size: var(--effort-track-size);
   inset-inline-start: calc(100% * var(--effort-progress));
   border: none;
   background: hsl(var(--background) / 0.92);
