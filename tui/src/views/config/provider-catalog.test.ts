@@ -3,14 +3,12 @@ import { describe, expect, test } from "bun:test"
 import type { SettingsProvider } from "../../client"
 import {
   decodeOAuthAuthorization,
-  decodeProviderConnectionTest,
   filterProviders,
   formatContextWindow,
   oauthStatusFromCatalog,
   parseContextWindow,
   providerRequestToggles,
   providerStatusBadge,
-  providerTestNotice,
   suggestedPresetName,
 } from "./provider-catalog"
 
@@ -27,7 +25,7 @@ function provider(overrides: Partial<SettingsProvider>): SettingsProvider {
     apiKeyHint: null,
     apiBase: null,
     defaultApiBase: null,
-    endpointPresets: null,
+    endpointChoices: [],
     connectionTestSupported: true,
     modelSelectable: true,
     modelCatalog: "official",
@@ -54,18 +52,6 @@ function provider(overrides: Partial<SettingsProvider>): SettingsProvider {
 }
 
 describe("provider-catalog", () => {
-  test("only explicit key verification shows success for an authenticated check", () => {
-    const notice = (verification: string, ok = false) => providerTestNotice(
-      decodeProviderConnectionTest({ ok, verification, model_count: 42 }),
-    )
-    expect(notice("verified", true)).toEqual({ tone: "success", text: "API key verified." })
-    expect(notice("reachable", true).tone).toBe("warning")
-    expect(notice("unsupported").tone).toBe("warning")
-    expect(notice("reenter").text).toContain("Re-enter")
-    expect(notice("unauthorized").text).toContain("region")
-    expect(notice("forbidden").tone).toBe("error")
-  })
-
   test("ranks popular providers ahead of obscure ones and matches CJK aliases", () => {
     const list = [
       provider({ name: "aihubmix", label: "AIHubMix" }),

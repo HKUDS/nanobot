@@ -71,13 +71,6 @@ export function emptyCustomProviderDraft(): ProviderDraft {
   }
 }
 
-export function providerEndpointError(provider: SettingsProvider, draft: ProviderDraft): string | null {
-  if (provider.endpointPresets?.requireSelection && !provider.configured && !draft.apiBase.trim()) {
-    return "Choose an endpoint or enter an API base URL."
-  }
-  return null
-}
-
 export function buildProviderUpdatePayload(
   provider: SettingsProvider,
   draft: ProviderDraft,
@@ -95,8 +88,6 @@ export function buildProviderUpdatePayload(
     }
   }
 
-  const endpointError = providerEndpointError(provider, draft)
-  if (endpointError) return { ok: false, error: endpointError }
   const trimmedBase = draft.apiBase.trim()
   if (trimmedBase && !/^https?:\/\//i.test(trimmedBase)) {
     return { ok: false, error: "API base URL must start with http:// or https://" }
@@ -179,13 +170,10 @@ export function buildProviderTestPayload(
   draft: ProviderDraft,
 ): Record<string, unknown> {
   const payload: Record<string, unknown> = {
-    provider: provider?.name ?? "custom",
+    provider: provider ? provider.name : "custom",
     api_base: draft.apiBase.trim(),
     use_proxy: draft.useProxy,
-    extra_headers: draft.extraHeaders.trim(),
-    extra_query: draft.extraQuery.trim(),
   }
-  if (!provider || provider.providerApiConfigurable) payload.api = draft.api
   if (draft.apiKeyEdited && draft.apiKey.trim()) payload.api_key = draft.apiKey.trim()
   return payload
 }
@@ -422,6 +410,6 @@ export function formatApiLabel(api: string | null): string {
   if (!api) return "Auto"
   if (api === "responses") return "Responses"
   if (api === "chat_completions") return "Chat Completions"
-  if (api === "anthropic_messages") return "Anthropic Messages"
+  if (api === "messages") return "Messages"
   return api
 }
