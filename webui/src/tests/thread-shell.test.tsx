@@ -1923,6 +1923,8 @@ describe("ThreadShell", () => {
       name: "extra", label: "Extra", model: "deepseek/extra", provider: "deepseek", active: false, is_default: false,
     });
     settings.model_call_order = ["fast"];
+    settings.model_presets.find((preset) => preset.name === "fast")!.description = "Quick first drafts";
+    settings.model_presets.find((preset) => preset.name === "extra")!.description = "Careful review";
     const view = (preset: string) => wrap(client, (
       <ThreadShell session={session("preset-order", preset)} title="Preset order" onToggleSidebar={() => {}} settingsSnapshot={settings} />
     ));
@@ -1942,12 +1944,17 @@ describe("ThreadShell", () => {
     expect(toast).toHaveTextContent("Preset unavailable");
     expect(badge).toHaveAccessibleName("Default");
     fireEvent.click(badge);
-    fireEvent.click(await screen.findByRole("option", { name: /^fast\b/i }));
+    const fastOption = await screen.findByRole("option", { name: "fast" });
+    expect(fastOption).toHaveTextContent("Quick first drafts");
+    expect(fastOption).toHaveAccessibleDescription("Quick first drafts");
+    fireEvent.click(fastOption);
 
     expect(client.sendSystemCommand).toHaveBeenCalledWith("preset-order", "/model fast");
     expect(await screen.findByLabelText("fast", { selector: "button" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "fast" }));
-    fireEvent.click(await screen.findByRole("option", { name: /^extra\b/i }));
+    const extraOption = await screen.findByRole("option", { name: "extra" });
+    expect(extraOption).toHaveTextContent("Careful review");
+    fireEvent.click(extraOption);
     expect(client.sendSystemCommand).toHaveBeenLastCalledWith("preset-order", "/model extra");
     expect(await screen.findByRole("button", { name: "extra" })).toBeVisible();
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from types import MappingProxyType
 from unittest.mock import MagicMock, patch
@@ -362,6 +363,38 @@ class TestSecurityAndProtectedState:
         )
         assert "read-only" in result
         assert presets == {"fast": ModelPresetConfig(model="fast-model")}
+
+    @pytest.mark.asyncio
+    async def test_inspect_model_preset_catalog_includes_usage_descriptions(self):
+        presets = {
+            f"coding.{index}": ModelPresetConfig(
+                model=f"model-{index}", description=f"用途 {index}\nCode review",
+            )
+            for index in range(16)
+        }
+        presets["legacy"] = ModelPresetConfig(model="legacy-model")
+        tool = _make_tool(loop=_make_mock_loop(model_presets=MappingProxyType(presets)))
+
+        result = await tool.execute(action="check", key="model_presets")
+
+        catalog = json.loads(result.removeprefix("model_presets: "))
+        assert list(catalog) == list(presets)
+        for name, preset in presets.items():
+            assert catalog[name]["description"] == preset.description
+            assert catalog[name]["model"] == preset.model
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("field, value", [("model", "fast-model"), ("description", "Everyday coding")])
+    async def test_inspect_read_only_model_preset_dotpath(self, field, value):
+        presets = MappingProxyType({
+            "fast": ModelPresetConfig(model="fast-model", description="Everyday coding"),
+        })
+        tool = _make_tool(loop=_make_mock_loop(model_presets=presets))
+
+        key = f"model_presets.fast.{field}"
+        result = await tool.execute(action="check", key=key)
+
+        assert result == f"{key}: {value!r}"
 
 
 class TestRequestContext:

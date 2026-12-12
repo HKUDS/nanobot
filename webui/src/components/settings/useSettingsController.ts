@@ -282,6 +282,7 @@ export function useSettingsController({
     if (!selectedPreset) return false;
     return (
       form.modelPreset !== selectedPreset.name ||
+      form.description !== (selectedPreset.description ?? "") ||
       form.model !== selectedPreset.model ||
       form.provider !== selectedPreset.provider ||
       form.maxTokens !== selectedPreset.max_tokens ||

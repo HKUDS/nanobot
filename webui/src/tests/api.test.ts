@@ -800,6 +800,7 @@ describe("webui API helpers", () => {
   it("serializes model configuration CRUD, migration, and call order", async () => {
     await createModelConfiguration(mutationTransport, {
       name: "Fast writing",
+      description: "Quick drafts",
       provider: "openai",
       model: "openai/gpt-4.1-mini",
       maxTokens: 4096,
@@ -811,6 +812,7 @@ describe("webui API helpers", () => {
       "settings.model_configuration.create",
       {
         name: "Fast writing",
+        description: "Quick drafts",
         provider: "openai",
         model: "openai/gpt-4.1-mini",
         append_to_order: true,
@@ -849,6 +851,14 @@ describe("webui API helpers", () => {
       },
       20_000,
     );
+
+    for (const description of ["Careful review", ""]) {
+      resetMocks();
+      await updateModelConfiguration(mutationTransport, { name: "codex", description });
+      expect(requestMutation).toHaveBeenCalledWith(
+        "settings.model_configuration.update", { name: "codex", description }, 20_000,
+      );
+    }
 
     resetMocks();
     await deleteModelConfiguration(mutationTransport, "spare");

@@ -1181,6 +1181,7 @@ def _preset_settings_row(
         **_generation_fields(preset),
         "name": key,
         "label": "Default" if name is None else name,  # Kept for older WebUI clients.
+        "description": "" if name is None else preset.description,
         "active": active == key,
         "is_default": name is None,
         "provider": preset.provider,
@@ -1416,6 +1417,7 @@ def create_model_configuration(
         ).strip() or None
     candidate = ModelPresetConfig(
         model=model,
+        description=query_first(query, "description") or "",
         provider=provider,
         max_tokens=max_tokens if max_tokens is not None else base.max_tokens,
         context_window_tokens=(
@@ -1466,6 +1468,10 @@ def update_model_configuration(
         renamed = _rename_model_configuration(config, name, new_name)
         name = new_name
         preset = config.model_presets[name]
+
+    description = query_first(query, "description")
+    if description is not None:
+        preset.description = description
 
     _update_model_selection(config, preset, query, oauth_status)
 
