@@ -42,7 +42,7 @@
   .thread-message-viewport {
     --thread-top-clearance: 0px;
     --thread-top-fade-height: 0px;
-    --thread-prompt-top-inset: 0px;
+    --thread-prompt-top-inset: 1rem;
     /* Even a custom background's fade must not mask an unobstructed prompt. */
     --thread-top-mask: transparent min(var(--thread-top-clearance), var(--thread-prompt-top-inset)),
       #000 min(var(--thread-top-fade-height), var(--thread-prompt-top-inset));

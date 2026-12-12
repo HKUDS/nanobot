@@ -2,6 +2,7 @@ import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import type { InboundEvent, ThreadProjectionEvent } from "../src/lib/types";
 
 const chatId = "answer-order";
+const desktopPromptInset = 16;
 
 async function openThread(
   page: Page,
@@ -100,7 +101,7 @@ test("anchors submitted prompt smoothly at the top inset on send and with reduce
         const region = node.closest('[data-testid="thread-message-region"]')!;
         return node.getBoundingClientRect().top - region.getBoundingClientRect().top;
       });
-      expect(Math.floor(promptTopOffset)).toBe(0);
+      expect(Math.floor(promptTopOffset)).toBe(desktopPromptInset);
     } finally {
       await context.close();
     }
@@ -116,7 +117,7 @@ test("anchors submitted prompt smoothly at the top inset on send and with reduce
         const region = node.closest('[data-testid="thread-message-region"]')!;
         return node.getBoundingClientRect().top - region.getBoundingClientRect().top;
       });
-      await expect.poll(async () => Math.floor(await promptOffset())).toBe(0);
+      await expect.poll(async () => Math.floor(await promptOffset())).toBe(desktopPromptInset);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -140,12 +141,12 @@ test("anchors submitted prompts without following streamed text across widths an
           return node.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
         });
         const anchoredInset = () => promptOffset().then(Math.floor);
-        await expect.poll(anchoredInset).toBe(width === 390 ? 48 : 0);
+        await expect.poll(anchoredInset).toBe(width === 390 ? 48 : desktopPromptInset);
         if (width === 1440 && withHistory) {
           const beforeResize = await viewport.evaluate((node) => node.scrollTop);
           // A taller window must not move the prompt before the transcript rewraps.
           await page.setViewportSize({ width, height: 1000 });
-          await expect.poll(anchoredInset).toBe(0);
+          await expect.poll(anchoredInset).toBe(desktopPromptInset);
           expect(await viewport.evaluate((node) => node.scrollTop)).toBe(beforeResize);
           await page.setViewportSize({ width: 390, height: 800 });
           await expect(prompt.getByRole("button", { name: "Message actions" })).toBeVisible();
@@ -216,10 +217,10 @@ test("keeps prompt anchored through immediate completion/lazy layout and clears 
         return node.getBoundingClientRect().top - region.getBoundingClientRect().top;
       });
       const anchoredInset = () => promptOffset().then(Math.floor);
-      await expect.poll(anchoredInset).toBe(0);
+      await expect.poll(anchoredInset).toBe(desktopPromptInset);
       releaseMarkdown();
       await expect(viewport.getByRole("heading", { name: "Earlier answer 0" })).toBeAttached();
-      await expect.poll(anchoredInset).toBe(0);
+      await expect.poll(anchoredInset).toBe(desktopPromptInset);
       expect(errors).toEqual([]);
     } finally {
       releaseMarkdown();
@@ -436,9 +437,9 @@ test("keeps anchored prompts reachable around the floating chat topbar as its co
       await expect.poll(readHit).toEqual(clearOfControls);
       if (!hasTouch) {
         await page.setViewportSize({ width: 1920, height: viewport.height });
-        await expect(viewportRegion).toHaveCSS("scroll-padding-top", "0px");
+        await expect(viewportRegion).toHaveCSS("scroll-padding-top", `${desktopPromptInset}px`);
         await expect.poll(() => prompt.evaluate((node) => Math.floor(node.getBoundingClientRect().top
-          - node.closest('[data-testid="thread-message-region"]')!.getBoundingClientRect().top))).toBe(0);
+          - node.closest('[data-testid="thread-message-region"]')!.getBoundingClientRect().top))).toBe(desktopPromptInset);
         await expect.poll(readHit).toEqual({ capsuleOverlaps: false, belowBar: false, topHitInsideBubble: true });
         await page.setViewportSize(viewport);
         await expect.poll(readHit).toEqual(clearOfControls);
