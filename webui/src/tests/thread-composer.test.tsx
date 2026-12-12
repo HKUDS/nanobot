@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ThreadComposer } from "@/components/thread/ThreadComposer";
 import { ComposerUsagePopover } from "@/components/thread/ComposerUsagePopover";
 import { ToastProvider } from "@/components/ui/toast";
-import { ComposerDraftStore } from "@/lib/composer-draft";
+import { COMPOSER_DRAFT_PERSIST_DEBOUNCE_MS, ComposerDraftStore } from "@/lib/composer-draft";
 import { encodeImage } from "@/lib/imageEncode";
 import { SESSION_DRAG_TYPE } from "@/lib/session-drag";
 import type { ChatSummary, CliAppInfo, McpPresetInfo, SlashCommand, WorkspaceScopePayload } from "@/lib/types";
@@ -3008,6 +3008,49 @@ describe("session composer drafts", () => {
     newerView.rerender(newerComposer("chat-b"));
     newerView.rerender(newerComposer("chat-a"));
     expect(screen.getByLabelText("Message input")).toHaveValue("newer draft");
+  });
+
+  it("coalesces rapid keystroke persistence off layout commit, never resurrects sent drafts, and flushes on pagehide", () => {
+    vi.useFakeTimers();
+    const key = "websocket:debounced-composer";
+    const storageKey = `nanobot.composer-draft.v1.${key}`;
+    const draftStore = new ComposerDraftStore();
+    const onSend = vi.fn(() => true);
+    const setItem = vi.spyOn(window.localStorage, "setItem");
+
+    render(<ThreadComposer draftKey={key} draftStore={draftStore} persistDraft onSend={onSend} />);
+    const input = screen.getByLabelText("Message input");
+
+    let typed = "";
+    for (const ch of "hello test") {
+      typed += ch;
+      fireEvent.change(input, { target: { value: typed } });
+      expect(draftStore.get(key)?.text).toBe(typed);
+    }
+    expect(setItem).not.toHaveBeenCalled();
+
+    act(() => { vi.advanceTimersByTime(COMPOSER_DRAFT_PERSIST_DEBOUNCE_MS); });
+    expect(setItem).toHaveBeenCalledTimes(1);
+    expect(new ComposerDraftStore().get(key, true)?.text).toBe("hello test");
+
+    // Edit and immediately send before debounce expires: removes saved draft and never resurrects.
+    setItem.mockClear();
+    fireEvent.change(input, { target: { value: "hello test updated" } });
+    expect(draftStore.get(key)?.text).toBe("hello test updated");
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onSend).toHaveBeenCalledWith("hello test updated", undefined, undefined);
+    expect(draftStore.get(key)).toBeUndefined();
+    expect(window.localStorage.getItem(storageKey)).toBeNull();
+    act(() => { vi.advanceTimersByTime(COMPOSER_DRAFT_PERSIST_DEBOUNCE_MS * 2); });
+    expect(setItem).not.toHaveBeenCalled();
+    expect(new ComposerDraftStore().get(key, true)).toBeUndefined();
+
+    // Pending draft flushes synchronously on pagehide before reload/tab close.
+    fireEvent.change(input, { target: { value: "reload safe" } });
+    expect(setItem).not.toHaveBeenCalled();
+    act(() => { window.dispatchEvent(new Event("pagehide")); });
+    expect(setItem).toHaveBeenCalledTimes(1);
+    expect(new ComposerDraftStore().get(key, true)?.text).toBe("reload safe");
   });
 
   it("handles /trigger classification, model-setup toast prompts, and offline blocking/degradation", () => {
