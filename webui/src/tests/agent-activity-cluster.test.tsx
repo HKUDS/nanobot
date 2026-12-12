@@ -485,7 +485,7 @@ describe("AgentActivityCluster", () => {
       expect(content).toHaveTextContent(`Reading${path}`);
       expect(content).toHaveTextContent("Running Blender --json --background scene.blend");
       expect(content).toHaveTextContent("Opening example.com Browserbase");
-      expect(content).toHaveTextContent("Created");
+      expect(within(content).getByRole("img", { name: "Created" })).toHaveTextContent("A");
       expect(screen.getByTestId("activity-file-reference")).toHaveTextContent(path);
 
       await act(async () => setAppLanguage("zh-CN"));
@@ -494,7 +494,7 @@ describe("AgentActivityCluster", () => {
       expect(content).toHaveTextContent(`读取${path}`);
       expect(content).toHaveTextContent("运行 Blender --json --background scene.blend");
       expect(content).toHaveTextContent("打开 example.com Browserbase");
-      expect(content).toHaveTextContent("新建");
+      expect(within(content).getByRole("img", { name: "新建" })).toHaveTextContent("A");
       expect(screen.getByTestId("activity-file-reference")).toHaveTextContent(path);
 
       await act(async () => setAppLanguage("ja"));
@@ -503,7 +503,7 @@ describe("AgentActivityCluster", () => {
       expect(content).toHaveTextContent(`読み込み中${path}`);
       expect(content).toHaveTextContent("Blender を実行中 --json --background scene.blend");
       expect(content).toHaveTextContent("アクセス中 example.com Browserbase");
-      expect(content).toHaveTextContent("作成済み");
+      expect(within(content).getByRole("img", { name: "作成済み" })).toHaveTextContent("A");
       expect(screen.getByTestId("activity-file-reference")).toHaveTextContent(path);
     } finally {
       await act(async () => setAppLanguage("en"));
@@ -1184,8 +1184,8 @@ describe("AgentActivityCluster", () => {
             hasBodyBelow={false}
           />,
         );
-        expect(screen.getByText("Created")).toBeInTheDocument();
-        expect(screen.queryByText("Edited")).not.toBeInTheDocument();
+        expect(screen.getByRole("img", { name: "Created" })).toHaveTextContent("A");
+        if (hasDiff) expect(screen.getByTestId("activity-diff-pair")).toHaveTextContent(/^\+1$/);
         expect(screen.getByTestId("activity-file-reference")).toHaveTextContent("tmp.txt");
         expect(!!screen.queryByTestId("file-edit-diff")).toBe(hasDiff);
       } finally {
@@ -1220,10 +1220,9 @@ describe("AgentActivityCluster", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: /^Worked/ }));
 
-    expect(screen.getByText("Deleted")).toBeInTheDocument();
-    expect(screen.queryByText("Edited")).not.toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Deleted" })).toHaveTextContent("D");
     expect(screen.getByTestId("activity-file-reference")).toHaveTextContent("angry-birds.html");
-    expect(screen.getByText("-590")).toBeInTheDocument();
+    expect(screen.getByTestId("activity-diff-pair")).toHaveTextContent(/^-590$/);
   });
 
   it("pins diff and collapsed_diff file commits below when collapsed, shows them inline when expanded, and responds to preference changes", () => {
@@ -1274,6 +1273,7 @@ describe("AgentActivityCluster", () => {
           expect(diffs[0]).toBeVisible();
           expect(diffs[0].closest('[data-testid="agent-activity-content"]')).toBeNull();
           expect(visibleFileRefs()).toHaveLength(1);
+          expect(screen.getByRole("img", { name: "Edited" })).toHaveTextContent("M");
         };
         assertPinnedDiff();
 
@@ -1285,6 +1285,7 @@ describe("AgentActivityCluster", () => {
         const inlineDiff = screen.getByTestId("file-edit-diff");
         expect(inlineDiff.closest('[data-testid="agent-activity-content"]')).not.toBeNull();
         expect(screen.getAllByTestId("activity-file-reference")).toHaveLength(1);
+        expect(screen.getByRole("img", { name: "Edited" })).toHaveTextContent("M");
         expect(screen.getByText("Before edit")).toBeVisible();
         expect(screen.getByText("After edit")).toBeVisible();
         expect(screen.getByText("Before edit").compareDocumentPosition(inlineDiff)
@@ -1854,7 +1855,7 @@ describe("AgentActivityCluster", () => {
 
       expect(screen.getByTestId("activity-file-reference")).toHaveTextContent("src/app.tsx");
       expect(screen.getByText("Edit failed")).toBeInTheDocument();
-      expect(screen.getByTestId("activity-diff-pair")).toHaveTextContent("+1-0");
+      expect(screen.getByTestId("activity-diff-pair")).toHaveTextContent(/^\+1$/);
     }
   });
 
