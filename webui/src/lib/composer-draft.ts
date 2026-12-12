@@ -46,6 +46,44 @@ export interface ComposerDraft {
 
 const STORAGE_PREFIX = "nanobot.composer-draft.v1.";
 const MAX_STORED_CHARS = 512 * 1024;
+export const COMPOSER_DRAFT_PERSIST_DEBOUNCE_MS = 250;
+
+interface PendingDraftWrite {
+  draft: ComposerDraft;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+const pendingStores = new Set<ComposerDraftStore>();
+let lifecycleListenersBound = false;
+
+function flushPendingStores(): void {
+  for (const store of [...pendingStores]) store.flush();
+}
+
+function flushPendingStoresOnHidden(): void {
+  if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+    flushPendingStores();
+  }
+}
+
+function syncLifecycleListeners(): void {
+  const shouldBind = pendingStores.size > 0;
+  if (shouldBind === lifecycleListenersBound || typeof window === "undefined") return;
+  lifecycleListenersBound = shouldBind;
+  if (shouldBind) {
+    window.addEventListener("pagehide", flushPendingStores);
+    window.addEventListener("beforeunload", flushPendingStores);
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", flushPendingStoresOnHidden);
+    }
+  } else {
+    window.removeEventListener("pagehide", flushPendingStores);
+    window.removeEventListener("beforeunload", flushPendingStores);
+    if (typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", flushPendingStoresOnHidden);
+    }
+  }
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -91,6 +129,7 @@ function removeStoredDraft(key: string): void {
 }
 
 export function clearStoredComposerDrafts(): void {
+  ComposerDraftStore.cancelAllPendingWrites();
   try {
     for (let index = localStorage.length - 1; index >= 0; index -= 1) {
       const key = localStorage.key(index);
@@ -102,6 +141,11 @@ export function clearStoredComposerDrafts(): void {
 export class ComposerDraftStore extends Map<string, ComposerDraft> {
   // Last persisted value read or written by this tab; other tabs share localStorage, not this map.
   private readonly saved = new Map<string, string>();
+  private readonly pending = new Map<string, PendingDraftWrite>();
+
+  static cancelAllPendingWrites(): void {
+    for (const store of [...pendingStores]) store.cancelAllPending(true);
+  }
 
   private removeOwnSavedDraft(key: string): void {
     const expected = this.saved.get(key);
@@ -111,7 +155,90 @@ export class ComposerDraftStore extends Map<string, ComposerDraft> {
     } catch { /* Storage is optional. */ }
   }
 
+  private cancelPending(key: string): void {
+    const entry = this.pending?.get(key);
+    if (!entry) return;
+    clearTimeout(entry.timer);
+    this.pending.delete(key);
+    if (this.pending.size === 0) {
+      pendingStores.delete(this);
+      syncLifecycleListeners();
+    }
+  }
+
+  private cancelAllPending(clearSaved = false): void {
+    if (this.pending?.size) {
+      for (const entry of this.pending.values()) clearTimeout(entry.timer);
+      this.pending.clear();
+      pendingStores.delete(this);
+      syncLifecycleListeners();
+    }
+    if (clearSaved) this.saved?.clear();
+  }
+
+  private persistDraft(key: string, draft: ComposerDraft): void {
+    try {
+      const raw = JSON.stringify({
+        text: draft.text,
+        quotedContext: draft.quotedContext,
+        sessionMentions: draft.sessionMentions,
+        attachments: draft.attachments.filter(isLocalAttachment),
+        anchors: draft.anchors,
+      });
+      if (raw.length <= MAX_STORED_CHARS) {
+        localStorage.setItem(STORAGE_PREFIX + key, raw);
+        this.saved.set(key, raw);
+      } else this.removeOwnSavedDraft(key);
+    } catch {
+      // Keep the in-memory edit without restoring this tab's stale version after refresh.
+      this.removeOwnSavedDraft(key);
+    }
+  }
+
+  private schedulePersist(key: string, draft: ComposerDraft): void {
+    const existing = this.pending.get(key);
+    if (existing) clearTimeout(existing.timer);
+    const timer = setTimeout(() => {
+      const current = this.pending.get(key);
+      if (!current || current.timer !== timer) return;
+      this.pending.delete(key);
+      if (this.pending.size === 0) {
+        pendingStores.delete(this);
+        syncLifecycleListeners();
+      }
+      this.persistDraft(key, current.draft);
+    }, COMPOSER_DRAFT_PERSIST_DEBOUNCE_MS);
+    this.pending.set(key, { draft, timer });
+    pendingStores.add(this);
+    syncLifecycleListeners();
+  }
+
+  flush(key?: string): void {
+    if (key !== undefined) {
+      const entry = this.pending?.get(key);
+      if (!entry) return;
+      clearTimeout(entry.timer);
+      this.pending.delete(key);
+      if (this.pending.size === 0) {
+        pendingStores.delete(this);
+        syncLifecycleListeners();
+      }
+      this.persistDraft(key, entry.draft);
+      return;
+    }
+    if (!this.pending?.size) return;
+    const entries = [...this.pending.entries()];
+    for (const [, entry] of entries) clearTimeout(entry.timer);
+    this.pending.clear();
+    pendingStores.delete(this);
+    syncLifecycleListeners();
+    for (const [pendingKey, entry] of entries) {
+      this.persistDraft(pendingKey, entry.draft);
+    }
+  }
+
   discard(key: string): void {
+    this.cancelPending(key);
     this.removeOwnSavedDraft(key);
     super.delete(key);
   }
@@ -144,34 +271,39 @@ export class ComposerDraftStore extends Map<string, ComposerDraft> {
       && previous.sessionMentions.length === draft.sessionMentions.length
       && previous.sessionMentions.every((mention, index) => mention === draft.sessionMentions[index]);
     // Restoring a composer is not an edit. Pending sends retain this identity across mounts.
-    super.set(key, unchanged ? previous : draft);
-    if (!persist || unchanged) return this;
-    if (!draft.text && !draft.quotedContext && !draft.attachments.some(isLocalAttachment)) {
+    const next = unchanged ? previous : draft;
+    super.set(key, next);
+    if (!persist) {
+      this.cancelPending(key);
+      return this;
+    }
+    if (unchanged) return this;
+    if (!next.text && !next.quotedContext && !next.attachments.some(isLocalAttachment)) {
+      this.cancelPending(key);
       this.removeOwnSavedDraft(key);
       return this;
     }
-    try {
-      const raw = JSON.stringify({
-        text: draft.text,
-        quotedContext: draft.quotedContext,
-        sessionMentions: draft.sessionMentions,
-        attachments: draft.attachments.filter(isLocalAttachment),
-        anchors: draft.anchors,
-      });
-      if (raw.length <= MAX_STORED_CHARS) {
-        localStorage.setItem(STORAGE_PREFIX + key, raw);
-        this.saved.set(key, raw);
-      } else this.removeOwnSavedDraft(key);
-    } catch {
-      // Keep the in-memory edit without restoring this tab's stale version after refresh.
+    if (next.text.length > MAX_STORED_CHARS) {
+      this.cancelPending(key);
       this.removeOwnSavedDraft(key);
+      return this;
     }
+    this.schedulePersist(key, next);
     return this;
   }
 
   override delete(key: string): boolean {
-    this.saved.delete(key);
+    this.cancelPending(key);
+    this.saved?.delete(key);
     removeStoredDraft(key);
     return super.delete(key);
+  }
+
+  override clear(): void {
+    this.cancelAllPending();
+    if (this.saved) {
+      for (const key of [...this.saved.keys()]) this.removeOwnSavedDraft(key);
+    }
+    super.clear();
   }
 }
