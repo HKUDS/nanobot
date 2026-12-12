@@ -24,7 +24,7 @@ from nanobot.config.paths import DREAM_CURSOR_PATH, MEMORY_CURSOR_PATH, MEMORY_J
 from nanobot.context_sources import PromptSourcesEvent, capture_sources
 from nanobot.events import NO_EVENTS, CompactionReason, ContextCompactionEvent, EventSink
 from nanobot.llm_usage.context import llm_usage_source
-from nanobot.providers.base import LLMUsage, ProviderConversationState, RetryBudget
+from nanobot.providers.base import LLMUsage, ProviderCallContext, ProviderConversationState, RetryBudget
 from nanobot.providers.conversation_state import ProviderConversationStateController
 from nanobot.session.manager import Session, SessionManager
 from nanobot.session.summary import is_summary_checkpoint, session_summary_from_metadata
@@ -37,7 +37,6 @@ from nanobot.utils.helpers import (
     estimate_prompt_tokens_chain,
     strip_think,
     truncate_text,
-    truncate_text_to_tokens,
 )
 from nanobot.utils.prompt_templates import render_template
 from nanobot.utils.runtime import lower_reasoning_effort
@@ -778,9 +777,22 @@ class MemoryArchiver:
             )
             if current_session is None and (provider_context is None or provider_context.conversation_state is None):
                 raise ArchiveError("Cannot resume provider state for the archive request")
-        resumed_state = provider_context.conversation_state if provider_context is not None else None
-        if input_token_budget is not None and (current_session is not None or resumed_state is None):
+        # A continuation appends to the previous archive input, not the original chat.
+        previous: list[dict[str, Any]] = []
+        reported = 0
+
+        async def check_budget() -> ProviderCallContext | None:
+            resumed_state = provider_context.conversation_state if provider_context is not None else None
+            if input_token_budget is None or (current_session is None and resumed_state is not None):
+                return provider_context
+
             def count_archive_input() -> tuple[int, str]:
+                if reported and resumed_state is None:
+                    # A concise retry replaces the final instruction instead of appending.
+                    start = len(previous) if request_messages[:len(previous)] == previous else len(previous) - 1
+                    delta, _ = estimate_prompt_tokens_chain(runtime.provider, runtime.model, request_messages[start:], None)
+                    return reported + delta, "archive usage plus recovery delta"
+
                 def resumed_state_tokens() -> int | None:
                     if resumed_state is None or state_controller is None:
                         return None
@@ -801,7 +813,7 @@ class MemoryArchiver:
                             runtime.provider, runtime.model, request_messages[start:], None,
                         )
                         estimated_usage = usage.context_tokens + added
-                        if estimated_usage > input_token_budget:
+                        if input_token_budget is not None and estimated_usage > input_token_budget:
                             state_estimated = resumed_state_tokens()
                             if state_estimated is not None and state_estimated < estimated_usage:
                                 return state_estimated, "resumed provider state plus archive delta"
@@ -827,11 +839,9 @@ class MemoryArchiver:
                     and resumed_state is not None
                     and runtime.provider.supports_pre_request_compaction(runtime.model) is True
                 ):
-                    provider_context = replace(provider_context, compaction_input_budget=input_token_budget)
-                else:
-                    raise ArchiveError(
-                        f"Archive request exceeds the input budget: {estimated}/{input_token_budget} via {source}"
-                    )
+                    return replace(provider_context, compaction_input_budget=input_token_budget)
+                raise ArchiveError(f"Archive request exceeds the input budget: {estimated}/{input_token_budget} via {source}")
+            return provider_context
 
         tool_recovery = False
         length_continuations = 0
@@ -845,9 +855,10 @@ class MemoryArchiver:
             salvaged = _salvage_truncated_checkpoint(_join_archive_segments(length_parts))
             if not salvaged:
                 return None
-            return self.store._normalize_history_entry(salvaged) or None
+            return strip_think(salvaged) or None
 
         while True:
+            provider_context = await check_budget()
             try:
                 with llm_usage_source("dream"):
                     response = await runtime.provider.chat_stream_with_retry(
@@ -870,7 +881,15 @@ class MemoryArchiver:
                     summary = salvaged
                     break
                 raise ArchiveError("Archive provider request failed") from exc
+            previous = request_messages
+            usage = response.usage
+            if isinstance(usage, LLMUsage) and usage.source == "reported" and usage.request_count == 1:
+                reported = usage.input_tokens
+            else:
+                reported = 0
             if response.finish_reason == "error":
+                if response.error_kind == "context_window_exceeded":
+                    raise ArchiveError("Archive provider rejected the input budget")
                 salvaged = _salvage_collected()
                 if salvaged:
                     logger.warning(
@@ -970,15 +989,9 @@ class MemoryArchiver:
                 raise ArchiveError(f"Archive provider did not complete ({response.finish_reason})")
             if response.has_tool_calls is not True:
                 raw_content = response.content or ""
+                summary = strip_think(raw_content)
                 if length_parts:
-                    if strip_think(raw_content):
-                        summary = self.store._normalize_history_entry(
-                            _join_archive_segments([*length_parts, raw_content])
-                        )
-                    else:
-                        summary = _salvage_collected() or ""
-                else:
-                    summary = self.store._normalize_history_entry(raw_content)
+                    summary = _join_archive_segments([*length_parts, raw_content]) if summary else _salvage_collected() or ""
                 if summary:
                     break
                 if retry_budget and retry_budget.take():
@@ -1037,6 +1050,10 @@ class MemoryArchiver:
                 )
                 if current_session is None and (provider_context is None or provider_context.conversation_state is None):
                     raise ArchiveError("Cannot resume provider state for archive tool-call recovery")
+        # The generic journal clips oversized entries. A replacement checkpoint
+        # must cover the whole archived prefix or leave that prefix intact.
+        if len(summary) > _HISTORY_ENTRY_HARD_CAP:
+            raise ArchiveError("Checkpoint exceeds the journal character limit")
         if persist and summary != "(nothing)":
             self.store.append_history(summary, session_key=session_key)
         return summary
@@ -1148,9 +1165,8 @@ class Consolidator:
         if not source_messages:
             return None
 
-        max_output_tokens = max(0, runtime.generation.max_tokens)
         input_token_budget = self._input_token_budget(runtime)
-        summary = await self.archiver.archive(
+        return await self.archiver.archive(
             source_messages,
             runtime=runtime,
             session_key=session_key,
@@ -1162,9 +1178,6 @@ class Consolidator:
             provider_state=provider_state,
             persist=persist,
         )
-        if summary is None:
-            return None
-        return await asyncio.to_thread(truncate_text_to_tokens, summary, max(1, max_output_tokens))
 
     async def summarize_provider_compaction(
         self,

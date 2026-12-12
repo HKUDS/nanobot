@@ -361,7 +361,7 @@ class TestConsolidatorSummarize:
         assert sanitized is not None
         assert sanitized == persisted == "safe summary"
 
-        # 6. Pathological oversized summary uses history emergency cap (#3412)
+        # 6. The journal emergency cap must not turn a clipped summary into success.
         cap_dir = tmp_path / "cap"
         cap_dir.mkdir()
         consolidator, store = _make_consolidator(cap_dir)
@@ -369,11 +369,9 @@ class TestConsolidatorSummarize:
             content="S" * (_HISTORY_ENTRY_HARD_CAP * 2),
             finish_reason="stop",
         )
-        capped = await _archive(consolidator, [{"role": "user", "content": "hi"}], runtime)
-        entry = store.read_unprocessed_history(since_cursor=0)[0]
-        assert len(entry["content"]) <= _HISTORY_ENTRY_HARD_CAP + 50
-        assert capped is not None
-        assert capped == entry["content"]
+        with pytest.raises(ArchiveError, match="character limit"):
+            await _archive(consolidator, [{"role": "user", "content": "hi"}], runtime)
+        assert store.read_unprocessed_history(0) == []
 
     async def test_estimate_prompt_tokens_tail_and_archived_exclusion(self, consolidator, runtime):
         # 1. Uses full unarchived tail
@@ -582,7 +580,7 @@ class TestConsolidatorArchiveErrorHandling:
             "- [permanent] Avoid speculative wording."
         )
 
-        # 3. Continuation error (e.g. context_window_exceeded) still salvages complete lines from attempt 1
+        # 3. A rejected continuation cannot stand in for the complete archive.
         err_salvage_dir = tmp_path / "length_err_salvage"
         err_salvage_dir.mkdir()
         consolidator, store = _make_consolidator(err_salvage_dir)
@@ -598,12 +596,9 @@ class TestConsolidatorArchiveErrorHandling:
                 error_kind="context_window_exceeded",
             ),
         ]
-        err_salvaged = await _archive(consolidator, sample_messages, high_effort_runtime)
-        assert err_salvaged == (
-            "- [ephemeral] Active objective: finish report\n"
-            "- [durable] Key file: foo.py"
-        )
-        assert store.read_unprocessed_history(since_cursor=0)[0]["content"] == err_salvaged
+        with pytest.raises(ArchiveError):
+            await _archive(consolidator, sample_messages, high_effort_runtime)
+        assert store.read_unprocessed_history(0) == []
 
         # 4. Zero retry budget still salvages complete lines without a second call
         zero_budget_dir = tmp_path / "length_zero_budget"
@@ -748,6 +743,24 @@ class TestConsolidatorArchiveErrorHandling:
         )
         assert result == "Checkpoint."
         assert mock_provider.chat_stream_with_retry.await_args.kwargs["messages"][0] == messages[0]
+
+    @pytest.mark.parametrize("response", [
+        LLMResponse(content="- [durable] Keep.\n- [ephemeral] cut", finish_reason="length"),
+        LLMResponse(content="", finish_reason="length"),
+        LLMResponse(content=None, tool_calls=[ToolCallRequest(id="a", name="list_dir", arguments={})]),
+    ])
+    async def test_retry_budgets_use_the_last_archive_measurement(self, consolidator, mock_provider, runtime, response):
+        from nanobot.providers.base import LLMUsage
+
+        response.usage = LLMUsage.reported(input_tokens=3950, output_tokens=10)
+        mock_provider.estimate_prompt_tokens.return_value = (100, "underestimate")
+        mock_provider.chat_stream_with_retry.side_effect = [response, LLMResponse(content="unexpected")]
+        with pytest.raises(ArchiveError, match="budget"):
+            await consolidator.summarize_transcript(
+                [{"role": "user", "content": "notes"}], runtime=runtime, session_key="cli:retry", tools=[],
+            )
+        mock_provider.chat_stream_with_retry.assert_awaited_once()
+        assert consolidator.store.read_unprocessed_history(0) == []
 
     async def test_archive_counts_only_the_delta_of_a_matching_request(
         self, consolidator, mock_provider, runtime,
