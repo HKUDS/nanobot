@@ -199,6 +199,7 @@ class ContextCompactionState:
                 replace(
                     transcript_input,
                     history=[],
+                    history_positions=(),
                     current_message=None,
                     media=None,
                     session_summary={

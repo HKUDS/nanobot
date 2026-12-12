@@ -6,7 +6,7 @@ import pytest
 from agent.session_helpers import make_agent_loop, run_session
 from nanobot.agent.context_governance import ContextWindowExceededError
 from nanobot.agent.loop import AgentLoop
-from nanobot.agent.memory import ArchiveError
+from nanobot.agent.memory import ArchiveError, _fitting_prefix
 from nanobot.agent.tools.filesystem import ListDirTool
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.queue import MessageBus
@@ -171,6 +171,84 @@ async def test_over_budget_archive_keeps_the_unsummarized_tool_round(tmp_path, o
         saved = await loop.sessions.state.get(key)
         assert saved.last_archived == 6
         assert all(m.get("content") != SYNTHETIC_USER_CONTENT for m in saved.messages)
+
+        loop.provider.chat_stream_with_retry.side_effect = [LLMResponse(content="`(nothing)`")]
+        runtime = await loop.runtime_for_session(saved)
+        probe_calls: list[list[dict]] = []
+        loop.provider.estimate_prompt_tokens.side_effect = lambda m, _t, _mod: (probe_calls.append(m) or 300, "test")
+        loop.consolidator.estimate_session_prompt_tokens(saved, runtime=runtime)
+        assert probe_calls[0][1] == {"role": "user", "content": SYNTHETIC_USER_CONTENT}
+
+        await loop.consolidator.compact_idle_session(key, runtime=runtime)
+        idle_archive = loop.provider.chat_stream_with_retry.await_args.kwargs["messages"]
+        assert idle_archive[1] == {"role": "user", "content": SYNTHETIC_USER_CONTENT}
+        assert idle_archive[2]["tool_calls"] == calls
+        assert len(loop.context.memory.read_unprocessed_history(0)) == 1
+    finally:
+        await loop.aclose()
+
+
+@pytest.mark.asyncio
+async def test_partial_archive_maps_boundaries_after_early_persistence_and_deliveries(tmp_path) -> None:
+    loop = _make_loop(tmp_path, estimated_tokens=100, context_window_tokens=1_624, max_tokens=100)
+    loop.provider.can_resume_conversation_state.return_value = False
+    loop.provider.aclose = AsyncMock()
+    loop.subagents.accepts_result = MagicMock(return_value=True)
+
+    delivery_key = "cli:deliveries"
+    deliveries = loop.sessions.get_or_create(delivery_key)
+    for index in range(1, 4):
+        deliveries.add_message("assistant", f"delivery {index}", _channel_delivery=True)
+    loop.sessions.save(deliveries)
+
+    subagent_key = "cli:subagent-replay"
+    subagent_session = loop.sessions.get_or_create(subagent_key)
+    subagent_session.add_message("user", "task 1")
+    subagent_session.add_message("assistant", "reply 1")
+    subagent_session.add_message("user", "spawn worker")
+    subagent_session.add_message(
+        "assistant", "worker output",
+        sender_id="subagent", injected_event="subagent_result", subagent_task_id="t-1",
+    )
+    loop.sessions.save(subagent_session)
+
+    try:
+        loop.provider.estimate_prompt_tokens.side_effect = lambda messages, _t, _m: (
+            ((1524 if len(messages) <= 3 else 1525) if "SNIP" in messages[-1]["content"]
+             else (100 if "delivery summary" in messages[0]["content"] else 600)),
+            "test",
+        )
+        loop.provider.chat_stream_with_retry = AsyncMock(side_effect=[
+            LLMResponse(content="delivery summary"),
+            LLMResponse(content="answered"),
+        ])
+        assert (await loop.process_direct("tell me more", session_key=delivery_key)).content == "answered"
+        saved_deliveries = await loop.sessions.state.get(delivery_key)
+        assert saved_deliveries.last_archived == 1
+        assert [m["content"] for m in saved_deliveries.get_history(include_runtime_context=False)] == [
+            "delivery 2", "delivery 3", "tell me more", "answered",
+        ]
+
+        loop.provider.estimate_prompt_tokens.side_effect = lambda messages, _t, _m: (
+            ((1524 if len(messages) <= 4 else 1525) if "SNIP" in messages[-1]["content"]
+             else (100 if "`(nothing)`" in messages[0]["content"] or len(messages) <= 4 else 600)),
+            "test",
+        )
+        loop.provider.chat_stream_with_retry = AsyncMock(side_effect=[
+            LLMResponse(content="`(nothing)`"),
+            LLMResponse(content="final after subagent"),
+        ])
+        await loop._process_message(InboundMessage(
+            channel="system", sender_id="subagent", chat_id=subagent_key, content="worker output",
+            metadata={"injected_event": "subagent_result", "subagent_task_id": "t-1"},
+        ))
+        saved_subagent = await loop.sessions.state.get(subagent_key)
+        assert saved_subagent.last_archived == 2
+        assert [m["content"] for m in saved_subagent.get_history(include_runtime_context=False)] == [
+            "spawn worker", "worker output", "final after subagent",
+        ]
+        # Only "delivery summary" was journaled; "`(nothing)`" is treated as an empty checkpoint.
+        assert len(loop.context.memory.read_unprocessed_history(0)) == 1
     finally:
         await loop.aclose()
 
@@ -210,6 +288,86 @@ async def test_reported_archive_overflow_reuses_the_original_request_prefix(tmp_
         saved = await loop.sessions.state.get(session.key)
         assert saved.last_archived == 2
         assert saved.get_history(include_runtime_context=False)[0]["content"] == "inspect"
+    finally:
+        await loop.aclose()
+
+
+@pytest.mark.asyncio
+async def test_reported_archive_overflow_scales_prefix_search_when_local_counter_undercounts(
+    tmp_path, monkeypatch,
+) -> None:
+    loop = _make_loop(tmp_path, estimated_tokens=100, context_window_tokens=1_624, max_tokens=100)
+    loop.provider.can_resume_conversation_state.return_value = False
+    loop.provider.aclose = AsyncMock()
+    loop.tools.get_definitions.return_value = [{"type": "function", "function": {"name": "list_dir"}}]
+    monkeypatch.setattr(ListDirTool, "execute", AsyncMock(return_value="directory listing"))
+
+    session = loop.sessions.get_or_create("cli:scaled")
+    session.add_message("user", "turn 1")
+    session.add_message("assistant", "reply 1")
+    session.add_message("user", "turn 2")
+    session.add_message("assistant", "reply 2")
+    loop.sessions.save(session)
+
+    weights = {"turn 1": 75, "reply 1": 75, "turn 2": 120, "reply 2": 30}
+
+    def estimate(messages, _tools, _model):
+        total = 0
+        for message in messages:
+            if message.get("role") == "system":
+                total += 90
+                continue
+            text = str(message.get("content") or "")
+            if "SNIP" in text:
+                total += 50
+            elif text.startswith("inspect"):
+                total += 10
+            else:
+                total += weights.get(text, 10)
+        return total, "under-estimator"
+
+    loop.provider.estimate_prompt_tokens.side_effect = estimate
+    chat = loop.provider.chat_stream_with_retry
+    # Local count for [sys, turn 1..reply 2, inspect] is 400 (<= 500 chat budget),
+    # while the provider reports 1500 (3.75x). Dropping only "inspect" (-10 local)
+    # plus the archive prompt (+50 local) would still exceed 1524 at 3.75x (~1650).
+    chat.side_effect = [
+        LLMResponse(content=None, usage=LLMUsage.reported(input_tokens=1500, output_tokens=10),
+                    tool_calls=[ToolCallRequest(id="ls", name="list_dir", arguments={"path": "."})]),
+        LLMResponse(content="scaled checkpoint"),
+        LLMResponse(content="answer"),
+    ]
+    try:
+        assert (await loop.process_direct("inspect", session_key=session.key)).content == "answer"
+        _, archive, answer = [c.kwargs for c in chat.await_args_list]
+        assert [m["content"] for m in archive["messages"][1:-1]] == ["turn 1", "reply 1"]
+        assert "scaled checkpoint" in answer["messages"][0]["content"]
+        assert [m["content"] for m in answer["messages"][1:3]] == ["turn 2", "reply 2"]
+        saved = await loop.sessions.state.get(session.key)
+        assert saved.last_archived == 2
+
+        counts: list[int] = []
+        runtime = loop.llm_runtime()
+        monkeypatch.setattr(
+            "nanobot.agent.memory._archive_instruction",
+            lambda count: counts.append(count) or {"role": "user", "content": f"SNIP {count}"},
+        )
+        loop.provider.estimate_prompt_tokens.side_effect = lambda m, _t, _mod: (
+            (100 if len(m) <= 3 else 9_999),
+            "probe",
+        )
+        sample = [
+            {"role": "system", "content": "sys"},
+            {"role": "user", "content": "u1"},
+            {"role": "assistant", "content": "a1"},
+            {"role": "system", "content": "mid-turn system"},
+            {"role": "user", "content": "u2"},
+            {"role": "assistant", "content": "a2"},
+        ]
+        assert _fitting_prefix(sample, runtime, [], budget=0) == 0
+        assert counts == []
+        assert _fitting_prefix(sample, runtime, [], budget=500) == 2
+        assert counts == [3, 1]
     finally:
         await loop.aclose()
 

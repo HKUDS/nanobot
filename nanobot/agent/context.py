@@ -73,6 +73,7 @@ class TranscriptInput:
     input_metadata: Mapping[str, Any] | None = None
     expand_explicit_skills: bool = True
     recovered_batch: RecoveredToolBatch | None = None
+    history_positions: tuple[int, ...] = ()
 
     @property
     def message_count(self) -> int:

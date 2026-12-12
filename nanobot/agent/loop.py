@@ -166,6 +166,7 @@ class TurnContext:
     original_user_text: str | None = None
 
     history: list[dict[str, Any]] = field(default_factory=list)
+    history_positions: tuple[int, ...] = ()
     recovered_batch: RecoveredToolBatch | None = None
     transcript_input: TranscriptInput | None = None
     provider_state: ProviderConversationState | None = field(default=None, repr=False)
@@ -680,6 +681,7 @@ class AgentLoop:
         is_internal_continuation = turn_continuation.internal_continuation_inbound(ctx.msg.metadata)
         return TranscriptInput(
             history=ctx.history,
+            history_positions=ctx.history_positions,
             recovered_batch=ctx.recovered_batch,
             current_message=ctx.msg.content,
             media=ctx.msg.media if ctx.kind is TurnKind.USER else None,
@@ -1024,7 +1026,7 @@ class AgentLoop:
 
     async def _checkpoint_turn(
         self, session: Session, payload: AgentCheckpoint, *,
-        initial_message_count: int, input_persisted_early: bool,
+        initial_message_count: int, input_persisted_early: bool, history_positions: list[int],
     ) -> None:
         public_payload: dict[str, Any] = dict(payload)
         preceding = Session(key=session.key, policy=session.policy)
@@ -1058,12 +1060,15 @@ class AgentLoop:
             if history_summary is not None:
                 # Publish the fitted historical rows, their summary and the new
                 # model-input checkpoint in one owner transaction before send.
-                await asyncio.to_thread(
-                    session.commit_history_summary, history_summary, retained=retained,
-                    input_persisted_early=input_persisted_early,
+                insert_at = await asyncio.to_thread(
+                    session.commit_history_summary, history_summary,
+                    history_positions=history_positions,
                 )
                 session.metadata[RUNTIME_CHECKPOINT_KEY] = public_payload
                 await self.sessions.state.prepare_input(session)
+                for index, position in enumerate(history_positions):
+                    if position >= insert_at:
+                        history_positions[index] = position + 1
             else:
                 await self._set_runtime_checkpoint(session, public_payload)
         except BaseException:
@@ -1218,6 +1223,11 @@ class AgentLoop:
                 log_content=request_ctx.log_content,
             ))
             tool_definitions = effective_tools.get_definitions()
+            history_positions = list(transcript_input.history_positions)
+            if not history_positions and transcript_input.history and session is not None and retain_session_state:
+                await self.runner.prepare_prompt(
+                    session.get_turn_history, extend_to_user=False, positions=history_positions,
+                )
             result = await self.runner.run(AgentRunSpec(
                 initial_messages=None,
                 reply_target=(
@@ -1242,6 +1252,7 @@ class AgentLoop:
                         self._checkpoint_turn, session,
                         initial_message_count=transcript_input.message_count,
                         input_persisted_early=input_persisted_early,
+                        history_positions=history_positions,
                     ) if session is not None and retain_session_state else None
                 ),
                 consolidate_history=partial(
@@ -2107,9 +2118,11 @@ class AgentLoop:
             await ctx.on_runtime_admitted(runtime)
         is_subagent = ctx.kind is TurnKind.SYSTEM and ctx.msg.sender_id == "subagent"
 
+        history_positions: list[int] = []
         ctx.history, ctx.recovered_batch = await self.runner.prepare_prompt(
-            session.get_turn_history, extend_to_user=is_subagent,
+            session.get_turn_history, extend_to_user=is_subagent, positions=history_positions,
         )
+        ctx.history_positions = tuple(history_positions)
         stored_state = session.provider_state
         subagent_followup_persisted = False
         if is_subagent:

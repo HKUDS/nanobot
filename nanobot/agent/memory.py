@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import re
 import threading
 import weakref
@@ -34,6 +35,7 @@ from nanobot.providers.conversation_state import ProviderConversationStateContro
 from nanobot.session.manager import Session, SessionManager
 from nanobot.session.summary import (
     SUMMARY_CONTINUATION_TEXT,
+    is_empty_summary,
     is_summary_checkpoint,
     session_summary_from_metadata,
 )
@@ -722,10 +724,16 @@ def _archive_instruction(count: int) -> dict[str, str]:
 
 
 def _fitting_prefix(
-    history: list[dict[str, Any]], runtime: LLMRuntime, tools: list[dict[str, Any]], budget: int,
+    history: list[dict[str, Any]],
+    runtime: LLMRuntime,
+    tools: list[dict[str, Any]],
+    budget: int,
+    measured_prefix: MeasuredArchivePrefix | None = None,
 ) -> int:
     """Find the longest shorter request without splitting a parallel tool round."""
-    ends: list[int] = []
+    if budget <= 0:
+        return 0
+    ends: list[tuple[int, int]] = []
     pending: set[str] = set()
     instructions = 0
     for i, message in enumerate(history[:-1]):
@@ -744,22 +752,36 @@ def _fitting_prefix(
         if role == "tool":
             pending.discard(message.get("tool_call_id", ""))
         if not pending and history[i + 1].get("role") in ("user", "assistant"):
-            ends.append(i + 1)
+            ends.append((i + 1, i + 1 - instructions))
 
-    # A shorter prefix cannot reuse the reported count for the whole input.
+    scale = 1.0
+    if (
+        ends
+        and measured_prefix is not None
+        and measured_prefix.provider is runtime.provider
+        and measured_prefix.model == runtime.model
+        and measured_prefix.tools == tools
+        and history[:len(measured_prefix.messages)] == measured_prefix.messages
+    ):
+        local_measured, _ = estimate_prompt_tokens_chain(
+            runtime.provider, runtime.model, measured_prefix.messages, tools,
+        )
+        if local_measured > 0 and measured_prefix.input_tokens > local_measured:
+            scale = measured_prefix.input_tokens / local_measured
+
     # Probe the actual request shape, keeping the tools and system prompt intact.
     low, high = 0, len(ends)
     while low < high:
         mid = (low + high) // 2
-        end = ends[mid]
+        end, count = ends[mid]
         tokens, _ = estimate_prompt_tokens_chain(
-            runtime.provider, runtime.model, [*history[:end], _archive_instruction(end - instructions)], tools,
+            runtime.provider, runtime.model, [*history[:end], _archive_instruction(count)], tools,
         )
-        if tokens <= budget:
+        if math.ceil(tokens * scale) <= budget:
             low = mid + 1
         else:
             high = mid
-    return ends[low - 1] if low else 0
+    return ends[low - 1][0] if low else 0
 
 
 class MemoryArchiver:
@@ -1093,7 +1115,7 @@ class MemoryArchiver:
                 )
                 if current_session is None and (provider_context is None or provider_context.conversation_state is None):
                     raise ArchiveError("Cannot resume provider state for archive tool-call recovery")
-        if persist and summary != "(nothing)":
+        if persist and not is_empty_summary(summary):
             self.store.append_history(summary, session_key=session_key)
         return summary
 
@@ -1132,6 +1154,8 @@ class MemoryArchiver:
         history = await asyncio.to_thread(prefix.get_text_history)
         if not history:
             raise ArchiveError("Cannot replay the session prefix for archive")
+        if session_summary and history[0].get("role") == "assistant":
+            history = [{"role": "user", "content": SYNTHETIC_USER_CONTENT}, *history]
         channel = session.key.split(":", 1)[0] if ":" in session.key else None
         workspace: Path | None = None
         if self._resolve_prompt_context is not None:
@@ -1196,6 +1220,7 @@ class Consolidator:
         except _ArchiveInputTooLargeError:
             end = await asyncio.to_thread(
                 _fitting_prefix, accepted_messages, runtime, tools, self._input_token_budget(runtime),
+                measured_prefix,
             )
             if not end:
                 raise
@@ -1206,7 +1231,7 @@ class Consolidator:
             return None
         # Don't publish a partial checkpoint until its retained tail also fits.
         journal = None
-        if persist and text != "(nothing)":
+        if persist and not is_empty_summary(text):
             journal = partial(self.store.append_history, text, session_key=session_key)
         return PartialSummary(text, end, journal)
 
@@ -1281,6 +1306,8 @@ class Consolidator:
             session.metadata,
             fallback_last_active=session.updated_at,
         )
+        if summary and history and history[0].get("role") == "assistant":
+            history = [{"role": "user", "content": SYNTHETIC_USER_CONTENT}, *history]
         probe_messages = self._build_messages(
             history=history,
             current_message="[token-probe]",

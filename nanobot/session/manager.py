@@ -228,8 +228,10 @@ class Session:
             break
         return None
 
-    def get_turn_history(self, *, extend_to_user: bool) -> tuple[list[dict[str, Any]], RecoveredToolBatch | None]:
-        history = self.get_history(extend_to_user=extend_to_user)
+    def get_turn_history(
+        self, *, extend_to_user: bool, positions: list[int] | None = None,
+    ) -> tuple[list[dict[str, Any]], RecoveredToolBatch | None]:
+        history = self._history(extend_to_user=extend_to_user, view="model", positions=positions)
         index = self.unfitted_tool_batch()
         if index is not None:
             calls = self.messages[index]["tool_calls"]
@@ -244,23 +246,22 @@ class Session:
         return history, None
 
     def commit_history_summary(
-        self, checkpoint: SessionSummaryCheckpoint, *, retained: int, input_persisted_early: bool,
-    ) -> None:
-        """Map a retained replay suffix back to stored rows, excluding commands and hidden markers."""
+        self, checkpoint: SessionSummaryCheckpoint, *, history_positions: Sequence[int],
+    ) -> int:
+        """Map a model-transcript summary boundary back to its stored session row."""
         batch = checkpoint.recovered_batch
         if batch is not None and batch.transcript_boundary == checkpoint.transcript_boundary:
             self.commit_recovered_summary(checkpoint)
-            return
-        positions: list[int] = []
-        self._history(view="text", positions=positions)
-        count = retained + int(input_persisted_early)
-        if not 0 < count <= len(positions):
+            return batch.session_boundary
+        index = checkpoint.transcript_boundary - 1
+        if not 0 <= index < len(history_positions):
             raise ValueError("summary boundary outside replayable history")
-        insert_at = positions[-count]
+        insert_at = history_positions[index]
         if batch is not None:
             self.commit_recovered_summary(checkpoint, insert_at=insert_at)
         else:
             self.commit_summary_checkpoint(checkpoint.summary, insert_at=insert_at)
+        return insert_at
 
     def commit_recovered_summary(self, checkpoint: SessionSummaryCheckpoint, *, insert_at: int | None = None) -> None:
         batch = checkpoint.recovered_batch
@@ -364,6 +365,8 @@ class Session:
                     continue
             if not out and isinstance(message.get(RECOVERED_TOOL_BATCH), bool) and message.get("tool_calls"):
                 out.append({"role": "user", "content": SUMMARY_CONTINUATION_TEXT})
+                if positions is not None:
+                    positions.append(position)
             entry: dict[str, Any] = {"role": message["role"], "content": content}
             if include_runtime_context and "input_id" in message and not is_hidden_history_message(message):
                 entry["_meta"] = {"input_id": message["input_id"]}
