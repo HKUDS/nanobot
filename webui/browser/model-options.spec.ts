@@ -55,6 +55,25 @@ async function openPicker(page: Page, query = "") {
   return { badge, dialog, list, preset, selected, summary, footer, fast, mode, title, expectCurrent, expectPreview, expectList, send };
 }
 
+async function expectCenteredModelPill(button: Locator) {
+  const pill = button.locator(".composer-model-pill");
+  const { start, end, logoY, labelY } = await pill.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const logo = element.querySelector('[data-testid^="composer-model-logo"]')!.getBoundingClientRect();
+    const label = element.querySelector(".thread-composer-model-label")!.getBoundingClientRect();
+    const centerY = box.y + box.height / 2;
+    return {
+      start: logo.left - box.left,
+      end: box.right - label.right,
+      logoY: logo.y + logo.height / 2 - centerY,
+      labelY: label.y + label.height / 2 - centerY,
+    };
+  });
+  expect(start).toBeCloseTo(end, 0);
+  expect(Math.abs(logoY)).toBeLessThan(0.5);
+  expect(Math.abs(labelY)).toBeLessThan(1);
+}
+
 async function settle(dialog: Locator) {
   await dialog.evaluate((node) => Promise.all(node.getAnimations({ subtree: true }).map((animation) => animation.finished)));
 }
@@ -70,6 +89,7 @@ for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     const picker = await openPicker(page);
     const { badge, dialog, list, selected, summary, footer, fast, mode } = picker;
+    await expectCenteredModelPill(badge());
     await expect(list).toHaveCSS("mask-image", "none");
     await expect(selected).toHaveAttribute("aria-haspopup", "menu");
     await expect(summary).toHaveText("Balanced");
@@ -95,6 +115,7 @@ for (const width of [390, 1280]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath(`model-options-${width}.png`) });
     await picker.send("Reasoning: high; Codex Fast: on");
+    await expectCenteredModelPill(badge());
     await page.reload();
     await badge().click();
     await expect(summary).toHaveText("Deep");
