@@ -39,6 +39,7 @@ import {
   emptyCustomProviderDraft,
   presetDraftFromExisting,
   providerDraftFromRow,
+  providerEndpointError,
 } from "./drafts"
 import { configColumns } from "./grid"
 import { PAGE_SIZE, type ConfigPageController } from "./pages/context"
@@ -67,6 +68,7 @@ import {
   decodeOAuthAuthorization,
   decodeProviderConnectionTest,
   oauthStatusFromCatalog,
+  providerTestNotice,
 } from "./provider-catalog"
 import {
   RUNTIME_GROUPS,
@@ -84,11 +86,13 @@ import type {
   PresetDraft,
   ProviderDraft,
   ProviderGroupKind,
+  ProviderTestNotice,
   RowTone,
   SetupContext,
 } from "./types"
 
 const OAUTH_POLL_INTERVAL_MS = 1_500
+const PROVIDER_TEST_LABEL = "Testing connection…"
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -150,7 +154,7 @@ export class ConfigEditor implements ConfigPageController {
   providerOffset = 0
   activeProviderName = ""
   providerDraft: ProviderDraft | null = null
-  providerTestNotice: { ok: boolean; text: string } | null = null
+  providerTestNotice: ProviderTestNotice | null = null
 
   presetDraft: PresetDraft | null = null
   savedPresetName = ""
@@ -1130,9 +1134,28 @@ export class ConfigEditor implements ConfigPageController {
     return false
   }
 
+  clearProviderTest(): void {
+    if (this.busyLabel === PROVIDER_TEST_LABEL) {
+      this.probeGeneration += 1
+      this.busyLabel = null
+    }
+    this.providerTestNotice = null
+    this.setFeedback("", "muted")
+  }
+
   async runProviderConnectionTest(provider: SettingsProvider | null, draft: ProviderDraft): Promise<void> {
+    if (this.busyLabel) return
+    // An omitted key asks the gateway to use the saved one, even after a draft clear.
+    const error = provider?.apiKeyHint && draft.apiKeyEdited && !draft.apiKey.trim()
+      ? "Enter a key to test. The saved key is marked for removal."
+      : provider && providerEndpointError(provider, draft)
+    if (error) {
+      this.setFeedback(error, "error")
+      this.renderAll()
+      return
+    }
     const probeGen = ++this.probeGeneration
-    this.busyLabel = "Testing connection…"
+    this.busyLabel = PROVIDER_TEST_LABEL
     this.providerTestNotice = null
     this.setFeedback("Testing provider connection…", "muted")
     this.renderAll()
@@ -1143,22 +1166,13 @@ export class ConfigEditor implements ConfigPageController {
         20_000,
       )
       if (this.destroyed || probeGen !== this.probeGeneration) return
-      const result = decodeProviderConnectionTest(raw)
-      if (result?.ok) {
-        const text = result.modelCount > 0
-          ? `Connected (${result.modelCount} models available)`
-          : (result.message || "Connected")
-        this.providerTestNotice = { ok: true, text }
-        this.setFeedback(`✓ ${text}`, "success")
-      } else {
-        const text = result?.message || "Connection test failed."
-        this.providerTestNotice = { ok: false, text }
-        this.setFeedback(text, "error")
-      }
+      const notice = providerTestNotice(decodeProviderConnectionTest(raw))
+      this.providerTestNotice = notice
+      this.setFeedback(notice.tone === "success" ? `✓ ${notice.text}` : notice.text, notice.tone)
     } catch (error) {
       if (this.destroyed || probeGen !== this.probeGeneration) return
       const text = errorMessage(error)
-      this.providerTestNotice = { ok: false, text }
+      this.providerTestNotice = { tone: "error", text }
       this.setFeedback(text, "error")
     } finally {
       if (!this.destroyed && probeGen === this.probeGeneration) {
@@ -1193,7 +1207,7 @@ export class ConfigEditor implements ConfigPageController {
         return
       }
       if (this.setupContext.fromQuickStart) {
-        this.setFeedback(`${provider.label} connected.`, "success")
+        this.setFeedback(`${provider.label} saved.`, "success")
         this.beginCreatePreset("setup-connect", provider.name, true)
       } else {
         this.providerDraft = null
@@ -1886,6 +1900,7 @@ export class ConfigEditor implements ConfigPageController {
         this.renderAll()
         return
       }
+      if (this.page === "setup-connect" || this.page === "setup-custom-provider") this.clearProviderTest()
       this.closeTextInput(true)
       this.rebuildAndRender()
     } catch (err) {
@@ -2058,9 +2073,12 @@ export class ConfigEditor implements ConfigPageController {
     }
     if (this.page === "setup-connect") {
       const provider = this.findProvider(this.activeProviderName)
-      this.intro.content = provider?.authType === "oauth"
-        ? `Authorize ${provider.label} with your browser. Saved tokens are verified against the live model catalog.`
-        : `Enter credentials for ${provider?.label ?? "this provider"}. You can test the connection before saving.`
+      if (provider?.authType === "oauth") {
+        this.intro.content = `Authorize ${provider.label} with your browser. Saved tokens are verified against the live model catalog.`
+      } else {
+        const hint = provider?.connectionTestSupported ? " You can test the connection before saving." : ""
+        this.intro.content = `Enter credentials for ${provider?.label ?? "this provider"}.${hint}`
+      }
       return
     }
     if (this.page === "setup-preset") {
