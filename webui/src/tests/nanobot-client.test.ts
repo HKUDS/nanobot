@@ -720,14 +720,19 @@ describe("NanobotClient", () => {
       const notice = vi.fn();
       client.onTaskNotice(notice);
       client.sendMessage("temporary", "work", undefined, { turnId: "temporary-turn" });
+      expect(client.canOpenTaskNotification("temporary", true)).toBe(true);
       client.discardTemporaryChat("temporary");
+      expect(client.canOpenTaskNotification("temporary", true)).toBe(false);
       socket.fakeMessage({ event: "turn_end", chat_id: "temporary", turn_id: "temporary-turn" });
       expect(notice).not.toHaveBeenCalled();
       client.attach("regular");
       const event = { event: "turn_end", chat_id: "regular", turn_id: "regular-turn" };
       socket.fakeMessage(event);
       expect(notice).toHaveBeenCalledWith({ event, temporary: false });
+      expect(client.canOpenTaskNotification("regular", false)).toBe(true);
+      expect(client.canOpenTaskNotification("regular", false, "websocket:other")).toBe(false);
       client.close();
+      expect(client.canOpenTaskNotification("regular", false)).toBe(false);
       resetScenario();
     }
 

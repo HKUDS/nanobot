@@ -80,7 +80,7 @@ import { hasAnyOverlayMounted } from "@/lib/dom-overlays";
 import { channelPlatformLabel } from "@/channel-plugins/registry";
 import { buildSessionIntelligence, type OverviewScope } from "@/lib/session-intelligence";
 import { deriveTitle, displayTitle } from "@/lib/format";
-import { BrowserNotifications, useBrowserNotificationLifecycle } from "@/components/BrowserNotifications";
+import { TaskNotifications, useBrowserNotificationLifecycle } from "@/components/TaskNotifications";
 import { switchModelPreset } from "@/lib/switch-model-preset";
 import { ThreadMessageCache } from "@/lib/thread-message-cache";
 import { webuiThreadCache } from "@/lib/webui-thread-cache";
@@ -419,7 +419,7 @@ export default function App() {
       webuiCapabilities={state.webuiCapabilities}
       allowUpdateFlow={state.runtimeSurface !== "native"}
     >
-      <BrowserNotifications client={state.client} />
+      <TaskNotifications client={state.client} />
       <BackgroundProvider><RemoteInstances><ToastProvider><AutomationDeletionProvider><Shell
         runtimeSurface={state.runtimeSurface}
         onModelNameChange={changeModelName}

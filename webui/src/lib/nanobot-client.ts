@@ -436,6 +436,13 @@ export class NanobotClient {
     };
   }
 
+  /** Temporary chats expire on disconnect; a channel alias can be reassigned. */
+  canOpenTaskNotification(chatId: string, temporary: boolean, sessionKey?: string): boolean {
+    if (this.status_ !== "open") return false;
+    if (temporary) return this.temporaryChatIds.has(chatId);
+    return this.knownChats.has(chatId) && this.sessionKeyForChat(chatId) === (sessionKey ?? `websocket:${chatId}`);
+  }
+
   /** Live lifecycle events, independent of mounted chats. Never replays history. */
   onTaskNotice(handler: (notice: TaskNotice) => void): Unsubscribe {
     this.taskNoticeHandlers.add(handler);
