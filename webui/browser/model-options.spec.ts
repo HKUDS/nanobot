@@ -70,6 +70,7 @@ for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     const picker = await openPicker(page);
     const { badge, dialog, list, selected, summary, footer, fast, mode } = picker;
+    await expect(list).toHaveCSS("mask-image", "none");
     await expect(selected).toHaveAttribute("aria-haspopup", "menu");
     await expect(summary).toHaveText("Balanced");
     await expect(fast).toHaveAttribute("aria-pressed", "false");
@@ -165,6 +166,8 @@ test("the preset list scrolls independently of Manage presets and Fast", async (
   await expect(footer.getByRole("button", { name: "Manage presets" })).toBeInViewport({ ratio: 1 });
   await expect(fast).toBeInViewport({ ratio: 1 });
   expect(await dialog.evaluate((node) => node.scrollHeight - node.clientHeight)).toBeLessThanOrEqual(1);
+  await expect(list).toHaveCSS("scrollbar-width", "none");
+  await expect(list).toHaveCSS("mask-image", /linear-gradient/);
   const before = await footer.boundingBox();
   await list.hover();
   await page.mouse.wheel(0, 100);
@@ -174,6 +177,7 @@ test("the preset list scrolls independently of Manage presets and Fast", async (
   const last = preset("Example 12");
   await expect(last).toBeFocused();
   await expect(last).toBeInViewport({ ratio: 0.9 });
+  await expect(list).toHaveCSS("mask-image", "none");
   await last.press("Enter");
   await expect(badge("Example 12")).toBeVisible();
 });

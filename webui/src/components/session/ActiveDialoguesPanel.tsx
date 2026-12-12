@@ -11,13 +11,14 @@ import { useTranslation } from "react-i18next";
 
 import { SessionHandleLabel } from "@/components/SessionHandleLabel";
 import {
+  fadingPanelListClassName,
   floatingPanelClassName,
   floatingPanelEmptyClassName,
   floatingPanelFooterClassName,
   floatingPanelHeaderClassName,
-  floatingPanelListClassName,
   floatingPanelRowClassName,
   floatingPanelTitleClassName,
+  useFloatingListEnd,
 } from "@/components/ui/floating-surface";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { DisclosureContent } from "@/components/ui/disclosure";
@@ -899,19 +900,9 @@ function PanelList({ controls, mobileGroupId, onSelectMobileGroup, alignedToGrip
 }) {
   const { t } = useTranslation();
   const { activeKey, visibleKeys, tabIndex, onOpenOverview, mobile = false } = props;
-  const listEnd = useRef<HTMLLIElement>(null);
+  const listEnd = useFloatingListEnd();
   const menu = useDimensionSubmenu(controls);
   const toolbarMenuOpen = controls.activeToolbarMenu !== null;
-
-  useEffect(() => {
-    const end = listEnd.current, list = end?.parentElement;
-    if (!end || !list) return;
-    const observer = new IntersectionObserver((entries) => {
-      list.toggleAttribute("data-more-below", !entries[entries.length - 1].isIntersecting);
-    }, { root: list, rootMargin: "0px 0px 1px" });
-    observer.observe(end);
-    return () => observer.disconnect();
-  }, []);
 
   const activeMobileGroup = mobile && controls.groupBy !== "none" && mobileGroupId
     ? controls.groups.find((g) => g.id === mobileGroupId) ?? null : null;
@@ -925,9 +916,7 @@ function PanelList({ controls, mobileGroupId, onSelectMobileGroup, alignedToGrip
 
   return <>
     <ul aria-label={activeMobileGroup?.label} className={cn(
-      floatingPanelListClassName, "max-h-[min(23rem,55dvh)]",
-      "data-[more-below]:[mask-image:linear-gradient(to_bottom,black_calc(100%-16px),transparent)]",
-      "forced-colors:![mask-image:none] forced-colors:[scrollbar-width:auto] forced-colors:[&::-webkit-scrollbar]:block",
+      fadingPanelListClassName, "max-h-[min(23rem,55dvh)]",
       toolbarMenuOpen && "pointer-events-none",
     )}>
       {controls.groupBy === "none" ? (
