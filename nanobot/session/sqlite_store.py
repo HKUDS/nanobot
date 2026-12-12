@@ -417,14 +417,22 @@ class SqliteSessionStore:
         *,
         existing_preview: str = "",
         existing_visible: str | None = None,
+        encoded_suffix: Sequence[str] = (),
+        suffix_start: int = 0,
     ) -> tuple[str, str | None]:
         offset = session.message_offset
         preview = existing_preview if offset > 0 else ""
         if not preview and offset < 200:
             fallback = ""
             scanned_chars = 0
-            for message in session.messages[: 200 - offset]:
-                scanned_chars += len(_encode(message)) + 1
+            for index, message in enumerate(session.messages[: 200 - offset]):
+                encoded_index = index - suffix_start
+                encoded = (
+                    encoded_suffix[encoded_index]
+                    if 0 <= encoded_index < len(encoded_suffix)
+                    else _encode(message)
+                )
+                scanned_chars += len(encoded) + 1
                 if scanned_chars > 1_000_000:
                     break
                 if is_hidden_history_message(message):
@@ -451,7 +459,8 @@ class SqliteSessionStore:
             raise ValueError("partial session cannot overwrite omitted prefix")
         if not offset <= message_start <= total:
             raise ValueError("invalid message suffix boundary")
-        records = [_encode(message) for message in session.messages[message_start - offset:]]
+        suffix_start = message_start - offset
+        records = [_encode(message) for message in session.messages[suffix_start:]]
         provider = _encode(session.provider_state.to_private_record()) if session.provider_state else None
         with self.transaction() as db:
             row = db.execute(
@@ -474,6 +483,7 @@ class SqliteSessionStore:
             preview, last_visible = self._message_list_summary(
                 session, existing_preview=row["preview"] if row and offset else "",
                 existing_visible=row["visible_updated_at"] if row and offset else None,
+                encoded_suffix=records, suffix_start=suffix_start,
             )
             db.execute("UPDATE sessions SET updated_at=?, provider_state=?, last_archived=?, revision=revision+1, preview=?, visible_updated_at=? WHERE key=?", (
                 session.updated_at.isoformat(), provider, session.last_archived,
@@ -694,12 +704,21 @@ class SqliteSessionStore:
         errors: list[str] = []
         for fact in facts:
             try:
-                record = fact.encode()
-                # Freeze all transaction inputs from the encoded snapshot; never
-                # revisit mutable content after serialization has completed.
-                preview = ""
+                # Freeze all transaction inputs from a single content snapshot; never
+                # revisit caller-owned mutable content after serialization has completed.
                 if fact.kind in {HistoryKind.INPUT, HistoryKind.ANSWER, HistoryKind.ANSWER_SEGMENT}:
-                    preview = message_preview_text({"content": json.loads(record)["content"].get("text", "")})
+                    frozen_content = dict(fact.content)
+                    record = replace(fact, content=frozen_content).encode()
+                    raw_text: object = frozen_content.get("text", "")
+                    text_content: object = (
+                        raw_text
+                        if type(raw_text) is str
+                        else cast(dict[str, Any], json.loads(record))["content"].get("text", "")
+                    )
+                    preview = message_preview_text({"content": text_content}) if text_content else ""
+                else:
+                    record = fact.encode()
+                    preview = ""
                 encoded.append((fact.kind, fact.created_at_ms, record, preview))
             except (ValueError, TypeError) as exc:
                 if not skip_invalid:
