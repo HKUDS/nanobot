@@ -63,7 +63,8 @@ class AnalyzeMediaTool(Tool):
 
     @property
     def description(self) -> str:
-        route = ("WAV or sampled MP4 images (up to 12s, no audio; requires NANOBOT_FFMPEG) to OpenAI Codex (OAuth)" if self._provider == "openai_codex" else
+        route = ("WAV or sampled MP4 images (up to 12s, no audio; requires NANOBOT_FFMPEG) "
+                 "to OpenAI Codex (OAuth)" if self._provider == "openai_codex" else
                  "WAV, MP3 or MP4 to the OpenAI API")
         return (f"Send {route} for analysis with GPT-6.3 Astra. "
                 "Use only when the user requests analysis of that recording.")
@@ -129,7 +130,6 @@ class AnalyzeMediaTool(Tool):
             return ToolResult.error("OpenAI returned an unexpected media response.")
 
     async def _codex_media(self, question: str, mime: str, raw: bytes, start_ms: int) -> str:
-        from nanobot.agent.tools._media_frames import WINDOW_SECONDS, sample_mp4
         from nanobot.providers import langfuse
         from nanobot.providers.openai_codex_provider import OpenAICodexProvider
 
@@ -139,6 +139,8 @@ class AnalyzeMediaTool(Tool):
         content: list[dict[str, Any]] = []
         notice = ""
         if mime == "video/mp4":
+            from nanobot.agent.tools._media_frames import WINDOW_SECONDS, sample_mp4
+
             try:
                 frames = await sample_mp4(raw, start_ms)
             except ValueError as exc:

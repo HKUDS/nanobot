@@ -16,7 +16,7 @@ async def test_real_bounded_visual_samples(tmp_path):
     clip = tmp_path / "clip.mp4"
     subprocess.run([os.environ["NANOBOT_FFMPEG"], "-nostdin", "-v", "error", "-f", "lavfi", "-i",
                     "color=blue:s=64x32:r=4:d=3[b];color=yellow:s=64x32:r=4:d=13[y];[b][y]concat",
-                    "-c:v", "libx264", "-threads", "1", str(clip)], check=True, timeout=12)
+                    "-f", "lavfi", "-i", "sine=d=16", "-c:a", "aac", "-c:v", "libx264", "-threads", "1", str(clip)], check=True, timeout=12)
     raw = clip.read_bytes()  # moov at EOF: extraction requires a seekable source
     frames = await sampler.sample_mp4(raw, 0)
     assert [ms for ms, _ in frames] == [0, 2000, 4000, 6000, 8000, 10000]

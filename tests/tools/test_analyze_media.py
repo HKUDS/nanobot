@@ -253,6 +253,8 @@ async def test_codex_video_request_labels_frames_without_sending_recording(confi
     provider.aclose = AsyncMock()
     monkeypatch.setattr("nanobot.providers.openai_codex_provider.OpenAICodexProvider", lambda **_: provider)
     tool = registered(config, tmp_path)
+    assert tool.parameters["properties"]["start_seconds"]["minimum"] == 0
+    assert "start_seconds" not in tool.parameters["required"]
     for invalid in (-1, float("nan"), float("inf"), "30", True, 2**31):
         assert (await tool.execute(clip.name, "look", start_seconds=invalid)).is_error
     sample.assert_not_awaited()
@@ -269,3 +271,13 @@ async def test_codex_video_request_labels_frames_without_sending_recording(confi
         {"type": "text", "text": "look"},
     ]}])
     provider.aclose.assert_awaited_once()
+
+
+@pytest.mark.parametrize("provider", ["openai", "openai_codex"])
+async def test_start_seconds_not_used_for_audio(config, recording, tmp_path, provider):
+    config.tools.analyze_media.provider = provider
+    tool = registered(config, tmp_path)
+    if provider == "openai":
+        assert "start_seconds" not in tool.parameters["properties"]
+    result = await tool.execute(recording.name, "Listen", start_seconds=0)
+    assert result.is_error and "only to Codex MP4" in result

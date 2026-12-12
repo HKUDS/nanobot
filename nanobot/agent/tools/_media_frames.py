@@ -38,7 +38,8 @@ def _arguments(start_ms: int) -> list[str]:
             "-protocol_whitelist", "fd", "-format_whitelist", "mov", "-f", "mov",
             "-enable_drefs", "0", "-use_absolute_path", "0", "-max_streams", "16",
             "-max_pixels", str(4096 * 2160), "-codec_whitelist", "h264,hevc,mpeg4",
-            "-ss", f"{start_ms / 1000:.3f}", "-t", str(WINDOW_SECONDS), "-i", "fd:", "-map", "0:V:0", "-an", "-dn", "-sn", "-map_metadata", "-1",
+            "-ss", f"{start_ms / 1000:.3f}", "-t", str(WINDOW_SECONDS), "-i", "fd:",
+            "-map", "0:V:0", "-an", "-dn", "-sn", "-map_metadata", "-1",
             "-vf", vf, "-frames:v", str(_FRAME_COUNT), "-threads", "1", "-fps_mode", "passthrough",
             "-enc_time_base", "1:1000", "-frame_pts", "1", "-c:v", "ppm", "-pix_fmt", "rgb24",
             "-f", "image2", "%05d.ppm"]
