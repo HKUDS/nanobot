@@ -289,6 +289,31 @@ describe("Settings providers", () => {
     expect(screen.getByLabelText("API URL")).toHaveValue("https://api.moonshot.cn/v1");
   });
 
+  it("asks for a fresh key before testing or saving a different MiniMax region", async () => {
+    const payload = settingsPayload();
+    payload.providers = [{ ...miniMaxProviders[0], configured: true, api_key_hint: "stor••••-key" }];
+    renderProviderManager({ initialSection: "models", initialSettings: payload });
+    fireEvent.click(screen.getByRole("button", { name: "MiniMax (OpenAI)" }));
+    const select = (name: string) => fireEvent.click(screen.getByRole("radio", { name }));
+    const save = screen.getByRole("button", { name: "Save provider" });
+    const test = screen.getByRole("button", { name: "Test connection" });
+    select("Mainland China");
+    fireEvent.click(save);
+    expect(requestMutationMock).not.toHaveBeenCalled();
+    expect(test).toBeDisabled();
+    expect(screen.getByText(/Re-enter the key/)).toBeVisible();
+    select("Global");
+    expect(screen.queryByText(/Re-enter the key/)).not.toBeInTheDocument();
+    expect(test).toBeEnabled();
+    select("Mainland China");
+    fireEvent.change(screen.getByPlaceholderText("Enter API key"), { target: { value: "mainland-key" } });
+    expect(test).toBeEnabled();
+    fireEvent.click(save);
+    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith("settings.provider.update", expect.objectContaining({
+      provider: "minimax", apiBase: "https://api.minimax.cn/v1", apiKey: "mainland-key",
+    }), 20_000));
+  });
+
   it("keeps both saved MiniMax connections and preserves manual and old mainland URLs", async () => {
     const user = userEvent.setup();
     const payload = settingsPayload();
@@ -393,6 +418,7 @@ describe("Settings providers", () => {
       fireEvent.change(screen.getByLabelText("API URL"), {
         target: { value: "https://gateway.example/v1" },
       });
+      if (save) fireEvent.change(screen.getByPlaceholderText("Enter API key"), { target: { value: "gateway-key" } });
       await user.click(screen.getByRole("button", { name: save ? "Save provider" : "Cancel" }));
       await waitFor(() => expect(screen.queryByRole("dialog", { name: "OpenAI" })).not.toBeInTheDocument());
       expect(screen.getByRole("dialog", { name: "New preset" }), `save=${save}`).toBeVisible();
@@ -1376,9 +1402,10 @@ describe("Settings providers", () => {
     expect(screen.queryByRole("combobox", { name: "Default API" })).not.toBeInTheDocument();
     expect(screen.queryByRole("switch", { name: "OpenAI web search" })).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("API URL"), { target: { value: "https://gateway.test/v1" } });
+    fireEvent.change(screen.getByPlaceholderText("Enter API key"), { target: { value: "gateway-key" } });
     fireEvent.click(screen.getByRole("button", { name: "Save provider" }));
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith("settings.provider.update", expect.objectContaining({
-      provider: "openai", apiBase: "https://gateway.test/v1",
+      provider: "openai", apiBase: "https://gateway.test/v1", apiKey: "gateway-key",
     }), 20_000));
     const update = requestMutationMock.mock.calls.at(-1)?.[1];
     expect(JSON.parse(update.extraBody)).toEqual({ tools: [{ type: "web_search" }] });

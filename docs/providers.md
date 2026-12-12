@@ -6,6 +6,8 @@ For normal local setup, open **Settings → Models → New preset**, select your
 
 When adding a provider, select the region, protocol or plan that issued your key. OpenCode groups Zen and Go in one entry. BytePlus and VolcEngine each group the standard API, Coding Plan and Agent Plan. Existing connections keep their own credentials and model presets.
 
+If you change the API address of a saved connection, enter the key for the new address. Replace or remove any masked credentials in the advanced settings before saving. Switch back to the original address to keep its saved credentials.
+
 Use **Test connection** before saving to check the selected endpoint. The gateway requests a model list, key information or subscription status without sending a prompt. A public catalog can confirm reachability only. Successful authentication does not guarantee access to a specific model or available credit.
 
 > [!NOTE]
