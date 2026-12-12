@@ -46,6 +46,8 @@ class InboundMessage:
     require_existing_session: bool = False
     input_role: Literal["user", "system"] | None = None
     session_generation: str | None = None  # Trusted identity assigned at session admission
+    # Request/response transports need a distinct turn and reply for each request.
+    requires_independent_turn: bool = False
 
     def __post_init__(self) -> None:
         raw = self.metadata.get("message_id")

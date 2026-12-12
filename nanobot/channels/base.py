@@ -39,6 +39,7 @@ class BaseChannel(ABC):
     display_name: str = "Base"
     # Opt-in construction capability, not a channel configuration field.
     uses_shared_proxy: bool = False
+    preserve_turn_failure_event: bool = False
     send_progress: bool = True
     send_tool_hints: bool = True
     show_reasoning: bool = True

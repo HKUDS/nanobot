@@ -897,7 +897,8 @@ class AgentLoop:
 
     def _can_inject_message(self, msg: InboundMessage) -> bool:
         if (
-            turn_continuation.internal_continuation_inbound(msg.metadata)
+            msg.requires_independent_turn
+            or turn_continuation.internal_continuation_inbound(msg.metadata)
             or self._automation_turns.owns_turn(msg)
         ):
             return False

@@ -780,7 +780,7 @@ class ChannelManager:
         if isinstance(notice := msg.event, TurnFailureNotice) and msg.channel != "websocket":
             channel = self.channels.get(msg.channel)
             text = channel.format_turn_failure_notice(notice, msg) if channel else turn_failure_notice_text(notice)
-            msg = replace(msg, content=text, event=None)
+            msg = replace(msg, content=text, event=notice if channel and channel.preserve_turn_failure_event else None)
         if msg.delivery is not None:
             with self.bus.admission.activity():
                 self._outbox.record(msg)
