@@ -136,7 +136,7 @@ function PreviewCard({ data }: { data: LinkPreviewData }) {
   return (
     <>
       {showImage && validImage ? (
-        <div className="overflow-hidden rounded-control bg-muted/35 ring-1 ring-inset ring-border/55 dark:ring-white/[0.08]">
+        <div className="flex min-h-10 overflow-hidden rounded-control bg-muted/35 ring-1 ring-inset ring-border/55 dark:ring-white/[0.08]">
           <img
             src={validImage}
             alt=""
@@ -151,7 +151,7 @@ function PreviewCard({ data }: { data: LinkPreviewData }) {
           />
         </div>
       ) : null}
-      <div className={cn("[overflow-wrap:anywhere]", showImage ? "px-2.5 pb-2 pt-2.5" : "px-2.5 py-2")}>
+      <div className={cn("shrink-0 [overflow-wrap:anywhere]", showImage ? "px-2.5 pb-2 pt-2.5" : "px-2.5 py-2")}>
         {text}
       </div>
     </>
@@ -185,7 +185,7 @@ function PreviewTrigger({ href, children, load }: { href: string; children: Reac
         className={cn(
           floatingSurfaceMotionClassName,
           visible
-            ? "w-80 max-w-[calc(100vw-1.5rem)] rounded-floating p-1.5 text-left"
+            ? "flex max-h-[var(--radix-tooltip-content-available-height)] w-80 max-w-[calc(100vw-1.5rem)] flex-col rounded-floating p-1.5 text-left"
             : data === undefined
               ? "w-auto max-w-[min(18rem,calc(100vw-1.5rem))] rounded-floating px-3 py-1.5 text-left"
               : "hidden",
@@ -194,6 +194,7 @@ function PreviewTrigger({ href, children, load }: { href: string; children: Reac
         <BlurMorph
           contentKey={data === undefined ? "loading" : visible && data ? "ready" : "empty"}
           variant="block"
+          className="flex min-h-0 flex-col"
         >
           {data === undefined ? (
             <span className="flex items-center gap-2 text-ui-label text-muted-foreground">
