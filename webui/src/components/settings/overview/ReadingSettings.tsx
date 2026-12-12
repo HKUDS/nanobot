@@ -4,7 +4,6 @@ import { useTranslation } from "react-i18next";
 
 import { MarkdownText } from "@/components/MarkdownText";
 import { SettingsHint } from "@/components/settings/shared/SettingsHint";
-import { Input } from "@/components/ui/input";
 import { ShakeBox } from "@/components/ui/motion-primitives";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -81,11 +80,11 @@ export function ReadingSettings({ preferences, onChange }: {
                 if (open || document.activeElement !== inputRef.current) setHintOpen(open);
               }}>
                 <TooltipTrigger asChild>
-                  <label className="appearance-custom-option" htmlFor={`${id}-custom`} data-selected={custom} data-invalid={showError}>
+                  <label className="appearance-custom-option glass-control" htmlFor={`${id}-custom`} data-selected={custom} data-invalid={showError}>
                     <span className="appearance-custom-label">{t("settings.appearance.custom")}</span>
                     <span className="appearance-custom-value">
-                      <Input ref={inputRef} id={`${id}-custom`} type="number" inputMode="numeric" min={MIN_READING_SIZE} max={MAX_READING_SIZE} step={1}
-                        className="appearance-size-input h-[calc(var(--appearance-preset-size)-16px)] w-[3ch] border-0 bg-transparent p-0 text-right text-ui-label tabular-nums focus-visible:ring-0"
+                      <input ref={inputRef} id={`${id}-custom`} type="number" inputMode="numeric" min={MIN_READING_SIZE} max={MAX_READING_SIZE} step={1}
+                        className="appearance-size-input touch-text-input h-[calc(var(--appearance-preset-size)-16px)] w-[3ch] border-0 bg-transparent p-0 text-right text-ui-label tabular-nums focus-visible:outline-none"
                         aria-label={t("settings.appearance.customSize")}
                         aria-describedby={`${id}-range`}
                         aria-invalid={showError || undefined}
@@ -146,9 +145,9 @@ export function ReadingSettings({ preferences, onChange }: {
           <code className={`block font-mono text-code ${preferences.codeWrap ? "whitespace-pre-wrap break-words" : "whitespace-pre"}`}><span className="text-[color:var(--code-keyword)]">const</span>{' idea = '}<span className="text-[color:var(--code-string)]">{'"Hello, nanobot."'}</span>;</code>
         </div>
       </div>
-      <div className="mt-4 flex items-center gap-3 rounded-control border border-border/65 px-4 py-3 text-muted-foreground/80" aria-hidden>
+      <div className="glass-control mt-4 flex items-center gap-3 rounded-control border px-4 py-3 text-muted-foreground/80" aria-hidden>
         <span className="min-w-0 flex-1 text-composer">{t("settings.appearance.previewPlaceholder")}</span>
-        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-foreground text-background"><ArrowUp className="h-4 w-4" /></span>
+        <span className="glass-tint flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-foreground text-background"><ArrowUp className="h-4 w-4" /></span>
       </div>
     </div>
   </div>;

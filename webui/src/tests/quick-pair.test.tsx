@@ -195,7 +195,7 @@ describe("quick pairing", () => {
     expect(screen.getByRole("heading", { name: "Command copied" })).toBeVisible();
     expect(screen.getByText(/Paste it into your server terminal/)).toBeVisible();
     expect(screen.getByRole("button", { name: "Copy again" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Copy again" })).toHaveClass("border", "border-input");
+    expect(screen.getByRole("button", { name: "Copy again" })).toHaveClass("glass-control");
     expect(screen.getByRole("dialog")).toHaveAccessibleDescription(i18n.t("remote.pair.afterCopyHint"));
     expect(mocks.connect).not.toHaveBeenCalled();
     expect(mocks.action.mock.calls.map(([action]) => action)).toEqual(["remote.pair_start"]);

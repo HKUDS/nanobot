@@ -115,8 +115,7 @@ export function ProviderPicker({
           type="button"
           disabled={disabled}
           className={cn(
-            "w-full justify-between rounded-full border-input bg-background text-[13px] font-normal shadow-none",
-            "settings-hover focus-visible:ring-2 focus-visible:ring-ring",
+            "w-full rounded-full font-normal",
             disabled && "text-muted-foreground",
           )}
         >
@@ -394,7 +393,7 @@ export function ModelIdPicker({
     <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverAnchor asChild>
         <div className="group relative w-full">
-          <span className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2">
+          <span className="pointer-events-none absolute start-3 top-1/2 z-10 -translate-y-1/2">
             <ProviderPickerIcon
               provider={effectiveProvider}
               showBrandLogos={showProviderLogos}

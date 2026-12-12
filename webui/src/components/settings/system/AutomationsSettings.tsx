@@ -929,7 +929,7 @@ export function AutomationEditDialog({
                             }))
                           }
                           className={cn(
-                            "h-10 w-full rounded-control border border-input bg-background px-3 text-[13px] text-foreground transition-colors",
+                            "glass-control h-10 w-full rounded-control border px-3 text-[13px] text-foreground transition-colors",
                             formControlFocusClassName,
                           )}
                         >

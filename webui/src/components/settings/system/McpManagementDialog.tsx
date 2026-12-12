@@ -665,7 +665,7 @@ function ToolsPanel({
                   <span
                     aria-hidden
                     className={cn(
-                      "pointer-events-none relative inline-flex h-[18px] w-8 items-center rounded-full p-0.5 transition-colors duration-200 ease-out motion-reduce:transition-none",
+                      "glass-tint pointer-events-none relative inline-flex h-[18px] w-8 items-center rounded-full p-0.5 peer-focus-visible:ring-2 peer-focus-visible:ring-ring transition-colors duration-200 ease-out motion-reduce:transition-none",
                       selected
                         ? "bg-foreground/85 dark:bg-foreground/90"
                         : "bg-foreground/15 group-hover:bg-foreground/25 dark:bg-white/15 dark:group-hover:bg-white/25",
@@ -673,7 +673,7 @@ function ToolsPanel({
                   >
                     <span
                       className={cn(
-                        "h-3.5 w-3.5 rounded-full bg-background shadow-sm transition-transform duration-200 [transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)] motion-reduce:transition-none",
+                        "glass-tint h-3.5 w-3.5 rounded-full bg-background transition-transform duration-200 [transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)] motion-reduce:transition-none",
                         selected ? "translate-x-3.5" : "translate-x-0",
                       )}
                     />

@@ -104,7 +104,17 @@ test("custom background clears the top bar, reveals overview, and frosts the ove
   expect(await activePanel.evaluate((element) => getComputedStyle(element).backdropFilter)).toContain("blur(");
 
   // Settings view also keeps the top bar transparent and masks the scrollport edge.
-  await page.getByTestId("topbar-global-menu").click();
+  const more = page.getByTestId("topbar-global-menu");
+  const capsule = page.getByTestId("topbar-right-capsule");
+  await expect(capsule).toHaveAttribute("data-lg-refract", "");
+  // No sharp (zero-blur) shadows around the refracting capsule.
+  const blurs = await capsule.evaluate(element =>
+    Array.from(getComputedStyle(element).boxShadow.matchAll(/-?[\d.]+px -?[\d.]+px ([\d.]+)px/g), match => Number(match[1])),
+  );
+  expect(blurs.length).toBeGreaterThan(0);
+  expect(Math.min(...blurs)).toBeGreaterThan(0);
+  await more.click();
+  await expect(more).toHaveCSS("background-image", /gradient/);
   await page.getByRole("menuitem", { name: /^Settings/ }).click();
   const settingsScrollport = page.locator("[data-settings-scrollport]");
   await expect(settingsScrollport).toBeVisible();
@@ -130,7 +140,10 @@ test("capability forms share the dialog glass and keep the selected option under
   const form = dialog.locator(".settings-group").first();
   await expect(form).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(dialog).toHaveCSS("backdrop-filter", /blur\(/);
-  await dialog.getByRole("combobox", { name: "1:1", exact: true }).click();
+  const ratio = dialog.getByRole("combobox", { name: "1:1", exact: true });
+  await expect(ratio).toHaveCSS("border-color", "rgba(0, 0, 0, 0)");
+  await expect(ratio).toHaveCSS("backdrop-filter", /blur\(/);
+  await ratio.click();
   await expect(page.locator('[role="option"]:hover')).toHaveText("1:1");
   await page.keyboard.press("Escape");
 
@@ -143,6 +156,8 @@ test("capability forms share the dialog glass and keep the selected option under
   await page.emulateMedia({ contrast: "more" });
   await expect(dialog).toHaveCSS("background-color", /^rgb\(/);
   await expect(dialog).toHaveCSS("backdrop-filter", "none");
+  await expect(ratio).toHaveCSS("backdrop-filter", "none");
+  await expect(ratio).not.toHaveCSS("border-color", "rgba(0, 0, 0, 0)");
   await page.keyboard.press("Escape");
   await expect(card).toHaveCSS("background-color", /^rgba\(/);
 });

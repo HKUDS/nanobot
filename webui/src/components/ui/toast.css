@@ -1,5 +1,5 @@
 .toast-card {
-  border: 1px solid var(--liquid-glass-edge);
+  border: 1px solid transparent;
   border-radius: var(--radius-pill);
   background: var(--liquid-glass-panel-bg);
   -webkit-backdrop-filter: blur(var(--liquid-glass-blur)) brightness(var(--liquid-glass-gain)) saturate(var(--liquid-glass-saturate));
