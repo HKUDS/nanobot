@@ -800,35 +800,20 @@ class TestCompactIdleSession:
             context_window_tokens=128_000,
         )
 
-    @pytest.mark.parametrize("failure", ["write", "ack", "torn"])
-    async def test_committed_summary_recovered_once_after_restart(self, tmp_path, mock_provider, runtime, failure):
+    async def test_journal_write_failure_keeps_committed_summary(self, tmp_path, mock_provider, runtime):
         rc, store = _make_real_consolidator(tmp_path)
         session = rc.sessions.get_or_create("cli:journal")
         session.add_message("user", "keep this")
         rc.sessions.save(session)
         mock_provider.chat_stream_with_retry.return_value = LLMResponse(content="Saved.")
-
-        if failure == "ack":
-            rc.sessions.state.acknowledge_summary = AsyncMock(side_effect=OSError("ack"))
-        else:
-            def fail(*args, **kwargs):
-                if failure == "torn":
-                    store.history_file.write_bytes(b'{"content":"\xe6')
-                raise OSError("write")
-            store.append_history = fail
-        with pytest.raises(OSError):
-            await rc.compact_idle_session(session.key, runtime=runtime)
-        await rc.sessions.state.aclose()
-
-        reopened, store = _make_real_consolidator(tmp_path)
+        store.append_history = MagicMock(side_effect=OSError("disk full"))
         try:
-            assert await reopened.compact_idle_session(session.key, runtime=runtime) == ""
-            assert (await reopened.sessions.state.get(session.key)).metadata["_last_summary"]["text"] == "Saved."
-            assert [e["content"] for e in store.read_unprocessed_history(0)] == ["Saved."]
-            assert not await reopened.sessions.state.pending_summaries()
-            mock_provider.chat_stream_with_retry.assert_awaited_once()
+            assert await rc.compact_idle_session(session.key, runtime=runtime) == "Saved."
+            assert (await rc.sessions.state.get(session.key)).metadata["_last_summary"]["text"] == "Saved."
+            assert await rc.compact_idle_session(session.key, runtime=runtime) == ""
+            store.append_history.assert_called_once_with("Saved.", session_key=session.key)
         finally:
-            await reopened.sessions.state.aclose()
+            await rc.sessions.state.aclose()
 
     @pytest.mark.asyncio
     async def test_idle_compaction_lifecycle_and_noop_guards(

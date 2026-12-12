@@ -127,7 +127,6 @@ from nanobot.session.summary import (
     RecoveredToolBatch,
     SessionSummary,
     SessionSummaryCheckpoint,
-    is_empty_summary,
 )
 from nanobot.utils.cancellation import shield_and_drain, task_is_cancelling
 from nanobot.utils.document import reference_non_image_attachments
@@ -1045,19 +1044,18 @@ class AgentLoop:
         preceding = Session(key=session.key, policy=session.policy)
 
         summary = payload.get("summary_checkpoint")
-        journal = summary.summary if summary and session.policy.persist and not is_empty_summary(summary.summary) else None
-        historical = summary and (summary.recovered_batch or summary.transcript_boundary < initial_message_count - 1)
-        history_summary = summary if historical else None
-        if history_summary is not None:
+        historical = summary is not None and (
+            summary.recovered_batch is not None or summary.transcript_boundary < initial_message_count - 1
+        )
+        if historical:
             # Its boundary is inside previously persisted rows, not this turn's delta.
             public_payload.pop("summary_checkpoint", None)
-            summary = None
         offset = await shield_and_drain(asyncio.to_thread(
             self._append_turn_rows, preceding, payload["preceding_messages"], skip=0,
-            boundary=summary.transcript_boundary - initial_message_count if summary else None,
+            boundary=summary.transcript_boundary - initial_message_count if summary and not historical else None,
             input_persisted_early=input_persisted_early,
         ))
-        if summary is not None:
+        if summary and not historical:
             if offset is None:
                 raise ValueError("summary boundary outside checkpoint prefix")
             public_payload["summary_checkpoint"] = {"text": summary.summary, "preceding_offset": offset}
@@ -1071,24 +1069,22 @@ class AgentLoop:
                 PROVIDER_STATE_CHECKPOINT_VERSION
             )
         try:
-            if history_summary is not None:
+            if summary and historical:
                 # Publish the fitted historical rows, their summary and the new
                 # model-input checkpoint in one owner transaction before send.
-                insert_at = await asyncio.to_thread(session.commit_history_summary, history_summary, history_positions)
+                insert_at = await asyncio.to_thread(session.commit_history_summary, summary, history_positions)
                 session.metadata[RUNTIME_CHECKPOINT_KEY] = public_payload
-                await self.sessions.state.prepare_input(session, journal=journal)
+                await self.sessions.state.prepare_input(session)
                 for i, position in enumerate(history_positions):
                     if position >= insert_at:
                         history_positions[i] += 1
-            elif journal:
-                await self.sessions.state.checkpoint_view(session, public_payload, journal=journal)
             else:
                 await self._set_runtime_checkpoint(session, public_payload)
         except BaseException:
             session.provider_state = previous_state
             raise
-        if journal:
-            await self.consolidator.publish_summaries(committed=True)
+        if summary:
+            await self.consolidator.append_summary(session, summary.summary)
 
     async def _run_agent_loop(
         self,
@@ -1341,8 +1337,6 @@ class AgentLoop:
                 )
         except SessionOperationQueueFullError:
             logger.debug("Skipping idle archival while session storage is busy")
-        except OSError:
-            logger.exception("Idle archival unavailable; retrying on the next scan")
         finally:
             self._idle_compact_check_running = False
 
@@ -2055,11 +2049,6 @@ class AgentLoop:
     async def _compact_session(self, ctx: TurnContext) -> None:
         if not ctx.commit_session:
             return
-        if ctx.session.policy.persist:
-            try:
-                await self.consolidator.publish_summaries()
-            except OSError:
-                logger.exception("Summary journal unavailable; retrying on the next turn")
         ctx.session, pending = await self.auto_compact.prepare_session(
             ctx.session,
             ctx.session_key,

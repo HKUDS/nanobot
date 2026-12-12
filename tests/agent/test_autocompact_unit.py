@@ -58,7 +58,7 @@ def _make_autocompact(
         sessions.get_or_create.return_value = Session(key="cli:test")
     if isinstance(sessions, MagicMock):
         sessions.state.get = AsyncMock(side_effect=lambda key: sessions.get_or_create(key))
-    consolidator = MagicMock(publish_summaries=AsyncMock())
+    consolidator = MagicMock()
     consolidator.compact_idle_session = AsyncMock(return_value="Summary.")
     return AutoCompact(
         sessions=sessions,
@@ -304,7 +304,7 @@ class TestArchiveDelegates:
         sessions_ev.get_or_create.return_value = _make_session(
             updated_at=datetime.now() - timedelta(minutes=20),
         )
-        consolidator = MagicMock(publish_summaries=AsyncMock())
+        consolidator = MagicMock()
         observed: list[tuple[str, ContextCompactionEvent]] = []
 
         def bind(key: str):

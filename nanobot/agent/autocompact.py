@@ -72,8 +72,6 @@ class AutoCompact:
         """Schedule idle archival without blocking the event loop."""
         if not self.enabled:
             return
-        # Recover even fully compacted sessions, before scheduling any background work.
-        await self.consolidator.publish_summaries()
         now = datetime.now()
         active_keys = set(active_session_keys)
         for key, updated_at in await self.sessions.state.list_session_activity():

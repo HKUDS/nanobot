@@ -33,7 +33,6 @@ from nanobot.session.summary import is_summary_checkpoint
 from nanobot.session.types import PARENT_SESSION_KEY, SESSION_TYPE_KEY
 
 _CHECKPOINT = "runtime_checkpoint"
-_SUMMARY_PREFIX = "summary:"
 _INPUTS = ("pending_user_followups",)
 _T = TypeVar("_T")
 
@@ -372,29 +371,6 @@ class SqliteSessionStore:
             return replace(header, messages=[_object(row[0]) for row in db.execute(
                 "SELECT record FROM messages WHERE session_key=? ORDER BY position", (key,),
             )])
-
-    def queue_summary(self, key: str, text: str) -> None:
-        """Record a pending journal entry in the caller's checkpoint transaction."""
-        with self.transaction() as db:
-            db.execute(
-                "INSERT INTO storage_meta(key, value) VALUES (?, ?)",
-                (_SUMMARY_PREFIX + uuid4().hex, _encode([key, text])),
-            )
-
-    def pending_summaries(self) -> list[tuple[str, str, str]]:
-        with self.transaction(write=False) as db:
-            entries: list[tuple[str, str, str]] = []
-            for key, value in db.execute(
-                "SELECT key, value FROM storage_meta WHERE key GLOB ? ORDER BY rowid",
-                (_SUMMARY_PREFIX + "*",),
-            ):
-                session_key, text = json.loads(value)
-                entries.append((key.removeprefix(_SUMMARY_PREFIX), session_key, text))
-            return entries
-
-    def acknowledge_summary(self, entry_id: str) -> None:
-        with self.transaction() as db:
-            db.execute("DELETE FROM storage_meta WHERE key=?", (_SUMMARY_PREFIX + entry_id,))
 
     def has_unarchived_messages(self, key: str) -> bool:
         """Check the indexed suffix without rescanning an idle checkpoint's retained tail."""

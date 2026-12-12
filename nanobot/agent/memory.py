@@ -267,8 +267,6 @@ class MemoryStore:
         *,
         max_chars: int | None = None,
         session_key: str | None = None,
-        checkpoint_id: str | None = None,
-        recovering: bool = False,
     ) -> int:
         """Append *entry* to history.jsonl and return its auto-incrementing cursor.
 
@@ -294,20 +292,8 @@ class MemoryStore:
         # Cursor allocation and the append must be atomic: concurrent writers
         # could otherwise read the same current cursor and emit duplicates.
         with self._append_lock:
-            if recovering and checkpoint_id:
-                # A crash can leave either a torn line or a complete but unacknowledged entry.
-                with open(self.history_file, "a+b") as journal:
-                    if journal.tell():
-                        journal.seek(-1, 2)
-                        if journal.read() != b"\n":
-                            journal.write(b"\n")
-                for _, previous, cursor in self._iter_valid_entries():
-                    if previous.get("checkpoint_id") == checkpoint_id:
-                        return cursor
             cursor = self._next_cursor()
             record = {"cursor": cursor, "timestamp": ts, "content": content}
-            if checkpoint_id:
-                record["checkpoint_id"] = checkpoint_id
             if session_key:
                 record["session_key"] = session_key
             with open(self.history_file, "a", encoding="utf-8") as f:
@@ -424,7 +410,7 @@ class MemoryStore:
 
     def _iter_entries(self) -> Iterator[tuple[range, dict[str, Any]]]:
         with suppress(FileNotFoundError):
-            with open(self.history_file, "r", encoding="utf-8", errors="replace") as f:
+            with open(self.history_file, "r", encoding="utf-8") as f:
                 line_number = 1
                 for line in f:
                     # Match read_file's splitlines, including Unicode separators
@@ -1115,22 +1101,15 @@ class Consolidator:
         self._resolve_prompt_context = resolve_prompt_context
         self.archiver = MemoryArchiver(store)
         self._locks: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
-        self._journal_lock = asyncio.Lock()
-        self._recover_journal = True
 
-    async def publish_summaries(self, *, committed: bool = False) -> None:
-        """Drain committed checkpoints in order. Only startup and failure need a dedup scan."""
-        if not committed and not self._recover_journal:
+    async def append_summary(self, session: Session, text: str) -> None:
+        """A failed Dream journal write must not invalidate a committed checkpoint."""
+        if not session.policy.persist or is_empty_summary(text):
             return
-        async with self._journal_lock:
-            recovering = self._recover_journal
-            self._recover_journal = True  # Remains set on cancellation or I/O failure.
-            for entry_id, key, text in await self.sessions.state.pending_summaries():
-                await asyncio.to_thread(
-                    self.store.append_history, text, session_key=key, checkpoint_id=entry_id, recovering=recovering,
-                )
-                await self.sessions.state.acknowledge_summary(entry_id)
-            self._recover_journal = False
+        try:
+            await asyncio.to_thread(self.store.append_history, text, session_key=session.key)
+        except OSError as exc:
+            logger.error("Failed to append summary to Dream history for {}: {}", session.key, exc)
 
     async def archive_session(
         self, session: Session, *, archive_end: int, runtime: LLMRuntime, checkpoint: bool = False,
@@ -1323,7 +1302,6 @@ class Consolidator:
         reason: CompactionReason | None = None,
     ) -> str | None:
         """Replace archived history with a summary checkpoint."""
-        await self.publish_summaries()
         lock = self.get_lock(session_key)
         async with lock:
             await self.sessions.state.discard(session_key)
@@ -1358,13 +1336,8 @@ class Consolidator:
                 else:
                     summary = result
                 if summary:
-                    async def commit(text: str) -> None:
-                        journal = None if is_empty_summary(text) else text
-                        await self.sessions.state.commit_summary(session, text, archive_end=archive_end, journal=journal)
-                        if journal:
-                            await self.publish_summaries(committed=True)
-
-                    await shield_and_drain(commit(summary))
+                    await self.sessions.state.commit_summary(session, summary, archive_end=archive_end)
+                    await self.append_summary(session, summary)
             except (Exception, asyncio.CancelledError) as exc:
                 await events.emit(
                     ContextCompactionEvent(
