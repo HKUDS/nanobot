@@ -74,7 +74,7 @@ export function ImageGallery({ images, align = "left", size = "large", edgeState
         const remaining = images.length - visible.length;
         const overflow = position === visible.length - 1 && remaining > 0;
         return <ImageThumbnail key={position}
-          image={image} size={size} frame={frame} edgeState={edgeState}
+          image={image} size={size} frame={frame} single={visible.length === 1} edgeState={edgeState}
           onSealEnd={position === 0 ? onSealEnd : undefined}
           onLoad={(value) => { if (image.url) remember(image.url, value); }}
           onError={() => { if (image.url) remember(image.url, null); }}
@@ -94,9 +94,10 @@ export function ImageGallery({ images, align = "left", size = "large", edgeState
   </>;
 }
 
-export function ImageThumbnail({ image, size = "large", frame, onOpen, label, overlay, onLoad, onError, edgeState = "solid", onSealEnd }: {
+export function ImageThumbnail({ image, size = "large", frame, single, onOpen, label, overlay, onLoad, onError, edgeState = "solid", onSealEnd }: {
   image: UIImage & { referenceId?: string };
   size?: "compact" | "large";
+  single?: boolean;
   edgeState?: PendingEdgeState;
   onSealEnd?: () => void;
   frame?: ImageDimensions & { left: number; top: number };
@@ -178,8 +179,11 @@ export function ImageThumbnail({ image, size = "large", frame, onOpen, label, ov
   if (!onOpen || ((!activeUrl || failed) && !overlay)) return <span id={image.referenceId} tabIndex={image.referenceId ? -1 : undefined} className={classes} style={style}>{content}{edgeOverlay}</span>;
   return <button id={image.referenceId} type="button" onClick={onOpen} style={style}
     aria-label={label ?? (image.name ? `${t("lightbox.open")}: ${image.name}` : t("lightbox.open"))}
-    className={cn(classes, "group cursor-zoom-in p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background")}>
-    {content}
+    className={cn(classes, "group cursor-zoom-in p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+      single && "overflow-visible before:absolute before:left-1/2 before:top-1/2 before:-translate-x-1/2 before:-translate-y-1/2 before:w-[max(100%,24px)] before:h-[max(100%,24px)]",
+    )}>
+    {/* Clip the hover zoom, not the single image's transparent hit area. */}
+    {single ? <span className="absolute inset-0 overflow-hidden rounded-[inherit]">{content}</span> : content}
     {overlay ? <span className="absolute inset-0 flex items-center justify-center bg-black/45 text-xl font-medium text-white" aria-hidden>{overlay}</span> : null}
     {edgeOverlay}
   </button>;

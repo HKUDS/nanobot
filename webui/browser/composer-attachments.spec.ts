@@ -1,19 +1,19 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-async function imageFile(page: Page, name: string, background: string) {
-  const data = await page.evaluate((fill) => {
+async function imageFile(page: Page, name: string, background: string, width = 480, height = 320) {
+  const data = await page.evaluate(({ fill, width, height }) => {
     const canvas = document.createElement("canvas");
-    canvas.width = 480;
-    canvas.height = 320;
+    canvas.width = width;
+    canvas.height = height;
     const context = canvas.getContext("2d")!;
     context.fillStyle = fill;
-    context.fillRect(0, 0, 480, 320);
+    context.fillRect(0, 0, width, height);
     context.fillStyle = "#7898a5";
     context.fillRect(48, 64, 260, 24);
     context.fillRect(48, 112, 380, 16);
     context.fillRect(48, 152, 320, 16);
     return canvas.toDataURL("image/png").split(",")[1];
-  }, background);
+  }, { fill: background, width, height });
   return { name, mimeType: "image/png", buffer: Buffer.from(data, "base64") };
 }
 
@@ -171,6 +171,31 @@ for (const { width, dark, variant } of [
       await expect(page.getByRole("textbox")).toBeFocused();
       await expect(page.getByRole("textbox")).toHaveValue("Compare these images with the report.");
     });
+  });
+}
+
+for (const { name, width, height, previewWidth, previewHeight } of [
+  { name: "tall.png", width: 360, height: 11520, previewWidth: 10, previewHeight: 320 },
+  { name: "wide.png", width: 6000, height: 100, previewWidth: 360, previewHeight: 6 },
+]) {
+  test(`keeps a 24px target without padding the sent preview of ${name}`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/browser/fixture.html?case=composer-action&composerVariant=thread&paths");
+    await page.getByRole("textbox").fill("Check this screenshot.");
+    await page.locator('input[type="file"]').setInputFiles(await imageFile(page, name, "#7898a5", width, height));
+    await page.getByRole("button", { name: "Send message", exact: true }).click();
+    const gallery = page.locator("[data-image-gallery]");
+    await expect(gallery).toHaveCSS("width", `${previewWidth}px`);
+    await expect(gallery).toHaveCSS("height", `${previewHeight}px`);
+    const box = (await gallery.boundingBox())!;
+    const clickOffset = (distance: number) => page.mouse.click(
+      box.x + box.width / 2 - (width < height ? distance : 0),
+      box.y + box.height / 2 - (width > height ? distance : 0),
+    );
+    await clickOffset(13);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await clickOffset(11);
+    await expect(page.getByRole("dialog", { name })).toBeVisible();
   });
 }
 
