@@ -382,8 +382,6 @@ For [persistent reasoning](https://developers.openai.com/api/docs/guides/persist
 {"reasoning": {"experimental": {"persistent": {"deadline": "24h"}}}}
 ```
 
-For long waits, add `"background": true` and `"store": true` to the same Extra Body **only if you want OpenAI to store the response**. Keep nanobot running: it waits for the result and requests cancellation if the turn is cancelled. It does not recover a remote job after a process restart.
-
 See [OpenAI's model card](https://developers.openai.com/api/docs/models/gpt-6.3-astra) for pricing and service availability.
 
 ### DeepSeek

@@ -990,8 +990,7 @@ async def test_astra_persistent_reasoning_wire_request(stream, opt_in):
     ({"effort": "none"}, "effort"),
     ({"extra_effort": "low"}, "effort"),
     ({"deadline": "1h"}, "24h"),
-    ({"background": True}, "store"),
-    ({"background": "true"}, "boolean"),
+    ({"background": True}, "foreground"),
     ({"model": "gpt-6.2-astra"}, "gpt-6.3-astra"),
     ({"provider": "custom"}, "direct OpenAI"),
     ({"base": "https://api.openai.com.example.test/v1"}, "direct OpenAI"),
@@ -1014,46 +1013,6 @@ async def test_persistent_reasoning_rejects_incompatible_request_before_sending(
         client.responses.create.assert_not_called()
         client.chat.completions.create.assert_not_called()
     assert result.finish_reason == "error" and error in result.content
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("stream", [False, True])
-async def test_persistent_background_returns_polled_tools_through_normal_provider(stream, monkeypatch):
-    monkeypatch.setattr("nanobot.providers.openai_persistent._POLL_S", 0)
-    requests = []
-
-    def handler(request):
-        requests.append((request.method, request.url.path))
-        if request.method == "POST":
-            body = json.loads(request.content)
-            assert body["background"] is body["store"] is True
-            assert body["stream"] is False
-            assert [tool["type"] for tool in body["tools"]] == ["function", "clock"]
-            return httpx.Response(200, json={"id": "resp_test", "status": "queued"})
-        return httpx.Response(200, json={"id": "resp_test", "status": "completed", "output": [
-            {"type": "message", "content": [{"type": "output_text", "text": "Checking"}]},
-            {"type": "function_call", "id": "fc_1", "call_id": "call_1", "name": "check", "arguments": '{"n":2}'},
-        ]})
-
-    provider = OpenAICompatProvider(
-        spec=find_by_name("openai"), default_model="gpt-6.3-astra",
-        extra_body={"reasoning": {"experimental": {"persistent": {"deadline": "24h"}}},
-                    "background": True, "store": True},
-    )
-    content = AsyncMock()
-    async with AsyncOpenAI(api_key="fixture", base_url="https://api.openai.com/v1",
-                           http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler))) as client:
-        provider._client = client
-        invoke = provider.chat_stream_with_retry if stream else provider.chat_with_retry
-        result = await invoke([{"role": "user", "content": "test"}],
-                              tools=[{"type": "function", "function": {"name": "check"}}],
-                              **({"on_content_delta": content} if stream else {}))
-    assert requests == [("POST", "/v1/responses"), ("GET", "/v1/responses/resp_test")], result.content
-    assert result.content == "Checking" and result.provider_state is not None
-    tool, = result.tool_calls
-    assert (tool.id, tool.name, tool.arguments) == ("call_1|fc_1", "check", {"n": 2})
-    if stream:
-        content.assert_awaited_once_with("Checking")
 
 
 @pytest.mark.asyncio
