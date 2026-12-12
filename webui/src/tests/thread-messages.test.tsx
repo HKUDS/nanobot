@@ -270,15 +270,24 @@ describe("ThreadMessages", () => {
         { id: "u2", role: "user", content: "latest question", createdAt: 3 },
       ]} isStreaming={false} />);
       const unit = screen.getByText("historical answer").closest<HTMLElement>("[data-thread-display-unit]")!;
+      const prompt = screen.getByText("old question").closest<HTMLElement>("[data-user-prompt-id]")!;
+      const actions = () => prompt.querySelector("[data-message-side-actions]");
+      expect(actions()).toBeInTheDocument();
       vi.spyOn(unit, "getBoundingClientRect").mockReturnValue({ height: 240 } as DOMRect);
 
       act(() => notify([{ isIntersecting: false }]));
+      expect(prompt).toHaveTextContent("old question");
+      expect(prompt.style.height).toBe("");
+      expect(actions()).not.toBeInTheDocument();
       expect(unit.style.height).toBe("240px");
       expect(unit.childElementCount).toBe(0);
       act(() => notify([{ isIntersecting: false }, { isIntersecting: true }]));
+      expect(actions()).toBeInTheDocument();
+      fireEvent.focus(actions()!.querySelector("button")!);
       expect(screen.getByText("historical answer")).toBeVisible();
       expect(unit.style.height).toBe("");
       act(() => notify([{ isIntersecting: true }, { isIntersecting: false }]));
+      expect(actions()).toBeInTheDocument();
       expect(unit.style.height).toBe("240px");
       expect(unit.childElementCount).toBe(0);
       act(() => notify([{ isIntersecting: true }]));

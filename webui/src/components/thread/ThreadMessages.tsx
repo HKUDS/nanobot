@@ -632,12 +632,17 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
   const heightRef = useRef(0);
   const [nearViewport, setNearViewport] = useState(true);
   const [interacted, setInteracted] = useState(false);
-  const retainContent = !deferOffscreenRender || interacted || nearViewport || !!searchHitId;
+  // Prompt text stays mounted for find, editing and the prompt rail. Only its
+  // absolutely positioned desktop actions can disappear without changing layout.
+  const deferActions = userPromptId !== undefined && !mobileActions;
+  const retain = interacted || nearViewport || !!searchHitId;
+  const retainContent = !deferOffscreenRender || retain;
+  const showActions = !deferActions || retain || contextBlockActive;
   useEffect(() => {
     const element = elementRef.current;
-    if (!element || !deferOffscreenRender || interacted) return;
+    if (!element || interacted || (!deferOffscreenRender && !deferActions)) return;
     return observeOffscreen(element, (entry) => {
-      if (!entry.isIntersecting) {
+      if (deferOffscreenRender && !entry.isIntersecting) {
         const rectHeight = entry.boundingClientRect?.height;
         const height = typeof rectHeight === "number" && rectHeight > 0
           ? rectHeight
@@ -647,9 +652,9 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
       }
       setNearViewport(entry.isIntersecting);
     });
-  }, [deferOffscreenRender, interacted, observeOffscreen]);
+  }, [deferActions, deferOffscreenRender, interacted, observeOffscreen]);
   const beginEdit = unit.type === "message" && unit.message.role === "user" ? editing?.begin : undefined;
-  const blockMenu = unit.type === "message" && contextBlockKey !== undefined && !isEditing ? (
+  const blockMenu = showActions && unit.type === "message" && contextBlockKey !== undefined && !isEditing ? (
     <MessageBlockMenu
       mobileActions={mobileActions}
       message={unit.message}
