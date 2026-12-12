@@ -16,7 +16,6 @@ from nanobot import __logo__, __version__
 from nanobot.agent.hook import AgentHook, AgentRunHookContext
 from nanobot.agent.hooks import create_file_edit_activity_hook
 from nanobot.agent.loop import AgentLoop
-from nanobot.agent.tools.analyze_media import register_analyze_media
 from nanobot.agent.tools.image_generation import (
     register_image_generation_tool,
     reload_image_generation_tool,
@@ -612,7 +611,6 @@ def _run_claimed_gateway(
     )
 
     tools = ToolRegistry()
-    register_analyze_media(config, tools, workspace=config.workspace_path)
     register_image_generation_tool(config, tools, workspace=config.workspace_path)
     mcp_provider = MCPProvider.from_config(config, tools)
 

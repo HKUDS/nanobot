@@ -443,14 +443,6 @@ class MCPServerConfig(Base):
     enabled_tools: list[str] = Field(default_factory=lambda: ["*"])  # Only register these tools; accepts raw MCP names or wrapped mcp_<server>_<tool> names; ["*"] = all capabilities (tools, resources, prompts); any restriction = only listed tools, no resources/prompts
 
 
-class AnalyzeMediaConfig(Base):
-    """Allow user-selected media to be sent directly to OpenAI."""
-
-    enabled: bool = False
-    provider: Literal["openai", "openai_codex"] = "openai"
-    max_file_bytes: int = Field(default=16 * 1024 * 1024, ge=1, le=32 * 1024 * 1024)
-
-
 class ToolsConfig(Base):
     """Root settings assembled from tool-owned configuration models."""
 
@@ -459,7 +451,6 @@ class ToolsConfig(Base):
     file: FileToolsConfig = Field(default_factory=FileToolsConfig)
     cli_apps: CliAppsToolConfig = Field(default_factory=CliAppsToolConfig)
     my: MyToolConfig = Field(default_factory=MyToolConfig)
-    analyze_media: AnalyzeMediaConfig = Field(default_factory=AnalyzeMediaConfig)
     image_generation: ImageGenerationToolConfig = Field(
         default_factory=ImageGenerationToolConfig,
     )

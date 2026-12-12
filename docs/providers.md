@@ -384,13 +384,7 @@ For [persistent reasoning](https://developers.openai.com/api/docs/guides/persist
 
 For long waits, add `"background": true` and `"store": true` to the same Extra Body **only if you want OpenAI to store the response**. Keep nanobot running: it waits for the result and requests cancellation if the turn is cancelled. It does not recover a remote job after a process restart.
 
-**Analyze a recording.** To ask about sounds rather than a transcript, or about a moment in a video, enable `tools.analyzeMedia` in your config and restart the gateway:
-
-```json
-{"tools": {"analyzeMedia": {"enabled": true, "provider": "openai"}}}
-```
-
-Ask nanobot to analyze a specific file, for example: “In `demo.mp4`, when does the menu first appear?” The tool sends that recording and your question to the selected OpenAI service, even if the conversation uses a different model. The API key route accepts WAV, MP3 and MP4; it uploads video temporarily for OpenAI's video reader and requests deletion afterwards. Choose `"provider": "openai_codex"` to use your Codex login for WAV or visual MP4 analysis. For MP4, set `NANOBOT_FFMPEG` to the absolute path of a trusted local FFmpeg binary with `fd:` input support before starting nanobot. Only timestamped stills from a 12-second window are sent; the reply identifies the sampled interval. Ask about a later segment to move that window (`start_seconds`). Events between frames and the soundtrack are not covered. There is no automatic fallback to the other account. The tool is off by default. See [OpenAI's model card](https://developers.openai.com/api/docs/models/gpt-6.3-astra) for pricing and service availability.
+See [OpenAI's model card](https://developers.openai.com/api/docs/models/gpt-6.3-astra) for pricing and service availability.
 
 ### DeepSeek
 

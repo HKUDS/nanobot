@@ -8,7 +8,6 @@ from typing import Any
 from nanobot.agent.hook import AgentHook, SDKCaptureHook
 from nanobot.agent.hooks import create_file_edit_activity_hook
 from nanobot.agent.loop import AgentLoop
-from nanobot.agent.tools.analyze_media import register_analyze_media
 from nanobot.agent.tools.image_generation import register_image_generation_tool
 from nanobot.agent.tools.mcp import MCPProvider
 from nanobot.agent.tools.registry import ToolRegistry
@@ -146,7 +145,6 @@ class Nanobot:
     def from_runtime_config(cls, config: Config) -> Nanobot:
         """Build the SDK runtime from an already resolved launch configuration."""
         tools = ToolRegistry()
-        register_analyze_media(config, tools, workspace=config.workspace_path)
         register_image_generation_tool(config, tools, workspace=config.workspace_path)
         mcp_provider = MCPProvider.from_config(config, tools)
         from nanobot.goal.assembly import install_goal
