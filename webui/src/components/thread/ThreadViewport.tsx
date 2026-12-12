@@ -86,7 +86,6 @@ interface ThreadViewportProps {
 }
 
 const NEAR_BOTTOM_PX = 48;
-const PROMPT_TOP_INSET_PX = 48;
 const HISTORY_PREFETCH_MIN_PX = 160;
 const HISTORY_PREFETCH_MAX_PX = 480;
 const DEFAULT_SCROLL_BUTTON_BOTTOM_PX = 192;
@@ -114,7 +113,14 @@ function findNavigationElement(scroller: HTMLElement, id: string): HTMLElement |
 
 function promptTopInset(scroller: HTMLElement): number {
   const padding = Number.parseFloat(getComputedStyle(scroller).scrollPaddingTop);
-  return Number.isFinite(padding) ? padding : PROMPT_TOP_INSET_PX;
+  return Number.isFinite(padding) ? padding : 0;
+}
+
+// Opening or following a thread should show its answer, not scroll into the
+// extra room reserved for someone who wants to align the question manually.
+function contentEndTop(scroller: HTMLElement, end: HTMLElement | null): number {
+  const height = end?.offsetParent === scroller ? end.offsetTop + end.offsetHeight : scroller.scrollHeight;
+  return Math.max(0, height - scroller.clientHeight);
 }
 
 function historyPrefetchDistance(scroller: HTMLElement): number {
@@ -353,7 +359,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
   const promptSpaceRef = useRef<HTMLDivElement>(null);
   const endGapRef = useRef<HTMLDivElement>(null);
   const anchoredTurnIdRef = useRef<string | null>(null);
-  const anchoredPromptIdRef = useRef<string | null>(null);
+  const latestPromptRef = useRef<HTMLElement | null>(null);
   const openingMessagesRef = useRef<UIMessage[] | null>(null);
   const finishOpeningAfterLayoutRef = useRef(false);
   const conversationIdentity = conversationKey ?? messagesKey;
@@ -464,17 +470,15 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
           ? composerDock.getBoundingClientRect().height || composerDock.offsetHeight
           : 0;
         const inset = promptTopInset(scrollEl);
-        const anchor = anchoredPromptIdRef.current
-          ? findPromptElement(scrollEl, anchoredPromptIdRef.current) : null;
-        const submittedTop = anchor
-          ? Math.floor(Math.max(0, promptTop(scrollEl, anchor) - inset)) : null;
-        // Reserve a live scrollport below the prompt, outside the observed transcript.
-        // This keeps resize from clamping scrollTop or feeding back into ResizeObserver.
+        // The last prompt stays reachable even when no send animation owns the camera.
+        // This absolute spacer sets a minimum extent, not extra space after a long reply.
+        const latest = latestPromptRef.current;
+        const latestTop = latest ? Math.floor(Math.max(0, promptTop(scrollEl, latest) - inset)) : null;
         if (promptSpaceRef.current) {
-          promptSpaceRef.current.style.height = submittedTop === null ? "" : `calc(100% + ${submittedTop}px)`;
+          promptSpaceRef.current.style.height = latestTop === null ? "" : `calc(100% + ${latestTop}px)`;
         }
-        const prompt = !submitted && promptId ? findNavigationElement(scrollEl, promptId) : null;
-        const targetTop = submitted ? submittedTop : prompt && promptTop(scrollEl, prompt) - inset;
+        const target = promptId && (submitted ? findPromptElement(scrollEl, promptId) : findNavigationElement(scrollEl, promptId));
+        const targetTop = target === latest ? latestTop : target ? promptTop(scrollEl, target) - inset : null;
         const scrollHeight = scrollEl.scrollHeight;
         const clientHeight = scrollEl.clientHeight;
         const maxScrollTop = Math.max(0, scrollHeight - clientHeight);
@@ -482,7 +486,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
           scrollTop: scrollEl.scrollTop,
           scrollHeight,
           clientHeight,
-          maxScrollTop,
+          contentEndTop: contentEndTop(scrollEl, bottomRef.current),
           composerHeight,
           promptTop: targetTop !== null
             ? Math.min(maxScrollTop, Math.max(0, targetTop))
@@ -500,7 +504,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
           finishOpeningAfterLayoutRef.current = false;
           const motion = threadMotionRef.current;
           if (motion?.snapshot().mode === "follow-latest") {
-            motion.jumpTo(geometry.maxScrollTop);
+            motion.jumpTo(geometry.contentEndTop);
             motion.finishOpeningLayout();
           }
         }
@@ -652,7 +656,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
         const result = threadMotionRef.current?.navigateLatestTo(top);
         setNavigatingToBottom(result === "started" || result === "retargeted");
       } else {
-        threadMotionRef.current?.jumpTo(top);
+        threadMotionRef.current?.jumpTo(contentEndTop(el, marker));
       }
     } else if (marker) {
       marker.scrollIntoView({ block: "end", behavior });
@@ -829,7 +833,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     historyScrollAnchorRef.current = null;
     restoreScrollAfterPrependRef.current = null;
     anchoredTurnIdRef.current = null;
-    anchoredPromptIdRef.current = null;
+    latestPromptRef.current = null;
     openingMessagesRef.current = null;
     finishOpeningAfterLayoutRef.current = false;
     promptSpaceRef.current?.style.removeProperty("height");
@@ -853,6 +857,19 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
   }, [clearHistoryTouchTarget, conversationIdentity, hasMessages, resetHistoryHeader]);
 
   useLayoutEffect(() => {
+    latestPromptRef.current = null;
+    // A detached search/history window is not the end of the conversation.
+    if (!conversationReady || historyWindow || !messageRegionRef.current) return;
+    for (let i = visibleMessages.length - 1; i >= 0; i--) {
+      const message = visibleMessages[i];
+      if (message.role === "user" && message.deliveryStatus !== "failed") {
+        latestPromptRef.current = findPromptElement(messageRegionRef.current, message.id);
+        break;
+      }
+    }
+  }, [conversationReady, historyWindow, visibleMessages, conversationIdentity]);
+
+  useLayoutEffect(() => {
     if (!conversationReady) {
       threadMotionRef.current?.reset();
       return;
@@ -872,8 +889,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     }
     threadMotionRef.current?.updateTurn(activeTurnId);
     const turnId = submittedPromptTurnId ?? anchoredTurnIdRef.current;
-    const prompt = messages.find((message) => message.role === "user" && message.turnId === turnId);
-    anchoredPromptIdRef.current = prompt?.id ?? null;
+    const prompt = turnId ? messages.find((message) => message.role === "user" && message.turnId === turnId) : null;
     if (submittedPromptTurnId && prompt && anchoredTurnIdRef.current !== submittedPromptTurnId) {
       anchoredTurnIdRef.current = submittedPromptTurnId;
       historyScrollAnchorRef.current = null;
@@ -1383,7 +1399,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
               className={cn(
                 "thread-message-viewport thread-viewport-scrollbar relative col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col",
                 hasComposer && hasThreadLayout && "row-span-2",
-                "scroll-auto justify-start overflow-x-hidden overscroll-y-none pb-0 scroll-pt-12",
+                "scroll-auto justify-start overflow-x-hidden overscroll-y-none pb-0",
                 "[overflow-anchor:none] [scrollbar-width:none]",
                 "[&::-webkit-scrollbar]:hidden",
                 hasVerticalOverflow ? "overflow-y-auto" : "overflow-hidden",
@@ -1399,7 +1415,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
                   searchHitId={navigation?.target?.search ? navigation.target.id : undefined}
                   key={messagesKey}
                   messages={visibleMessages}
-                  topInset={PROMPT_TOP_INSET_PX}
+                  topInset
                   beforeUnit={retainedHistorySlotKey ? { key: retainedHistorySlotKey, content: (
                     <div ref={setHistorySlot} className="thread-history-slot relative" style={{ height: HISTORY_HOLD_PX }}>
                       {historyStatus}

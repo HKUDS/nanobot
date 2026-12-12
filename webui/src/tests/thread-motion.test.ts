@@ -16,7 +16,7 @@ function motionHarness(initial?: Partial<ThreadMotionGeometry>) {
     scrollTop: 400,
     scrollHeight: 1_900,
     clientHeight: 500,
-    maxScrollTop: 1_400,
+    contentEndTop: 1_400,
     composerHeight: 120,
     promptTop: 404,
     ...initial,
@@ -66,7 +66,7 @@ function motionHarness(initial?: Partial<ThreadMotionGeometry>) {
     const updated = { ...geometry, ...next };
     geometry = {
       ...updated,
-      maxScrollTop: next.maxScrollTop
+      contentEndTop: next.contentEndTop
         ?? Math.max(0, updated.scrollHeight - updated.clientHeight),
     };
   };

@@ -61,7 +61,7 @@ it("opens a cold assistant search hit with one bounded read and keeps the live t
   });
   try {
     await waitFor(() => expect(region.querySelector("[data-search-hit-id='a10']")).toHaveTextContent("answer"));
-    await waitFor(() => expect(region.scrollTop).toBe(720 - 48));
+    await waitFor(() => expect(region.scrollTop).toBe(720));
   } finally { offsets.mockRestore(); }
   expect(api.fetchWebuiThread).toHaveBeenCalledTimes(1);
   expect(api.fetchWebuiThread).toHaveBeenCalledWith("test", "a", expect.objectContaining({ after: "10", limit: 24 }));
