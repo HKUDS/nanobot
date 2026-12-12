@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useReconnectRuns } from "@/hooks/useReconnectRuns";
 import { useNanobotStream } from "@/hooks/useNanobotStream";
-import { useSessionHistory } from "@/hooks/useSessionHistory";
 import { NanobotClient } from "@/lib/nanobot-client";
 import { projectThreadEvents } from "@/lib/thread-event-projection";
 import type { WebuiThreadPersistedPayload } from "@/lib/types";
@@ -23,6 +22,13 @@ class TestSocket {
   receive(payload: unknown) {
     this.onmessage?.({ data: JSON.stringify(payload) } as MessageEvent);
   }
+}
+
+function useHistoryOnly(key: string | null) {
+  const { messages, messagesKey, messagesReady, history, refreshHistory, loadOlder } = useNanobotStream(
+    null, undefined, false, undefined, undefined, undefined, { key },
+  );
+  return { messages, messagesKey, messagesReady, ...history, refresh: refreshHistory, loadOlder };
 }
 
 function completedThread(chatId = "inactive", turnId = "turn-old"): WebuiThreadPersistedPayload {
@@ -588,7 +594,7 @@ describe("durable run recovery", () => {
       <ClientProvider client={shared.client} token="renewed-token">{children}</ClientProvider>
     );
     const sharedMounted = renderHook(() => {
-      const history = useSessionHistory("websocket:inactive");
+      const history = useHistoryOnly("websocket:inactive");
       useEffect(() => {
         let refreshOnOpen = false;
         return shared.client.onStatus((status) => {
@@ -635,7 +641,7 @@ describe("durable run recovery", () => {
         <ClientProvider client={client} token="renewed-token">{children}</ClientProvider>
       );
       const mounted = renderHook(() => {
-        const history = useSessionHistory("websocket:inactive");
+        const history = useHistoryOnly("websocket:inactive");
         const stream = useNanobotStream(
           "inactive", history.messages, history.hasPendingToolCalls,
           undefined, undefined, history.completedTurnIds,
@@ -714,7 +720,7 @@ describe("durable run recovery", () => {
       const wrapper = ({ children }: { children: ReactNode }) => (
         <ClientProvider client={client} token="renewed-token">{children}</ClientProvider>
       );
-      const mounted = renderHook(() => useSessionHistory("websocket:inactive"), { wrapper });
+      const mounted = renderHook(() => useHistoryOnly("websocket:inactive"), { wrapper });
       expect(fetchMock, timing).toHaveBeenCalledTimes(1);
       if (timing === "before") await reopen();
       else await act(async () => { sockets.at(-1)!.open(); });
