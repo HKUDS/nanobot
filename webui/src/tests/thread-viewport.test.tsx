@@ -1039,9 +1039,9 @@ describe("ThreadViewport", () => {
     }
   });
 
-  it("handles mobile soft keyboard insets and composer focus scroll-into-view", async () => {
+  it("applies soft keyboard insets without moving the reader on composer focus or resize", async () => {
     {
-      const visualViewport = stubVisualViewport({ innerHeight: 800, height: 480 });
+      const visualViewport = stubVisualViewport({ innerHeight: 800, height: 800 });
       try {
         const { container } = render(
           <ThreadViewport
@@ -1052,30 +1052,18 @@ describe("ThreadViewport", () => {
         );
         const scroller = getScroller(container);
         const viewportFrame = container.querySelector(".thread-viewport-frame");
-        expect(viewportFrame).not.toBeNull();
-        Object.defineProperties(scroller, {
-          scrollHeight: { configurable: true, value: 2400 },
-          clientHeight: { configurable: true, value: 600 },
-          scrollTop: { configurable: true, value: 0 },
-        });
+        mockScrollGeometry(scroller, 2400, 600, 720);
+        act(() => dispatchUserScroll(scroller));
+
+        act(() => screen.getByLabelText("Message input").focus());
+        expect(scroller.scrollTop).toBe(720);
 
         act(() => {
-          dispatchUserScroll(scroller);
-        });
-
-        const input = screen.getByLabelText("Message input");
-        act(() => {
-          input.focus();
-          fireEvent.focusIn(input);
-        });
-
-        await waitFor(() => expect(viewportFrame).toHaveStyle({ bottom: "320px" }));
-        expect(screen.queryByRole("button", { name: "Scroll to bottom" })).not.toBeInTheDocument();
-
-        act(() => {
+          Object.assign(visualViewport.viewport, { height: 480 });
           visualViewport.viewport.dispatchEvent(new Event("resize"));
         });
         expect(viewportFrame).toHaveStyle({ bottom: "320px" });
+        expect(scroller.scrollTop).toBe(720);
       } finally {
         visualViewport.restore();
       }
@@ -1121,77 +1109,6 @@ describe("ThreadViewport", () => {
 
         await waitFor(() => expect(scroller).toHaveStyle({ bottom: "320px" }));
       } finally {
-        visualViewport.restore();
-      }
-    }
-
-    resetViewportScenario();
-    {
-      const scrollTo = vi.fn();
-      const { container } = render(
-        <ThreadViewport
-          messages={messages}
-          isStreaming={false}
-          composer={<textarea aria-label="Message input" />}
-        />,
-      );
-      const scroller = getScroller(container);
-      Object.defineProperties(scroller, {
-        scrollHeight: { configurable: true, value: 2400 },
-        clientHeight: { configurable: true, value: 600 },
-        scrollTop: { configurable: true, writable: true, value: 0 },
-        scrollTo: { configurable: true, value: scrollTo },
-      });
-
-      act(() => {
-        dispatchUserScroll(scroller);
-      });
-      scrollTo.mockClear();
-
-      const input = screen.getByLabelText("Message input");
-      act(() => {
-        input.focus();
-        fireEvent.focusIn(input);
-      });
-
-      await waitFor(() => expect(scroller.scrollTop).toBe(1800));
-    }
-
-    resetViewportScenario();
-    {
-      const visualViewport = stubVisualViewport({ innerHeight: 500, height: 500 });
-      const scrollTo = vi.fn();
-
-      try {
-        const { container } = render(
-          <ThreadViewport
-            messages={messages}
-            isStreaming={false}
-            composer={<textarea aria-label="Message input" />}
-          />,
-        );
-        const scroller = getScroller(container);
-        Object.defineProperties(scroller, {
-          scrollHeight: { configurable: true, value: 2400 },
-          clientHeight: { configurable: true, value: 600 },
-          scrollTop: { configurable: true, writable: true, value: 0 },
-          scrollTo: { configurable: true, value: scrollTo },
-        });
-
-        const input = screen.getByLabelText("Message input");
-        Object.defineProperty(document, "activeElement", {
-          configurable: true,
-          get: () => input,
-        });
-
-        act(() => {
-          visualViewport.viewport.dispatchEvent(new Event("resize"));
-        });
-
-        await waitFor(() => expect(scroller.scrollTop).toBe(1800));
-        expect(scroller).not.toHaveStyle({ bottom: "320px" });
-      } finally {
-        Reflect.deleteProperty(document, "activeElement");
         visualViewport.restore();
       }
     }

@@ -284,6 +284,12 @@ test("can scroll the latest prompt back to its send position after reopening a s
   await expect.poll(offset).toBeGreaterThan(inset + 100);
   await page.mouse.wheel(0, 2400);
   await expect.poll(async () => Math.abs(await offset() - inset)).toBeLessThan(1);
+
+  const input = page.getByRole("textbox", { name: "Message input", exact: true });
+  await expect(input).not.toBeFocused();
+  await input.click();
+  await expect(input).toBeFocused();
+  expect(Math.abs(await offset() - inset)).toBeLessThan(1);
 });
 
 test("keeps anchored prompts reachable around the floating chat topbar as its controls enter and leave the column", async ({ browser, baseURL }) => {
