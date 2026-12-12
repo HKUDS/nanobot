@@ -365,24 +365,7 @@ For a named custom provider serving Anthropic Messages, set `providers.<name>.ap
 
 Replace the model with a model ID available to your account. Leave API selection on Auto unless you need to choose Chat Completions or Responses in the preset's **Advanced options**. See [preset API settings](./configuration.md#preset-request-api) for WebUI and JSON configuration. `providers.openai.api` sets the connection default; explicit presets override it.
 
-#### GPT-6.3 Astra
-
-In **Settings → Models**, add `gpt-6.3-astra` with **OpenAI** (API key), or select **GPT-6.3 Astra** from your **OpenAI Codex** account. Leave the API on Auto. Existing presets and defaults do not change.
-
-| | OpenAI API key | Codex sign-in |
-|---|---|---|
-| Fixed reasoning effort | Low, Medium, High, Xhigh, Max | Same five levels |
-| Other modes | Persistent reasoning through Responses (below) | When the Codex catalog offers Ultra or Persistent, nanobot sends the corresponding reasoning setting. These choices do not change the current turn’s tools or limits. |
-| Speed | Fast via `extraBody.service_tier: "fast"` | Use the Fast button. Turn off any inherited Ultrafast setting. |
-| Context | Up to 1,050,000 tokens including up to 128,000 output tokens; long inputs cost more | Use the account catalog's context size; don't copy the public API limit. |
-
-For [persistent reasoning](https://developers.openai.com/api/docs/guides/persistent-reasoning), use a **separate OpenAI preset**. Leave its reasoning effort unset and add the following to its **Extra Body**. This lets Astra spend longer on a task and can substantially increase usage. The 24 hours are an upper bound, not a promise that a disconnected nanobot session will resume.
-
-```json
-{"reasoning": {"experimental": {"persistent": {"deadline": "24h"}}}}
-```
-
-See [OpenAI's model card](https://developers.openai.com/api/docs/models/gpt-6.3-astra) for pricing and service availability.
+To enable [persistent reasoning](https://developers.openai.com/api/docs/guides/persistent-reasoning) on a supported OpenAI model, leave **Reasoning effort** unset and add `{"reasoning":{"experimental":{"persistent":{"deadline":"24h"}}}}` to the preset’s **Extra Body**. Keep nanobot running while it works.
 
 ### DeepSeek
 

@@ -76,7 +76,7 @@ export function useSessionModelOptions({ sessionKey, preset, settings, open, dis
   const providerName = configuration?.resolved_provider ?? configuration?.provider;
   const provider = settings?.providers.find((entry) => entry.name === providerName);
   const model = configuration?.model ?? "";
-  const canLoadCatalog = enabled && !!capability && !!model && !!provider?.configured && provider.name !== "openai_codex" && provider.model_catalog !== "unsupported";
+  const canLoadCatalog = enabled && !!capability && !!model && !!provider?.configured && provider.model_catalog !== "unsupported";
   const { payload, loading, failed } = useProviderModelCatalog({
     revision: provider ?? NO_PROVIDER, token, provider: provider?.name ?? "",
     enabled: canLoadCatalog && open,
