@@ -15,8 +15,10 @@ import {
 import { useTranslation } from "react-i18next";
 
 import {
+  fadingPanelListClassName,
   floatingItemClassName,
   floatingItemFocusClassName,
+  useFloatingListEnd,
 } from "@/components/ui/floating-surface";
 import { animate, LayoutGroup } from "motion/react";
 import { BLUR_MORPH_TRANSITION } from "@/components/ui/motion-presets";
@@ -143,6 +145,7 @@ export function ModelPresetBadge({
   const suppressClickRef = useRef(false);
   const escapeFocus = useOverlayEscapeFocus();
   const pickerRef = useRef<HTMLDivElement>(null);
+  const listEnd = useFloatingListEnd();
   const focusAfterClose = useRef<"composer" | "management" | null>(null);
   const activeName = modelPreset?.trim() || "";
   const listedIndex = modelPresets.findIndex((preset) => preset.name === activeName);
@@ -484,7 +487,7 @@ export function ModelPresetBadge({
                 event.preventDefault();
                 items[wrapIndex(target, items.length)].focus();
               }}
-              className="inset-scrollbar min-h-11 max-h-64 overflow-y-auto py-1 [scrollbar-gutter:stable]"
+              className={cn(fadingPanelListClassName, "min-h-11 max-h-[17.5rem] scroll-pb-4 space-y-0 pt-1")}
             >
               {pickerPresets.map((preset) => {
                 const selected = preset.name === activeName;
@@ -492,6 +495,7 @@ export function ModelPresetBadge({
                   selected={selected} effort={selected ? effort : null}
                   onSelect={selected && effort?.editable ? () => setThinkingOpen(true) : selectPreset} />;
               })}
+              <div ref={listEnd} aria-hidden="true" className="h-1" />
             </div>
           )}
         </LayoutGroup>
