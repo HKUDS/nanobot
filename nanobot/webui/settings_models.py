@@ -797,6 +797,39 @@ def provider_models_payload(
     }
 
 
+def _reuses_endpoint_credentials(
+    spec: ProviderSpec,
+    saved: ProviderConfig,
+    draft: ProviderConfig,
+    submitted: dict[str, Any],
+    *,
+    testing: bool = False,
+) -> bool:
+    """A different destination must not inherit credentials from the old one."""
+    if "api_base" not in submitted:
+        return False
+    current_base = provider_connection.catalog_base(spec, saved.api_base)
+    if provider_connection.catalog_base(spec, draft.api_base) == current_base:
+        return False
+    if draft.api_key and (
+        draft.api_key != submitted.get("api_key")
+        or "••••" in draft.api_key
+        or (draft.api_key == saved.api_key and _ENV_REF_RE.search(draft.api_key))
+    ):
+        return True
+    # A read-only probe sends headers and query parameters but no request body.
+    fields = ("extra_headers", "extra_query") if testing else _PROVIDER_STRUCTURED_FIELDS
+    for field in fields:
+        value = getattr(draft, field)
+        if not value:
+            continue
+        if getattr(saved, field) and _ENV_REF_RE.search(str(value)):
+            return True
+        if value != submitted.get(field) and (testing or request_settings.redact_request_secrets(value) != value):
+            return True
+    return False
+
+
 def provider_connection_test_payload(
     config: Config,
     query: QueryParams,
@@ -836,8 +869,7 @@ def provider_connection_test_payload(
             return {**base_payload, "status": "error", "verification": "invalid"}
         if any(_ENV_REF_RE.search(str(value)) and value != getattr(saved, field) for field, value in updates.items()):
             return {**base_payload, "status": "error", "verification": "invalid"}
-        submitted = updates.copy()
-        draft = request_settings.validate_request_config(saved, updates)
+        draft = request_settings.validate_request_config(saved, updates.copy())
         resolve_model_api(spec, draft, None)
         proxy = config.network.resolve_proxy(draft.use_proxy)
     except (WebUISettingsError, ValueError):
@@ -845,14 +877,8 @@ def provider_connection_test_payload(
 
     if not draft.api_base and not saved.api_key and _requires_endpoint_selection(spec):
         return {**base_payload, "status": "error", "verification": "invalid"}
-    proposed = provider_connection.catalog_base(spec, draft.api_base)
-    if proposed != provider_connection.catalog_base(spec, saved.api_base):
-        # Do not forward an existing secret to a newly typed destination.
-        if any(
-            getattr(draft, field) != submitted.get(field) or _ENV_REF_RE.search(str(submitted.get(field)))
-            for field in ("api_key", "extra_headers", "extra_query")
-        ):
-            return {**base_payload, "status": "error", "verification": "reenter"}
+    if _reuses_endpoint_credentials(spec, saved, draft, updates, testing=True):
+        return {**base_payload, "status": "error", "verification": "reenter"}
     explicit_base = bool(draft.api_base)
     try:
         draft = resolve_config_env_vars(draft)
@@ -1750,7 +1776,9 @@ def update_provider_settings(
         if _provider_display_name_exists(config, display_name, exclude_key=provider_key):
             raise WebUISettingsError("provider already exists", status=409)
 
-    updated_provider_config = request_settings.validate_request_config(provider_config, updates)
+    updated_provider_config = request_settings.validate_request_config(provider_config, updates.copy())
+    if _reuses_endpoint_credentials(spec, provider_config, updated_provider_config, updates):
+        raise WebUISettingsError("The URL changed. Re-enter the key and any other saved secrets.")
     if updated_provider_config.api != provider_config.api:
         candidates = [
             *config.model_presets.values(), config.agents.defaults,

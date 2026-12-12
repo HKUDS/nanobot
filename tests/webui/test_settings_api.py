@@ -2606,6 +2606,45 @@ def test_provider_connection_test_does_not_expose_errors_or_trust_public_lists(
     }) == expected
 
 
+def test_provider_save_does_not_move_saved_credentials_to_another_endpoint(tmp_path):
+    config = Config()
+    config.providers.minimax.api_key = "stored-key"
+    path = tmp_path / "config.json"
+    save_config(config, path)
+    query = {"provider": ["minimax"]}
+    update_provider_settings({**query, "apiBase": ["https://api.minimax.io/v1/"]})
+    before = path.read_bytes()
+    switch = {**query, "apiBase": ["https://api.minimax.cn/v1"]}
+    for fields in ({}, {"apiKey": ["stor••••-key"]}):
+        with pytest.raises(WebUISettingsError, match="Re-enter"):
+            update_provider_settings({**switch, **fields})
+        assert path.read_bytes() == before
+    update_provider_settings({**switch, "apiKey": ["new-key"]})
+    saved = load_config(path).providers.minimax
+    assert saved.api_key == "new-key"
+    assert saved.api_base == "https://api.minimax.cn/v1"
+
+
+@pytest.mark.parametrize("field", ["extra_headers", "extra_query", "extra_body"])
+def test_provider_save_cannot_restore_masked_secrets_across_plans(tmp_path, field):
+    path = tmp_path / "config.json"
+    config = Config()
+    config.providers.byteplus_coding_plan.api_key = "coding-key"
+    setattr(config.providers.byteplus_coding_plan, field, {"api_key": "stored-secret"})
+    save_config(config, path)
+    before = path.read_bytes()
+    query = {
+        "provider": ["byteplus_coding_plan"], "apiKey": ["agent-key"],
+        "apiBase": ["https://ark.ap-southeast.bytepluses.com/api/plan/v3"],
+    }
+    for fields in ({}, {field: [json.dumps({"api_key": "••••••••"})]}):
+        with pytest.raises(WebUISettingsError, match="Re-enter"):
+            update_provider_settings({**query, **fields})
+        assert path.read_bytes() == before
+    update_provider_settings({**query, field: [""]})
+    assert getattr(load_config(path).providers.byteplus_coding_plan, field) is None
+
+
 def test_provider_connection_test_saved_credential_stays_with_original_endpoint(tmp_path, monkeypatch):
     config = Config()
     config.providers.openai.api_key = "stored-key"

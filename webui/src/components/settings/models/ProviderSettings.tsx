@@ -785,10 +785,13 @@ export function ProvidersSettings({
     const supportsOauthAdvancedSettings =
       isOauthProvider && OAUTH_PROXY_PROVIDERS.has(provider.name);
     const keyVisible = !!visibleProviderKeys[provider.name];
-    const editingKey = !provider.api_key_hint || !!editingProviderKeys[provider.name];
     const apiKeyRequired = provider.api_key_required ?? true;
     const apiKey = form.apiKey.trim();
     const apiBase = form.apiBase.trim();
+    const destinationChanged = !!provider.api_key_hint &&
+      (apiBase || provider.default_api_base || "").replace(/\/+$/, "") !== savedForm.apiBase.replace(/\/+$/, "");
+    const needsNewKey = destinationChanged && !apiKey;
+    const editingKey = destinationChanged || !!apiKey || !provider.api_key_hint || !!editingProviderKeys[provider.name];
     const endpoints = provider.endpoint_presets;
     const endpoint = endpoints && selectedEndpoint(endpoints, apiBase);
     const variants = setupChoice?.variants ?? [provider];
@@ -993,13 +996,18 @@ export function ProvidersSettings({
                 ) : null}
                 <label className="block space-y-1.5">
                   <ProviderApiKeyLabel optional={!apiKeyRequired} />
-                  <ApiKeyField value={form.apiKey} hint={provider.api_key_hint} visible={keyVisible}
+                  <ApiKeyField value={form.apiKey} hint={destinationChanged ? null : provider.api_key_hint} visible={keyVisible}
                     onChange={(apiKey) => {
                       clearTestResult();
                       onChangeProviderForm(provider.name, { apiKey });
                     }}
                     onToggle={() => onToggleProviderKey(provider.name)}
                     onEdit={editingKey ? undefined : () => onToggleProviderKeyEditing(provider.name)} />
+                  {needsNewKey ? (
+                    <span className="block px-3 text-[12px] text-muted-foreground">
+                      {t("settings.providers.connectionTest.reenter")}
+                    </span>
+                  ) : null}
                 </label>
                 <label className="block space-y-1.5">
                   <span className="block px-3 text-[12px] font-medium text-muted-foreground">
@@ -1048,7 +1056,7 @@ export function ProvidersSettings({
                   {onTestProvider && provider.connection_test_supported ? (
                     <ProviderTestConnectionButton
                       testing={providerTesting}
-                      disabled={saving || (apiKeyRequired && editingKey && !apiKey)
+                      disabled={saving || needsNewKey || (apiKeyRequired && editingKey && !apiKey)
                         || (!!endpoints?.require_selection && !apiBase) || (!!provider.is_custom && !apiBase)}
                       onClick={() => void runConnectionTest(form, provider)}
                     />
@@ -1065,7 +1073,7 @@ export function ProvidersSettings({
                   <SettingsSaveButton
                     size="sm"
                     variant="outline"
-                    onSave={() => saveProvider(provider.name)} disabled={saving}
+                    onSave={() => saveProvider(provider.name)} disabled={saving || needsNewKey}
                     reason={unchanged ? t("common.noChanges", "No changes to save.")
                       : endpoints?.require_selection && !apiBase ? t("settings.providers.chooseEndpoint")
                       : missingRequiredApiKey ? t("settings.providers.enterApiKey", "Enter an API key.")
