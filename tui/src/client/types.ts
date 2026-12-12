@@ -370,10 +370,7 @@ export interface SettingsProvider {
   apiKeyHint: string | null
   apiBase: string | null
   defaultApiBase: string | null
-  endpointPresets: {
-    requireSelection: boolean
-    choices: Array<{ region: string; plan: string; apiBase: string; aliases: string[] }>
-  } | null
+  endpointChoices: Array<{ region: string; plan: string; apiBase: string; aliases: string[] }>
   connectionTestSupported: boolean
   modelSelectable: boolean
   modelCatalog: string

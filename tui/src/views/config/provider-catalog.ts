@@ -300,31 +300,15 @@ export function decodeProviderConnectionTest(payload: unknown): ProviderConnecti
   }
 }
 
-const CONNECTION_ERRORS: Record<string, string> = {
-  unauthorized: "Check your API key, region and plan.",
-  forbidden: "Check permissions for this region and plan.",
-  reenter: "The endpoint changed. Re-enter the key and any saved secrets.",
-  invalid: "Check the API URL, key and advanced settings.",
-  rateLimited: "Rate limited. Try again later.",
-  networkError: "Check the endpoint and proxy settings.",
-  timeout: "Connection timed out. Try again.",
-  failed: "Connection test failed.",
-}
-
 export function providerTestNotice(result: ProviderConnectionTestResult | null): ProviderTestNotice {
-  if (result?.verification === "reachable") {
-    return { tone: "warning", text: "Endpoint reachable, key unverified." }
+  switch (result?.verification) {
+    case "verified": return { tone: "success", text: "API key verified." }
+    case "reachable": return { tone: "warning", text: "Endpoint reachable, key unverified." }
+    case "unsupported": return { tone: "warning", text: "This endpoint does not support read-only checks." }
+    case "reenter": return { tone: "error", text: "The endpoint changed. Re-enter the key and any saved secrets." }
+    case "unauthorized": return { tone: "error", text: "Check your API key, region and plan." }
   }
-  if (result?.verification === "unsupported") {
-    return { tone: "warning", text: "This endpoint does not support read-only checks." }
-  }
-  if (!result?.ok) {
-    return {
-      tone: "error",
-      text: CONNECTION_ERRORS[result?.verification ?? ""] ?? result?.message ?? "Connection test failed.",
-    }
-  }
-  if (result.verification === "verified") return { tone: "success", text: "API key verified." }
+  if (!result?.ok) return { tone: "error", text: result?.message || "Connection test failed." }
   const text = result.modelCount > 0
     ? `Connected (${result.modelCount} models available)`
     : (result.message || "Connected")

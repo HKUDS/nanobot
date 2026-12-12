@@ -39,7 +39,6 @@ import {
   emptyCustomProviderDraft,
   presetDraftFromExisting,
   providerDraftFromRow,
-  providerEndpointError,
 } from "./drafts"
 import { configColumns } from "./grid"
 import { PAGE_SIZE, type ConfigPageController } from "./pages/context"
@@ -1145,12 +1144,14 @@ export class ConfigEditor implements ConfigPageController {
 
   async runProviderConnectionTest(provider: SettingsProvider | null, draft: ProviderDraft): Promise<void> {
     if (this.busyLabel) return
-    // An omitted key asks the gateway to use the saved one, even after a draft clear.
-    const error = provider?.apiKeyHint && draft.apiKeyEdited && !draft.apiKey.trim()
-      ? "Enter a key to test. The saved key is marked for removal."
-      : provider && providerEndpointError(provider, draft)
-    if (error) {
-      this.setFeedback(error, "error")
+    if (provider?.apiBaseRequired && !draft.apiBase.trim()) {
+      this.setFeedback("Choose an endpoint or enter an API base URL.", "error")
+      this.renderAll()
+      return
+    }
+    // Omitting a cleared key would test the saved credential.
+    if (provider?.apiKeyHint && draft.apiKeyEdited && !draft.apiKey.trim()) {
+      this.setFeedback("Enter a key to test. The saved key is marked for removal.", "error")
       this.renderAll()
       return
     }
@@ -1900,7 +1901,6 @@ export class ConfigEditor implements ConfigPageController {
         this.renderAll()
         return
       }
-      if (this.page === "setup-connect" || this.page === "setup-custom-provider") this.clearProviderTest()
       this.closeTextInput(true)
       this.rebuildAndRender()
     } catch (err) {
@@ -2073,12 +2073,10 @@ export class ConfigEditor implements ConfigPageController {
     }
     if (this.page === "setup-connect") {
       const provider = this.findProvider(this.activeProviderName)
-      if (provider?.authType === "oauth") {
-        this.intro.content = `Authorize ${provider.label} with your browser. Saved tokens are verified against the live model catalog.`
-      } else {
-        const hint = provider?.connectionTestSupported ? " You can test the connection before saving." : ""
-        this.intro.content = `Enter credentials for ${provider?.label ?? "this provider"}.${hint}`
-      }
+      const testHint = provider?.connectionTestSupported ? " You can test the connection before saving." : ""
+      this.intro.content = provider?.authType === "oauth"
+        ? `Authorize ${provider.label} with your browser. Saved tokens are verified against the live model catalog.`
+        : `Enter credentials for ${provider?.label ?? "this provider"}.${testHint}`
       return
     }
     if (this.page === "setup-preset") {

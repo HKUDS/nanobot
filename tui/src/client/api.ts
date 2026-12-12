@@ -573,22 +573,6 @@ async function readErrorMessage(response: Response, fallback: string): Promise<s
   return `${fallback}: HTTP ${response.status}`
 }
 
-function decodeEndpointPresets(value: unknown): SettingsProvider["endpointPresets"] {
-  if (!isRecord(value) || !Array.isArray(value.choices)) return null
-  return {
-    requireSelection: value.require_selection === true,
-    choices: value.choices.flatMap((choice) => {
-      if (!isRecord(choice) || typeof choice.api_base !== "string" || !choice.api_base) return []
-      return [{
-        apiBase: choice.api_base,
-        region: asString(choice.region),
-        plan: asString(choice.plan),
-        aliases: asStringArray(choice.aliases),
-      }]
-    }),
-  }
-}
-
 export function decodeSettingsPayload(payload: unknown): SettingsPayloadSnapshot {
   if (!isRecord(payload)) throw new Error("Invalid settings payload")
   const agent = isRecord(payload.agent) ? payload.agent : {}
@@ -602,7 +586,10 @@ export function decodeSettingsPayload(payload: unknown): SettingsPayloadSnapshot
         const isLocal = catalog === "local"
         const apiKeyRequired = raw.api_key_required !== false
         const defaultApiBase = asNullableString(raw.default_api_base)
+        const presets = asRecordOrNull(raw.endpoint_presets)
+        const choices = Array.isArray(presets?.choices) ? presets.choices : []
         const apiBaseRequired = isCustom
+          || (presets?.require_selection === true && raw.configured !== true)
           || raw.name === "azure_openai"
           || (!apiKeyRequired && authType !== "oauth" && !isLocal && !defaultApiBase)
         return [{
@@ -617,7 +604,13 @@ export function decodeSettingsPayload(payload: unknown): SettingsPayloadSnapshot
           apiKeyHint: asNullableString(raw.api_key_hint),
           apiBase: asNullableString(raw.api_base),
           defaultApiBase,
-          endpointPresets: decodeEndpointPresets(raw.endpoint_presets),
+          endpointChoices: choices.flatMap((choice) => {
+            if (!isRecord(choice) || typeof choice.api_base !== "string" || !choice.api_base) return []
+            return [{
+              region: asString(choice.region), plan: asString(choice.plan),
+              apiBase: choice.api_base, aliases: asStringArray(choice.aliases),
+            }]
+          }),
           connectionTestSupported: raw.connection_test_supported === true,
           modelSelectable: raw.model_selectable !== false,
           modelCatalog: catalog,
