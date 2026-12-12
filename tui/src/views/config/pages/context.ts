@@ -18,6 +18,7 @@ import type {
   PresetDraft,
   ProviderDraft,
   ProviderGroupKind,
+  ProviderTestNotice,
   RowTone,
   SetupContext,
 } from "../types"
@@ -35,7 +36,8 @@ export interface ConfigPageController {
   providerOffset: number
   readonly activeProviderName: string
   readonly providerDraft: ProviderDraft | null
-  providerTestNotice: { ok: boolean; text: string } | null
+  readonly providerTestNotice: ProviderTestNotice | null
+  clearProviderTest(): void
   presetDraft: PresetDraft | null
   selectedModelInfo: ProviderModelItem | null
   readonly savedPresetName: string

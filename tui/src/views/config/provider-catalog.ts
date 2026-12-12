@@ -8,7 +8,7 @@ import type {
   SettingsModelPreset,
   SettingsProvider,
 } from "../../client"
-import type { ProviderGroupKind } from "./types"
+import type { ProviderGroupKind, ProviderTestNotice } from "./types"
 
 const PROVIDER_DISPLAY_RANK = new Map([
   "openai_codex", "github_copilot", "xai_grok",
@@ -294,9 +294,41 @@ export function decodeProviderConnectionTest(payload: unknown): ProviderConnecti
   if (!isRecord(payload)) return null
   return {
     ok: payload.ok === true,
+    verification: typeof payload.verification === "string" ? payload.verification : null,
     modelCount: typeof payload.model_count === "number" ? payload.model_count : 0,
     message: typeof payload.message === "string" ? payload.message : null,
   }
+}
+
+const CONNECTION_ERRORS: Record<string, string> = {
+  unauthorized: "Check your API key, region and plan.",
+  forbidden: "Check permissions for this region and plan.",
+  reenter: "The endpoint changed. Re-enter the key and any saved secrets.",
+  invalid: "Check the API URL, key and advanced settings.",
+  rateLimited: "Rate limited. Try again later.",
+  networkError: "Check the endpoint and proxy settings.",
+  timeout: "Connection timed out. Try again.",
+  failed: "Connection test failed.",
+}
+
+export function providerTestNotice(result: ProviderConnectionTestResult | null): ProviderTestNotice {
+  if (result?.verification === "reachable") {
+    return { tone: "warning", text: "Endpoint reachable, key unverified." }
+  }
+  if (result?.verification === "unsupported") {
+    return { tone: "warning", text: "This endpoint does not support read-only checks." }
+  }
+  if (!result?.ok) {
+    return {
+      tone: "error",
+      text: CONNECTION_ERRORS[result?.verification ?? ""] ?? result?.message ?? "Connection test failed.",
+    }
+  }
+  if (result.verification === "verified") return { tone: "success", text: "API key verified." }
+  const text = result.modelCount > 0
+    ? `Connected (${result.modelCount} models available)`
+    : (result.message || "Connected")
+  return { tone: "success", text }
 }
 
 export function oauthStatusFromCatalog(

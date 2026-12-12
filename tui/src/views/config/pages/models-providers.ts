@@ -1,5 +1,5 @@
 import type { SettingsProvider } from "../../../client"
-import { cycleModelApi, formatApiLabel, presetDraftFromExisting } from "../drafts"
+import { cycleModelApi, formatApiLabel, presetDraftFromExisting, providerEndpointError } from "../drafts"
 import { truncateCell } from "../grid"
 import {
   DEFERRED_MODEL_LIST_PROVIDERS,
@@ -421,6 +421,80 @@ export function buildSetupProviderRows(ctx: ConfigPageController): ConfigRow[] {
   return rows
 }
 
+const ENDPOINT_REGIONS: Record<string, string> = {
+  cn: "Mainland China", global: "Global", worldwide: "Worldwide",
+  beijing: "Beijing", hk: "Hong Kong", sg: "Singapore",
+  virginia: "US (Virginia)", us: "US", eu: "Europe",
+}
+
+function endpointRow(
+  ctx: ConfigPageController,
+  provider: SettingsProvider,
+  draft: ProviderDraft,
+  base: string,
+): ConfigRow | null {
+  const choices = provider.endpointPresets?.choices
+  if (!choices || choices.length < 2) return null
+  const normalize = (url: string) => url.trim().replace(/\/+$/, "")
+  const indexFor = (url: string) => choices.findIndex((choice) =>
+    [choice.apiBase, ...choice.aliases].some((alias) => normalize(alias) === normalize(url)),
+  )
+  const index = indexFor(base)
+  const current = choices[index]
+  const cycle = (delta: -1 | 1) => {
+    const next = index < 0
+      ? (delta === 1 ? 0 : choices.length - 1)
+      : (index + delta + choices.length) % choices.length
+    // Returning to the original choice preserves aliases and implicit defaults.
+    const saved = provider.apiBase ?? (provider.configured ? provider.defaultApiBase : null)
+    draft.apiBase = saved && indexFor(saved) === next ? provider.apiBase ?? "" : choices[next]!.apiBase
+    ctx.clearProviderTest()
+    ctx.rebuildAndRender()
+  }
+  return {
+    kind: "action",
+    id: "connect-endpoint",
+    label: "API endpoint",
+    value: current
+      ? [ENDPOINT_REGIONS[current.region] ?? current.region, current.plan].filter(Boolean).join(" / ") || "Standard API"
+      : base ? "Custom URL" : "Choose an endpoint",
+    tone: base ? "default" : "warning",
+    description: "Use ←/→ to select the region or plan that issued your key. Enter a custom URL below.",
+    run: () => cycle(1),
+    onLeftRight: cycle,
+  }
+}
+
+function providerProxyRow(ctx: ConfigPageController, draft: ProviderDraft, id: string): ConfigRow {
+  const toggle = () => {
+    draft.useProxy = !draft.useProxy
+    ctx.clearProviderTest()
+    ctx.rebuildAndRender()
+  }
+  return {
+    kind: "action",
+    id,
+    label: "Use shared proxy",
+    value: draft.useProxy ? "On" : "Off",
+    tone: draft.useProxy ? "success" : "muted",
+    description: "Route requests through network.proxy.",
+    run: toggle,
+    onLeftRight: toggle,
+  }
+}
+
+function providerTestRow(ctx: ConfigPageController, provider: SettingsProvider | null, draft: ProviderDraft): ConfigRow {
+  return {
+    kind: "action",
+    id: provider ? "connect-test" : "custom-test",
+    label: "Test connection",
+    value: ctx.providerTestNotice?.text ?? "Check endpoint and credentials",
+    tone: ctx.providerTestNotice?.tone ?? "default",
+    description: "Run a read-only check before saving. Public model lists cannot verify a key.",
+    run: () => void ctx.runProviderConnectionTest(provider, draft),
+  }
+}
+
 export function buildSetupConnectRows(ctx: ConfigPageController): ConfigRow[] {
   const provider = ctx.findProvider(ctx.activeProviderName)
   const draft = ctx.providerDraft
@@ -445,6 +519,10 @@ export function buildSetupConnectRows(ctx: ConfigPageController): ConfigRow[] {
     })
   }
 
+  const base = draft.apiBase || (providerEndpointError(provider, draft) ? "" : provider.defaultApiBase ?? "")
+  const endpoint = endpointRow(ctx, provider, draft, base)
+  if (endpoint) rows.push(endpoint)
+
   if (!provider.isLocal || draft.showAdvanced || provider.apiKeyHint || draft.apiKey) {
     const keyValue = draft.apiKeyEdited
       ? (draft.apiKey ? "•••••••• (draft)" : "(will clear)")
@@ -466,39 +544,38 @@ export function buildSetupConnectRows(ctx: ConfigPageController): ConfigRow[] {
         onSubmit: (val) => {
           draft.apiKey = val.trim()
           draft.apiKeyEdited = true
-          ctx.providerTestNotice = null
           return null
         },
       }),
       onDelete: () => {
         draft.apiKey = ""
         draft.apiKeyEdited = true
-        ctx.providerTestNotice = null
+        ctx.clearProviderTest()
         ctx.setFeedback("API key marked to clear on save.", "warning")
         ctx.rebuildAndRender()
       },
     })
   }
 
-  if (provider.apiBaseRequired || provider.isLocal || provider.isCustom || draft.apiBase || draft.showAdvanced) {
+  if (endpoint || provider.apiBaseRequired || provider.isLocal || provider.isCustom || draft.apiBase || draft.showAdvanced) {
+    const hint = provider.defaultApiBase
+      ? `Endpoint URL. Default: ${provider.defaultApiBase}`
+      : "Full HTTP(S) base URL for this provider."
     rows.push({
       kind: "action",
       id: "connect-base",
-      label: provider.apiBaseRequired || provider.isLocal ? "API base URL" : "API base URL (optional)",
-      value: draft.apiBase || provider.defaultApiBase || "(default)",
-      description: provider.defaultApiBase
-        ? `Endpoint URL. Default: ${provider.defaultApiBase}`
-        : "Full HTTP(S) base URL for this provider.",
+      label: endpoint || provider.apiBaseRequired || provider.isLocal ? "API base URL" : "API base URL (optional)",
+      value: base || (endpoint ? "(required)" : "(default)"),
+      description: endpoint ? "The selected endpoint fills this URL. Press Enter to override it." : hint,
       run: () => ctx.openTextInput({
         label: `${provider.label} API base URL`,
         hint: "Must start with http:// or https://   Enter apply   Esc cancel",
         secret: false,
-        initialValue: draft.apiBase || provider.defaultApiBase || "",
+        initialValue: base,
         onSubmit: (val) => {
           const trimmed = val.trim()
           if (trimmed && !/^https?:\/\//i.test(trimmed)) return "API base URL must start with http:// or https://"
           draft.apiBase = trimmed
-          ctx.providerTestNotice = null
           return null
         },
       }),
@@ -545,7 +622,10 @@ export function buildSetupConnectRows(ctx: ConfigPageController): ConfigRow[] {
     const flip = () => {
       const applied = toggle.apply(parsedBody, !enabled)
       draft.extraBody = Object.keys(applied.extraBody).length > 0 ? JSON.stringify(applied.extraBody, null, 2) : ""
-      if (applied.forceResponses) draft.api = { supported_apis: ["responses"], preferred_api: "responses" }
+      if (applied.forceResponses) {
+        draft.api = { supported_apis: ["responses"], preferred_api: "responses" }
+        ctx.clearProviderTest()
+      }
       ctx.rebuildAndRender()
     }
     rows.push({
@@ -563,6 +643,7 @@ export function buildSetupConnectRows(ctx: ConfigPageController): ConfigRow[] {
   if (provider.providerApiConfigurable && provider.adapterRequestApis.length > 1) {
     const cycle = () => {
       draft.api = cycleModelApi(provider.adapterRequestApis, draft.api)
+      ctx.clearProviderTest()
       ctx.rebuildAndRender()
     }
     rows.push({
@@ -594,17 +675,7 @@ export function buildSetupConnectRows(ctx: ConfigPageController): ConfigRow[] {
     })
     if (draft.showAdvanced) {
       if (advFields.has("use_proxy")) {
-        const toggleProxy = () => { draft.useProxy = !draft.useProxy; ctx.rebuildAndRender() }
-        rows.push({
-          kind: "action",
-          id: "connect-proxy",
-          label: "Use shared proxy",
-          value: draft.useProxy ? "On" : "Off",
-          tone: draft.useProxy ? "success" : "muted",
-          description: "Route requests to this provider through network.proxy.",
-          run: toggleProxy,
-          onLeftRight: toggleProxy,
-        })
+        rows.push(providerProxyRow(ctx, draft, "connect-proxy"))
       }
       if (advFields.has("thinking_style")) {
         const styles = ["", "thinking_type", "enable_thinking", "reasoning_split"]
@@ -635,16 +706,8 @@ export function buildSetupConnectRows(ctx: ConfigPageController): ConfigRow[] {
     }
   }
 
-  rows.push({ kind: "divider", label: "Verify & save" })
-  rows.push({
-    kind: "action",
-    id: "connect-test",
-    label: "Test connection",
-    value: ctx.providerTestNotice ? ctx.providerTestNotice.text : "Check credentials against /models",
-    tone: ctx.providerTestNotice ? (ctx.providerTestNotice.ok ? "success" : "error") : "default",
-    description: "Test your draft or saved credentials before saving (no chat tokens billed).",
-    run: () => void ctx.runProviderConnectionTest(provider, draft),
-  })
+  rows.push({ kind: "divider", label: provider.connectionTestSupported ? "Verify & save" : "Save" })
+  if (provider.connectionTestSupported) rows.push(providerTestRow(ctx, provider, draft))
   rows.push({
     kind: "action",
     id: "connect-save",
@@ -850,6 +913,11 @@ function buildOAuthConnectRows(
 export function buildCustomProviderRows(ctx: ConfigPageController): ConfigRow[] {
   const draft = ctx.providerDraft
   if (!draft) return []
+  const cycleApi = () => {
+    draft.api = cycleModelApi(["chat_completions", "responses", "anthropic_messages"], draft.api)
+    ctx.clearProviderTest()
+    ctx.rebuildAndRender()
+  }
   const rows: ConfigRow[] = [
     {
       kind: "action",
@@ -882,7 +950,6 @@ export function buildCustomProviderRows(ctx: ConfigPageController): ConfigRow[] 
           const trimmed = val.trim()
           if (trimmed && !/^https?:\/\//i.test(trimmed)) return "Must start with http:// or https://"
           draft.apiBase = trimmed
-          ctx.providerTestNotice = null
           return null
         },
       }),
@@ -898,7 +965,7 @@ export function buildCustomProviderRows(ctx: ConfigPageController): ConfigRow[] 
         hint: "Masked input   Enter apply   Esc cancel",
         secret: true,
         initialValue: draft.apiKey,
-        onSubmit: (val) => { draft.apiKey = val.trim(); ctx.providerTestNotice = null; return null },
+        onSubmit: (val) => { draft.apiKey = val.trim(); return null },
       }),
     },
     {
@@ -907,8 +974,8 @@ export function buildCustomProviderRows(ctx: ConfigPageController): ConfigRow[] 
       label: "API protocol",
       value: formatApiLabel(draft.api?.preferred_api ?? null),
       description: "Choose default protocol (Auto, Chat Completions, Responses, or Messages).",
-      run: () => { draft.api = cycleModelApi(["chat_completions", "responses", "messages"], draft.api); ctx.rebuildAndRender() },
-      onLeftRight: () => { draft.api = cycleModelApi(["chat_completions", "responses", "messages"], draft.api); ctx.rebuildAndRender() },
+      run: cycleApi,
+      onLeftRight: cycleApi,
     },
     {
       kind: "action",
@@ -928,16 +995,7 @@ export function buildCustomProviderRows(ctx: ConfigPageController): ConfigRow[] 
       ctx.rebuildAndRender()
     }
     rows.push(
-      {
-        kind: "action",
-        id: "custom-proxy",
-        label: "Use shared proxy",
-        value: draft.useProxy ? "On" : "Off",
-        tone: draft.useProxy ? "success" : "muted",
-        description: "Route requests through network.proxy.",
-        run: () => { draft.useProxy = !draft.useProxy; ctx.rebuildAndRender() },
-        onLeftRight: () => { draft.useProxy = !draft.useProxy; ctx.rebuildAndRender() },
-      },
+      providerProxyRow(ctx, draft, "custom-proxy"),
       {
         kind: "action",
         id: "custom-thinking",
@@ -954,15 +1012,7 @@ export function buildCustomProviderRows(ctx: ConfigPageController): ConfigRow[] 
   }
   rows.push(
     { kind: "divider", label: "Verify & create" },
-    {
-      kind: "action",
-      id: "custom-test",
-      label: "Test connection",
-      value: ctx.providerTestNotice ? ctx.providerTestNotice.text : "Probe /models endpoint",
-      tone: ctx.providerTestNotice ? (ctx.providerTestNotice.ok ? "success" : "error") : "default",
-      description: "Verify endpoint reachability and credentials before creating the provider.",
-      run: () => void ctx.runProviderConnectionTest(null, draft),
-    },
+    providerTestRow(ctx, null, draft),
     {
       kind: "action",
       id: "custom-save",

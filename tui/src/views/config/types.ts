@@ -67,6 +67,8 @@ export interface SetupContext {
   returnPage: ConfigPage
 }
 
+export type ProviderTestNotice = { tone: "success" | "warning" | "error"; text: string }
+
 export interface ProviderDraft {
   displayName: string
   apiKey: string
