@@ -11,6 +11,7 @@ import math
 import re
 import threading
 import weakref
+from bisect import bisect_right
 from contextlib import nullcontext, suppress
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -21,6 +22,7 @@ from uuid import uuid4
 
 from loguru import logger
 
+from nanobot.agent.model_messages import merge_adjacent_users
 from nanobot.config.paths import DREAM_CURSOR_PATH, MEMORY_CURSOR_PATH, MEMORY_JOURNAL_PATH
 from nanobot.context_sources import PromptSourcesEvent, capture_sources
 from nanobot.events import NO_EVENTS, CompactionReason, ContextCompactionEvent, EventSink
@@ -713,9 +715,11 @@ class _ArchiveInputTooLargeError(ArchiveError):
 
 
 @dataclass(frozen=True, slots=True)
-class PartialSummary:
+class PendingSummary:
+    """A checkpoint that must not reach the journal before its session commit."""
+
     text: str
-    end: int  # Exclusive boundary in the caller's history (model messages or stored rows).
+    end: int | None  # Exclusive source-row boundary; None covers the full captured range.
     journal: Callable[[], int] | None
     token_scale: float
 
@@ -747,15 +751,12 @@ def _fitting_prefix(
     """Find the longest safe prefix and the calibration needed to replay its suffix."""
     if budget <= 0:
         return None
-    ends: list[tuple[int, int]] = []
+    # Select cuts in source rows, not in the provider's merged user turns.
+    ends: list[int] = []
     pending: set[str] = set()
-    instructions = 0
     for i, message in enumerate(history[:-1]):
         role = message.get("role")
-        if role == "system":
-            instructions += 1
-            continue
-        if role == "developer" or (role == "user" and message.get("content") in (
+        if role in ("system", "developer") or (role == "user" and message.get("content") in (
             SYNTHETIC_USER_CONTENT, SUMMARY_CONTINUATION_TEXT,
         )):
             continue
@@ -766,16 +767,18 @@ def _fitting_prefix(
         if role == "tool":
             pending.discard(message.get("tool_call_id", ""))
         if not pending and history[i + 1].get("role") in ("user", "assistant"):
-            ends.append((i + 1, i + 1 - instructions))
+            ends.append(i + 1)
+
+    if not ends:
+        return None
 
     scale = 1.0
     if (
-        ends
-        and measured_prefix is not None
+        measured_prefix is not None
         and measured_prefix.provider is runtime.provider
         and measured_prefix.model == runtime.model
         and measured_prefix.tools == tools
-        and history[:len(measured_prefix.messages)] == measured_prefix.messages
+        and merge_adjacent_users(history)[:len(measured_prefix.messages)] == measured_prefix.messages
     ):
         local_measured, _ = estimate_prompt_tokens_chain(
             runtime.provider, runtime.model, measured_prefix.messages, tools,
@@ -783,23 +786,24 @@ def _fitting_prefix(
         if local_measured > 0 and measured_prefix.input_tokens > local_measured:
             scale = measured_prefix.input_tokens / local_measured
 
-    # Probe the actual request shape, keeping the tools and system prompt intact.
-    low, high = 0, len(ends)
-    while low < high:
-        mid = (low + high) // 2
-        end, count = ends[mid]
+    def archive_tokens(end: int) -> int:
+        candidate = merge_adjacent_users(history[:end])
+        count = sum(m.get("role") != "system" for m in candidate)
         tokens, _ = estimate_prompt_tokens_chain(
-            runtime.provider, runtime.model, [*history[:end], _archive_instruction(count)], tools,
+            runtime.provider, runtime.model, [*candidate, _archive_instruction(count)], tools,
         )
-        if math.ceil(tokens * scale) <= budget:
-            low = mid + 1
-        else:
-            high = mid
-    if not low:
-        return None
-    end = ends[low - 1][0]
+        return math.ceil(tokens * scale)
+
+    # Usually only the latest reply pushed us over budget. Check its boundary
+    # directly; only search earlier cuts if that request is still too large.
+    end = ends.pop()
+    if archive_tokens(end) > budget:
+        fitting = bisect_right(ends, budget, key=archive_tokens)
+        if not fitting:
+            return None
+        end = ends[fitting - 1]
     # Even the shortest possible suffix must fit before spending a summary call.
-    tokens, _ = estimate_prompt_tokens_chain(runtime.provider, runtime.model, history[end:], tools)
+    tokens, _ = estimate_prompt_tokens_chain(runtime.provider, runtime.model, merge_adjacent_users(history[end:]), tools)
     if math.ceil(tokens * scale) > budget:
         return None
     return end, scale
@@ -1164,7 +1168,7 @@ class Consolidator:
         archive_end: int,
         runtime: LLMRuntime,
         retain_suffix: bool = False,
-    ) -> str | PartialSummary | None:
+    ) -> str | PendingSummary | None:
         """Project a stored session into the same history used for turn compaction."""
         if not session.message_offset <= session.last_archived <= archive_end <= session.total_message_count:
             raise ArchiveError("Archive range is outside the loaded message window")
@@ -1209,7 +1213,7 @@ class Consolidator:
             transcript, None, runtime=runtime, session_key=session.key, tools=tools,
             current_session=current, persist=True,
         )
-        if not isinstance(result, PartialSummary):
+        if result is None or result.end is None:
             return result
 
         # Count back from the tail so neither system instructions nor the
@@ -1219,7 +1223,7 @@ class Consolidator:
             raise ArchiveError("Cannot map retained history to a session boundary")
         boundary = positions[-len(retained)]
         replay = build(
-            history=with_replay_opener(retained),
+            history=with_replay_opener(merge_adjacent_users(retained)),
             session_summary={"text": result.text, "last_active": session.updated_at.isoformat()},
         )
         tokens, source = await asyncio.to_thread(
@@ -1235,12 +1239,14 @@ class Consolidator:
         self, accepted_messages: list[dict[str, Any]], measured_prefix: MeasuredArchivePrefix | None,
         *, runtime: LLMRuntime, session_key: str, tools: list[dict[str, Any]], persist: bool,
         current_session: Session | None = None,
-    ) -> str | PartialSummary | None:
+    ) -> PendingSummary | None:
         """Compact replayable history, shortening it only on a local budget rejection."""
+        end = None
+        scale = 1.0
         try:
-            return await self.summarize_transcript(
-                accepted_messages, measured_prefix, runtime=runtime, session_key=session_key,
-                tools=tools, persist=persist, current_session=current_session,
+            text = await self.summarize_transcript(
+                await asyncio.to_thread(merge_adjacent_users, accepted_messages), measured_prefix,
+                runtime=runtime, session_key=session_key, tools=tools, persist=False, current_session=current_session,
             )
         except _ArchiveInputTooLargeError:
             fit = await asyncio.to_thread(
@@ -1249,19 +1255,19 @@ class Consolidator:
             )
             if fit is None:
                 raise
-        # Neither the stored provider state nor the full request's usage token
-        # count describes this shorter prefix. Send a fresh, portable request.
-        end, scale = fit
-        text = await self.summarize_transcript(
-            accepted_messages[:end], runtime=runtime, session_key=session_key, tools=tools, persist=False,
-        )
+            # A shorter prefix cannot reuse the full request's continuation state.
+            end, scale = fit
+            text = await self.summarize_transcript(
+                await asyncio.to_thread(merge_adjacent_users, accepted_messages[:end]),
+                runtime=runtime, session_key=session_key, tools=tools, persist=False,
+            )
         if not text:
             return None
-        # Don't publish a partial checkpoint until its retained tail also fits.
+        # Even a full summary can fail to fit alongside the pending input.
         journal = None
         if persist and not is_empty_summary(text):
             journal = partial(self.store.append_history, text, session_key=session_key)
-        return PartialSummary(text, end, journal, scale)
+        return PendingSummary(text, end, journal, scale)
 
     async def summarize_transcript(
         self,
@@ -1330,7 +1336,7 @@ class Consolidator:
         runtime: LLMRuntime,
     ) -> tuple[int, str]:
         """Estimate prompt size from the full replayable session history."""
-        history = session.get_text_history()
+        history = merge_adjacent_users(session.get_text_history())
         channel = session.key.split(":", 1)[0] if ":" in session.key else None
         summary = session_summary_from_metadata(
             session.metadata,
@@ -1392,15 +1398,14 @@ class Consolidator:
                     result = await self.archive_session(
                         session, archive_end=archive_end, runtime=runtime, retain_suffix=True,
                     )
-                if isinstance(result, PartialSummary):
-                    summary, archive_end = result.text, result.end
-                else:
-                    summary = result
+                summary = result.text if isinstance(result, PendingSummary) else result
+                if isinstance(result, PendingSummary) and result.end is not None:
+                    archive_end = result.end
                 if summary:
                     await self.sessions.state.commit_summary(
                         session, summary, archive_end=archive_end,
                     )
-                    if isinstance(result, PartialSummary):
+                    if isinstance(result, PendingSummary):
                         await result.publish()
             except (Exception, asyncio.CancelledError) as exc:
                 await events.emit(

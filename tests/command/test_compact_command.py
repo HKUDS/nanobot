@@ -242,8 +242,9 @@ async def test_compact_lifecycle_aliases_noop_and_shared_checkpoint(tmp_path) ->
         assert loop.sessions.get_or_create(key).get_history() == []
 
 
-@pytest.mark.parametrize("trigger", ["pressure", "manual", "idle", "sdk"])
-async def test_over_budget_compaction_replays_the_same_suffix(tmp_path, trigger):
+@pytest.mark.parametrize("trigger", ["pressure", "manual", "idle", "sdk", "sdk_idle"])
+@pytest.mark.parametrize("adjacent", [False, True])
+async def test_over_budget_compaction_replays_the_same_suffix(tmp_path, trigger, adjacent):
     key = "cli:prefix"
     async with _make_loop(tmp_path) as loop:
         session = loop.sessions.get_or_create(key)
@@ -251,6 +252,9 @@ async def test_over_budget_compaction_replays_the_same_suffix(tmp_path, trigger)
         session.commit_summary_checkpoint("first checkpoint")
         session.add_message("user", "inspect")
         session.add_message("user", "/status", _command=True)
+        if adjacent:
+            # No assistant response between two inputs. Only the first fits the archive.
+            session.add_message("user", "second input")
         tools = [ToolCallRequest(id=i, name="list_dir", arguments={}).to_openai_tool_call() for i in ("a", "b")]
         session.add_message("assistant", "", tool_calls=tools)
         for i in ("a", "b"):
@@ -261,7 +265,8 @@ async def test_over_budget_compaction_replays_the_same_suffix(tmp_path, trigger)
         def estimate(messages, _tools, _model):
             prior = "first checkpoint" in str(messages[0]["content"])
             last_result = any(m.get("tool_call_id") == "b" for m in messages)
-            return (130_000 if prior and last_result else 100), "test"
+            oversized = last_result or any("second input" in str(m["content"]) for m in messages[1:])
+            return (130_000 if prior and oversized else 100), "test"
 
         loop.provider.estimate_prompt_tokens.side_effect = estimate
         if trigger == "pressure":
@@ -274,8 +279,10 @@ async def test_over_budget_compaction_replays_the_same_suffix(tmp_path, trigger)
             await loop.auto_compact.check_expired(scheduled.append, loop.runtime_for_session)
             assert len(scheduled) == 1
             await scheduled[0]
-        else:
+        elif trigger == "sdk":
             await RuntimeClient(loop).compact_session(key)
+        else:
+            assert await RuntimeClient(loop).compact_idle_session(key) == "Portable checkpoint."
         calls = loop.provider.chat_stream_with_retry.await_args_list
         assert len(calls) == (2 if trigger == "pressure" else 1)
         archive = calls[0].kwargs["messages"]
@@ -289,7 +296,8 @@ async def test_over_budget_compaction_replays_the_same_suffix(tmp_path, trigger)
         await loop.process_direct("follow up", session_key=key)
         replay = loop.provider.chat_stream_with_retry.await_args.kwargs["messages"]
         assert "Portable checkpoint." in replay[0]["content"]
-        assert replay[1] == {"role": "user", "content": SYNTHETIC_USER_CONTENT}
+        opener = "second input" if adjacent else SYNTHETIC_USER_CONTENT
+        assert replay[1] == {"role": "user", "content": opener}
         assert replay[2]["tool_calls"] == tools
         assert [(m["tool_call_id"], m["content"]) for m in replay[3:5]] == [("a", "listing a"), ("b", "listing b")]
 

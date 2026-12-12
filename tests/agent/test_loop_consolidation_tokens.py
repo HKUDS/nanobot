@@ -254,7 +254,33 @@ async def test_partial_archive_maps_boundaries_after_early_persistence_and_deliv
 
 
 @pytest.mark.asyncio
-async def test_reported_archive_overflow_reuses_the_original_request_prefix(tmp_path, monkeypatch):
+async def test_full_archive_does_not_publish_if_pending_input_still_overflows(tmp_path):
+    loop = _make_loop(tmp_path, estimated_tokens=600, context_window_tokens=1_624, max_tokens=100)
+    loop.provider.aclose = AsyncMock()
+    session = loop.sessions.get_or_create("cli:large-delta")
+    session.add_message("user", "before")
+    session.commit_summary_checkpoint("existing checkpoint")
+    session.add_message("user", "small question")
+    session.add_message("assistant", "small reply")
+    loop.sessions.save(session)
+    chat = loop.provider.chat_stream_with_retry
+    chat.return_value = LLMResponse(content="uncommitted checkpoint")
+    try:
+        with pytest.raises(ContextWindowExceededError):
+            await loop.process_direct("oversized new input", session_key=session.key)
+        chat.assert_awaited_once()
+        assert [m["content"] for m in chat.await_args.kwargs["messages"][1:-1]] == ["small question", "small reply"]
+        saved = await loop.sessions.state.get(session.key)
+        assert saved.last_archived == 1
+        assert saved.metadata["_last_summary"]["text"] == "existing checkpoint"
+        assert loop.context.memory.read_unprocessed_history(0) == []
+    finally:
+        await loop.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("adjacent", [False, True])
+async def test_reported_archive_overflow_reuses_the_original_request_prefix(tmp_path, monkeypatch, adjacent):
     loop = _make_loop(tmp_path, estimated_tokens=100, context_window_tokens=1_624, max_tokens=100)
     loop.provider.can_resume_conversation_state.return_value = False
     loop.provider.aclose = AsyncMock()
@@ -263,7 +289,8 @@ async def test_reported_archive_overflow_reuses_the_original_request_prefix(tmp_
     monkeypatch.setattr(ListDirTool, "execute", execute)
     session = loop.sessions.get_or_create("cli:measured")
     session.add_message("user", "remember this")
-    session.add_message("assistant", "noted")
+    if not adjacent:
+        session.add_message("assistant", "noted")
     loop.sessions.save(session)
     chat = loop.provider.chat_stream_with_retry
     loop.provider.estimate_prompt_tokens.side_effect = lambda messages, _tools, _model: (
@@ -282,14 +309,19 @@ async def test_reported_archive_overflow_reuses_the_original_request_prefix(tmp_
         first, archive, answer = [c.kwargs for c in chat.await_args_list]
         assert first["tools"] == archive["tools"] == answer["tools"]
         assert first["tools"]
-        assert archive["messages"][:-1] == first["messages"][:-1]
+        if adjacent:
+            assert first["messages"][1]["content"].startswith("remember this\n\ninspect")
+            assert [m["content"] for m in archive["messages"][1:-1]] == ["remember this"]
+            assert answer["messages"][1]["content"] == first["messages"][1]["content"].removeprefix("remember this\n\n")
+        else:
+            assert archive["messages"][:-1] == first["messages"][:-1]
+            assert answer["messages"][1] == first["messages"][-1]
         assert "SNIP" in archive["messages"][-1]["content"]
         assert "new checkpoint" in answer["messages"][0]["content"]
-        assert answer["messages"][1] == first["messages"][-1]
         assert answer["messages"][-1]["content"] == "directory listing"
         execute.assert_awaited_once()
         saved = await loop.sessions.state.get(session.key)
-        assert saved.last_archived == 2
+        assert saved.last_archived == (1 if adjacent else 2)
         assert saved.get_history(include_runtime_context=False)[0]["content"] == "inspect"
     finally:
         await loop.aclose()
@@ -398,6 +430,12 @@ async def test_prefix_search_counts_source_messages_not_system_instructions(tmp_
         assert counts == []
         assert _fitting_prefix(sample, runtime, [], budget=500) == (2, 1.0)
         assert counts == [3, 1]
+
+        # If only the latest reply overflows, probe its boundary directly.
+        counts.clear()
+        long_turn = [sample[0], *([sample[1], sample[2]] * 30)]
+        assert _fitting_prefix(long_turn, runtime, [], budget=10_000) == (60, 1.0)
+        assert counts == [59]
     finally:
         await loop.aclose()
 

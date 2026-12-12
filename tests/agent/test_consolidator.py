@@ -388,8 +388,10 @@ class TestConsolidatorSummarize:
 
         consolidator._build_messages = build_messages
         consolidator.estimate_session_prompt_tokens(full_session, runtime=runtime)
-        assert len(captured["history"]) == 160
-        assert captured["history"][0]["content"].endswith("msg-0")
+        # The model sees one merged turn; the session retains all 160 source rows.
+        assert len(captured["history"]) == 1
+        assert captured["history"][0]["content"].split("\n\n") == [f"msg-{i}" for i in range(160)]
+        assert len(full_session.messages) == 160
 
         # 2. Excludes already archived replay
         archived_session = Session(key="test:archived-replay")
@@ -1297,9 +1299,9 @@ class TestCompactIdleSession:
         sent_content = [
             m.get("content") for m in mock_provider.chat_stream_with_retry.call_args.kwargs["messages"]
         ]
-        assert "user-00" in sent_content
-        assert "assistant-09" in sent_content
-        assert "user-14" in sent_content
+        assert sent_content[1] == "\n\n".join(f"user-{i:02d}" for i in range(15))
+        assert sent_content[2:-1] == [f"assistant-{i:02d}" for i in range(10)]
+        assert [m["content"] for m in reloaded.messages[:15]] == [f"user-{i:02d}" for i in range(15)]
 
         rc, _ = _make_real_consolidator(tmp_path / "commands")
         mock_provider.chat_stream_with_retry.reset_mock()
@@ -1470,6 +1472,26 @@ class TestCompactIdleSession:
         assert archived.messages[:archived.last_archived] == session.messages
         assert archived.metadata["_last_summary"]["text"] == budget_res
         assert archived.get_history() == []
+
+    @pytest.mark.asyncio
+    async def test_idle_archive_does_not_journal_a_replaced_session(self, tmp_path, mock_provider, runtime):
+        from nanobot.session.state import SessionConflictError
+
+        rc, store = _make_real_consolidator(tmp_path)
+        key = "cli:reset-during-archive"
+        try:
+            await rc.sessions.state.import_messages(key, [{"role": "user", "content": "old question"}])
+
+            async def reset_during_archive(**_kwargs):
+                await rc.sessions.state.reset(key)
+                return LLMResponse(content="Stale summary.")
+
+            mock_provider.chat_stream_with_retry.side_effect = reset_during_archive
+            with pytest.raises(SessionConflictError):
+                await rc.compact_idle_session(key, runtime=runtime)
+            assert store.read_unprocessed_history(0) == []
+        finally:
+            await rc.sessions.state.aclose()
 
     @pytest.mark.asyncio
     async def test_idle_compaction_concurrency_and_locking(

@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence, cast
 
 from nanobot.agent.memory import MemoryStore
+from nanobot.agent.model_messages import message_content_blocks
 from nanobot.agent.skills import SkillsLoader
 from nanobot.agent.tools import mcp as mcp_tools
 from nanobot.agent.tools import sessions as session_tools
@@ -24,15 +25,6 @@ from nanobot.session.manager import Session
 from nanobot.session.summary import RecoveredToolBatch, SessionSummary, is_empty_summary
 from nanobot.utils.helpers import detect_image_mime, load_bundled_template
 from nanobot.utils.prompt_templates import render_template
-
-
-def message_content_blocks(value: Any) -> list[dict[str, Any]]:
-    if not isinstance(value, list):
-        return [] if value is None else [{"type": "text", "text": str(value)}]
-    return [
-        cast(dict[str, Any], item) if isinstance(item, dict) else {"type": "text", "text": str(item)}
-        for item in cast(list[Any], value)
-    ]
 
 
 def session_extra(metadata: Mapping[str, Any] | None) -> dict[str, Any]:

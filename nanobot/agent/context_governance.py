@@ -21,8 +21,9 @@ from uuid import uuid4
 
 from loguru import logger
 
-from nanobot.agent.context import TranscriptInput, message_content_blocks
-from nanobot.agent.memory import ArchiveError, PartialSummary, with_replay_opener
+from nanobot.agent.context import TranscriptInput
+from nanobot.agent.memory import ArchiveError, PendingSummary, with_replay_opener
+from nanobot.agent.model_messages import merge_adjacent_users
 from nanobot.agent.tools.tool_search import is_discovery_search
 from nanobot.context_sources import drain_system_sources
 from nanobot.events import NO_EVENTS, ContextCompactionEvent, EventSink
@@ -34,16 +35,7 @@ from nanobot.providers.base import (
     ProviderCallContext,
     ProviderConversationState,
 )
-from nanobot.providers.conversation_state import (
-    ProviderConversationStateController,
-    allows_conversation_message_merge,
-)
-from nanobot.runtime_context import (
-    RUNTIME_CONTEXT_MESSAGE_META,
-    detach_runtime_context,
-    reattach_runtime_context,
-)
-from nanobot.session.history_visibility import is_hidden_history_message
+from nanobot.providers.conversation_state import ProviderConversationStateController
 from nanobot.session.summary import (
     SUMMARY_CONTINUATION_TEXT,
     RecoveredToolBatch,
@@ -79,7 +71,7 @@ class MeasuredArchivePrefix:
 
 HistoryConsolidator = Callable[
     [list[dict[str, Any]], MeasuredArchivePrefix | None],
-    Awaitable[str | PartialSummary | None],
+    Awaitable[str | PendingSummary | None],
 ]
 ProviderCompactionConsolidator = Callable[
     [ProviderConversationState, list[dict[str, Any]]],
@@ -124,21 +116,6 @@ def _request_extends_measured(
     return len(current) >= len(measured) and all(
         current[index] == measured[index] for index in range(len(measured))
     )
-
-
-def _message_meta(message: dict[str, Any]) -> dict[str, Any]:
-    meta = message.get("_meta")
-    return cast(dict[str, Any], meta) if isinstance(meta, dict) else {}
-
-
-def _split_runtime_context(
-    message: dict[str, Any], meta: dict[str, Any],
-) -> tuple[Any, list[str], list[dict[str, Any]]] | None:
-    content = message.get("content")
-    marker = meta.get(RUNTIME_CONTEXT_MESSAGE_META)
-    if isinstance(marker, dict):
-        return detach_runtime_context(content, cast(dict[str, Any], marker))
-    return content, [], []
 
 
 def _tool_call_name_is_valid(tool_call: Any) -> bool:
@@ -360,63 +337,8 @@ class ContextGovernor:
         state.compaction.raw_accepted_boundary = raw_boundary
 
     @staticmethod
-    def _merge_message_content(left: Any, right: Any) -> str | list[dict[str, Any]]:
-        if isinstance(left, str) and isinstance(right, str):
-            return f"{left}\n\n{right}" if left else right
-
-        return message_content_blocks(left) + message_content_blocks(right)
-
-    @classmethod
-    def _merge_adjacent_user_messages_for_model(
-        cls,
-        messages: list[dict[str, Any]],
-    ) -> list[dict[str, Any]]:
-        """Merge adjacent visible user messages only in the model-facing copy."""
-        prepared: list[dict[str, Any]] = []
-        for source in messages:
-            injection = deepcopy(source)
-            if (
-                prepared
-                and injection.get("role") == "user"
-                and prepared[-1].get("role") == "user"
-                and injection.get("content") != SUMMARY_CONTINUATION_TEXT
-                and prepared[-1].get("content") != SUMMARY_CONTINUATION_TEXT
-                and not is_hidden_history_message(injection)
-                and not is_hidden_history_message(prepared[-1])
-                and allows_conversation_message_merge(injection)
-                and allows_conversation_message_merge(prepared[-1])
-            ):
-                merged = dict(prepared[-1])
-                left_meta = _message_meta(merged)
-                right_meta = _message_meta(injection)
-                detached_left = _split_runtime_context(merged, left_meta)
-                detached_right = _split_runtime_context(injection, right_meta)
-                if detached_left is not None and detached_right is not None:
-                    left_content, left_sources, left_blocks = detached_left
-                    right_content, right_sources, right_blocks = detached_right
-                    merged_content = cls._merge_message_content(left_content, right_content)
-                    context_blocks = [*left_blocks, *right_blocks]
-                    if context_blocks:
-                        merged_content, marker = reattach_runtime_context(
-                            merged_content,
-                            [*left_sources, *right_sources],
-                            context_blocks,
-                        )
-                        internal_meta = dict(left_meta)
-                        for key, value in right_meta.items():
-                            internal_meta.setdefault(key, value)
-                        internal_meta[RUNTIME_CONTEXT_MESSAGE_META] = marker
-                        merged["_meta"] = internal_meta
-                    merged["content"] = merged_content
-                else:
-                    merged["content"] = cls._merge_message_content(
-                        merged.get("content"),
-                        injection.get("content"),
-                    )
-                prepared[-1] = merged
-                continue
-            prepared.append(injection)
-        return prepared
+    def _merge_adjacent_user_messages_for_model(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return merge_adjacent_users(deepcopy(messages))
 
     def prepare_messages_for_model(
         self,
@@ -628,15 +550,35 @@ class ContextGovernor:
             return
         await state.commit_summary(summary, transcript_boundary)
 
+    def _archive_rows(self, state: ModelRequestState) -> list[dict[str, Any]]:
+        """Keep user boundaries until the archiver selects its request prefix."""
+        compaction = state.compaction
+        accepted = self.prepare_for_model(state.config, compaction.accepted_messages)
+        if state.messages is None:
+            return accepted
+
+        # In a tool loop H is already a provider snapshot. Restore the source
+        # boundaries only if projecting them reproduces the exact accepted tail.
+        checkpoint = compaction.summary_checkpoint
+        start = checkpoint.transcript_boundary if checkpoint else 0
+        end = compaction.raw_accepted_boundary
+        while start < end and compaction.raw_messages[start].get("role") in ("system", "developer"):
+            start += 1
+        rows = self.prepare_for_model(state.config, compaction.raw_messages[start:end])
+        merged = merge_adjacent_users(rows)
+        if len(merged) < len(rows) and accepted[-len(merged):] == merged:
+            return [*accepted[:-len(merged)], *rows]
+        return accepted
+
     def _raw_suffix_start(
         self, state: ModelRequestState, retained: list[dict[str, Any]],
     ) -> int:
-        # Normalization can merge adjacent inputs, omit placeholders or insert
-        # tool results. Recover the source row only on the partial-archive path.
+        # Normalization can omit placeholders or insert tool results. Map the
+        # retained rows before merging adjacent inputs for the next request.
         compaction = state.compaction
         start = compaction.summary_checkpoint.transcript_boundary if compaction.summary_checkpoint else 0
         raw = compaction.raw_messages[start:compaction.raw_accepted_boundary]
-        projected = self.prepare_messages_for_model(
+        projected = self.prepare_for_model(
             state.config, [{**m, "_source_index": i} for i, m in enumerate(raw, start)],
         )
         tail = projected[-len(retained):]
@@ -663,10 +605,7 @@ class ContextGovernor:
             delta_messages = await self.prepare_in_background(
                 compaction.delta_after_accepted, messages,
             )
-            consolidation_prefix = await self.prepare_in_background(
-                self.prepare_messages_for_model, state.config,
-                compaction.accepted_messages,
-            )
+            consolidation_prefix = await self.prepare_in_background(self._archive_rows, state)
             prefix = None
             usage = state.usage
             if (
@@ -694,13 +633,12 @@ class ContextGovernor:
 
             boundary = compaction.raw_accepted_boundary
             continuation: list[dict[str, Any]] = []
-            if isinstance(result, PartialSummary):
-                summary = result.text
+            summary = result.text if isinstance(result, PendingSummary) else result
+            if isinstance(result, PendingSummary) and result.end is not None:
                 continuation = consolidation_prefix[result.end:]
                 boundary = await self.prepare_in_background(self._raw_suffix_start, state, continuation)
                 continuation = with_replay_opener(continuation)
             else:
-                summary = result
                 # The retry question comes *after* the recovered call/result pair.
                 needs_opener = compaction.recovered_batch is not None and delta_messages and delta_messages[0].get("tool_calls")
                 if needs_opener or not any(m.get("role") == "user" for m in delta_messages):
@@ -721,7 +659,7 @@ class ContextGovernor:
                 prepared,
                 delta_messages,
                 tool_definitions=tool_definitions,
-                token_scale=result.token_scale if isinstance(result, PartialSummary) else 1.0,
+                token_scale=result.token_scale if isinstance(result, PendingSummary) else 1.0,
             )
             # Commit only after the complete request fits, on the owning loop.
             # Source files remain available for a narrower read. Previously
@@ -735,7 +673,7 @@ class ContextGovernor:
             state.conversation.replace_transcript(compaction.raw_messages)
             state.usage = None
             await state.commit_summary(summary, boundary, replacements)
-            if isinstance(result, PartialSummary):
+            if isinstance(result, PendingSummary):
                 await result.publish()
         except (Exception, asyncio.CancelledError) as exc:
             await state.events.emit(
