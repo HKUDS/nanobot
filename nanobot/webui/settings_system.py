@@ -57,9 +57,9 @@ from nanobot.webui.settings_contracts import (
     SettingsRequest,
     SettingsRouteResult,
     WebUISettingsError,
-    bounded_int,
+    bounded_int_param_alias,
+    flag_param,
     query_first,
-    query_first_alias,
 )
 from nanobot.webui.settings_runtime import runtime_config_payload
 
@@ -213,13 +213,15 @@ def update_agent_system_settings(config: Config, query: QueryParams) -> tuple[bo
         defaults.timezone = timezone
         defaults.timezone_mode = "manual"
 
-    tool_hint_max_length = query_first_alias(
+    tool_hint_max_length = bounded_int_param_alias(
         query,
         "tool_hint_max_length",
         "toolHintMaxLength",
+        20,
+        500,
     )
     if tool_hint_max_length is not None:
-        defaults.tool_hint_max_length = bounded_int(tool_hint_max_length, "tool_hint_max_length", 20, 500)
+        defaults.tool_hint_max_length = tool_hint_max_length
     restart = defaults.timezone != before.timezone or defaults.tool_hint_max_length != before.tool_hint_max_length
     return defaults != before, restart
 
@@ -690,11 +692,7 @@ class SystemSettingsHandler:
         request: SettingsRequest,
         operations: SystemSettingsOperations,
     ) -> SettingsRouteResult:
-        installed_only = (query_first(request.query, "installed_only") or "").lower() in {
-            "1",
-            "true",
-            "yes",
-        }
+        installed_only = flag_param(request.query, "installed_only")
         try:
             payload = await operations.cli_apps_payload(
                 installed_only=installed_only,
@@ -764,11 +762,7 @@ class SystemSettingsHandler:
         action: str,
         operations: SystemSettingsOperations,
     ) -> SettingsRouteResult:
-        install_only = (
-            action == "enable"
-            and (query_first(request.query, "install_only") or "").strip().lower()
-            in {"1", "true", "yes"}
-        )
+        install_only = action == "enable" and flag_param(request.query, "install_only")
         try:
             payload = await self._run_feature_action(request, action, request.query, operations)
         except OptionalFeatureError as exc:
@@ -895,11 +889,7 @@ class SystemSettingsHandler:
         instance_id = (
             query_first(request.query, "instance_id") or "default"
         ).strip()
-        enable = (query_first(request.query, "enable") or "").strip().lower() in {
-            "1",
-            "true",
-            "yes",
-        }
+        enable = flag_param(request.query, "enable")
         try:
             saved = await asyncio.to_thread(
                 self._save_channel_config_values,
@@ -1054,10 +1044,11 @@ class SystemSettingsHandler:
             if isinstance(query, MutationParams):
                 # Channel connectors expose a scalar form interface, not structured JSON fields.
                 query = {
-                    key: [value]
-                    for key in query.values
+                    key: ["true" if value else "false"] if isinstance(value, bool) else [str(value)]
+                    for key, value in query.values.items()
                     if key not in {"channel", "values", "authorization_response"}
-                    and (value := query_first(query, key)) is not None
+                    and value is not None
+                    and isinstance(value, (str, bool, int, float))
                 }
             payload = await connector.handle(action, query)
         except ChannelConnectError as exc:

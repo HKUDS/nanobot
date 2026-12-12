@@ -29,8 +29,10 @@ from nanobot.webui.settings_contracts import (
     SettingsRequest,
     SettingsRouteResult,
     WebUISettingsError,
-    bounded_int,
-    parse_bool,
+    boolean_param,
+    boolean_param_alias,
+    bounded_int_param,
+    bounded_int_param_alias,
     query_first,
     query_first_alias,
     query_has_alias,
@@ -225,31 +227,30 @@ def update_network_safety_settings(
     config: Config,
     query: QueryParams,
 ) -> tuple[bool, str | None]:
-    raw_allow = (
-        query_first_alias(
-            query,
-            "webui_allow_local_service_access",
-            "webuiAllowLocalServiceAccess",
-        )
-        or query_first_alias(
+    allow_local = boolean_param_alias(
+        query,
+        "webui_allow_local_service_access",
+        "webuiAllowLocalServiceAccess",
+    )
+    if allow_local is None:
+        allow_local = boolean_param_alias(
             query,
             "allow_local_preview_access",
             "allowLocalPreviewAccess",
+            field="webui_allow_local_service_access",
         )
-    )
     raw_default_access_mode = query_first_alias(
         query,
         "webui_default_access_mode",
         "webuiDefaultAccessMode",
     )
-    if raw_allow is None and raw_default_access_mode is None:
+    if allow_local is None and raw_default_access_mode is None:
         raise WebUISettingsError(
             "webui_allow_local_service_access or webui_default_access_mode is required"
         )
 
     changed = False
-    if raw_allow is not None:
-        allow_local = parse_bool(raw_allow, "webui_allow_local_service_access")
+    if allow_local is not None:
         if config.tools.webui_allow_local_service_access != allow_local:
             config.tools.webui_allow_local_service_access = allow_local
             changed = True
@@ -301,17 +302,17 @@ def update_web_search_settings(config: Config, query: QueryParams) -> tuple[bool
     else:
         raise WebUISettingsError("unknown web search credential type")
 
-    max_results = query_first_alias(query, "max_results", "maxResults")
+    max_results = bounded_int_param_alias(query, "max_results", "maxResults", 1, 10)
     if max_results is not None:
-        search.max_results = bounded_int(max_results, "max_results", 1, 10)
+        search.max_results = max_results
 
-    timeout = query_first(query, "timeout")
+    timeout = bounded_int_param(query, "timeout", 1, 120)
     if timeout is not None:
-        search.timeout = bounded_int(timeout, "timeout", 1, 120)
+        search.timeout = timeout
 
-    use_jina_reader = query_first_alias(query, "use_jina_reader", "useJinaReader")
+    use_jina_reader = boolean_param_alias(query, "use_jina_reader", "useJinaReader")
     if use_jina_reader is not None:
-        web.fetch.use_jina_reader = parse_bool(use_jina_reader, "use_jina_reader")
+        web.fetch.use_jina_reader = use_jina_reader
     return web != before, web.fetch != before.fetch
 
 
@@ -349,9 +350,9 @@ def update_image_generation_settings(
     for field in overrides:
         setattr(image_config, field, getattr(validated, field))
 
-    enabled = query_first(query, "enabled")
+    enabled = boolean_param(query, "enabled")
     if enabled is not None:
-        image_config.enabled = parse_bool(enabled, "enabled")
+        image_config.enabled = enabled
 
     model = query_first(query, "model")
     if model is not None:
@@ -389,13 +390,15 @@ def update_image_generation_settings(
             raise WebUISettingsError("unsupported image generation size")
         image_config.default_image_size = default_image_size
 
-    max_images_per_turn = query_first_alias(
+    max_images_per_turn = bounded_int_param_alias(
         query,
         "max_images_per_turn",
         "maxImagesPerTurn",
+        1,
+        8,
     )
     if max_images_per_turn is not None:
-        image_config.max_images_per_turn = bounded_int(max_images_per_turn, "max_images_per_turn", 1, 8)
+        image_config.max_images_per_turn = max_images_per_turn
 
     if image_config.enabled:
         selected_provider = next(
@@ -418,9 +421,9 @@ def update_transcription_settings(config: Config, query: QueryParams) -> bool:
     transcription = config.transcription
     before = transcription.model_copy()
 
-    enabled = query_first(query, "enabled")
+    enabled = boolean_param(query, "enabled")
     if enabled is not None:
-        transcription.enabled = parse_bool(enabled, "enabled")
+        transcription.enabled = enabled
 
     provider = query_first(query, "provider")
     if provider is not None:
@@ -446,13 +449,13 @@ def update_transcription_settings(config: Config, query: QueryParams) -> bool:
             )
         transcription.language = language
 
-    max_duration_sec = query_first_alias(query, "max_duration_sec", "maxDurationSec")
+    max_duration_sec = bounded_int_param_alias(query, "max_duration_sec", "maxDurationSec", 1, 600)
     if max_duration_sec is not None:
-        transcription.max_duration_sec = bounded_int(max_duration_sec, "max_duration_sec", 1, 600)
+        transcription.max_duration_sec = max_duration_sec
 
-    max_upload_mb = query_first_alias(query, "max_upload_mb", "maxUploadMb")
+    max_upload_mb = bounded_int_param_alias(query, "max_upload_mb", "maxUploadMb", 1, 100)
     if max_upload_mb is not None:
-        transcription.max_upload_mb = bounded_int(max_upload_mb, "max_upload_mb", 1, 100)
+        transcription.max_upload_mb = max_upload_mb
     return transcription != before
 
 

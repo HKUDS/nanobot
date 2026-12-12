@@ -200,11 +200,11 @@ def create_model_configuration(
         query,
         oauth_status=_oauth_provider_status,
     )
-    if _query_first(query, "append_to_order") == "true":
+    if contracts.flag_param(query, "append_to_order"):
         models.append_model_call_order(config, name, oauth_status=_oauth_provider_status)
     _save_settings_config(config, config_path)
     payload = settings_payload(
-        config_path=config_path, include_usage=_query_first(query, "include_usage") != "false",
+        config_path=config_path, include_usage=contracts.flag_param(query, "include_usage", default=True),
     )
     payload["created_model_preset"] = name
     return payload
@@ -241,7 +241,7 @@ def update_model_configuration(
         else:
             _save_settings_config(config, config_path)
     return settings_payload(
-        config_path=config_path, include_usage=_query_first(query, "include_usage") != "false",
+        config_path=config_path, include_usage=contracts.flag_param(query, "include_usage", default=True),
     )
 
 
