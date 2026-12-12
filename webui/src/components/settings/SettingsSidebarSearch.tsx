@@ -1,4 +1,14 @@
-import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type CompositionEvent,
+  type KeyboardEvent,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 
 import type {
@@ -6,16 +16,34 @@ import type {
   SettingsSearchItem,
 } from "@/components/settings/settings-search-index";
 import { matchSettingsSearchItems } from "@/components/settings/settings-search-index";
+import { MOTION_EASE, MOTION_SPRINGS } from "@/components/ui/motion-presets";
+import { useMotionAllowed } from "@/components/ui/motion-primitives";
 import {
   Popover,
   PopoverAnchor,
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { useSettledSearch } from "@/components/ui/search";
 import { Search, X } from "@/icons";
 import { loadLocaleResources } from "@/i18n";
 import { cn } from "@/lib/utils";
+
+const HEIGHT_SPRING = {
+  type: "spring",
+  stiffness: 460,
+  damping: 38,
+  mass: 0.8,
+} as const;
+
+const ITEM_ENTER_TRANSITION = {
+  duration: 0.15,
+  ease: MOTION_EASE,
+} as const;
+
+const ITEM_EXIT_TRANSITION = {
+  duration: 0.11,
+  ease: MOTION_EASE,
+} as const;
 
 interface SettingsSidebarSearchProps {
   items: readonly SettingsSearchItem[];
@@ -31,11 +59,18 @@ export function SettingsSidebarSearch({
   mobile = false,
 }: SettingsSidebarSearchProps) {
   const { t, i18n } = useTranslation();
+  const motionAllowed = useMotionAllowed();
+  const pillId = useId();
   const [expanded, setExpanded] = useState(false);
   const [query, setQuery] = useState("");
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [committedQuery, setCommittedQuery] = useState("");
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [listHeight, setListHeight] = useState<number | null>(null);
+
+  const composingRef = useRef(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listMeasureRef = useRef<HTMLUListElement | null>(null);
   const jumpingRef = useRef(false);
 
   const locale = i18n.resolvedLanguage ?? i18n.language ?? "en";
@@ -50,18 +85,46 @@ export function SettingsSidebarSearch({
     }
   }, [expanded, i18n, locale, mobile, onEnglishLoaded]);
 
-  const search = useSettledSearch(query, 100);
   const matches = useMemo(
-    () => (expanded ? matchSettingsSearchItems(items, search.query) : []),
-    [expanded, items, search.query],
+    () => (expanded ? matchSettingsSearchItems(items, committedQuery) : []),
+    [committedQuery, expanded, items],
   );
-  const hasMatches = !search.pending && matches.length > 0;
-  const clampedIndex = matches.length === 0 ? -1 : Math.min(activeIndex, matches.length - 1);
+  const hasMatches = expanded && committedQuery.trim().length > 0 && matches.length > 0;
+
+  const activeIndex = useMemo(() => {
+    if (matches.length === 0) return -1;
+    if (!activeId) return 0;
+    const idx = matches.findIndex((item) => item.id === activeId);
+    return idx >= 0 ? idx : 0;
+  }, [activeId, matches]);
+
+  // Measure the inner list height so the floating popup container smoothly springs
+  // between heights as results narrow or expand during typing.
+  useLayoutEffect(() => {
+    if (!hasMatches) {
+      setListHeight(null);
+      return;
+    }
+    const node = listMeasureRef.current;
+    if (!node) return;
+    const updateHeight = () => {
+      const next = node.offsetHeight;
+      if (next > 0) setListHeight(next);
+    };
+    updateHeight();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(updateHeight);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [hasMatches, matches]);
 
   const close = (restoreTriggerFocus = false) => {
+    composingRef.current = false;
     setExpanded(false);
     setQuery("");
-    setActiveIndex(0);
+    setCommittedQuery("");
+    setActiveId(null);
+    setListHeight(null);
     if (restoreTriggerFocus) {
       requestAnimationFrame(() => triggerRef.current?.focus({ preventScroll: true }));
     }
@@ -80,23 +143,25 @@ export function SettingsSidebarSearch({
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.nativeEvent.isComposing) return;
+    if (event.nativeEvent.isComposing || composingRef.current) return;
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
       close(true);
       return;
     }
-    if (!matches.length || search.pending) return;
+    if (!matches.length) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      setActiveIndex((prev) => (prev + 1) % matches.length);
+      const next = matches[(activeIndex + 1) % matches.length];
+      if (next) setActiveId(next.id);
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
-      setActiveIndex((prev) => (prev - 1 + matches.length) % matches.length);
-    } else if (event.key === "Enter" && matches[clampedIndex]) {
+      const next = matches[(activeIndex - 1 + matches.length) % matches.length];
+      if (next) setActiveId(next.id);
+    } else if (event.key === "Enter" && matches[activeIndex]) {
       event.preventDefault();
-      choose(matches[clampedIndex]);
+      choose(matches[activeIndex]);
     }
   };
 
@@ -104,38 +169,103 @@ export function SettingsSidebarSearch({
   const placeholder = t("settings.search.placeholder");
 
   const resultsList = (
-    <ul role="listbox" aria-label={triggerLabel} className="max-h-60 overflow-y-auto">
-      {matches.map((item, index) => {
-        const active = index === clampedIndex;
-        return (
-          <li key={item.id}>
-            <button
-              type="button"
-              role="option"
-              aria-selected={active}
-              onMouseDown={(event) => event.preventDefault()}
-              onMouseEnter={() => setActiveIndex(index)}
-              onClick={() => choose(item)}
-              className={cn(
-                "flex min-h-8 w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-[13px] leading-5 transition-colors",
-                active
-                  ? "bg-sidebar-accent text-foreground"
-                  : "text-foreground/90 hover:bg-sidebar-accent/60",
-              )}
-            >
-              <span className="min-w-0 truncate">{item.title}</span>
-              <span className="shrink-0 text-[11.5px] text-muted-foreground">
-                {item.sectionLabel}
-              </span>
-            </button>
-          </li>
-        );
-      })}
-    </ul>
+    <motion.div
+      initial={false}
+      animate={
+        motionAllowed && listHeight !== null
+          ? { height: listHeight }
+          : undefined
+      }
+      transition={HEIGHT_SPRING}
+      className="overflow-hidden"
+    >
+      <ul
+        ref={listMeasureRef}
+        role="listbox"
+        aria-label={triggerLabel}
+        className="relative max-h-64 overflow-y-auto p-1"
+      >
+        <AnimatePresence initial={false} mode="popLayout">
+          {matches.map((item, index) => {
+            const active = index === activeIndex;
+            const rowContent = (
+              <button
+                type="button"
+                role="option"
+                aria-selected={active}
+                onMouseDown={(event) => event.preventDefault()}
+                onMouseEnter={() => setActiveId(item.id)}
+                onClick={() => choose(item)}
+                className={cn(
+                  "relative flex h-8 w-full items-center justify-between gap-3 rounded-lg px-2.5 text-left text-[13px] leading-5 transition-colors",
+                  active
+                    ? "text-foreground"
+                    : "text-foreground/88 hover:text-foreground",
+                  !motionAllowed && active && "bg-sidebar-accent",
+                )}
+              >
+                {motionAllowed && active ? (
+                  <motion.span
+                    layoutId={`settings-search-pill-${pillId}`}
+                    aria-hidden
+                    transition={MOTION_SPRINGS.snappy}
+                    className="pointer-events-none absolute inset-0 rounded-lg bg-sidebar-accent"
+                  />
+                ) : null}
+                <span className="relative z-10 min-w-0 truncate">{item.title}</span>
+                <span className="relative z-10 shrink-0 text-[11.5px] text-muted-foreground">
+                  {item.sectionLabel}
+                </span>
+              </button>
+            );
+
+            if (!motionAllowed) {
+              return <li key={item.id}>{rowContent}</li>;
+            }
+
+            return (
+              <motion.li
+                key={item.id}
+                layout="position"
+                initial={{ opacity: 0, y: -4 }}
+                animate={{ opacity: 1, y: 0, transition: ITEM_ENTER_TRANSITION }}
+                exit={{ opacity: 0, scale: 0.98, transition: ITEM_EXIT_TRANSITION }}
+                transition={{ layout: MOTION_SPRINGS.smooth }}
+              >
+                {rowContent}
+              </motion.li>
+            );
+          })}
+        </AnimatePresence>
+      </ul>
+    </motion.div>
   );
 
+  const updateQuery = (nextValue: string) => {
+    setQuery(nextValue);
+    if (!composingRef.current) {
+      setCommittedQuery(nextValue);
+    } else if (!nextValue) {
+      setCommittedQuery("");
+    }
+  };
+
+  const handleCompositionStart = () => {
+    composingRef.current = true;
+  };
+
+  const handleCompositionEnd = (event: CompositionEvent<HTMLInputElement>) => {
+    composingRef.current = false;
+    setCommittedQuery(event.currentTarget.value);
+  };
+
   const searchInputRow = (
-    <div className="flex h-9 w-full items-center gap-2 rounded-xl bg-foreground/[0.045] px-2.5 dark:bg-white/[0.06]">
+    <motion.div
+      initial={motionAllowed && !mobile ? { width: 36, opacity: 0.75 } : false}
+      animate={motionAllowed && !mobile ? { width: "100%", opacity: 1 } : undefined}
+      transition={MOTION_SPRINGS.smooth}
+      className="flex h-9 w-full items-center gap-2 overflow-hidden rounded-xl bg-foreground/[0.045] px-2.5 dark:bg-white/[0.06]"
+    >
       <Search className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
       <input
         ref={inputRef}
@@ -144,35 +274,41 @@ export function SettingsSidebarSearch({
         placeholder={placeholder}
         value={query}
         maxLength={120}
-        {...search.inputProps}
-        onChange={(event) => {
-          setQuery(event.target.value);
-          setActiveIndex(0);
-        }}
+        onChange={(event) => updateQuery(event.target.value)}
+        onCompositionStart={handleCompositionStart}
+        onCompositionEnd={handleCompositionEnd}
         onKeyDown={handleKeyDown}
         onBlur={() => {
-          search.inputProps.onBlur();
+          composingRef.current = false;
           if (!mobile) close(false);
         }}
         className="touch-text-input h-full min-w-0 flex-1 bg-transparent text-ui text-foreground placeholder:text-muted-foreground/70 focus:[outline:0]"
       />
-      {query ? (
-        <button
-          type="button"
-          tabIndex={-1}
-          aria-label={t("common.clearSearch")}
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={() => {
-            setQuery("");
-            setActiveIndex(0);
-            inputRef.current?.focus({ preventScroll: true });
-          }}
-          className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-foreground"
-        >
-          <X className="h-3 w-3" aria-hidden />
-        </button>
-      ) : null}
-    </div>
+      <AnimatePresence initial={false}>
+        {query ? (
+          <motion.button
+            key="clear"
+            type="button"
+            tabIndex={-1}
+            aria-label={t("common.clearSearch")}
+            initial={motionAllowed ? { opacity: 0, scale: 0.7 } : false}
+            animate={motionAllowed ? { opacity: 1, scale: 1 } : undefined}
+            exit={motionAllowed ? { opacity: 0, scale: 0.7 } : undefined}
+            transition={MOTION_SPRINGS.snappy}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => {
+              setQuery("");
+              setCommittedQuery("");
+              setActiveId(null);
+              inputRef.current?.focus({ preventScroll: true });
+            }}
+            className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-foreground"
+          >
+            <X className="h-3 w-3" aria-hidden />
+          </motion.button>
+        ) : null}
+      </AnimatePresence>
+    </motion.div>
   );
 
   const iconTrigger = (
@@ -212,10 +348,23 @@ export function SettingsSidebarSearch({
               jumpingRef.current = false;
             }
           }}
-          className="w-60 p-1.5"
+          className="w-60 overflow-hidden p-1.5"
         >
           {searchInputRow}
-          {hasMatches ? <div className="mt-1">{resultsList}</div> : null}
+          <AnimatePresence initial={false}>
+            {hasMatches ? (
+              <motion.div
+                key="mobile-results"
+                initial={motionAllowed ? { opacity: 0, height: 0 } : false}
+                animate={motionAllowed ? { opacity: 1, height: "auto" } : undefined}
+                exit={motionAllowed ? { opacity: 0, height: 0 } : undefined}
+                transition={HEIGHT_SPRING}
+                className="mt-1 overflow-hidden"
+              >
+                {resultsList}
+              </motion.div>
+            ) : null}
+          </AnimatePresence>
         </PopoverContent>
       </Popover>
     );
@@ -236,7 +385,7 @@ export function SettingsSidebarSearch({
         onOpenAutoFocus={(event) => event.preventDefault()}
         onCloseAutoFocus={(event) => event.preventDefault()}
         onInteractOutside={(event) => event.preventDefault()}
-        className="w-60 p-1"
+        className="w-60 overflow-hidden p-0"
       >
         {resultsList}
       </PopoverContent>

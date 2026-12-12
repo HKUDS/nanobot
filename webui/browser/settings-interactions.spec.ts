@@ -231,9 +231,24 @@ test.describe("settings shell exit guard, restart notice, and narrow sign out", 
     await expect(searchInput).toBeVisible();
     await expect(page.getByRole("listbox", { name: "Search settings" })).toHaveCount(0);
 
-    await searchInput.fill("Code wrapping");
+    // Continuous typing keeps the exact same popup instance mounted without closing/reopening between keystrokes.
+    await searchInput.pressSequentially("C");
     const popup = page.getByRole("listbox", { name: "Search settings" });
     await expect(popup).toBeVisible();
+    await page.evaluate(() => {
+      (window as unknown as { __searchPopup: Element | null }).__searchPopup =
+        document.querySelector('[role="listbox"][aria-label="Search settings"]');
+    });
+    for (const ch of "ode wrap") {
+      await searchInput.pressSequentially(ch, { delay: 25 });
+      expect(
+        await page.evaluate(
+          () =>
+            document.querySelector('[role="listbox"][aria-label="Search settings"]') ===
+            (window as unknown as { __searchPopup: Element | null }).__searchPopup,
+        ),
+      ).toBe(true);
+    }
     await popup.getByRole("option", { name: /Code wrapping/ }).click();
 
     await expect(popup).toHaveCount(0);
