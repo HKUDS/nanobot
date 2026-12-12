@@ -997,7 +997,7 @@ class LLMProvider(ABC):
                 prev_content = prev.get("content") or ""
                 curr_content = msg.get("content") or ""
                 if isinstance(prev_content, str) and isinstance(curr_content, str):
-                    prev["content"] = (prev_content + "\n\n" + curr_content).strip()
+                    prev["content"] = "\n\n".join(filter(None, (prev_content, curr_content)))
                 elif role == "user":
                     combined = dict(msg)
                     combined["content"] = [
