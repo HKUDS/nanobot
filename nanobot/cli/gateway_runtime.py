@@ -657,19 +657,21 @@ def _run_claimed_gateway(
         async def _silent(*_args: Any, **_kwargs: Any) -> None:
             pass
 
-        # Dream is an internal job — run directly, not through the agent loop.
+        def _system_job_failure(error: str) -> CronRunResult:
+            return CronRunResult(run_id=f"{job.id}:{uuid4().hex}", response="", error=error)
+
         if job.name == "dream":
             from nanobot.agent.dream import run_dream
 
             result = await run_dream(agent, commit_prefix="dream: periodic memory consolidation")
+            if result.commit_sha:
+                logger.info("Dream commit: {}", result.commit_sha)
             if result.error:
-                logger.warning("Dream did not complete ({})", result.error)
-            elif not result.had_input:
+                return _system_job_failure(result.error)
+            if not result.had_input:
                 logger.info("Dream: nothing to process")
             else:
                 logger.info("Dream completed the pending history range")
-            if result.commit_sha:
-                logger.info("Dream commit: {}", result.commit_sha)
             return None
 
         if job.name == "heartbeat":
@@ -716,10 +718,7 @@ def _run_claimed_gateway(
                     message_tool.reset_suppress_delivery(suppress_token)
 
             if resp is not None and isinstance(resp.event, TurnFailureNotice):
-                return CronRunResult(
-                    run_id=f"{job.id}:{uuid4().hex}", response="",
-                    error=resp.event.failure_error_kind or resp.event.failure_kind,
-                )
+                return _system_job_failure(resp.event.failure_error_kind or resp.event.failure_kind)
             if not resp or not resp.content:
                 return
 

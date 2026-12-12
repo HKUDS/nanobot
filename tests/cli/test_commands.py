@@ -1583,7 +1583,8 @@ def test_heartbeat_task_detection_and_target_selection() -> None:
     assert target == ("websocket", "active")
 
 
-def test_heartbeat_empty_response_is_not_evaluated(monkeypatch, tmp_path: Path) -> None:
+def test_heartbeat_and_dream_record_failures_without_delivery(monkeypatch, tmp_path: Path) -> None:
+    from nanobot.agent.dream import DreamResult
     from nanobot.cron.service import CronService
 
     cases: list[tuple[TurnFailureNotice | None, str | None]] = [
@@ -1673,14 +1674,19 @@ def test_heartbeat_empty_response_is_not_evaluated(monkeypatch, tmp_path: Path) 
             result = runner.invoke(app, ["gateway", "--config", str(config_file)])
 
             assert isinstance(result.exception, _StopGatewayError), expected_error
-            assert asyncio.run(cron.run_job("heartbeat")), expected_error
+            dream = AsyncMock(return_value=DreamResult(error=expected_error))
+            mp.setattr("nanobot.agent.dream.run_dream", dream)
+            expected_status = "error" if expected_error else "ok"
+            for job_id in ("heartbeat", "dream"):
+                assert asyncio.run(cron.run_job(job_id)), job_id
+                job = CronService(cron.store_path).get_job(job_id)
+                assert job is not None
+                (run,) = job.state.run_history
+                assert run.status == job.state.last_status == expected_status, job_id
+                assert run.error == job.state.last_error == expected_error, job_id
             direct.assert_awaited_once()
+            dream.assert_awaited_once()
             bus.publish_outbound.assert_not_awaited()
-            job = cron.get_job("heartbeat")
-            assert job is not None
-            (run,) = job.state.run_history
-            assert run.status == ("error" if expected_error else "ok"), expected_error
-            assert run.error == expected_error
 
 
 # ---------------------------------------------------------------------------
