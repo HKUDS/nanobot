@@ -3,13 +3,45 @@ import type { SessionMention } from "./types";
 import { readAnchors, type AttachmentAnchor } from "./inline-attachments";
 import { isLocalAttachment, type LocalAttachment } from "../../../packages/client-events/attachments";
 
+export interface QuoteSource {
+  unit: string;
+  start: number;
+  end: number;
+}
+
+export interface DraftQuote {
+  text: string;
+  source?: QuoteSource;
+}
+
+// Existing drafts and queued prompts can contain plain text without a source.
+export type DraftQuotes = DraftQuote[] | string | null;
+
+export function quoteItems(value: DraftQuotes): DraftQuote[] {
+  return typeof value === "string" ? [{ text: value }] : value ?? [];
+}
+
+export function mergeDraftQuotes(first: DraftQuotes, next: DraftQuotes): DraftQuotes {
+  if (!first || !next || first === next) return first || next;
+  const items = quoteItems(first);
+  const added = quoteItems(next).filter(({ source }) => !source || !items.some(item =>
+    item.source?.unit === source.unit && item.source.start === source.start && item.source.end === source.end));
+  return added.length ? [...items, ...added] : first;
+}
+
+export function quoteText(value: DraftQuotes): string | null {
+  const items = quoteItems(value);
+  if (items.length < 2) return items[0]?.text.trim() || null;
+  return items.map(({ text }, index) => `[${index + 1}] ${text}`).join("\n\n");
+}
+
 /** Ordered attachments retain browser Files in memory and persist local references. */
 export interface ComposerDraft {
   text: string;
   attachments: Array<File | LocalAttachment>;
   anchors?: AttachmentAnchor[];
   sessionMentions: SessionMention[];
-  quotedContext: string | null;
+  quotedContext: DraftQuotes;
 }
 
 const STORAGE_PREFIX = "nanobot.composer-draft.v1.";
@@ -19,11 +51,21 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+export function isDraftQuotes(value: unknown): value is DraftQuotes {
+  if (value === null || typeof value === "string") return true;
+  return Array.isArray(value) && value.length > 0 && value.every((item: unknown) => {
+    if (!isRecord(item) || typeof item.text !== "string" || !item.text.trim()) return false;
+    const source = item.source;
+    return source === undefined || (isRecord(source) && typeof source.unit === "string"
+      && Number.isSafeInteger(source.start) && Number.isSafeInteger(source.end));
+  });
+}
+
 function readDraft(raw: string): ComposerDraft | undefined {
   if (raw.length > MAX_STORED_CHARS) return undefined;
   const value: unknown = JSON.parse(raw);
   if (!isRecord(value) || typeof value.text !== "string"
-    || (value.quotedContext !== null && typeof value.quotedContext !== "string")
+    || !isDraftQuotes(value.quotedContext)
     || !Array.isArray(value.sessionMentions)) return undefined;
   const sessionMentions = value.sessionMentions.flatMap((item: unknown): SessionMention[] => {
     if (!isRecord(item) || typeof item.name !== "string"

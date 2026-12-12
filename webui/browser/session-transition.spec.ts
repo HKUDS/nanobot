@@ -27,6 +27,37 @@ async function select(page: Page, topic: string) {
   await expect.poll(() => page.evaluate(() => document.documentElement.hasAttribute("data-session-transition"))).toBe(false);
 }
 
+test("collects passages in reading order without losing the draft or the source position", async ({ page }) => {
+  await installPreview(page);
+  await page.goto("/browser/fixture.html?case=session-transition");
+  const input = page.getByLabel("Message input");
+  const quotes = page.getByLabel("Quoted context");
+  const lines = page.locator("[data-assistant-selectable] p");
+  const pick = async (line: number, ask = false) => {
+    const passage = lines.nth(line);
+    await passage.click({ clickCount: 3 });
+    await page.getByRole("button", { name: ask ? "Ask about selection" : "Add quote and keep reading" }).click();
+  };
+  await input.fill("Compare these");
+  await pick(1);
+  await expect(input).not.toBeFocused();
+  await pick(1);
+  await pick(24, true);
+  await expect(input).toBeFocused();
+  await expect(quotes.getByRole("button", { name: /Remove quote/ })).toHaveCount(2);
+  await select(page, "cold");
+  await expect(quotes).toBeHidden();
+  await select(page, "plain");
+  await expect(input).toHaveValue("Compare these");
+  await quotes.getByRole("button", { name: /A long conversation/ }).first().click();
+  await expect(lines.nth(1)).toBeInViewport();
+  await expect.poll(() => page.evaluate(() => CSS.highlights.get("draft-quote")?.size)).toBe(2);
+  await page.getByRole("button", { name: "Remove quote 1" }).click();
+  await expect.poll(() => page.evaluate(() => CSS.highlights.get("draft-quote")?.size)).toBe(1);
+  await quotes.getByRole("button", { name: /A long conversation/ }).click();
+  await expect(lines.nth(24)).toBeInViewport();
+});
+
 test.describe("touch message search", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
   test("opens message navigation without a hardware keyboard", async ({ page }) => {

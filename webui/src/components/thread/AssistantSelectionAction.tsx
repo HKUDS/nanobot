@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { MessageCircleMore } from "@/icons";
+import { MessageCircleMore, Plus } from "@/icons";
+import { HoverHint } from "@/components/ui/tooltip";
+import type { QuoteSource } from "@/lib/composer-draft";
 import { useTranslation } from "react-i18next";
 
 import { useLiquidGlass } from "@/lib/liquid-glass";
@@ -8,8 +10,12 @@ import { cn } from "@/lib/utils";
 
 const MAX_QUOTED_CONTEXT_CHARS = 4_000;
 
+export type QuoteSelection = (text: string, source: QuoteSource, focus: boolean) => void;
+
 interface SelectionActionState {
   text: string;
+  range: Range;
+  selectable: HTMLElement;
   left: number;
   top: number;
   above: boolean;
@@ -18,7 +24,7 @@ interface SelectionActionState {
 
 interface AssistantSelectionActionProps {
   containerRef: RefObject<HTMLElement | null>;
-  onQuoteSelection?: (text: string) => void;
+  onQuoteSelection?: QuoteSelection;
 }
 
 function selectableAncestor(node: Node | null, container: HTMLElement): HTMLElement | null {
@@ -77,7 +83,7 @@ export function AssistantSelectionAction({
   const { t } = useTranslation();
   const [action, setAction] = useState<SelectionActionState | null>(null);
   const frameRef = useRef<number | null>(null);
-  const actionRef = useRef<HTMLButtonElement>(null);
+  const actionRef = useRef<HTMLDivElement>(null);
   useLiquidGlass(actionRef, { rim: "along", refract: true, enabled: action !== null });
 
   useLayoutEffect(() => {
@@ -143,7 +149,7 @@ export function AssistantSelectionAction({
         const viewportBottom = viewportTop + (viewport?.height ?? window.innerHeight);
         const above = rect.bottom + 52 > viewportBottom;
         setAction({
-          text,
+          text, range, selectable: start,
           left: rect.left + rect.width / 2,
           top: above ? rect.top - 8 : rect.bottom + 8,
           above,
@@ -183,7 +189,19 @@ export function AssistantSelectionAction({
 
   if (!action || typeof document === "undefined") return null;
 
-  const { ink } = action;
+  const { ink, selectable, range, text } = action;
+  const quote = (focus: boolean) => {
+    const unit = selectable.closest<HTMLElement>("[data-thread-display-unit]")?.dataset.threadDisplayUnit;
+    if (!unit) return;
+    const prefix = document.createRange();
+    prefix.selectNodeContents(selectable);
+    prefix.setEnd(range.startContainer, range.startOffset);
+    const start = prefix.toString().length;
+    const end = start + Math.min(range.toString().length, MAX_QUOTED_CONTEXT_CHARS);
+    onQuoteSelection?.(text, { unit, start, end }, focus);
+    window.getSelection()?.removeAllRanges();
+    setAction(null);
+  };
   return createPortal(<>
     {ink && createPortal(
       <svg aria-hidden="true" className="selection-ink pointer-events-none absolute inset-0 h-full w-full select-none fill-primary opacity-[0.15]">
@@ -199,25 +217,27 @@ export function AssistantSelectionAction({
         transform: action.above ? "translate(-50%, -100%)" : "translateX(-50%)",
       }}
     >
-      <button
+      <div
         ref={actionRef}
-        type="button"
         data-selection-follow-up="true"
         className={cn(
           "liquid-glass-capsule text-popover-foreground",
-          "inline-flex h-9 max-w-[calc(100vw-24px)] items-center gap-1.5 rounded-full ps-3 pe-4 text-[13px] font-medium leading-[1.25] transition-transform duration-150 motion-reduce:transition-none motion-safe:active:scale-[0.98]",
+          "inline-flex h-9 max-w-[calc(100vw-24px)] items-center rounded-full text-[13px] font-medium leading-[1.25]",
           "motion-safe:animate-in fade-in-0 zoom-in-95 slide-in-from-bottom-1 duration-150",
         )}
         onPointerDown={(event) => event.preventDefault()}
-        onClick={() => {
-          onQuoteSelection?.(action.text);
-          window.getSelection()?.removeAllRanges();
-          setAction(null);
-        }}
       >
-        <MessageCircleMore className="h-3.5 w-3.5" aria-hidden />
-        <span className="truncate">{t("message.askAboutSelection")}</span>
-      </button>
+        <button type="button" className="flex h-full min-w-0 items-center gap-1.5 rounded-s-full px-3 hover:bg-foreground/5" onClick={() => quote(true)}>
+          <MessageCircleMore className="size-3.5 shrink-0" aria-hidden />
+          <span className="truncate">{t("message.askAboutSelection")}</span>
+        </button>
+        <span className="h-4 w-px shrink-0 bg-foreground/15" />
+        <HoverHint content={t("message.addQuote")}>
+          <button type="button" aria-label={t("message.addQuote")} className="grid size-9 shrink-0 place-items-center rounded-e-full hover:bg-foreground/5" onClick={() => quote(false)}>
+            <Plus className="size-4" aria-hidden />
+          </button>
+        </HoverHint>
+      </div>
     </div>
   </>, document.body,
   );
