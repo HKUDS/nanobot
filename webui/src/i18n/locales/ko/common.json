@@ -761,6 +761,10 @@
       "title": "설정",
       "ariaLabel": "설정 섹션"
     },
+    "search": {
+      "trigger": "설정 검색",
+      "placeholder": "검색…"
+    },
     "nav": {
       "about": "정보",
       "capabilities": "기능",

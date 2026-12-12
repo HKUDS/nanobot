@@ -37,6 +37,8 @@ const LOCALIZED_SETTINGS_COPY_KEYS = [
   "settings.backToChat",
   "settings.sidebar.title",
   "settings.sidebar.ariaLabel",
+  "settings.search.trigger",
+  "settings.search.placeholder",
   "settings.nav.overview",
   "settings.nav.appearance",
   "settings.nav.models",

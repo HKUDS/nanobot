@@ -45,6 +45,7 @@ export function AboutSettingsView({ reportIssueUrl, versionCheck, starLink }: {
       <SettingsGroup>
         {links.map(({ key, icon: Icon, href }) => (
           <a key={key} href={href} target="_blank" rel="noopener noreferrer"
+            data-settings-target={`about:${key}`}
             className="group settings-list-row flex select-none items-center gap-3 text-[14px] settings-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <Icon className="h-4 w-4 text-muted-foreground" aria-hidden />
             <span className="flex-1">{t(`settings.about.${key}`)}</span>

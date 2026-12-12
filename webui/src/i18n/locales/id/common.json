@@ -761,6 +761,10 @@
       "title": "Pengaturan",
       "ariaLabel": "Bagian pengaturan"
     },
+    "search": {
+      "trigger": "Cari pengaturan",
+      "placeholder": "Cari…"
+    },
     "nav": {
       "about": "Tentang",
       "capabilities": "Fitur",

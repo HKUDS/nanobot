@@ -761,6 +761,10 @@
       "title": "Configurações",
       "ariaLabel": "Seções de configurações"
     },
+    "search": {
+      "trigger": "Buscar configurações",
+      "placeholder": "Buscar…"
+    },
     "nav": {
       "about": "Sobre",
       "capabilities": "Recursos",

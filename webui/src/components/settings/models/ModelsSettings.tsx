@@ -817,7 +817,7 @@ export function ModelsSettings({
 
   return (
     <div className="settings-stack">
-      <section>
+      <section data-settings-target="models:presets">
         <SettingsSectionTitle>{t("settings.models.presets")}</SettingsSectionTitle>
         {showMigration ? (
           <SettingsGroup>
@@ -885,6 +885,8 @@ export function ModelsSettings({
                         onDragStart={(event) => event.preventDefault()}
                         aria-label={ordered ? `${name}. ${t("settings.models.dragToReorder")}` : name}
                         data-testid={`model-call-order-row-${name}`}
+                        data-settings-target={`models:preset:${name}`}
+                        data-settings-highlight-host=""
                         onPointerDown={(event) => {
                           presetDrag.start(event, key);
                         }}
@@ -1019,6 +1021,8 @@ export function ModelsSettings({
           <SettingsGroup>
             <button
               type="button"
+              data-settings-target="models:new-preset"
+              data-settings-highlight-host=""
               disabled={callOrderBusy}
               aria-label={tx("settings.models.newPreset", "New preset")}
               onClick={(event) => openNewPreset(event.currentTarget)}
@@ -1058,6 +1062,7 @@ export function ModelsSettings({
               type="button"
               variant="link"
               size="sm"
+              data-settings-target="models:new-preset"
               className="mr-auto h-11 gap-2 text-[13px] font-normal text-muted-foreground hover:font-semibold hover:text-orange-700 hover:no-underline dark:hover:text-orange-400 sm:h-9"
               disabled={callOrderBusy}
               onClick={(event) => openNewPreset(event.currentTarget)}
@@ -1066,6 +1071,7 @@ export function ModelsSettings({
             </Button>
           ) : null}
           <Button type="button" variant="link" size="sm"
+            data-settings-target="models:providers"
             className="h-11 shrink-0 text-[13px] font-normal text-muted-foreground hover:font-semibold hover:text-orange-700 hover:no-underline dark:hover:text-orange-400 sm:h-9"
             onClick={(event) => onManageProviders(event.currentTarget)}>
             {t("settings.providers.manageProviders")}

@@ -107,7 +107,7 @@ type ThreadMotionCamera = Pick<
   | "navigateTo"
   | "observeScroll"
   | "reset"
->;
+> & Partial<Pick<ThreadCameraController, "consumeNavigationScroll">>;
 
 interface ThreadMotionCoordinatorOptions {
   camera: ThreadMotionCamera;
@@ -228,6 +228,7 @@ export class ThreadMotionCoordinator {
   }
 
   handleUserScrollIntent(canScroll: boolean, towardLatest = false): void {
+    this.camera.consumeNavigationScroll?.();
     if (this.mode === "browsing-history" && towardLatest && !canScroll) {
       this.transitionToAutoFollow(false);
       return;
@@ -312,6 +313,7 @@ export class ThreadMotionCoordinator {
 
   observeScroll(nearLiveTail: boolean): ThreadScrollOwner {
     this.observeUserScroll();
+    const navigationScroll = this.camera.consumeNavigationScroll?.() ?? false;
     switch (this.mode) {
       case "navigating-latest":
         if (!this.camera.isFollowing()) {
@@ -333,6 +335,7 @@ export class ThreadMotionCoordinator {
         }
         return "navigation";
       case "browsing-history":
+        if (navigationScroll) return "navigation";
         if (!nearLiveTail) {
           this.resumeFollowArmed = false;
           return "user";

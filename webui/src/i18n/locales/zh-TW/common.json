@@ -761,6 +761,10 @@
       "title": "設定",
       "ariaLabel": "設定區段"
     },
+    "search": {
+      "trigger": "搜尋設定",
+      "placeholder": "搜尋…"
+    },
     "nav": {
       "about": "關於",
       "capabilities": "功能",

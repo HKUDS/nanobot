@@ -138,6 +138,16 @@ describe("ThreadCameraController", () => {
     expect(preempted.viewport.scrollTop).toBe(readingTop);
     expect(preempted.frames).toHaveLength(0);
     expect(preempted.camera.observeScroll()).toBe(-20);
+    expect(preempted.camera.consumeNavigationScroll()).toBe(false);
+
+    const settled = cameraHarness();
+    settled.viewport.scrollTop = 1_200;
+    settled.camera.navigateTo(0);
+    settled.advance(250);
+    expect(settled.viewport.scrollTop).toBe(0);
+    expect(settled.camera.observeScroll()).toBe(0);
+    expect(settled.camera.consumeNavigationScroll()).toBe(true);
+    expect(settled.camera.consumeNavigationScroll()).toBe(false);
   });
 
   it("settles quantized subpixel tails and preserves continuity with shorter reduced-motion navigation", () => {

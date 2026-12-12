@@ -76,6 +76,7 @@ export function webSearchDraftState(settings: SettingsPayload, form: WebSearchSe
 
 export function WebSettings({
   embedded = false,
+  advancedOpenSignal,
   editCompletion,
   error,
   enabled = true,
@@ -100,6 +101,7 @@ export function WebSettings({
   children,
 }: {
   embedded?: boolean;
+  advancedOpenSignal?: number;
   editCompletion?: EditCompletion;
   error?: string;
   enabled?: boolean;
@@ -164,7 +166,7 @@ export function WebSettings({
         </div>
         <SettingsGroup>
           <div hidden={!embedded && !enabled} className="space-y-1">
-          <SettingsRow title={t("settings.byok.webSearch.provider")}>
+          <SettingsRow targetId="web:provider" title={t("settings.byok.webSearch.provider")}>
             <ProviderPicker
               providers={settings.web_search.providers}
               value={form.provider}
@@ -176,11 +178,12 @@ export function WebSettings({
 
           <BlurMorph contentKey={credentialKind} variant="block">
             {credentialKind === "none" ? (
-              <SettingsRow title={t("settings.byok.webSearch.credentials")}>
+              <SettingsRow targetId="web:credentials" title={t("settings.byok.webSearch.credentials")}>
                 <StatusPill tone="success">{t("settings.byok.webSearch.noCredentialRequired")}</StatusPill>
               </SettingsRow>
             ) : credentialKind === "api_key" ? (
               <SettingsRow
+                targetId="web:credentials"
                 title={t("settings.byok.apiKey")}
                 description={t("settings.byok.webSearch.apiKeyHelp")}
               >
@@ -191,6 +194,7 @@ export function WebSettings({
               </SettingsRow>
             ) : credentialKind === "base_url" ? (
               <SettingsRow
+                targetId="web:credentials"
                 title={t("settings.byok.webSearch.baseUrl")}
                 description={t("settings.byok.webSearch.baseUrlHelp")}
               >
@@ -205,8 +209,8 @@ export function WebSettings({
               </SettingsRow>
             ) : null}
           </BlurMorph>
-          <SettingsAdvancedOptions>
-          <SettingsRow title={tx("settings.rows.maxResults", "Max results")}>
+          <SettingsAdvancedOptions openSignal={advancedOpenSignal}>
+          <SettingsRow targetId="web:max-results" title={tx("settings.rows.maxResults", "Max results")}>
             <NumberInput
               value={form.maxResults ?? settings.web_search.max_results}
               min={1}
@@ -214,7 +218,7 @@ export function WebSettings({
               onChange={(maxResults) => onChangeForm((prev) => ({ ...prev, maxResults }))}
             />
           </SettingsRow>
-          <SettingsRow title={tx("settings.rows.timeout", "Timeout")}>
+          <SettingsRow targetId="web:timeout" title={tx("settings.rows.timeout", "Timeout")}>
             <NumberInput
               value={form.timeout ?? settings.web_search.timeout}
               min={1}
@@ -224,6 +228,7 @@ export function WebSettings({
             />
           </SettingsRow>
           <SettingsRow
+            targetId="web:jina-reader"
             title={tx("settings.rows.jinaReader", "Jina reader")}
             description={tx("settings.help.jinaReader", "Use Jina Reader to read web pages when available.")}
           >

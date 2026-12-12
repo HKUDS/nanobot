@@ -761,6 +761,10 @@
       "title": "Settings",
       "ariaLabel": "Settings sections"
     },
+    "search": {
+      "trigger": "Search settings",
+      "placeholder": "Search…"
+    },
     "nav": {
       "about": "About",
       "capabilities": "Capabilities",

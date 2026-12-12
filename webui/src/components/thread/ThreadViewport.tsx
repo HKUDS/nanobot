@@ -711,7 +711,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
 
   const maybeLoadEarlierFromScroll = useCallback(() => {
     const el = scrollRef.current;
-    if (!el || !hasMessages || pendingConversationScrollRef.current) return;
+    if (!el || !hasMessages || pendingConversationScrollRef.current || pendingPromptJumpRef.current) return;
     if (!threadMotionRef.current?.isBrowsingHistory()) return;
     if (el.scrollTop > historyPrefetchDistance(el)) return;
     if (hiddenMessageCount <= 0 && (historyInputRef.current === "touch" || el.scrollTop > 1)) return;
@@ -1123,7 +1123,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     const atHistoryBoundary = () => {
       const deps = scrollEffectDepsRef.current;
       return el.scrollTop <= 1 && deps.messageCount > 0 && deps.conversationReady
-        && !pendingConversationScrollRef.current;
+        && !pendingConversationScrollRef.current && !pendingPromptJumpRef.current;
     };
     const canLoadAtTop = () => {
       const deps = scrollEffectDepsRef.current;

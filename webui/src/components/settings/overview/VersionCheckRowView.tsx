@@ -62,7 +62,7 @@ export function VersionCheckRowView({
 
   return (
     <SettingsGroup>
-      <SettingsRow title={<>
+      <SettingsRow targetId="about:version" title={<>
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 leading-5">
           <span className="shrink-0">{t("settings.about.version")}</span>
           <span className="inline-flex flex-wrap items-center gap-x-1.5 text-[13px] font-normal leading-5 tabular-nums text-muted-foreground">
@@ -130,7 +130,7 @@ export function VersionCheckRowView({
         </BlurMorph>
       </SettingsRow>
       {releaseStatus && onChangeChannel && <div>
-        <SettingsRow title={<>
+        <SettingsRow targetId="about:preview-channel" title={<>
           <HoverHint content={previewHint}>
             <label htmlFor={previewToggle} className="cursor-pointer">{t("updates.channel.receivePreview")}</label>
           </HoverHint>

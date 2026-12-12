@@ -761,6 +761,10 @@
       "title": "設定",
       "ariaLabel": "設定セクション"
     },
+    "search": {
+      "trigger": "設定を検索",
+      "placeholder": "検索…"
+    },
     "nav": {
       "about": "nanobot について",
       "capabilities": "機能",

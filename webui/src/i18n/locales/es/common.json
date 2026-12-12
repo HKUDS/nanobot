@@ -761,6 +761,10 @@
       "title": "Ajustes",
       "ariaLabel": "Secciones de ajustes"
     },
+    "search": {
+      "trigger": "Buscar ajustes",
+      "placeholder": "Buscar…"
+    },
     "nav": {
       "about": "Acerca de",
       "capabilities": "Funciones",

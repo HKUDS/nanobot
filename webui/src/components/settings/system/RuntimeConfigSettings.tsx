@@ -252,7 +252,7 @@ export function useRuntimeConfigSettings(
 export type RuntimeConfigController = ReturnType<typeof useRuntimeConfigSettings>;
 
 export function RuntimeConfigSettings({
-  page, settings, state, client, sandboxSupported = false, onRestart, isRestarting, remoteBrowserAccess, children, focusTarget,
+  page, settings, state, client, sandboxSupported = false, onRestart, isRestarting, remoteBrowserAccess, children, focusTarget, advancedOpenSignal,
 }: {
   page: RuntimeConfigPage;
   settings: SettingsPayload;
@@ -260,6 +260,7 @@ export function RuntimeConfigSettings({
   client?: NanobotClient;
   sandboxSupported?: boolean;
   focusTarget?: SettingsFocusTarget;
+  advancedOpenSignal?: number;
   onRestart?: () => void;
   isRestarting: boolean;
   remoteBrowserAccess: boolean;
@@ -330,7 +331,7 @@ export function RuntimeConfigSettings({
                     // Keep a configured preset visible if it is no longer available.
                     if (field.kind === "preset" && current && !options.includes(String(current))) options.push(String(current));
                     if (field.path === "network.proxy") return (
-                      <div key={field.path} className="px-4 py-4 sm:px-5">
+                      <div key={field.path} data-settings-highlight-host="" className="px-4 py-4 sm:px-5">
                         <span id={`${id}-help`} className="sr-only">{help}</span>
                         <SharedProxyEditor value={String(current)} addressProps={common}
                           disabled={locked || state.saving !== null}
@@ -391,7 +392,7 @@ export function RuntimeConfigSettings({
           </section>
         );
         return sandbox ? <SandboxSettings key={group.id} settings={settings} state={state}
-          focusTarget={focusTarget}
+          focusTarget={focusTarget} advancedOpenSignal={advancedOpenSignal}
           client={client!} isRestarting={isRestarting}>{section}</SandboxSettings> : section;
       })}
     </div>

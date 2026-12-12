@@ -761,6 +761,10 @@
       "title": "Cài đặt",
       "ariaLabel": "Mục cài đặt"
     },
+    "search": {
+      "trigger": "Tìm cài đặt",
+      "placeholder": "Tìm kiếm…"
+    },
     "nav": {
       "about": "Giới thiệu",
       "capabilities": "Tính năng",

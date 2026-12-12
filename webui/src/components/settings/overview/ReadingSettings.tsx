@@ -52,7 +52,7 @@ export function ReadingSettings({ preferences, onChange }: {
     return true;
   };
 
-  return <div className="appearance-reading-card">
+  return <div className="appearance-reading-card" data-settings-target="appearance:reading-size">
     <div className="appearance-reading-controls">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="text-control-label" id={`${id}-label`}>

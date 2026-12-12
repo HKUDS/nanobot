@@ -761,6 +761,10 @@
       "title": "设置",
       "ariaLabel": "设置分区"
     },
+    "search": {
+      "trigger": "搜索设置",
+      "placeholder": "搜索…"
+    },
     "nav": {
       "about": "关于",
       "capabilities": "功能",

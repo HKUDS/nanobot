@@ -730,28 +730,32 @@ test("keeps pinned liquid glass above underlying pane text throughout session an
   await expect.poll(() => page.evaluate(() => document.documentElement.hasAttribute("data-shell-transition"))).toBe(false);
 
   await page.evaluate(() => {
+    const start = document.startViewTransition.bind(document);
     (window as unknown as Record<string, unknown>).__shellReady = new Promise<{
       animationName: string;
       viewTransitionName: string;
       opacity: number;
     }>((resolve) => {
-      document.addEventListener("animationstart", function onStart(event) {
-        const el = event.target;
-        if (!(el instanceof HTMLElement) || !el.matches("[data-workspace-stage]")) return;
-        document.removeEventListener("animationstart", onStart);
-        for (const anim of el.getAnimations()) {
-          anim.pause();
-          anim.currentTime = 150;
-        }
-        requestAnimationFrame(() => {
-          const style = getComputedStyle(el);
-          resolve({
-            animationName: style.animationName,
-            viewTransitionName: style.viewTransitionName,
-            opacity: Number(style.opacity),
+      document.startViewTransition = (cb) => {
+        const vt = start(cb);
+        document.startViewTransition = start;
+        void vt.ready.then(() => {
+          const el = document.querySelector<HTMLElement>("[data-workspace-stage]")!;
+          for (const anim of el.getAnimations()) {
+            anim.pause();
+            anim.currentTime = 150;
+          }
+          requestAnimationFrame(() => {
+            const style = getComputedStyle(el);
+            resolve({
+              animationName: style.animationName,
+              viewTransitionName: style.viewTransitionName,
+              opacity: Number(style.opacity),
+            });
           });
         });
-      });
+        return vt;
+      };
     });
   });
 

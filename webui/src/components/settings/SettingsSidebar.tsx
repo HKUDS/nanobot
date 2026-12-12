@@ -26,6 +26,11 @@ import {
   SidebarSelectionHighlight,
 } from "@/components/SidebarSelectionHighlight";
 import { isCapabilitySection, type SettingsSectionKey } from "@/components/settings/contracts";
+import { SettingsSidebarSearch } from "@/components/settings/SettingsSidebarSearch";
+import type {
+  SettingsSearchDestination,
+  SettingsSearchItem,
+} from "@/components/settings/settings-search-index";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -63,6 +68,9 @@ interface SettingsSidebarProps {
   activeSection: SettingsSectionKey;
   onSelectSection: (section: SettingsSectionKey) => void;
   onBackToChat: () => void;
+  searchItems?: readonly SettingsSearchItem[];
+  onSelectSearchDestination?: (destination: SettingsSearchDestination) => void;
+  onSearchEnglishLoaded?: () => void;
   onLogout?: () => void;
   onStopInstance?: (trigger: HTMLButtonElement) => void;
   stopDisabled?: boolean;
@@ -80,6 +88,9 @@ export function SettingsSidebar(props: SettingsSidebarProps) {
     activeSection,
     onSelectSection,
     onBackToChat,
+    searchItems,
+    onSelectSearchDestination,
+    onSearchEnglishLoaded,
     onLogout,
     onStopInstance,
     stopDisabled,
@@ -117,18 +128,29 @@ export function SettingsSidebar(props: SettingsSidebarProps) {
         hostChromeInset ? "pt-10 lg:pt-[4.75rem]" : "pt-4 lg:pt-10",
       )}
     >
-      {!hideBackButton ? (
-        <button
-          type="button"
-          onClick={onBackToChat}
-          aria-label={t("settings.backToChat")}
-          className={cn(
-            "touch-target mb-2 inline-flex h-9 w-9 items-center justify-center rounded-xl text-ui text-sidebar-content transition-colors duration-150 motion-reduce:transition-none focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-ring hover:text-foreground lg:mb-3",
-            hostChromeInset && "-ml-1",
-          )}
-        >
-          <ChevronLeft className="h-4 w-4" aria-hidden />
-        </button>
+      {!hideBackButton || (searchItems && onSelectSearchDestination) ? (
+        <div className="mb-2 flex items-center gap-1 lg:mb-2.5">
+          {!hideBackButton ? (
+            <button
+              type="button"
+              onClick={onBackToChat}
+              aria-label={t("settings.backToChat")}
+              className={cn(
+                "touch-target inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-ui text-sidebar-content transition-colors duration-150 motion-reduce:transition-none focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-ring hover:text-foreground",
+                hostChromeInset && "-ml-1",
+              )}
+            >
+              <ChevronLeft className="h-4 w-4" aria-hidden />
+            </button>
+          ) : null}
+          {searchItems && onSelectSearchDestination ? (
+            <SettingsSidebarSearch
+              items={searchItems}
+              onSelect={onSelectSearchDestination}
+              onEnglishLoaded={onSearchEnglishLoaded}
+            />
+          ) : null}
+        </div>
       ) : null}
 
       <nav
@@ -217,6 +239,9 @@ function MobileSettingsNavigation({
   restartLabel,
   onSelectSection,
   onBackToChat,
+  searchItems,
+  onSelectSearchDestination,
+  onSearchEnglishLoaded,
   onLogout,
   onStopInstance,
   stopDisabled,
@@ -256,7 +281,14 @@ function MobileSettingsNavigation({
     <aside className={cn("shrink-0 bg-settings-canvas",
       hostChromeInset ? "pt-10" : "pt-[env(safe-area-inset-top)]")}
     >
-      <div className="grid h-11 grid-cols-[2.25rem_minmax(0,1fr)_2.25rem] items-center px-3">
+      <div
+        className={cn(
+          "grid h-11 items-center px-3",
+          searchItems && onSelectSearchDestination && !hideHostSwitcher && hostNavigation
+            ? "grid-cols-[4.75rem_minmax(0,1fr)_4.75rem]"
+            : "grid-cols-[2.25rem_minmax(0,1fr)_2.25rem]",
+        )}
+      >
         {!hideBackButton ? (
           <Button size="icon" type="button" variant="ghost" onClick={onBackToChat}
             aria-label={t("settings.backToChat")}
@@ -322,7 +354,17 @@ function MobileSettingsNavigation({
             ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
-        {!hideHostSwitcher && hostNavigation && <HostSwitcher collapsed />}
+        <div className="flex items-center justify-end gap-1">
+          {searchItems && onSelectSearchDestination ? (
+            <SettingsSidebarSearch
+              mobile
+              items={searchItems}
+              onSelect={onSelectSearchDestination}
+              onEnglishLoaded={onSearchEnglishLoaded}
+            />
+          ) : null}
+          {!hideHostSwitcher && hostNavigation && <HostSwitcher collapsed />}
+        </div>
       </div>
       {onRestart && (restartPending || isRestarting) ? (
         <div className="flex min-h-11 items-center justify-between gap-2 px-4 pb-1">

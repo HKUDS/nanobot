@@ -761,6 +761,10 @@
       "title": "הגדרות",
       "ariaLabel": "קטגוריות הגדרות"
     },
+    "search": {
+      "trigger": "חיפוש בהגדרות",
+      "placeholder": "חיפוש…"
+    },
     "nav": {
       "about": "אודות",
       "capabilities": "יכולות",
