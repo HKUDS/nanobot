@@ -1073,3 +1073,36 @@ async def test_real_task_process_cleanup_preserves_sibling_parent_and_work_produ
         assert script.exists()
         assert (case_dir / "one-output.txt").read_text() == "one"
         assert (case_dir / "two-output.txt").read_text() == "two"
+
+
+@pytest.mark.asyncio
+async def test_send_to_persisted_running_task_absent_from_memory_raises_control_error(tmp_path):
+    from nanobot.agent.subagent import SubagentControlError
+
+    sessions = SessionManager(tmp_path)
+    await sessions.state.get("owner")
+    sm1, _, ctx = setup(tmp_path, session_manager=sessions)
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def hold(_spec):
+        started.set()
+        await release.wait()
+        return AgentRunResult(messages=[], final_content="done")
+
+    sm1.runner.run = hold
+    sm2, _, _ = setup(tmp_path, session_manager=sessions)
+    try:
+        task_id = await spawn(sm1, ctx, "persisted task")
+        await asyncio.wait_for(started.wait(), timeout=2)
+
+        with pytest.raises(SubagentControlError, match="not accepting messages"):
+            await sm2.send(task_id, "owner", "hello")
+        tool_result = await control(sm2, ctx, task_id, "send", "hello")
+        assert is_tool_error_result(tool_result)
+        assert "not accepting messages" in str(tool_result)
+    finally:
+        release.set()
+        await sm1.close()
+        await sm2.close()
+        await sessions.state.aclose()

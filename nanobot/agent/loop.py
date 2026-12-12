@@ -816,7 +816,10 @@ class AgentLoop:
         # A shell command may run for up to the configured exec timeout. Keep
         # the inbound consumer responsive when it runs beside an active turn.
         if msg.metadata.get(INBOUND_META_USER_SHELL) is True:
-            self.schedule_background(dispatch_and_publish())
+            self.bus.admission.check()
+            task = asyncio.create_task(dispatch_and_publish(), name=f"user-shell:{msg.session_key}")
+            self._track_active_task(msg.session_key, task)
+            task.add_done_callback(self._log_active_task_exception)
             return
         await dispatch_and_publish()
 
@@ -834,6 +837,17 @@ class AgentLoop:
         tasks.discard(task)
         if not tasks and self._active_tasks.get(key) is tasks:
             self._active_tasks.pop(key, None)
+
+    @staticmethod
+    def _log_active_task_exception(task: asyncio.Task[Any]) -> None:
+        if task.cancelled():
+            return
+        exception = task.exception()
+        if exception is not None:
+            logger.opt(exception=exception).error(
+                "Active task '{}' failed",
+                task.get_name(),
+            )
 
     @staticmethod
     def _request_worker_cancellation(tasks: Iterable[asyncio.Task[Any]]) -> int:
@@ -1357,7 +1371,10 @@ class AgentLoop:
                         logger.warning("Session input rejected for {}: {}", key, exc)
                         if msg.is_user_input:
                             delivery = self.turn_delivery_factory.unrouted(msg, key)
-                            await delivery.fail(publish_completion=key not in self._pending_queues)
+                            try:
+                                await delivery.fail(publish_completion=key not in self._pending_queues)
+                            finally:
+                                await delivery.idle()
         finally:
             await self.aclose()
 
@@ -1371,6 +1388,8 @@ class AgentLoop:
             msg.require_existing_session
             and await self.sessions.state.read_metadata(key) is None
         ):
+            if msg.is_user_input:
+                await self.turn_delivery_factory.unrouted(msg, key).idle()
             return
         if msg.is_user_input:
             await self.runtime_event_publisher.user_input_accepted(msg, key)
@@ -1511,6 +1530,8 @@ class AgentLoop:
             if item.channel != "system" and self.commands.requires_session_queue(command_text(item)):
                 delivery = self.turn_delivery_factory.unrouted(item, session_key)
                 await delivery.complete(None, publish_completion=True)
+            elif item.channel != "system" and not self._automation_turns.owns_turn(item):
+                await self.turn_delivery_factory.unrouted(item, session_key).idle()
 
     async def _dispatch_one(
         self,
@@ -1532,7 +1553,6 @@ class AgentLoop:
 
         delivery = self.turn_delivery_factory.unrouted(msg, session_key)
         processing = False
-        skip_idle = False
         try:
             async with AsyncExitStack() as execution:
                 try:
@@ -1556,7 +1576,6 @@ class AgentLoop:
                     if msg.session_generation is not None and (
                         session is None or session.generation != msg.session_generation
                     ):
-                        skip_idle = True
                         self._automation_turns.complete(
                             msg,
                             error=AutomationTurnError("required session generation was replaced"),
@@ -1608,8 +1627,6 @@ class AgentLoop:
                     try:
                         session = await self.sessions.state.read_replay(session_key)
                         if session is None or (generation is not None and session.generation != generation):
-                            self.runtime_event_publisher.clear_turn(session_key, run_id=delivery.run_id)
-                            skip_idle = True
                             raise exc
                         restore_runtime_checkpoint(session)
                         await self.sessions.state.finish_turn(session)
@@ -1617,8 +1634,6 @@ class AgentLoop:
                     except SessionConflictError:
                         current = await self.sessions.state.read_header(session_key)
                         if current is None or (generation is not None and current.generation != generation):
-                            self.runtime_event_publisher.clear_turn(session_key, run_id=delivery.run_id)
-                            skip_idle = True
                             raise asyncio.CancelledError() from None
                         logger.opt(exception=log_content).debug(
                             "Could not finalize cancelled turn for session {}", session_key,
@@ -1636,8 +1651,6 @@ class AgentLoop:
                             current = await self.sessions.state.read_header(session_key)
                             generation = delivery.delivery_message.session_generation
                             if current is None or (generation is not None and current.generation != generation):
-                                self.runtime_event_publisher.clear_turn(session_key, run_id=delivery.run_id)
-                                skip_idle = True
                                 return
                         logger.opt(exception=log_content).error(
                             "Error processing message for session {}", session_key,
@@ -1647,7 +1660,9 @@ class AgentLoop:
                         # A deleted session or failed notice delivery must not strand the automation caller.
                         self._automation_turns.complete(msg, error=exc)
                 finally:
-                    if (processing or delivery.completed) and not skip_idle:
+                    if processing or delivery.completed or (
+                        msg.channel != "system" and not self._automation_turns.owns_turn(msg)
+                    ):
                         await delivery.idle()
         finally:
             if (
@@ -1704,6 +1719,13 @@ class AgentLoop:
                 self._background_tasks.difference_update(tasks)
         except BaseException as exc:
             errors.append(exc)
+            remaining = tuple(task for task in self._background_tasks if not task.done())
+            if remaining:
+                self._request_worker_cancellation(remaining)
+                try:
+                    await asyncio.gather(*remaining, return_exceptions=True)
+                except BaseException as cancel_exc:
+                    errors.append(cancel_exc)
         finally:
             self._background_tasks.clear()
 

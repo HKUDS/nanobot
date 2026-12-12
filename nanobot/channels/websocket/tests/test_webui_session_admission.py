@@ -27,6 +27,7 @@ from nanobot.session.webui_turns import (
     WebuiTurnCoordinator,
     WebuiTurnRoutePolicy,
     clear_websocket_turns,
+    latest_live_websocket_turn,
     register_queued_websocket_turn_if_idle,
 )
 from nanobot.triggers.local_store import LocalTriggerStore
@@ -783,3 +784,147 @@ async def test_shared_channel_tool_round_does_not_inject_other_channel_and_locks
         f"Reply: {web_text}": ("websocket", alias),
         f"Reply: {external_text}": ("telegram", _TELEGRAM_CHAT),
     }
+
+
+async def test_cancelled_and_rejected_webui_turns_retire_active_turn_owner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 1. /stop before processing=True (waiting on session lock) retires queued owner.
+    async with _open_runtime(tmp_path / "stop-before-processing") as runtime:
+        chat_id = "pre-processing-stop"
+        key = webui_session_key(chat_id)
+        with WebuiTurnCoordinator(runtime.bus, runtime.sessions).connected():
+            msg = await runtime.message(chat_id, "hello", turn_id="turn-lock")
+            assert latest_live_websocket_turn(chat_id) is not None
+            lock = runtime.loop._get_session_lock(key)
+            await lock.acquire()
+            try:
+                await runtime.loop._dispatch_inbound(msg)
+                async with asyncio.timeout(3):
+                    while key not in runtime.loop._pending_queues or not runtime.loop._pending_queues[key].empty():
+                        await asyncio.sleep(0)
+                stop = await runtime.message(chat_id, "/stop")
+                await runtime.loop._dispatch_inbound(stop)
+            finally:
+                lock.release()
+            await runtime.deliver_outbound()
+            assert latest_live_websocket_turn(chat_id) is None
+            owner = register_queued_websocket_turn_if_idle(chat_id, "next-turn")
+            assert owner is not None
+            clear_websocket_turns(chat_id)
+
+    # 2. Stale session_generation mismatch retires queued owner without sending idle to replaced session.
+    async with _open_runtime(tmp_path / "stale-generation") as runtime:
+        chat_id = "stale-gen"
+        key = webui_session_key(chat_id)
+        await runtime.frame("attach", chat_id)
+        runtime.connection.sent.clear()
+        with WebuiTurnCoordinator(runtime.bus, runtime.sessions).connected():
+            msg = await runtime.message(chat_id, "queued before reset", turn_id="turn-old-gen")
+            assert latest_live_websocket_turn(chat_id) is not None
+            await runtime.sessions.state.reset(key)
+            await runtime.execute(msg)
+            await runtime.deliver_outbound()
+            assert latest_live_websocket_turn(chat_id) is None
+            assert not any(
+                frame.get("event") == "goal_status" and frame.get("status") == "idle"
+                for frame in runtime.connection.sent
+            )
+            owner = register_queued_websocket_turn_if_idle(chat_id, "next-after-reset")
+            assert owner is not None
+            clear_websocket_turns(chat_id)
+
+    # 3. Worker cancelled before popping queued WebUI message (_cancel_pending_messages) retires owner.
+    async with _open_runtime(tmp_path / "cancel-queued-before-pop") as runtime:
+        chat_id = "queued-cancel"
+        key = webui_session_key(chat_id)
+        with WebuiTurnCoordinator(runtime.bus, runtime.sessions).connected():
+            msg = await runtime.message(chat_id, "never popped", turn_id="turn-queued")
+            assert latest_live_websocket_turn(chat_id) is not None
+            await runtime.loop._enqueue_session_message(msg)
+            await runtime.loop._cancel_active_tasks(key)
+            await runtime.deliver_outbound()
+            assert latest_live_websocket_turn(chat_id) is None
+            owner = register_queued_websocket_turn_if_idle(chat_id, "next-after-cancel")
+            assert owner is not None
+            clear_websocket_turns(chat_id)
+
+    # 4. Missing require_existing_session (deleted channel alias) drops message in _dispatch_inbound and retires owner.
+    async with _open_runtime(tmp_path / "missing-required-session") as runtime:
+        existing = await runtime.sessions.state.get(_TOPIC)
+        existing.add_message("user", "Earlier message")
+        await runtime.sessions.state.finish_turn(existing)
+        alias = channel_session_chat_id(_TOPIC)
+        assert alias is not None
+        with WebuiTurnCoordinator(runtime.bus, runtime.sessions).connected():
+            msg = await runtime.message(alias, "after channel delete", turn_id="turn-deleted-alias")
+            assert msg.require_existing_session is True
+            assert latest_live_websocket_turn(alias) is not None
+            assert await runtime.sessions.state.delete(_TOPIC)
+            await runtime.loop._dispatch_inbound(msg)
+            await runtime.deliver_outbound()
+            assert latest_live_websocket_turn(alias) is None
+            owner = register_queued_websocket_turn_if_idle(alias, "next-after-delete")
+            assert owner is not None
+            clear_websocket_turns(alias)
+
+    # 5. Mid-turn SessionConflictError on deleted session retires owner without leaking.
+    async with _open_runtime(tmp_path / "mid-turn-conflict") as runtime:
+        chat_id = "conflict-chat"
+        key = webui_session_key(chat_id)
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def slow_chat(*_args, **_kwargs):
+            started.set()
+            await release.wait()
+            return LLMResponse(content="too late", finish_reason="stop")
+
+        with monkeypatch.context() as mp:
+            mp.setattr(runtime.provider, "chat", slow_chat)
+            with WebuiTurnCoordinator(runtime.bus, runtime.sessions).connected():
+                msg = await runtime.message(chat_id, "mid-turn", turn_id="turn-conflict")
+                assert latest_live_websocket_turn(chat_id) is not None
+                task = asyncio.create_task(runtime.execute(msg))
+                try:
+                    await asyncio.wait_for(started.wait(), timeout=3)
+                    assert await runtime.sessions.state.delete(key)
+                    release.set()
+                    await asyncio.wait_for(task, timeout=3)
+                finally:
+                    release.set()
+                    await asyncio.gather(task, return_exceptions=True)
+                await runtime.deliver_outbound()
+                assert latest_live_websocket_turn(chat_id) is None
+                owner = register_queued_websocket_turn_if_idle(chat_id, "next-after-conflict")
+                assert owner is not None
+                clear_websocket_turns(chat_id)
+
+    # 6. Rejection in run() on stale SessionConflictError retires owner without leaking.
+    async with _open_runtime(tmp_path / "run-rejection-conflict") as runtime:
+        from nanobot.session.sqlite_store import SessionConflictError
+
+        chat_id = "run-reject"
+        key = webui_session_key(chat_id)
+        with WebuiTurnCoordinator(runtime.bus, runtime.sessions).connected():
+            msg = await runtime.message(chat_id, "rejected", turn_id="turn-reject")
+            assert latest_live_websocket_turn(chat_id) is not None
+            await runtime.sessions.state.reset(key)
+            with monkeypatch.context() as mp:
+                async def fail_dispatch(_msg):
+                    raise SessionConflictError("stale session")
+
+                mp.setattr(runtime.loop, "_dispatch_inbound", fail_dispatch)
+                runner = asyncio.create_task(runtime.loop.run())
+                try:
+                    await runtime.bus.publish_inbound(msg)
+                    async with asyncio.timeout(3):
+                        while runtime.bus.inbound_size or not runtime.bus.outbound_size:
+                            await asyncio.sleep(0.01)
+                finally:
+                    runtime.loop.stop()
+                    await asyncio.wait_for(runner, timeout=5)
+            await runtime.deliver_outbound()
+            assert latest_live_websocket_turn(chat_id) is None
+            owner = register_queued_websocket_turn_if_idle(chat_id, "next-after-reject")
+            assert owner is not None
+            clear_websocket_turns(chat_id)

@@ -103,6 +103,7 @@ class _SubagentTask:
     workspace_scope: WorkspaceScope | None = None
     announce: bool = True
     begun: bool = False
+    cancellable: bool = False
     suppress_notice: bool = False
     inbox: list[tuple[str, str]] = field(default_factory=list)
     outcome: _SubagentOutcome | None = None
@@ -308,7 +309,10 @@ class SubagentManager:
         self._publish_status(status)
 
     def _publish_status(self, status: SubagentStatus) -> None:
-        origin = self._tasks[status.task_id].origin
+        record = self._tasks.get(status.task_id)
+        if record is None:
+            return
+        origin = record.origin
         self.bus.publish_nowait(SubagentTaskChanged(
             context=RuntimeEventContext(
                 channel=origin["channel"], chat_id=origin["chat_id"], session_key=status.owner,
@@ -404,7 +408,9 @@ class SubagentManager:
             raise SubagentControlError("task is not accepting messages")
         if not message or not message.strip() or len(message.encode("utf-8")) > self.MAX_MESSAGE_BYTES:
             raise SubagentControlError("message must contain text and be at most 8192 UTF-8 bytes")
-        record = self._tasks[task_id]
+        record = self._tasks.get(task_id)
+        if record is None:
+            raise SubagentControlError("task is not accepting messages")
         if len(record.inbox) >= self.MAX_INBOX or len(status.receipts) >= self.MAX_MESSAGES:
             raise SubagentControlError("task message capacity reached")
         message_id = str(uuid.uuid4())
@@ -429,15 +435,23 @@ class SubagentManager:
         task_id = record.status.task_id
         task = self._running_tasks.get(task_id)
         if record.decide(_SubagentOutcome("cancelled", "Task cancelled.", "cancelled")):
-            await self._save_status(record.status)
-            if task is not None and record.begun and not task.done():
+            if task is not None and record.cancellable and not task.done():
                 task.cancel()
+            await self._save_status(record.status)
         if record.status.finished_at is None:
             self._start_cleanup(record)
-        if task is not None:
-            # wait_for waits for cancellation acknowledgement and can hang here.
-            # Keep resistant work tracked, with its slot held, until it really exits.
-            await asyncio.wait({task}, timeout=self.CANCEL_WAIT_SECONDS)
+        deadline = time.monotonic() + self.CANCEL_WAIT_SECONDS
+        while True:
+            current = self._running_tasks.get(task_id) or task
+            if current is None or current.done():
+                if self._running_tasks.get(task_id) in (None, current):
+                    break
+                continue
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            await asyncio.wait({current}, timeout=remaining)
+            task = None
 
     def runtime_statuses(self) -> Mapping[str, SubagentStatus]:
         """Return detached active and retained terminal data, never task resources."""
@@ -771,14 +785,26 @@ class SubagentManager:
                 # A removed child must not be recreated by a late observation.
                 return
 
+    async def _teardown_task(self, record: _SubagentTask) -> _SubagentOutcome:
+        cleanup_error = None
+        try:
+            await asyncio.shield(self._start_cleanup(record))
+        except Exception as exc:
+            logger.opt(exception=record.session.policy.log_content).error(
+                "Subagent [{}] exec cleanup failed", record.status.task_id,
+            )
+            cleanup_error = f"Error cleaning up task processes: {exc}"
+        return await self._finish(record, cleanup_error)
+
     async def _settle_unfinished_task(self, record: _SubagentTask) -> str:
-        outcome = await self._finish(record)
+        outcome = await shield_and_drain(self._teardown_task(record))
         return outcome.result
 
     async def _run_subagent(self, record: _SubagentTask) -> str:
         status = record.status
         task_text, label = status.task_description, status.label
         record.begun = True
+        record.cancellable = True
         try:
             record.raise_if_stopping()
             async with self._run_slots:
@@ -793,15 +819,9 @@ class SubagentManager:
         except Exception as exc:
             logger.opt(exception=record.session.policy.log_content).error("Subagent [{}] failed", status.task_id)
             record.decide(_SubagentOutcome("error", f"Error: {exc}", "error", str(exc)))
-        cleanup_error = None
-        try:
-            await asyncio.shield(self._start_cleanup(record))
-        except Exception as exc:
-            logger.opt(exception=record.session.policy.log_content).error(
-                "Subagent [{}] exec cleanup failed", status.task_id,
-            )
-            cleanup_error = f"Error cleaning up task processes: {exc}"
-        outcome = await self._finish(record, cleanup_error)
+        finally:
+            record.cancellable = False
+        outcome = await shield_and_drain(self._teardown_task(record))
         if record.announce and not record.suppress_notice and not self._closed:
             await self._announce_result(
                 status.task_id, label, task_text, outcome.result, record.origin,

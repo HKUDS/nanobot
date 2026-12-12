@@ -262,11 +262,17 @@ class WebUICommandRouter:
         chat_ids = self._transport.webui_connection_chats(connection)
         for chat_id in chat_ids:
             if self._temporary_chats.owns(connection, chat_id):
-                await self.discard_owned_chat(connection, chat_id)
+                try:
+                    await self.discard_owned_chat(connection, chat_id)
+                except Exception:
+                    logger.exception("Failed to discard owned temporary chat during connection cleanup")
             else:
                 self._transport.webui_detach(connection, chat_id)
         for chat_id in self._temporary_chats.chat_ids_for_owner(connection):
-            await self.discard_owned_chat(connection, chat_id)
+            try:
+                await self.discard_owned_chat(connection, chat_id)
+            except Exception:
+                logger.exception("Failed to discard owned temporary chat during connection cleanup")
         self._transport.webui_clear_connection_default(connection)
         self.gateway.endpoint.discard_connection(connection)
         self.discard_request_lock_if_idle(connection)

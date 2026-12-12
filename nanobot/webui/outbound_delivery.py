@@ -46,6 +46,7 @@ from nanobot.pairing.events import PairingChanged
 from nanobot.session.display_history import HISTORY_GENERATION_METADATA_KEY
 from nanobot.session.webui_turns import (
     clear_websocket_turn_if_current,
+    latest_live_websocket_turn,
     mark_websocket_turn_transcript_persistence_failed,
     websocket_turn_transcript_persistence_failed,
 )
@@ -352,6 +353,8 @@ class WebUIOutboundDelivery:
                 owner = msg.metadata.get(WEBSOCKET_TURN_OWNER_METADATA_KEY)
                 if isinstance(owner, str):
                     clear_websocket_turn_if_current(msg.chat_id, owner, preserve_persistence_failure=current)
+                if not current or latest_live_websocket_turn(msg.chat_id) is not None:
+                    return
             if not current:
                 return
             if len(messages) == 1:
