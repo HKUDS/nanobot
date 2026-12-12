@@ -224,6 +224,13 @@ async function loadFixture() {
       const { LocalTriggerFixture } = await import("./local-trigger-fixture");
       return <LocalTriggerFixture />;
     }
+    case "link-preview": {
+      const { LinkPreviewProvider } = await import("@/components/LinkPreview");
+      const { WebLink } = await import("@/components/WebLink");
+      return <LinkPreviewProvider token="fixture">
+        <WebLink href="https://example.org/notes" style={{ position: "fixed", left: 16, top: 208 }}>Release notes</WebLink>
+      </LinkPreviewProvider>;
+    }
     case "history": {
       const { HistoryFixture } = await import("./history-fixture");
       return <HistoryFixture />;
