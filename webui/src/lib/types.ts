@@ -135,6 +135,8 @@ export interface UIMessage {
   responseInputIds?: string[];
   kind?: MessageKind;
   isStreaming?: boolean;
+  /** The answer no longer accepts deltas, but keeps streaming presentation until turn end. */
+  answerClosed?: boolean;
   createdAt: number;
   /** For trace rows: each individual hint line, so consecutive hints can
    * render as a single collapsible group. */

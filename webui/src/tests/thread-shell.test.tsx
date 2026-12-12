@@ -1781,8 +1781,7 @@ describe("ThreadShell", () => {
     }
   });
 
-  it("hides assistant-only actions until turn_end, keeps title static, and waits for parent settings with failure retry", async () => {
-    // Hides actions for a complete assistant-only message until turn_end.
+  it("allows copying an automation reply before turn_end, keeps title static, and waits for parent settings with failure retry", async () => {
     {
       const client = makeClient();
       vi.mocked(fetch).mockImplementation(async (input) => (
@@ -1803,9 +1802,8 @@ describe("ThreadShell", () => {
       act(() => client._emitChat("assistant-only-actions", {
         event: "message", chat_id: "assistant-only-actions", text: "new automation", turn_id: turnId,
       }));
-      await waitFor(() => expect(screen.getByText("new automation")).toBeInTheDocument());
-      expect(screen.getAllByRole("button", { name: "Copy" })).toHaveLength(1);
-      expect(screen.getByText("new automation").closest("[data-thread-display-unit]")).not.toHaveAttribute("data-message-context-block");
+      const activeActions = await findSideActions("new automation");
+      expect(within(activeActions).getByRole("button", { name: "Copy" })).toBeInTheDocument();
       act(() => client._emitChat("assistant-only-actions", {
         event: "turn_end", chat_id: "assistant-only-actions", turn_id: turnId,
       }));

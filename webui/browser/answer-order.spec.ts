@@ -90,6 +90,36 @@ test("shows retry progress in the live thread across locales and widths", async 
 test.describe("answer order", () => {
   test.use({ viewport: { width: 1440, height: 1000 } });
 
+  for (const width of [1440, 390]) {
+    test(`copies a closed answer while the turn continues at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+      const { emit, errors } = await openThread(page);
+      emit(
+        { event: "user_message", ...base, text: "Check this", starts_turn: true, active_turn_id: turnId },
+        { event: "message", ...base, turn_seq: 1, kind: "tool_hint", text: "read_file(first)" },
+        { event: "delta", ...base, stream_id: "first", turn_seq: 2, text: "First answer" },
+      );
+      const first = page.getByText("First answer", { exact: true });
+      const row = page.locator("[data-thread-display-unit]").filter({ has: first });
+      const copy = row.getByRole("button", { name: "Copy", exact: true });
+      await first.hover();
+      await expect(copy).toHaveCount(0);
+      emit({ event: "stream_end", ...base, stream_id: "first", turn_seq: 3, resuming: true });
+      if (width >= 768) await expect(row.locator("[data-message-side-actions]")).toHaveCSS("opacity", "1");
+      await expect(copy).toBeVisible();
+      emit(
+        { event: "message", ...base, turn_seq: 4, kind: "tool_hint", text: "read_file(next)" },
+        { event: "delta", ...base, stream_id: "second", turn_seq: 5, text: "Still writing" },
+      );
+      await expect(page.getByText("Still writing", { exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Stop response" })).toBeVisible();
+      await copy.click();
+      await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("First answer");
+      expect(errors).toEqual([]);
+    });
+  }
+
   test("keeps closed, hosted-tool, legacy cumulative, and merge_next answer order across paths and widths", async ({ context }, info) => {
     test.setTimeout(120_000);
     for (const path of ["callback", "cached return"] as const) {
