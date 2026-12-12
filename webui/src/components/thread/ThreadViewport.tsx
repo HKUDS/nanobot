@@ -789,19 +789,10 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
 
   useLayoutEffect(() => {
     const updateKeyboardInset = () => {
-      const composerDock = composerDockRef.current;
-      const next = readSoftKeyboardInsetBottom(composerDock);
-      const active = document.activeElement;
-      const composerFocused =
-        hasMessages
-        && isKeyboardEditableElement(active)
-        && Boolean(composerDock?.contains(active));
+      const next = readSoftKeyboardInsetBottom(composerDockRef.current);
       setKeyboardInsetBottom((current) =>
         Math.abs(current - next) < 1 ? current : next,
       );
-      if (composerFocused && !isStreaming && !anchoredTurnIdRef.current) {
-        scrollToBottom(false, { force: true });
-      }
     };
     updateKeyboardInset();
     const viewport = window.visualViewport;
@@ -817,7 +808,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
       document.removeEventListener("focusin", updateKeyboardInset);
       document.removeEventListener("focusout", updateKeyboardInset);
     };
-  }, [hasMessages, isStreaming, scrollToBottom]);
+  }, []);
 
   useLayoutEffect(() => {
     if (lastConversationKeyRef.current === conversationIdentity) return;
