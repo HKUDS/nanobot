@@ -654,6 +654,7 @@ class SessionState:
             fields_to_merge.append("provider_state")
         else:
             metadata_keys.discard("_last_usage")
+            metadata_keys.discard("_archive_input_digest")
         missing = object()
         for key in metadata_keys:
             before = baseline.metadata.get(key, missing)
@@ -962,6 +963,9 @@ class SessionState:
             session.commit_summary_checkpoint(
                 summary, insert_at=archive_end, last_active=source.updated_at,
             )
+            if archive_end < source.total_message_count:
+                # Count the inserted marker but not messages that arrived during compaction.
+                session.metadata["_last_summary"]["captured_end"] = source.total_message_count + 1
             session.invalidate_model_context()
 
         await self._execute(

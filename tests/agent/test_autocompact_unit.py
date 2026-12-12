@@ -236,6 +236,23 @@ class TestCheckExpired:
             reason="idle",
         )
 
+    async def test_queued_archive_rechecks_eligibility(self):
+        ac = _make_autocompact()
+        session = _make_session(updated_at=datetime.now() - timedelta(minutes=20))
+        ac.sessions.get_or_create.return_value = session
+        ac.sessions.state.list_session_activity.return_value = [(session.key, session.updated_at)]
+        scheduled = []
+        await ac.check_expired(scheduled.append, _resolve_runtime)
+
+        # Explicit compaction commits while the queued archive waits for the lock.
+        async with ac._session_lock(session.key):
+            archive = asyncio.create_task(scheduled[0])
+            await asyncio.sleep(0)
+            ac.sessions.state.has_unarchived_messages.return_value = False
+        await archive
+        ac.consolidator.compact_idle_session.assert_not_awaited()
+        assert session.key not in ac._archiving
+
     async def test_runtime_resolution_error_isolation_and_propagation(self):
         old_dt = datetime.now() - timedelta(minutes=20)
 
@@ -281,7 +298,7 @@ class TestCheckExpired:
 class TestArchiveDelegates:
 
     @pytest.mark.asyncio
-    async def test_archive_events_and_summary_population(self):
+    async def test_archive_events_bound_to_session(self):
         # Forwards timeout compaction events bound to session key.
         sessions_ev = _mock_sessions()
         sessions_ev.get_or_create.return_value = _make_session(
@@ -313,31 +330,6 @@ class TestArchiveDelegates:
         assert observed[0][0] == "cli:test"
         assert observed[0][1].phase == "started"
 
-        # Non-empty compaction populates _summaries from metadata.
-        sm_ok = _mock_sessions()
-        sm_ok.get_or_create.return_value = _make_session(
-            updated_at=datetime.now() - timedelta(minutes=20),
-            metadata={"_last_summary": {"text": "Hello.", "last_active": "2026-05-13T10:00:00"}},
-        )
-        ac_ok = _make_autocompact(sessions=sm_ok)
-        ac_ok.consolidator.compact_idle_session = AsyncMock(return_value="Hello.")
-        await ac_ok._archive("cli:test", runtime=_runtime())
-        entry = ac_ok._summaries.get("cli:test")
-        assert entry is not None
-        assert entry["text"] == "Hello."
-
-        # Empty compaction return does not populate _summaries even if prior metadata exists.
-        sm_empty = _mock_sessions()
-        sm_empty.get_or_create.return_value = _make_session(
-            updated_at=datetime.now() - timedelta(minutes=20),
-            metadata={"_last_summary": {"text": "Previous checkpoint.", "last_active": "2026-05-13T10:00:00"}},
-        )
-        ac_empty = _make_autocompact(sessions=sm_empty)
-        ac_empty.consolidator.compact_idle_session = AsyncMock(return_value="")
-        await ac_empty._archive("cli:test", runtime=_runtime())
-        ac_empty.consolidator.compact_idle_session.assert_awaited_once()
-        assert "cli:test" not in ac_empty._summaries
-
     @pytest.mark.asyncio
     async def test_archive_cleans_up_on_exception(self):
         # Exception during compaction still removes session key from _archiving.
@@ -355,42 +347,25 @@ class TestArchiveDelegates:
 
 class TestPrepareSession:
 
-    async def test_hot_path_summary_priority_and_one_shot_consumption(self):
-        # Hot path returns exact summary and consumes it one-shot.
+    @pytest.mark.parametrize("result", ["Idle summary.", ""])
+    async def test_archive_does_not_override_a_replaced_session(self, result):
         ac = _make_autocompact()
-        session = _make_session()
-        last_active = datetime(2026, 5, 13, 14, 0, 0)
-        ac._summaries["cli:test"] = {
-            "text": "Hot summary.",
-            "last_active": last_active.isoformat(),
-        }
-        result_session, summary1 = await ac.prepare_session(session, "cli:test")
-        assert result_session is session
-        assert summary1 == {
-            "text": "Hot summary.",
-            "last_active": last_active.isoformat(),
-        }
-        _, summary2 = await ac.prepare_session(session, "cli:test")
-        assert summary2 is None
+        previous = _make_session(
+            updated_at=datetime.now() - timedelta(minutes=20),
+            metadata={"_last_summary": {"text": "Idle summary."}},
+        )
+        ac.sessions.get_or_create.return_value = previous
+        ac.consolidator.compact_idle_session.return_value = result
+        await ac._archive(previous.key, runtime=_runtime())
+        ac.consolidator.compact_idle_session.assert_awaited_once()
 
-        # Hot path takes priority over persisted _last_summary metadata.
-        ac_prio = _make_autocompact()
-        session_prio = _make_session(metadata={
-            "_last_summary": {
-                "text": "Cold summary.",
-                "last_active": datetime(2026, 1, 1).isoformat(),
-            },
-        })
-        ac_prio._summaries["cli:test"] = {
-            "text": "Hot summary.",
-            "last_active": last_active.isoformat(),
-        }
-        _, summary = await ac_prio.prepare_session(session_prio, "cli:test")
-        assert summary is not None
-        assert summary["text"] == "Hot summary."
+        replacement = _make_session(key=previous.key)
+        prepared, summary = await ac.prepare_session(replacement, replacement.key)
+        assert prepared is replacement
+        assert summary is None
 
-    async def test_cold_path_metadata_parsing_and_fallbacks(self):
-        # Valid cold-path metadata.
+    async def test_summary_metadata_parsing_and_fallbacks(self):
+        # Valid persisted metadata.
         ac = _make_autocompact()
         last_active = datetime(2026, 5, 13, 14, 0, 0)
         session = _make_session(metadata={

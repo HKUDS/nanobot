@@ -7,27 +7,42 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import re
 import threading
 import weakref
 from contextlib import nullcontext, suppress
 from dataclasses import replace
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Iterator, cast
 from uuid import uuid4
 
 from loguru import logger
 
+from nanobot.agent.context_governance import ContextGovernor, HistorySummary, MeasuredArchivePrefix
 from nanobot.bus.outbound_events import TurnFailureNotice
 from nanobot.config.paths import DREAM_CURSOR_PATH, MEMORY_CURSOR_PATH, MEMORY_JOURNAL_PATH
 from nanobot.context_sources import PromptSourcesEvent, capture_sources
 from nanobot.events import NO_EVENTS, CompactionReason, ContextCompactionEvent, EventSink
 from nanobot.llm_usage.context import llm_usage_source
-from nanobot.providers.base import LLMUsage, ProviderConversationState, RetryBudget
+from nanobot.providers.base import (
+    CONTEXT_SAFETY_BUFFER,
+    SYNTHETIC_USER_CONTENT,
+    LLMUsage,
+    ProviderCallContext,
+    ProviderConversationState,
+    RetryBudget,
+)
 from nanobot.providers.conversation_state import ProviderConversationStateController
 from nanobot.session.manager import Session, SessionManager
-from nanobot.session.summary import is_summary_checkpoint, session_summary_from_metadata
+from nanobot.session.summary import (
+    SUMMARY_CONTINUATION_TEXT,
+    is_empty_summary,
+    is_summary_checkpoint,
+    session_summary_from_metadata,
+)
 from nanobot.utils.cancellation import shield_and_drain
 from nanobot.utils.gitstore import MEMORY_CONTENT_PATHS, MEMORY_WIKI_PATH, GitStore
 from nanobot.utils.helpers import (
@@ -37,7 +52,6 @@ from nanobot.utils.helpers import (
     estimate_prompt_tokens_chain,
     strip_think,
     truncate_text,
-    truncate_text_to_tokens,
 )
 from nanobot.utils.prompt_templates import render_template
 from nanobot.utils.runtime import lower_reasoning_effort
@@ -49,7 +63,6 @@ from nanobot.utils.workspace_prompts import (
 )
 
 if TYPE_CHECKING:
-    from nanobot.agent.context_governance import MeasuredArchivePrefix
     from nanobot.agent.tools.registry import ToolRegistry
     from nanobot.utils.llm_runtime import LLMRuntime
 
@@ -701,6 +714,52 @@ class ArchiveError(RuntimeError):
     """The captured transcript could not be replaced by a complete checkpoint."""
 
 
+class _ArchiveInputTooLargeError(ArchiveError):
+    """Only a local rejection before the first send permits a shorter prefix."""
+
+
+def _archive_instruction(count: int) -> dict[str, str]:
+    prompt = render_template("agent/consolidator_archive.md", strip=True, archive_count=count)
+    return {"role": "user", "content": prompt}
+
+
+def _fitting_prefix(
+    rows: list[dict[str, Any]], runtime: LLMRuntime, tools: list[dict[str, Any]], budget: int, scale: float = 1.0,
+) -> int | None:
+    """Try complete source boundaries in reverse order. Counts need not be monotone."""
+    if budget <= 0:
+        return None
+    ends: list[int] = []
+    pending: set[str] = set()
+    for i, row in enumerate(rows[:-1]):
+        role = row.get("role")
+        if role in ("system", "developer") or (role == "user" and row.get("content") in (
+            SYNTHETIC_USER_CONTENT, SUMMARY_CONTINUATION_TEXT,
+        )):
+            continue
+        for call in row.get("tool_calls") or ():
+            if not call.get("id"):
+                return None
+            pending.add(call["id"])
+        if role == "tool":
+            pending.discard(row.get("tool_call_id", ""))
+        if not pending and rows[i + 1].get("role") in ("user", "assistant"):
+            ends.append(i + 1)
+
+    for end in reversed(ends):
+        prefix = ContextGovernor.merge_adjacent_users(rows[:end])
+        instruction = _archive_instruction(sum(m["role"] != "system" for m in prefix))
+        tokens, _ = estimate_prompt_tokens_chain(runtime.provider, runtime.model, [*prefix, instruction], tools)
+        if math.ceil(tokens * scale) > budget:
+            continue
+        # Don't spend a model call if the suffix alone is already too big.
+        tail = ContextGovernor.merge_adjacent_users(rows[end:])
+        tokens, _ = estimate_prompt_tokens_chain(runtime.provider, runtime.model, tail, tools)
+        if math.ceil(tokens * scale) <= budget:
+            return end
+    return None
+
+
 class MemoryArchiver:
     """Generate transcript checkpoints and optionally journal the final summary.
 
@@ -709,17 +768,8 @@ class MemoryArchiver:
     but it cannot mutate provider continuation state or advance a session watermark.
     """
 
-    def __init__(
-        self,
-        store: MemoryStore,
-        build_messages: Callable[..., list[dict[str, Any]]],
-        get_tool_definitions: Callable[[], list[dict[str, Any]]],
-        resolve_prompt_context: Callable[[Session], tuple[str | None, Path | None]] | None = None,
-    ) -> None:
+    def __init__(self, store: MemoryStore) -> None:
         self.store = store
-        self._build_messages = build_messages
-        self._get_tool_definitions = get_tool_definitions
-        self._resolve_prompt_context = resolve_prompt_context
 
     async def archive(
         self,
@@ -734,19 +784,15 @@ class MemoryArchiver:
         measured_prefix: MeasuredArchivePrefix | None = None,
         provider_state: ProviderConversationState | None = None,
         current_session: Session | None = None,
+        token_scale: float = 1.0,
         persist: bool = True,
     ) -> str | None:
         """Generate a replacement checkpoint and optionally persist it."""
         if not source_messages:
             return None
 
-        prompt = render_template(
-            "agent/consolidator_archive.md",
-            strip=True,
-            archive_count=len(source_messages),
-        )
-        prompt_message = {"role": "user", "content": prompt}
-        provider_context = None
+        prompt_message = _archive_instruction(len(source_messages))
+        prompt = prompt_message["content"]
         state_controller: ProviderConversationStateController | None = None
         state_messages: list[dict[str, Any]] = []
         call_tools = request_tools
@@ -778,46 +824,37 @@ class MemoryArchiver:
             )
             if current_session is None and (provider_context is None or provider_context.conversation_state is None):
                 raise ArchiveError("Cannot resume provider state for the archive request")
-        resumed_state = provider_context.conversation_state if provider_context is not None else None
-        if input_token_budget is not None and (current_session is not None or resumed_state is None):
-            def count_archive_input() -> tuple[int, str]:
-                def resumed_state_tokens() -> int | None:
-                    if resumed_state is None or state_controller is None:
-                        return None
-                    state_context = resumed_state.payload.get("context_tokens")
-                    if isinstance(state_context, bool) or not isinstance(state_context, int) or state_context <= 0:
-                        return None
-                    return state_controller.estimate_request_context_tokens(state_messages)
+        else:
+            # Replaying the transcript still needs the original chat's cache routing key.
+            provider_context = ProviderCallContext(session_id=session_key)
+        # A continuation appends to the previous archive input, not the original chat.
+        previous: list[dict[str, Any]] = []
+        reported = 0
 
-                if current_session is not None:
-                    usage = LLMUsage.from_dict(current_session.metadata.get("_last_usage"))
-                    if usage and usage.context_tokens:
-                        # The last input excludes its assistant reply and the new summary instruction.
-                        start = next(
-                            (i for i in reversed(range(len(history))) if history[i].get("role") == "assistant"),
-                            len(history),
-                        )
-                        added, _ = estimate_prompt_tokens_chain(
-                            runtime.provider, runtime.model, request_messages[start:], None,
-                        )
-                        estimated_usage = usage.context_tokens + added
-                        if estimated_usage > input_token_budget:
-                            state_estimated = resumed_state_tokens()
-                            if state_estimated is not None and state_estimated < estimated_usage:
-                                return state_estimated, "resumed provider state plus archive delta"
-                        return estimated_usage, "previous context plus archive delta"
-                    state_estimated = resumed_state_tokens()
-                    if state_estimated is not None:
-                        return state_estimated, "resumed provider state plus archive delta"
-                if (
-                    measured_prefix is not None and measured_prefix.provider is runtime.provider
-                    and measured_prefix.model == runtime.model and measured_prefix.tools == call_tools
-                    and history[:len(measured_prefix.messages)] == measured_prefix.messages
-                ):
+        async def check_budget() -> ProviderCallContext | None:
+            resumed_state = provider_context.conversation_state if provider_context is not None else None
+            if input_token_budget is None or (current_session is None and resumed_state is not None):
+                return provider_context
+
+            def count_archive_input() -> tuple[int, str]:
+                if reported and resumed_state is None:
+                    # A concise retry replaces the final instruction instead of appending.
+                    start = len(previous) if request_messages[:len(previous)] == previous else len(previous) - 1
+                    delta, _ = estimate_prompt_tokens_chain(runtime.provider, runtime.model, request_messages[start:], None)
+                    return reported + delta, "archive usage plus recovery delta"
+
+                if resumed_state is not None and state_controller is not None:
+                    state_context = resumed_state.payload.get("context_tokens")
+                    if isinstance(state_context, int) and not isinstance(state_context, bool) and state_context > 0:
+                        tokens = state_controller.estimate_request_context_tokens(state_messages)
+                        if tokens is not None:
+                            return tokens, "resumed provider state plus archive delta"
+                if measured_prefix is not None and measured_prefix.matches(runtime, history, call_tools):
                     delta = request_messages[len(measured_prefix.messages):]
                     added, _ = estimate_prompt_tokens_chain(runtime.provider, runtime.model, delta, None)
                     return measured_prefix.input_tokens + added, "reported input plus archive delta"
-                return estimate_prompt_tokens_chain(runtime.provider, runtime.model, request_messages, call_tools)
+                local, source = estimate_prompt_tokens_chain(runtime.provider, runtime.model, request_messages, call_tools)
+                return math.ceil(local * token_scale), source
 
             estimated, source = await asyncio.to_thread(count_archive_input)
             if input_token_budget <= 0 or estimated > input_token_budget:
@@ -827,11 +864,10 @@ class MemoryArchiver:
                     and resumed_state is not None
                     and runtime.provider.supports_pre_request_compaction(runtime.model) is True
                 ):
-                    provider_context = replace(provider_context, compaction_input_budget=input_token_budget)
-                else:
-                    raise ArchiveError(
-                        f"Archive request exceeds the input budget: {estimated}/{input_token_budget} via {source}"
-                    )
+                    return replace(provider_context, compaction_input_budget=input_token_budget)
+                error = ArchiveError if previous else _ArchiveInputTooLargeError
+                raise error(f"Archive request exceeds the input budget: {estimated}/{input_token_budget} via {source}")
+            return provider_context
 
         tool_recovery = False
         length_continuations = 0
@@ -845,9 +881,10 @@ class MemoryArchiver:
             salvaged = _salvage_truncated_checkpoint(_join_archive_segments(length_parts))
             if not salvaged:
                 return None
-            return self.store._normalize_history_entry(salvaged) or None
+            return strip_think(salvaged) or None
 
         while True:
+            provider_context = await check_budget()
             try:
                 with llm_usage_source("dream"):
                     response = await runtime.provider.chat_stream_with_retry(
@@ -870,7 +907,15 @@ class MemoryArchiver:
                     summary = salvaged
                     break
                 raise ArchiveError("Archive provider request failed") from exc
+            previous = request_messages
+            usage = response.usage
+            if isinstance(usage, LLMUsage) and usage.source == "reported" and usage.request_count == 1:
+                reported = usage.input_tokens
+            else:
+                reported = 0
             if response.finish_reason == "error":
+                if response.error_kind == "context_window_exceeded":
+                    raise ArchiveError("Archive provider rejected the input budget")
                 salvaged = _salvage_collected()
                 if salvaged:
                     logger.warning(
@@ -970,15 +1015,9 @@ class MemoryArchiver:
                 raise ArchiveError(f"Archive provider did not complete ({response.finish_reason})")
             if response.has_tool_calls is not True:
                 raw_content = response.content or ""
+                summary = strip_think(raw_content)
                 if length_parts:
-                    if strip_think(raw_content):
-                        summary = self.store._normalize_history_entry(
-                            _join_archive_segments([*length_parts, raw_content])
-                        )
-                    else:
-                        summary = _salvage_collected() or ""
-                else:
-                    summary = self.store._normalize_history_entry(raw_content)
+                    summary = _join_archive_segments([*length_parts, raw_content]) if summary else _salvage_collected() or ""
                 if summary:
                     break
                 if retry_budget and retry_budget.take():
@@ -1037,66 +1076,13 @@ class MemoryArchiver:
                 )
                 if current_session is None and (provider_context is None or provider_context.conversation_state is None):
                     raise ArchiveError("Cannot resume provider state for archive tool-call recovery")
-        if persist and summary != "(nothing)":
+        # The generic journal clips oversized entries. A replacement checkpoint
+        # must cover the whole archived prefix or leave that prefix intact.
+        if len(summary) > _HISTORY_ENTRY_HARD_CAP:
+            raise ArchiveError("Checkpoint exceeds the journal character limit")
+        if persist and not is_empty_summary(summary):
             self.store.append_history(summary, session_key=session_key)
         return summary
-
-    async def archive_session(
-        self,
-        session: Session,
-        *,
-        archive_end: int,
-        runtime: LLMRuntime,
-        input_token_budget: int,
-    ) -> str | None:
-        """Archive a captured session prefix without mutating the session."""
-        if not session.message_offset <= session.last_archived <= archive_end <= session.total_message_count:
-            raise ArchiveError("Archive range is outside the loaded message window")
-        unfitted = session.unfitted_tool_batch()
-        if unfitted is not None:
-            archive_end = min(archive_end, session.message_offset + unfitted)
-        records = session.replay_messages(end=archive_end)
-        messages = [
-            message for message in records
-            if not message.get("_command") and not is_summary_checkpoint(message)
-        ]
-        if not messages:
-            return None
-        session_summary = session_summary_from_metadata(
-            session.metadata,
-            fallback_last_active=session.updated_at,
-        )
-        if input_token_budget <= 0:
-            raise ArchiveError("No input budget for the archive request")
-        prefix = Session(
-            key=session.key,
-            messages=records,
-            last_consolidated=0,
-        )
-        history = await asyncio.to_thread(prefix.get_text_history)
-        if not history:
-            raise ArchiveError("Cannot replay the session prefix for archive")
-        channel = session.key.split(":", 1)[0] if ":" in session.key else None
-        workspace: Path | None = None
-        if self._resolve_prompt_context is not None:
-            channel, workspace = self._resolve_prompt_context(session)
-        history_messages = self._build_messages(
-            history=history,
-            current_message=None,
-            channel=channel,
-            session_summary=session_summary,
-            workspace=workspace,
-        )
-        tools = self._get_tool_definitions()
-        return await self.archive(
-            messages,
-            runtime=runtime,
-            session_key=session.key,
-            history=history_messages,
-            request_tools=tools,
-            input_token_budget=input_token_budget,
-            current_session=session if archive_end == session.total_message_count else None,
-        )
 
 
 class Consolidator:
@@ -1114,19 +1100,112 @@ class Consolidator:
         self.sessions = sessions
         self._build_messages = build_messages
         self._get_tool_definitions = get_tool_definitions
-        self.archiver = MemoryArchiver(
-            store=store,
-            build_messages=build_messages,
-            get_tool_definitions=get_tool_definitions,
-            resolve_prompt_context=resolve_prompt_context,
+        self._resolve_prompt_context = resolve_prompt_context
+        self.archiver = MemoryArchiver(store)
+        self._locks: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
+
+    async def append_summary(self, session: Session, text: str) -> None:
+        """A failed Dream journal write must not invalidate a committed checkpoint."""
+        if not session.policy.persist or is_empty_summary(text):
+            return
+        try:
+            await asyncio.to_thread(self.store.append_history, text, session_key=session.key)
+        except OSError as exc:
+            logger.error("Failed to append summary to Dream history for {}: {}", session.key, exc)
+
+    async def archive_session(
+        self, session: Session, *, archive_end: int, runtime: LLMRuntime, checkpoint: bool = False,
+    ) -> str | HistorySummary | None:
+        """A detached /new snapshot must cover everything. A checkpoint can keep a suffix."""
+        if not session.message_offset <= session.last_archived <= archive_end <= session.total_message_count:
+            raise ArchiveError("Archive range is outside the loaded message window")
+        unfitted = session.unfitted_tool_batch()
+        if unfitted is not None:
+            archive_end = min(archive_end, session.message_offset + unfitted)
+        history, positions = await asyncio.to_thread(session.get_archive_history, archive_end)
+        if not history:
+            return None
+        session_summary = session_summary_from_metadata(session.metadata, fallback_last_active=session.updated_at)
+        if self._input_token_budget(runtime) <= 0:
+            raise ArchiveError("No input budget for the archive request")
+        channel = session.key.split(":", 1)[0] if ":" in session.key else None
+        workspace: Path | None = None
+        if self._resolve_prompt_context is not None:
+            channel, workspace = self._resolve_prompt_context(session)
+        build = partial(
+            self._build_messages, channel=channel, workspace=workspace, current_message=None, session_key=session.key,
         )
-        self._locks: weakref.WeakValueDictionary[str, asyncio.Lock] = (
-            weakref.WeakValueDictionary()
+        for row, position in zip(history, positions, strict=True):
+            row["_source_index"] = position
+        rows = await asyncio.to_thread(build, history=history, session_summary=session_summary)
+        positions = [m.pop("_source_index", -1) for m in rows]
+        tools = self._get_tool_definitions()
+        current = session if archive_end == session.total_message_count else None
+        if not checkpoint:
+            return await self.archiver.archive(
+                history, runtime=runtime, session_key=session.key, history=ContextGovernor.merge_adjacent_users(rows),
+                request_tools=tools, current_session=current, input_token_budget=self._input_token_budget(runtime),
+            )
+        result = await self.summarize_history(
+            rows, runtime=runtime, session_key=session.key, tools=tools, current_session=current,
         )
+        if not result:
+            return None
+        tail = rows[-result.retained:] if result.retained else []
+        if tail:
+            archive_end = positions[-result.retained]
+            if archive_end <= session.last_archived:
+                raise ArchiveError("Cannot map the retained history to a session row")
+        replay = await asyncio.to_thread(
+            build, history=tail, session_summary={"text": result.text, "last_active": session.updated_at.isoformat()},
+        )
+        replay = await asyncio.to_thread(ContextGovernor.merge_adjacent_users, replay)
+        tokens, _ = await asyncio.to_thread(estimate_prompt_tokens_chain, runtime.provider, runtime.model, replay, tools)
+        budget = self._input_token_budget(runtime) - CONTEXT_SAFETY_BUFFER
+        estimated = math.ceil(tokens * result.scale)
+        if estimated > budget:
+            raise ArchiveError(f"Compacted replay exceeds the input budget: {estimated}/{budget}")
+        return replace(result, retained=session.total_message_count - archive_end)
 
     def get_lock(self, session_key: str) -> asyncio.Lock:
         """Return the shared consolidation lock for one session."""
         return self._locks.setdefault(session_key, asyncio.Lock())
+
+    async def summarize_history(
+        self, rows: list[dict[str, Any]], measured_prefix: MeasuredArchivePrefix | None = None, *,
+        runtime: LLMRuntime, session_key: str, tools: list[dict[str, Any]],
+        saved_session: Session | None = None, current_session: Session | None = None,
+    ) -> HistorySummary | None:
+        """Use the same prefix selection for a live turn and a stored session."""
+        history = await asyncio.to_thread(ContextGovernor.merge_adjacent_users, rows)
+        session = saved_session or current_session
+        if session and not measured_prefix and history and history[-1].get("role") == "assistant":
+            digest = session.metadata.get("_archive_input_digest")
+            usage = LLMUsage.from_dict(session.metadata.get("_last_usage"))
+            if digest and usage and usage.context_tokens:
+                saved = MeasuredArchivePrefix(runtime.provider, runtime.model, history[:-1], tools, usage.context_tokens)
+                if await asyncio.to_thread(saved.digest, runtime) == digest:
+                    measured_prefix = saved
+        scale = 1.0
+        if measured_prefix and measured_prefix.matches(runtime, history, tools):
+            local, _ = await asyncio.to_thread(
+                estimate_prompt_tokens_chain, runtime.provider, runtime.model, measured_prefix.messages, tools,
+            )
+            if local > 0:
+                scale = max(1.0, measured_prefix.input_tokens / local)
+        summarize = partial(
+            self.summarize_transcript, runtime=runtime, session_key=session_key, tools=tools, persist=False, token_scale=scale,
+        )
+        retained = 0
+        try:
+            text = await summarize(history, measured_prefix, current_session=current_session)
+        except _ArchiveInputTooLargeError:
+            end = await asyncio.to_thread(_fitting_prefix, rows, runtime, tools, self._input_token_budget(runtime), scale)
+            if end is None:
+                raise
+            retained = len(rows) - end
+            text = await summarize(await asyncio.to_thread(ContextGovernor.merge_adjacent_users, rows[:end]))
+        return HistorySummary(text, retained, scale) if text else None
 
     async def summarize_transcript(
         self,
@@ -1137,6 +1216,8 @@ class Consolidator:
         session_key: str,
         tools: list[dict[str, Any]],
         provider_state: ProviderConversationState | None = None,
+        current_session: Session | None = None,
+        token_scale: float = 1.0,
         persist: bool = True,
     ) -> str | None:
         """Summarize the exact transcript prefix already accepted by the model."""
@@ -1148,9 +1229,8 @@ class Consolidator:
         if not source_messages:
             return None
 
-        max_output_tokens = max(0, runtime.generation.max_tokens)
         input_token_budget = self._input_token_budget(runtime)
-        summary = await self.archiver.archive(
+        return await self.archiver.archive(
             source_messages,
             runtime=runtime,
             session_key=session_key,
@@ -1160,11 +1240,10 @@ class Consolidator:
             input_token_budget=input_token_budget,
             measured_prefix=measured_prefix,
             provider_state=provider_state,
+            current_session=current_session,
+            token_scale=token_scale,
             persist=persist,
         )
-        if summary is None:
-            return None
-        return await asyncio.to_thread(truncate_text_to_tokens, summary, max(1, max_output_tokens))
 
     async def summarize_provider_compaction(
         self,
@@ -1208,27 +1287,12 @@ class Consolidator:
         return estimate_prompt_tokens_chain(
             runtime.provider,
             runtime.model,
-            probe_messages,
+            ContextGovernor.merge_adjacent_users(probe_messages),
             self._get_tool_definitions(),
         )
 
     def _input_token_budget(self, runtime: LLMRuntime) -> int:
         return runtime.context_window_tokens - max(0, runtime.generation.max_tokens)
-
-    async def archive_session(
-        self,
-        session: Session,
-        *,
-        archive_end: int,
-        runtime: LLMRuntime,
-    ) -> str | None:
-        """Archive one captured session range through the shared Memory path."""
-        return await self.archiver.archive_session(
-            session,
-            archive_end=archive_end,
-            runtime=runtime,
-            input_token_budget=self._input_token_budget(runtime),
-        )
 
     async def compact_idle_session(
         self,
@@ -1267,13 +1331,15 @@ class Consolidator:
                     capture_sources() if events.accepts(PromptSourcesEvent) else nullcontext()
                 )
                 with source_scope as capture:
-                    summary = await self.archive_session(
-                        session, archive_end=archive_end, runtime=runtime,
-                    )
+                    result = await self.archive_session(session, archive_end=archive_end, runtime=runtime, checkpoint=True)
+                if isinstance(result, HistorySummary):
+                    archive_end -= result.retained
+                    summary = result.text
+                else:
+                    summary = result
                 if summary:
-                    await self.sessions.state.commit_summary(
-                        session, summary, archive_end=archive_end,
-                    )
+                    await self.sessions.state.commit_summary(session, summary, archive_end=archive_end)
+                    await self.append_summary(session, summary)
             except (Exception, asyncio.CancelledError) as exc:
                 await events.emit(
                     ContextCompactionEvent(
@@ -1307,9 +1373,9 @@ class Consolidator:
             logger.info(
                 "Idle-session compact for {}: archived={}, visible={}, retained={}, summary={}",
                 session_key,
-                len(messages_to_archive),
+                archive_end - session.last_archived,
                 len(session.get_text_history()),
-                session.total_message_count,
+                session.total_message_count - archive_end,
                 bool(summary),
             )
 

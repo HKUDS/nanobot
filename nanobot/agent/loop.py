@@ -22,7 +22,11 @@ from nanobot.agent import model_presets as preset_helpers
 from nanobot.agent.autocompact import AutoCompact
 from nanobot.agent.automation_turns import AutomationTurnCoordinator, AutomationTurnError
 from nanobot.agent.context import ContextBuilder, PersistedPromptContextResolver, TranscriptInput
-from nanobot.agent.context_governance import ContextWindowExceededError
+from nanobot.agent.context_governance import (
+    ContextGovernanceConfig,
+    ContextWindowExceededError,
+    with_replay_opener,
+)
 from nanobot.agent.execution_policy import ExecutionControlError, ExecutionPolicy, ExecutionScope
 from nanobot.agent.hook import AgentHook, AgentTurnHookFactory
 from nanobot.agent.memory import ArchiveError, Consolidator
@@ -166,6 +170,7 @@ class TurnContext:
     original_user_text: str | None = None
 
     history: list[dict[str, Any]] = field(default_factory=list)
+    history_positions: tuple[int, ...] = ()
     recovered_batch: RecoveredToolBatch | None = None
     transcript_input: TranscriptInput | None = None
     provider_state: ProviderConversationState | None = field(default=None, repr=False)
@@ -591,14 +596,22 @@ class AgentLoop:
         channel: str | None = None,
         session_summary: SessionSummary | None = None,
         workspace: Path | None = None,
+        session_key: str | None = None,
     ) -> list[dict[str, Any]]:
-        return self.context.build_transcript(
+        if session_summary:
+            history = with_replay_opener(history)
+        messages = self.context.build_transcript(
             TranscriptInput(history=history, current_message=current_message, session_summary=session_summary),
             channel=channel,
             workspace=workspace,
             has_cron=self.tools.has("cron"),
             mcp_servers=mcp_server_directory(tool_view(self.tools)),
         )
+        config = ContextGovernanceConfig(
+            self.provider, self.model, self.tools, workspace or self.workspace, session_key,
+            self.settings_store.current.max_tool_result_chars,
+        )
+        return self.runner.context_governor.prepare_for_model(config, messages)
 
     def register_runtime_context_provider(
         self,
@@ -680,6 +693,7 @@ class AgentLoop:
         is_internal_continuation = turn_continuation.internal_continuation_inbound(ctx.msg.metadata)
         return TranscriptInput(
             history=ctx.history,
+            history_positions=ctx.history_positions,
             recovered_batch=ctx.recovered_batch,
             current_message=ctx.msg.content,
             media=ctx.msg.media if ctx.kind is TurnKind.USER else None,
@@ -1024,23 +1038,24 @@ class AgentLoop:
 
     async def _checkpoint_turn(
         self, session: Session, payload: AgentCheckpoint, *,
-        initial_message_count: int, input_persisted_early: bool,
+        initial_message_count: int, input_persisted_early: bool, history_positions: list[int],
     ) -> None:
         public_payload: dict[str, Any] = dict(payload)
         preceding = Session(key=session.key, policy=session.policy)
 
         summary = payload.get("summary_checkpoint")
-        recovered_summary = summary if summary and summary.recovered_batch is not None else None
-        if recovered_summary is not None:
+        historical = summary is not None and (
+            summary.recovered_batch is not None or summary.transcript_boundary < initial_message_count - 1
+        )
+        if historical:
             # Its boundary is inside previously persisted rows, not this turn's delta.
             public_payload.pop("summary_checkpoint", None)
-            summary = None
         offset = await shield_and_drain(asyncio.to_thread(
             self._append_turn_rows, preceding, payload["preceding_messages"], skip=0,
-            boundary=summary.transcript_boundary - initial_message_count if summary else None,
+            boundary=summary.transcript_boundary - initial_message_count if summary and not historical else None,
             input_persisted_early=input_persisted_early,
         ))
-        if summary is not None:
+        if summary and not historical:
             if offset is None:
                 raise ValueError("summary boundary outside checkpoint prefix")
             public_payload["summary_checkpoint"] = {"text": summary.summary, "preceding_offset": offset}
@@ -1054,17 +1069,22 @@ class AgentLoop:
                 PROVIDER_STATE_CHECKPOINT_VERSION
             )
         try:
-            if recovered_summary is not None:
+            if summary and historical:
                 # Publish the fitted historical rows, their summary and the new
                 # model-input checkpoint in one owner transaction before send.
-                session.commit_recovered_summary(recovered_summary)
+                insert_at = await asyncio.to_thread(session.commit_history_summary, summary, history_positions)
                 session.metadata[RUNTIME_CHECKPOINT_KEY] = public_payload
                 await self.sessions.state.prepare_input(session)
+                for i, position in enumerate(history_positions):
+                    if position >= insert_at:
+                        history_positions[i] += 1
             else:
                 await self._set_runtime_checkpoint(session, public_payload)
         except BaseException:
             session.provider_state = previous_state
             raise
+        if summary:
+            await self.consolidator.append_summary(session, summary.summary)
 
     async def _run_agent_loop(
         self,
@@ -1214,6 +1234,9 @@ class AgentLoop:
                 log_content=request_ctx.log_content,
             ))
             tool_definitions = effective_tools.get_definitions()
+            history_positions = list(transcript_input.history_positions)
+            if not history_positions and transcript_input.history and session is not None and retain_session_state:
+                await self.runner.prepare_prompt(session.get_turn_history, extend_to_user=False, positions=history_positions)
             result = await self.runner.run(AgentRunSpec(
                 initial_messages=None,
                 reply_target=(
@@ -1237,22 +1260,22 @@ class AgentLoop:
                     partial(
                         self._checkpoint_turn, session,
                         initial_message_count=transcript_input.message_count,
-                        input_persisted_early=input_persisted_early,
+                        input_persisted_early=input_persisted_early, history_positions=history_positions,
                     ) if session is not None and retain_session_state else None
                 ),
                 consolidate_history=partial(
-                    self.consolidator.summarize_transcript,
+                    self.consolidator.summarize_history,
                     runtime=runtime,
                     session_key=consolidation_session_key,
                     tools=tool_definitions,
-                    persist=session is not None and not ephemeral,
+                    saved_session=session if retain_session_state else None,
                 ),
                 consolidate_provider_compaction=partial(
                     self.consolidator.summarize_provider_compaction,
                     runtime=runtime,
                     session_key=consolidation_session_key,
                     tools=tool_definitions,
-                    persist=session is not None and not ephemeral,
+                    persist=False,  # Journal only when the checkpoint has committed.
                 ),
                 injection_callback=pending_inputs.drain if pending_inputs is not None else None,
                 terminal_injection_callback=(
@@ -1450,7 +1473,6 @@ class AgentLoop:
             if message.session_generation is not None and (
                 previous is None or previous.generation != message.session_generation
             ):
-                self.auto_compact.discard_summary(key)
                 self.discard_session_file_state(key)
             return True
 
@@ -2103,9 +2125,11 @@ class AgentLoop:
             await ctx.on_runtime_admitted(runtime)
         is_subagent = ctx.kind is TurnKind.SYSTEM and ctx.msg.sender_id == "subagent"
 
+        positions: list[int] = []
         ctx.history, ctx.recovered_batch = await self.runner.prepare_prompt(
-            session.get_turn_history, extend_to_user=is_subagent,
+            session.get_turn_history, extend_to_user=is_subagent, positions=positions,
         )
+        ctx.history_positions = tuple(positions)
         stored_state = session.provider_state
         subagent_followup_persisted = False
         if is_subagent:
@@ -2224,6 +2248,8 @@ class AgentLoop:
         ctx.all_messages = result.messages
         ctx.summary_checkpoint = result.summary_checkpoint
         ctx.provider_compaction_applied = result.provider_compaction_applied
+        if not ctx.ephemeral and result.usage is not None:
+            ctx.session.metadata["_archive_input_digest"] = result.archive_input_digest
         ctx.stop_reason = result.stop_reason
         ctx.failure_error_kind = result.failure_error_kind
         ctx.failure_message = result.error
@@ -2258,10 +2284,13 @@ class AgentLoop:
             turn_continuation.record_iteration_limit(
                 session.metadata, ctx.stop_reason,
             )
+        summary = None if ctx.ephemeral else ctx.summary_checkpoint
+        if summary and summary.transcript_boundary < ctx.transcript_input.message_count - 1:
+            summary = None  # This historical cut was already committed before dispatch.
         await shield_and_drain(asyncio.to_thread(
             self._save_turn, session, ctx.all_messages, ctx.save_skip,
             turn_latency_ms=ctx.turn_latency_ms,
-            summary_checkpoint=None if ctx.ephemeral else ctx.summary_checkpoint,
+            summary_checkpoint=summary,
             input_persisted_early=ctx.input_persisted_early,
             store_images=ctx.commit_session,
         ))

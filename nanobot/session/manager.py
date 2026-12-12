@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import re
 import threading
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -45,7 +45,7 @@ SESSION_CACHE_MAX_SIZE = 128
 _SESSION_PREVIEW_MAX_CHARS = 120
 EDIT_RECEIPT_KEY = "history_edit_receipt"
 GENERATION_HISTORY_KEYS = frozenset({
-    "_last_usage", "_stopped_at_iteration_limit", "webui_recovery",
+    "_last_usage", "_archive_input_digest", "_stopped_at_iteration_limit", "webui_recovery",
     "pending_user_turn", "pending_user_followups", "runtime_checkpoint", EDIT_RECEIPT_KEY,
 })
 _FORK_IDENTITY_KEYS = {
@@ -201,6 +201,7 @@ class Session:
         max_tokens: int = 0,
         extend_to_user: bool = False,
         include_runtime_context: bool = True,
+        positions: list[int] | None = None,
     ) -> list[dict[str, Any]]:
         """Return recent replayable messages for LLM input.
 
@@ -211,7 +212,7 @@ class Session:
         """
         return self._history(
             max_messages, max_tokens=max_tokens, extend_to_user=extend_to_user,
-            view="model" if include_runtime_context else "public",
+            view="model" if include_runtime_context else "public", positions=positions,
         )
 
     def unfitted_tool_batch(self) -> int | None:
@@ -228,8 +229,10 @@ class Session:
             break
         return None
 
-    def get_turn_history(self, *, extend_to_user: bool) -> tuple[list[dict[str, Any]], RecoveredToolBatch | None]:
-        history = self.get_history(extend_to_user=extend_to_user)
+    def get_turn_history(
+        self, *, extend_to_user: bool, positions: list[int] | None = None,
+    ) -> tuple[list[dict[str, Any]], RecoveredToolBatch | None]:
+        history = self.get_history(extend_to_user=extend_to_user, positions=positions)
         index = self.unfitted_tool_batch()
         if index is not None:
             calls = self.messages[index]["tool_calls"]
@@ -243,9 +246,22 @@ class Session:
                     return history, RecoveredToolBatch(boundary, self.message_offset + index)
         return history, None
 
-    def commit_recovered_summary(self, checkpoint: SessionSummaryCheckpoint) -> None:
+    def commit_history_summary(self, checkpoint: SessionSummaryCheckpoint, positions: list[int]) -> int:
+        """Translate a transcript cut to the first stored row that must survive."""
         batch = checkpoint.recovered_batch
-        assert batch is not None
+        index = checkpoint.transcript_boundary - 1  # Skip the system prompt.
+        if batch and batch.transcript_boundary == checkpoint.transcript_boundary:
+            insert_at = batch.session_boundary
+        elif 0 <= index < len(positions):
+            insert_at = positions[index]
+        else:
+            raise ValueError("Summary boundary outside replayable history")
+        if batch:
+            self._mark_recovered_batch_fitted(batch, checkpoint.replacements)
+        self.commit_summary_checkpoint(checkpoint.summary, insert_at=insert_at)
+        return insert_at
+
+    def _mark_recovered_batch_fitted(self, batch: RecoveredToolBatch, replacements: Mapping[str, str] | None) -> None:
         start = batch.session_boundary - self.message_offset
         if not 0 <= start < len(self.messages) or not self.messages[start].get(RECOVERED_TOOL_BATCH):
             raise ValueError("recovered tool batch no longer matches the summary boundary")
@@ -253,10 +269,13 @@ class Session:
             row = self.messages[index]
             if row.get("role") != "tool":
                 break
-            if checkpoint.replacements and (notice := checkpoint.replacements.get(row.get("tool_call_id", ""))):
+            if replacements and (notice := replacements.get(row.get("tool_call_id", ""))):
                 self.messages[index] = {**row, "_replay_content": notice}
         self.messages[start] = {**self.messages[start], RECOVERED_TOOL_BATCH: False}
-        self.commit_summary_checkpoint(checkpoint.summary, insert_at=batch.session_boundary)
+
+    def get_archive_history(self, end: int) -> tuple[list[dict[str, Any]], list[int]]:
+        positions: list[int] = []
+        return self._history(view="text", end=end, positions=positions), positions
 
     def get_text_history(
         self, *, max_tokens: int = 0, include_runtime_context: bool = True,
@@ -266,10 +285,10 @@ class Session:
 
     def _history(
         self, max_messages: int = 0, *, max_tokens: int = 0, extend_to_user: bool = False,
-        view: Literal["model", "text", "public"],
+        view: Literal["model", "text", "public"], positions: list[int] | None = None, end: int | None = None,
     ) -> list[dict[str, Any]]:
         include_runtime_context = view != "public"
-        replayable = self.replay_messages()
+        replayable = self.replay_messages(end=end)
         if max_messages <= 0:
             start_idx = 0
         else:
@@ -296,7 +315,7 @@ class Session:
             sliced = sliced[start:]
 
         out: list[dict[str, Any]] = []
-        for message in sliced:
+        for position, message in enumerate(sliced, self.last_archived + len(replayable) - len(sliced)):
             if message.get("_command") or is_summary_checkpoint(message):
                 continue
             has_persisted_runtime_context = isinstance(
@@ -343,6 +362,8 @@ class Session:
                     continue
             if not out and isinstance(message.get(RECOVERED_TOOL_BATCH), bool) and message.get("tool_calls"):
                 out.append({"role": "user", "content": SUMMARY_CONTINUATION_TEXT})
+                if positions is not None:
+                    positions.append(position)
             entry: dict[str, Any] = {"role": message["role"], "content": content}
             if include_runtime_context and "input_id" in message and not is_hidden_history_message(message):
                 entry["_meta"] = {"input_id": message["input_id"]}
@@ -354,6 +375,8 @@ class Session:
                 if key in message:
                     entry[key] = message[key]
             out.append(entry)
+            if positions is not None:
+                positions.append(position)
 
         if max_tokens > 0 and out:
             kept: list[dict[str, Any]] = []
@@ -385,6 +408,8 @@ class Session:
             start = find_legal_message_start(kept)
             if start:
                 kept = kept[start:]
+            if positions is not None:
+                del positions[:len(out) - len(kept)]
             out = kept
         if view == "model":
             for entry in out:
@@ -397,6 +422,7 @@ class Session:
         """Drop continuation and usage when the transcript no longer matches the model input."""
         self.provider_state = None
         self.metadata.pop("_last_usage", None)
+        self.metadata.pop("_archive_input_digest", None)
 
     def clear(self) -> None:
         """Clear all messages and reset session to initial state."""

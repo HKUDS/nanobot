@@ -373,14 +373,22 @@ class SqliteSessionStore:
             )])
 
     def has_unarchived_messages(self, key: str) -> bool:
-        """Check the indexed suffix without loading the archived transcript."""
+        """Check the indexed suffix without rescanning an idle checkpoint's retained tail."""
         with self.transaction(write=False) as db:
+            header = db.execute(
+                """SELECT s.last_archived, json_extract(s.metadata, '$._last_summary.captured_end'), m.position + 1
+                   FROM sessions s JOIN messages m ON m.session_key=s.key
+                   WHERE s.key=? ORDER BY m.position DESC LIMIT 1""", (key,),
+            ).fetchone()
+            if header is None:
+                return False
+            start, captured_end, total = header
+            # A partial checkpoint contains the marker and at least one retained row.
+            if isinstance(captured_end, int) and start + 1 < captured_end <= total:
+                start = captured_end
             for row in db.execute(
-                """SELECT record FROM messages
-                   WHERE session_key=? AND position >= (
-                       SELECT last_archived FROM sessions WHERE key=?
-                   ) ORDER BY position""",
-                (key, key),
+                "SELECT record FROM messages WHERE session_key=? AND position>=? ORDER BY position",
+                (key, start),
             ):
                 message = _object(row[0])
                 if not message.get("_command") and not is_summary_checkpoint(message):
