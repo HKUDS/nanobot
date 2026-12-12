@@ -326,7 +326,7 @@ def _authorization_pending(name: str, cfg: MCPServerConfig) -> bool:
         return False
     from nanobot.agent.tools.mcp_oauth import mcp_oauth_has_credentials
 
-    return not mcp_oauth_has_credentials(name, cfg.url)
+    return not mcp_oauth_has_credentials(name, cfg.url, cfg.oauth_client_metadata_url)
 
 
 def _status_for(preset: McpPreset, cfg: MCPServerConfig | None) -> str:
@@ -1141,7 +1141,10 @@ def _oauth_credentials_replaced(
 ) -> bool:
     if previous is None or previous.auth != "oauth":
         return False
-    return replacement.auth != "oauth" or replacement.url != previous.url
+    return (
+        replacement.auth != "oauth" or replacement.url != previous.url
+        or replacement.oauth_client_metadata_url != previous.oauth_client_metadata_url
+    )
 
 
 def custom_mcp_action(

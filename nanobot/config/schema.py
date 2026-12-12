@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any, ClassVar, Literal, cast
+from urllib.parse import urlsplit
 
 from pydantic import (
     AliasChoices,
@@ -431,6 +432,7 @@ class MCPServerConfig(Base):
 
     type: Literal["stdio", "sse", "streamableHttp"] | None = None  # auto-detected if omitted
     auth: Literal["oauth"] | None = None  # Remote MCP OAuth; tokens are stored outside config
+    oauth_client_metadata_url: str | None = Field(default=None, exclude_if=lambda v: v is None)
     command: str = ""  # Stdio: command to run (e.g. "npx")
     args: list[str] = Field(default_factory=list)  # Stdio: command arguments
     env: dict[str, str] = Field(default_factory=dict)  # Stdio: extra env vars
@@ -440,6 +442,24 @@ class MCPServerConfig(Base):
     use_proxy: bool = False
     tool_timeout: int = 30  # seconds before a tool call is cancelled
     enabled_tools: list[str] = Field(default_factory=lambda: ["*"])  # Only register these tools; accepts raw MCP names or wrapped mcp_<server>_<tool> names; ["*"] = all capabilities (tools, resources, prompts); any restriction = only listed tools, no resources/prompts
+
+    @field_validator("oauth_client_metadata_url")
+    @classmethod
+    def validate_client_metadata_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        url = urlsplit(value)
+        if (
+            url.scheme != "https"
+            or not url.hostname
+            or url.port == 0
+            or url.path in {"", "/"}
+            or url.username is not None
+            or "#" in value
+            or any(char.isspace() for char in value)
+        ):
+            raise ValueError("Use an HTTPS URL with a path and no credentials or fragment")
+        return value  # OAuth compares the client ID verbatim.
 
 
 class ToolsConfig(Base):

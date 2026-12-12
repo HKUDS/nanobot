@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import MagicMock
 from urllib.parse import parse_qs, urlsplit
@@ -52,6 +53,12 @@ async def test_mcp_oauth_config_storage_isolation_reset_and_redirect_changes(
     })
     assert config.auth == "oauth"
     assert config.model_dump(by_alias=True)["auth"] == "oauth"
+    for invalid in (
+        "http://agent.example/client.json", "https://agent.example/",
+        "https://user:secret@agent.example/client.json", "https:///client.json",
+    ):
+        with pytest.raises(ValueError, match="oauthClientMetadataUrl"):
+            MCPServerConfig.model_validate({"oauthClientMetadataUrl": invalid})
 
     # Storage isolates credentials by server name and URL without leaking server URL in file.
     with monkeypatch.context() as mp:
@@ -632,7 +639,7 @@ async def test_untrusted_issuer_transient_and_unrecoverable_refresh_errors(
 
 
 @pytest.mark.asyncio
-async def test_concurrent_refresh_locking_and_full_sdk_oauth_flow(
+async def test_concurrent_refresh_locking(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -726,7 +733,21 @@ async def test_concurrent_refresh_locking_and_full_sdk_oauth_flow(
         assert stored is not None
         assert stored.refresh_token == "rotated-refresh"
 
-    # Official MCP SDK completes full discovery, registration, and token exchange.
+
+@pytest.mark.parametrize(("origin", "supports_cimd", "override", "expected_id"), [
+    ("http://127.0.0.1:8765", True, None, "https://nanobot.wiki/oauth/client-metadata.json"),
+    ("http://[::1]:9010", True, None, "https://nanobot.wiki/oauth/client-metadata.json"),
+    ("http://127.0.0.1:8765", False, None, "nanobot-client"),
+    ("https://agent.example", True, None, "nanobot-client"),
+    ("https://agent.example", True, "https://org.example/app.json", "https://org.example/app.json"),
+])
+@pytest.mark.asyncio
+async def test_full_sdk_oauth_flow(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    origin: str, supports_cimd: bool, override: str | None, expected_id: str,
+) -> None:
+    redirect_uri = f"{origin}/auth/mcp/callback"
+    uses_dcr = expected_id == "nanobot-client"
     with monkeypatch.context() as mp:
         _use_data_dir(tmp_path / "full_sdk_flow", mp)
         resource = "https://mcp.example.com/company"
@@ -742,14 +763,11 @@ async def test_concurrent_refresh_locking_and_full_sdk_oauth_flow(
             state = parse_qs(urlsplit(authorization_url).query)["state"][0]
             return "authorization-code", state
 
+        handlers = MCPOAuthHandlers(
+            redirect_uri=redirect_uri, redirect_handler=redirect, callback_handler=callback,
+        )
         auth = await create_mcp_oauth_auth(
-            "company-mcp",
-            server_url,
-            MCPOAuthHandlers(
-                redirect_uri="https://agent.example/auth/mcp/callback",
-                redirect_handler=redirect,
-                callback_handler=callback,
-            ),
+            "company-mcp", server_url, handlers, client_metadata_url=override,
         )
 
         async def respond_sdk(request: httpx.Request) -> httpx.Response:
@@ -779,20 +797,25 @@ async def test_concurrent_refresh_locking_and_full_sdk_oauth_flow(
                     "registration_endpoint": "https://auth.example.com/register",
                     "response_types_supported": ["code"],
                     "code_challenge_methods_supported": ["S256"],
+                    "client_id_metadata_document_supported": supports_cimd,
                 })
             if request.url.path == "/register":
+                if not uses_dcr:
+                    return httpx.Response(400, json={"error": "invalid_redirect_uri"})
                 registration = json.loads(request.content)
+                assert registration["redirect_uris"] == [redirect_uri]
                 assert registration["client_uri"] == "https://github.com/HKUDS/nanobot"
                 assert registration["logo_uri"].endswith(
                     "/webui/public/brand/nanobot_apple_touch.png"
                 )
                 return httpx.Response(201, json={
                     "client_id": "nanobot-client",
-                    "redirect_uris": ["https://agent.example/auth/mcp/callback"],
+                    "redirect_uris": [redirect_uri],
                     "token_endpoint_auth_method": "none",
                 })
             if request.url.path == "/token":
                 form = parse_qs(request.content.decode())
+                assert form["client_id"] == [expected_id]
                 assert form.get("resource") == [resource], form["grant_type"]
                 return httpx.Response(200, json={
                     "access_token": "access-token",
@@ -812,9 +835,15 @@ async def test_concurrent_refresh_locking_and_full_sdk_oauth_flow(
         assert urlsplit(authorization_url)._replace(query="").geturl() == (
             "https://auth.example.com/authorize"
         )
-        assert ("POST", "https://auth.example.com/register") in requests
+        params = parse_qs(urlsplit(authorization_url).query)
+        assert params["client_id"] == [expected_id]
+        assert params["redirect_uri"] == [redirect_uri]
+        assert (("POST", "https://auth.example.com/register") in requests) == uses_dcr
         assert ("POST", "https://auth.example.com/token") in requests
-        snapshot = await MCPOAuthStorage("company-mcp", server_url).get_snapshot()
+        snapshot = await MCPOAuthStorage("company-mcp", server_url, override).get_snapshot()
+        assert mcp_oauth_has_credentials("company-mcp", server_url, override)
+        other_client = "https://other.example/app.json"
+        assert not mcp_oauth_has_credentials("company-mcp", server_url, other_client)
         assert snapshot.tokens is not None
         assert snapshot.tokens.access_token == "access-token"
         assert snapshot.tokens.refresh_token == "refresh-token"
@@ -826,9 +855,23 @@ async def test_concurrent_refresh_locking_and_full_sdk_oauth_flow(
         after_expiry = snapshot.expires_at + 1
         mp.setattr("time.time", lambda: after_expiry)
         requests.clear()
-        restarted = await create_mcp_oauth_auth("company-mcp", server_url)
+        restarted = await create_mcp_oauth_auth(
+            "company-mcp", server_url, client_metadata_url=override,
+        )
         async with httpx.AsyncClient(
             transport=httpx.MockTransport(respond_sdk), auth=restarted,
         ) as client:
             assert (await client.get(server_url)).status_code == 200
         assert requests == [("POST", "https://auth.example.com/token"), ("GET", server_url)]
+
+        # Apps → Connect resets saved credentials, including the previous client ID.
+        authorization_url = ""
+        reconnect = await create_mcp_oauth_auth(
+            "company-mcp", server_url, replace(handlers, reset_credentials=True),
+            client_metadata_url=override,
+        )
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(respond_sdk), auth=reconnect,
+        ) as client:
+            assert (await client.get(server_url)).status_code == 200
+        assert parse_qs(urlsplit(authorization_url).query)["client_id"] == [expected_id]
