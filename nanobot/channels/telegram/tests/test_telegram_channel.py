@@ -17,6 +17,7 @@ from nanobot.bus.events import OutboundMessage
 from nanobot.bus.outbound_events import ProgressEvent, outbound_message_for_event
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.manager import ChannelManager
+from nanobot.channels.telegram.manifest import SETUP_SPEC
 from nanobot.channels.telegram.runtime import (
     TELEGRAM_HTML_MAX_LEN,
     TELEGRAM_MAX_MESSAGE_LEN,
@@ -1530,7 +1531,10 @@ def test_topic_session_key_extension_and_config_defaults() -> None:
     channel = TelegramChannel(TelegramConfig(), MessageBus())
     assert channel._get_extension("file", None, "report.pdf") == ".pdf"
     assert channel._get_extension("file", None, "archive.tar.gz") == ".tar.gz"
-    assert TelegramConfig().group_policy == "mention"
+
+    policy = SETUP_SPEC.fields["groupPolicy"]
+    assert policy.default == TelegramConfig().group_policy == "mention"
+    assert policy.choices == {"mention", "open"}
 
 
 def test_is_allowed_legacy_sender_formats() -> None:
