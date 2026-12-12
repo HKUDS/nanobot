@@ -424,6 +424,7 @@ export function ModelsSettings({
   const selectedPresetReferenced = Boolean(
     selectedPreset && callOrder[0] === selectedPreset.name,
   );
+  const presetSaved = !creating && !dirty;
   const callOrderBusy = orderSaving || saving;
   const presetDrag = useModelPresetDrag({
     keys: presetRows.filter((row) => row.orderIndex >= 0).map((row) => row.key),
@@ -784,13 +785,13 @@ export function ModelsSettings({
             size="sm"
             variant="outline"
             className="rounded-full"
-            disabled={saving || orderSaving || creatingSaving}
-            reason={presetNameError || (!creating && !dirty ? t("common.noChanges", "No changes to save.")
-              : !selectedProviderConfigured ? t("settings.models.providerSetupRequired")
+            disabled={saving || orderSaving || creatingSaving || presetSaved}
+            reason={presetNameError || (!selectedProviderConfigured ? t("settings.models.providerSetupRequired")
               : modelFieldsMissing && t("settings.models.checkPresetFields", "Check the preset name, provider, model, token limits, and temperature."))}
             onSave={async () => {
-              const saved = await onSave();
-              if (creating && saved) {
+              if (!creating) {
+                await edits.commit();
+              } else if (await onSave()) {
                 setEditorOpen(false);
                 setEditorRowKey(null);
               }
@@ -798,7 +799,7 @@ export function ModelsSettings({
           >
             {saving || creatingSaving
               ? tx("settings.actions.saving", "Saving...")
-              : tx("settings.actions.savePreset", "Save")}
+              : presetSaved ? t("settings.models.presetCreated") : tx("settings.actions.savePreset", "Save")}
           </SettingsSaveButton>
         </div>
       </div>
