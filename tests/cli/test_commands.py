@@ -11,6 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 from urllib.parse import urlparse
+from uuid import uuid4
 
 import pytest
 import typer
@@ -1368,7 +1369,7 @@ def test_agent_cli_options_config_and_workspace_resolution(tmp_path: Path, monke
 
     # -w overrides workspace for both absolute and relative paths.
     abs_workspace = tmp_path / "abs-agent-workspace"
-    rel_workspace = Path("relative-agent-workspace")
+    rel_workspace = Path(f"relative-workspace-{uuid4().hex}")
     for i, workspace_path in enumerate((abs_workspace, rel_workspace)):
         with _mock_agent_runtime(tmp_path / f"ws_override_{i}") as rt:
             result = runner.invoke(app, ["agent", "-m", "hello", "-w", str(workspace_path)])
