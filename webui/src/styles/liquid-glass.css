@@ -128,6 +128,12 @@ html[data-custom-background].dark {
     --lg-blur: var(--liquid-glass-panel-refract-blur);
   }
 
+  /* Keep form labels and switches from showing through menus inside a dialog. */
+  .liquid-glass-modal .liquid-glass-panel {
+    --liquid-glass-panel-bg: var(--liquid-glass-modal-bg);
+    --liquid-glass-panel-refract-blur: var(--liquid-glass-panel-blur);
+  }
+
   /* Composer surface: floating frosted glass letting underlying thread gently glide through. */
   .thread-composer-surface.liquid-glass-surface {
     --lg-blur: var(--liquid-glass-surface-blur);

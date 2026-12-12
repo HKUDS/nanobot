@@ -82,6 +82,7 @@ export function ReasoningEffortPicker({ token, provider, model, savedValues, val
         </div>
       </PopoverAnchor>
       <PopoverContent
+        side="top"
         align="end"
         className="w-[var(--radix-popover-trigger-width)] max-w-[calc(100vw-2rem)] p-1.5"
         onOpenAutoFocus={(event) => event.preventDefault()}

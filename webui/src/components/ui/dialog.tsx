@@ -218,6 +218,7 @@ const DialogContent = React.forwardRef<
           }}
           className={cn(
             modalSurfaceClassName,
+            "[&.overflow-y-auto]:[scrollbar-gutter:stable]",
             // Keep portaled menus relative to the dialog even after its entrance transform clears.
             "relative grid w-full max-w-lg contain-layout gap-4 p-6 duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 motion-reduce:data-[state=open]:animate-none motion-reduce:data-[state=closed]:animate-none",
             placement === "bottom"

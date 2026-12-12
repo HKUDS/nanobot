@@ -461,7 +461,7 @@ export function ModelIdPicker({
           if (event.target === searchInputRef.current) event.preventDefault();
           else restoreInputOnClose.current = false;
         }}
-        className="w-[var(--radix-popover-trigger-width)] max-w-[calc(100vw-2rem)] p-1.5"
+        className="flex w-[var(--radix-popover-trigger-width)] max-w-[calc(100vw-2rem)] flex-col p-1.5"
       >
 
         {showCatalogNotice ? (
