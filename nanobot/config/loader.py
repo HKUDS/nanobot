@@ -349,26 +349,6 @@ def _migrate_config(data: dict[str, Any]) -> dict[str, Any]:
     ):
         tools["restrictToWorkspace"] = exec_cfg.pop("restrictToWorkspace")
 
-    # Keep the explicit enable flag (new > nested legacy > flat legacy).
-    # The read-only tool has no equivalent for either legacy write grant.
-    if "my" in tools or "myEnabled" in tools:
-        name = "learnAboutRuntime"
-        if name not in tools and "learn_about_runtime" in tools:
-            name = "learn_about_runtime"
-        legacy = tools.pop("my", {})
-        if legacy is None and ("myEnabled" in tools or "mySet" in tools):
-            legacy = {}  # Flat-key profiles could have a null nested section.
-        if isinstance(legacy, dict):
-            legacy = cast(dict[str, Any], legacy)
-            current = _as_config_object(tools.setdefault(name, {}))
-            if current is not None and ("enable" in legacy or "myEnabled" in tools):
-                current.setdefault("enable", legacy.get("enable", tools.get("myEnabled")))
-        else:
-            # Let schema validation report a malformed tool section.
-            tools.setdefault(name, legacy)
-        tools.pop("myEnabled", None)
-    tools.pop("mySet", None)
-
     return data
 
 

@@ -100,32 +100,26 @@ def test_onboard_backfill_workspace_restriction_and_env_only_runtime(tmp_path, m
     assert not (env_dir / "config.json").exists()
 
 
-@pytest.mark.parametrize(("settings", "enabled"), [
-    ({}, True),
-    ({"mySet": True}, True),
-    ({"myEnabled": False, "mySet": True}, False),
-    ({"my": None, "myEnabled": False}, False),
-    ({"my": {"enable": False, "allowSet": True}}, False),
-    ({"my": {"allowSet": True}, "myEnabled": False}, False),
-    ({"my": {"enable": True}, "myEnabled": False}, True),
-    ({"learnAboutRuntime": {}, "my": {"enable": False}}, False),
-    ({"learnAboutRuntime": {"enable": False}, "my": {"enable": True}}, False),
-    ({"learn_about_runtime": {"enable": True}, "myEnabled": False}, True),
+@pytest.mark.parametrize("settings", [
+    {"my": {"enable": False, "allowSet": True}},
+    {"myEnabled": False, "mySet": True},
+    {"learnAboutRuntime": {"enable": False}},
+    {"learn_about_runtime": {"enable": False}},
+    {"my": 1, "myEnabled": True, "learnAboutRuntime": []},
 ])
-def test_runtime_inspection_migration_keeps_enablement_but_not_write_grants(
-    tmp_path, settings, enabled,
-) -> None:
+def test_retired_runtime_inspection_settings_are_ignored_on_load_and_dropped_on_save(tmp_path, settings) -> None:
     path = tmp_path / "config.json"
-    path.write_text(json.dumps({"tools": {**settings, "maxSessionMessagesPerMinute": 37}}), encoding="utf-8")
+    original = json.dumps({"tools": {**settings, "maxSessionMessagesPerMinute": 37}})
+    path.write_text(original, encoding="utf-8")
 
     config = load_config(path)
-    assert config.tools.learn_about_runtime.enable is enabled
+    assert config.tools.max_session_messages_per_minute == 37
+    assert path.read_text(encoding="utf-8") == original
+
     save_config(config, path)
     tools = json.loads(path.read_text(encoding="utf-8"))["tools"]
-    assert not {"my", "myEnabled", "mySet", "learn_about_runtime"}.intersection(tools)
-    assert tools["learnAboutRuntime"] == {"enable": enabled}
+    assert not {"my", "myEnabled", "mySet", "learnAboutRuntime", "learn_about_runtime"}.intersection(tools)
     assert tools["maxSessionMessagesPerMinute"] == 37
-    assert load_config(path).tools.learn_about_runtime.enable is enabled
 
 
 def test_security_and_webui_tool_config_defaults_aliases_and_ssrf_reset(tmp_path) -> None:

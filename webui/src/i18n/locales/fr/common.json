@@ -572,10 +572,6 @@
           "label": "Applications CLI",
           "help": "Autorisez l’installation, la gestion et l’exécution d’applications CLI.\n\nAutorise l’agent à gérer et à exécuter ces applications."
         },
-        "tools_learn_about_runtime_enable": {
-          "label": "Inspection de l’environnement",
-          "help": "Autorise l’agent à consulter les paramètres et l’état de son environnement d’exécution."
-        },
         "tools_exec_timeout": {
           "label": "Durée des commandes",
           "help": "Durée maximale par défaut des commandes shell.\n\nNi la sortie des commandes ni l’attente ne prolongent cette limite. Choisissez Sans limite de temps pour supprimer la limite de durée."

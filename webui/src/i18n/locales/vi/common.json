@@ -572,10 +572,6 @@
           "label": "Ứng dụng CLI",
           "help": "Cho phép cài đặt, quản lý và chạy ứng dụng CLI.\n\nCho phép tác nhân quản lý và chạy ứng dụng dòng lệnh."
         },
-        "tools_learn_about_runtime_enable": {
-          "label": "Kiểm tra môi trường chạy",
-          "help": "Cho phép tác nhân xem cài đặt và trạng thái hiện tại của môi trường chạy."
-        },
         "tools_exec_timeout": {
           "label": "Thời gian chạy lệnh",
           "help": "Giới hạn thời gian chạy mặc định cho lệnh shell.\n\nĐầu ra và việc chờ đợi không kéo dài giới hạn này. Chọn Không giới hạn thời gian để bỏ giới hạn thời gian chạy."

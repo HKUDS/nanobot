@@ -572,10 +572,6 @@
           "label": "Aplikasi CLI",
           "help": "Izinkan pemasangan, pengelolaan, dan menjalankan aplikasi CLI.\n\nMengizinkan agen mengelola dan menjalankan aplikasi baris perintah."
         },
-        "tools_learn_about_runtime_enable": {
-          "label": "Pemeriksaan runtime",
-          "help": "Izinkan agen melihat pengaturan dan status lingkungan eksekusinya saat ini."
-        },
         "tools_exec_timeout": {
           "label": "Durasi perintah",
           "help": "Batas durasi bawaan untuk perintah shell.\n\nKeluaran dan waktu tunggu tidak memperpanjang batas ini. Pilih Tanpa batas waktu untuk menghapus batas durasi."

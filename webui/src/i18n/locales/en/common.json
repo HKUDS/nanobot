@@ -572,10 +572,6 @@
           "label": "CLI apps",
           "help": "Allow installing, managing, and running CLI apps.\n\nAllow the agent to manage and run CLI apps."
         },
-        "tools_learn_about_runtime_enable": {
-          "label": "Runtime inspection",
-          "help": "Allow the agent to read its current runtime settings and status."
-        },
         "tools_exec_timeout": {
           "label": "Command runtime",
           "help": "Default hard runtime limit for shell commands.\n\nOutput and waiting do not extend it. Choose No time limit to remove this limit."

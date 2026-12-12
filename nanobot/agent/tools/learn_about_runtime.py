@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING, Any, cast
 
 from nanobot.agent.tools.base import Tool, ToolResult
 from nanobot.agent.tools.context import current_request_context
-from nanobot.agent.tools.learn_about_runtime_config import LearnAboutRuntimeToolConfig
 from nanobot.agent.tools.runtime_control import RuntimeControl
 
 if TYPE_CHECKING:
@@ -18,15 +17,9 @@ if TYPE_CHECKING:
 class LearnAboutRuntimeTool(Tool):
     """Read allowlisted runtime facts for the current turn."""
 
-    config_key = "learn_about_runtime"
-
-    @classmethod
-    def config_cls(cls) -> type[LearnAboutRuntimeToolConfig]:
-        return LearnAboutRuntimeToolConfig
-
     @classmethod
     def enabled(cls, ctx: ToolContext) -> bool:
-        return ctx.runtime_control is not None and ctx.config.learn_about_runtime.enable
+        return ctx.runtime_control is not None
 
     @classmethod
     def create(cls, ctx: ToolContext) -> Tool:
@@ -60,7 +53,7 @@ class LearnAboutRuntimeTool(Tool):
 
     @property
     def name(self) -> str:
-        return self.config_key
+        return "learn_about_runtime"
 
     @property
     def read_only(self) -> bool:

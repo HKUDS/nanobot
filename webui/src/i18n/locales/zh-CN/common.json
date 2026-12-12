@@ -572,10 +572,6 @@
           "label": "CLI 应用",
           "help": "允许安装、管理和运行 CLI 应用"
         },
-        "tools_learn_about_runtime_enable": {
-          "label": "查看运行环境",
-          "help": "允许智能体查看当前运行环境的设置和状态。"
-        },
         "tools_exec_timeout": {
           "label": "运行上限",
           "help": "Shell 命令的默认运行上限\n\n命令输出或继续等待都不会延长此上限。选择“不限时”可取消运行时限。"

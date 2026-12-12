@@ -106,7 +106,6 @@ def test_tool_discovery_and_loader_wiring(tmp_path):
     mock_config.web.use_proxy = False
     mock_config.web.user_agent = None
     mock_config.image_generation.enabled = False
-    mock_config.learn_about_runtime.enable = True
     full_ctx = ToolContext(
         config=mock_config,
         workspace="/tmp",
@@ -152,10 +151,7 @@ async def test_fs_tool_create_uses_context_workspace_and_restrictions(tmp_path):
 async def test_builtin_tool_config_enablement_and_factories():
     from nanobot.agent.tools.cron import CronTool
     from nanobot.agent.tools.image_generation import ImageGenerationTool, ImageGenerationToolConfig
-    from nanobot.agent.tools.learn_about_runtime import (
-        LearnAboutRuntimeTool,
-        LearnAboutRuntimeToolConfig,
-    )
+    from nanobot.agent.tools.learn_about_runtime import LearnAboutRuntimeTool
     from nanobot.agent.tools.message import MessageTool
     from nanobot.agent.tools.shell import ExecTool, ExecToolConfig
     from nanobot.agent.tools.subagent import SubagentTool
@@ -229,12 +225,8 @@ async def test_builtin_tool_config_enablement_and_factories():
     img_cfg.image_generation.enabled = False
     assert ImageGenerationTool.enabled(img_ctx) is False
 
-    # Read-only runtime inspection needs both an enabled config and a snapshot source.
-    assert LearnAboutRuntimeTool.config_key == "learn_about_runtime"
-    assert LearnAboutRuntimeTool.config_cls() is LearnAboutRuntimeToolConfig
-    config = ToolsConfig()
+    # Only the host's snapshot capability controls availability, not old profile flags.
+    config = ToolsConfig.model_validate({"my": {"enable": False}, "learnAboutRuntime": {"enable": False}})
     assert not LearnAboutRuntimeTool.enabled(ToolContext(config=config, workspace="/tmp"))
     ctx = ToolContext(config=config, workspace="/tmp", runtime_control=MagicMock())
     assert LearnAboutRuntimeTool.enabled(ctx)
-    config.learn_about_runtime.enable = False
-    assert not LearnAboutRuntimeTool.enabled(ctx)

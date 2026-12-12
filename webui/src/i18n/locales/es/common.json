@@ -572,10 +572,6 @@
           "label": "Apps CLI",
           "help": "Permite instalar, gestionar y ejecutar apps CLI.\n\nPermite al agente gestionar y ejecutar aplicaciones de línea de comandos."
         },
-        "tools_learn_about_runtime_enable": {
-          "label": "Inspección del entorno",
-          "help": "Permite al agente consultar la configuración y el estado de su entorno de ejecución."
-        },
         "tools_exec_timeout": {
           "label": "Duración de los comandos",
           "help": "Límite de duración predeterminado para los comandos de shell.\n\nLa salida y la espera no amplían este límite. Elige Sin límite de tiempo para eliminar el límite de duración."

@@ -321,13 +321,6 @@ export const RUNTIME_FIELDS: readonly RuntimeFieldSpec[] = [
   },
   {
     group: "tools",
-    path: "tools.learn_about_runtime.enable",
-    label: "Runtime inspection",
-    description: "Allow the agent to read its current runtime settings and status.",
-    kind: "boolean",
-  },
-  {
-    group: "tools",
     path: "tools.cli_apps.enable",
     label: "CLI apps tool",
     description: "Allow installing and running managed CLI app integrations.",
