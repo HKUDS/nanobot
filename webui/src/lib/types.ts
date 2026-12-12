@@ -734,6 +734,7 @@ interface ProviderModelInfo {
   reasoning_efforts?: string[];
   default_reasoning_effort?: string;
   supports_backend_search?: boolean;
+  supports_ultrafast?: boolean | null;
   api?: ModelAPIConfig | null;
 }
 

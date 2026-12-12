@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useSessionModelOptions } from "@/hooks/useSessionModelOptions";
 import * as api from "@/lib/api";
 import { NanobotClient } from "@/lib/nanobot-client";
-import { reasoningEffortValues } from "@/lib/provider-model-catalog";
+import { getProviderModelCatalog, reasoningEffortValues } from "@/lib/provider-model-catalog";
 import type { ProviderModelsPayload, SessionModelOptions, SettingsPayload } from "@/lib/types";
 import { ClientProvider } from "@/providers/ClientProvider";
 import { settingsPayload } from "./settings-test-utils";
@@ -47,6 +47,24 @@ it("shares lazy settings recommendations and uses backend capability description
   await waitFor(() => expect(view.result.current.data?.efforts).toEqual(reasoningEffortValues(payload, initial.settings.agent.model)));
   expect(view.result.current.data?.value).toEqual(inherit);
   expect(view.result.current.sendValue()).toBeUndefined();
+});
+
+it("opens Codex controls without discovery and observes an explicit settings catalog refresh", async () => {
+  const initial = props();
+  const provider = initial.settings.providers[0];
+  provider.name = "openai_codex";
+  const preset = initial.settings.model_presets[0];
+  preset.resolved_provider = provider.name;
+  preset.model = "catalog-only-model";
+  const view = renderHook(useSessionModelOptions, { wrapper: wrapper(), initialProps: { ...initial, open: true } });
+  expect(view.result.current.data?.effortsPending).toBe(false);
+  expect(api.fetchProviderModels).not.toHaveBeenCalled();
+  vi.mocked(api.fetchProviderModels).mockResolvedValue({ ...payload, provider: provider.name, models: [
+    { id: `openai-codex/${preset.model}`, reasoning_efforts: ["deep"], supports_ultrafast: true },
+  ] });
+  await act(() => getProviderModelCatalog(provider, "old", provider.name).load(true));
+  expect(view.result.current.data?.efforts).toEqual(["deep"]);
+  expect(view.result.current.data?.capability.codex_fast_mode?.ultrafast_supported).toBe(true);
 });
 
 it("coalesces browser writes, immediately transmits false/null, and flushes pagehide without gateway mutations", () => {

@@ -346,6 +346,29 @@ describe("Settings models", () => {
     ));
   });
 
+  it("uses cached Codex options without discovery, then updates the draft from the opened catalog", async () => {
+    const payload = settingsPayload();
+    const model = "catalog-only-model";
+    payload.providers = [{ name: "openai_codex", label: "Codex", configured: true, model_catalog: "hybrid",
+      codex_fast_mode_supported: true, codex_ultrafast_models: [] }];
+    Object.assign(payload.model_presets[0], { model, provider: "openai_codex", resolved_provider: "openai_codex",
+      reasoning_effort_values: ["cached"] });
+    const fetchCatalog = vi.fn(() => jsonResponse({ provider: "openai_codex", status: "available", catalog_kind: "hybrid",
+      models: [{ id: `openai-codex/${model}`, reasoning_efforts: ["refreshed"], supports_ultrafast: true }], model_count: 1 }));
+    vi.stubGlobal("fetch", vi.fn(async (input) => String(input).includes("/provider-models?") ? fetchCatalog() : jsonResponse(payload)));
+    renderSettingsView({ initialSection: "models", initialSettings: payload });
+    await togglePresetEditor();
+    expect(screen.queryByRole("button", { name: "Ultrafast" })).not.toBeInTheDocument();
+    expect(fetchCatalog).not.toHaveBeenCalled();
+    const picker = await openModelPicker();
+    await waitFor(() => expect(fetchCatalog).toHaveBeenCalledTimes(1));
+    fireEvent.keyDown(picker, { key: "Escape" });
+    expect(await screen.findByRole("button", { name: "Ultrafast" })).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("Reasoning effort"));
+    expect(await screen.findByRole("option", { name: "refreshed" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "cached" })).not.toBeInTheDocument();
+  });
+
   it("saves Codex fast modes without editing connection and preserves existing Chat API preference on rename", async () => {
     for (const { model, label, modeValue } of [
       { model: "gpt-5.6-sol", label: "Off", modeValue: false },

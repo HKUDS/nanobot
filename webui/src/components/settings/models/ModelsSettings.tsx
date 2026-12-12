@@ -50,6 +50,8 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { useProviderModelCatalog } from "@/hooks/useProviderModelCatalog";
+import { codexModelKey, codexUltrafastSupported } from "@/lib/provider-model-catalog";
 import { cn } from "@/lib/utils";
 import type { CodexFastMode, ModelAPIConfig, SettingsPayload } from "@/lib/types";
 import { ProviderParameterFields, type RequestParameterDraft } from "@/components/settings/models/ProviderParameterFields";
@@ -362,8 +364,12 @@ export function ModelsSettings({
     ? { ...speedProvider?.extra_body, ...parseProviderObject(form.extraBody) }.service_tier
     : undefined;
   const shownSpeed = form.codexFastMode ?? (speedTier === "ultrafast" ? speedTier : speedTier === "priority");
-  const supportsUltrafast = (model: string) => selectedProvider?.codex_ultrafast_models?.includes(
-    model.trim().toLowerCase().replace(/^openai[-_]codex\//, ""),
+  const { payload: speedCatalog } = useProviderModelCatalog({
+    revision: speedProvider ?? settings, token, provider: speedProvider?.name ?? "", enabled: false,
+  });
+  const supportsUltrafast = (model: string) => codexUltrafastSupported(speedCatalog, model,
+    speedProvider?.codex_ultrafast_models?.includes(codexModelKey(model))
+      ?? (model === form.model ? savedSpeed?.ultrafast_supported : undefined),
   );
   const selectableProviders = uniqueProviders([
     ...configuredProviders,
@@ -641,7 +647,7 @@ export function ModelsSettings({
         >
           <CodexSpeedControl
             value={shownSpeed}
-            ultrafastSupported={supportsUltrafast(form.model) || savedSpeed?.ultrafast_supported}
+            ultrafastSupported={supportsUltrafast(form.model)}
             onChange={(codexFastMode) => {
               edits.complete();
               setForm((prev) => ({ ...prev, codexFastMode }));
