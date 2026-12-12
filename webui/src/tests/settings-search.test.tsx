@@ -133,7 +133,7 @@ describe("Settings sidebar search", () => {
       await user.click(screen.getByRole("button", { name: "搜索设置" }));
       const input = await screen.findByRole("textbox", { name: "搜索设置" });
 
-      await user.type(input, "沙盒");
+      await user.type(input, "隔离命令");
       const list = await screen.findByRole("listbox", { name: "搜索设置" });
       expect(within(list).getByRole("option", { name: /命令沙箱/ })).toBeVisible();
 
