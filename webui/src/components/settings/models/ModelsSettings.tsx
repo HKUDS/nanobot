@@ -56,6 +56,7 @@ import { cn } from "@/lib/utils";
 import type { CodexFastMode, ModelAPIConfig, SettingsPayload } from "@/lib/types";
 import { ProviderParameterFields, type RequestParameterDraft } from "@/components/settings/models/ProviderParameterFields";
 import { parseProviderObject, providerJsonValue } from "@/components/settings/models/providerForm";
+import { suggestedPresetName } from "../../../../../packages/client-events/provider-catalog";
 
 export interface AgentSettingsDraft {
   model: string;
@@ -80,26 +81,6 @@ function modelPresetValue(payload: SettingsPayload): string {
     payload.model_presets.find((preset) => !preset.is_default)?.name ??
     ""
   );
-}
-
-function suggestedPresetName(
-  model: string,
-  presets: SettingsPayload["model_presets"],
-): string {
-  const modelName = model.trim().split("/").filter(Boolean).at(-1) ?? "";
-  const base = (modelName.toLowerCase() === "default" ? "model" : modelName).slice(0, 48);
-  if (!base) return "";
-
-  const existing = new Set(
-    presets.filter((preset) => !preset.is_default).map((preset) => preset.name.toLowerCase()),
-  );
-  if (!existing.has(base.toLowerCase())) return base;
-
-  for (let index = 2; ; index += 1) {
-    const suffix = ` ${index}`;
-    const candidate = `${base.slice(0, 48 - suffix.length)}${suffix}`;
-    if (!existing.has(candidate.toLowerCase())) return candidate;
-  }
 }
 
 export const DEFAULT_AGENT_SETTINGS_DRAFT: AgentSettingsDraft = {
@@ -596,7 +577,7 @@ export function ModelsSettings({
               creating &&
               (!form.modelPreset.trim() || form.modelPreset === suggestedPresetNameRef.current);
             const suggestion = canSuggestName
-              ? suggestedPresetName(model, settings.model_presets)
+              ? suggestedPresetName(model, namedPresets.map((preset) => preset.name))
               : "";
             if (canSuggestName) suggestedPresetNameRef.current = suggestion;
             setForm((prev) => ({
