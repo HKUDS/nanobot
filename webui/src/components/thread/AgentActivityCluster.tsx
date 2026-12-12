@@ -34,6 +34,7 @@ import { NanoSubagentIcon } from "@/components/thread/activity/NanoSubagentIcon"
 import { compactReasoningPreview } from "@/components/thread/activity/reasoning-preview";
 import {
   ThinkingReasoningShell,
+  type ThinkingReasoningHeaderSnapshot,
   type ThinkingReasoningStatus,
 } from "@/components/thread/activity/ThinkingReasoningShell";
 import {
@@ -172,7 +173,6 @@ function FoldedAgentActivity({
 
   const [outerOpenLocal, setOuterOpenLocal] = useState<boolean>();
   const [failedTraceDetailKey, setFailedTraceDetailKey] = useState<string | null>(null);
-  const [now, setNow] = useState(() => Date.now());
   const outerExpanded = expanded ?? outerOpenLocal ?? (activityMode === "expanded");
   useEffect(() => {
     setOuterOpenLocal(undefined);
@@ -207,14 +207,10 @@ function FoldedAgentActivity({
   const hasVisibleActivity = trajectoryGraph.rows.length > 0 || fileEdits.length > 0 || hasDeferredTraces;
   const hasOnlyFileActivity = fileEdits.length > 0 && activityMessages.every(messageHasOnlyFileActivity);
   const pinFileCommitsBelow = fileEditDisplayMode !== "summary" && fileEdits.length > 0;
-  const durationMs = activityDurationMs(
-    activityMessages,
-    isTurnStreaming,
-    now,
-    turnLatencyMs,
-    startedAtMs,
+  const timestampBounds = useMemo(
+    () => summarizeActivityTimestamps(activityMessages),
+    [activityMessages],
   );
-  const activityDuration = formatActivityDuration(durationMs);
   const showActivityPreview = isTurnStreaming && hasVisibleActivity && !outerExpanded && !retryStatus;
   const preview = useMemo(() => {
     if (!showActivityPreview) return null;
@@ -248,17 +244,6 @@ function FoldedAgentActivity({
         : retryStatus?.error_kind === "server"
           ? t("message.retryServer", { defaultValue: "Service unavailable" })
           : t("message.retryUnknown", { defaultValue: "Request failed" });
-  const retrySeconds = retryStatus?.next_retry_at === undefined
-    ? 0
-    : Math.max(0, Math.ceil(retryStatus.next_retry_at - now / 1000));
-  const retryActionText = retryStatus
-    ? (retryStatus.state === "exhausted"
-      ? t("message.retryExhausted", { defaultValue: "Ending turn" })
-      : retryStatus.state === "waiting" && retrySeconds > 0
-        ? t("message.retryWaiting", { seconds: retrySeconds, defaultValue: "Retry in {{seconds}}s" })
-        : t("message.retrying", { defaultValue: "Retrying" }))
-    : "";
-  const retrySummary: ReactNode = retryStatus ? <span>{retryActionText}</span> : null;
   const shellStatus: ThinkingReasoningStatus = retryStatus?.state === "exhausted"
     ? "error"
     : isTurnStreaming
@@ -266,9 +251,32 @@ function FoldedAgentActivity({
       : outcome === "stopped"
         ? "stopped"
         : "done";
-  const activityLabel = retryStatus
-    ? retryError
-    : isTurnStreaming
+  const resolveHeader = useCallback((nowMs: number): ThinkingReasoningHeaderSnapshot => {
+    if (retryStatus) {
+      const retrySeconds = retryStatus.next_retry_at === undefined
+        ? 0
+        : Math.max(0, Math.ceil(retryStatus.next_retry_at - nowMs / 1000));
+      const retryActionText = retryStatus.state === "exhausted"
+        ? t("message.retryExhausted", { defaultValue: "Ending turn" })
+        : retryStatus.state === "waiting" && retrySeconds > 0
+          ? t("message.retryWaiting", { seconds: retrySeconds, defaultValue: "Retry in {{seconds}}s" })
+          : t("message.retrying", { defaultValue: "Retrying" });
+      return {
+        label: retryError,
+        accessibleLabel: `${retryError} ${retryActionText}`,
+        summary: <span>{retryActionText}</span>,
+      };
+    }
+
+    const durationMs = activityDurationMs(
+      timestampBounds,
+      isTurnStreaming,
+      nowMs,
+      turnLatencyMs,
+      startedAtMs,
+    );
+    const activityDuration = formatActivityDuration(durationMs);
+    const activityLabel = isTurnStreaming
       ? mobile
         ? liveActivityVerb
         : durationMs > 0
@@ -288,26 +296,94 @@ function FoldedAgentActivity({
               defaultValue: "Worked {{duration}}",
             });
 
-  const toggleOuter = () => {
+    return {
+      label: activityLabel,
+      summary: collapsedSummary,
+    };
+  }, [
+    collapsedSummary,
+    isTurnStreaming,
+    liveActivityVerb,
+    mobile,
+    outcome,
+    retryError,
+    retryStatus,
+    startedAtMs,
+    t,
+    timestampBounds,
+    turnLatencyMs,
+  ]);
+
+  const toggleOuter = useCallback(() => {
     if (expanded !== undefined) {
       onExpandedChange?.(!expanded);
       return;
     }
-    setOuterOpenLocal(!outerExpanded);
-  };
+    setOuterOpenLocal((prev) => !(prev ?? (activityMode === "expanded")));
+  }, [activityMode, expanded, onExpandedChange]);
+
+  const pinnedBelow = useMemo(
+    () => (pinFileCommitsBelow ? (
+      <PinnedFileCommitsRail
+        edits={fileEdits}
+        active={isTurnStreaming}
+        hasBodyBelow={hasBodyBelow}
+        fileEditDisplayMode={fileEditDisplayMode}
+        onOpenFilePreview={onOpenFilePreview}
+      />
+    ) : undefined),
+    [fileEditDisplayMode, fileEdits, hasBodyBelow, isTurnStreaming, onOpenFilePreview, pinFileCommitsBelow],
+  );
+
+  const timelineElement = useMemo(
+    () => (
+      <TrajectoryTimeline
+        graph={trajectoryGraph}
+        active={isTurnStreaming}
+        stopped={outcome === "stopped"}
+        hasBodyBelow={hasBodyBelow}
+        fileEditDisplayMode={fileEditDisplayMode}
+        mcpPresetsByName={mcpPresetsByName}
+        onOpenFilePreview={onOpenFilePreview}
+      />
+    ),
+    [
+      fileEditDisplayMode,
+      hasBodyBelow,
+      isTurnStreaming,
+      mcpPresetsByName,
+      onOpenFilePreview,
+      outcome,
+      trajectoryGraph,
+    ],
+  );
+
+  const shellChildren = useMemo(
+    () => (
+      <>
+        {traceDetailLoadFailed ? (
+          <div role="alert" className="flex items-center gap-2 px-2 py-1 text-[12px] text-destructive">
+            <span>{t("message.traceDetailsLoadFailed", { defaultValue: "Full activity details could not be loaded." })}</span>
+            <button
+              type="button"
+              className="shrink-0 rounded-sm font-medium underline underline-offset-2 hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={() => void requestTraceDetails(deferredTraceRefs)}
+            >
+              {t("message.retryTraceDetails", { defaultValue: "Retry" })}
+            </button>
+          </div>
+        ) : null}
+        {timelineElement}
+      </>
+    ),
+    [deferredTraceRefs, requestTraceDetails, t, timelineElement, traceDetailLoadFailed],
+  );
 
   useEffect(() => {
     if (outerExpanded && deferredTraceRefs.length > 0) {
       void requestTraceDetails(deferredTraceRefs);
     }
   }, [deferredTraceRefs, outerExpanded, requestTraceDetails]);
-
-  useEffect(() => {
-    if (!isTurnStreaming || !pageVisible || !threadVisible) return undefined;
-    setNow(Date.now());
-    const interval = window.setInterval(() => setNow(Date.now()), 1_000);
-    return () => window.clearInterval(interval);
-  }, [isTurnStreaming, pageVisible, threadVisible]);
 
   if (!hasVisibleActivity && !isTurnStreaming) return null;
 
@@ -334,46 +410,17 @@ function FoldedAgentActivity({
         hasEdits={fileEdits.length > 0}
         expanded={outerExpanded}
         collapseLabel={t("message.collapseActivity")}
-        label={activityLabel}
-        accessibleLabel={retryStatus ? `${retryError} ${retryActionText}` : undefined}
-        summary={retryStatus ? retrySummary : collapsedSummary}
+        resolveHeader={resolveHeader}
+        clockActive={isTurnStreaming && pageVisible && threadVisible}
         alwaysShowSummary={Boolean(retryStatus)}
         preview={preview}
         compactPreview={mobile && preview !== null}
         minimapMarkers={minimapMarkers}
-        pinnedBelow={pinFileCommitsBelow ? (
-          <PinnedFileCommitsRail
-            edits={fileEdits}
-            active={isTurnStreaming}
-            hasBodyBelow={hasBodyBelow}
-            fileEditDisplayMode={fileEditDisplayMode}
-            onOpenFilePreview={onOpenFilePreview}
-          />
-        ) : undefined}
+        pinnedBelow={pinnedBelow}
         hasDetails={hasVisibleActivity}
         onToggle={toggleOuter}
       >
-        {traceDetailLoadFailed ? (
-          <div role="alert" className="flex items-center gap-2 px-2 py-1 text-[12px] text-destructive">
-            <span>{t("message.traceDetailsLoadFailed", { defaultValue: "Full activity details could not be loaded." })}</span>
-            <button
-              type="button"
-              className="shrink-0 rounded-sm font-medium underline underline-offset-2 hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              onClick={() => void requestTraceDetails(deferredTraceRefs)}
-            >
-              {t("message.retryTraceDetails", { defaultValue: "Retry" })}
-            </button>
-          </div>
-        ) : null}
-        <TrajectoryTimeline
-          graph={trajectoryGraph}
-          active={isTurnStreaming}
-          stopped={outcome === "stopped"}
-          hasBodyBelow={hasBodyBelow}
-          fileEditDisplayMode={fileEditDisplayMode}
-          mcpPresetsByName={mcpPresetsByName}
-          onOpenFilePreview={onOpenFilePreview}
-        />
+        {shellChildren}
       </ThinkingReasoningShell>
     </div>
   );
@@ -384,8 +431,29 @@ function messageHasOnlyFileActivity(message: UIMessage): boolean {
   return traceLines(message).every((line) => !line.trim() || isFileEditTraceLine(line));
 }
 
+interface ActivityTimestampBounds {
+  count: number;
+  min: number;
+  max: number;
+}
+
+function summarizeActivityTimestamps(messages: UIMessage[]): ActivityTimestampBounds {
+  let count = 0;
+  let min = Infinity;
+  let max = -Infinity;
+  for (const message of messages) {
+    const value = message.createdAt;
+    if (typeof value === "number" && Number.isFinite(value)) {
+      count += 1;
+      if (value < min) min = value;
+      if (value > max) max = value;
+    }
+  }
+  return { count, min, max };
+}
+
 function activityDurationMs(
-  messages: UIMessage[],
+  timestamps: ActivityTimestampBounds,
   active: boolean,
   now: number,
   completedLatencyMs?: number,
@@ -394,10 +462,7 @@ function activityDurationMs(
   if (!active && Number.isFinite(completedLatencyMs) && completedLatencyMs! >= 0) {
     return Math.round(completedLatencyMs!);
   }
-  const timestamps = messages
-    .map((message) => message.createdAt)
-    .filter((value) => Number.isFinite(value));
-  if (!timestamps.length) {
+  if (!timestamps.count) {
     return active
       && typeof activeStartedAtMs === "number"
       && Number.isFinite(activeStartedAtMs)
@@ -406,10 +471,10 @@ function activityDurationMs(
   }
   const first = active && Number.isFinite(activeStartedAtMs)
     ? activeStartedAtMs!
-    : Math.min(...timestamps);
+    : timestamps.min;
   const last = active && first > 1_000_000_000_000
     ? now
-    : Math.max(...timestamps);
+    : timestamps.max;
   return Math.max(0, last - first);
 }
 
