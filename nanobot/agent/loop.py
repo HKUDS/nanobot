@@ -127,6 +127,7 @@ from nanobot.session.summary import (
     RecoveredToolBatch,
     SessionSummary,
     SessionSummaryCheckpoint,
+    is_empty_summary,
 )
 from nanobot.utils.cancellation import shield_and_drain, task_is_cancelling
 from nanobot.utils.document import reference_non_image_attachments
@@ -1038,14 +1039,16 @@ class AgentLoop:
 
     async def _checkpoint_turn(
         self, session: Session, payload: AgentCheckpoint, *,
-        initial_message_count: int, input_persisted_early: bool,
+        initial_message_count: int, input_persisted_early: bool, history_positions: list[int],
     ) -> None:
         public_payload: dict[str, Any] = dict(payload)
         preceding = Session(key=session.key, policy=session.policy)
 
         summary = payload.get("summary_checkpoint")
-        recovered_summary = summary if summary and summary.recovered_batch is not None else None
-        if recovered_summary is not None:
+        journal = summary.summary if summary and session.policy.persist and not is_empty_summary(summary.summary) else None
+        historical = summary and (summary.recovered_batch or summary.transcript_boundary < initial_message_count - 1)
+        history_summary = summary if historical else None
+        if history_summary is not None:
             # Its boundary is inside previously persisted rows, not this turn's delta.
             public_payload.pop("summary_checkpoint", None)
             summary = None
@@ -1068,17 +1071,24 @@ class AgentLoop:
                 PROVIDER_STATE_CHECKPOINT_VERSION
             )
         try:
-            if recovered_summary is not None:
+            if history_summary is not None:
                 # Publish the fitted historical rows, their summary and the new
                 # model-input checkpoint in one owner transaction before send.
-                session.commit_recovered_summary(recovered_summary)
+                insert_at = await asyncio.to_thread(session.commit_history_summary, history_summary, history_positions)
                 session.metadata[RUNTIME_CHECKPOINT_KEY] = public_payload
-                await self.sessions.state.prepare_input(session)
+                await self.sessions.state.prepare_input(session, journal=journal)
+                for i, position in enumerate(history_positions):
+                    if position >= insert_at:
+                        history_positions[i] += 1
+            elif journal:
+                await self.sessions.state.checkpoint_view(session, public_payload, journal=journal)
             else:
                 await self._set_runtime_checkpoint(session, public_payload)
         except BaseException:
             session.provider_state = previous_state
             raise
+        if journal:
+            await self.consolidator.publish_summaries(committed=True)
 
     async def _run_agent_loop(
         self,
@@ -1228,6 +1238,9 @@ class AgentLoop:
                 log_content=request_ctx.log_content,
             ))
             tool_definitions = effective_tools.get_definitions()
+            history_positions = list(transcript_input.history_positions)
+            if not history_positions and transcript_input.history and session is not None and retain_session_state:
+                await self.runner.prepare_prompt(session.get_turn_history, extend_to_user=False, positions=history_positions)
             result = await self.runner.run(AgentRunSpec(
                 initial_messages=None,
                 reply_target=(
@@ -1251,22 +1264,22 @@ class AgentLoop:
                     partial(
                         self._checkpoint_turn, session,
                         initial_message_count=transcript_input.message_count,
-                        input_persisted_early=input_persisted_early,
+                        input_persisted_early=input_persisted_early, history_positions=history_positions,
                     ) if session is not None and retain_session_state else None
                 ),
                 consolidate_history=partial(
-                    self.consolidator.summarize_transcript,
+                    self.consolidator.summarize_history,
                     runtime=runtime,
                     session_key=consolidation_session_key,
                     tools=tool_definitions,
-                    persist=session is not None and not ephemeral,
+                    saved_session=session if retain_session_state else None,
                 ),
                 consolidate_provider_compaction=partial(
                     self.consolidator.summarize_provider_compaction,
                     runtime=runtime,
                     session_key=consolidation_session_key,
                     tools=tool_definitions,
-                    persist=session is not None and not ephemeral,
+                    persist=False,  # Journal only when the checkpoint has committed.
                 ),
                 injection_callback=pending_inputs.drain if pending_inputs is not None else None,
                 terminal_injection_callback=(
@@ -1328,6 +1341,8 @@ class AgentLoop:
                 )
         except SessionOperationQueueFullError:
             logger.debug("Skipping idle archival while session storage is busy")
+        except OSError:
+            logger.exception("Idle archival unavailable; retrying on the next scan")
         finally:
             self._idle_compact_check_running = False
 
@@ -2041,6 +2056,11 @@ class AgentLoop:
     async def _compact_session(self, ctx: TurnContext) -> None:
         if not ctx.commit_session:
             return
+        if ctx.session.policy.persist:
+            try:
+                await self.consolidator.publish_summaries()
+            except OSError:
+                logger.exception("Summary journal unavailable; retrying on the next turn")
         ctx.session, pending = await self.auto_compact.prepare_session(
             ctx.session,
             ctx.session_key,
@@ -2276,10 +2296,13 @@ class AgentLoop:
             turn_continuation.record_iteration_limit(
                 session.metadata, ctx.stop_reason,
             )
+        summary = None if ctx.ephemeral else ctx.summary_checkpoint
+        if summary and summary.transcript_boundary < ctx.transcript_input.message_count - 1:
+            summary = None  # This historical cut was already committed before dispatch.
         await shield_and_drain(asyncio.to_thread(
             self._save_turn, session, ctx.all_messages, ctx.save_skip,
             turn_latency_ms=ctx.turn_latency_ms,
-            summary_checkpoint=None if ctx.ephemeral else ctx.summary_checkpoint,
+            summary_checkpoint=summary,
             input_persisted_early=ctx.input_persisted_early,
             store_images=ctx.commit_session,
         ))

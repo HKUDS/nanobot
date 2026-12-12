@@ -330,7 +330,9 @@ async def test_subagent_error_recovery_and_pressure_transient_summary(tmp_path):
         ),
         LLMResponse(content="done", tool_calls=[]),
     ])
-    consolidator = MagicMock()
+    from nanobot.agent.memory import Consolidator, MemoryStore
+
+    consolidator = Consolidator(MemoryStore(press_dir), MagicMock(), MagicMock(), MagicMock())
     consolidator.summarize_transcript = AsyncMock(return_value="Subagent checkpoint.")
     consolidator.summarize_provider_compaction = AsyncMock(return_value=None)
     manager = SubagentManager(

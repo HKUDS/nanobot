@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import re
 import threading
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -246,9 +246,22 @@ class Session:
                     return history, RecoveredToolBatch(boundary, self.message_offset + index)
         return history, None
 
-    def commit_recovered_summary(self, checkpoint: SessionSummaryCheckpoint) -> None:
+    def commit_history_summary(self, checkpoint: SessionSummaryCheckpoint, positions: list[int]) -> int:
+        """Translate a transcript cut to the first stored row that must survive."""
         batch = checkpoint.recovered_batch
-        assert batch is not None
+        index = checkpoint.transcript_boundary - 1  # Skip the system prompt.
+        if batch and batch.transcript_boundary == checkpoint.transcript_boundary:
+            insert_at = batch.session_boundary
+        elif 0 <= index < len(positions):
+            insert_at = positions[index]
+        else:
+            raise ValueError("Summary boundary outside replayable history")
+        if batch:
+            self._mark_recovered_batch_fitted(batch, checkpoint.replacements)
+        self.commit_summary_checkpoint(checkpoint.summary, insert_at=insert_at)
+        return insert_at
+
+    def _mark_recovered_batch_fitted(self, batch: RecoveredToolBatch, replacements: Mapping[str, str] | None) -> None:
         start = batch.session_boundary - self.message_offset
         if not 0 <= start < len(self.messages) or not self.messages[start].get(RECOVERED_TOOL_BATCH):
             raise ValueError("recovered tool batch no longer matches the summary boundary")
@@ -256,10 +269,13 @@ class Session:
             row = self.messages[index]
             if row.get("role") != "tool":
                 break
-            if checkpoint.replacements and (notice := checkpoint.replacements.get(row.get("tool_call_id", ""))):
+            if replacements and (notice := replacements.get(row.get("tool_call_id", ""))):
                 self.messages[index] = {**row, "_replay_content": notice}
         self.messages[start] = {**self.messages[start], RECOVERED_TOOL_BATCH: False}
-        self.commit_summary_checkpoint(checkpoint.summary, insert_at=batch.session_boundary)
+
+    def get_archive_history(self, end: int) -> tuple[list[dict[str, Any]], list[int]]:
+        positions: list[int] = []
+        return self._history(view="text", end=end, positions=positions), positions
 
     def get_text_history(
         self, *, max_tokens: int = 0, include_runtime_context: bool = True,

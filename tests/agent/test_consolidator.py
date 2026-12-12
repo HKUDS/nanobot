@@ -800,6 +800,36 @@ class TestCompactIdleSession:
             context_window_tokens=128_000,
         )
 
+    @pytest.mark.parametrize("failure", ["write", "ack", "torn"])
+    async def test_committed_summary_recovered_once_after_restart(self, tmp_path, mock_provider, runtime, failure):
+        rc, store = _make_real_consolidator(tmp_path)
+        session = rc.sessions.get_or_create("cli:journal")
+        session.add_message("user", "keep this")
+        rc.sessions.save(session)
+        mock_provider.chat_stream_with_retry.return_value = LLMResponse(content="Saved.")
+
+        if failure == "ack":
+            rc.sessions.state.acknowledge_summary = AsyncMock(side_effect=OSError("ack"))
+        else:
+            def fail(*args, **kwargs):
+                if failure == "torn":
+                    store.history_file.write_bytes(b'{"content":"\xe6')
+                raise OSError("write")
+            store.append_history = fail
+        with pytest.raises(OSError):
+            await rc.compact_idle_session(session.key, runtime=runtime)
+        await rc.sessions.state.aclose()
+
+        reopened, store = _make_real_consolidator(tmp_path)
+        try:
+            assert await reopened.compact_idle_session(session.key, runtime=runtime) == ""
+            assert (await reopened.sessions.state.get(session.key)).metadata["_last_summary"]["text"] == "Saved."
+            assert [e["content"] for e in store.read_unprocessed_history(0)] == ["Saved."]
+            assert not await reopened.sessions.state.pending_summaries()
+            mock_provider.chat_stream_with_retry.assert_awaited_once()
+        finally:
+            await reopened.sessions.state.aclose()
+
     @pytest.mark.asyncio
     async def test_idle_compaction_lifecycle_and_noop_guards(
         self, tmp_path, mock_provider, runtime,
@@ -910,6 +940,31 @@ class TestCompactIdleSession:
         mock_provider.chat_stream_with_retry.assert_awaited_once()
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("legacy", [False, True])
+    async def test_stale_usage_cannot_authorize_an_oversized_archive(self, tmp_path, mock_provider, runtime, legacy):
+        from nanobot.providers.base import LLMUsage
+
+        rc, store = _make_real_consolidator(tmp_path)
+        runtime = replace(runtime, context_window_tokens=4096)
+        session = rc.sessions.get_or_create("cli:old")
+        session.add_message("user", "question")
+        session.add_message("assistant", "long answer")
+        session.metadata["_last_usage"] = LLMUsage.reported(input_tokens=200, output_tokens=10).to_dict()
+        if not legacy:
+            session.metadata["_archive_input_digest"] = "different system prompt"
+        rc.sessions.save(session)
+        mock_provider.estimate_prompt_tokens.side_effect = lambda rows, *_: (
+            4300 if rows[0]["content"] == "system prompt" and "long answer" in str(rows) else 100, "probe",
+        )
+        mock_provider.chat_stream_with_retry.return_value = LLMResponse(content="Saved.")
+        try:
+            assert await rc.compact_idle_session(session.key, runtime=runtime) == "Saved."
+            assert "long answer" not in str(mock_provider.chat_stream_with_retry.await_args.kwargs["messages"])
+            assert (await rc.sessions.state.get(session.key)).last_archived == 1
+            assert len(store.read_unprocessed_history(0)) == 1
+        finally:
+            await rc.sessions.state.aclose()
+
     @pytest.mark.parametrize("resume", [False, True])
     async def test_idle_archive_uses_saved_context_count(self, tmp_path, mock_provider, runtime, resume):
         from nanobot.providers.base import LLMUsage
@@ -922,19 +977,24 @@ class TestCompactIdleSession:
         # A turn finishing near the normal turn budget (4096 - 100 - 1024 = 2972) still fits
         # the archive window (4096 - 100 = 3996) once its reply and prompt delta are added.
         call = LLMUsage.reported(input_tokens=2950, output_tokens=10)
+        from nanobot.agent.context_governance import MeasuredArchivePrefix
+
         session.metadata["_last_usage"] = (call + call).to_dict()
+        original = _build_test_messages(history=session.get_text_history()[:-1], current_message=None)
+        measured = MeasuredArchivePrefix(runtime.provider, runtime.model, original, [], call.input_tokens)
+        session.metadata["_archive_input_digest"] = measured.digest(runtime)
         session.provider_state = _provider_state()
         mock_provider.can_resume_conversation_state.return_value = resume
         rc.sessions.save(session)
         mock_provider.estimate_prompt_tokens.side_effect = lambda msgs, tools, model: (
-            (6000 if msgs[0]["role"] == "system" else 500), "test",
+            (6000 if any(" hello" in m["content"] for m in msgs) else 500), "test",
         )
         mock_provider.chat_stream_with_retry.return_value = LLMResponse(content="Checkpoint.")
 
         assert await rc.compact_idle_session(session.key, runtime=runtime) == "Checkpoint."
         req = mock_provider.chat_stream_with_retry.await_args.kwargs
         assert req["messages"] == _build_test_messages(history=session.get_text_history(), current_message=_ARCHIVE_PROMPT)
-        assert mock_provider.estimate_prompt_tokens.call_args.args[0] == req["messages"][-2:]
+        assert mock_provider.estimate_prompt_tokens.call_args_list[-2].args[0] == req["messages"][-2:]
         if resume:
             assert req["provider_context"].conversation_state.pending_messages == req["messages"][-1:]
         else:
@@ -1178,7 +1238,7 @@ class TestCompactIdleSession:
         assert first == "First replacement checkpoint."
         assert second == "Second replacement checkpoint."
         assert mock_provider.chat_stream_with_retry.await_count == 2
-        latest_build = rc.archiver._build_messages.call_args_list[-1].kwargs
+        latest_build = rc._build_messages.call_args_list[-2].kwargs
         assert latest_build["session_summary"]["text"] == "First replacement checkpoint."
         latest_messages = mock_provider.chat_stream_with_retry.await_args_list[-1].kwargs["messages"]
         assert [m["content"] for m in latest_messages[1:-1]] == ["second user", "second assistant"]
@@ -1271,9 +1331,8 @@ class TestCompactIdleSession:
         sent_content = [
             m.get("content") for m in mock_provider.chat_stream_with_retry.call_args.kwargs["messages"]
         ]
-        assert "user-00" in sent_content
+        assert sent_content[1] == "\n\n".join(f"user-{i:02d}" for i in range(15))
         assert "assistant-09" in sent_content
-        assert "user-14" in sent_content
 
         rc, _ = _make_real_consolidator(tmp_path / "commands")
         mock_provider.chat_stream_with_retry.reset_mock()
@@ -1301,7 +1360,7 @@ class TestCompactIdleSession:
         # 1. Preserves tool history in archive request and persists only the overview
         rc, store = _make_real_consolidator(tmp_path / "tool_history")
         tools = [{"type": "function", "function": {"name": "lookup"}}]
-        rc.archiver._get_tool_definitions.return_value = tools
+        rc._get_tool_definitions.return_value = tools
         mock_provider.chat_stream_with_retry.return_value = LLMResponse(
             content="Overview from the temporary turn.", finish_reason="stop",
         )
@@ -1338,7 +1397,7 @@ class TestCompactIdleSession:
             {"type": "function", "function": {"name": "lookup"}},
             {"type": "function", "function": {"name": "read_file"}},
         ]
-        rc.archiver._get_tool_definitions.return_value = two_tools
+        rc._get_tool_definitions.return_value = two_tools
         mock_provider.chat_stream_with_retry.reset_mock()
         mock_provider.chat_stream_with_retry.side_effect = [
             LLMResponse(
