@@ -20,7 +20,7 @@ from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeGuard, TypeVar, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol, TypeGuard, TypeVar, cast
 from urllib.parse import parse_qs, unquote, urlsplit, urlunsplit
 
 from loguru import logger
@@ -172,41 +172,22 @@ class _WebUIThreadDiagnostics:
     total_ms: float = 0.0
     event_loop_lag_ms: float = 0.0
 
-_WEBUI_MUTATION_PATHS = {
-    "remote.discover": "/api/remote-instances/discover",
-    "remote.pair_start": "/api/remote-instances/pair_start",
-    "remote.pair_preview": "/api/remote-instances/pair_preview",
-    "remote.pair_finish": "/api/remote-instances/pair_finish",
-    "remote.pair_cancel": "/api/remote-instances/pair_cancel",
-    "remote.pair_route": "/api/remote-instances/pair_route",
-    "remote.inspect": "/api/remote-instances/inspect",
-    "remote.pick_file": "/api/remote-instances/pick_file",
-    "remote.save": "/api/remote-instances/save",
-    "remote.rename": "/api/remote-instances/rename",
-    "remote.connect": "/api/remote-instances/connect",
-    "remote.disconnect": "/api/remote-instances/disconnect",
-    "remote.remove": "/api/remote-instances/remove",
-    "remote.fingerprint": "/api/remote-instances/fingerprint",
-    "remote.trust": "/api/remote-instances/trust",
-    "automation.enable": "/api/webui/automations/enable",
-    "automation.disable": "/api/webui/automations/disable",
-    "automation.delete": "/api/webui/automations/delete",
-    "automation.run": "/api/webui/automations/run",
-    "automation.update": "/api/webui/automations/update",
-    "automation.change_chat": "/api/webui/automations/change-chat",
-    "skill.install": "/api/webui/skills/install",
-    "skill.update": "/api/webui/skills/update",
-    "skill.delete": "/api/webui/skills/delete",
-    "star_prompt.claim": "/api/webui/star-prompt/claim",
-    "star_prompt.dismiss": "/api/webui/star-prompt/dismiss",
-    "sidebar.update": "/api/webui/sidebar-state/update",
-    "workspace.favorite": "/api/workspaces/favorite",
-    "workspace.resolve_project": "/api/workspaces/resolve-project",
-    "recovery.continue": "/api/webui/recovery/continue",
-    "recovery.dismiss": "/api/webui/recovery/dismiss",
-    "subagent.cancel": "/api/webui/subagents/cancel",
-}
-_WEBUI_STATIC_MUTATION_PATHS = frozenset(_WEBUI_MUTATION_PATHS.values())
+_REMOTE_MUTATION_ACTIONS = frozenset({
+    "discover", "pair_start", "pair_preview", "pair_finish", "pair_cancel",
+    "pair_route", "inspect", "pick_file", "save", "rename",
+    "connect", "disconnect", "remove", "fingerprint", "trust",
+})
+_AUTOMATION_MUTATION_ACTIONS = frozenset({
+    "enable", "disable", "delete", "run", "update", "change_chat",
+})
+_RECOVERY_MUTATION_ACTIONS = frozenset({"continue", "dismiss"})
+_STAR_PROMPT_MUTATION_ACTIONS: frozenset[Literal["claim", "dismiss"]] = frozenset({"claim", "dismiss"})
+
+
+@dataclass(frozen=True, slots=True)
+class _WebUIDirectMutation:
+    http_path: str | None
+    dispatch: Callable[[GatewayHTTPHandler, Any, Any, dict[str, Any], MutationParams], Awaitable[MutationResult]]
 
 # Fix for #5190: On Windows, mimetypes.guess_type() reads the registry key
 # HKEY_CLASSES_ROOT\.js\Content Type, which is commonly set to 'text/plain'
@@ -541,37 +522,17 @@ class GatewayHTTPHandler:
             with self.bus.admission.activity():
                 if action.startswith("settings."):
                     return await self.settings_routes.dispatch_mutation(connection, headers, action, params)
-                if action == "sessions.archive":
-                    return await self._handle_sessions_archive(payload)
-                if action == "session.delete":
-                    key = payload.get("key")
-                    if not isinstance(key, str) or not key.strip():
-                        return MutationResult.failure(400, "missing session key")
-                    return await self._handle_session_delete(key, params)
-                if action in _WEBUI_MUTATION_PATHS:
-                    kind, _, operation = action.partition(".")
-                    if kind == "remote":
-                        return await self._mutate_remote_instances(connection, headers, operation, payload)
-                    if kind == "automation":
-                        return await self.automation_routes.mutate(params, operation.replace("_", "-"))
-                    if kind == "recovery":
-                        return await self._mutate_recovery(operation, payload)
-                    if action == "subagent.cancel":
-                        return await self._handle_subagent_cancel(payload)
-                    if action == "sidebar.update":
-                        return await self._handle_webui_sidebar_state_update(payload)
-                    if action == "workspace.favorite":
-                        return await asyncio.to_thread(self._handle_workspace_favorite, payload)
-                    if action == "workspace.resolve_project":
-                        return await asyncio.to_thread(self._handle_workspace_resolve_project, payload)
-                    if action == "skill.install":
-                        return await self._handle_webui_skill_install(connection, headers, params)
-                    if action == "skill.update":
-                        return await self._handle_webui_skill_update(params)
-                    if action == "skill.delete":
-                        return await self._handle_webui_skill_delete(connection, headers, params)
-                    if kind == "star_prompt" and (operation == "claim" or operation == "dismiss"):
-                        return await self._mutate_star_prompt(operation)
+                if (direct := self._DIRECT_MUTATIONS.get(action)) is not None:
+                    return await direct.dispatch(self, connection, headers, payload, params)
+                kind, _, operation = action.partition(".")
+                if kind == "remote" and operation in _REMOTE_MUTATION_ACTIONS:
+                    return await self._mutate_remote_instances(connection, headers, operation, payload)
+                if kind == "automation" and operation in _AUTOMATION_MUTATION_ACTIONS:
+                    return await self.automation_routes.mutate(params, operation.replace("_", "-"))
+                if kind == "recovery" and operation in _RECOVERY_MUTATION_ACTIONS:
+                    return await self._mutate_recovery(operation, payload)
+                if kind == "star_prompt" and operation in _STAR_PROMPT_MUTATION_ACTIONS:
+                    return await self._mutate_star_prompt(operation)
         except RuntimeMaintenanceError:
             return MutationResult.failure(503, "Gateway update is being verified. Retry shortly.")
         return MutationResult.failure(404, "unknown WebUI mutation action")
@@ -583,7 +544,7 @@ class GatewayHTTPHandler:
             return True
         if _SESSION_DELETE_RE.match(path):
             return True
-        return path in _WEBUI_STATIC_MUTATION_PATHS
+        return path in self._STATIC_MUTATION_PATHS
 
     async def _dispatch_resolved(
         self,
@@ -1506,6 +1467,14 @@ class GatewayHTTPHandler:
             accept_encoding=_combined_list_header(request.headers, "Accept-Encoding"),
         )
 
+    async def _mutate_session_delete(
+        self, _connection: Any, _headers: Any, payload: dict[str, Any], params: MutationParams,
+    ) -> MutationResult:
+        key = payload.get("key")
+        if not isinstance(key, str) or not key.strip():
+            return MutationResult.failure(400, "missing session key")
+        return await self._handle_session_delete(key, params)
+
     async def _handle_session_delete(self, key: str, params: MutationParams) -> MutationResult:
         if self.session_manager is None:
             return MutationResult.failure(503, "session manager unavailable")
@@ -1749,8 +1718,12 @@ class GatewayHTTPHandler:
 
     async def _handle_webui_skill_update(self, params: MutationParams) -> MutationResult:
         name = _mutation_text(params, "name") or ""
-        raw_enabled = (_mutation_text(params, "enabled") or "").lower()
-        if raw_enabled not in {"true", "false"}:
+        raw_enabled = params.values.get("enabled")
+        if isinstance(raw_enabled, bool):
+            enabled = raw_enabled
+        elif isinstance(raw_enabled, str) and raw_enabled.lower() in {"true", "false"}:
+            enabled = raw_enabled.lower() == "true"
+        else:
             return MutationResult.failure(400, "enabled must be true or false")
         try:
             action = await asyncio.to_thread(
@@ -1758,7 +1731,7 @@ class GatewayHTTPHandler:
                 lambda config_path: set_webui_skill_enabled(
                     self.skills_workspace_path,
                     name,
-                    enabled=raw_enabled == "true",
+                    enabled=enabled,
                     disabled_skills=self.disabled_skills,
                     config_path=config_path,
                 ),
@@ -1927,6 +1900,55 @@ class GatewayHTTPHandler:
             content_type=ctype,
             extra_headers=[("Cache-Control", cache), *extra_headers],
         )
+
+    _DIRECT_MUTATIONS: ClassVar[dict[str, _WebUIDirectMutation]] = {
+        "sessions.archive": _WebUIDirectMutation(
+            None,
+            lambda self, _conn, _hdrs, payload, _params: self._handle_sessions_archive(payload),
+        ),
+        "session.delete": _WebUIDirectMutation(
+            None,
+            _mutate_session_delete,
+        ),
+        "skill.install": _WebUIDirectMutation(
+            "/api/webui/skills/install",
+            lambda self, conn, hdrs, _payload, params: self._handle_webui_skill_install(conn, hdrs, params),
+        ),
+        "skill.update": _WebUIDirectMutation(
+            "/api/webui/skills/update",
+            lambda self, _conn, _hdrs, _payload, params: self._handle_webui_skill_update(params),
+        ),
+        "skill.delete": _WebUIDirectMutation(
+            "/api/webui/skills/delete",
+            lambda self, conn, hdrs, _payload, params: self._handle_webui_skill_delete(conn, hdrs, params),
+        ),
+        "sidebar.update": _WebUIDirectMutation(
+            "/api/webui/sidebar-state/update",
+            lambda self, _conn, _hdrs, payload, _params: self._handle_webui_sidebar_state_update(payload),
+        ),
+        "workspace.favorite": _WebUIDirectMutation(
+            "/api/workspaces/favorite",
+            lambda self, _conn, _hdrs, payload, _params: asyncio.to_thread(
+                self._handle_workspace_favorite, payload,
+            ),
+        ),
+        "workspace.resolve_project": _WebUIDirectMutation(
+            "/api/workspaces/resolve-project",
+            lambda self, _conn, _hdrs, payload, _params: asyncio.to_thread(
+                self._handle_workspace_resolve_project, payload,
+            ),
+        ),
+        "subagent.cancel": _WebUIDirectMutation(
+            "/api/webui/subagents/cancel",
+            lambda self, _conn, _hdrs, payload, _params: self._handle_subagent_cancel(payload),
+        ),
+    }
+    _STATIC_MUTATION_PATHS: ClassVar[frozenset[str]] = frozenset({
+        *(f"/api/webui/automations/{op.replace('_', '-')}" for op in _AUTOMATION_MUTATION_ACTIONS),
+        *(f"/api/webui/recovery/{op}" for op in _RECOVERY_MUTATION_ACTIONS),
+        *(f"/api/webui/star-prompt/{op}" for op in _STAR_PROMPT_MUTATION_ACTIONS),
+        *(route.http_path for route in _DIRECT_MUTATIONS.values() if route.http_path is not None),
+    })
 
 
 _STATIC_CACHE_LOCK = threading.Lock()

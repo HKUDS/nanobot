@@ -22,7 +22,13 @@ from nanobot.runtime_admission import RuntimeBusyError
 from nanobot.webui.http_utils import http_json_response
 from nanobot.webui.mcp_presets_api import custom_mcp_action
 from nanobot.webui.settings_contracts import MutationParams
-from nanobot.webui.settings_routes import _SETTINGS_ROUTES, WebUISettingsRouter
+from nanobot.webui.settings_routes import (
+    _SETTINGS_MUTATION_PATHS,
+    _SETTINGS_READ_ROUTES,
+    _SETTINGS_ROUTES,
+    _SETTINGS_WS_ROUTES,
+    WebUISettingsRouter,
+)
 from nanobot.webui.settings_services import WebUISettingsServices
 
 
@@ -1278,3 +1284,110 @@ async def test_provider_connection_test_is_websocket_only_and_does_not_save(tmp_
     assert get.call_args.kwargs["headers"]["Authorization"] == "Bearer test-key"
     assert config_path.read_text() == "{}"
     refresh.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_single_source_route_registries_and_native_json_mutations(tmp_path: Path) -> None:
+    from nanobot.channels.websocket.runtime import WebSocketConfig
+    from nanobot.config.loader import load_config, save_config
+    from nanobot.config.schema import Config
+    from nanobot.webui.gateway_services import build_gateway_services
+    from nanobot.webui.ws_http import (
+        _AUTOMATION_MUTATION_ACTIONS,
+        _RECOVERY_MUTATION_ACTIONS,
+        _REMOTE_MUTATION_ACTIONS,
+        _STAR_PROMPT_MUTATION_ACTIONS,
+        GatewayHTTPHandler,
+    )
+
+    # 1. Settings route registry partitions cleanly into read routes vs WebSocket-only mutations.
+    assert set(_SETTINGS_READ_ROUTES) | set(_SETTINGS_MUTATION_PATHS) == set(_SETTINGS_ROUTES)
+    assert set(_SETTINGS_READ_ROUTES).isdisjoint(_SETTINGS_MUTATION_PATHS)
+    assert len(_SETTINGS_WS_ROUTES) == len(_SETTINGS_MUTATION_PATHS)
+    for path, route in _SETTINGS_ROUTES.items():
+        if route.mutation is None:
+            assert WebUISettingsRouter.is_mutation_path(path) is False
+        else:
+            assert WebUISettingsRouter.is_mutation_path(path) is True
+            assert _SETTINGS_WS_ROUTES[route.mutation] is route
+
+    # 2. GatewayHTTPHandler derives HTTP 405 paths from the same mutation registry without duplicates.
+    cfg_path = tmp_path / "config.json"
+    cfg = Config.model_validate({
+        "providers": {"openai": {"apiKey": "sk-test"}},
+        "modelPresets": {
+            "codex": {"provider": "openai_codex", "model": "openai-codex/gpt-6.2-sol"},
+        },
+    })
+    save_config(cfg, cfg_path)
+    gateway = build_gateway_services(
+        config=WebSocketConfig(),
+        bus=MessageBus(),
+        session_manager=None,
+        static_dist_path=None,
+        workspace_path=tmp_path,
+        config_path=cfg_path,
+        default_restrict_to_workspace=True,
+        runtime_model_name=None,
+        runtime_surface="browser",
+        runtime_capabilities_overrides=None,
+    )
+    try:
+        expected_static = {
+            *(f"/api/webui/automations/{op.replace('_', '-')}" for op in _AUTOMATION_MUTATION_ACTIONS),
+            *(f"/api/webui/recovery/{op}" for op in _RECOVERY_MUTATION_ACTIONS),
+            *(f"/api/webui/star-prompt/{op}" for op in _STAR_PROMPT_MUTATION_ACTIONS),
+            *(r.http_path for r in GatewayHTTPHandler._DIRECT_MUTATIONS.values() if r.http_path is not None),
+        }
+        assert GatewayHTTPHandler._STATIC_MUTATION_PATHS == expected_static
+        for path in expected_static:
+            assert gateway.http._is_webui_mutation_path(path) is True
+        for op in _REMOTE_MUTATION_ACTIONS:
+            assert gateway.http._is_webui_mutation_path(f"/api/remote-instances/{op}") is True
+        for unknown_action in ("remote.nonexistent", "automation.nonexistent", "recovery.nonexistent", "star_prompt.nonexistent"):
+            res = await gateway.http.dispatch_webui_mutation(None, unknown_action, {})
+            assert res.status_code == 404, unknown_action
+
+        # 3. Native JSON bool/int/float values round-trip over dispatch_webui_mutation without stringification.
+        created = await gateway.http.dispatch_webui_mutation(
+            None,
+            "settings.model_configuration.create",
+            {
+                "name": "FastNative",
+                "provider": "openai",
+                "model": "gpt-4.1",
+                "max_tokens": 4096,
+                "context_window_tokens": 128_000,
+                "temperature": 0.25,
+                "supports_images": False,
+                "append_to_order": True,
+                "include_usage": False,
+            },
+        )
+        assert created.status_code == 200
+        assert created.result is not None
+        assert "usage" not in created.result
+        saved = load_config(cfg_path)
+        preset = saved.model_presets["FastNative"]
+        assert (preset.max_tokens, preset.context_window_tokens, preset.temperature, preset.supports_images) == (
+            4096, 128_000, 0.25, False,
+        )
+        assert saved.agents.defaults.model_preset == "FastNative"
+
+        codex_false = await gateway.http.dispatch_webui_mutation(
+            None,
+            "settings.model_configuration.update",
+            {"name": "codex", "codex_fast_mode": False, "include_usage": False},
+        )
+        assert codex_false.status_code == 200
+        assert load_config(cfg_path).model_presets["codex"].codex_fast_mode is False
+
+        bool_as_int = await gateway.http.dispatch_webui_mutation(
+            None,
+            "settings.model_configuration.update",
+            {"name": "FastNative", "max_tokens": True},
+        )
+        assert bool_as_int.status_code == 400
+        assert "max_tokens must be an integer" in (bool_as_int.message or "")
+    finally:
+        await gateway.http.settings_routes.close()

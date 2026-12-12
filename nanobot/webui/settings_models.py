@@ -57,9 +57,16 @@ from nanobot.webui.settings_contracts import (
     SettingsRequest,
     SettingsRouteResult,
     WebUISettingsError,
+    boolean_param,
+    boolean_param_alias,
+    bounded_float_param,
+    flag_param,
+    has_parameter,
     parameter_json,
     parameter_value,
+    parameter_value_alias,
     parse_bool,
+    positive_int_param_alias,
     query_first,
     query_first_alias,
     query_has_alias,
@@ -158,8 +165,9 @@ def _provider_config_updates(
             value = (query_first_alias(query, snake, camel) or "").strip()
             updates[snake] = value or None
 
-    if query_has_alias(query, "use_proxy", "useProxy"):
-        updates["use_proxy"] = parse_bool(query_first_alias(query, "use_proxy", "useProxy") or "", "use_proxy")
+    use_proxy = boolean_param_alias(query, "use_proxy", "useProxy")
+    if use_proxy is not None:
+        updates["use_proxy"] = use_proxy
 
     for snake, camel in (
         ("extra_headers", "extraHeaders"),
@@ -749,7 +757,7 @@ def provider_models_payload(
     if catalog_kind == "hybrid":
         proxy = config.network.resolve_proxy(provider_config.use_proxy)
         catalog = get_oauth_model_catalog(
-            spec.name, proxy=proxy, refresh=query_first(query, "refresh") == "1",
+            spec.name, proxy=proxy, refresh=flag_param(query, "refresh"),
         )
         rows = [
             {
@@ -930,30 +938,6 @@ def provider_connection_test_payload(
         "verification": check.result,
         "message": f"Connection test failed with HTTP {check.http_status}." if check.http_status else "Connection test failed.",
     }
-
-
-def _parse_positive_int(value: str | None, field: str) -> int | None:
-    if value is None:
-        return None
-    try:
-        parsed = int(value)
-    except ValueError:
-        raise WebUISettingsError(f"{field} must be an integer") from None
-    if parsed <= 0:
-        raise WebUISettingsError(f"{field} must be greater than zero")
-    return parsed
-
-
-def _parse_temperature(value: str | None) -> float | None:
-    if value is None:
-        return None
-    try:
-        parsed = float(value)
-    except ValueError:
-        raise WebUISettingsError("temperature must be a number") from None
-    if not math.isfinite(parsed) or parsed < 0 or parsed > 2:
-        raise WebUISettingsError("temperature must be between 0 and 2")
-    return parsed
 
 
 def _model_configuration_slug(label: str) -> str:
@@ -1381,11 +1365,13 @@ def _preset_with_request_updates(
     validated = request_settings.validate_request_config(None, updates)
     candidate = preset.model_copy(update={key: getattr(validated, key) for key in updates})
     if query_has_alias(query, "codex_fast_mode", "codexFastMode"):
-        value = query_first_alias(query, "codex_fast_mode", "codexFastMode")
-        if value == "ultrafast":
+        raw_fast_mode = parameter_value_alias(query, "codex_fast_mode", "codexFastMode")
+        if raw_fast_mode is None or (isinstance(raw_fast_mode, str) and not raw_fast_mode.strip()):
+            candidate.codex_fast_mode = None
+        elif isinstance(raw_fast_mode, str) and raw_fast_mode.strip() == "ultrafast":
             candidate.codex_fast_mode = "ultrafast"
         else:
-            candidate.codex_fast_mode = parse_bool(value, "codex_fast_mode") if value else None
+            candidate.codex_fast_mode = parse_bool(raw_fast_mode, "codex_fast_mode")
     if candidate.codex_fast_mode is not None or any(getattr(candidate, key) for key in _PROVIDER_STRUCTURED_FIELDS):
         try:
             resolve_provider_route(config, preset=candidate)
@@ -1409,9 +1395,7 @@ def _update_model_selection(
             raise WebUISettingsError("provider is required")
         _validate_configured_provider(config, provider.strip(), oauth_status)
         target.provider = provider.strip()
-    window = _parse_positive_int(
-        query_first_alias(query, "context_window_tokens", "contextWindowTokens"), "context_window_tokens",
-    )
+    window = positive_int_param_alias(query, "context_window_tokens", "contextWindowTokens")
     if window is not None:
         target.context_window_tokens = window
     if "api" in query:
@@ -1496,20 +1480,24 @@ def create_model_configuration(
     )
 
     base = config.resolve_preset()
-    max_tokens = _parse_positive_int(
-        query_first_alias(query, "max_tokens", "maxTokens"),
-        "max_tokens",
-    )
-    context_window_tokens = _parse_positive_int(
-        query_first_alias(query, "context_window_tokens", "contextWindowTokens"),
+    max_tokens = positive_int_param_alias(query, "max_tokens", "maxTokens")
+    context_window_tokens = positive_int_param_alias(
+        query,
         "context_window_tokens",
+        "contextWindowTokens",
     )
-    temperature = _parse_temperature(query_first(query, "temperature"))
+    temperature = bounded_float_param(query, "temperature", 0, 2)
     reasoning_effort = base.reasoning_effort
     if "reasoning_effort" in query or "reasoningEffort" in query:
         reasoning_effort = (
             query_first_alias(query, "reasoning_effort", "reasoningEffort") or ""
         ).strip() or None
+    raw_supports_images = parameter_value_alias(query, "supports_images", "supportsImages")
+    supports_images = (
+        True
+        if raw_supports_images is None or raw_supports_images == ""
+        else parse_bool(raw_supports_images, "supports_images")
+    )
     candidate = ModelPresetConfig(
         model=model,
         provider=provider,
@@ -1521,9 +1509,7 @@ def create_model_configuration(
         ),
         temperature=temperature if temperature is not None else base.temperature,
         reasoning_effort=reasoning_effort,
-        supports_images=parse_bool(
-            query_first_alias(query, "supports_images", "supportsImages") or "true", "supports_images",
-        ),
+        supports_images=supports_images,
         api=_parse_preset_api(config, model, provider, query),
     )
     config.model_presets[name] = _preset_with_request_updates(config, candidate, query)
@@ -1565,23 +1551,19 @@ def update_model_configuration(
 
     _update_model_selection(config, preset, query, oauth_status)
 
-    max_tokens = _parse_positive_int(
-        query_first_alias(query, "max_tokens", "maxTokens"),
-        "max_tokens",
-    )
+    max_tokens = positive_int_param_alias(query, "max_tokens", "maxTokens")
     if max_tokens is not None:
         preset.max_tokens = max_tokens
 
-    temperature = _parse_temperature(query_first(query, "temperature"))
+    temperature = bounded_float_param(query, "temperature", 0, 2)
     if temperature is not None:
         preset.temperature = temperature
 
     if "reasoning_effort" in query or "reasoningEffort" in query:
         preset.reasoning_effort = (query_first_alias(query, "reasoning_effort", "reasoningEffort") or "").strip() or None
-    if "supports_images" in query or "supportsImages" in query:
-        preset.supports_images = parse_bool(
-            query_first_alias(query, "supports_images", "supportsImages") or "", "supports_images",
-        )
+    supports_images = boolean_param_alias(query, "supports_images", "supportsImages")
+    if supports_images is not None:
+        preset.supports_images = supports_images
     candidate = preset
     if has_request_settings:
         resolved_config = resolve_config_env_vars(config)
@@ -1600,12 +1582,10 @@ class _ModelCallOrderRequest:
 
     @classmethod
     def from_query(cls, query: QueryParams) -> _ModelCallOrderRequest:
-        key = "order"
-        if parameter_value(query, key) is None and query_first(query, key) is None:
-            key = "presetNames"
-        raw = parameter_value(query, key)
-        if raw is None and query_first(query, key) is None:
+        key = "order" if has_parameter(query, "order") else "presetNames"
+        if not has_parameter(query, key):
             raise WebUISettingsError("model call order is required")
+        raw = parameter_value(query, key)
         if raw is None or raw == "":
             # Explicit null and empty text were both blank on the scalar wire.
             raise WebUISettingsError("model call order must be a JSON array")
@@ -1871,8 +1851,8 @@ def login_oauth_provider(
     spec, adapter = _requested_oauth_provider(query, "login")
 
     def remote_browser() -> bool:
-        value = query_first(query, "remote_browser")
-        return parse_bool(value, "remote_browser") if value is not None else False
+        value = boolean_param(query, "remote_browser")
+        return value if value is not None else False
 
     return adapter.start_login(spec.name, config, config_path, remote_browser, oauth_flows)
 
@@ -1894,8 +1874,7 @@ def complete_oauth_provider(
     if flow is None:
         raise WebUISettingsError(f"{spec.label} sign-in expired. Start again.", status=410)
 
-    cancel = query_first(query, "cancel")
-    if cancel is not None and parse_bool(cancel, "cancel"):
+    if boolean_param(query, "cancel"):
         oauth_flows.remove(spec.name, flow_id, flow)
         return {"status": "cancelled", "provider": spec.name, "flow_id": flow_id}
 

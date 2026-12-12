@@ -166,7 +166,15 @@ _SETTINGS_ROUTES = {
     "/api/settings/mcp-oauth/complete": _SettingsRoute("oauth", "complete", "settings.mcp.oauth_complete"),
     "/api/settings/mcp-oauth/cancel": _SettingsRoute("oauth", "cancel", "settings.mcp.oauth_cancel"),
 }
-_SETTINGS_WS_ROUTES = {route.mutation: route for route in _SETTINGS_ROUTES.values() if route.mutation}
+_SETTINGS_READ_ROUTES = {
+    path: route for path, route in _SETTINGS_ROUTES.items() if route.mutation is None
+}
+_SETTINGS_MUTATION_PATHS = frozenset(
+    path for path, route in _SETTINGS_ROUTES.items() if route.mutation is not None
+)
+_SETTINGS_WS_ROUTES = {
+    route.mutation: route for route in _SETTINGS_ROUTES.values() if route.mutation is not None
+}
 _CHANNEL_CONNECT_WS = {f"settings.channel.connect.{action}": action for action in _CHANNEL_CONNECT_ACTIONS}
 _CHANNEL_NAME_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _LOCAL_BROWSER_ACTIONS = frozenset({
@@ -246,7 +254,7 @@ class WebUISettingsRouter:
             return self._error_response(405, "WebUI mutations require an authenticated WebSocket")
         if path == MCP_OAUTH_CALLBACK_PATH:
             return self._handle_mcp_oauth_callback(request)
-        if path not in {"/api/settings", "/api/settings/usage", "/api/settings/mcp-oauth/status"} and path not in _SETTINGS_ROUTES:
+        if path not in {"/api/settings", "/api/settings/usage", "/api/settings/mcp-oauth/status"} and path not in _SETTINGS_READ_ROUTES:
             return None
         if not self._authorized(request):
             return self._unauthorized()
@@ -262,7 +270,7 @@ class WebUISettingsRouter:
         if path == "/api/settings/usage":
             return await asyncio.to_thread(self._handle_settings_usage, request, accept_encoding)
 
-        route = _SETTINGS_ROUTES[path]
+        route = _SETTINGS_READ_ROUTES[path]
         domain_request = SettingsRequest(
             query=self._parse_query(request.path),
             local_browser=self._local_browser_for(route.action, connection, request.headers),
@@ -348,8 +356,7 @@ class WebUISettingsRouter:
 
     @staticmethod
     def is_mutation_path(path: str) -> bool:
-        route = _SETTINGS_ROUTES.get(path)
-        return (route is not None and route.mutation is not None) or _channel_connect_route(path) is not None
+        return path in _SETTINGS_MUTATION_PATHS or _channel_connect_route(path) is not None
 
     def _authorized(self, request: WsRequest) -> bool:
         return self._check_api_token(request)
@@ -567,7 +574,7 @@ class WebUISettingsRouter:
                 query,
             )
             redirect_uri = self._mcp_oauth_redirect_uri(headers)
-            reset = (_query_first(query, "reset") or "").lower() in {"1", "true", "yes"}
+            reset = contracts.flag_param(query, "reset")
             payload = await self._mcp_oauth.start(
                 name,
                 cfg,
