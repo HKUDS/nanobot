@@ -885,6 +885,31 @@ describe("NanobotClient", () => {
     client.close();
   });
 
+  it("releases completed prompts and disconnect markers after a transcript drains the replay tail", () => {
+    const { client, socket } = openClient({ reconnect: true });
+    client.attach("away");
+    client.sendMessage("away", "first question", undefined, { turnId: "first" });
+    const delta = { event: "delta", chat_id: "away", turn_id: "first", stream_id: "s", text: "partial" };
+    socket.fakeMessage(delta);
+    socket.close();
+    vi.advanceTimersByTime(600);
+    lastSocket().fakeOpen();
+    const replay = vi.fn();
+    const detach = client.onTranscript("away", replay, (_, disconnected) => disconnected?.size ? "interrupted" : undefined);
+    expect(replay).toHaveBeenCalledOnce();
+    expect(replay).toHaveBeenCalledWith(delta);
+    client.settleCompletedRunLifecycle("away", ["first"]);
+    expect(client.readTurnPrompt("away", "first")).toBe("first question");
+    expect(client.readTurnReply("away", "first")).toBe("interrupted");
+    client.sendMessage("away", "second question", undefined, { turnId: "second" });
+    client.fenceCanonicalCompletedTurns("away", ["first"]);
+    expect(client.readTurnReply("away", "first")).toBeUndefined();
+    detach();
+    expect(client.readTurnPrompt("away", "first")).toBeUndefined();
+    expect(client.readTurnPrompt("away", "second")).toBe("second question");
+    client.close();
+  });
+
   it("routes chat messages and ACKs, and buffers transcript replay across subscribe/unsubscribe", () => {
     // Routes messages and message_accepted ACKs to the matching chat handler.
     {

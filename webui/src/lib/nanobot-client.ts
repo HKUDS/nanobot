@@ -576,6 +576,13 @@ export class NanobotClient {
           break;
         case "prune-inbound":
         case "prune-lifecycle-inbound": {
+          // A returning transcript may already have consumed the replay queue.
+          if (effect.kind === "prune-inbound") {
+            for (const turnId of effect.turnIds) {
+              this.clearDisconnectedStreams(effect.chatId, turnId);
+              this.clearTurnPrompt(effect.chatId, turnId);
+            }
+          }
           const pending = this.pendingInboundByChat.get(effect.chatId);
           if (!pending) break;
           const turnIds = new Set(effect.turnIds);
@@ -588,12 +595,6 @@ export class NanobotClient {
           ));
           if (remaining.length > 0) this.pendingInboundByChat.set(effect.chatId, remaining);
           else this.pendingInboundByChat.delete(effect.chatId);
-          if (effect.kind === "prune-inbound") {
-            for (const turnId of turnIds) {
-              this.clearDisconnectedStreams(effect.chatId, turnId);
-              this.clearTurnPrompt(effect.chatId, turnId);
-            }
-          }
           break;
         }
         default: {
