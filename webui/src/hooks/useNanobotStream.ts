@@ -91,6 +91,40 @@ function eventTurnId(ev: InboundEvent): string | undefined {
   return "turn_id" in ev && typeof ev.turn_id === "string" ? ev.turn_id : undefined;
 }
 
+function sameStringArray(
+  left: readonly string[] | undefined,
+  right: readonly string[] | undefined,
+): boolean {
+  if (left === right) return true;
+  if (!left || !right || left.length !== right.length) return false;
+  for (let index = 0; index < left.length; index += 1) {
+    if (left[index] !== right[index]) return false;
+  }
+  return true;
+}
+
+function sameResponseSources(
+  left: UIMessage["responseSources"],
+  right: UIMessage["responseSources"],
+): boolean {
+  if (left === right) return true;
+  if (!left || !right || left.length !== right.length) return false;
+  for (let index = 0; index < left.length; index += 1) {
+    const a = left[index];
+    const b = right[index];
+    if (
+      a !== b
+      && (a.provider !== b.provider
+        || a.model !== b.model
+        || a.preset !== b.preset
+        || a.fallback !== b.fallback)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function transitionTurnDelivery(
   messages: UIMessage[],
   turnId: string,
@@ -287,8 +321,8 @@ export function useNanobotStream(
             || nextEvent.streamId !== event.streamId
             || (nextEvent.kind === "delta" && event.kind === "delta"
               && (nextEvent.source !== event.source
-                || JSON.stringify(nextEvent.responseSources) !== JSON.stringify(event.responseSources)
-                || JSON.stringify(nextEvent.responseInputIds) !== JSON.stringify(event.responseInputIds)))) break;
+                || !sameResponseSources(nextEvent.responseSources, event.responseSources)
+                || !sameStringArray(nextEvent.responseInputIds, event.responseInputIds)))) break;
           chunks.push(nextEvent.text);
           parts.push(nextEvent);
           if (nextEvent.turn.turnSeq !== undefined) members.push(nextEvent.turn.turnSeq);

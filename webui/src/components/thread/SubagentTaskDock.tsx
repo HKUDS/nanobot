@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { MarkdownText } from "@/components/MarkdownText";
@@ -22,11 +22,11 @@ function releaseEasing(from: number, to: number, maxHeight: number, velocity: nu
   return `cubic-bezier(${1 / 3}, ${(controlHeight - from) / (to - from)}, ${2 / 3}, 1)`;
 }
 
-export function SubagentTaskDock({ inputKey = null }: { inputKey?: string | null }) {
+export const SubagentTaskDock = memo(function SubagentTaskDock({ inputKey = null }: { inputKey?: string | null }) {
   const context = useSubagentTasks();
   if (!context?.available || !context.tasks.length) return null;
   return <TaskDock key={context.sessionKey} allTasks={context.tasks} inputKey={inputKey} />;
-}
+});
 
 function TaskDock({ allTasks, inputKey }: { allTasks: ObservedSubagentTask[]; inputKey: string | null }) {
   const { t } = useTranslation("common");

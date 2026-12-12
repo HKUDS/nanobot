@@ -14,6 +14,7 @@ import {
   X,
 } from "@/icons";
 import {
+  memo,
   useCallback,
   useEffect,
   useId,
@@ -442,7 +443,7 @@ function autosizeTextarea(input: HTMLTextAreaElement) {
   }
 }
 
-export function ThreadComposer({
+export const ThreadComposer = memo(function ThreadComposer({
   onSend,
   disabled,
   autoFocus = true,
@@ -2399,7 +2400,7 @@ export function ThreadComposer({
       ) : null}
     </form>
   );
-}
+});
 
 function QueuedPromptPreview({
   prompt,

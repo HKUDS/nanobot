@@ -6,12 +6,11 @@ import { floatingSurfaceElevationClassName } from "@/components/ui/floating-surf
 import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
 import { useMotionAllowed } from "@/components/ui/motion-primitives";
 import { cn } from "@/lib/utils";
-import type { UIMessage } from "@/lib/types";
-import { type PromptAnchor, userPromptAnchors } from "./promptNavigation";
+import type { PromptAnchor } from "./promptNavigation";
 
 interface PromptRailProps {
-  messages: UIMessage[];
-  prompts?: PromptAnchor[];
+  prompts: readonly PromptAnchor[];
+  userIds: string;
   onJumpToPrompt: (promptId: string) => void;
   scrollRef: RefObject<HTMLDivElement>;
   navigationFrame?: HTMLElement | null;
@@ -22,13 +21,10 @@ const EDGE = 20;
 const WIDTHS = [28, 22, 16, 11];
 
 /** Complete logical list; only the visible markers and one preview are mounted. */
-export const PromptRail = memo(function PromptRail({ messages, prompts, onJumpToPrompt, scrollRef, navigationFrame }: PromptRailProps) {
+export const PromptRail = memo(function PromptRail({ prompts, userIds, onJumpToPrompt, scrollRef, navigationFrame }: PromptRailProps) {
   const { t } = useTranslation();
   const motionAllowed = useMotionAllowed();
-  const anchors = useMemo(() => prompts ?? userPromptAnchors(messages), [prompts, messages]);
-  const anchorPositions = useMemo(() => new Map(anchors.map((anchor, index) => [anchor.id, index])), [anchors]);
-  // Assistant token updates do not change which user elements need observation.
-  const userIds = messages.filter((message) => message.role === "user").map((message) => message.id).join("\n");
+  const anchorPositions = useMemo(() => new Map(prompts.map((anchor, index) => [anchor.id, index])), [prompts]);
   const railRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
   const [frame, setFrame] = useState<{ center: number; height: number } | null>(null);
@@ -37,10 +33,10 @@ export const PromptRail = memo(function PromptRail({ messages, prompts, onJumpTo
   const [scrollTop, setScrollTop] = useState(0);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [focused, setFocused] = useState<number | null>(null);
-  const contentHeight = Math.max(height, (anchors.length - 1) * GAP + EDGE * 2);
-  const padding = (contentHeight - (anchors.length - 1) * GAP) / 2;
+  const contentHeight = Math.max(height, (prompts.length - 1) * GAP + EDGE * 2);
+  const padding = (contentHeight - (prompts.length - 1) * GAP) / 2;
   const first = Math.max(0, Math.floor((scrollTop - padding) / GAP) - 4);
-  const end = Math.min(anchors.length, Math.ceil((scrollTop + height - padding) / GAP) + 5);
+  const end = Math.min(prompts.length, Math.ceil((scrollTop + height - padding) / GAP) + 5);
 
   useLayoutEffect(() => {
     const rail = railRef.current;
@@ -68,7 +64,7 @@ export const PromptRail = memo(function PromptRail({ messages, prompts, onJumpTo
       observer.observe(pane);
     }
     return () => observer.disconnect();
-  }, [anchors.length >= 2, navigationFrame]);
+  }, [prompts.length >= 2, navigationFrame]);
 
   useEffect(() => {
     const scroller = scrollRef.current;
@@ -128,12 +124,12 @@ export const PromptRail = memo(function PromptRail({ messages, prompts, onJumpTo
     }
   }, [activeId, anchorPositions, height, padding]);
 
-  if (anchors.length < 2) return null;
-  const preview = focused === null ? undefined : anchors[focused];
+  if (prompts.length < 2) return null;
+  const preview = focused === null ? undefined : prompts[focused];
   const moveFocus = (index: number) => {
     const rail = railRef.current;
     if (!rail) return;
-    const next = Math.max(0, Math.min(anchors.length - 1, index));
+    const next = Math.max(0, Math.min(prompts.length - 1, index));
     rail.scrollTop = Math.max(0, padding + next * GAP - height / 2);
     setScrollTop(rail.scrollTop);
     setFocused(next);
@@ -151,7 +147,7 @@ export const PromptRail = memo(function PromptRail({ messages, prompts, onJumpTo
     <div ref={railRef} data-testid="prompt-rail-scroll" className="thread-prompt-rail-scroll h-full overflow-y-auto overscroll-contain"
       onScroll={(event) => { setScrollTop(event.currentTarget.scrollTop); setFocused(null); }}>
       <div className="relative w-9" style={{ height: contentHeight }}>
-        {anchors.slice(first, end).map((anchor, offset) => {
+        {prompts.slice(first, end).map((anchor, offset) => {
           const index = first + offset;
           const distance = focused === null ? null : Math.abs(index - focused);
           const active = anchor.id === activeId;
@@ -164,7 +160,7 @@ export const PromptRail = memo(function PromptRail({ messages, prompts, onJumpTo
             onPointerEnter={() => setFocused(index)}
             onPointerLeave={() => setFocused(null)}
             onKeyDown={(event) => {
-              const next = { ArrowUp: index - 1, ArrowDown: index + 1, Home: 0, End: anchors.length - 1 }[event.key];
+              const next = { ArrowUp: index - 1, ArrowDown: index + 1, Home: 0, End: prompts.length - 1 }[event.key];
               if (next !== undefined) { event.preventDefault(); moveFocus(next); }
             }}
             className="absolute left-0 h-4 w-9 -translate-y-1/2 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"

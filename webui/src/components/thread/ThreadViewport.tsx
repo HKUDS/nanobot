@@ -33,8 +33,11 @@ import { Button } from "@/components/ui/button";
 import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
 import { useMotionAllowed } from "@/components/ui/motion-primitives";
 import {
+  cachedUserPromptAnchors,
   findPromptElement,
   promptTop,
+  type PromptAnchor,
+  type PromptAnchorCache,
 } from "@/components/thread/promptNavigation";
 import { useLiquidGlass } from "@/lib/liquid-glass";
 import { cn } from "@/lib/utils";
@@ -99,6 +102,7 @@ const SESSION_HANDOFF_ENTER_DURATION_MS = 140;
 const SESSION_HANDOFF_OPACITY = 0.82;
 export const INITIAL_HISTORY_WINDOW = 120;
 export const HISTORY_WINDOW_INCREMENT = 120;
+const EMPTY_PROMPTS: PromptAnchor[] = [];
 
 interface HistoryScrollAnchor {
   identity: HistoryRowIdentity;
@@ -732,24 +736,62 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     return true;
   }, [resetHistoryHeader]);
 
+  const promptJumpStateRef = useRef({
+    historyWindow,
+    latestMessages,
+    messages,
+    navigation,
+  });
+  promptJumpStateRef.current = {
+    historyWindow,
+    latestMessages,
+    messages,
+    navigation,
+  };
+
   const jumpToUserPrompt = useCallback((promptId: string) => {
+    const {
+      historyWindow: currentHistoryWindow,
+      latestMessages: currentLatestMessages,
+      messages: currentMessages,
+      navigation: currentNavigation,
+    } = promptJumpStateRef.current;
     // A local destination also supersedes an in-flight remote jump.
-    navigation?.cancel();
+    currentNavigation?.cancel();
     pendingPromptJumpRef.current = null;
     if (navigateToVisiblePrompt(promptId)) return;
-    if (navigation?.prompts.some((prompt) => prompt.id === promptId && prompt.cursor)) {
+    if (currentNavigation?.prompts.some((prompt) => prompt.id === promptId && prompt.cursor)) {
       threadMotionRef.current?.takeUserControl();
-      navigation.jump(promptId);
+      currentNavigation.jump(promptId);
       return;
     }
-    const localMessages = historyWindow ? latestMessages : messages;
+    const localMessages = currentHistoryWindow ? currentLatestMessages : currentMessages;
     const index = localMessages.findIndex((message) => message.id === promptId);
     if (index < 0) return;
-    if (historyWindow) navigation?.latest();
+    if (currentHistoryWindow) currentNavigation?.latest();
     threadMotionRef.current?.takeUserControl();
     pendingPromptJumpRef.current = promptId;
     setVisibleMessageCount((count) => Math.max(count, localMessages.length - index));
-  }, [historyWindow, latestMessages, messages, navigateToVisiblePrompt, navigation]);
+  }, [navigateToVisiblePrompt]);
+
+  const fallbackPromptAnchorCacheRef = useRef<PromptAnchorCache | null>(null);
+  const suppliedPrompts = navigation?.prompts;
+  const fallbackPrompts = useMemo(
+    () => (suppliedPrompts ? EMPTY_PROMPTS : cachedUserPromptAnchors(fallbackPromptAnchorCacheRef, messages)),
+    [messages, suppliedPrompts],
+  );
+  const railPrompts = suppliedPrompts ?? fallbackPrompts;
+  // Assistant token updates do not change which user elements need observation.
+  const railUserIds = useMemo(() => {
+    let ids = "";
+    for (let index = 0; index < messages.length; index += 1) {
+      const message = messages[index];
+      if (message.role === "user") {
+        ids = ids ? `${ids}\n${message.id}` : message.id;
+      }
+    }
+    return ids;
+  }, [messages]);
 
   useLayoutEffect(() => {
     if (!navigation?.target) return;
@@ -1510,8 +1552,8 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
 
       {hasMessages && !smallScreen ? (
         <PromptRail
-          messages={messages}
-          prompts={navigation?.prompts}
+          prompts={railPrompts}
+          userIds={railUserIds}
           scrollRef={scrollRef}
           navigationFrame={navigationFrame}
           onJumpToPrompt={jumpToUserPrompt}
