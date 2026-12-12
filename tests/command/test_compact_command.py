@@ -18,8 +18,15 @@ from nanobot.command.builtin import cmd_compact, cmd_stop
 from nanobot.command.results import message_text
 from nanobot.command.router import CommandContext
 from nanobot.context_sources import PromptSourcesEvent
-from nanobot.providers.base import GenerationSettings, LLMResponse, ProviderConversationState
+from nanobot.providers.base import (
+    SYNTHETIC_USER_CONTENT,
+    GenerationSettings,
+    LLMResponse,
+    ProviderConversationState,
+    ToolCallRequest,
+)
 from nanobot.runtime_context import public_history_message
+from nanobot.sdk.clients import RuntimeClient
 from nanobot.session.history_visibility import is_hidden_history_message
 
 
@@ -233,6 +240,58 @@ async def test_compact_lifecycle_aliases_noop_and_shared_checkpoint(tmp_path) ->
         await loop.consolidator.compact_idle_session(key, runtime=runtime)
         loop.sessions.invalidate(key)
         assert loop.sessions.get_or_create(key).get_history() == []
+
+
+@pytest.mark.parametrize("trigger", ["pressure", "manual", "idle", "sdk"])
+async def test_over_budget_compaction_replays_the_same_suffix(tmp_path, trigger):
+    key = "cli:prefix"
+    async with _make_loop(tmp_path) as loop:
+        session = loop.sessions.get_or_create(key)
+        session.add_message("user", "already archived")
+        session.commit_summary_checkpoint("first checkpoint")
+        session.add_message("user", "inspect")
+        session.add_message("user", "/status", _command=True)
+        tools = [ToolCallRequest(id=i, name="list_dir", arguments={}).to_openai_tool_call() for i in ("a", "b")]
+        session.add_message("assistant", "", tool_calls=tools)
+        for i in ("a", "b"):
+            session.add_message("tool", f"listing {i}", name="list_dir", tool_call_id=i)
+        session.updated_at = datetime.now() - timedelta(minutes=20)
+        loop.sessions.save(session)
+
+        def estimate(messages, _tools, _model):
+            prior = "first checkpoint" in str(messages[0]["content"])
+            last_result = any(m.get("tool_call_id") == "b" for m in messages)
+            return (130_000 if prior and last_result else 100), "test"
+
+        loop.provider.estimate_prompt_tokens.side_effect = estimate
+        if trigger == "pressure":
+            await loop.process_direct("continue", session_key=key)
+        elif trigger == "manual":
+            await loop.process_direct("/compact", session_key=key)
+        elif trigger == "idle":
+            loop.settings_store.update(session_ttl_minutes=15)
+            scheduled = []
+            await loop.auto_compact.check_expired(scheduled.append, loop.runtime_for_session)
+            assert len(scheduled) == 1
+            await scheduled[0]
+        else:
+            await RuntimeClient(loop).compact_session(key)
+        calls = loop.provider.chat_stream_with_retry.await_args_list
+        assert len(calls) == (2 if trigger == "pressure" else 1)
+        archive = calls[0].kwargs["messages"]
+        assert [m["content"] for m in archive[1:-1]] == ["inspect"]
+        assert "first checkpoint" in archive[0]["content"]
+        assert len(loop.context.memory.read_unprocessed_history(0)) == 1
+
+    async with _make_loop(tmp_path) as loop:
+        saved = await loop.sessions.state.get(key)
+        assert saved.last_archived == 4
+        await loop.process_direct("follow up", session_key=key)
+        replay = loop.provider.chat_stream_with_retry.await_args.kwargs["messages"]
+        assert "Portable checkpoint." in replay[0]["content"]
+        assert replay[1] == {"role": "user", "content": SYNTHETIC_USER_CONTENT}
+        assert replay[2]["tool_calls"] == tools
+        assert [(m["tool_call_id"], m["content"]) for m in replay[3:5]] == [("a", "listing a"), ("b", "listing b")]
 
 
 @pytest.mark.asyncio

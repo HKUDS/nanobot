@@ -9,6 +9,7 @@ session history list in place.
 from __future__ import annotations
 
 import asyncio
+import math
 from collections.abc import Awaitable, Callable
 from contextvars import copy_context
 from copy import deepcopy
@@ -21,7 +22,7 @@ from uuid import uuid4
 from loguru import logger
 
 from nanobot.agent.context import TranscriptInput, message_content_blocks
-from nanobot.agent.memory import ArchiveError, PartialSummary
+from nanobot.agent.memory import ArchiveError, PartialSummary, with_replay_opener
 from nanobot.agent.tools.tool_search import is_discovery_search
 from nanobot.context_sources import drain_system_sources
 from nanobot.events import NO_EVENTS, ContextCompactionEvent, EventSink
@@ -443,6 +444,7 @@ class ContextGovernor:
         messages: list[dict[str, Any]],
         *,
         tool_definitions: list[dict[str, Any]] | None,
+        token_scale: float = 1.0,
     ) -> list[dict[str, Any]]:
         """Validate an exact model request without dropping any messages."""
         if not config.context_window_tokens:
@@ -454,6 +456,9 @@ class ContextGovernor:
             messages,
             tool_definitions,
         )
+        if token_scale > 1:
+            estimated = math.ceil(estimated * token_scale)
+            source = f"{source} calibrated by reported usage"
         if budget > 0 and estimated <= budget:
             return messages
         raise ContextWindowExceededError(
@@ -470,6 +475,7 @@ class ContextGovernor:
         delta_messages: list[dict[str, Any]],
         *,
         tool_definitions: list[dict[str, Any]] | None,
+        token_scale: float = 1.0,
     ) -> tuple[list[dict[str, Any]], dict[str, str]]:
         notice = (
             "Error: read_file result was not sent because the combined request exceeds "
@@ -498,7 +504,7 @@ class ContextGovernor:
         while True:
             try:
                 fitted = self.ensure_request_fits(
-                    config, prepared, tool_definitions=tool_definitions,
+                    config, prepared, tool_definitions=tool_definitions, token_scale=token_scale,
                 )
                 return fitted, replacements
             except ContextWindowExceededError:
@@ -692,8 +698,7 @@ class ContextGovernor:
                 summary = result.text
                 continuation = consolidation_prefix[result.end:]
                 boundary = await self.prepare_in_background(self._raw_suffix_start, state, continuation)
-                if continuation[0]["role"] == "assistant":
-                    continuation.insert(0, {"role": "user", "content": SYNTHETIC_USER_CONTENT})
+                continuation = with_replay_opener(continuation)
             else:
                 summary = result
                 # The retry question comes *after* the recovered call/result pair.
@@ -716,6 +721,7 @@ class ContextGovernor:
                 prepared,
                 delta_messages,
                 tool_definitions=tool_definitions,
+                token_scale=result.token_scale if isinstance(result, PartialSummary) else 1.0,
             )
             # Commit only after the complete request fits, on the owning loop.
             # Source files remain available for a narrower read. Previously
@@ -729,8 +735,8 @@ class ContextGovernor:
             state.conversation.replace_transcript(compaction.raw_messages)
             state.usage = None
             await state.commit_summary(summary, boundary, replacements)
-            if isinstance(result, PartialSummary) and result.journal is not None:
-                await shield_and_drain(asyncio.to_thread(result.journal))
+            if isinstance(result, PartialSummary):
+                await result.publish()
         except (Exception, asyncio.CancelledError) as exc:
             await state.events.emit(
                 ContextCompactionEvent(

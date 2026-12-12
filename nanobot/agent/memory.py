@@ -26,6 +26,7 @@ from nanobot.context_sources import PromptSourcesEvent, capture_sources
 from nanobot.events import NO_EVENTS, CompactionReason, ContextCompactionEvent, EventSink
 from nanobot.llm_usage.context import llm_usage_source
 from nanobot.providers.base import (
+    CONTEXT_SAFETY_BUFFER,
     SYNTHETIC_USER_CONTENT,
     LLMUsage,
     ProviderConversationState,
@@ -714,8 +715,21 @@ class _ArchiveInputTooLargeError(ArchiveError):
 @dataclass(frozen=True, slots=True)
 class PartialSummary:
     text: str
-    end: int  # Exclusive boundary in the model-facing history, including instructions.
+    end: int  # Exclusive boundary in the caller's history (model messages or stored rows).
     journal: Callable[[], int] | None
+    token_scale: float
+
+    async def publish(self) -> None:
+        """Journal only after the caller commits the validated replacement."""
+        if self.journal is not None:
+            await shield_and_drain(asyncio.to_thread(self.journal))
+
+
+def with_replay_opener(history: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Keep an assistant-led suffix legal without adding a user row to storage."""
+    if history and history[0].get("role") == "assistant":
+        return [{"role": "user", "content": SYNTHETIC_USER_CONTENT}, *history]
+    return history
 
 
 def _archive_instruction(count: int) -> dict[str, str]:
@@ -729,10 +743,10 @@ def _fitting_prefix(
     tools: list[dict[str, Any]],
     budget: int,
     measured_prefix: MeasuredArchivePrefix | None = None,
-) -> int:
-    """Find the longest shorter request without splitting a parallel tool round."""
+) -> tuple[int, float] | None:
+    """Find the longest safe prefix and the calibration needed to replay its suffix."""
     if budget <= 0:
-        return 0
+        return None
     ends: list[tuple[int, int]] = []
     pending: set[str] = set()
     instructions = 0
@@ -747,7 +761,7 @@ def _fitting_prefix(
             continue
         for call in message.get("tool_calls") or ():
             if not call.get("id"):
-                return 0
+                return None
             pending.add(call["id"])
         if role == "tool":
             pending.discard(message.get("tool_call_id", ""))
@@ -781,7 +795,14 @@ def _fitting_prefix(
             low = mid + 1
         else:
             high = mid
-    return ends[low - 1][0] if low else 0
+    if not low:
+        return None
+    end = ends[low - 1][0]
+    # Even the shortest possible suffix must fit before spending a summary call.
+    tokens, _ = estimate_prompt_tokens_chain(runtime.provider, runtime.model, history[end:], tools)
+    if math.ceil(tokens * scale) > budget:
+        return None
+    return end, scale
 
 
 class MemoryArchiver:
@@ -792,17 +813,8 @@ class MemoryArchiver:
     but it cannot mutate provider continuation state or advance a session watermark.
     """
 
-    def __init__(
-        self,
-        store: MemoryStore,
-        build_messages: Callable[..., list[dict[str, Any]]],
-        get_tool_definitions: Callable[[], list[dict[str, Any]]],
-        resolve_prompt_context: Callable[[Session], tuple[str | None, Path | None]] | None = None,
-    ) -> None:
+    def __init__(self, store: MemoryStore) -> None:
         self.store = store
-        self._build_messages = build_messages
-        self._get_tool_definitions = get_tool_definitions
-        self._resolve_prompt_context = resolve_prompt_context
 
     async def archive(
         self,
@@ -1119,65 +1131,6 @@ class MemoryArchiver:
             self.store.append_history(summary, session_key=session_key)
         return summary
 
-    async def archive_session(
-        self,
-        session: Session,
-        *,
-        archive_end: int,
-        runtime: LLMRuntime,
-        input_token_budget: int,
-    ) -> str | None:
-        """Archive a captured session prefix without mutating the session."""
-        if not session.message_offset <= session.last_archived <= archive_end <= session.total_message_count:
-            raise ArchiveError("Archive range is outside the loaded message window")
-        unfitted = session.unfitted_tool_batch()
-        if unfitted is not None:
-            archive_end = min(archive_end, session.message_offset + unfitted)
-        records = session.replay_messages(end=archive_end)
-        messages = [
-            message for message in records
-            if not message.get("_command") and not is_summary_checkpoint(message)
-        ]
-        if not messages:
-            return None
-        session_summary = session_summary_from_metadata(
-            session.metadata,
-            fallback_last_active=session.updated_at,
-        )
-        if input_token_budget <= 0:
-            raise ArchiveError("No input budget for the archive request")
-        prefix = Session(
-            key=session.key,
-            messages=records,
-            last_consolidated=0,
-        )
-        history = await asyncio.to_thread(prefix.get_text_history)
-        if not history:
-            raise ArchiveError("Cannot replay the session prefix for archive")
-        if session_summary and history[0].get("role") == "assistant":
-            history = [{"role": "user", "content": SYNTHETIC_USER_CONTENT}, *history]
-        channel = session.key.split(":", 1)[0] if ":" in session.key else None
-        workspace: Path | None = None
-        if self._resolve_prompt_context is not None:
-            channel, workspace = self._resolve_prompt_context(session)
-        history_messages = self._build_messages(
-            history=history,
-            current_message=None,
-            channel=channel,
-            session_summary=session_summary,
-            workspace=workspace,
-        )
-        tools = self._get_tool_definitions()
-        return await self.archive(
-            messages,
-            runtime=runtime,
-            session_key=session.key,
-            history=history_messages,
-            request_tools=tools,
-            input_token_budget=input_token_budget,
-            current_session=session if archive_end == session.total_message_count else None,
-        )
-
 
 class Consolidator:
     """Coordinate session Memory checkpoints through ``MemoryArchiver``."""
@@ -1194,12 +1147,8 @@ class Consolidator:
         self.sessions = sessions
         self._build_messages = build_messages
         self._get_tool_definitions = get_tool_definitions
-        self.archiver = MemoryArchiver(
-            store=store,
-            build_messages=build_messages,
-            get_tool_definitions=get_tool_definitions,
-            resolve_prompt_context=resolve_prompt_context,
-        )
+        self._resolve_prompt_context = resolve_prompt_context
+        self.archiver = MemoryArchiver(store)
         self._locks: weakref.WeakValueDictionary[str, asyncio.Lock] = (
             weakref.WeakValueDictionary()
         )
@@ -1208,22 +1157,101 @@ class Consolidator:
         """Return the shared consolidation lock for one session."""
         return self._locks.setdefault(session_key, asyncio.Lock())
 
+    async def archive_session(
+        self,
+        session: Session,
+        *,
+        archive_end: int,
+        runtime: LLMRuntime,
+        retain_suffix: bool = False,
+    ) -> str | PartialSummary | None:
+        """Project a stored session into the same history used for turn compaction."""
+        if not session.message_offset <= session.last_archived <= archive_end <= session.total_message_count:
+            raise ArchiveError("Archive range is outside the loaded message window")
+        unfitted = session.unfitted_tool_batch()
+        if unfitted is not None:
+            archive_end = min(archive_end, session.message_offset + unfitted)
+        records = session.replay_messages(end=archive_end)
+        messages = [
+            message for message in records
+            if not message.get("_command") and not is_summary_checkpoint(message)
+        ]
+        if not messages:
+            return None
+        session_summary = session_summary_from_metadata(
+            session.metadata,
+            fallback_last_active=session.updated_at,
+        )
+        budget = self._input_token_budget(runtime)
+        if budget <= 0:
+            raise ArchiveError("No input budget for the archive request")
+        history, positions = await asyncio.to_thread(session.get_archive_history, archive_end)
+        if not history:
+            raise ArchiveError("Cannot replay the session prefix for archive")
+        channel = session.key.split(":", 1)[0] if ":" in session.key else None
+        workspace: Path | None = None
+        if self._resolve_prompt_context is not None:
+            channel, workspace = self._resolve_prompt_context(session)
+        build = partial(self._build_messages, current_message=None, channel=channel, workspace=workspace)
+        transcript = build(
+            history=with_replay_opener(history) if session_summary else history,
+            session_summary=session_summary,
+        )
+        tools = self._get_tool_definitions()
+        current = session if archive_end == session.total_message_count else None
+        if not retain_suffix:
+            # A detached /new snapshot has no live session to replay a suffix.
+            return await self.archiver.archive(
+                messages, runtime=runtime, session_key=session.key, history=transcript,
+                request_tools=tools, input_token_budget=budget, current_session=current,
+            )
+        result = await self.summarize_history(
+            transcript, None, runtime=runtime, session_key=session.key, tools=tools,
+            current_session=current, persist=True,
+        )
+        if not isinstance(result, PartialSummary):
+            return result
+
+        # Count back from the tail so neither system instructions nor the
+        # temporary opener consume a row. Commands and old markers have no position.
+        retained = transcript[result.end:]
+        if not retained or retained != history[-len(retained):]:
+            raise ArchiveError("Cannot map retained history to a session boundary")
+        boundary = positions[-len(retained)]
+        replay = build(
+            history=with_replay_opener(retained),
+            session_summary={"text": result.text, "last_active": session.updated_at.isoformat()},
+        )
+        tokens, source = await asyncio.to_thread(
+            estimate_prompt_tokens_chain, runtime.provider, runtime.model, replay, tools,
+        )
+        tokens = math.ceil(tokens * result.token_scale)
+        replay_budget = budget - CONTEXT_SAFETY_BUFFER
+        if tokens > replay_budget:
+            raise ArchiveError(f"Compacted history exceeds the input budget: {tokens}/{replay_budget} via {source}")
+        return replace(result, end=boundary)
+
     async def summarize_history(
         self, accepted_messages: list[dict[str, Any]], measured_prefix: MeasuredArchivePrefix | None,
         *, runtime: LLMRuntime, session_key: str, tools: list[dict[str, Any]], persist: bool,
+        current_session: Session | None = None,
     ) -> str | PartialSummary | None:
-        """Only a foreground turn can replay the suffix of a shorter archive."""
+        """Compact replayable history, shortening it only on a local budget rejection."""
         try:
             return await self.summarize_transcript(
-                accepted_messages, measured_prefix, runtime=runtime, session_key=session_key, tools=tools, persist=persist,
+                accepted_messages, measured_prefix, runtime=runtime, session_key=session_key,
+                tools=tools, persist=persist, current_session=current_session,
             )
         except _ArchiveInputTooLargeError:
-            end = await asyncio.to_thread(
+            fit = await asyncio.to_thread(
                 _fitting_prefix, accepted_messages, runtime, tools, self._input_token_budget(runtime),
                 measured_prefix,
             )
-            if not end:
+            if fit is None:
                 raise
+        # Neither the stored provider state nor the full request's usage token
+        # count describes this shorter prefix. Send a fresh, portable request.
+        end, scale = fit
         text = await self.summarize_transcript(
             accepted_messages[:end], runtime=runtime, session_key=session_key, tools=tools, persist=False,
         )
@@ -1233,7 +1261,7 @@ class Consolidator:
         journal = None
         if persist and not is_empty_summary(text):
             journal = partial(self.store.append_history, text, session_key=session_key)
-        return PartialSummary(text, end, journal)
+        return PartialSummary(text, end, journal, scale)
 
     async def summarize_transcript(
         self,
@@ -1244,6 +1272,7 @@ class Consolidator:
         session_key: str,
         tools: list[dict[str, Any]],
         provider_state: ProviderConversationState | None = None,
+        current_session: Session | None = None,
         persist: bool = True,
     ) -> str | None:
         """Summarize the exact transcript prefix already accepted by the model."""
@@ -1267,6 +1296,7 @@ class Consolidator:
             input_token_budget=input_token_budget,
             measured_prefix=measured_prefix,
             provider_state=provider_state,
+            current_session=current_session,
             persist=persist,
         )
         if summary is None:
@@ -1306,10 +1336,8 @@ class Consolidator:
             session.metadata,
             fallback_last_active=session.updated_at,
         )
-        if summary and history and history[0].get("role") == "assistant":
-            history = [{"role": "user", "content": SYNTHETIC_USER_CONTENT}, *history]
         probe_messages = self._build_messages(
-            history=history,
+            history=with_replay_opener(history) if summary else history,
             current_message="[token-probe]",
             channel=channel,
             session_summary=summary,
@@ -1323,21 +1351,6 @@ class Consolidator:
 
     def _input_token_budget(self, runtime: LLMRuntime) -> int:
         return runtime.context_window_tokens - max(0, runtime.generation.max_tokens)
-
-    async def archive_session(
-        self,
-        session: Session,
-        *,
-        archive_end: int,
-        runtime: LLMRuntime,
-    ) -> str | None:
-        """Archive one captured session range through the shared Memory path."""
-        return await self.archiver.archive_session(
-            session,
-            archive_end=archive_end,
-            runtime=runtime,
-            input_token_budget=self._input_token_budget(runtime),
-        )
 
     async def compact_idle_session(
         self,
@@ -1376,13 +1389,19 @@ class Consolidator:
                     capture_sources() if events.accepts(PromptSourcesEvent) else nullcontext()
                 )
                 with source_scope as capture:
-                    summary = await self.archive_session(
-                        session, archive_end=archive_end, runtime=runtime,
+                    result = await self.archive_session(
+                        session, archive_end=archive_end, runtime=runtime, retain_suffix=True,
                     )
+                if isinstance(result, PartialSummary):
+                    summary, archive_end = result.text, result.end
+                else:
+                    summary = result
                 if summary:
                     await self.sessions.state.commit_summary(
                         session, summary, archive_end=archive_end,
                     )
+                    if isinstance(result, PartialSummary):
+                        await result.publish()
             except (Exception, asyncio.CancelledError) as exc:
                 await events.emit(
                     ContextCompactionEvent(

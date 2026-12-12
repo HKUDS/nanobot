@@ -266,6 +266,9 @@ async def test_reported_archive_overflow_reuses_the_original_request_prefix(tmp_
     session.add_message("assistant", "noted")
     loop.sessions.save(session)
     chat = loop.provider.chat_stream_with_retry
+    loop.provider.estimate_prompt_tokens.side_effect = lambda messages, _tools, _model: (
+        30 if "new checkpoint" in str(messages[0]["content"]) else 100, "test",
+    )
     # Local chat estimate fits. The provider reports 1450, so the archive instruction
     # alone (+100) crosses the 1524 budget. A shorter request needs a fresh count.
     chat.side_effect = [
@@ -293,14 +296,21 @@ async def test_reported_archive_overflow_reuses_the_original_request_prefix(tmp_
 
 
 @pytest.mark.asyncio
-async def test_reported_archive_overflow_scales_prefix_search_when_local_counter_undercounts(
-    tmp_path, monkeypatch,
+@pytest.mark.parametrize("outcome", ["fits", "too_large", "narrow_read"])
+async def test_reported_archive_overflow_scales_prefix_and_replay(
+    tmp_path, monkeypatch, outcome,
 ) -> None:
-    loop = _make_loop(tmp_path, estimated_tokens=100, context_window_tokens=1_624, max_tokens=100)
+    loop = _make_loop(tmp_path, estimated_tokens=100, context_window_tokens=3_124, max_tokens=100)
     loop.provider.can_resume_conversation_state.return_value = False
     loop.provider.aclose = AsyncMock()
-    loop.tools.get_definitions.return_value = [{"type": "function", "function": {"name": "list_dir"}}]
-    monkeypatch.setattr(ListDirTool, "execute", AsyncMock(return_value="directory listing"))
+    if outcome == "narrow_read":
+        path = tmp_path / "large.txt"
+        path.write_text("long file " * 100)
+        tool = ToolCallRequest(id="read", name="read_file", arguments={"path": str(path)})
+    else:
+        tool = ToolCallRequest(id="ls", name="list_dir", arguments={"path": "."})
+        monkeypatch.setattr(ListDirTool, "execute", AsyncMock(return_value="directory listing"))
+    loop.tools.get_definitions.return_value = [{"type": "function", "function": {"name": tool.name}}]
 
     session = loop.sessions.get_or_create("cli:scaled")
     session.add_message("user", "turn 1")
@@ -309,7 +319,9 @@ async def test_reported_archive_overflow_scales_prefix_search_when_local_counter
     session.add_message("assistant", "reply 2")
     loop.sessions.save(session)
 
-    weights = {"turn 1": 75, "reply 1": 75, "turn 2": 120, "reply 2": 30}
+    weights = {"turn 1": 275, "reply 1": 275, "turn 2": 120, "reply 2": 30}
+    if outcome == "too_large":
+        weights["directory listing"] = 600
 
     def estimate(messages, _tools, _model):
         total = 0
@@ -320,24 +332,30 @@ async def test_reported_archive_overflow_scales_prefix_search_when_local_counter
             text = str(message.get("content") or "")
             if "SNIP" in text:
                 total += 50
-            elif text.startswith("inspect"):
-                total += 10
+            elif "long file" in text:
+                total += 600
             else:
                 total += weights.get(text, 10)
         return total, "under-estimator"
 
     loop.provider.estimate_prompt_tokens.side_effect = estimate
     chat = loop.provider.chat_stream_with_retry
-    # Local count for [sys, turn 1..reply 2, inspect] is 400 (<= 500 chat budget),
-    # while the provider reports 1500 (3.75x). Dropping only "inspect" (-10 local)
-    # plus the archive prompt (+50 local) would still exceed 1524 at 3.75x (~1650).
+    # The provider reports 3000 for a local count of 800. At 3.75x even
+    # archiving through "turn 2" costs 3038, above the 3024 archive budget.
     chat.side_effect = [
-        LLMResponse(content=None, usage=LLMUsage.reported(input_tokens=1500, output_tokens=10),
-                    tool_calls=[ToolCallRequest(id="ls", name="list_dir", arguments={"path": "."})]),
+        LLMResponse(content=None, usage=LLMUsage.reported(input_tokens=3000, output_tokens=10), tool_calls=[tool]),
         LLMResponse(content="scaled checkpoint"),
         LLMResponse(content="answer"),
     ]
     try:
+        if outcome == "too_large":
+            with pytest.raises(ContextWindowExceededError) as error:
+                await loop.process_direct("inspect", session_key=session.key)
+            assert error.value.estimated_tokens > loop.context_window_tokens
+            assert chat.await_count == 2
+            assert (await loop.sessions.state.get(session.key)).last_archived == 0
+            assert loop.context.memory.read_unprocessed_history(0) == []
+            return
         assert (await loop.process_direct("inspect", session_key=session.key)).content == "answer"
         _, archive, answer = [c.kwargs for c in chat.await_args_list]
         assert [m["content"] for m in archive["messages"][1:-1]] == ["turn 1", "reply 1"]
@@ -345,7 +363,19 @@ async def test_reported_archive_overflow_scales_prefix_search_when_local_counter
         assert [m["content"] for m in answer["messages"][1:3]] == ["turn 2", "reply 2"]
         saved = await loop.sessions.state.get(session.key)
         assert saved.last_archived == 2
+        if outcome == "narrow_read":
+            notice = answer["messages"][-1]["content"]
+            assert "read_file result was not sent" in notice
+            assert saved.get_history()[-2]["content"] == notice
+    finally:
+        await loop.aclose()
 
+
+@pytest.mark.asyncio
+async def test_prefix_search_counts_source_messages_not_system_instructions(tmp_path, monkeypatch):
+    loop = _make_loop(tmp_path, estimated_tokens=100, context_window_tokens=1_624, max_tokens=100)
+    loop.provider.aclose = AsyncMock()
+    try:
         counts: list[int] = []
         runtime = loop.llm_runtime()
         monkeypatch.setattr(
@@ -353,7 +383,7 @@ async def test_reported_archive_overflow_scales_prefix_search_when_local_counter
             lambda count: counts.append(count) or {"role": "user", "content": f"SNIP {count}"},
         )
         loop.provider.estimate_prompt_tokens.side_effect = lambda m, _t, _mod: (
-            (100 if len(m) <= 3 else 9_999),
+            (100 if len(m) <= 3 or not m[-1]["content"].startswith("SNIP") else 9_999),
             "probe",
         )
         sample = [
@@ -364,9 +394,9 @@ async def test_reported_archive_overflow_scales_prefix_search_when_local_counter
             {"role": "user", "content": "u2"},
             {"role": "assistant", "content": "a2"},
         ]
-        assert _fitting_prefix(sample, runtime, [], budget=0) == 0
+        assert _fitting_prefix(sample, runtime, [], budget=0) is None
         assert counts == []
-        assert _fitting_prefix(sample, runtime, [], budget=500) == 2
+        assert _fitting_prefix(sample, runtime, [], budget=500) == (2, 1.0)
         assert counts == [3, 1]
     finally:
         await loop.aclose()

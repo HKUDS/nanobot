@@ -100,7 +100,7 @@ async def test_preparation_allows_status_heartbeat_and_cancellation(
 
         monkeypatch.setattr(loop.context, "build_system_prompt", build)
     elif phase == "history":
-        original = Session.get_history
+        original = Session.get_turn_history
 
         def history(session, *args, **kwargs):
             if session.key == key:
@@ -108,7 +108,7 @@ async def test_preparation_allows_status_heartbeat_and_cancellation(
                 return blocked(original, session, *args, **kwargs)
             return original(session, *args, **kwargs)
 
-        monkeypatch.setattr(Session, "get_history", history)
+        monkeypatch.setattr(Session, "get_turn_history", history)
     else:
         module = "context_governance" if phase == "request" else "runner"
         from nanobot.utils.helpers import estimate_prompt_tokens_chain

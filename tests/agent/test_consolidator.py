@@ -929,6 +929,45 @@ class TestCompactIdleSession:
         assert "_last_usage" not in (await rc.sessions.state.get(session.key)).metadata
 
     @pytest.mark.asyncio
+    async def test_partial_session_archive_checks_replay_before_committing(self, tmp_path, mock_provider, runtime):
+        from nanobot.providers.base import LLMUsage
+
+        runtime = replace(runtime, context_window_tokens=4096)
+        rc, store = _make_real_consolidator(tmp_path)
+        session = rc.sessions.get_or_create("cli:replay")
+        session.add_message("user", "before")
+        session.commit_summary_checkpoint("Previous checkpoint.")
+        session.add_message("user", "archive this")
+        session.add_message("assistant", "retain this")
+        session.provider_state = _provider_state()
+        session.metadata["_last_usage"] = LLMUsage.reported(input_tokens=3950, output_tokens=10).to_dict()
+        rc.sessions.save(session)
+        mock_provider.can_resume_conversation_state.return_value = True
+        mock_provider.supports_pre_request_compaction.return_value = False
+        mock_provider.chat_stream_with_retry.return_value = LLMResponse(content="Replacement checkpoint.")
+
+        def estimate(messages, _tools, _model):
+            # The saved count + delta exceeds the archive budget (3996). The
+            # new summary + retained reply exceeds only the chat budget (2972).
+            return (3000 if "Replacement checkpoint." in messages[0]["content"] else 100), "test"
+
+        mock_provider.estimate_prompt_tokens.side_effect = estimate
+        try:
+            with pytest.raises(ArchiveError, match="3000/2972"):
+                await rc.compact_idle_session(session.key, runtime=runtime)
+            mock_provider.chat_stream_with_retry.assert_awaited_once()
+            request = mock_provider.chat_stream_with_retry.await_args.kwargs
+            assert request["provider_context"] is None
+            assert [m["content"] for m in request["messages"][1:-1]] == ["archive this"]
+            assert store.read_unprocessed_history(0) == []
+            reloaded = await rc.sessions.state.get(session.key)
+            assert reloaded.last_archived == session.last_archived
+            assert reloaded.metadata["_last_summary"]["text"] == "Previous checkpoint."
+            assert reloaded.provider_state == session.provider_state
+        finally:
+            await rc.sessions.state.aclose()
+
+    @pytest.mark.asyncio
     async def test_idle_archive_revokes_stale_usage_and_sizes_compacted_state(
         self, tmp_path, loop_factory, mock_provider, runtime,
     ):
@@ -1165,7 +1204,7 @@ class TestCompactIdleSession:
         assert first == "First replacement checkpoint."
         assert second == "Second replacement checkpoint."
         assert mock_provider.chat_stream_with_retry.await_count == 2
-        latest_build = rc.archiver._build_messages.call_args_list[-1].kwargs
+        latest_build = rc._build_messages.call_args_list[-1].kwargs
         assert latest_build["session_summary"]["text"] == "First replacement checkpoint."
         latest_messages = mock_provider.chat_stream_with_retry.await_args_list[-1].kwargs["messages"]
         assert [m["content"] for m in latest_messages[1:-1]] == ["second user", "second assistant"]
@@ -1288,7 +1327,7 @@ class TestCompactIdleSession:
         # 1. Preserves tool history in archive request and persists only the overview
         rc, store = _make_real_consolidator(tmp_path / "tool_history")
         tools = [{"type": "function", "function": {"name": "lookup"}}]
-        rc.archiver._get_tool_definitions.return_value = tools
+        rc._get_tool_definitions.return_value = tools
         mock_provider.chat_stream_with_retry.return_value = LLMResponse(
             content="Overview from the temporary turn.", finish_reason="stop",
         )
@@ -1325,7 +1364,7 @@ class TestCompactIdleSession:
             {"type": "function", "function": {"name": "lookup"}},
             {"type": "function", "function": {"name": "read_file"}},
         ]
-        rc.archiver._get_tool_definitions.return_value = two_tools
+        rc._get_tool_definitions.return_value = two_tools
         mock_provider.chat_stream_with_retry.reset_mock()
         mock_provider.chat_stream_with_retry.side_effect = [
             LLMResponse(

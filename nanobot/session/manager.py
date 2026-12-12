@@ -280,6 +280,11 @@ class Session:
             checkpoint.summary, insert_at=batch.session_boundary if insert_at is None else insert_at,
         )
 
+    def get_archive_history(self, end: int) -> tuple[list[dict[str, Any]], list[int]]:
+        """Project a captured range without opening images, retaining its absolute row positions."""
+        positions: list[int] = []
+        return self._history(view="text", positions=positions, end=end), positions
+
     def get_text_history(
         self, *, max_tokens: int = 0, include_runtime_context: bool = True,
     ) -> list[dict[str, Any]]:
@@ -289,9 +294,10 @@ class Session:
     def _history(
         self, max_messages: int = 0, *, max_tokens: int = 0, extend_to_user: bool = False,
         view: Literal["model", "text", "public"], positions: list[int] | None = None,
+        end: int | None = None,
     ) -> list[dict[str, Any]]:
         include_runtime_context = view != "public"
-        replayable = self.replay_messages()
+        replayable = self.replay_messages(end=end)
         if max_messages <= 0:
             start_idx = 0
         else:
@@ -318,7 +324,7 @@ class Session:
             sliced = sliced[start:]
 
         out: list[dict[str, Any]] = []
-        for position, message in enumerate(sliced, self.total_message_count - len(sliced)):
+        for position, message in enumerate(sliced, self.last_archived + len(replayable) - len(sliced)):
             if message.get("_command") or is_summary_checkpoint(message):
                 continue
             has_persisted_runtime_context = isinstance(
