@@ -4435,7 +4435,8 @@ describe("ThreadShell", () => {
         status: "recovered", reason: "input_rejected", failure_error_kind: errorKind,
       }));
       const toast = await screen.findByRole("alert");
-      expect(toast.closest('.thread-viewport [data-toast-tone="error"]')).not.toBeNull();
+      expect(document.querySelector(".thread-viewport [data-toast-anchor=thread]")).not.toBeNull();
+      expect(toast.closest('body > [data-toast-viewport="thread"] [data-toast-tone="error"]')).not.toBeNull();
       expect(toast).toHaveTextContent(toastTitle);
       expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "View preset" }));
@@ -4483,7 +4484,8 @@ describe("ThreadShell", () => {
       expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
       const recovery = { recovery_id: "recovery", status: "awaiting_user" as const, reason: "model_request_failed", failure_error_kind: errorKind };
       act(() => client._emitChat(chatId, { event: "recovery_state", chat_id: chatId, ...recovery }));
-      expect(screen.getByText(message).closest(".thread-viewport [data-toast-viewport=thread]")).not.toBeNull();
+      expect(document.querySelector(".thread-viewport [data-toast-anchor=thread]")).not.toBeNull();
+      expect(screen.getByText(message).closest("body > [data-toast-viewport=thread]")).not.toBeNull();
       expect(screen.getByText(message).closest(".toast-card")).toHaveAttribute("data-toast-timed", "false");
       expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
       await act(async () => rerender(scene("another-chat")));

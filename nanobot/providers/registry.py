@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic.alias_generators import to_snake
 
+from nanobot.providers.endpoints import PROVIDER_ENDPOINTS
 from nanobot.providers.model_api import ModelAPICapabilities as ModelAPICapabilities
 from nanobot.providers.model_api import ProviderAPI as ProviderAPI
 from nanobot.providers.model_api import ResponsesCapabilities as ResponsesCapabilities
@@ -63,6 +64,7 @@ class ProviderSpec:
     model_catalog_types: tuple[str, ...] = ()  # supported types in the provider's /models response
     builtin_models: tuple[ProviderModelSpec, ...] = ()
     settings_alias_for: str = ""  # compatibility alias grouped under this provider in Settings
+    is_inference_platform: bool = False  # cloud catalog in Settings, independent of routing
 
     # "openai_compat" | "anthropic" | "azure_openai" | "openai_codex" | "xai_grok"
     # | "github_copilot" | "bedrock"
@@ -230,9 +232,27 @@ KIMI_K3_MODELS: frozenset[str] = frozenset({
     "kimi-k3.1-pro-highspeed",
 })
 
+# These MiniMax models always think. Both APIs expose the same effort levels.
+_MINIMAX_MODELS = tuple(
+    ProviderModelSpec(
+        id=model,
+        label=model,
+        aliases=(model.lower(),),
+        context_window=1_000_000,
+        max_output_tokens=131_072 if model == "MiniMax-M4" else None,
+        reasoning_efforts=("low", "medium", "high", "xhigh", "max"),
+        default_reasoning_effort="max",
+        input_modalities=("text", "image"),
+    )
+    for model in ("MiniMax-M4", "MiniMax-M3.1-Flash", "MiniMax-Internal-Model")
+)
+MINIMAX_EFFORT_MODELS = frozenset(model.id.lower() for model in _MINIMAX_MODELS)
+
 _DEEPSEEK_REASONING_EFFORTS = ("none", "low", "high", "max")
 
-_openai_gateway = partial(ProviderSpec, is_gateway=True, request_apis=("chat_completions", "responses"))
+_openai_gateway = partial(
+    ProviderSpec, is_gateway=True, is_inference_platform=True, request_apis=("chat_completions", "responses"),
+)
 
 # OpenCode Zen aliases share the endpoint, credentials, and wire model naming.
 _OPENCODE_ZEN = _openai_gateway(
@@ -240,8 +260,8 @@ _OPENCODE_ZEN = _openai_gateway(
     keywords=("opencode/", "opencode", "opencode-zen", "opencode_zen"),
     env_key="OPENCODE_API_KEY",
     display_name="OpenCode Zen",
-    detect_by_base_keyword="opencode.ai/zen",
-    default_api_base="https://opencode.ai/zen/v1",
+    detect_by_base_keyword="opencode.ai/inference/openai",
+    default_api_base="https://opencode.ai/inference/openai/v1",
     strip_model_prefixes=("opencode", "opencode_zen", "opencode-zen"),
 )
 
@@ -262,6 +282,7 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         env_key="",
         request_apis=("responses",),
         display_name="Azure OpenAI",
+        is_inference_platform=True,
         backend="azure_openai",
         is_direct=True,
     ),
@@ -285,6 +306,7 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         env_key="AWS_BEARER_TOKEN_BEDROCK",
         request_apis=("bedrock_converse",),
         display_name="AWS Bedrock",
+        is_inference_platform=True,
         backend="bedrock",
         is_direct=True,
     ),
@@ -353,8 +375,8 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         keywords=("opencode-go", "opencode_go"),
         env_key="OPENCODE_API_KEY",
         display_name="OpenCode Go",
-        detect_by_base_keyword="opencode.ai/zen/go",
-        default_api_base="https://opencode.ai/zen/go/v1",
+        detect_by_base_keyword="opencode.ai/inference/go/openai",
+        default_api_base="https://opencode.ai/inference/go/openai/v1",
         strip_model_prefixes=("opencode-go", "opencode_go"),
         responses=ResponsesCapabilities(
             models=("muse-spark-1.2-contributor", "muse-spark-1.3-contributor"),
@@ -396,7 +418,7 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         env_key="OPENAI_API_KEY",
         display_name="SiliconFlow",
         detect_by_base_keyword="siliconflow",
-        default_api_base="https://api.siliconflow.cn/v1",
+        default_api_base=PROVIDER_ENDPOINTS["siliconflow"][0].api_base,
     ),
 
     _openai_gateway(
@@ -419,13 +441,13 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         supports_max_completion_tokens=True,
     ),
 
-    # VolcEngine Coding Plan (火山引擎 Coding Plan): same key as volcengine
+    # Subscription keys use separate Coding Plan and Agent Plan endpoints.
     _openai_gateway(
         name="volcengine_coding_plan",
         keywords=("volcengine-plan",),
         env_key="OPENAI_API_KEY",
-        display_name="VolcEngine Coding Plan",
-        default_api_base="https://ark.cn-beijing.volces.com/api/coding/v3",
+        display_name="VolcEngine Coding / Agent Plan",
+        default_api_base=PROVIDER_ENDPOINTS["volcengine_coding_plan"][0].api_base,
         strip_model_prefix=True,
         thinking_style="thinking_type",
         supports_max_completion_tokens=True,
@@ -442,13 +464,13 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         thinking_style="thinking_type",
     ),
 
-    # BytePlus Coding Plan: same key as byteplus
+    # BytePlus subscriptions are separate from the metered API.
     _openai_gateway(
         name="byteplus_coding_plan",
         keywords=("byteplus-plan",),
         env_key="OPENAI_API_KEY",
-        display_name="BytePlus Coding Plan",
-        default_api_base="https://ark.ap-southeast.bytepluses.com/api/coding/v3",
+        display_name="BytePlus Coding / Agent Plan",
+        default_api_base=PROVIDER_ENDPOINTS["byteplus_coding_plan"][0].api_base,
         strip_model_prefix=True,
         thinking_style="thinking_type",
     ),
@@ -460,6 +482,7 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         env_key="ANTHROPIC_API_KEY",
         request_apis=("anthropic_messages",),
         display_name="Anthropic",
+        model_catalog="official",
         backend="anthropic",
         supports_prompt_caching=True,
     ),
@@ -671,7 +694,7 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         request_apis=("chat_completions", "responses"),
         display_name="Zhipu AI",
         backend="openai_compat",
-        default_api_base="https://open.bigmodel.cn/api/paas/v4",
+        default_api_base=PROVIDER_ENDPOINTS["zhipu"][0].api_base,
     ),
     ProviderSpec(
         name="dashscope",
@@ -679,8 +702,9 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         env_key="DASHSCOPE_API_KEY",
         request_apis=("chat_completions", "responses"),
         display_name="DashScope",
+        is_inference_platform=True,
         backend="openai_compat",
-        default_api_base="https://dashscope.aliyuncs.com/compatible-mode/v1",
+        default_api_base=PROVIDER_ENDPOINTS["dashscope"][0].api_base,
         thinking_style="enable_thinking",
     ),
     _openai_gateway(
@@ -702,7 +726,7 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         request_apis=("chat_completions", "responses"),
         display_name="Moonshot",
         backend="openai_compat",
-        default_api_base="https://api.moonshot.ai/v1",
+        default_api_base=PROVIDER_ENDPOINTS["moonshot"][0].api_base,
         model_overrides=(
             ("kimi-k2.7", {"temperature": 1.0}),
             ("kimi-k2.7-code", {"temperature": 1.0}),
@@ -717,7 +741,7 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         request_apis=("anthropic_messages",),
         display_name="Kimi Coding",
         backend="anthropic",
-        default_api_base="https://api.kimi.com/coding/v1",
+        default_api_base=PROVIDER_ENDPOINTS["kimi_coding"][0].api_base,
         default_extra_headers=(("User-Agent", "claude-code/0.1.0"),),
     ),
     ProviderSpec(
@@ -727,28 +751,17 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         request_apis=("chat_completions", "responses"),
         display_name="MiniMax",
         backend="openai_compat",
-        default_api_base="https://api.minimax.io/v1",
+        default_api_base=PROVIDER_ENDPOINTS["minimax"][0].api_base,
         thinking_style="reasoning_split",
-        builtin_models=(
-            ProviderModelSpec(
-                id="MiniMax-M4",
-                label="MiniMax-M4",
-                aliases=("minimax-m4",),
-                context_window=1_000_000,
-                max_output_tokens=131_072,
-                reasoning_efforts=("low", "medium", "high", "xhigh", "max"),
-                default_reasoning_effort="max",
-                input_modalities=("text", "image"),
+        builtin_models=_MINIMAX_MODELS,
+        responses=ResponsesCapabilities(
+            endpoint_models=tuple(
+                (base, ("MiniMax-Internal-Model",))
+                for endpoint in PROVIDER_ENDPOINTS["minimax"] if endpoint.region == "cn"
+                for base in (endpoint.api_base, *endpoint.aliases)
             ),
-            ProviderModelSpec(
-                id="MiniMax-M3.1-Flash",
-                label="MiniMax-M3.1-Flash",
-                aliases=("minimax-m3.1-flash",),
-                context_window=1_000_000,
-                reasoning_efforts=("low", "medium", "high", "xhigh", "max"),
-                default_reasoning_effort="max",
-                input_modalities=("text", "image"),
-            ),
+            allows_chat_fallback=False,
+            supports_hosted_web_search=False,
         ),
         reasoning_effort_remap=(
             ("none", "low"), ("minimal", "low"),
@@ -762,8 +775,10 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         env_key="MINIMAX_API_KEY",
         request_apis=("anthropic_messages",),
         display_name="MiniMax (Anthropic)",
+        builtin_models=_MINIMAX_MODELS,
+        model_catalog="official",
         backend="anthropic",
-        default_api_base="https://api.minimax.io/anthropic",
+        default_api_base=PROVIDER_ENDPOINTS["minimax_anthropic"][0].api_base,
     ),
     # Reasoning quirks:
     #   * mistral-medium-3-5 / mistral-vibe-cli-* accept reasoning_effort but
@@ -778,7 +793,7 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         request_apis=("chat_completions", "responses"),
         display_name="Mistral",
         backend="openai_compat",
-        default_api_base="https://api.mistral.ai/v1",
+        default_api_base=PROVIDER_ENDPOINTS["mistral"][0].api_base,
         reasoning_effort_remap=(
             ("minimal", "none"),
             ("low", "none"),
@@ -797,7 +812,7 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         request_apis=("chat_completions", "responses"),
         display_name="Step Fun",
         backend="openai_compat",
-        default_api_base="https://api.stepfun.com/v1",
+        default_api_base=PROVIDER_ENDPOINTS["stepfun"][0].api_base,
         reasoning_as_content=True,
     ),
     # Hosted API (api.xiaomimimo.com) accepts {"thinking": {"type": "enabled"|"disabled"}}
@@ -809,7 +824,7 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         request_apis=("chat_completions", "responses"),
         display_name="Xiaomi MIMO",
         backend="openai_compat",
-        default_api_base="https://api.xiaomimimo.com/v1",
+        default_api_base=PROVIDER_ENDPOINTS["xiaomi_mimo"][0].api_base,
         thinking_style="thinking_type",
     ),
     ProviderSpec(
@@ -878,7 +893,7 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         keywords=("openvino", "ovms"),
         env_key="",
         request_apis=("chat_completions", "responses"),
-        display_name="OpenVINO Model Server",
+        display_name="OpenVINO",
         backend="openai_compat",
         is_direct=True,
         is_local=True,
@@ -890,6 +905,7 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         env_key="NVIDIA_NIM_API_KEY",
         request_apis=("chat_completions", "responses"),
         display_name="NVIDIA NIM",
+        is_inference_platform=True,
         backend="openai_compat",
         is_gateway=False,
         detect_by_base_keyword="nvidia.com",
@@ -901,6 +917,7 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         env_key="GROQ_API_KEY",
         request_apis=("chat_completions", "responses"),
         display_name="Groq",
+        is_inference_platform=True,
         backend="openai_compat",
         default_api_base="https://api.groq.com/openai/v1",
     ),
@@ -913,7 +930,7 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         request_apis=("transcription",),
         display_name="AssemblyAI",
         backend="openai_compat",
-        default_api_base="https://api.assemblyai.com/v2",
+        default_api_base=PROVIDER_ENDPOINTS["assemblyai"][0].api_base,
         is_transcription_only=True,
     ),
     ProviderSpec(
@@ -922,8 +939,9 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         env_key="QIANFAN_API_KEY",
         request_apis=("chat_completions", "responses"),
         display_name="Qianfan",
+        is_inference_platform=True,
         backend="openai_compat",
-        default_api_base="https://qianfan.baidubce.com/v2"
+        default_api_base=PROVIDER_ENDPOINTS["qianfan"][0].api_base,
     ),
 )
 

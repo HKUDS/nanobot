@@ -106,9 +106,9 @@ If this fails with `401` or `unauthorized`, check that `OPENROUTER_API_KEY` is v
 
 ## Recipe: OpenCode Zen or Go
 
-In **Settings → Models → New preset**, choose OpenCode Zen or OpenCode Go to match your account, add its credential, select a model from that endpoint, and save. Select the preset in chat.
+In **Settings → Models → New preset → Add provider**, choose **OpenCode**, then select **Zen** or **Go** to match your account. Enter your API key, add the provider and choose a model from that endpoint. Save the preset and select it in chat.
 
-This recipe applies when your credential comes from OpenCode Zen or OpenCode Go. Both providers use `OPENCODE_API_KEY`; pick the provider block that matches the subscription or balance you want to use.
+Both providers use `OPENCODE_API_KEY`. Pick the provider block that matches the subscription or balance you want to use. For the official Go endpoint, **Test connection** checks the [Go usage API](https://opencode.ai/docs/console/go/#usage) to confirm your key has Go access.
 
 OpenCode Zen:
 
@@ -179,7 +179,7 @@ nanobot status
 nanobot agent -m "Hello!"
 ```
 
-OpenCode's docs list models across multiple endpoint types. The `opencode` (`opencode_zen`) and `opencode_go` providers in nanobot support both Chat Completions and Responses, with OpenCode Go automatically routing `muse-spark-1.2-contributor` and `muse-spark-1.3-contributor` to Responses without Chat Completions fallback (other models default to Chat Completions unless a preset selects Responses). If a model fails with `model not found` or an endpoint shape error, choose a model served through Chat Completions or Responses for the matching Zen or Go endpoint.
+OpenCode lists models across several endpoint types. Choose a model available to your key that supports the OpenAI-compatible Chat Completions or Responses API on [Zen](https://opencode.ai/docs/console/models/) or [Go](https://opencode.ai/docs/console/go/).
 
 ## Recipe: OpenAI Direct
 
@@ -342,7 +342,7 @@ nanobot status
 nanobot agent -m "Hello!"
 ```
 
-The default base URL is `https://api.kimi.com/coding/v1`. This endpoint requires a Claude-compatible `User-Agent`; nanobot sends `claude-code/0.1.0` by default. If your account requires a different value, override it with `providers.kimiCoding.extraHeaders.User-Agent`.
+Choose the region that issued your [Kimi Code key](https://www.kimi.com/help/kimi-code/membership-guide). The Anthropic base URL is `https://api.kimi.com/coding` for mainland China and `https://api.kimi.ai/coding` for global accounts. The SDK adds `/v1/messages` once. You can override the default request headers with `providers.kimiCoding.extraHeaders`.
 
 ## Recipe: Custom OpenAI-Compatible Provider
 

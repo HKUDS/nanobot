@@ -1046,6 +1046,9 @@ class MemoryArchiver:
         """Archive a captured session prefix without mutating the session."""
         if not session.message_offset <= session.last_archived <= archive_end <= session.total_message_count:
             raise ArchiveError("Archive range is outside the loaded message window")
+        unfitted = session.unfitted_tool_batch()
+        if unfitted is not None:
+            archive_end = min(archive_end, session.message_offset + unfitted)
         records = session.replay_messages(end=archive_end)
         messages = [
             message for message in records
@@ -1236,6 +1239,10 @@ class Consolidator:
             await self.sessions.state.discard(session_key)
             session = await self.sessions.state.get_replay(session_key)
 
+            # The next model request fits this recovered read batch. Archiving it first
+            # would send the unread file bodies to the summarizer instead.
+            if session.unfitted_tool_batch() is not None:
+                return ""
             messages_to_archive = session.replay_messages()
             has_new_messages = any(
                 not message.get("_command") and not is_summary_checkpoint(message)

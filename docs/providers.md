@@ -4,6 +4,12 @@ Use this page when the first reply fails because of provider/model mismatch, or 
 
 For normal local setup, open **Settings → Models → New preset**, select your provider (or click **Add provider**), and pick a model. Expand **Manual configuration** below if you manage `config.json` directly or deploy headlessly.
 
+When adding a provider, select the region, protocol or plan that issued your key. OpenCode groups Zen and Go in one entry. BytePlus and VolcEngine each group the standard API, Coding Plan and Agent Plan. Existing connections keep their own credentials and model presets.
+
+If you change the API address of a saved connection, enter the key for the new address. Replace or remove any masked credentials in the advanced settings before saving. Switch back to the original address to keep its saved credentials.
+
+Use **Test connection** before saving to check the selected endpoint. The gateway requests a model list, key information or subscription status without sending a prompt. A public catalog can confirm reachability only. Successful authentication does not guarantee access to a specific model or available credit.
+
 > [!NOTE]
 > For OAuth providers (OpenAI Codex, xAI Grok, and GitHub Copilot), the model picker fetches available models from your signed-in account. If your session expires, click **Sign in again**; if a fallback model handles a reply, a banner above the composer lets you know.
 
@@ -14,6 +20,10 @@ For every setup, make sure three things match:
 3. What authentication it uses (API key, OAuth sign-in, cloud credentials, or a local server URL).
 
 Prefer creating a named preset in **Settings → Models** and pinning its `provider` explicitly—it makes `/model` switching and fallbacks much easier to manage.
+
+## Match the endpoint to the key
+
+In **Settings → Models → Manage providers → Add provider**, select the region and plan shown in the console that issued your key. The same options are available in Quick Start. A regional or subscription key can fail on another endpoint even when the model ID is correct. You can paste a custom URL for a proxy or workspace. Changing an endpoint affects every preset using that connection. See the [provider setup notes](./configuration.md#providers) for details.
 
 ## Choose a Provider Without Guessing
 
@@ -271,7 +281,7 @@ For OpenCode Go, switch the provider block and preset:
 
 </details>
 
-OpenCode documents model IDs with `opencode/<model-id>` for Zen and `opencode-go/<model-id>` for Go. nanobot accepts those prefixes and strips them before sending the request to OpenCode. Choose a model served through Chat Completions or Responses by the matching Zen or Go service; models that require Anthropic Messages or another provider-specific API are not supported by these connections.
+OpenCode documents model IDs with `opencode/<model-id>` for Zen and `opencode-go/<model-id>` for Go. nanobot accepts those prefixes and strips them before sending the request to OpenCode. The built-in connections use [OpenCode’s OpenAI-compatible endpoints](https://opencode.ai/docs/console/harnesses) for Chat Completions and Responses. Choose a paid or Go model available to the key.
 
 Leave API selection on **Auto** for OpenCode Go's `muse-spark-1.2-contributor` and `muse-spark-1.3-contributor`; these models use Responses automatically. Other models use Chat Completions by default. If another model requires Responses, select it in the preset's **Advanced options** only when the service supports it. See [preset API settings](./configuration.md#preset-request-api).
 

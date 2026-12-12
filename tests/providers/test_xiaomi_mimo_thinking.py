@@ -20,6 +20,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from nanobot.config.schema import ProvidersConfig
 from nanobot.providers.openai_compat_provider import OpenAICompatProvider
 from nanobot.providers.registry import PROVIDERS
@@ -98,13 +100,14 @@ def test_mimo_direct_reasoning_effort_controls_thinking_body():
             assert kwargs["extra_body"] == expected_extra_body, f"effort={effort}"
 
 
-def test_openrouter_mimo_thinking_and_allowlist_routing():
+@pytest.mark.parametrize("model", ["mimo-v2.5-pro", "mimo-v2.6-pro", "mimo-v2.6-flash", "mimo-v2.6-pro-ultraspeed"])
+def test_openrouter_mimo_thinking_and_allowlist_routing(model):
     """OpenRouter routes MiMo as "xiaomi/mimo-v2.5-pro" and does NOT forward
     extra_body.thinking to upstream, so both the upstream-MiMo payload (#3845)
     and the OR-native `reasoning.effort` payload (#3851 follow-up) must be sent
     for allowlisted thinking models while non-thinking models omit extra_body.
     """
-    provider = _openrouter_provider("xiaomi/mimo-v2.5-pro")
+    provider = _openrouter_provider(f"xiaomi/{model}")
 
     kwargs_none = provider._build_kwargs(
         messages=_simple_messages(),
@@ -146,3 +149,15 @@ def test_openrouter_mimo_thinking_and_allowlist_routing():
             temperature=0.7, reasoning_effort="none", tool_choice=None,
         )
         assert "extra_body" not in kwargs, f"non-thinking model={model}"
+
+
+@pytest.mark.parametrize("effort", [None, "high", "none"])
+def test_mimo_v26_default_thinking_controls_temperature(effort):
+    kwargs = _mimo_provider()._build_kwargs(
+        messages=_simple_messages(), tools=None, model="mimo-v2.6-pro", max_tokens=100,
+        temperature=0.7, reasoning_effort=effort, tool_choice=None,
+    )
+    if effort == "none":
+        assert kwargs["temperature"] == 0.7
+    else:
+        assert "temperature" not in kwargs

@@ -84,7 +84,7 @@ export interface ThreadMotionGeometry {
   scrollTop: number;
   scrollHeight: number;
   clientHeight: number;
-  maxScrollTop: number;
+  contentEndTop: number;
   composerHeight: number;
   promptTop: number | null;
 }
@@ -425,15 +425,15 @@ export class ThreadMotionCoordinator {
       return;
     }
     if (this.mode === "navigating-latest") {
-      const result = this.camera.navigateTo(geometry.maxScrollTop);
+      const result = this.camera.navigateTo(Math.max(0, geometry.scrollHeight - geometry.clientHeight));
       if (!result || result === "settled") {
         this.settleLatestNavigation();
       }
       return;
     }
     if (this.mode === "follow-latest") {
-      if (geometry.maxScrollTop - geometry.scrollTop > GEOMETRY_EPSILON_PX) {
-        this.camera.jumpTo(geometry.maxScrollTop);
+      if (geometry.contentEndTop - geometry.scrollTop > GEOMETRY_EPSILON_PX) {
+        this.camera.jumpTo(geometry.contentEndTop);
       }
       return;
     }

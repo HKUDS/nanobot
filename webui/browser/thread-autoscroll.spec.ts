@@ -21,6 +21,9 @@ test("lets native autoscroll leave the live tail and reverse after returning", a
   await expect(tail).toBeVisible();
   const distanceFromBottom = () => body.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop);
   expect(await body.evaluate((node) => node.scrollHeight - node.clientHeight)).toBeGreaterThan(1_000);
+  // Start native autoscroll at the end of the full scroll range, including prompt space.
+  await body.hover();
+  await page.mouse.wheel(0, 2000);
   await expect.poll(distanceFromBottom).toBeLessThan(1);
   await tail.click({ button: "middle" });
   const bounds = await tail.boundingBox();
@@ -33,7 +36,8 @@ test("lets native autoscroll leave the live tail and reverse after returning", a
   await page.mouse.move(x, y + 100);
   await expect.poll(distanceFromBottom).toBeLessThan(1);
   await page.mouse.move(x, y - 100);
-  await expect.poll(distanceFromBottom).toBeGreaterThan(150);
+  // Scrolling through the space below a short reply doesn't hide any messages yet.
+  await expect(tail).not.toBeInViewport();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "Scroll to bottom" })).toBeVisible();
   await page.getByRole("button", { name: "Scroll to bottom" }).click();

@@ -428,6 +428,8 @@ def test_provider_connection_probe_supports_drafts_saved_keys_anthropic_local_an
 
     def fake_get(url: str, **kwargs: Any) -> httpx.Response:
         seen.append((url, dict(kwargs.get("headers") or {})))
+        if not kwargs["headers"].get("Authorization") and "11434" not in url and "broken" not in url:
+            return httpx.Response(401, request=httpx.Request("GET", url))
         if "anthropic.com" in url:
             return httpx.Response(200, json={"data": [{"id": "claude-sonnet-4-6"}]}, request=httpx.Request("GET", url))
         if "11434" in url:
@@ -443,10 +445,10 @@ def test_provider_connection_probe_supports_drafts_saved_keys_anthropic_local_an
     assert ok_saved["ok"] is True
     assert ok_saved["status"] == "ok"
     assert ok_saved["model_count"] == 1
-    assert seen[-1][0] == "https://api.openai.com/v1/models"
-    assert seen[-1][1]["Authorization"] == "Bearer sk-saved-openai"
+    assert seen[-2][0] == "https://api.openai.com/v1/models"
+    assert seen[-2][1]["Authorization"] == "Bearer sk-saved-openai"
 
-    # Anthropic draft probe uses X-Api-Key, anthropic-version, and /v1/models
+    # Anthropic draft probe uses the native list-models authentication scheme.
     ok_anthropic = provider_connection_test_payload(
         config,
         MutationParams({"provider": "anthropic", "apiKey": "sk-ant-draft"}),
@@ -454,9 +456,9 @@ def test_provider_connection_probe_supports_drafts_saved_keys_anthropic_local_an
     )
     assert ok_anthropic["ok"] is True
     assert ok_anthropic["model_count"] == 1
-    assert seen[-1][0] == "https://api.anthropic.com/v1/models"
-    assert seen[-1][1]["X-Api-Key"] == "sk-ant-draft"
-    assert seen[-1][1]["anthropic-version"] == "2023-06-01"
+    assert seen[-2][0] == "https://api.anthropic.com/v1/models"
+    assert seen[-2][1]["Authorization"] == "Bearer sk-ant-draft"
+    assert seen[-2][1]["anthropic-version"] == "2026-10-21"
 
     # Local Ollama probe works without an API key
     ok_ollama = provider_connection_test_payload(

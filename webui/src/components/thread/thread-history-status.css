@@ -19,6 +19,8 @@
     display: flex;
     width: 120px;
     height: 44px;
+    /* Focusing retry should keep its whole 48px history slot in view. */
+    scroll-margin-block: 2px;
     align-items: center;
     justify-content: center;
   }

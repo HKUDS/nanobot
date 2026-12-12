@@ -36,7 +36,7 @@ test("a saved chat renders authenticated history before its catalog row arrives"
   await page.goto(`/#/chat/${encodeURIComponent(key)}`);
   const region = page.getByTestId("thread-message-region");
   const composer = page.getByTestId("active-pane-composer").getByRole("textbox");
-  let readingPosition: number;
+  let readingRow: { id: string; y: number };
   try {
     // Cold lazy-module loading must not consume the history-render assertion budget.
     await historyResponse;
@@ -46,16 +46,24 @@ test("a saved chat renders authenticated history before its catalog row arrives"
     await expect(composer).toBeHidden();
     await expect(page.locator("[data-session-info-trigger]")).toBeHidden();
     await region.hover();
+    const start = await region.evaluate(el => el.scrollTop);
     await page.mouse.wheel(0, -400);
-    await expect.poll(() => region.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeGreaterThan(300);
-    readingPosition = await region.evaluate(el => el.scrollTop);
+    await expect.poll(() => region.evaluate(el => el.scrollTop)).toBeLessThan(start - 300);
+    readingRow = await region.evaluate(el => {
+      const top = el.getBoundingClientRect().top;
+      const row = Array.from(el.querySelectorAll<HTMLElement>("[data-user-prompt-id]"))
+        .find(node => node.getBoundingClientRect().top >= top)!;
+      return { id: row.dataset.userPromptId!, y: row.getBoundingClientRect().top };
+    });
   } finally {
     releaseCatalog();
   }
   await expect(page.getByRole("navigation", { name: "Breadcrumb" }).getByText(title)).toBeVisible();
   await expect(composer).toBeEditable();
   await expect(region.getByText("Saved prompt 39", { exact: true })).toBeAttached();
-  expect(await region.evaluate(el => el.scrollTop)).toBe(readingPosition);
+  // The arriving breadcrumb can change top clearance, but not the text being read.
+  const row = region.locator(`[data-user-prompt-id="${readingRow.id}"]`);
+  await expect.poll(() => row.evaluate(el => el.getBoundingClientRect().top)).toBeCloseTo(readingRow.y, 0);
   expect(historyAuth).toEqual(["Bearer test-api"]);
 });
 

@@ -47,7 +47,7 @@ from nanobot.providers.openai_responses.errors import (
     is_unsupported_feature_error,
     response_error_details,
 )
-from nanobot.providers.registry import KIMI_K3_MODELS
+from nanobot.providers.registry import KIMI_K3_MODELS, MINIMAX_EFFORT_MODELS
 from nanobot.providers.request_body import merge_request_body as _deep_merge
 
 if TYPE_CHECKING:
@@ -106,7 +106,9 @@ _KIMI_SERVER_MANAGED_TEMPERATURE_MODELS: frozenset[str] = frozenset({
 # Thinking-capable MiMo models per Xiaomi docs (see
 # tests/providers/test_xiaomi_mimo_thinking.py). mimo-v2-flash is omitted
 # because it does not support thinking.
+_MIMO_V26_MODELS = frozenset({"mimo-v2.6-pro", "mimo-v2.6-flash", "mimo-v2.6-pro-ultraspeed"})
 _MIMO_THINKING_MODELS: frozenset[str] = frozenset({
+    *_MIMO_V26_MODELS,
     "mimo-v2.5-pro",
     "mimo-v2.5",
     "mimo-v2-pro",
@@ -895,6 +897,12 @@ class OpenAICompatProvider(LLMProvider):
 
         wire_effort = reasoning_effort
         slug = _model_slug(model_name)
+        if (
+            spec and spec.name == "xiaomi_mimo" and slug in _MIMO_V26_MODELS
+            and semantic_effort not in ("none", "minimal")
+        ):
+            # MiMo 2.6 enables thinking by default and controls its own temperature.
+            kwargs.pop("temperature", None)
         if slug in KIMI_K3_MODELS and semantic_effort is not None:
             # K3 always reasons and accepts top-level low/high/max effort.
             # Keep disabled presets on the default and normalize other legacy
@@ -1190,6 +1198,14 @@ class OpenAICompatProvider(LLMProvider):
         supports_reasoning_none = bool(
             self._spec and self._spec.name in {"deepseek", "xiaomi_mimo"}
         )
+        if (
+            self._spec and self._spec.name == "minimax"
+            and model_name.lower() in MINIMAX_EFFORT_MODELS
+            and reasoning_effort
+        ):
+            reasoning_effort = dict(self._spec.reasoning_effort_remap).get(
+                reasoning_effort.lower(), reasoning_effort,
+            )
         capabilities = self._responses_capabilities()
         preserve_reasoning = (
             capabilities is not None and capabilities.reasoning_replay == "plaintext"

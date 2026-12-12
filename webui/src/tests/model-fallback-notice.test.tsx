@@ -35,7 +35,8 @@ describe("model fallback notice", () => {
     expect(tile).toHaveAttribute("aria-hidden", "true");
     expect(tile).toHaveClass("h-[18px]", "w-[18px]");
     fireEvent.load(image);
-    expect(tile).toHaveClass("bg-white");
+    expect(tile).toHaveClass(provider === "xai_grok" ? "bg-transparent" : "bg-white");
+    if (provider === "xai_grok") expect(image).toHaveClass("h-full", "w-full");
     for (const url of providerBrand(provider)!.logoUrls) {
       expect(tile.querySelector("img")).toHaveAttribute("src", url);
       fireEvent.error(tile.querySelector("img")!);

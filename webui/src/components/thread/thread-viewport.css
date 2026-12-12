@@ -42,19 +42,20 @@
   .thread-message-viewport {
     --thread-top-clearance: 0px;
     --thread-top-fade-height: 0px;
+    --thread-prompt-top-inset: 1rem;
+    /* Even a custom background's fade must not mask an unobstructed prompt. */
+    --thread-top-mask: transparent min(var(--thread-top-clearance), var(--thread-prompt-top-inset)),
+      #000 min(var(--thread-top-fade-height), var(--thread-prompt-top-inset));
+    scroll-padding-top: var(--thread-prompt-top-inset);
     -webkit-mask-image: linear-gradient(
       to bottom,
-      transparent 0,
-      transparent var(--thread-top-clearance),
-      #000 var(--thread-top-fade-height),
+      var(--thread-top-mask),
       #000 calc(100% - var(--thread-composer-fade-height)),
       transparent 100%
     );
     mask-image: linear-gradient(
       to bottom,
-      transparent 0,
-      transparent var(--thread-top-clearance),
-      #000 var(--thread-top-fade-height),
+      var(--thread-top-mask),
       #000 calc(100% - var(--thread-composer-fade-height)),
       transparent 100%
     );
@@ -71,6 +72,19 @@
     :where(:has(> [data-workspace-topbar][data-topbar-overlay])) .thread-message-viewport {
       --thread-top-clearance: 3px;
       --thread-top-fade-height: 14px;
+    }
+  }
+  .thread-prompt-inset {
+    height: var(--thread-prompt-top-inset);
+  }
+  .thread-message-viewport[data-topbar-overlap],
+  :where(:has(> [data-topbar-overlay] .goal-island-position)) .thread-message-viewport,
+  :where(.thread-conversation:has(.thread-header-with-goal)) .thread-message-viewport {
+    --thread-prompt-top-inset: 3rem;
+  }
+  @container thread-viewport (max-width: 48rem) {
+    .thread-message-viewport {
+      --thread-prompt-top-inset: 3rem;
     }
   }
   .thread-message-end-gap {

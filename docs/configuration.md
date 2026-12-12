@@ -297,20 +297,20 @@ A Base URL is the service address nanobot sends model requests to. Change it onl
 > [!TIP]
 > - **Voice transcription**: Choose Groq, OpenAI, OpenRouter, Xiaomi MiMo, StepFun, AssemblyAI, or SiliconFlow in **Settings → Capabilities → Transcription**. Voice messages and WebUI microphone input share these settings; Groq is the runtime default. Configure the matching provider credential in **Settings → Models**.
 > - **MiniMax Coding Plan**: Exclusive discount links for the nanobot community: [Overseas](https://platform.minimax.io/subscribe/coding-plan?code=9txpdXw04g&source=link) · [Mainland China](https://platform.minimaxi.com/subscribe/token-plan?code=GILTJpMTqZ&source=link)
-> - **MiniMax (Mainland China)**: If your API key is from MiniMax's mainland China platform (minimaxi.com), open the minimax connection in **Settings → Models** and set its base URL to `https://api.minimaxi.com/v1`.
-> - **MiniMax thinking mode**: `providers.minimaxAnthropic` is the config block for `reasoningEffort` / thinking mode. MiniMax exposes that capability through its Anthropic-compatible endpoint, so nanobot keeps it as a separate provider instead of guessing MiniMax-specific thinking parameters on the generic OpenAI-compatible `minimax` endpoint. It uses the same `MINIMAX_API_KEY`. Default Anthropic-compatible base URL: `https://api.minimax.io/anthropic`; for mainland China use `https://api.minimaxi.com/anthropic`.
-> - **Kimi Coding Plan**: Use `providers.kimiCoding` with `provider: "kimi_coding"` for Kimi's dedicated Anthropic Messages API endpoint. The endpoint requires a Claude-compatible `User-Agent`; nanobot sends `claude-code/0.1.0` by default, and you can override it with `extraHeaders.User-Agent` if your account requires a different value.
-> - **VolcEngine / BytePlus Coding Plan**: Subscription endpoints are configured through dedicated providers `volcengineCodingPlan` or `byteplusCodingPlan`, separate from the pay-per-use `volcengine` / `byteplus` providers.
-> - **OpenCode Zen / Go**: `providers.opencode` (canonical Zen), the legacy-compatible `providers.opencodeZen`, and `providers.opencodeGo` use the same `OPENCODE_API_KEY`, but route to different OpenCode gateways. These providers default to OpenAI-compatible `chat/completions` for most models and also support OpenAI `responses` (with automatic Responses routing on `opencode_go` for models such as `muse-spark-1.2-contributor` and `muse-spark-1.3-contributor`, or via preset `api` selection), rather than Anthropic `messages` or other non-OpenAI endpoints.
+> - **MiniMax**: In **Settings → Models → Add provider**, choose **MiniMax** and select the region that issued your key. **Mainland China** uses `https://api.minimax.cn` and **Global** uses `https://api.minimax.io`. The form fills in the URL for the selected protocol. You can also enter a custom URL.
+> - **MiniMax protocols** use separate connections. Choose Anthropic Messages (`/anthropic`, `providers.minimaxAnthropic`) or OpenAI (`/v1`, `providers.minimax`). OpenAI supports Chat Completions and [Responses](https://platform.minimax.cn/docs/api-reference/responses-create). For `MiniMax-Internal-Model` on the mainland OpenAI endpoint, Auto selects Responses. Changing protocols while adding a connection keeps the selected region. Saved keys stay with their own connections.
+> - **Moonshot and Kimi Code** both offer mainland and global endpoints. For a platform key, use Moonshot (`api.moonshot.cn` or `api.moonshot.ai`). For a subscription key, use [Kimi Coding](https://www.kimi.com/help/kimi-code/membership-guide) with Anthropic Messages (`api.kimi.com/coding` or `api.kimi.ai/coding`).
+> - **VolcEngine and BytePlus** use separate subscription connections (`volcengineCodingPlan` and `byteplusCodingPlan`). Choose Coding Plan or Agent Plan for the matching plan key. Use `volcengine` or `byteplus` for metered API keys.
+> - **OpenCode Zen and Go** use separate [OpenAI-compatible endpoints](https://opencode.ai/docs/console/harnesses). Use a paid model or a model included in your Go subscription.
 > - **ShengSuanYun (胜算云)**: Select **ShengSuanYun Router** in **Settings → Models → Add provider** or in the Quick Start wizard (`nanobot onboard --wizard`). The built-in connection `providers.shengsuanyun` uses the [Router API URL](https://lean.shengsuanyun.com/apidocs/guides/quick-start). Use the full model ID, such as `deepseek/deepseek-v4-flash`. The default is Chat Completions; select Responses only for models that support it.
 >   An existing `shengsuanyun` connection with a custom API declaration, name, thinking style, alternate API URL, or an explicit URL without a key continues to use its custom settings. To add the built-in connection alongside it, rename the custom key and update its matching provider references and any model IDs prefixed with `shengsuanyun/`. Custom connections created through the WebUI already use distinct keys.
-> - **Zhipu Coding Plan**: If you're on Zhipu's coding plan, open the zhipu connection in **Settings → Models** and set its base URL to `https://open.bigmodel.cn/api/coding/paas/v4`.
-> - **Alibaba Cloud BaiLian**: The built-in `dashscope` provider already defaults to `https://dashscope.aliyuncs.com/compatible-mode/v1`; no endpoint override is needed for that service.
+> - **Zhipu AI** lists the standard and Coding Plan endpoints for both [mainland China](https://docs.bigmodel.cn/cn/coding-plan/quick-start) and [Z.AI](https://docs.z.ai/devpack/quick-start).
+> - **DashScope** offers Beijing, Singapore, Hong Kong and US (Virginia) for standard keys. Coding Plan and Token Plan have separate endpoints in Beijing and Singapore. Follow the plan’s restrictions on interactive use. For a workspace-specific URL, paste the full address from your [mainland](https://help.aliyun.com/zh/model-studio/base-url) or [international](https://www.alibabacloud.com/help/en/model-studio/base-url) console.
 > - **ModelScope**: The built-in `modelscope` provider already defaults to `https://api-inference.modelscope.cn/v1`; no endpoint override is needed for that service.
-> - **StepFun Step Plan**: If you're on StepFun's Step Plan subscription, open the stepfun connection in **Settings → Models** and set its base URL to `https://api.stepfun.ai/step_plan/v1`. Supported models include `step-3.5-flash`, `step-3.5-flash-2603`, and `step-router-v1`.
-> - **Step Fun (Mainland China)**: The built-in `stepfun` provider already defaults to `https://api.stepfun.com/v1`; no endpoint override is needed for that service.
-> - **Xiaomi MiMo thinking mode**: MiMo models (e.g. `mimo-v2.5-pro`) default to enabled thinking. In the preset's **Advanced options**, set reasoning effort to `none` to disable it, or `low` / `medium` / `high` to keep it on. Omitting the field preserves the provider's per-model default.
-> - **Xiaomi MiMo Token Plan**: If you're on MiMo's token plan, open the xiaomi_mimo connection in **Settings → Models** and set its base URL to `https://token-plan-sgp.xiaomimimo.com/v1`.
+> - **Step Fun** lists the standard API and Step Plan for [mainland China](https://platform.stepfun.com/docs/zh/step-plan/quick-start) and [global accounts](https://platform.stepfun.ai/docs/en/step-plan/quick-start).
+> - **SiliconFlow** uses `api.siliconflow.cn` for mainland keys and `api.siliconflow.com` for global keys. **Baidu Qianfan** has distinct standard and Coding Plan endpoints.
+> - **Xiaomi MiMo 2.6** enables thinking by default. Set reasoning effort to `none` to turn it off. The model controls its temperature while thinking.
+> - **Xiaomi MiMo** has a standard endpoint and [Token Plan clusters](https://mimo.mi.com/docs/en-US/tokenplan/Token%20Plan/subscription) in mainland China, Singapore and Europe. Match the endpoint to the plan key. Only use it for tools and tasks covered by that subscription.
 > - **Custom providers**: Besides the built-in `custom` provider, any extra key under `providers` can define its own endpoint. For example, `providers.companyProxy.apiBase` plus `modelPresets.primary.provider: "companyProxy"` creates a separate custom provider. Set `apiBase`; set `apiKey` only when the endpoint requires it. Declare accepted protocols with `providers.<name>.api`; custom connections can use Chat Completions, Responses, or Anthropic Messages. See [custom connection APIs](#custom-connection-apis).
 > - **Use proxy**: `providers.<name>.useProxy` opts that provider into the [shared network proxy](#shared-network-proxy). It is supported for OpenAI-compatible providers, Anthropic Messages, `openai_codex`, and `xai_grok`. Native `bedrock`, `azure_openai`, and `github_copilot` backends do not support this switch.
 
@@ -328,9 +328,9 @@ A Base URL is the service address nanobot sends model requests to. Change it onl
 | `huggingface` | LLM (Hugging Face Inference Providers) | [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens) |
 | `skywork` | LLM (Skywork / APIFree API gateway) | [apifree.ai](https://www.apifree.ai) |
 | `volcengine` | LLM (VolcEngine, pay-per-use) | [Coding Plan](https://www.volcengine.com/activity/codingplan?utm_campaign=nanobot&utm_content=nanobot&utm_medium=devrel&utm_source=OWO&utm_term=nanobot) · [volcengine.com](https://www.volcengine.com) |
-| `volcengine_coding_plan` | LLM (VolcEngine Coding Plan subscription endpoint) | [volcengine.com](https://www.volcengine.com/activity/codingplan?utm_campaign=nanobot&utm_content=nanobot&utm_medium=devrel&utm_source=OWO&utm_term=nanobot) |
+| `volcengine_coding_plan` | LLM (VolcEngine Coding Plan and Agent Plan) | [volcengine.com](https://www.volcengine.com/activity/codingplan?utm_campaign=nanobot&utm_content=nanobot&utm_medium=devrel&utm_source=OWO&utm_term=nanobot) |
 | `byteplus` | LLM (VolcEngine international, pay-per-use) | [Coding Plan](https://www.byteplus.com/en/activity/codingplan?utm_campaign=nanobot&utm_content=nanobot&utm_medium=devrel&utm_source=OWO&utm_term=nanobot) · [byteplus.com](https://www.byteplus.com) |
-| `byteplus_coding_plan` | LLM (BytePlus Coding Plan subscription endpoint) | [byteplus.com](https://www.byteplus.com/en/activity/codingplan?utm_campaign=nanobot&utm_content=nanobot&utm_medium=devrel&utm_source=OWO&utm_term=nanobot) |
+| `byteplus_coding_plan` | LLM (BytePlus Coding Plan and Agent Plan) | [byteplus.com](https://www.byteplus.com/en/activity/codingplan?utm_campaign=nanobot&utm_content=nanobot&utm_medium=devrel&utm_source=OWO&utm_term=nanobot) |
 | `anthropic` | LLM (Claude direct) | [console.anthropic.com](https://console.anthropic.com) |
 | `azure_openai` | LLM (Azure OpenAI) | [portal.azure.com](https://portal.azure.com) |
 | `bedrock` | LLM (AWS Bedrock Converse, Claude/Nova/Llama/etc.) | [aws.amazon.com/bedrock](https://aws.amazon.com/bedrock/) |
@@ -338,8 +338,8 @@ A Base URL is the service address nanobot sends model requests to. Change it onl
 | `assemblyai` | Voice transcription only | [assemblyai.com](https://www.assemblyai.com/) |
 | `deepseek` | LLM (DeepSeek direct) | [platform.deepseek.com](https://platform.deepseek.com) |
 | `groq` | LLM + Voice transcription (Whisper, default) | [console.groq.com](https://console.groq.com) |
-| `minimax` | LLM (MiniMax direct) | [platform.minimaxi.com](https://platform.minimaxi.com) |
-| `minimax_anthropic` | LLM (MiniMax Anthropic-compatible endpoint, thinking mode) | [platform.minimaxi.com](https://platform.minimaxi.com) |
+| `minimax` | LLM (MiniMax direct) | [Mainland China](https://platform.minimax.cn) · [Global](https://platform.minimax.io) |
+| `minimax_anthropic` | LLM (MiniMax Anthropic-compatible endpoint, thinking mode) | [Mainland China](https://platform.minimax.cn) · [Global](https://platform.minimax.io) |
 | `gemini` | LLM (Gemini direct) | [aistudio.google.com](https://aistudio.google.com) |
 | `aihubmix` | LLM (API gateway, access to all models) | [aihubmix.com](https://aihubmix.com) |
 | `siliconflow` | LLM (SiliconFlow/硅基流动) | [siliconflow.cn](https://siliconflow.cn) |
@@ -427,7 +427,7 @@ An explicit rejection of a native compaction field or input type disables that c
 <details>
 <summary><b>Azure OpenAI</b></summary>
 
-The `azure_openai` provider talks to your Azure OpenAI resource via the OpenAI **Responses API** (`/openai/v1/responses`). Model names map to **deployment names**, not OpenAI model IDs. Two authentication modes are supported.
+The `azure_openai` provider uses the **Responses API** (`/openai/v1/responses`). Set `apiBase` to the resource root or the full [Azure v1 base URL](https://learn.microsoft.com/en-us/azure/ai-foundry/openai/how-to/responses?view=foundry-classic) ending in `/openai/v1/`. Use the **deployment name** for the model. Two authentication modes are supported.
 
 **Mode 1: Static API key** (simplest)
 
@@ -871,9 +871,9 @@ OpenCode Zen and OpenCode Go are available through nanobot's built-in OpenAI-com
 
 | Provider | Default API base | Model prefix accepted by nanobot |
 |----------|------------------|-----------------------------------|
-| `opencode` | `https://opencode.ai/zen/v1` | `opencode/<model-id>` |
-| `opencode_zen` | `https://opencode.ai/zen/v1` | `opencode/<model-id>` |
-| `opencode_go` | `https://opencode.ai/zen/go/v1` | `opencode-go/<model-id>` |
+| `opencode` | `https://opencode.ai/inference/openai/v1` | `opencode/<model-id>` |
+| `opencode_zen` | `https://opencode.ai/inference/openai/v1` | `opencode/<model-id>` |
+| `opencode_go` | `https://opencode.ai/inference/go/openai/v1` | `opencode-go/<model-id>` |
 
 OpenCode Zen:
 
@@ -942,7 +942,7 @@ LongCat is available through nanobot's built-in OpenAI-compatible provider flow.
   "modelPresets": {
     "longcat": {
       "provider": "longcat",
-      "model": "LongCat-2.0-Preview",
+      "model": "LongCat-2.5",
       "maxTokens": 8192,
       "contextWindowTokens": 1048576
     }
@@ -955,7 +955,7 @@ LongCat is available through nanobot's built-in OpenAI-compatible provider flow.
 }
 ```
 
-Current LongCat API docs list `LongCat-2.0-Preview` as the supported model. The older `LongCat-Flash-*` models were retired by LongCat on 2026-05-29.
+See the [LongCat guide](https://longcat.chat/platform/docs/chatbox) for the supported model ID.
 
 </details>
 
@@ -964,7 +964,7 @@ Current LongCat API docs list `LongCat-2.0-Preview` as the supported model. The 
 
 Xiaomi MiMo models are automatically detected by the `xiaomi_mimo` provider when the model name contains `mimo`. The default API base is `https://api.xiaomimimo.com/v1`.
 
-> **Token Plan**: If you're using MiMo's token plan, override `apiBase` with the dedicated endpoint:
+> This **MiMo Token Plan** example uses Singapore. Choose your subscription cluster in Settings before using a key.
 >
 > ```json
 > {
@@ -977,7 +977,7 @@ Xiaomi MiMo models are automatically detected by the `xiaomi_mimo` provider when
 >   "modelPresets": {
 >     "mimo": {
 >       "provider": "xiaomi_mimo",
->       "model": "xiaomi/mimo-v2.5-pro"
+>       "model": "mimo-v2.6-pro"
 >     }
 >   },
 >   "agents": {
@@ -995,7 +995,7 @@ Xiaomi MiMo models are automatically detected by the `xiaomi_mimo` provider when
 <details>
 <summary><b>StepFun Step Plan (subscription)</b></summary>
 
-Step Plan is StepFun's subscription-based service for high-frequency AI developers. If you're on a Step Plan subscription, override `apiBase` in the existing `stepfun` provider config to point to the dedicated Step Plan endpoint.
+The example below uses the global Step Plan endpoint. For a mainland Step Plan key, use `https://api.stepfun.com/step_plan/v1` instead.
 
 ```json
 {
@@ -1008,7 +1008,7 @@ Step Plan is StepFun's subscription-based service for high-frequency AI develope
   "modelPresets": {
     "stepfun": {
       "provider": "stepfun",
-      "model": "step-3.5-flash"
+      "model": "step-5"
     }
   },
   "agents": {
@@ -1019,7 +1019,7 @@ Step Plan is StepFun's subscription-based service for high-frequency AI develope
 }
 ```
 
-Supported models include `step-3.5-flash`, `step-3.5-flash-2603`, and `step-router-v1`.
+Check your Step Plan console for the model IDs available to your subscription.
 
 </details>
 

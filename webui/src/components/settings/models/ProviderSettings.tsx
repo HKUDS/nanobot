@@ -1,12 +1,10 @@
 import { SettingsSaveButton } from "@/components/settings/shared/SettingsSaveButton";
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { DisclosureContent } from "@/components/ui/disclosure";
 import {
-  Check,
   ChevronDown,
   ChevronLeft,
-  CircleAlert,
   Clipboard,
   ExternalLink,
   Globe2,
@@ -17,13 +15,16 @@ import { useTranslation } from "react-i18next";
 
 import type { ProviderOperation } from "@/components/settings/models/useModelSettingsState";
 import { ProviderIcon } from "@/components/settings/shared/ProviderIcon";
+import { ProviderEndpointPicker } from "@/components/settings/models/ProviderEndpointPicker";
 import { ProviderSearchList } from "@/components/settings/models/ProviderSearchList";
 import { ApiKeyField } from "@/components/settings/shared/ApiKeyField";
 import { CapabilityInstallNotice } from "@/components/settings/shared/SettingsControls";
 import { ToggleButton } from "@/components/ui/toggle-button";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { ModelAPIControl } from "@/components/settings/models/ModelAPIControl";
 import { ProviderAPIControl } from "@/components/settings/models/ProviderAPIControl";
 import { Button } from "@/components/ui/button";
+import { PersistentToast, type ToastNotice } from "@/components/ui/toast";
 import { AnimatedPresencePanel, BlurMorph, MorphCopyIcon, SlideSwap } from "@/components/ui/motion-primitives";
 import { SettingsHint } from "@/components/settings/shared/SettingsHint";
 import { ProxySettingsControl } from "@/components/settings/shared/ProxySettingsControl";
@@ -49,9 +50,11 @@ import { ProviderParameterFields } from "@/components/settings/models/ProviderPa
 import {
   CUSTOM_PROVIDER_CREATION_KEY,
   emptyCustomProviderDraft,
+  selectedEndpoint,
   parseProviderObject,
   providerFormFromRow,
   providerJsonValue,
+  providerSetupChoices,
   type CustomProviderDraft,
   type ProviderAdvancedField,
   type ProviderForm,
@@ -204,31 +207,6 @@ function ProviderTestConnectionButton({
         ? t("settings.providers.testingConnection", { defaultValue: "Testing..." })
         : t("settings.providers.testConnection", { defaultValue: "Test connection" })}
     </Button>
-  );
-}
-
-function ProviderConnectionResultBanner({
-  result,
-}: {
-  result: { ok: boolean; message: string };
-}) {
-  return (
-    <p
-      role={result.ok ? "status" : "alert"}
-      className={cn(
-        "flex items-start gap-2 text-[12px] leading-5",
-        result.ok
-          ? "text-emerald-700 dark:text-emerald-300"
-          : "text-destructive",
-      )}
-    >
-      {result.ok ? (
-        <Check className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-      ) : (
-        <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-      )}
-      <span className="min-w-0 flex-1 break-words">{result.message}</span>
-    </p>
   );
 }
 
@@ -667,67 +645,77 @@ export function ProvidersSettings({
     setView(next);
   };
   const lastProvider = useRef<string | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const scrollTop = useRef({ list: 0, picker: 0 });
+  const lastChoice = useRef<string>();
+  useLayoutEffect(() => {
+    if (listRef.current && (view.kind === "list" || view.kind === "picker")) {
+      listRef.current.scrollTop = scrollTop.current[view.kind];
+    }
+  }, [view.kind]);
   const [providerSearch, setProviderSearch] = useState("");
   const [customProviderKeyVisible, setCustomProviderKeyVisible] = useState(false);
   const [customProviderDraft, setCustomProviderDraft] = useState<CustomProviderDraft>(
     emptyCustomProviderDraft,
   );
   const [providerTesting, setProviderTesting] = useState(false);
-  const [providerTestResult, setProviderTestResult] = useState<{
-    target: string;
-    ok: boolean;
-    message: string;
-  } | null>(null);
+  const [providerTestResult, setProviderTestResult] = useState<Pick<ToastNotice, "tone" | "message"> | null>(null);
   const testRequestIdRef = useRef(0);
   const clearTestResult = () => {
     testRequestIdRef.current += 1;
     setProviderTesting(false);
     setProviderTestResult(null);
   };
-  const runConnectionTest = async (target: string, params: ProviderConnectionTestRequest) => {
-    if (!onTestProvider || providerTesting || Boolean(providerSaving)) return;
+  const runConnectionTest = async (form: ProviderForm, provider?: SettingsPayload["providers"][number]) => {
+    if (!onTestProvider || providerTesting || providerSaving) return;
     const requestId = ++testRequestIdRef.current;
-    setProviderTesting(true);
     setProviderTestResult(null);
+    setProviderTesting(true);
     try {
-      const result = await onTestProvider(params);
-      if (testRequestIdRef.current !== requestId || !result) return;
-      const message = result.ok
-        ? (result.model_count > 0
-            ? t("settings.providers.connectionSucceededModels", {
-                defaultValue: "Connected ({{count}} models available)",
-                count: result.model_count,
-              })
-            : tx("settings.providers.connectionSucceeded", "Connected"))
-        : (result.message || tx("settings.providers.connectionFailed", "Connection failed"));
-      setProviderTestResult({ target, ok: result.ok, message });
-    } catch (err) {
-      if (testRequestIdRef.current !== requestId) return;
-      setProviderTestResult({
-        target,
-        ok: false,
-        message: err instanceof Error
-          ? err.message
-          : tx("settings.providers.connectionFailed", "Connection failed"),
+      const result = await onTestProvider({
+        provider: provider?.name ?? "custom",
+        apiKey: form.apiKey.trim() || undefined,
+        apiBase: form.apiBase.trim(),
+        api: !provider || provider.provider_api_configurable ? form.api : undefined,
+        use_proxy: form.useProxy,
+        extraHeaders: form.extraHeaders.trim(),
+        extraQuery: form.extraQuery.trim(),
       });
+      if (testRequestIdRef.current !== requestId || !result) return;
+      const message = result.verification ? t(`settings.providers.connectionTest.${result.verification}`)
+        : result.ok ? (result.model_count > 0
+          ? t("settings.providers.connectionSucceededModels", { count: result.model_count })
+          : t("settings.providers.connectionSucceeded"))
+        : t("settings.providers.connectionFailed");
+      setProviderTestResult({
+        tone: result.verification === "reachable" ? "info" : result.ok ? "success" : "error",
+        message,
+      });
+    } catch {
+      if (testRequestIdRef.current !== requestId) return;
+      setProviderTestResult({ tone: "error", message: t("settings.providers.connectionTest.failed") });
     } finally {
-      if (testRequestIdRef.current === requestId) {
-        setProviderTesting(false);
-      }
+      if (testRequestIdRef.current === requestId) setProviderTesting(false);
     }
   };
-  const configuredProviders = settings.providers.filter((provider) => provider.configured);
-  const unconfiguredProviders = useMemo(
-    () =>
-      settings.providers.filter(
-        (provider) => !provider.configured && provider.name !== "custom",
-      ),
-    [settings.providers],
+  const connectionNotice = (
+    <AnimatedPresencePanel open={!!providerTestResult}>
+      {providerTestResult ? (
+        <div className="[&_[role=alert]]:whitespace-normal [&_[role=status]]:whitespace-normal">
+          <PersistentToast {...providerTestResult} />
+        </div>
+      ) : null}
+    </AnimatedPresencePanel>
   );
+  const configuredProviders = settings.providers.filter((provider) => provider.configured);
+  const unconfiguredProviders = useMemo(() => providerSetupChoices(settings.providers), [settings.providers]);
   const customProviderSaving = providerSaving === CUSTOM_PROVIDER_CREATION_KEY;
   const selectedProvider = view.kind === "provider"
     ? settings.providers.find((provider) => provider.name === view.name)
     : null;
+  const setupChoice = view.kind === "provider" && view.adding
+    ? unconfiguredProviders.find((choice) => choice.variants.some((row) => row.name === view.name))
+    : undefined;
   useEffect(() => {
     if (view.kind === "provider" && view.adding && selectedProvider?.auth_type === "oauth"
       && selectedProvider.configured && !providerSaving && onProviderAdded) {
@@ -788,18 +776,48 @@ export function ProvidersSettings({
   const renderProviderForm = (provider: SettingsPayload["providers"][number]) => {
     const form = providerForms[provider.name] ?? providerFormFromRow(provider);
     const savedForm = providerFormFromRow(provider);
-    const unchanged = provider.configured && (Object.keys(savedForm) as Array<keyof ProviderForm>).every(key =>
-      key === "api" ? JSON.stringify(form.api) === JSON.stringify(savedForm.api) : form[key] === savedForm[key]);
+    const changedFields = (Object.keys(savedForm) as Array<keyof ProviderForm>).filter(key =>
+      key === "api" ? JSON.stringify(form.api) !== JSON.stringify(savedForm.api) : form[key] !== savedForm[key]);
+    const unchanged = provider.configured && !changedFields.length;
     const saving = providerSaving === provider.name;
     const isOauthProvider = provider.auth_type === "oauth";
     const oauthAuthenticated = provider.configured;
     const supportsOauthAdvancedSettings =
       isOauthProvider && OAUTH_PROXY_PROVIDERS.has(provider.name);
     const keyVisible = !!visibleProviderKeys[provider.name];
-    const editingKey = !provider.api_key_hint || !!editingProviderKeys[provider.name];
     const apiKeyRequired = provider.api_key_required ?? true;
     const apiKey = form.apiKey.trim();
     const apiBase = form.apiBase.trim();
+    const destinationChanged = !!provider.api_key_hint &&
+      (apiBase || provider.default_api_base || "").replace(/\/+$/, "") !== savedForm.apiBase.replace(/\/+$/, "");
+    const needsNewKey = destinationChanged && !apiKey;
+    const editingKey = destinationChanged || !!apiKey || !provider.api_key_hint || !!editingProviderKeys[provider.name];
+    const endpoints = provider.endpoint_presets;
+    const endpoint = endpoints && selectedEndpoint(endpoints, apiBase);
+    const variants = setupChoice?.variants ?? [provider];
+    const choices = endpoints?.protocol ? endpoints.choices
+      : variants.flatMap((row) => row.endpoint_presets?.choices ?? []);
+    const changeVariant = (name: string, apiBase?: string) => {
+      const next = setupChoice?.variants.find((row) => row.name === name);
+      if (!next?.endpoint_presets || next.name === provider.name || saving) return;
+      const mappedBase = apiBase ?? next.endpoint_presets.choices.find((choice) =>
+        choice.region === endpoint?.region && choice.plan === endpoint.plan)?.api_base;
+      // Only carry draft edits. Each adapter may already have its own headers and proxy settings.
+      const edits = Object.fromEntries(changedFields.map((key) => [key, form[key]]));
+      onResetProviderDraft(provider.name);
+      editProvider(next.name, true);
+      onChangeProviderForm(next.name, {
+        ...edits,
+        ...(mappedBase && { apiBase: mappedBase }),
+      });
+    };
+    const changeEndpoint = (apiBase: string) => {
+      clearTestResult();
+      const target = !endpoints?.protocol && variants.find((row) =>
+        row.endpoint_presets && selectedEndpoint(row.endpoint_presets, apiBase));
+      if (target && target.name !== provider.name) changeVariant(target.name, apiBase);
+      else onChangeProviderForm(provider.name, { apiBase });
+    };
     const advancedFields = provider.advanced_fields ?? [];
     const oauthSettingsDirty = isOauthProvider && (
       form.useProxy !== (provider.use_proxy ?? false)
@@ -942,6 +960,26 @@ export function ProvidersSettings({
               </>
             ) : (
               <>
+                {endpoints && choices.length > 1 ? (
+                  <fieldset disabled={saving} className="min-w-0 space-y-4">
+                    <ProviderEndpointPicker choices={choices} selected={endpoint} custom={!!apiBase}
+                      onChange={changeEndpoint} />
+                    {endpoints.protocol && variants.length > 1 ? (
+                      <div className="space-y-1.5">
+                        <span className="block px-3 text-[12px] font-medium text-muted-foreground">
+                          {t("settings.providers.apiProtocol")}
+                        </span>
+                        <SegmentedControl mode="radio" ariaLabel={t("settings.providers.apiProtocol")}
+                          className="w-full" itemClassName="min-h-8 flex-1 text-[13px]"
+                          value={provider.name}
+                          options={variants.map((row) => ({
+                            value: row.name, label: row.endpoint_presets?.protocol,
+                          }))}
+                          onChange={changeVariant} />
+                      </div>
+                    ) : null}
+                  </fieldset>
+                ) : null}
                 {provider.is_custom ? (
                   <label className="block space-y-1.5">
                     <span className="block px-3 text-[12px] font-medium text-muted-foreground">
@@ -958,13 +996,18 @@ export function ProvidersSettings({
                 ) : null}
                 <label className="block space-y-1.5">
                   <ProviderApiKeyLabel optional={!apiKeyRequired} />
-                  <ApiKeyField value={form.apiKey} hint={provider.api_key_hint} visible={keyVisible}
+                  <ApiKeyField value={form.apiKey} hint={destinationChanged ? null : provider.api_key_hint} visible={keyVisible}
                     onChange={(apiKey) => {
                       clearTestResult();
                       onChangeProviderForm(provider.name, { apiKey });
                     }}
                     onToggle={() => onToggleProviderKey(provider.name)}
                     onEdit={editingKey ? undefined : () => onToggleProviderKeyEditing(provider.name)} />
+                  {needsNewKey ? (
+                    <span className="block px-3 text-[12px] text-muted-foreground">
+                      {t("settings.providers.connectionTest.reenter")}
+                    </span>
+                  ) : null}
                 </label>
                 <label className="block space-y-1.5">
                   <span className="block px-3 text-[12px] font-medium text-muted-foreground">
@@ -972,11 +1015,9 @@ export function ProvidersSettings({
                   </span>
                   <Input
                     value={form.apiBase}
-                    onChange={(event) => {
-                      clearTestResult();
-                      onChangeProviderForm(provider.name, { apiBase: event.target.value });
-                    }}
-                    placeholder={provider.default_api_base ?? t("settings.byok.apiBasePlaceholder")}
+                    onChange={(event) => changeEndpoint(event.target.value)}
+                    placeholder={endpoints ? t("settings.providers.chooseEndpoint")
+                      : provider.default_api_base ?? t("settings.byok.apiBasePlaceholder")}
                     className="h-9 rounded-full text-[13px]"
                   />
                 </label>
@@ -991,7 +1032,7 @@ export function ProvidersSettings({
                   fields={advancedFields}
                   form={form}
                   onChange={(value) => {
-                    if ("useProxy" in value) clearTestResult();
+                    clearTestResult();
                     onChangeProviderForm(provider.name, value);
                   }}
                 >
@@ -1001,36 +1042,23 @@ export function ProvidersSettings({
                       title={t("settings.providers.defaultAPI")}
                       description={t("settings.providers.openaiDefaultAPIDescription")}
                       value={form.api}
-                      onChange={(api) => onChangeProviderForm(provider.name, { api })}
+                      onChange={(api) => { clearTestResult(); onChangeProviderForm(provider.name, { api }); }}
                     />
                   ) : (
                     <ProviderAPIControl
                       value={form.api}
-                      onChange={(api) => onChangeProviderForm(provider.name, { api })}
+                      onChange={(api) => { clearTestResult(); onChangeProviderForm(provider.name, { api }); }}
                     />
                   ))}
                 </ProviderAdvancedOptions>
-                <AnimatedPresencePanel open={providerTestResult?.target === provider.name}>
-                  {providerTestResult?.target === provider.name ? (
-                    <ProviderConnectionResultBanner result={providerTestResult} />
-                  ) : null}
-                </AnimatedPresencePanel>
+                {connectionNotice}
                 <div className="flex flex-wrap items-center justify-end gap-2">
-                  {onTestProvider && (
-                    provider.model_catalog !== "unsupported"
-                    || provider.name === "anthropic"
-                    || provider.name === "kimi_coding"
-                    || provider.is_custom
-                  ) ? (
+                  {onTestProvider && provider.connection_test_supported ? (
                     <ProviderTestConnectionButton
                       testing={providerTesting}
-                      disabled={saving}
-                      onClick={() => void runConnectionTest(provider.name, {
-                        provider: provider.name,
-                        apiKey: form.apiKey.trim() || undefined,
-                        apiBase: form.apiBase.trim(),
-                        use_proxy: form.useProxy,
-                      })}
+                      disabled={saving || needsNewKey || (apiKeyRequired && editingKey && !apiKey)
+                        || (!!endpoints?.require_selection && !apiBase) || (!!provider.is_custom && !apiBase)}
+                      onClick={() => void runConnectionTest(form, provider)}
                     />
                   ) : null}
                   <Button
@@ -1045,8 +1073,10 @@ export function ProvidersSettings({
                   <SettingsSaveButton
                     size="sm"
                     variant="outline"
-                    onSave={() => saveProvider(provider.name)} disabled={saving}
-                    reason={unchanged ? t("common.noChanges", "No changes to save.") : missingRequiredApiKey ? t("settings.providers.enterApiKey", "Enter an API key.")
+                    onSave={() => saveProvider(provider.name)} disabled={saving || needsNewKey}
+                    reason={unchanged ? t("common.noChanges", "No changes to save.")
+                      : endpoints?.require_selection && !apiBase ? t("settings.providers.chooseEndpoint")
+                      : missingRequiredApiKey ? t("settings.providers.enterApiKey", "Enter an API key.")
                       : missingOptionalCredential ? t("settings.providers.enterConfiguration", "Enter a credential or configure a provider setting.")
                       : provider.is_custom && !form.displayName.trim() && t("common.nameRequired", "Enter a name.")}
                     className="rounded-full"
@@ -1121,33 +1151,24 @@ export function ProvidersSettings({
           fields={CUSTOM_PROVIDER_ADVANCED_FIELDS}
           form={customProviderDraft}
           onChange={(value) => {
-            if ("useProxy" in value) clearTestResult();
+            clearTestResult();
             setCustomProviderDraft((current) => ({ ...current, ...value }));
           }}
         >
           {settings.provider_api_configuration_supported && (
             <ProviderAPIControl
               value={customProviderDraft.api}
-              onChange={(api) => setCustomProviderDraft((current) => ({ ...current, api }))}
+              onChange={(api) => { clearTestResult(); setCustomProviderDraft((current) => ({ ...current, api })); }}
             />
           )}
         </ProviderAdvancedOptions>
-        <AnimatedPresencePanel open={providerTestResult?.target === CUSTOM_PROVIDER_CREATION_KEY}>
-          {providerTestResult?.target === CUSTOM_PROVIDER_CREATION_KEY ? (
-            <ProviderConnectionResultBanner result={providerTestResult} />
-          ) : null}
-        </AnimatedPresencePanel>
+        {connectionNotice}
         <div className="flex flex-wrap items-center justify-end gap-2">
           {onTestProvider ? (
             <ProviderTestConnectionButton
               testing={providerTesting}
-              disabled={customProviderSaving}
-              onClick={() => void runConnectionTest(CUSTOM_PROVIDER_CREATION_KEY, {
-                provider: "custom",
-                apiKey: customProviderDraft.apiKey.trim() || undefined,
-                apiBase: customProviderDraft.apiBase.trim(),
-                use_proxy: customProviderDraft.useProxy,
-              })}
+              disabled={customProviderSaving || !customProviderDraft.apiBase.trim()}
+              onClick={() => void runConnectionTest(customProviderDraft)}
             />
           ) : null}
           <Button
@@ -1178,11 +1199,11 @@ export function ProvidersSettings({
     ? t("settings.providers.manageProviders")
     : view.kind === "custom"
       ? t("settings.providers.customProvider")
-      : selectedProvider?.label ?? t("settings.providers.addProvider");
+      : setupChoice?.label ?? selectedProvider?.label ?? t("settings.providers.addProvider");
   const canGoBack = view.kind === "custom"
     || (view.kind === "provider" && (view.adding || entry.kind === "manage"))
     || (view.kind === "picker" && entry.kind === "manage");
-  const viewKey = view.kind === "provider" ? `provider:${view.name}` : view.kind;
+  const viewKey = view.kind === "provider" ? `provider:${setupChoice?.name ?? view.name}` : view.kind;
   return (
     <ProviderSetupPanel
       view={view.kind}
@@ -1195,7 +1216,8 @@ export function ProvidersSettings({
       onBack={canGoBack ? goBack : undefined}
     >
       {view.kind === "list" ? (
-        <div className="min-h-0 overflow-y-auto overscroll-contain px-5 pb-5">
+        <div key="list" ref={listRef} onScroll={(event) => { scrollTop.current.list = event.currentTarget.scrollTop; }}
+          className="min-h-0 overflow-y-auto overscroll-contain px-5 pb-5">
           <div className="space-y-1">
             {configuredProviders.map((provider) => (
               <button key={provider.name} type="button" aria-label={provider.label}
@@ -1217,6 +1239,8 @@ export function ProvidersSettings({
             <Button type="button" variant="outline" size="sm"
               className="h-11 gap-2 text-[13px] font-normal sm:h-9"
               data-provider-add onClick={() => {
+                scrollTop.current.picker = 0;
+                lastChoice.current = undefined;
                 setProviderSearch("");
                 navigateView({ kind: "picker" }, 1);
               }}>
@@ -1227,8 +1251,9 @@ export function ProvidersSettings({
         </div>
       ) : view.kind === "picker" ? (
         <ProviderSearchList providers={unconfiguredProviders} showBrandLogos={showBrandLogos}
+          listRef={listRef} onScroll={(top) => { scrollTop.current.picker = top; }} selectedValue={lastChoice.current}
           query={providerSearch} onQueryChange={setProviderSearch}
-          onSelect={(name) => editProvider(name, true)}
+          onSelect={(name) => { lastChoice.current = name; editProvider(name, true); }}
           onCustom={beginCustomProviderCreation} onClose={entry.kind === "manage" ? goBack : closePanel} />
       ) : (
         <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain px-5 pb-5">
