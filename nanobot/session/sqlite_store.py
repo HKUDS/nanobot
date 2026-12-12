@@ -29,7 +29,7 @@ from nanobot.session.manager import (
 )
 from nanobot.session.model_selection import SESSION_MODEL_KEYS, SessionModelPreset
 from nanobot.session.sqlite_archive import decode_object as _object
-from nanobot.session.summary import is_summary_checkpoint
+from nanobot.session.summary import SummaryJournalEntry, is_summary_checkpoint
 from nanobot.session.types import PARENT_SESSION_KEY, SESSION_TYPE_KEY
 
 _CHECKPOINT = "runtime_checkpoint"
@@ -372,15 +372,44 @@ class SqliteSessionStore:
                 "SELECT record FROM messages WHERE session_key=? ORDER BY position", (key,),
             )])
 
+    def queue_summary(self, entry: SummaryJournalEntry) -> None:
+        """Join the caller's checkpoint transaction; a rejected draft never reaches the journal."""
+        with self.transaction() as db:
+            db.execute(
+                "INSERT INTO storage_meta(key, value) VALUES (?, ?)",
+                (f"summary:{entry.id}", _encode([entry.session_key, entry.text])),
+            )
+
+    def pending_summaries(self) -> list[SummaryJournalEntry]:
+        with self.transaction(write=False) as db:
+            return [
+                SummaryJournalEntry(key.removeprefix("summary:"), *json.loads(value))
+                for key, value in db.execute(
+                    "SELECT key, value FROM storage_meta WHERE key GLOB 'summary:*' ORDER BY rowid"
+                )
+            ]
+
+    def acknowledge_summary(self, entry: SummaryJournalEntry) -> None:
+        with self.transaction() as db:
+            db.execute("DELETE FROM storage_meta WHERE key=?", (f"summary:{entry.id}",))
+
     def has_unarchived_messages(self, key: str) -> bool:
         """Check the indexed suffix without loading the archived transcript."""
         with self.transaction(write=False) as db:
+            header = db.execute(
+                """SELECT last_archived, json_extract(metadata, '$._last_summary.captured_end'),
+                          (SELECT MAX(position) FROM messages WHERE session_key=?)
+                   FROM sessions WHERE key=?""", (key, key),
+            ).fetchone()
+            if header is None or header[2] is None:
+                return False
+            start, captured_end, last = header
+            # A partial checkpoint contains the marker and at least one retained row.
+            if isinstance(captured_end, int) and start + 1 < captured_end <= last + 1:
+                start = captured_end
             for row in db.execute(
-                """SELECT record FROM messages
-                   WHERE session_key=? AND position >= (
-                       SELECT last_archived FROM sessions WHERE key=?
-                   ) ORDER BY position""",
-                (key, key),
+                "SELECT record FROM messages WHERE session_key=? AND position>=? ORDER BY position",
+                (key, start),
             ):
                 message = _object(row[0])
                 if not message.get("_command") and not is_summary_checkpoint(message):

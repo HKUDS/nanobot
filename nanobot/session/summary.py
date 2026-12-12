@@ -40,6 +40,15 @@ class RecoveredToolBatch:
 
 
 @dataclass(frozen=True, slots=True)
+class SummaryJournalEntry:
+    """Durable intent to journal one committed checkpoint, independent of later turns."""
+
+    id: str
+    session_key: str
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
 class SessionSummaryCheckpoint:
     """A replacement summary and the raw transcript boundary it covers."""
 
@@ -47,6 +56,7 @@ class SessionSummaryCheckpoint:
     transcript_boundary: int
     recovered_batch: RecoveredToolBatch | None = None
     replacements: Mapping[str, str] | None = None
+    journal: SummaryJournalEntry | None = None
 
 
 def session_summary_from_metadata(

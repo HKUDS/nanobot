@@ -45,7 +45,7 @@ SESSION_CACHE_MAX_SIZE = 128
 _SESSION_PREVIEW_MAX_CHARS = 120
 EDIT_RECEIPT_KEY = "history_edit_receipt"
 GENERATION_HISTORY_KEYS = frozenset({
-    "_last_usage", "_stopped_at_iteration_limit", "webui_recovery",
+    "_last_usage", "_archive_input_digest", "_stopped_at_iteration_limit", "webui_recovery",
     "pending_user_turn", "pending_user_followups", "runtime_checkpoint", EDIT_RECEIPT_KEY,
 })
 _FORK_IDENTITY_KEYS = {
@@ -429,6 +429,7 @@ class Session:
         """Drop continuation and usage when the transcript no longer matches the model input."""
         self.provider_state = None
         self.metadata.pop("_last_usage", None)
+        self.metadata.pop("_archive_input_digest", None)
 
     def clear(self) -> None:
         """Clear all messages and reset session to initial state."""

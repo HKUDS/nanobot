@@ -367,7 +367,6 @@ async def test_compact_failure_recovery_and_checkpoint_resume(tmp_path) -> None:
                 await loop.auto_compact._archive(key, runtime=loop.llm_runtime())
 
             loop.sessions.invalidate(key)
-            loop.auto_compact._summaries.clear()
             reloaded = loop.sessions.get_or_create(key)
             assert reloaded.metadata["_last_summary"]["text"] == summary
             assert reloaded.last_archived == 2

@@ -1032,6 +1032,7 @@ class AgentLoop:
         preceding = Session(key=session.key, policy=session.policy)
 
         summary = payload.get("summary_checkpoint")
+        journal = summary.journal if summary else None
         retained = initial_message_count - 1 - summary.transcript_boundary if summary else 0
         history_summary = summary if summary and (retained > 0 or summary.recovered_batch is not None) else None
         if history_summary is not None:
@@ -1056,7 +1057,8 @@ class AgentLoop:
             public_payload[PROVIDER_STATE_CHECKPOINT_VERSION_KEY] = (
                 PROVIDER_STATE_CHECKPOINT_VERSION
             )
-        try:
+
+        async def commit() -> None:
             if history_summary is not None:
                 # Publish the fitted historical rows, their summary and the new
                 # model-input checkpoint in one owner transaction before send.
@@ -1065,12 +1067,20 @@ class AgentLoop:
                     history_positions=history_positions,
                 )
                 session.metadata[RUNTIME_CHECKPOINT_KEY] = public_payload
-                await self.sessions.state.prepare_input(session)
+                await self.sessions.state.prepare_input(session, journal=journal)
                 for index, position in enumerate(history_positions):
                     if position >= insert_at:
                         history_positions[index] = position + 1
+            elif journal is not None:
+                await self.sessions.state.checkpoint_view(session, public_payload, journal=journal)
             else:
                 await self._set_runtime_checkpoint(session, public_payload)
+
+        try:
+            if journal is not None:
+                await self.consolidator.commit_and_publish(commit, journal)
+            else:
+                await commit()
         except BaseException:
             session.provider_state = previous_state
             raise
@@ -1257,6 +1267,7 @@ class AgentLoop:
                 ),
                 consolidate_history=partial(
                     self.consolidator.summarize_history,
+                    saved_session=session if retain_session_state else None,
                     runtime=runtime,
                     session_key=consolidation_session_key,
                     tools=tool_definitions,
@@ -1329,6 +1340,8 @@ class AgentLoop:
                 )
         except SessionOperationQueueFullError:
             logger.debug("Skipping idle archival while session storage is busy")
+        except OSError:
+            logger.exception("Idle archival unavailable; retrying on the next scan")
         finally:
             self._idle_compact_check_running = False
 
@@ -1465,7 +1478,6 @@ class AgentLoop:
             if message.session_generation is not None and (
                 previous is None or previous.generation != message.session_generation
             ):
-                self.auto_compact.discard_summary(key)
                 self.discard_session_file_state(key)
             return True
 
@@ -2042,6 +2054,11 @@ class AgentLoop:
     async def _compact_session(self, ctx: TurnContext) -> None:
         if not ctx.commit_session:
             return
+        if ctx.session.policy.persist:
+            try:
+                await self.consolidator.recover_journal()
+            except OSError:
+                logger.exception("Summary journal is still unavailable; retrying on the next turn")
         ctx.session, pending = await self.auto_compact.prepare_session(
             ctx.session,
             ctx.session_key,
@@ -2241,6 +2258,8 @@ class AgentLoop:
         ctx.all_messages = result.messages
         ctx.summary_checkpoint = result.summary_checkpoint
         ctx.provider_compaction_applied = result.provider_compaction_applied
+        if not ctx.ephemeral and result.usage is not None:
+            ctx.session.metadata["_archive_input_digest"] = result.archive_input_digest
         ctx.stop_reason = result.stop_reason
         ctx.failure_error_kind = result.failure_error_kind
         ctx.failure_message = result.error

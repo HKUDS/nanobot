@@ -916,19 +916,64 @@ class TestCompactIdleSession:
         mock_provider.can_resume_conversation_state.return_value = resume
         rc.sessions.save(session)
         mock_provider.estimate_prompt_tokens.side_effect = lambda msgs, tools, model: (
-            (6000 if msgs[0]["role"] == "system" else 500), "test",
+            (6000 if any(" hello" in m["content"] for m in msgs) else 500), "test",
         )
         mock_provider.chat_stream_with_retry.return_value = LLMResponse(content="Checkpoint.")
 
         assert await rc.compact_idle_session(session.key, runtime=runtime) == "Checkpoint."
         req = mock_provider.chat_stream_with_retry.await_args.kwargs
         assert req["messages"] == _build_test_messages(history=session.get_text_history(), current_message=_ARCHIVE_PROMPT)
-        assert mock_provider.estimate_prompt_tokens.call_args.args[0] == req["messages"][-2:]
+        counted = [call.args[0] for call in mock_provider.estimate_prompt_tokens.call_args_list]
+        assert counted == [req["messages"][-2:], _build_test_messages(
+            history=[], current_message=None, session_summary={"text": "Checkpoint."},
+        )]
         if resume:
             assert req["provider_context"].conversation_state.pending_messages == req["messages"][-1:]
         else:
             assert not req["provider_context"] or req["provider_context"].conversation_state is None
         assert "_last_usage" not in (await rc.sessions.state.get(session.key)).metadata
+
+    async def test_complete_checkpoint_uses_replay_budget_not_one_output_limit(self, tmp_path, mock_provider, runtime):
+        rc, store = _make_real_consolidator(tmp_path)
+        first = "- [ephemeral]" + " word" * 93 + "."
+        last = "- [durable] Do not overwrite the backup. Code ALPHA-72."
+        mock_provider.estimate_prompt_tokens.return_value = (500, "test")
+        mock_provider.chat_stream_with_retry.side_effect = [
+            LLMResponse(content=first, finish_reason="length"), LLMResponse(content="\n" + last),
+        ]
+        try:
+            key = "cli:continued"
+            await rc.sessions.state.import_messages(key, [{"role": "user", "content": "notes"}])
+            assert await rc.compact_idle_session(key, runtime=runtime) == first + "\n" + last
+            assert (await rc.sessions.state.get(key)).metadata["_last_summary"]["text"].endswith(last)
+            assert store.read_unprocessed_history(0)[0]["content"].endswith(last)
+        finally:
+            await rc.sessions.state.aclose()
+
+    @pytest.mark.parametrize("reason", ["length", "tools", "empty_length", "replay"])
+    async def test_archive_checks_every_request_and_full_replay(self, tmp_path, mock_provider, runtime, reason):
+        rc, store = _make_real_consolidator(tmp_path)
+        runtime = replace(runtime, context_window_tokens=4096)
+        key = "cli:oversized-archive"
+        await rc.sessions.state.import_messages(key, [{"role": "user", "content": "notes"}])
+        response = {
+            "length": LLMResponse(content="- [ephemeral] First.\n- [durable] partial", finish_reason="length"),
+            "empty_length": LLMResponse(content="", finish_reason="length"),
+            "tools": LLMResponse(content=None, tool_calls=[ToolCallRequest(id="a", name="list_dir", arguments={})]),
+            "replay": LLMResponse(content="Replacement checkpoint."),
+        }[reason]
+        mock_provider.chat_stream_with_retry.side_effect = [response, LLMResponse(content="Unexpected retry.")]
+        mock_provider.estimate_prompt_tokens.side_effect = lambda m, _t, _model: (
+            100 if len(m) == 3 and m[-1]["content"] == _ARCHIVE_PROMPT else 4000, "test",
+        )
+        try:
+            with pytest.raises(ArchiveError, match="budget"):
+                await rc.compact_idle_session(key, runtime=runtime)
+            mock_provider.chat_stream_with_retry.assert_awaited_once()
+            assert (await rc.sessions.state.get(key)).last_archived == 0
+            assert store.read_unprocessed_history(0) == []
+        finally:
+            await rc.sessions.state.aclose()
 
     @pytest.mark.asyncio
     async def test_partial_session_archive_checks_replay_before_committing(self, tmp_path, mock_provider, runtime):
@@ -1206,8 +1251,9 @@ class TestCompactIdleSession:
         assert first == "First replacement checkpoint."
         assert second == "Second replacement checkpoint."
         assert mock_provider.chat_stream_with_retry.await_count == 2
-        latest_build = rc._build_messages.call_args_list[-1].kwargs
-        assert latest_build["session_summary"]["text"] == "First replacement checkpoint."
+        archive, replay = rc._build_messages.call_args_list[-2:]
+        assert archive.kwargs["session_summary"]["text"] == first
+        assert replay.kwargs["session_summary"]["text"] == second
         latest_messages = mock_provider.chat_stream_with_retry.await_args_list[-1].kwargs["messages"]
         assert [m["content"] for m in latest_messages[1:-1]] == ["second user", "second assistant"]
         assert latest_messages[-1]["content"] == _ARCHIVE_PROMPT
@@ -1472,6 +1518,56 @@ class TestCompactIdleSession:
         assert archived.messages[:archived.last_archived] == session.messages
         assert archived.metadata["_last_summary"]["text"] == budget_res
         assert archived.get_history() == []
+
+    @pytest.mark.parametrize("failure", ["cancel", "before_append", "partial_append", "after_append"])
+    async def test_summary_journal_survives_cancel_and_io_failure(self, tmp_path, mock_provider, runtime, monkeypatch, failure):
+        rc, store = _make_real_consolidator(tmp_path)
+        key = "cli:pending-journal"
+        await rc.sessions.state.import_messages(key, [{"role": "user", "content": "keep the receipts"}])
+        mock_provider.chat_stream_with_retry.return_value = LLMResponse(content="Keep the receipts.")
+        try:
+            if failure == "cancel":
+                started, release = asyncio.Event(), asyncio.Event()
+                commit = rc.sessions.state.commit_summary
+
+                async def pause_at_commit(*args, **kwargs):
+                    await commit(*args, **kwargs)
+                    started.set()
+                    await release.wait()
+
+                monkeypatch.setattr(rc.sessions.state, "commit_summary", pause_at_commit)
+                task = asyncio.create_task(rc.compact_idle_session(key, runtime=runtime))
+                await asyncio.wait_for(started.wait(), 5)
+                task.cancel()
+                release.set()
+                with pytest.raises(asyncio.CancelledError):
+                    await task
+                assert len(store.read_unprocessed_history(0)) == 1
+            else:
+                append = store.append_history
+
+                def fail(*args, **kwargs):
+                    if failure == "after_append":
+                        append(*args, **kwargs)
+                    elif failure == "partial_append":
+                        store.history_file.write_bytes(b'{"cursor":1,"content":"Keep the')
+                    raise OSError("disk full")
+
+                monkeypatch.setattr(store, "append_history", fail)
+                with pytest.raises(OSError, match="disk full"):
+                    await rc.compact_idle_session(key, runtime=runtime)
+            assert (await rc.sessions.state.get(key)).last_archived == 1
+        finally:
+            await rc.sessions.state.aclose()
+
+        rc, store = _make_real_consolidator(tmp_path)
+        try:
+            assert await rc.compact_idle_session(key, runtime=runtime) == ""
+            assert await rc.compact_idle_session(key, runtime=runtime) == ""
+            assert [e["content"] for e in store.read_unprocessed_history(0)] == ["Keep the receipts."]
+            mock_provider.chat_stream_with_retry.assert_awaited_once()
+        finally:
+            await rc.sessions.state.aclose()
 
     @pytest.mark.asyncio
     async def test_idle_archive_does_not_journal_a_replaced_session(self, tmp_path, mock_provider, runtime):

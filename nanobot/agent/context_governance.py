@@ -22,7 +22,12 @@ from uuid import uuid4
 from loguru import logger
 
 from nanobot.agent.context import TranscriptInput
-from nanobot.agent.memory import ArchiveError, PendingSummary, with_replay_opener
+from nanobot.agent.memory import (
+    ArchiveError,
+    MeasuredArchivePrefix,
+    PendingSummary,
+    with_replay_opener,
+)
 from nanobot.agent.tools.tool_search import is_discovery_search
 from nanobot.context_sources import drain_system_sources
 from nanobot.events import NO_EVENTS, ContextCompactionEvent, EventSink
@@ -40,6 +45,7 @@ from nanobot.session.summary import (
     SUMMARY_CONTINUATION_TEXT,
     RecoveredToolBatch,
     SessionSummaryCheckpoint,
+    SummaryJournalEntry,
     is_empty_summary,
 )
 from nanobot.utils.cancellation import shield_and_drain
@@ -56,17 +62,6 @@ if TYPE_CHECKING:
 
 TranscriptBuilder = Callable[[TranscriptInput], list[dict[str, Any]]]
 SummaryTranscriptBuilder = Callable[[str], list[dict[str, Any]]]
-
-
-@dataclass(frozen=True, slots=True)
-class MeasuredArchivePrefix:
-    """The last independent request in this run, borrowed only while archiving."""
-
-    provider: LLMProvider
-    model: str
-    messages: list[dict[str, Any]]
-    tools: list[dict[str, Any]] | None
-    input_tokens: int
 
 
 HistoryConsolidator = Callable[
@@ -281,11 +276,26 @@ class ModelRequestState:
     # Reported usage per runner round; recovery requests update the same slot.
     recent_round_usages: list[LLMUsage | None] = field(default_factory=list)
 
-    async def commit_summary(self, text: str, boundary: int, replacements: dict[str, str] | None = None) -> None:
+    def measured_prefix(self) -> MeasuredArchivePrefix | None:
+        """A count from a resumed or combined request cannot calibrate a portable prefix."""
+        if (
+            self.messages is None or self.usage is None or self.usage.source != "reported"
+            or self.usage.request_count != 1 or self.usage.input_tokens <= 0
+            or self.request_is_resumed or self.provider_compaction_applied
+        ):
+            return None
+        return MeasuredArchivePrefix(
+            self.config.provider, self.config.model, self.messages, self.tool_definitions, self.usage.input_tokens,
+        )
+
+    async def commit_summary(
+        self, text: str, boundary: int, replacements: dict[str, str] | None = None,
+        journal: SummaryJournalEntry | None = None,
+    ) -> None:
         recovered = self.compaction.recovered_batch
         if recovered is not None and recovered.transcript_boundary < boundary:
             recovered = None
-        summary = SessionSummaryCheckpoint(text, boundary, recovered, replacements if recovered else None)
+        summary = SessionSummaryCheckpoint(text, boundary, recovered, replacements if recovered else None, journal)
         if self.checkpoint_summary is not None:
             await shield_and_drain(self.checkpoint_summary(summary))
         self.compaction.summary_checkpoint = summary
@@ -606,22 +616,12 @@ class ContextGovernor:
                 compaction.delta_after_accepted, messages,
             )
             consolidation_prefix = await self.prepare_in_background(self._archive_rows, state)
-            prefix = None
-            usage = state.usage
-            if (
-                state.messages is not None and usage is not None and usage.source == "reported"
-                and usage.request_count == 1 and usage.input_tokens > 0
-                and not state.request_is_resumed and not state.provider_compaction_applied
-            ):
-                prefix = MeasuredArchivePrefix(
-                    state.config.provider, state.config.model, state.messages, state.tool_definitions, usage.input_tokens,
-                )
             # A previous checkpoint may already cover everything before the
             # recovered batch. Its system prefix alone needs no archive call.
             result = (compaction.recovered_prefix_summary if compaction.raw_accepted_boundary == 1 else None)
             result = result or await compaction.consolidate_history(
                 await self.prepare_in_background(deepcopy, consolidation_prefix),
-                prefix,
+                state.measured_prefix(),
             )
             if not result:
                 raise ContextWindowExceededError(
@@ -672,9 +672,9 @@ class ContextGovernor:
             # establish a new provider-owned state at the rewritten boundary.
             state.conversation.replace_transcript(compaction.raw_messages)
             state.usage = None
-            await state.commit_summary(summary, boundary, replacements)
-            if isinstance(result, PendingSummary):
-                await result.publish()
+            await state.commit_summary(
+                summary, boundary, replacements, result.journal if isinstance(result, PendingSummary) else None,
+            )
         except (Exception, asyncio.CancelledError) as exc:
             await state.events.emit(
                 ContextCompactionEvent(

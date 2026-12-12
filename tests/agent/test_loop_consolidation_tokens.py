@@ -328,6 +328,46 @@ async def test_reported_archive_overflow_reuses_the_original_request_prefix(tmp_
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("trigger", ["pressure", "manual"])
+@pytest.mark.parametrize("changed_tools", [False, True])
+async def test_previous_turn_usage_only_applies_to_matching_archives(tmp_path, trigger, changed_tools):
+    loop = _make_loop(tmp_path, estimated_tokens=100, context_window_tokens=3_124, max_tokens=100)
+    loop.provider.can_resume_conversation_state.return_value = False
+    loop.provider.aclose = AsyncMock()
+    chat = loop.provider.chat_stream_with_retry
+    chat.side_effect = [
+        LLMResponse(content="prior answer", usage=LLMUsage.reported(input_tokens=2400, output_tokens=520)),
+        LLMResponse(content="checkpoint"), LLMResponse(content="final"),
+    ]
+
+    def count(messages, _tools, _model):
+        # Full archive fits locally (1800 + 520 + 200), not using the
+        # reported input (2400 + 520 + 200 > 3024). Chat budget is 2000.
+        weights = {"first": 1800, "prior answer": 520}
+        total = sum(200 if "SNIP" in m["content"] else weights.get(m["content"].split("\n")[0], 10) for m in messages)
+        return total, "local"
+
+    loop.provider.estimate_prompt_tokens.side_effect = count
+    key = "cli:reported"
+    try:
+        await loop.process_direct("first", session_key=key)
+        if changed_tools:
+            loop.tools.get_definitions.return_value = [{"type": "function", "function": {"name": "list_dir"}}]
+        if trigger == "manual":
+            await loop.process_direct("/compact", session_key=key)
+        await loop.process_direct("second", session_key=key)
+        first, archive, replay = [c.kwargs["messages"] for c in chat.await_args_list]
+        assert [m["content"] for m in archive[:2]] == [m["content"] for m in first]
+        assert "SNIP" in archive[-1]["content"]
+        assert "checkpoint" in replay[0]["content"]
+        assert ("prior answer" in str(archive)) == changed_tools
+        assert ("prior answer" in str(replay)) != changed_tools
+        assert (await loop.sessions.state.get(key)).last_archived == (2 if changed_tools else 1)
+    finally:
+        await loop.aclose()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("outcome", ["fits", "too_large", "narrow_read"])
 async def test_reported_archive_overflow_scales_prefix_and_replay(
     tmp_path, monkeypatch, outcome,
@@ -428,14 +468,22 @@ async def test_prefix_search_counts_source_messages_not_system_instructions(tmp_
         ]
         assert _fitting_prefix(sample, runtime, [], budget=0) is None
         assert counts == []
-        assert _fitting_prefix(sample, runtime, [], budget=500) == (2, 1.0)
+        assert _fitting_prefix(sample, runtime, [], budget=500) == 2
         assert counts == [3, 1]
 
         # If only the latest reply overflows, probe its boundary directly.
         counts.clear()
         long_turn = [sample[0], *([sample[1], sample[2]] * 30)]
-        assert _fitting_prefix(long_turn, runtime, [], budget=10_000) == (60, 1.0)
+        assert _fitting_prefix(long_turn, runtime, [], budget=10_000) == 60
         assert counts == [59]
+
+        # Walk backwards one valid cut at a time, even for non-monotonic counters.
+        counts.clear()
+        loop.provider.estimate_prompt_tokens.side_effect = lambda m, _t, _mod: (
+            999 if m[-1]["content"].startswith("SNIP") and len(m) not in (3, 59) else 100, "probe",
+        )
+        assert _fitting_prefix(long_turn, runtime, [], budget=500) == 58
+        assert counts == [59, 58, 57]
     finally:
         await loop.aclose()
 

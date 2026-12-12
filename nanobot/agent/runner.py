@@ -23,6 +23,7 @@ from nanobot.agent.context_governance import (
 )
 from nanobot.agent.execution_policy import ExecutionControlError
 from nanobot.agent.hook import AgentHook, AgentHookContext, AgentRunHookContext
+from nanobot.agent.memory import archive_input_digest
 from nanobot.agent.tools.context import tool_log_content_allowed
 from nanobot.agent.tools.execution import ToolCallResult, execute_tool_calls
 from nanobot.agent.tools.message import capture_message_reply
@@ -296,6 +297,7 @@ class AgentRunResult:
     provider_state: ProviderConversationState | None = field(default=None, repr=False)
     summary_checkpoint: SessionSummaryCheckpoint | None = field(default=None, repr=False)
     provider_compaction_applied: bool = field(default=False, repr=False)
+    archive_input_digest: str | None = field(default=None, repr=False)
 
 
 class AgentRunner:
@@ -1062,7 +1064,13 @@ class AgentRunner:
                 final_content = terminal_content
             self._append_final_message(messages, terminal_content, response_input_ids)
 
+        digest = None
+        if stop_reason == "completed" and spec.checkpoint_callback is not None:
+            prefix = request_state.measured_prefix()
+            if prefix is not None:
+                digest = await asyncio.to_thread(archive_input_digest, spec.runtime, prefix.messages, prefix.tools)
         return AgentRunResult(
+            archive_input_digest=digest,
             final_content=final_content,
             messages=messages,
             tools_used=tools_used,
