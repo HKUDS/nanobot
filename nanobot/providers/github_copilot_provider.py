@@ -454,7 +454,7 @@ def _parse_github_copilot_models(payload: Any) -> tuple[ProviderModelSpec, ...]:
                     catalog.positive_int(limits, "max_context_window_tokens")
                     or (fallback.context_window if fallback is not None else None)
                 ),
-                reasoning_efforts=catalog.reasoning_efforts(supports.get("reasoning_effort")),
+                reasoning_efforts=catalog.text_values(supports.get("reasoning_effort")),
                 api=api,
             )
         )

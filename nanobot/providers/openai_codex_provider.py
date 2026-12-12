@@ -35,7 +35,7 @@ from nanobot.providers.compaction import (
     provider_compaction_scope,
 )
 from nanobot.providers.images import prepare_inline_images
-from nanobot.providers.model_options import CodexFastMode
+from nanobot.providers.model_options import CodexFastMode, codex_supports_ultrafast
 from nanobot.providers.oauth_catalog_cache import (
     OAuthCatalogAuthRequiredError,
     OAuthModelCatalog,
@@ -271,8 +271,6 @@ class OpenAICodexProvider(LLMProvider):
                 **(configured if isinstance(configured, dict) else {}),
                 "effort": "none" if effort.lower() == "none" else effort,
             }
-        if body.get("model") == "gpt-6.3-astra":
-            _apply_astra_codex_mode(body)
         fast_mode = options.codex_fast_mode if options is not None else None
         if fast_mode is None:
             fast_mode = self._fast_mode
@@ -282,18 +280,11 @@ class OpenAICodexProvider(LLMProvider):
             body["service_tier"] = "priority"
         elif fast_mode is False:
             body.pop("service_tier", None)
-        if body.get("model") == "gpt-6.3-astra" and body.get("service_tier") == "ultrafast":
-            return LLMResponse(
-                content="GPT-6.3 Astra does not support Ultrafast. Select Fast or turn the speed boost off.",
-                finish_reason="error", error_should_retry=False,
-            )
         effective_cache_key = body.get("prompt_cache_key")
         request_model = _diagnostic_token(body.get("model"))
-        effective_reasoning = body.get("reasoning")
-        request_effort = _diagnostic_token(
-            cast(dict[object, object], effective_reasoning).get("effort")
-            if isinstance(effective_reasoning, dict) else None
-        )
+        selected_effort = catalog.mapping(body.get("reasoning")).get("effort")
+        client_mode = selected_effort in ("ultra", "persistent")
+        ultrafast = body.get("service_tier") == "ultrafast"
 
         stage = "oauth_token"
         accepted = provider_context.accepted_compaction if provider_context and replayed else None
@@ -329,6 +320,17 @@ class OpenAICodexProvider(LLMProvider):
                     provider_context.context_window_tokens - max_tokens - CONTEXT_SAFETY_BUFFER,
                 )
         try:
+            if client_mode or ultrafast:
+                snapshot = await asyncio.to_thread(get_openai_codex_model_catalog, self.proxy)
+                wire_model = str(body["model"])
+                metadata = snapshot.find(wire_model) or catalog.fallback_by_wire_id("openai_codex").get(wire_model)
+                if ultrafast and codex_supports_ultrafast(wire_model, metadata) is False:
+                    return LLMResponse(
+                        content=f"{wire_model} does not support Ultrafast. Select Fast or turn the speed boost off.",
+                        finish_reason="error", error_should_retry=False,
+                    )
+                if client_mode and metadata and selected_effort in metadata.reasoning_efforts:
+                    body["reasoning"] = {**body["reasoning"], "effort": _codex_wire_effort(selected_effort, metadata)}
             token = await asyncio.to_thread(get_codex_token, proxy=self.proxy)
             headers = _build_headers(
                 cast(str, token.account_id),
@@ -463,7 +465,7 @@ class OpenAICodexProvider(LLMProvider):
                 response.retry_after,
                 _codex_log_summary(exc_type, response),
                 request_model,
-                request_effort,
+                _diagnostic_token(catalog.mapping(body.get("reasoning")).get("effort")),
                 replayed,
                 native_compaction_state is not None,
                 getattr(e, "error_param", None),
@@ -562,23 +564,15 @@ def _build_reasoning_options(reasoning_effort: str | None) -> dict[str, str] | N
     return options
 
 
-def _apply_astra_codex_mode(body: dict[str, Any]) -> None:
-    # Ultra and Persistent are Codex client modes, not wire effort values.
-    reasoning = body.get("reasoning")
-    if not isinstance(reasoning, dict):
-        return
-    configured = cast(dict[str, Any], reasoning)
-    effort = configured.get("effort")
-    if effort == "ultra":
-        wire_effort = "xhigh"  # Astra's catalog multi_agent_reasoning_effort.
-        guidance = "Delegate independent parts of the task when useful and delegation tools are available."
-    elif effort == "persistent":
-        wire_effort = "disabled"
-        guidance = "Keep working on the requested task until verified, blocked, or cancelled. Respect the turn's limits."
-    else:
-        return
-    body["reasoning"] = {**configured, "effort": wire_effort}
-    body["instructions"] = f"{body.get('instructions') or ''}\n\n{guidance}".strip()
+def _codex_wire_effort(mode: str, metadata: ProviderModelSpec) -> str:
+    # Codex advertises client modes alongside its fixed wire effort levels.
+    if mode == "persistent":
+        return "disabled"
+    fixed = [effort for effort in metadata.reasoning_efforts if effort not in ("ultra", "persistent")]
+    preferred = metadata.multi_agent_reasoning_effort
+    if preferred and preferred in fixed:
+        return preferred
+    return "max" if "max" in fixed else fixed[-1] if fixed else "medium"
 
 
 def _build_headers(
@@ -780,17 +774,21 @@ def _codex_log_summary(exc_type: str, response: LLMResponse) -> str:
     return exc_type
 
 
-def get_openai_codex_model_catalog(
-    proxy: str | None = None,
-    *,
-    refresh: bool = False,
-) -> OAuthModelCatalogSnapshot:
-    storage = FileTokenStorage(token_filename=OPENAI_CODEX_PROVIDER.token_filename)
-    token = storage.load()
-    account_id = getattr(token, "account_id", None)
-    account_key = catalog_account_key(account_id)
-    cache_key = f"{storage.get_token_path()}\0{account_key}\0{proxy or ''}"
-    return _OPENAI_CODEX_MODEL_CATALOG.get(cache_key=cache_key, proxy=proxy, refresh=refresh)
+def _codex_catalog_key(proxy: str | None, *, import_cli_token: bool = True) -> str:
+    storage = FileTokenStorage(token_filename=OPENAI_CODEX_PROVIDER.token_filename, import_codex_cli=import_cli_token)
+    account_key = catalog_account_key(getattr(storage.load(), "account_id", None))
+    return f"{storage.get_token_path()}\0{account_key}\0{proxy or ''}"
+
+
+def get_openai_codex_model_catalog(proxy: str | None = None, *, refresh: bool = False) -> OAuthModelCatalogSnapshot:
+    return _OPENAI_CODEX_MODEL_CATALOG.get(cache_key=_codex_catalog_key(proxy), proxy=proxy, refresh=refresh)
+
+
+def peek_openai_codex_model_catalog(proxy: str | None = None) -> OAuthModelCatalogSnapshot:
+    key = _codex_catalog_key(proxy, import_cli_token=False)
+    return _OPENAI_CODEX_MODEL_CATALOG.peek(cache_key=key) or OAuthModelCatalogSnapshot(
+        catalog.fallback_models("openai_codex"), "fallback", 0,
+    )
 
 
 def invalidate_openai_codex_model_catalog() -> None:
@@ -845,6 +843,13 @@ def _fetch_openai_codex_models(proxy: str | None) -> tuple[ProviderModelSpec, ..
     return _parse_openai_codex_models(response.json())
 
 
+def _catalog_ultrafast(row: dict[str, Any], fallback: ProviderModelSpec | None) -> bool | None:
+    for key in ("service_tiers", "additional_speed_tiers"):
+        if isinstance(row.get(key), list):
+            return "ultrafast" in catalog.text_values(row[key], "id")
+    return fallback.supports_ultrafast if fallback else None
+
+
 def _parse_openai_codex_models(payload: Any) -> tuple[ProviderModelSpec, ...]:
     rows = catalog.mapping(payload).get("models")
     fallback_by_id = catalog.fallback_by_wire_id("openai_codex")
@@ -871,12 +876,15 @@ def _parse_openai_codex_models(payload: Any) -> tuple[ProviderModelSpec, ...]:
                         or (fallback.description if fallback is not None else "")
                     ),
                     owned_by="OpenAI Codex",
+                    supports_ultrafast=_catalog_ultrafast(row, fallback),
+                    multi_agent_reasoning_effort=(catalog.first_text(row, "multi_agent_reasoning_effort")
+                                                  or (fallback.multi_agent_reasoning_effort if fallback else None)),
                     context_window=(
                         catalog.positive_int(row, "context_window")
                         or (fallback.context_window if fallback is not None else None)
                     ),
                     reasoning_efforts=(
-                        catalog.reasoning_efforts(row.get("supported_reasoning_levels"), "effort", "value", "id")
+                        catalog.text_values(row.get("supported_reasoning_levels"), "effort", "value", "id")
                         or (fallback.reasoning_efforts if fallback is not None else ())
                     ),
                 ),

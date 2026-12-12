@@ -16,6 +16,7 @@ from nanobot.config.schema import Config, ModelPresetConfig
 from nanobot.events import ContextCompactionEvent, EventSink
 from nanobot.providers.factory import make_provider
 from nanobot.providers.fallback_provider import FallbackProvider
+from nanobot.providers.oauth_catalog_cache import OAuthModelCatalogSnapshot
 from nanobot.providers.openai_codex_provider import (
     OpenAICodexProvider,
     _build_codex_http_error,
@@ -23,6 +24,7 @@ from nanobot.providers.openai_codex_provider import (
     _codex_error_details,
     _codex_error_response,
     _CodexHTTPError,
+    _parse_openai_codex_models,
     _request_codex,
 )
 from nanobot.providers.openai_responses import (
@@ -36,6 +38,8 @@ def _mock_codex_token(monkeypatch: pytest.MonkeyPatch) -> None:
     def fake_token(**_kwargs):
         return SimpleNamespace(account_id="acct", access="token")
 
+    fallback = OAuthModelCatalogSnapshot(find_by_name("openai_codex").builtin_models, "fallback", 0)
+    monkeypatch.setattr("nanobot.providers.openai_codex_provider.get_openai_codex_model_catalog", lambda _: fallback)
     monkeypatch.setattr(
         "nanobot.providers.openai_codex_provider.get_codex_token",
         fake_token,
@@ -949,25 +953,35 @@ async def test_codex_replay_streaming_tools_and_session_fast_mode(monkeypatch) -
         _mock_codex_token(mp)
         bodies = []
 
-        async def capture_astra(_url, _headers, body, **_kwargs):
+        async def capture_mode(_url, _headers, body, **_kwargs):
             bodies.append(body)
             return provider_base.LLMResponse(content="ok")
 
-        mp.setattr("nanobot.providers.openai_codex_provider._request_codex", capture_astra)
-        provider = OpenAICodexProvider(default_model="openai-codex/gpt-6.3-astra")
+        mp.setattr("nanobot.providers.openai_codex_provider._request_codex", capture_mode)
+        snapshot = OAuthModelCatalogSnapshot(_parse_openai_codex_models({"models": [{
+            "slug": "test-future", "multi_agent_reasoning_effort": "high",
+            "supported_reasoning_levels": ["high", "max", "ultra", "persistent"],
+            "service_tiers": [{"id": "priority"}],
+        }, {"slug": "test-unlisted-tiers", "supported_reasoning_levels": ["high", "max", "ultra"]}]}), "remote", 0)
+        mp.setattr("nanobot.providers.openai_codex_provider.get_openai_codex_model_catalog", lambda _: snapshot)
+        provider = OpenAICodexProvider(default_model="openai-codex/test-future")
         messages = [{"role": "system", "content": "Existing instructions"}, {"role": "user", "content": "hello"}]
         for override in ("ultra", "persistent", None):
             result = await provider.chat(messages, reasoning_effort="max", provider_context=provider_base.ProviderCallContext(
                 model_options=ModelOptions(override, True),
             ))
             assert result.content == "ok"
-        assert [body["reasoning"]["effort"] for body in bodies] == ["xhigh", "disabled", "max"]
-        assert all(body["instructions"].startswith("Existing instructions") for body in bodies)
-        assert bodies[-1]["instructions"] == "Existing instructions"
+        assert [body["reasoning"]["effort"] for body in bodies] == ["high", "disabled", "max"]
+        assert all(body["instructions"] == "Existing instructions" for body in bodies)
         result = await provider.chat(messages, provider_context=provider_base.ProviderCallContext(
             model_options=ModelOptions(codex_fast_mode="ultrafast"),
         ))
         assert result.finish_reason == "error" and len(bodies) == 3
+        result = await provider.chat(messages, model="test-unlisted-tiers", provider_context=provider_base.ProviderCallContext(
+            model_options=ModelOptions("ultra", "ultrafast"),
+        ))
+        assert result.content == "ok" and bodies[-1]["service_tier"] == "ultrafast"
+        assert bodies[-1]["reasoning"]["effort"] == "max"
         await provider.aclose()
 
     # Session fast_mode overrides inherited body without mutating provider

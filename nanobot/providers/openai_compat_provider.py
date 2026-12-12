@@ -1036,8 +1036,11 @@ class OpenAICompatProvider(LLMProvider):
         ):
             raise ValueError("Persistent reasoning requires direct OpenAI Responses.")
         name = self._request_model_name(model or self.default_model)
-        if name != "gpt-6.3-astra" or self._extra_body.get("model", name) != name:
-            raise ValueError("Persistent reasoning requires model gpt-6.3-astra.")
+        metadata = self._spec.wire_model_metadata(name)
+        if not metadata or not metadata.supports_persistent_reasoning:
+            raise ValueError(f"Model {name!r} does not support persistent reasoning.")
+        if self._extra_body.get("model", name) != name:
+            raise ValueError("Persistent reasoning does not allow a model override in extraBody.")
         reasoning = self._extra_body["reasoning"]
         if _get(reasoning["experimental"]["persistent"], "deadline") != "24h":
             raise ValueError('Persistent reasoning requires deadline "24h".')

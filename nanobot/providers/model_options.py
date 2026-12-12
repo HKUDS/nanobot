@@ -2,7 +2,10 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Literal, TypedDict, cast
+from typing import TYPE_CHECKING, Literal, TypedDict, cast
+
+if TYPE_CHECKING:
+    from nanobot.providers.registry import ProviderModelSpec
 
 CodexFastMode = bool | Literal["ultrafast"]
 
@@ -10,9 +13,11 @@ CodexFastMode = bool | Literal["ultrafast"]
 CODEX_ULTRAFAST_MODELS = ("gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-astra", "gpt-6.1-sol")
 
 
-def codex_supports_ultrafast(model: str) -> bool:
+def codex_supports_ultrafast(model: str, metadata: "ProviderModelSpec | None" = None) -> bool | None:
+    if metadata is not None and metadata.supports_ultrafast is not None:
+        return metadata.supports_ultrafast
     model = model.strip().lower().removeprefix("openai-codex/").removeprefix("openai_codex/")
-    return model in CODEX_ULTRAFAST_MODELS
+    return True if model in CODEX_ULTRAFAST_MODELS else None
 
 
 class ModelOptionsPayload(TypedDict):

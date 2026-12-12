@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -12,7 +13,7 @@ from openai.types.chat import ChatCompletion, ChatCompletionChunk
 
 from nanobot.providers.base import ProviderCallContext
 from nanobot.providers.openai_compat_provider import OpenAICompatProvider
-from nanobot.providers.registry import ModelAPICapabilities, find_by_name
+from nanobot.providers.registry import ModelAPICapabilities, ProviderModelSpec, find_by_name
 
 
 def _fake_chat_response(content: str = "ok") -> ChatCompletion:
@@ -985,13 +986,37 @@ async def test_astra_persistent_reasoning_wire_request(stream, opt_in):
 
 
 @pytest.mark.asyncio
+async def test_persistent_reasoning_accepts_another_capable_catalog_model():
+    model = ProviderModelSpec(id="synthetic-model", supports_persistent_reasoning=True)
+    spec = find_by_name("openai")
+    assert spec is not None
+    provider = OpenAICompatProvider(
+        spec=replace(spec, builtin_models=(*spec.builtin_models, model)), default_model=model.id,
+        model_api=ModelAPICapabilities(("responses", "chat_completions"), "responses"),
+        extra_body={"reasoning": {"experimental": {"persistent": {"deadline": "24h"}}}},
+    )
+    with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI") as factory:
+        client = factory.return_value
+        client.base_url = "https://api.openai.com/v1/"
+        client.responses.create = AsyncMock(return_value=_fake_responses_response())
+        result = await provider.chat([{"role": "user", "content": "test"}])
+        client.responses.create.assert_awaited_once()
+        body = client.responses.create.call_args.kwargs
+        assert body["model"] == model.id and body["tools"] == [{"type": "clock"}]
+        client.chat.completions.create.assert_not_called()
+    assert result.content == "ok"
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(("overrides", "error"), [
     ({"effort": "high"}, "effort"),
     ({"effort": "none"}, "effort"),
     ({"extra_effort": "low"}, "effort"),
     ({"deadline": "1h"}, "24h"),
     ({"background": True}, "foreground"),
-    ({"model": "gpt-6.2-astra"}, "gpt-6.3-astra"),
+    ({"model": "gpt-6.2-astra"}, "does not support persistent reasoning"),
+    ({"model": "other/gpt-6.3-astra"}, "does not support persistent reasoning"),
+    ({"extra": {"model": "gpt-6.2-astra"}}, "model override"),
     ({"provider": "custom"}, "direct OpenAI"),
     ({"base": "https://api.openai.com.example.test/v1"}, "direct OpenAI"),
     ({"chat_only": True}, "Responses"),
@@ -1003,7 +1028,9 @@ async def test_persistent_reasoning_rejects_incompatible_request_before_sending(
     provider = OpenAICompatProvider(
         spec=find_by_name(overrides.get("provider", "openai")), default_model="gpt-6.3-astra",
         model_api=ModelAPICapabilities() if overrides.get("chat_only") else None,
-        extra_body={"reasoning": reasoning, "background": overrides.get("background", False)},
+        extra_body={
+            "reasoning": reasoning, "background": overrides.get("background", False), **overrides.get("extra", {}),
+        },
     )
     with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI") as factory:
         client = factory.return_value
@@ -1013,6 +1040,20 @@ async def test_persistent_reasoning_rejects_incompatible_request_before_sending(
         client.responses.create.assert_not_called()
         client.chat.completions.create.assert_not_called()
     assert result.finish_reason == "error" and error in result.content
+
+
+@pytest.mark.asyncio
+async def test_unrelated_experimental_reasoning_passes_through_on_custom_provider():
+    extra = {"reasoning": {"experimental": {"vendor_option": True}}}
+    provider = OpenAICompatProvider(spec=find_by_name("custom"), default_model="custom-model", extra_body=extra)
+    with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI") as factory:
+        client = factory.return_value
+        client.chat.completions.create = AsyncMock(return_value=_fake_chat_response())
+        result = await provider.chat([{"role": "user", "content": "test"}])
+        client.chat.completions.create.assert_awaited_once()
+        assert client.chat.completions.create.call_args.kwargs["extra_body"] == extra
+        client.responses.create.assert_not_called()
+    assert result.content == "ok"
 
 
 @pytest.mark.asyncio

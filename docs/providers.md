@@ -372,7 +372,7 @@ In **Settings → Models**, add `gpt-6.3-astra` with **OpenAI** (API key), or se
 | | OpenAI API key | Codex sign-in |
 |---|---|---|
 | Fixed reasoning effort | Low, Medium, High, Xhigh, Max | Same five levels |
-| Other modes | Persistent reasoning through Responses (below) | Ultra uses Astra's delegation effort with the available nanobot tools. Persistent uses Codex's persistent request setting within the current nanobot turn. |
+| Other modes | Persistent reasoning through Responses (below) | When the Codex catalog offers Ultra or Persistent, nanobot sends the corresponding reasoning setting. These choices do not change the current turn’s tools or limits. |
 | Speed | Fast via `extraBody.service_tier: "fast"` | Use the Fast button. Turn off any inherited Ultrafast setting. |
 | Context | Up to 1,050,000 tokens including up to 128,000 output tokens; long inputs cost more | Use the account catalog's context size; don't copy the public API limit. |
 
