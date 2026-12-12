@@ -743,8 +743,9 @@ describe("SettingsView Apps catalog", () => {
       const dialog = await screen.findByRole("dialog", { name: "Xmind" });
       fireEvent.click(within(dialog).getByRole("tab", { name: "Connection" }));
       fireEvent.click(within(dialog).getByRole("switch", { name: "Use proxy" }));
-      const notice = await within(dialog).findByText(timeout ? i18n.t("settings.mcp.requestTimeout") : message);
-      expect(notice.closest('[data-toast-tone="error"]'), `status=${status}`).not.toBeNull();
+      const notice = await screen.findByRole("alert");
+      expect(notice).toHaveTextContent(timeout ? i18n.t("settings.mcp.requestTimeout") : message);
+      expect(notice.closest('body > [data-toast-viewport="catalog"] [data-toast-tone="error"]'), `status=${status}`).not.toBeNull();
       if (timeout) {
         expect(await within(dialog).findByText(i18n.t("settings.mcp.connectingLabel"), { exact: true })).toBeInTheDocument();
         await waitFor(() => expect(readsAfterSubmit).toBe(2), { timeout: 2500 });

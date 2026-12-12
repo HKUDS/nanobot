@@ -2,8 +2,10 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
-import { ToastProvider, useToast } from "@/components/ui/toast";
+import { LocalToastViewport, PersistentToast, ThreadToastViewport, ToastProvider, useToast } from "@/components/ui/toast";
 
 function ToastActions({ stack, longTitle, modal }: { stack: boolean; longTitle: boolean; modal: boolean }) {
   const { t } = useTranslation();
@@ -27,13 +29,12 @@ function ToastActions({ stack, longTitle, modal }: { stack: boolean; longTitle: 
     <div className="flex flex-wrap gap-3">
       <Button variant="outline" onClick={play}>Play timing</Button>
       {modal && <>
-        {/* The app also has a live region outside the modal; Radix then hides the toast viewport itself. */}
         <span aria-live="polite" className="sr-only" />
         <Sheet>
           <SheetTrigger asChild><Button variant="outline">Open sheet</Button></SheetTrigger>
           <SheetContent>
             <SheetTitle>Navigation sheet</SheetTitle>
-            <SheetDescription>Toast actions are not reachable while this sheet is open.</SheetDescription>
+            <SheetDescription>Toast actions stay above this sheet while keyboard focus is trapped.</SheetDescription>
           </SheetContent>
         </Sheet>
       </>}
@@ -59,9 +60,32 @@ function ArchivePreview() {
   return null;
 }
 
+function LayeringPreview() {
+  const show = useToast();
+  const [open, setOpen] = useState(false);
+  return <div className="relative flex h-screen flex-col">
+    <header className="relative z-30 -mb-12 flex h-12 items-center justify-center"><div data-testid="topbar-blocker" className="h-9 w-80 rounded-full bg-popover" /></header>
+    <div className="workbench-body relative z-0 flex flex-1">
+      {(["left", "right"] as const).map((pane) => <section key={pane} data-testid={`pane-${pane}`} className="relative flex-1 pt-16">
+        <ThreadToastViewport><PersistentToast tone="error" message={`Notice ${pane}`} /></ThreadToastViewport>
+      </section>)}
+    </div>
+    <DropdownMenu><DropdownMenuTrigger asChild><Button>Open menu</Button></DropdownMenuTrigger><DropdownMenuContent><DropdownMenuItem>Pin</DropdownMenuItem></DropdownMenuContent></DropdownMenu>
+    <Button onClick={() => setOpen(true)}>Open dialog</Button>
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogContent className="max-w-md overflow-hidden"><DialogTitle>MCP</DialogTitle><DialogDescription>Config</DialogDescription>
+        <LocalToastViewport surface="catalog"><PersistentToast tone="success" message="Dialog catalog toast" /></LocalToastViewport>
+        <Button onClick={() => show?.({ tone: "error", message: "Global error", action: { label: "Retry", run: () => {} } })}>Notify global</Button>
+      </DialogContent>
+    </Dialog>
+  </div>;
+}
+
 export function ToastFixture({ parameters }: { parameters: URLSearchParams }) {
   document.documentElement.classList.toggle("dark", parameters.has("dark"));
+  const scene = parameters.get("scene");
   return <ToastProvider>
-    {parameters.get("scene") === "archive" ? <ArchivePreview /> : <ToastActions stack={parameters.get("scene") === "stack"} longTitle={parameters.has("long-title")} modal={parameters.has("modal")} />}
+    {scene === "archive" ? <ArchivePreview /> : scene === "layering" ? <LayeringPreview />
+      : <ToastActions stack={scene === "stack"} longTitle={parameters.has("long-title")} modal={parameters.has("modal")} />}
   </ToastProvider>;
 }

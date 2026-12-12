@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogLayoutContext, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { useAutomationDeletion } from "@/components/AutomationDeletion";
-import { PersistentToast } from "@/components/ui/toast";
+import { PersistentToast, ToastViewport } from "@/components/ui/toast";
 import { imageInputPresetFromFocus, type SettingsExitGuard, type SettingsFocusTarget } from "@/components/settings/contracts";
 import { isAppsSection, isCapabilitySection, type AppsSectionKey, type SettingsSectionKey } from "@/components/settings/contracts";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -736,10 +736,7 @@ export function SettingsPage({
     <DialogLayoutContext.Provider value={dialogLayoutAnchor}>
     <div className="zen-surface-enter flex min-h-0 flex-1 flex-col overflow-hidden bg-settings-canvas">
       {showDesktopRestartToast ? (
-        <div
-          data-toast-viewport="settings-restart"
-          className="pointer-events-none fixed inset-x-3 top-[calc(0.75rem+env(safe-area-inset-top))] z-[60] mx-auto flex max-w-[min(calc(100vw-1.5rem),36rem)] flex-col items-center gap-2 [.native-host_&]:top-12"
-        >
+        <ToastViewport surface="settings-restart">
           <PersistentToast
             statusId="settings-restart-status"
             tone="success"
@@ -753,7 +750,7 @@ export function SettingsPage({
               run: () => { void restartViaSettingsSurface(); },
             }}
           />
-        </div>
+        </ToastViewport>
       ) : null}
       <Dialog open={pendingExit !== null} onOpenChange={(open) => { if (!open && !savingBeforeExit) setPendingExit(null); }}>
         <DialogContent showCloseButton={false}>
