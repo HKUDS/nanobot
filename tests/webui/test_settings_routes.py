@@ -748,9 +748,13 @@ async def test_read_queries_offload_from_event_loop_and_support_caching(
             return {"days": []}
 
         mp.setattr("nanobot.webui.settings_routes.settings_usage_payload", usage_payload)
-        req = SimpleNamespace(path="/api/settings/usage", headers=Headers())
-        resp = await _router().dispatch(None, req, req.path)
+        req = SimpleNamespace(
+            path="/api/settings/usage?details=true",
+            headers=Headers([("Accept-Encoding", "br"), ("Accept-Encoding", "gzip")]),
+        )
+        resp = await _router().dispatch(None, req, "/api/settings/usage")
         assert resp is not None and resp.status_code == 200
+        assert json.loads(resp.body) == {"days": []}
         assert usage_threads and usage_threads[0] != calling_thread
 
     # 2. Full settings query runs off the event loop.

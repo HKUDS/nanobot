@@ -260,7 +260,7 @@ class WebUISettingsRouter:
             finally:
                 _CURRENT_ACCEPT_ENCODING.reset(token)
         if path == "/api/settings/usage":
-            return await asyncio.to_thread(self._handle_settings_usage, request)
+            return await asyncio.to_thread(self._handle_settings_usage, request, accept_encoding)
 
         route = _SETTINGS_ROUTES[path]
         domain_request = SettingsRequest(
@@ -424,7 +424,7 @@ class WebUISettingsRouter:
         result = await probe_model_reply(config, dict(request.payload or {}))
         return SettingsRouteResult.success(result)
 
-    def _handle_settings_usage(self, request: WsRequest) -> Response:
+    def _handle_settings_usage(self, request: WsRequest, accept_encoding: str) -> Response:
         details = contracts.query_first(self._parse_query(request.path), "details")
         if details not in (None, "true", "false"):
             return self._error_response(400, "details must be true or false")
@@ -440,7 +440,7 @@ class WebUISettingsRouter:
                 )
         return http_json_response(
             payload,
-            accept_encoding=request.headers.get("Accept-Encoding", ""),
+            accept_encoding=accept_encoding,
             extra_headers=headers,
         )
 
