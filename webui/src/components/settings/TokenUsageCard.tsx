@@ -31,6 +31,10 @@ import {
 type Usage = NonNullable<SettingsPayload["usage"]>;
 export type UsageActivityMode = "daily" | "weekly";
 
+function showLatestWeek(viewport: HTMLDivElement | null) {
+  if (viewport) viewport.scrollLeft = viewport.scrollWidth;
+}
+
 function DailyHeatmapStage({
   grid,
   locale,
@@ -49,7 +53,7 @@ function DailyHeatmapStage({
 
   return (
     <div className="select-none" onPointerLeave={() => onHoverCell(null)}>
-      <div className="token-heatmap-viewport overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div ref={showLatestWeek} className="token-heatmap-viewport overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <div
           className="grid min-w-[440px] gap-[3px] sm:gap-[4px]"
           style={{ gridTemplateColumns: `repeat(${grid.weeks}, minmax(0, 1fr))` }}

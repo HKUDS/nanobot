@@ -45,7 +45,7 @@ export function SettingsInteractionsFixture({ parameters }: { parameters?: URLSe
       <div className="flex h-dvh flex-col">
         <output data-testid="settings-fixture-events" className="sr-only">{events.join(",")}</output>
         <SettingsView
-          initialSection="advanced"
+          initialSection={parameters.get("section") === "overview" ? "overview" : "advanced"}
           initialSettings={snapshot}
           showSidebar
           themePreference="light"
