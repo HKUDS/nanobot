@@ -241,7 +241,7 @@ describe("SessionSearchDialog", () => {
     api.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     const channel = { ...session(5), key: "telegram:123", kind: "channel" as const, channel: "telegram", chatId: "channel.dGVsZWdyYW06MTIz" };
     const hit = { chatId: "chat-2", preview: "早期审批记录", messageId: "old-answer", cursor: "older-window" };
-    api.mockResolvedValueOnce(Response.json({ matches: [hit], nextChannel: channel.chatId }))
+    api.mockResolvedValueOnce(Response.json({ matches: [hit] }))
       .mockResolvedValueOnce(Response.json({ matches: [] }));
     const select = vi.fn();
     render(<SessionSearchDialog open getToken={() => "test"} activeKey={null} loading={false}
@@ -251,7 +251,7 @@ describe("SessionSearchDialog", () => {
     fireEvent.change(input, { target: { value: "权限" } });
     await waitFor(() => expect(api).toHaveBeenCalledTimes(1));
     const [, req] = api.mock.calls[0];
-    expect(JSON.parse(String(req?.body))).toEqual({ query: "权限", chatIds: ["chat-2", channel.chatId] });
+    expect(JSON.parse(String(req?.body))).toEqual({ query: "权限", chatIds: ["chat-2"] });
     const rows = within(screen.getByTestId("session-search-scroll"));
     const [exact, partial] = rows.getAllByRole("button");
     expect(within(exact).getByText("权限", { exact: true })).toBeVisible();
@@ -271,7 +271,7 @@ describe("SessionSearchDialog", () => {
   it("shows native hits during a slow channel scan, keeps them on failure, and opens a channel hit after retry", async () => {
     const channel = { ...session(1), key: "telegram:123", kind: "channel" as const, channel: "telegram", chatId: "channel.dGVsZWdyYW06MTIz" };
     const hit = { chatId: channel.chatId, preview: "地点代号是 蓝鲸灯塔。", messageId: "middle", cursor: "at-middle", generation: "g" };
-    const nativePage = { matches: [{ ...hit, chatId: "chat-2" }], nextChannel: channel.chatId };
+    const nativePage = { matches: [{ ...hit, chatId: "chat-2" }] };
     let finish!: (value: Response) => void;
     const fetch = vi.fn<typeof globalThis.fetch>()
       .mockResolvedValueOnce(Response.json(nativePage))

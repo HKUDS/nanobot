@@ -61,6 +61,7 @@ import type {
 } from "./types";
 import { fetchWithTimeout, RequestTimeoutError } from "./http";
 import { normalizeSessionHandle } from "./session-handle";
+import { collectHistoryMatches, type HistorySearchHit, type HistorySearchPage } from "./history-search";
 import { isChannelChatAlias, isSessionKey } from "./session-identity";
 import { isSubagentTask } from "./subagent-tasks";
 
@@ -188,63 +189,16 @@ function compactMcpValues(values: Record<string, unknown>): Record<string, unkno
   return payload;
 }
 
-export interface SearchMessageTarget { messageId: string; cursor?: string; generation?: string }
-export interface HistorySearchHit extends SearchMessageTarget { chatId: string; preview: string; cursor: string }
-export const HISTORY_SEARCH_LIMIT = 100;
+export { HISTORY_SEARCH_LIMIT, type HistorySearchHit, type SearchMessageTarget } from "./history-search";
 
-function remainingSearchChannels(batch: string[], cursor: unknown): string[] {
-  if (cursor === undefined) return [];
-  const channels = batch.filter(isChannelChatAlias);
-  const next = isChannelChatAlias(cursor) ? channels.indexOf(cursor) : -1;
-  // Mixed reads scan only native chats; a channel-only read must consume a prefix.
-  if (channels.length === batch.length ? next <= 0 : next !== 0) {
-    throw new Error("Invalid history search channel cursor");
-  }
-  return channels.slice(next);
-}
-
-export async function searchSessionHistory(
+export function searchSessionHistory(
   token: string, query: string, chatIds: string[], signal: AbortSignal,
   onProgress?: (matches: readonly HistorySearchHit[]) => void,
 ) {
-  const ids = [...new Set(chatIds)];
-  const rank = new Map(ids.map((id, i) => [id, i]));
-  let matches: HistorySearchHit[] = [];
-  // Catalog aliases are unescaped ASCII but can be much longer than native IDs.
-  // Reserve 4 KiB for the query and JSON framing within the gateway's 320 KiB cap.
-  for (let start = 0; start < ids.length && matches.length < HISTORY_SEARCH_LIMIT;) {
-    let end = start;
-    let bytes = 0;
-    while (end < ids.length && end - start < 4096) {
-      const cost = ids[end].length + 3; // Quotes and a comma.
-      if (end > start && bytes + cost > 316 * 1024) break;
-      bytes += cost;
-      end++;
-    }
-    let batch = ids.slice(start, end);
-    while (batch.length) {
-      signal.throwIfAborted();
-      const page = await request<{ matches: HistorySearchHit[]; nextChannel?: string }>("/api/session-search", token, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query, chatIds: batch }), signal,
-      });
-      signal.throwIfAborted();
-      batch = remainingSearchChannels(batch, page.nextChannel);
-      if (page.matches.length) {
-        matches = [...matches, ...page.matches]
-          .sort((a, b) => rank.get(a.chatId)! - rank.get(b.chatId)!)
-          .slice(0, HISTORY_SEARCH_LIMIT);
-        onProgress?.(matches);
-      }
-      // A full native page doesn't finish the search if a newer channel is still unread.
-      if (matches.length === HISTORY_SEARCH_LIMIT) {
-        const cutoff = rank.get(matches[HISTORY_SEARCH_LIMIT - 1].chatId)!;
-        batch = batch.filter(id => rank.get(id)! < cutoff);
-      }
-    }
-    start = end;
-  }
-  return { matches };
+  return collectHistoryMatches(chatIds, signal, batch => request<HistorySearchPage>("/api/session-search", token, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ query, ...batch }), signal,
+  }), onProgress);
 }
 
 export async function fetchWorkbenchKeys(token: string): Promise<string[]> {

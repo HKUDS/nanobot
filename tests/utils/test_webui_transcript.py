@@ -100,6 +100,32 @@ def test_append_read_timestamps_schema_and_revision(history, tmp_path, monkeypat
     assert changed != first
 
 
+def test_markdown_image_examples_stay_literal_in_search_and_replay(tmp_path) -> None:
+    image = "![logo](docs-example.svg)"
+    examples = f"```markdown\n{image}\n```\n`{image}` and \\{image} beside **[docs](guide.md)**: "
+    text = examples + image
+    assert transcript_module.markdown_image_labels(text) == examples + "logo"
+
+    (tmp_path / "docs-example.svg").touch()
+    replay = transcript_module.rewrite_local_markdown_images(
+        text, workspace_path=tmp_path, sign_path=lambda _: {"url": "/api/media/logo?sig=secret"},
+    )
+    assert replay == examples + "![logo](/api/media/logo?sig=secret)"
+    assert transcript_module.markdown_image_labels(replay) == examples + "logo"
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ('![plot](/api/media/chart(v2).png?sig=secret "title") after', "plot after"),
+    ('![`v2` ![plot](inner.svg)](outer.svg)', 'v2 plot'),
+    (r"![step \[1\]](folder/a\).png?sig=secret (title))", "step [1]"),
+    ('![**map**][key]\n\n[key]: </api/media/a b.svg?sig=secret>\n  "title"', "map\n\n"),
+    ("[pic]: a.png\n[doc]: b.md\n\n![pic] ![pic][] [doc]", "[doc]: b.md\n\npic pic [doc]"),
+    ('> See ![map](\r\n> <a b.svg> "title") **here**', "> See map **here**"),
+])
+def test_markdown_image_search_keeps_only_the_visible_label(text: str, expected: str) -> None:
+    assert transcript_module.markdown_image_labels(text) == expected
+
+
 def test_stream_identity_augmentation_and_legacy_delta_folding(history, tmp_path, monkeypatch) -> None:
     monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path)
 

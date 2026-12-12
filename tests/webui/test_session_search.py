@@ -31,8 +31,8 @@ async def search_api(tmp_path, monkeypatch):
                                      runtime_model_name=None, runtime_surface='gateway', runtime_capabilities_overrides=None)
     token = gateway.tokens.issue_api_token(120)
 
-    async def post(query, ids, *, auth=True, transport=None):
-        body = json.dumps({'query': query, 'chatIds': ids}).encode()
+    async def post(query, ids, *, auth=True, transport=None, **params):
+        body = json.dumps({'query': query, 'chatIds': ids, **params}).encode()
         headers = {'Content-Type': 'application/json', 'Content-Length': str(len(body))}
         if auth:
             headers['Authorization'] = f'Bearer {token}'
@@ -94,6 +94,8 @@ async def test_cold_channel_body_search_returns_only_visible_text_and_replay_loc
     session.add_message('user', 'private injection', injected_event='subagent_result')
     session.add_message('assistant', '[Subagent X]\nTask: private task\nResult:\nPublished result\nSummarize this naturally')
     session.add_message('assistant', '![Map](/private/map.png)')
+    session.add_message('assistant', '![Chart](https://example.org/fig(1)/chart.png?key=private)')
+    session.add_message('assistant', 'Example:\n```markdown\n![logo](docs-example.svg)\n```')
     session.add_message('user', 'Please fix ![logo](diagram-v2.svg)')
     session.add_message('user', 'Latest unrelated prompt')
     manager.save(session)
@@ -102,6 +104,7 @@ async def test_cold_channel_body_search_returns_only_visible_text_and_replay_loc
     assert await post('private', [alias]) == (200, {'matches': []})
     for query, preview in [('蓝鲸灯塔', '地点代号是 蓝鲸灯塔。'), ('Opening', 'Opening prompt'),
                            ('diagram-v2.svg', 'Please fix ![logo](diagram-v2.svg)'),
+                           ('docs-example.svg', 'Example: ```markdown ![logo](docs-example.svg) ```'),
                            ('Published', '[Subagent X] Published result')]:
         status, data = await post(query, [alias])
         assert status == 200
@@ -173,6 +176,71 @@ async def test_mixed_search_delivers_native_hits_before_reading_channel_history(
         status, data = await post('target', aliases[i:])
         assert status == 200 and [m['chatId'] for m in data['matches']] == [alias]
         assert data.get('nextChannel') == (aliases[i + 1] if i + 1 < len(aliases) else None)
+
+
+async def test_channel_search_resumes_inside_a_chat_without_rereading_or_caching_partial_misses(search_api, monkeypatch):
+    manager, post = search_api
+    small, large = 'telegram:short', 'telegram:long'
+    first, second = map(channel_session_chat_id, (small, large))
+    for key in (small, large):
+        session = manager.get_or_create(key)
+        session.add_message('assistant', 'earliest needle')
+        if key == large:
+            for i in range(6):
+                session.add_message('user', f'other {i}')
+        manager.save(session)
+    original = HistoryReader.canonical_messages
+    reads = []
+
+    def record(self, **kwargs):
+        for row in original(self, **kwargs):
+            if self.key == large:
+                reads.append(row[0])
+            yield row
+
+    monkeypatch.setattr(HistoryReader, 'canonical_messages', record)
+    monkeypatch.setattr('nanobot.webui.session_search._PAGE_ROWS', 2)
+    monkeypatch.setattr('nanobot.webui.session_search._CACHE_BYTES', 1024)
+    monkeypatch.setattr('nanobot.webui.session_search._CHANNEL_SLICE_SECONDS', 0)
+    status, data = await post('needle', [second, first])
+    assert status == 200 and data['matches'] == [] and data['nextChannel'] == second
+    assert reads == [6, 5]
+    cursor = data['channelCursor']
+    assert (await post('needle', [first]))[1]['matches'][0]['chatId'] == first
+    for _ in range(3):
+        status, data = await post('needle', [second], channelCursor=cursor)
+        assert status == 200
+        if data['matches']:
+            break
+        assert data['channelCursor'] != cursor
+        cursor = data['channelCursor']
+    assert reads == list(range(6, -1, -1))
+    hit, = data['matches']
+    assert hit['preview'] == 'earliest needle' and hit['chatId'] == second
+    assert 'nextChannel' not in data
+    assert (await post('other 5', [second]))[1]['matches'][0]['preview'] == 'other 5'
+
+
+async def test_channel_search_resume_rechecks_scope_and_snapshot(search_api, monkeypatch):
+    manager, post = search_api
+    key = 'telegram:resume'
+    alias = channel_session_chat_id(key)
+    writer = SessionManager(manager.workspace)
+    session = writer.get_or_create(key)
+    session.add_message('user', 'target')
+    session.add_message('assistant', 'newer')
+    writer.save(session)
+    monkeypatch.setattr('nanobot.webui.session_search._PAGE_ROWS', 1)
+    monkeypatch.setattr('nanobot.webui.session_search._CHANNEL_SLICE_SECONDS', 0)
+    cursor = (await post('target', [alias]))[1]['channelCursor']
+    for query, ids, value in [('target', [alias], 'invalid'), ('newer', [alias], cursor),
+                              ('target', ['native'], cursor), ('target', [alias, 'native'], cursor)]:
+        assert (await post(query, ids, channelCursor=value))[0] == 400
+    session.add_message('assistant', 'new target')
+    writer.save(session)
+    assert (await post('target', [alias], channelCursor=cursor))[1]['matches'][0]['preview'] == 'new target'
+    await manager.state.update_metadata(key, {WEBUI_PRESET_DRAFT_KEY: True})
+    assert await post('target', [alias], channelCursor=cursor) == (200, {'matches': []})
 
 
 async def test_channel_body_cache_tracks_canonical_edits_and_session_lifetime(search_api):
@@ -314,7 +382,7 @@ async def test_stop_worker_before_releasing_admission(search_api, monkeypatch, s
     transport = Mock()
     transport.is_closing.return_value = False
 
-    def find(self, query, stopped, histories):
+    def find(self, query, stopped, histories, *, resume):
         started.set()
         assert stopped.wait(3), 'orphaned search worker'
         drained.set()

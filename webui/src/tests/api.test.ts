@@ -125,19 +125,52 @@ describe("webui API helpers", () => {
     const [first, second, last] = ["channel.z", "channel.a", "channel.m"];
     const ids = [first, native[0], second, ...native.slice(1, 98), last, ...native.slice(98)];
     const fetch = vi.fn<typeof globalThis.fetch>()
-      .mockResolvedValueOnce(Response.json({ matches: native.map(chatId => ({ chatId })), nextChannel: first }))
+      .mockResolvedValueOnce(Response.json({ matches: native.map(chatId => ({ chatId })) }))
       .mockResolvedValueOnce(Response.json({ matches: [{ chatId: first }], nextChannel: second }))
       .mockResolvedValueOnce(Response.json({ matches: [{ chatId: second }], nextChannel: last }));
     vi.stubGlobal("fetch", fetch);
     const { matches } = await searchSessionHistory("token", "body", ids, new AbortController().signal);
     expect(fetch.mock.calls.map(([, req]) => JSON.parse(String(req?.body)).chatIds)).toEqual([
-      ids, [first, second, last], [second, last],
+      native, [first, second, last], [second, last],
     ]);
     expect(matches.map(m => m.chatId)).toEqual(ids.slice(0, 100));
   });
 
+  it("publishes native hits beyond a full channel batch even when the channel read fails", async () => {
+    const channels = Array.from({ length: 4096 }, (_, i) => `channel.room${i}`);
+    const publish = vi.fn();
+    const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async (_, init) => {
+      const { chatIds } = JSON.parse(String(init?.body));
+      if (chatIds.some((id: string) => id.startsWith("channel."))) return new Response("Channel failed", { status: 503 });
+      return Response.json({ matches: [{ chatId: "native" }] });
+    });
+    vi.stubGlobal("fetch", fetch);
+    await expect(searchSessionHistory("token", "body", [...channels, "native"], new AbortController().signal, publish))
+      .rejects.toThrow("Channel failed");
+    expect(publish).toHaveBeenCalledWith([{ chatId: "native" }]);
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body)).chatIds).toEqual(["native"]);
+  });
+
+  it("yields a long channel to later chats and resumes it alone without changing result rank", async () => {
+    const [first, long, last] = ["channel.a", "channel.b", "channel.c"];
+    const fetch = vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(Response.json({ matches: [{ chatId: first }], nextChannel: long, channelCursor: "page1" }))
+      .mockResolvedValueOnce(Response.json({ matches: [{ chatId: last }] }))
+      .mockResolvedValueOnce(Response.json({ matches: [], nextChannel: long, channelCursor: "page2" }))
+      .mockResolvedValueOnce(Response.json({ matches: [{ chatId: long }] }));
+    vi.stubGlobal("fetch", fetch);
+    const progress: string[][] = [];
+    const ids = [first, long, last];
+    await searchSessionHistory("token", "body", ids, new AbortController().signal, hits => progress.push(hits.map(h => h.chatId)));
+    expect(progress).toEqual([[first], [first, last], ids]);
+    expect(fetch.mock.calls.map(([, req]) => JSON.parse(String(req?.body)))).toEqual([
+      { query: "body", chatIds: ids }, { query: "body", chatIds: [last] },
+      { query: "body", chatIds: [long], channelCursor: "page1" }, { query: "body", chatIds: [long], channelCursor: "page2" },
+    ]);
+  });
+
   it.each([
-    [["chat", "channel.a", "channel.b"], "channel.b"], // Mixed reads must start with the first alias.
+    [["chat", "channel.a", "channel.b"], "channel.b"], // Native-only reads cannot yield channel cursors.
     [["channel.a", "channel.b"], "channel.a"], // Channel-only reads must advance.
     [["channel.a"], "channel.other"],
     [["channel.a", "chat"], "chat"],
@@ -148,6 +181,13 @@ describe("webui API helpers", () => {
     vi.stubGlobal("fetch", fetch);
     await expect(searchSessionHistory("token", "body", [...ids], new AbortController().signal)).rejects.toThrow(/cursor/i);
     expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("stops if a channel page repeats its checkpoint", async () => {
+    const read = vi.fn(async () => Response.json({ matches: [], nextChannel: "channel.a", channelCursor: "same" }));
+    vi.stubGlobal("fetch", read);
+    await expect(searchSessionHistory("token", "body", ["channel.a"], new AbortController().signal)).rejects.toThrow(/cursor/i);
+    expect(read).toHaveBeenCalledTimes(2);
   });
 
   it("splits longer channel aliases by request size without dropping or reordering them", async () => {

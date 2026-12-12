@@ -45,6 +45,7 @@ from nanobot.webui.history import (
     record_from_fact,
     turn_record_page,
 )
+from nanobot.webui.markdown_images import project_markdown_images
 from nanobot.webui.metadata import WEBUI_MESSAGE_SOURCE_METADATA_KEY, WEBUI_TURN_METADATA_KEY
 from nanobot.webui.outbound_wire import project_tool_events
 from nanobot.webui.session_identity import webui_session_key
@@ -83,9 +84,6 @@ _MAX_TRANSCRIPT_PAGE_RECORDS = 4_000
 _MAX_TRANSCRIPT_PAGE_BYTES = 20 * 1024 * 1024
 _MAX_INLINE_TRACE_DETAIL_BYTES = 32 * 1024
 _WEBUI_TURN_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
-_MARKDOWN_LOCAL_IMAGE_RE = re.compile(
-    r"!\[([^\]]*)\]\((<[^>]+>|[^)\s]+)(\s+(?:\"[^\"]*\"|'[^']*'))?\)"
-)
 _INLINE_MARKDOWN_IMAGE_EXTS: frozenset[str] = frozenset({
     ".png",
     ".jpg",
@@ -148,8 +146,8 @@ def _sanitize_turn_usage(value: object) -> dict[str, int] | None:
 
 
 def markdown_image_labels(text: str) -> str:
-    """Keep inline image labels, not destinations that may be local paths or signed media URLs."""
-    return _MARKDOWN_LOCAL_IMAGE_RE.sub(r"\1", text) if "![" in text else text
+    """Keep image labels, not destinations that may be local paths or signed media URLs."""
+    return project_markdown_images(text)
 
 
 def rewrite_local_markdown_images(
@@ -159,13 +157,8 @@ def rewrite_local_markdown_images(
     sign_path: Callable[[Path], Mapping[str, Any] | None],
 ) -> str:
     """Rewrite markdown media paths inside the workspace to signed WebUI media URLs."""
-    if "![" not in text:
-        return text
-
     def resolve_url(raw_url: str) -> str | None:
         url = raw_url.strip()
-        if url.startswith("<") and url.endswith(">"):
-            url = url[1:-1].strip()
         if not url or url.startswith(("/api/media/", "#")):
             return None
         parsed = urlparse(url)
@@ -187,14 +180,7 @@ def rewrite_local_markdown_images(
         signed = sign_path(resolved)
         return str(signed.get("url")) if signed and signed.get("url") else None
 
-    def replace(match: re.Match[str]) -> str:
-        signed_url = resolve_url(match.group(2))
-        if not signed_url:
-            return match.group(0)
-        title = match.group(3) or ""
-        return f"![{match.group(1)}]({signed_url}{title})"
-
-    return _MARKDOWN_LOCAL_IMAGE_RE.sub(replace, text)
+    return project_markdown_images(text, resolve_url=resolve_url)
 
 
 def _media_kind_from_name(name: str) -> str:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import secrets
 import threading
 from collections import OrderedDict
 from collections.abc import Iterator
@@ -60,7 +61,13 @@ _PAGE_BYTES = 256 * 1024
 _CACHE_BYTES = 32 * 1024 * 1024
 _NEWEST = (2**63 - 1, 0)
 _Position = tuple[int, int]
-_PageKey = tuple[str, tuple[str, int], _Position]
+_Revision = tuple[str, int]
+_PageKey = tuple[str, _Revision, _Position]
+
+
+class _Checkpoint(NamedTuple):
+    revision: _Revision
+    before: _Position
 
 
 class _Body(NamedTuple):
@@ -180,14 +187,31 @@ class MessageBodyIndex:
 
     def __init__(self) -> None:
         self.pages: OrderedDict[_PageKey, _Page] = OrderedDict()
-        self.filters: OrderedDict[tuple[str, tuple[str, int]], bytes] = OrderedDict()
+        self.filters: OrderedDict[tuple[str, _Revision], bytes] = OrderedDict()
         # Per chat, remember where its latest literal first occurred, even if its pages are evicted.
-        self.starts: OrderedDict[str, tuple[tuple[str, int], str, _Position | None]] = OrderedDict()
+        self.starts: OrderedDict[str, tuple[_Revision, str, _Position | None]] = OrderedDict()
+        # The client must not be able to invent a skipped prefix and poison a complete miss.
+        self._checkpoints: OrderedDict[tuple[str, str, str], _Checkpoint] = OrderedDict()
         self.under_pressure = False
         self.weight = 0
         self.lock = threading.Lock()
 
-    def _page(self, history: HistoryReader, chat_id: str, revision: tuple[str, int], before: _Position,
+    def _pause(self, key: str, query: str, checkpoint: _Checkpoint) -> str:
+        token = secrets.token_urlsafe(18)
+        with self.lock:
+            self._checkpoints[key, query, token] = checkpoint
+            if len(self._checkpoints) > _MAX_CHATS:
+                self._checkpoints.popitem(last=False)
+        return token
+
+    def checkpoint(self, key: str, query: str, token: str) -> _Checkpoint:
+        with self.lock:
+            checkpoint = self._checkpoints.get((key, query, token))
+        if checkpoint is None:
+            raise ValueError('invalid search cursor')
+        return checkpoint
+
+    def _page(self, history: HistoryReader, chat_id: str, revision: _Revision, before: _Position,
               stopped: threading.Event) -> _Page:
         key = history.key, revision, before
         with self.lock:
@@ -205,7 +229,8 @@ class MessageBodyIndex:
                         self.weight -= self.pages.popitem(last=False)[1].weight
         return page
 
-    def find(self, query: str, stopped: threading.Event, histories: Iterator[HistoryReader]) -> dict[str, object]:
+    def find(self, query: str, stopped: threading.Event, histories: Iterator[HistoryReader], *,
+             resume: _Checkpoint | None = None) -> dict[str, object]:
         matches: list[dict[str, str]] = []
         slice_end: float | None = None
         bits = {hash(query[i:i + 3]) % (8 * _FILTER_BYTES) for i in range(len(query) - 2)}
@@ -231,6 +256,9 @@ class MessageBodyIndex:
                     self.filters.move_to_end(filter_key)
                 start = self.starts.get(history.key)
                 before = start[2] if start and start[0] == revision and start[1] in query else _NEWEST
+                # Reauthorize on every read. A rewrite invalidates both the skip and replay indices.
+                if resume is not None and resume.revision == revision:
+                    before = resume.before
                 # Only a scan from the beginning can build a complete rejection filter.
                 build = self.under_pressure and bloom is None and before == _NEWEST
             if before is None:
@@ -262,6 +290,10 @@ class MessageBodyIndex:
                     if builder is not None and not builder.add(page):
                         builder = None
                     before = page.before
+                    if before is not None and slice_end is not None and monotonic() >= slice_end:
+                        # Return before publishing a partial trigram filter or a false complete miss.
+                        token = self._pause(history.key, query, _Checkpoint(revision, before))
+                        return {'matches': matches, 'nextChannel': chat_id, 'channelCursor': token}
                     continue
                 break
             else:
@@ -319,8 +351,15 @@ class SessionSearchHTTP:
                     else:
                         raise web.HTTPBadRequest()
                 stopped = threading.Event()
+                literal = query.strip().lower()
+                resume = None
+                if 'channelCursor' in params:
+                    token = params['channelCursor']
+                    if native_keys or len(channel_keys) != 1 or not isinstance(token, str):
+                        raise web.HTTPBadRequest()
+                    resume = self.index.checkpoint(channel_keys[0], literal, token)
                 task = asyncio.create_task(self.sessions.state.project_webui_histories(
-                    list(dict.fromkeys(native_keys or channel_keys)), partial(self.index.find, query.strip().lower(), stopped),
+                    list(dict.fromkeys(native_keys or channel_keys)), partial(self.index.find, literal, stopped, resume=resume),
                     key_patterns=(WEBUI_SESSION_STORAGE_PREFIX + '*',) if native_keys else session_catalog_key_patterns(),
                     listed=partial(is_listed_webui_session, self.sessions), cancelled=stopped))
                 try:
