@@ -149,8 +149,17 @@ test("tooltips honor hover delay and focus, and settings form rows highlight onl
 
       const presetNameInput = dialog.getByRole("textbox", { name: "Preset name" });
       const presetNameRow = dialog.locator(".settings-row").filter({ has: page.getByRole("textbox", { name: "Preset name" }) });
-      await presetNameInput.focus();
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      const idleShadow = await presetNameInput.evaluate(input => getComputedStyle(input).boxShadow);
+      await presetNameInput.click();
+      await expect(presetNameInput).toBeFocused();
+      await expect(presetNameInput).not.toHaveCSS("box-shadow", idleShadow);
+      await expect(presetNameInput).not.toHaveCSS("box-shadow", /0px 0px 0px [1-9]\d*px inset/);
       await expect(presetNameRow).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Shift+Tab");
+      await expect(presetNameInput).toBeFocused();
+      await expect(presetNameInput).toHaveCSS("box-shadow", /0px 0px 0px 1px inset/);
 
       const modelRow = dialog.locator(".settings-row").filter({ hasText: "Model" }).first();
       await modelRow.hover();

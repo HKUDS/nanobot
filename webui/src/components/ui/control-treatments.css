@@ -18,6 +18,27 @@
     box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
   }
 
+  .glass-field:focus-visible {
+    outline: none;
+    --liquid-glass-control-bg: rgb(255 255 255 / 0.98);
+    --liquid-glass-control-shadow: 0 4px 14px -4px rgb(15 23 42 / 0.21), 0 1px 4px rgb(15 23 42 / 0.09);
+    --tw-ring-color: hsl(var(--ring) / 0.58);
+  }
+
+  :where(.dark) .glass-field:focus-visible {
+    --liquid-glass-control-bg: rgb(90 90 90 / 0.86);
+    --liquid-glass-control-shadow: 0 4px 14px -4px rgb(0 0 0 / 0.48), 0 1px 4px rgb(0 0 0 / 0.24);
+    --tw-ring-color: hsl(var(--ring) / 0.7);
+  }
+
+  :where(:root:not([data-focus-modality="pointer"])) .glass-field:focus-visible {
+    @apply ring-1 ring-inset;
+  }
+
+  @media (prefers-contrast: more) {
+    .glass-field:focus-visible { outline: 2px solid Highlight; }
+  }
+
   @media (hover: hover) {
     :is(.quiet-control, .icon-action, .glass-item, .settings-hover):hover:not(
       :disabled, [aria-disabled="true"], [data-disabled], .liquid-glass-capsule
