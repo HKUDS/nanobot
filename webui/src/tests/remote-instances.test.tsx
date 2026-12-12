@@ -124,6 +124,24 @@ function prepareReturn() {
 }
 
 describe("remote instance UX", () => {
+  it("offers hosted WebUIs as independent links without local SSH controls", async () => {
+    mocks.read.mockResolvedValue({ available: false, profiles: [], host_links: {
+      [window.location.origin]: "Build server",
+      "https://review.example.test": "Review server",
+    } });
+    view();
+    const switcher = await screen.findByRole("button", { name: i18n.t("remote.switchHost") });
+    expect(switcher.querySelector("[data-sidebar-host-label]")).toHaveTextContent("Build server");
+    fireEvent.pointerDown(switcher, { button: 0, ctrlKey: false });
+    expect(await screen.findByRole("menuitem", { current: true })).toHaveTextContent("Build server");
+    const link = await screen.findByRole("menuitem", { name: "Review server review.example.test" });
+    expect(link.tagName).toBe("A");
+    expect(link).toHaveAttribute("href", "https://review.example.test");
+    expect(link).toHaveAttribute("rel", "noreferrer");
+    expect(screen.queryByRole("menuitem", { name: i18n.t("remote.manageConnections") })).not.toBeInTheDocument();
+    expect(mocks.request).not.toHaveBeenCalled();
+  });
+
   it("explains checked and unchecked compatibility states without updating either machine", async () => {
     for (const status of ["compatible", "unknown", "update_host", "update_client"] as const) {
       await resetScenario();

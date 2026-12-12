@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ComposerDraftStore, clearStoredComposerDrafts, type ComposerDraft } from "@/lib/composer-draft";
+import { ComposerDraftStore, clearStoredComposerDrafts, hasBrowserFiles, type ComposerDraft } from "@/lib/composer-draft";
 
 const key = "websocket:draft-storage-test";
 const storageKey = `nanobot.composer-draft.v1.${key}`;
@@ -42,7 +42,10 @@ describe("composer draft storage", () => {
     mixedStore.set(key, mixed, true);
     mixedStore.set(key, { ...mixed, attachments: [...mixed.attachments] }, true);
     expect(mixedStore.get(key)).toBe(mixed);
-    expect(new ComposerDraftStore().get(key, true)?.attachments).toEqual([first, last]);
+    expect(hasBrowserFiles(mixedStore)).toBe(true);
+    const restored = new ComposerDraftStore();
+    expect(restored.get(key, true)?.attachments).toEqual([first, last]);
+    expect(hasBrowserFiles(restored)).toBe(false);
     const reordered = { ...mixed, attachments: [last, draft.attachments[0], first] };
     mixedStore.set(key, reordered, true);
     expect(mixedStore.get(key)).toBe(reordered);

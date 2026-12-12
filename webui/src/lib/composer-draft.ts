@@ -57,6 +57,13 @@ export function clearStoredComposerDrafts(): void {
   } catch { /* Storage is optional. */ }
 }
 
+export function hasBrowserFiles(drafts: ReadonlyMap<string, ComposerDraft>): boolean {
+  for (const draft of drafts.values()) {
+    if (draft.attachments.some(file => !isLocalAttachment(file))) return true;
+  }
+  return false;
+}
+
 export class ComposerDraftStore extends Map<string, ComposerDraft> {
   // Last persisted value read or written by this tab; other tabs share localStorage, not this map.
   private readonly saved = new Map<string, string>();
