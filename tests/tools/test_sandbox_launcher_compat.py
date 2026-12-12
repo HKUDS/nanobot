@@ -68,6 +68,156 @@ async def test_sandbox_settings_validation_and_non_launching_states(tmp_path, mo
     assert sandbox_settings_status(ExecToolConfig(sandbox="bwrap"), tmp_path / "other")["revision"] != before
 
 
+def test_resolve_sandbox_launcher_rejects_symlinks_in_writable_or_nonroot_ancestors(monkeypatch):
+    import stat as stat_mod
+    from pathlib import PurePosixPath
+
+    import nanobot.security.sandbox_launcher as launcher_mod
+
+    # Simulate a POSIX filesystem where:
+    # - / -> root 0o755
+    # - /usr, /usr/bin -> root 0o755
+    # - /usr/bin/bwrap -> root 0o755 regular executable
+    # - /bin -> symlink to /usr/bin (root-owned, mode 0o777, legitimate system symlink!)
+    # - /home, /home/ws -> uid 1000, mode 0o755 (agent-writable workspace)
+    # - /home/ws/bwrap -> symlink to /usr/bin/bwrap
+    # - /home/ws/sysbin -> symlink to /usr/bin
+    entries = {
+        "/": SimpleNamespace(st_mode=stat_mod.S_IFDIR | 0o755, st_uid=0),
+        "/usr": SimpleNamespace(st_mode=stat_mod.S_IFDIR | 0o755, st_uid=0),
+        "/usr/bin": SimpleNamespace(st_mode=stat_mod.S_IFDIR | 0o755, st_uid=0),
+        "/usr/bin/bwrap": SimpleNamespace(st_mode=stat_mod.S_IFREG | 0o755, st_uid=0),
+        "/bin": SimpleNamespace(st_mode=stat_mod.S_IFLNK | 0o777, st_uid=0),
+        "/home": SimpleNamespace(st_mode=stat_mod.S_IFDIR | 0o755, st_uid=0),
+        "/home/ws": SimpleNamespace(st_mode=stat_mod.S_IFDIR | 0o755, st_uid=1000),
+        "/home/ws/bwrap": SimpleNamespace(st_mode=stat_mod.S_IFLNK | 0o777, st_uid=1000),
+        "/home/ws/sysbin": SimpleNamespace(st_mode=stat_mod.S_IFLNK | 0o777, st_uid=1000),
+    }
+    links = {
+        "/bin": "/usr/bin",
+        "/home/ws/bwrap": "/usr/bin/bwrap",
+        "/home/ws/sysbin": "/usr/bin",
+    }
+
+    def _resolve_str(raw: str) -> str:
+        cur = PurePosixPath(raw)
+        out = PurePosixPath("/")
+        parts = list(cur.parts[1:])
+        while parts:
+            part = parts.pop(0)
+            if not part or part == ".":
+                continue
+            if part == "..":
+                out = out.parent
+                continue
+            nxt = out / part
+            key = str(nxt)
+            if key in links:
+                target = PurePosixPath(links[key])
+                if target.is_absolute():
+                    out = PurePosixPath("/")
+                    parts = [*target.parts[1:], *parts]
+                else:
+                    parts = [*target.parts, *parts]
+            else:
+                out = nxt
+        if str(out) not in entries:
+            raise FileNotFoundError(raw)
+        return str(out)
+
+    class FakePosixPath:
+        def __init__(self, raw: str | PurePosixPath) -> None:
+            self._p = PurePosixPath(str(raw))
+
+        def __str__(self) -> str:
+            return str(self._p)
+
+        def __fspath__(self) -> str:
+            return str(self._p)
+
+        def __eq__(self, other: object) -> bool:
+            return isinstance(other, FakePosixPath) and self._p == other._p
+
+        def __hash__(self) -> int:
+            return hash(self._p)
+
+        def __truediv__(self, other: str) -> "FakePosixPath":
+            return FakePosixPath(self._p / other)
+
+        @property
+        def anchor(self) -> str:
+            return self._p.anchor
+
+        @property
+        def parts(self) -> tuple[str, ...]:
+            return self._p.parts
+
+        @property
+        def parent(self) -> "FakePosixPath":
+            return FakePosixPath(self._p.parent)
+
+        @property
+        def parents(self) -> tuple["FakePosixPath", ...]:
+            return tuple(FakePosixPath(p) for p in self._p.parents)
+
+        def is_absolute(self) -> bool:
+            return self._p.is_absolute()
+
+        def expanduser(self) -> "FakePosixPath":
+            return self
+
+        def is_relative_to(self, other: "FakePosixPath") -> bool:
+            return self._p.is_relative_to(other._p)
+
+        def resolve(self, strict: bool = False) -> "FakePosixPath":
+            return FakePosixPath(_resolve_str(str(self._p)))
+
+        def lstat(self):
+            key = str(self._p)
+            if key not in entries:
+                raise FileNotFoundError(key)
+            return entries[key]
+
+        def stat(self):
+            return entries[_resolve_str(str(self._p))]
+
+    fake_os = SimpleNamespace(
+        name="posix",
+        X_OK=os.X_OK,
+        W_OK=os.W_OK,
+        defpath="/bin:/usr/bin",
+        geteuid=lambda: 1000,
+        readlink=lambda p: links[str(p)],
+        access=lambda p, mode: (
+            True if mode == os.X_OK and str(p) == "/usr/bin/bwrap"
+            else str(p).startswith("/home/ws")
+        ),
+        path=SimpleNamespace(
+            expandvars=lambda s: s,
+            abspath=lambda p: str(PurePosixPath(str(p))),
+        ),
+    )
+
+    with monkeypatch.context() as mp:
+        mp.setattr(launcher_mod, "os", fake_os)
+        mp.setattr(launcher_mod, "Path", FakePosixPath)
+
+        # Legitimate root-owned system symlink /bin/bwrap -> /usr/bin/bwrap is accepted
+        assert resolve_sandbox_launcher("bwrap", "/bin/bwrap", writable_roots=(FakePosixPath("/home/ws"),)) == "/usr/bin/bwrap"
+
+        # Symlink in agent-writable workspace pointing to root binary is rejected
+        with pytest.raises(SandboxLauncherError, match="agent_writable|unprotected_installation"):
+            resolve_sandbox_launcher("bwrap", "/home/ws/bwrap", writable_roots=(FakePosixPath("/home/ws"),))
+
+        # Symlinked directory in agent-writable workspace pointing to /usr/bin is rejected
+        with pytest.raises(SandboxLauncherError, match="agent_writable|unprotected_installation"):
+            resolve_sandbox_launcher("bwrap", "/home/ws/sysbin/bwrap", writable_roots=(FakePosixPath("/home/ws"),))
+
+        # Even without writable_roots, non-root-owned symlink / directory is rejected
+        with pytest.raises(SandboxLauncherError, match="unprotected_installation"):
+            resolve_sandbox_launcher("bwrap", "/home/ws/bwrap")
+
+
 @pytest.mark.asyncio
 @pytest.mark.skipif(os.name != "posix", reason="requires Unix launcher preparation and permissions")
 async def test_posix_launcher_resolution_and_rejection(tmp_path, monkeypatch):
@@ -133,6 +283,20 @@ async def test_posix_launcher_resolution_and_rejection(tmp_path, monkeypatch):
         mp.setenv("SANDBOX_TEST_BIND", str(root_launcher.parent))
         with pytest.raises(SandboxLauncherError, match="agent_writable"):
             resolve_sandbox_launcher("bwrap", str(root_launcher), writable_roots=(Path("$SANDBOX_TEST_BIND"),))
+
+    # Symlink or symlinked ancestor inside agent-writable directory pointing to root binary is rejected
+    sym_case = tmp_path / "symlink_launcher"
+    sym_ws = sym_case / "workspace"
+    sym_ws.mkdir(parents=True)
+    root_sh = Path("/bin/sh").resolve()
+    direct_link = sym_ws / "bwrap"
+    direct_link.symlink_to(root_sh)
+    dir_link = sym_ws / "sysbin"
+    dir_link.symlink_to(root_sh.parent, target_is_directory=True)
+    with pytest.raises(SandboxLauncherError, match="agent_writable|unprotected_installation"):
+        resolve_sandbox_launcher("bwrap", str(direct_link), writable_roots=(sym_ws,))
+    with pytest.raises(SandboxLauncherError, match="agent_writable|unprotected_installation"):
+        resolve_sandbox_launcher("bwrap", str(dir_link / root_sh.name), writable_roots=(sym_ws,))
 
     # Custom launcher requires an existing absolute file
     for path, reason in (

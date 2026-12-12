@@ -8,7 +8,12 @@ from typing import Literal, NamedTuple
 from loguru import logger
 
 from nanobot.agent.skill_metadata import parse_skill_metadata, valid_skill_metadata
-from nanobot.security.workspace_policy import is_path_within
+from nanobot.security import workspace_policy
+from nanobot.security.workspace_policy import (
+    WorkspaceBoundaryError,
+    is_path_within,
+    require_link_free_within,
+)
 
 
 class SkillCandidate(NamedTuple):
@@ -34,6 +39,7 @@ class SkillSource:
             return
 
         standard = self.key in {"project", "shared"}
+        confined = self.key in {"project", "workspace", "shared"}
         try:
             children = sorted(self.root.iterdir())
         except (FileNotFoundError, NotADirectoryError):
@@ -48,30 +54,46 @@ class SkillSource:
             try:
                 if not path.is_file():
                     continue
+                if confined:
+                    require_link_free_within(path, self.root, allow_missing=False)
+                    target = path.resolve(strict=True)
+                    if not is_path_within(target, self.root):
+                        logger.warning("Ignoring skill outside {}: {}", self.root, path)
+                        continue
                 if not standard:
                     yield SkillCandidate(package.name, path)
                     continue
-                target = path.resolve(strict=True)
-                if not is_path_within(target, self.root):
-                    logger.warning("Ignoring skill outside {}: {}", self.root, path)
-                    continue
-                content = target.read_text(encoding="utf-8")
+                content = workspace_policy.read_confined_text(path, self.root)
                 metadata = parse_skill_metadata(content)
                 if metadata is None or not valid_skill_metadata(metadata, package.name):
                     logger.warning("Ignoring skill with invalid name or description: {}", path)
                     continue
                 yield SkillCandidate(package.name, path, content, metadata)
+            except WorkspaceBoundaryError:
+                logger.warning("Ignoring skill outside {}: {}", self.root, path)
             except (OSError, UnicodeError, RuntimeError) as exc:
                 logger.warning("Cannot load skill {}: {}", path, exc)
+
+
+def _is_confined_subdir(subdir: Path, root: Path) -> bool:
+    if not is_path_within(subdir, root):
+        return False
+    try:
+        require_link_free_within(subdir, root, allow_missing=True)
+    except WorkspaceBoundaryError:
+        return False
+    return True
 
 
 def ordered_sources(
     project: Path, workspace: Path, shared: Path, builtin: Path, *, installed_only: bool,
 ) -> Iterator[SkillSource]:
     project_skills = project / ".agents" / "skills"
-    if not installed_only and is_path_within(project_skills, project):
+    if not installed_only and _is_confined_subdir(project_skills, project):
         yield SkillSource("project", "Project skills", project_skills)
-    yield SkillSource("workspace", "Workspace skills", workspace / "skills")
+    workspace_skills = workspace / "skills"
+    if _is_confined_subdir(workspace_skills, workspace):
+        yield SkillSource("workspace", "Workspace skills", workspace_skills)
     if not installed_only:
         yield SkillSource("shared", "Shared skills", shared)
     yield SkillSource("plugin", "Agent Plugin skills", workspace / "plugins")

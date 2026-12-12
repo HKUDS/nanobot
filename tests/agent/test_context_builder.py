@@ -456,3 +456,73 @@ class TestBuildMessages:
         user_msg = media_msgs[-1]["content"]
         assert isinstance(user_msg, list)
         assert any(b.get("type") == "image_url" for b in user_msg)
+
+
+class TestBootstrapAndPromptSymlinkContainment:
+    def test_linked_memory_and_prompt_dirs_are_ignored(self, tmp_path):
+        import os
+        import shutil
+        import subprocess
+
+        from nanobot.utils.workspace_prompts import load_workspace_prompt_override
+
+        workspace = _subdir(tmp_path, "workspace")
+        outside = _subdir(tmp_path, "outside")
+        (outside / "MEMORY.md").write_text("SECRET_MEMORY_LEAK", encoding="utf-8")
+        (outside / "dream.md").write_text("SECRET_PROMPT_LEAK", encoding="utf-8")
+
+        builder = _builder(workspace)
+        shutil.rmtree(workspace / "memory")
+        mem_link = workspace / "memory"
+        prompts_link = workspace / "prompts"
+        for link in (mem_link, prompts_link):
+            if os.name == "nt":
+                result = subprocess.run(
+                    ["cmd", "/c", "mklink", "/J", str(link), str(outside)],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if result.returncode != 0:
+                    pytest.skip(result.stderr or result.stdout)
+            else:
+                try:
+                    link.symlink_to(outside, target_is_directory=True)
+                except OSError as exc:
+                    pytest.skip(f"symlink unavailable: {exc}")
+
+        try:
+            prompt = builder.build_system_prompt()
+            assert "SECRET_MEMORY_LEAK" not in prompt
+            override, _ = load_workspace_prompt_override(workspace / "prompts" / "dream.md")
+            assert override is None
+        finally:
+            for link in (mem_link, prompts_link):
+                if os.name == "nt":
+                    link.rmdir()
+                else:
+                    link.unlink()
+
+    def test_file_symlinks_in_bootstrap_memory_and_prompts_are_ignored(self, tmp_path):
+        from nanobot.utils.workspace_prompts import load_workspace_prompt_override
+
+        workspace = _subdir(tmp_path, "workspace")
+        project = _subdir(tmp_path, "project")
+        outside = _subdir(tmp_path, "outside")
+        secret = outside / "secret.txt"
+        secret.write_text("SECRET_HOST_CONTENT", encoding="utf-8")
+        builder = _builder(workspace)
+        (workspace / "prompts").mkdir()
+        try:
+            (project / "AGENTS.md").symlink_to(secret)
+            (workspace / "SOUL.md").symlink_to(secret)
+            (workspace / "USER.md").symlink_to(secret)
+            (workspace / "memory" / "MEMORY.md").symlink_to(secret)
+            (workspace / "prompts" / "dream.md").symlink_to(secret)
+        except OSError as exc:
+            pytest.skip(f"file symlink unavailable: {exc}")
+
+        prompt = builder.build_system_prompt(workspace=project)
+        assert "SECRET_HOST_CONTENT" not in prompt
+        override, _ = load_workspace_prompt_override(workspace / "prompts" / "dream.md")
+        assert override is None

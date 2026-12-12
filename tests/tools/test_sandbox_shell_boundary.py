@@ -1,14 +1,13 @@
 """Native isolation at the public exec boundary, using synthetic canaries only."""
 
 import os
-import re
 import shlex
 import shutil
 import sys
 
 import pytest
 
-from nanobot.agent.tools.exec_session import ExecSessionManager, ExecSessionTool
+from nanobot.agent.tools.exec_session import ExecSessionManager
 from nanobot.agent.tools.shell import ExecTool
 
 BACKEND = "seatbelt" if sys.platform == "darwin" else "bwrap"
@@ -49,19 +48,13 @@ async def test_selected_shell_runs_inside_sandbox(tmp_path, monkeypatch, session
             command="printf legitimate", shell=str(shell), timeout=5,
             yield_time_ms=0 if session else None,
         )
-        match = re.search(r"session_id:\s*([0-9a-f]+)", result)
-        if match:
-            final = await ExecSessionTool(manager=manager).execute(
-                session_id=match.group(1), until_exit=True, timeout_ms=5000,
-            )
-            result = f"{result}\n{final}"
     finally:
         await manager.close_all()
-    assert "Exit code: 0" in result, result
-    assert "shell-ran" in result, result
+    assert result.startswith("Error: untrusted shell path"), result
+    assert "shell-ran" not in result
     assert "unchanged" not in result
     assert outside.read_text() == "unchanged"
-    assert (workspace / "inside-canary").read_text() == "contained"
+    assert not (workspace / "inside-canary").exists()
 
 
 async def test_sandboxed_shell_preserves_ordinary_bash_commands(tmp_path, monkeypatch):

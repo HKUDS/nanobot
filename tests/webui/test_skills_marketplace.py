@@ -494,3 +494,116 @@ async def test_install_marketplace_skill_rejects_symlinked_skills_root(
 
     assert exc_info.value.status == 403
     assert list(outside.iterdir()) == []
+
+
+def test_skillhub_archive_validation_rejects_non_deflated_codecs_and_mismatched_stored_size(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import struct
+
+    from nanobot.webui import skills_marketplace as marketplace_mod
+    from nanobot.webui.skills_marketplace import (
+        _extract_skillhub_archive,
+        _validate_skillhub_archive,
+    )
+
+    def _spoof_file_size(raw_zip: bytes, target_name: bytes, spoofed_size: int) -> bytes:
+        data = bytearray(raw_zip)
+        # Patch local file header (PK\x03\x04) uncompressed size at offset +22
+        lidx = 0
+        while True:
+            pos = data.find(b"PK\x03\x04", lidx)
+            if pos == -1:
+                break
+            name_len = struct.unpack_from("<H", data, pos + 26)[0]
+            name = bytes(data[pos + 30 : pos + 30 + name_len])
+            if name == target_name:
+                struct.pack_into("<I", data, pos + 22, spoofed_size)
+            lidx = pos + 4
+        # Patch central directory header (PK\x01\x02) uncompressed size at offset +24
+        cidx = 0
+        while True:
+            pos = data.find(b"PK\x01\x02", cidx)
+            if pos == -1:
+                break
+            name_len = struct.unpack_from("<H", data, pos + 28)[0]
+            name = bytes(data[pos + 46 : pos + 46 + name_len])
+            if name == target_name:
+                struct.pack_into("<I", data, pos + 24, spoofed_size)
+            cidx = pos + 4
+        return bytes(data)
+
+    for codec_name, compression in (("bzip2", zipfile.ZIP_BZIP2), ("lzma", zipfile.ZIP_LZMA)):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", compression=compression) as zf:
+            zf.writestr("SKILL.md", "---\nname: bomb\n---\n")
+            zf.writestr("bomb.bin", b"\x00" * (2 * 1024 * 1024))
+        spoofed = _spoof_file_size(buf.getvalue(), b"bomb.bin", 10)
+        archive_path = tmp_path / f"bomb_{codec_name}.zip"
+        archive_path.write_bytes(spoofed)
+
+        with zipfile.ZipFile(archive_path, "r") as archive:
+            with pytest.raises(SkillsMarketplaceError) as exc_info:
+                _validated_skillhub_entries(archive)
+            assert exc_info.value.status == 422, codec_name
+
+        with pytest.raises(SkillsMarketplaceError) as exc_info:
+            _validate_skillhub_archive(archive_path)
+        assert exc_info.value.status == 422, codec_name
+
+    # Stored entry with mismatched compress_size != file_size is also rejected (422).
+    stored_buf = io.BytesIO()
+    with zipfile.ZipFile(stored_buf, "w", compression=zipfile.ZIP_STORED) as zf:
+        zf.writestr("SKILL.md", "---\nname: stored\n---\n")
+        zf.writestr("data.bin", b"A" * 64)
+    spoofed_stored = _spoof_file_size(stored_buf.getvalue(), b"data.bin", 10)
+    stored_path = tmp_path / "spoofed_stored.zip"
+    stored_path.write_bytes(spoofed_stored)
+    with zipfile.ZipFile(stored_path, "r") as archive:
+        with pytest.raises(SkillsMarketplaceError) as exc_info:
+            _validated_skillhub_entries(archive)
+        assert exc_info.value.status == 422
+
+    # ZIP_DEFLATED exceeding _SKILLHUB_MAX_UNPACKED_BYTES raises 413 at header validation,
+    # spoofed file_size=10 is bounded by ZipExtFile + CRC check, and cumulative read/write caps
+    # in _validate_skillhub_archive and _extract_skillhub_archive enforce 413 defense in depth.
+    deflated_buf = io.BytesIO()
+    with zipfile.ZipFile(deflated_buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("SKILL.md", "---\nname: big\n---\n")
+        zf.writestr("payload.bin", b"A" * 2048)
+    big_path = tmp_path / "big_deflated.zip"
+    big_path.write_bytes(deflated_buf.getvalue())
+
+    with monkeypatch.context() as mp:
+        mp.setattr(marketplace_mod, "_SKILLHUB_MAX_UNPACKED_BYTES", 1024)
+        with pytest.raises(SkillsMarketplaceError) as exc_info:
+            _validate_skillhub_archive(big_path)
+        assert exc_info.value.status == 413
+        with pytest.raises(SkillsMarketplaceError) as exc_info:
+            _extract_skillhub_archive(big_path, tmp_path / "extract_header_cap")
+        assert exc_info.value.status == 413
+
+    spoofed_deflated = tmp_path / "spoofed_deflated.zip"
+    spoofed_deflated.write_bytes(_spoof_file_size(deflated_buf.getvalue(), b"payload.bin", 10))
+    with monkeypatch.context() as mp:
+        mp.setattr(marketplace_mod, "_SKILLHUB_MAX_UNPACKED_BYTES", 1024)
+        with pytest.raises(zipfile.BadZipFile):
+            _validate_skillhub_archive(spoofed_deflated)
+        with pytest.raises(zipfile.BadZipFile):
+            _extract_skillhub_archive(spoofed_deflated, tmp_path / "extract_spoofed")
+
+    # Defense-in-depth runtime cumulative byte cap (413) if an archive stream ever emits > limit bytes.
+    with monkeypatch.context() as mp:
+        mp.setattr(marketplace_mod, "_SKILLHUB_MAX_UNPACKED_BYTES", 1024)
+        mp.setattr(
+            marketplace_mod,
+            "_validated_skillhub_entries",
+            lambda archive: [(info, info.filename) for info in archive.infolist()],
+        )
+        with pytest.raises(SkillsMarketplaceError) as exc_info:
+            _validate_skillhub_archive(big_path)
+        assert exc_info.value.status == 413
+        with pytest.raises(SkillsMarketplaceError) as exc_info:
+            _extract_skillhub_archive(big_path, tmp_path / "extract_stream_cap")
+        assert exc_info.value.status == 413

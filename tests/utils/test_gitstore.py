@@ -423,3 +423,111 @@ class TestDirectoryBoundaries:
                 assert git.log()[0].sha == latest, target_scope
             finally:
                 page.unlink()
+
+    def test_tracked_fixed_files_and_state_files_reject_links_on_init_summary_and_revert(self, tmp_path):
+        # Subcase 1: directory link on memory/ rejects init (even without tracked_dirs),
+        # summarize_working_tree (on MEMORY_CONTENT_PATHS only), and revert (on state_files).
+        from nanobot.utils.gitstore import MEMORY_CONTENT_PATHS
+
+        # 1a: init without tracked_dirs still rejects linked memory/
+        init_dir = tmp_path / "init_fixed"
+        init_ws = init_dir / "workspace"
+        init_outside = init_dir / "outside"
+        init_ws.mkdir(parents=True)
+        init_outside.mkdir(parents=True)
+        init_link = init_ws / "memory"
+        reason = _try_make_link(init_link, init_outside, junction=(os.name == "nt"))
+        if reason is not None:
+            pytest.skip(reason)
+        try:
+            git = GitStore(init_ws, tracked_files=["memory/MEMORY.md"])
+            with pytest.raises(GitStoreError, match="init failed"):
+                git.init()
+            assert not (init_outside / "MEMORY.md").exists()
+        finally:
+            if os.name == "nt":
+                init_link.rmdir()
+            else:
+                init_link.unlink()
+
+        # 1b: summarize_working_tree on content paths (no directories) & revert on linked memory/.dream_cursor
+        case_dir = tmp_path / "memory_content_and_state"
+        ws = case_dir / "workspace"
+        outside = case_dir / "outside"
+        ws.mkdir(parents=True)
+        outside.mkdir(parents=True)
+        git = GitStore.for_memory(ws)
+        assert git.init()
+        _write_page(ws, "SOUL.md", "v1\n")
+        _write_page(ws, "memory/MEMORY.md", "mem1\n")
+        _write_page(ws, "memory/.dream_cursor", "1")
+        assert git.auto_commit("dream: first") is not None
+        _write_page(ws, "memory/MEMORY.md", "mem2\n")
+        _write_page(ws, "memory/.dream_cursor", "2")
+        latest = git.auto_commit("dream: second")
+        assert latest is not None
+
+        outside_memory = _write_page(outside, "MEMORY.md", "TOP_SECRET_MEMORY\n")
+        outside_cursor = _write_page(outside, ".dream_cursor", "UNTOUCHED_OUTSIDE")
+        shutil.rmtree(ws / "memory")
+        mem_link = ws / "memory"
+        reason = _try_make_link(mem_link, outside, junction=(os.name == "nt"))
+        if reason is not None:
+            pytest.skip(reason)
+        try:
+            with pytest.raises(GitStoreError, match="summary failed"):
+                git.summarize_working_tree(list(MEMORY_CONTENT_PATHS))
+            with pytest.raises(GitStoreError, match="revert failed"):
+                git.revert(latest)
+            assert outside_memory.read_text(encoding="utf-8") == "TOP_SECRET_MEMORY\n"
+            assert outside_cursor.read_text(encoding="utf-8") == "UNTOUCHED_OUTSIDE"
+        finally:
+            if os.name == "nt":
+                mem_link.rmdir()
+            else:
+                mem_link.unlink()
+
+    def test_tracked_file_symlinks_reject_init_summary_and_revert(self, tmp_path):
+        from nanobot.utils.gitstore import MEMORY_CONTENT_PATHS, MEMORY_WIKI_PATH
+
+        # File symlink on .gitignore during init
+        init_dir = tmp_path / "gitignore_link"
+        init_ws = init_dir / "workspace"
+        init_outside = init_dir / "outside"
+        init_ws.mkdir(parents=True)
+        init_outside.mkdir(parents=True)
+        target = init_outside / "target.txt"
+        target.write_text("original", encoding="utf-8")
+        _make_link(init_ws / ".gitignore", target)
+        with pytest.raises(GitStoreError, match="init failed"):
+            GitStore.for_memory(init_ws).init()
+        assert target.read_text(encoding="utf-8") == "original"
+
+        # File symlinks on SOUL.md (summary) and memory/.dream_cursor (revert)
+        case_dir = tmp_path / "file_links"
+        ws = case_dir / "workspace"
+        outside = case_dir / "outside"
+        ws.mkdir(parents=True)
+        outside.mkdir(parents=True)
+        git = GitStore.for_memory(ws)
+        assert git.init()
+        _write_page(ws, "SOUL.md", "v1\n")
+        _write_page(ws, "memory/.dream_cursor", "1")
+        assert git.auto_commit("dream: first") is not None
+        _write_page(ws, "SOUL.md", "v2\n")
+        _write_page(ws, "memory/.dream_cursor", "2")
+        latest = git.auto_commit("dream: second")
+        assert latest is not None
+
+        secret = _write_page(outside, "secret.txt", "TOP_SECRET")
+        ext_cfg = _write_page(outside, "config.json", '{"keep": true}')
+        (ws / "memory" / ".dream_cursor").unlink()
+        _make_link(ws / "memory" / ".dream_cursor", ext_cfg)
+        with pytest.raises(GitStoreError, match="revert failed"):
+            git.revert(latest)
+        assert ext_cfg.read_text(encoding="utf-8") == '{"keep": true}'
+
+        (ws / "SOUL.md").unlink()
+        _make_link(ws / "SOUL.md", secret)
+        with pytest.raises(GitStoreError, match="summary failed"):
+            git.summarize_working_tree(list(MEMORY_CONTENT_PATHS), directories=[MEMORY_WIKI_PATH])

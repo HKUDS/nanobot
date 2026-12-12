@@ -125,6 +125,20 @@ async def test_rg_schema_argument_forwarding_and_workspace_policy(tmp_path, monk
     )
     assert "outside the configured workspace" in denied
 
+    denied_dotdot = await RgTool(working_dir=str(ws_dir), restrict_to_workspace=True).execute(
+        args=["secret", ".."],
+    )
+    assert "path traversal detected" in denied_dotdot
+
+    # Regex patterns with word-boundary escapes are not misclassified as Windows paths.
+    (ws_dir / "sample.txt").write_text("foo bar\n", encoding="utf-8")
+    rg_tool = RgTool(working_dir=str(ws_dir), restrict_to_workspace=True)
+    assert isinstance(rg_tool._prepare_command(["rg", r"\bfoo\b"]), _PreparedCommand)
+    if shutil.which("rg") is not None:
+        rg_res = await rg_tool.execute(args=[r"\bfoo\b"])
+        assert "Command blocked by safety guard" not in rg_res
+        assert "foo bar" in rg_res
+
 
 @pytest.mark.skipif(shutil.which("rg") is None, reason="ripgrep not installed")
 async def test_native_rg_search_sessions_and_configured_path(tmp_path, monkeypatch):

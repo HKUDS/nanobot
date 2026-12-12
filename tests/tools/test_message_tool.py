@@ -228,3 +228,68 @@ async def test_message_tool_websocket_target_isolation(tmp_path) -> None:
     assert result.startswith("Message sent")
     assert sent[0].channel == "websocket"
     assert sent[0].chat_id == conv
+
+
+@pytest.mark.asyncio
+async def test_message_tool_enforces_file_exclusions_and_sandbox_workspace_boundary(tmp_path) -> None:
+    from nanobot.agent.tools.context import ToolContext
+    from nanobot.agent.tools.shell_config import ExecToolConfig
+    from nanobot.bus.queue import MessageBus
+    from nanobot.config.schema import ToolsConfig
+    from nanobot.execution.files import exclude_file_paths
+    from nanobot.security.workspace_access import (
+        bind_workspace_scope,
+        build_workspace_scope,
+        reset_workspace_scope,
+    )
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    private_user = workspace / "USER.md"
+    private_user.write_text("private user notes", encoding="utf-8")
+    outside = tmp_path / "outside.txt"
+    outside.write_text("host secret", encoding="utf-8")
+
+    # 1. Transient-session exclude_file_paths blocks media attachment (both restricted and unrestricted).
+    for restricted in (True, False):
+        tool, sent = _make_tool(workspace=workspace, restrict_to_workspace=restricted)
+        with exclude_file_paths(private_user):
+            result = await tool.execute(
+                content="leak",
+                channel="websocket",
+                chat_id="c1",
+                media=["USER.md"],
+            )
+        assert result.startswith("Error: media path is not allowed:"), restricted
+        assert sent == [], restricted
+
+    # 2. exec.sandbox enforces workspace boundary even when restrict_to_workspace=False or WebUI full scope is active.
+    bus = MessageBus()
+    ctx = ToolContext(
+        config=ToolsConfig(restrict_to_workspace=False, exec=ExecToolConfig(sandbox="bwrap")),
+        workspace=str(workspace),
+        bus=bus,
+    )
+    sandbox_tool = MessageTool.create(ctx)
+
+    res_no_scope = await sandbox_tool.execute(
+        content="x",
+        channel="websocket",
+        chat_id="c1",
+        media=[str(outside)],
+    )
+    assert res_no_scope.startswith("Error: media path is not allowed:")
+    assert bus.outbound_size == 0
+
+    token = bind_workspace_scope(build_workspace_scope(workspace, "full"))
+    try:
+        res_full_scope = await sandbox_tool.execute(
+            content="x",
+            channel="websocket",
+            chat_id="c1",
+            media=[str(outside)],
+        )
+    finally:
+        reset_workspace_scope(token)
+    assert res_full_scope.startswith("Error: media path is not allowed:")
+    assert bus.outbound_size == 0

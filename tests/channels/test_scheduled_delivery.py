@@ -445,3 +445,30 @@ async def test_scheduled_delivery_security_invariants_and_unavailable_adapters(t
                 mp.setattr(ch, "_get_access_token", AsyncMock(return_value=None))
             with pytest.raises((ChannelNotReadyError, DeliveryRejectedError)):
                 await ch.send(OutboundMessage(name, "synthetic", "result"))
+
+
+async def test_scheduled_delivery_enforces_sandbox_workspace_boundary_for_media(tmp_path):
+    workspace = tmp_path / "workspace"
+    outside = tmp_path / "outside"
+    workspace.mkdir()
+    outside.mkdir()
+    secret = outside / "secret.txt"
+    secret.write_text("host secret", encoding="utf-8")
+
+    sessions = SessionManager(workspace, sessions_root=tmp_path / "sessions")
+    session = await sessions.state.get("whatsapp:synthetic")
+    manager = make_manager(tmp_path, sessions)
+    manager.config.agents.defaults.workspace = str(workspace)
+    manager.config.tools.restrict_to_workspace = False
+    manager.config.tools.exec.sandbox = "bwrap"
+
+    msg = message(generation=session.generation)
+    msg.media = [str(secret)]
+    channel = MagicMock(spec=BaseChannel, send=AsyncMock())
+    try:
+        await manager.bus.publish_outbound(msg)
+        await manager._send_scheduled(channel, msg)
+        channel.send.assert_not_called()
+        assert rows(manager._outbox)[0]["error"] == "attachment_access_denied"
+    finally:
+        await sessions.state.aclose()

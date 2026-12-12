@@ -8,7 +8,11 @@ from typing import Any, cast
 
 from nanobot.agent.skills import SkillsLoader
 from nanobot.config.loader import load_config, save_config
-from nanobot.security.workspace_policy import WorkspaceBoundaryError, require_path_within
+from nanobot.security.workspace_policy import (
+    WorkspaceBoundaryError,
+    require_link_free_within,
+    require_path_within,
+)
 
 
 class SkillManagementError(Exception):
@@ -99,19 +103,25 @@ def delete_webui_skill(
     config_path: Path | None = None,
 ) -> dict[str, Any]:
     """Delete one workspace skill and remove its disabled-state entry."""
-    entry = _require_skill_entry(workspace_path, name)
-    if entry.get("source") != "workspace":
-        raise SkillManagementError("only workspace skills can be deleted", status=403)
-
     workspace = workspace_path.expanduser().resolve()
     try:
-        skills_root = require_path_within(
+        skills_root = require_link_free_within(
             workspace / "skills",
+            workspace,
+            allow_missing=True,
+            message="skills directory must stay inside the workspace",
+        )
+        skills_root = require_path_within(
+            skills_root,
             workspace,
             message="skills directory must stay inside the workspace",
         )
     except WorkspaceBoundaryError as exc:
         raise SkillManagementError(str(exc), status=403) from exc
+
+    entry = _require_skill_entry(workspace_path, name)
+    if entry.get("source") != "workspace":
+        raise SkillManagementError("only workspace skills can be deleted", status=403)
     target = skills_root / name
     if target.parent != skills_root:
         raise SkillManagementError("invalid skill name")

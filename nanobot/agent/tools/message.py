@@ -11,12 +11,11 @@ from loguru import logger
 
 from nanobot.agent.tools.base import Tool, ToolResult, tool_parameters
 from nanobot.agent.tools.context import ToolContext, current_request_context
-from nanobot.agent.tools.path_utils import resolve_workspace_path
 from nanobot.agent.tools.schema import ArraySchema, StringSchema, tool_parameters_schema
 from nanobot.bus.delivery import DeliveryRequest
 from nanobot.bus.events import OutboundMessage
 from nanobot.config.paths import get_workspace_path
-from nanobot.security.workspace_access import current_tool_workspace
+from nanobot.execution.files import WorkspaceFiles
 
 
 @dataclass(slots=True)
@@ -80,12 +79,19 @@ class MessageTool(Tool):
         default_message_id: str | None = None,
         workspace: str | Path | None = None,
         restrict_to_workspace: bool = False,
+        sandbox_restricts_workspace: bool = False,
     ):
         self._send_callback = send_callback
         self._workspace = (
             Path(workspace).expanduser() if workspace is not None else get_workspace_path()
         )
         self._restrict_to_workspace = restrict_to_workspace
+        self._sandbox_restricts_workspace = sandbox_restricts_workspace
+        self._files = WorkspaceFiles(
+            workspace=self._workspace,
+            restrict_to_workspace=restrict_to_workspace,
+            sandbox_restricts_workspace=sandbox_restricts_workspace,
+        )
         self._fallback_channel = default_channel
         self._fallback_chat_id = default_chat_id
         self._fallback_message_id = default_message_id
@@ -102,6 +108,7 @@ class MessageTool(Tool):
             send_callback=send_callback,
             workspace=ctx.workspace,
             restrict_to_workspace=ctx.config.restrict_to_workspace,
+            sandbox_restricts_workspace=bool(ctx.config.exec.sandbox),
         )
 
     def set_send_callback(self, callback: Callable[[OutboundMessage], Awaitable[None]]) -> None:
@@ -131,19 +138,13 @@ class MessageTool(Tool):
 
     def _resolve_media(self, media: list[str]) -> list[str]:
         resolved: list[str] = []
-        access = current_tool_workspace(
-            self._workspace,
-            restrict_to_workspace=self._restrict_to_workspace,
-        )
-        workspace = access.project_path or self._workspace
         for p in media:
             if p.startswith(("http://", "https://")):
                 resolved.append(p)
-            elif not access.restrict_to_workspace:
-                path = Path(p).expanduser()
-                resolved.append(p if path.is_absolute() else str(workspace / path))
             else:
-                resolved.append(str(resolve_workspace_path(p, workspace, access.allowed_root)))
+                resolved.append(
+                    str(self._files.authorize_read_path(p, preserve_unrestricted=True))
+                )
         return resolved
 
     async def execute(

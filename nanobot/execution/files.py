@@ -23,6 +23,9 @@ from nanobot.config.paths import (
 from nanobot.security.workspace_access import current_tool_workspace
 from nanobot.security.workspace_policy import (
     WorkspaceBoundaryError,
+    is_logically_within,
+    is_path_link,
+    require_link_free_within,
     resolve_allowed_path,
     resolve_path,
 )
@@ -239,10 +242,7 @@ def _supports_directory_handles() -> bool:
     )
 
 
-def _is_path_link(info: os.stat_result) -> bool:
-    return stat.S_ISLNK(info.st_mode) or (
-        os.name == "nt" and bool(info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
-    )
+_is_path_link = is_path_link
 
 
 @dataclass(frozen=True, slots=True)
@@ -493,8 +493,8 @@ class WorkspaceFiles:
         sandbox_restricts_workspace: bool = False,
         extra_read_allowed_files: Iterable[Path] | None = None,
         *,
-        builtin_skills: Path,
-        skill_read_roots: Callable[[Path, Path], Iterable[Path]],
+        builtin_skills: Path | None = None,
+        skill_read_roots: Callable[[Path, Path], Iterable[Path]] | None = None,
     ) -> None:
         self._workspace = workspace
         self._allowed_dir = allowed_dir
@@ -513,30 +513,56 @@ class WorkspaceFiles:
     def display_workspace(self) -> Path | None:
         return current_tool_workspace(self._workspace).project_path
 
-    def _allowed_root(self, request_root: Path | None) -> Path | None:
+    def _validated_extra_dirs(self, dirs: Iterable[Path]) -> list[Path]:
+        validated: list[Path] = []
+        for grant in dirs:
+            if self._workspace is not None and is_logically_within(grant, self._workspace):
+                try:
+                    validated.append(
+                        require_link_free_within(grant, self._workspace, allow_missing=True)
+                    )
+                except WorkspaceBoundaryError:
+                    continue
+            else:
+                validated.append(grant)
+        return validated
+
+    def _allowed_root_policy(self, request_root: Path | None) -> tuple[Path | None, bool]:
         if self._allowed_dir is None or self._workspace is None:
-            return request_root
+            return request_root, request_root is not None
+        if is_logically_within(self._allowed_dir, self._workspace):
+            try:
+                validated = require_link_free_within(
+                    self._allowed_dir, self._workspace, allow_missing=True,
+                )
+            except WorkspaceBoundaryError:
+                return None, True
+            if validated == resolve_path(self._workspace):
+                return request_root, request_root is not None
+            return validated, True
         try:
             if Path(self._allowed_dir).expanduser().resolve() == Path(self._workspace).expanduser().resolve():
-                return request_root
+                return request_root, request_root is not None
         except (OSError, RuntimeError, TypeError, ValueError):
-            return request_root if request_root is not None else self._allowed_dir
-        return self._allowed_dir
+            root = request_root if request_root is not None else self._allowed_dir
+            return root, root is not None
+        return self._allowed_dir, True
 
-    def _roots(self) -> tuple[Path | None, Path | None]:
+    def _roots(self) -> tuple[Path | None, Path | None, bool]:
         access = current_tool_workspace(
             self._workspace,
             restrict_to_workspace=self._restricted,
             sandbox_restricts_workspace=self._sandbox_restricted,
         )
-        return access.project_path, self._allowed_root(access.allowed_root)
+        allowed_root, enforce_boundary = self._allowed_root_policy(access.allowed_root)
+        return access.project_path, allowed_root, enforce_boundary
 
     def _read_path(self, path: str | Path, *, include_file_grants: bool = True) -> Path:
-        workspace, root = self._roots()
+        workspace, root, enforce_boundary = self._roots()
         extra_roots: list[Path] = []
-        if root is not None:
-            extra_roots = [get_media_dir(), *self._read_dirs]
-            if self._workspace is not None:
+        if enforce_boundary:
+            extra_roots = [get_media_dir(), *self._validated_extra_dirs(self._read_dirs)]
+            if self._workspace is not None and self._skill_read_roots is not None:
                 try:
                     extra_roots.extend(self._skill_read_roots(self._workspace, resolve_path(path, workspace)))
                 except (OSError, RuntimeError):
@@ -546,18 +572,21 @@ class WorkspaceFiles:
             workspace=workspace,
             allowed_root=root,
             extra_allowed_roots=extra_roots,
-            extra_allowed_files=self._read_files if root is not None and include_file_grants else (),
+            extra_allowed_files=self._read_files if enforce_boundary and include_file_grants else (),
+            enforce_boundary=enforce_boundary,
         )
         return _require_visible(target, _FILE_EXCLUSIONS.get())
 
     def edit_target(self, path: str) -> WritableFile:
-        workspace, root = self._roots()
+        workspace, root, enforce_boundary = self._roots()
+        extra_roots = self._validated_extra_dirs(self._write_dirs) if enforce_boundary else ()
         target = resolve_allowed_path(
             path,
             workspace=workspace,
             allowed_root=root,
-            extra_allowed_roots=self._write_dirs if root is not None else (),
+            extra_allowed_roots=extra_roots,
             extra_allowed_files=self._write_files,
+            enforce_boundary=enforce_boundary,
         )
         _require_visible(target, _FILE_EXCLUSIONS.get())
         if _is_excluded(target, _FILE_WRITE_EXCLUSIONS.get()):
@@ -579,10 +608,29 @@ class WorkspaceFiles:
                 raise NotRegularFileError(f"Not a regular file: {path}")
         return WritableFile(target)
 
+    def authorize_read_path(
+        self,
+        path: str | Path,
+        *,
+        preserve_unrestricted: bool = False,
+    ) -> Path:
+        """Authorize a local path for reading without requiring it to exist yet."""
+        _reject_device(path)
+        workspace, _root, enforce_boundary = self._roots()
+        target = self._read_path(path)
+        _reject_device(target, resolved=True)
+        if preserve_unrestricted and not enforce_boundary:
+            raw = Path(path).expanduser()
+            if raw.is_absolute():
+                return Path(path)
+            base = workspace or self._workspace
+            return (base / raw) if base is not None else raw
+        return target
+
     def read_file(self, path: str) -> ReadableFile:
         _reject_device(path)
         target = self._read_path(path)
-        if not target.exists():
+        if not target.exists() and self._builtin_skills is not None:
             requested = Path(path)
             parts = requested.parts
             if not requested.is_absolute() and len(parts) >= 2 and parts[0] == "skills":

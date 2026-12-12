@@ -156,6 +156,7 @@ def rewrite_local_markdown_images(
     """Rewrite markdown media paths inside the workspace to signed WebUI media URLs."""
     if "![" not in text:
         return text
+    resolved_workspace = workspace_path.expanduser().resolve(strict=False)
 
     def resolve_url(raw_url: str) -> str | None:
         url = raw_url.strip()
@@ -171,10 +172,10 @@ def rewrite_local_markdown_images(
             return None
         candidate = Path(path_text).expanduser()
         if not candidate.is_absolute():
-            candidate = workspace_path / candidate
+            candidate = resolved_workspace / candidate
         try:
             resolved = candidate.resolve(strict=False)
-            resolved.relative_to(workspace_path)
+            resolved.relative_to(resolved_workspace)
         except (OSError, ValueError):
             return None
         if not resolved.is_file():

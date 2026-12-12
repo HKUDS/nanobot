@@ -25,6 +25,14 @@ from nanobot.events import NO_EVENTS, CompactionReason, ContextCompactionEvent, 
 from nanobot.llm_usage.context import llm_usage_source
 from nanobot.providers.base import LLMUsage, ProviderConversationState, RetryBudget
 from nanobot.providers.conversation_state import ProviderConversationStateController
+from nanobot.security.workspace_policy import (
+    WorkspaceBoundaryError,
+    append_confined_text,
+    open_confined_file,
+    read_confined_text,
+    require_link_free_within,
+    write_confined_text,
+)
 from nanobot.session.manager import Session, SessionManager
 from nanobot.session.summary import is_summary_checkpoint, session_summary_from_metadata
 from nanobot.utils.cancellation import shield_and_drain
@@ -66,7 +74,10 @@ class MemoryStore:
     def __init__(self, workspace: Path, max_history_entries: int = _DEFAULT_MAX_HISTORY):
         self.workspace = workspace
         self.max_history_entries = max_history_entries
-        self.memory_dir = ensure_dir(workspace / "memory")
+        self.memory_dir = workspace / "memory"
+        with suppress(WorkspaceBoundaryError):
+            require_link_free_within(self.memory_dir, workspace, allow_missing=True)
+            ensure_dir(self.memory_dir)
         self.memory_file = self.memory_dir / "MEMORY.md"
         self.wiki_dir = workspace / MEMORY_WIKI_PATH
         self.history_file = workspace / MEMORY_JOURNAL_PATH
@@ -89,11 +100,13 @@ class MemoryStore:
         return self._git
 
 
-    @staticmethod
-    def read_file(path: Path) -> str:
+    def read_file(self, path: Path) -> str:
         try:
-            return path.read_text(encoding="utf-8")
+            return read_confined_text(path, self.workspace)
         except FileNotFoundError:
+            return ""
+        except WorkspaceBoundaryError as exc:
+            logger.warning("Refusing to read memory path outside workspace boundary {}: {}", path, exc)
             return ""
 
     def _maybe_migrate_legacy_history(self) -> None:
@@ -102,13 +115,22 @@ class MemoryStore:
         The migration is best-effort and prioritizes preserving as much content
         as possible over perfect parsing.
         """
-        if not self.legacy_history_file.exists():
+        try:
+            legacy_path = require_link_free_within(
+                self.legacy_history_file, self.workspace, allow_missing=False,
+            )
+            history_path = require_link_free_within(
+                self.history_file, self.workspace, allow_missing=True,
+            )
+        except (FileNotFoundError, WorkspaceBoundaryError):
             return
-        if self.history_file.exists() and self.history_file.stat().st_size > 0:
+        if history_path.exists() and history_path.stat().st_size > 0:
             return
 
         try:
-            legacy_text = self.legacy_history_file.read_text(
+            legacy_text = read_confined_text(
+                legacy_path,
+                self.workspace,
                 encoding="utf-8",
                 errors="replace",
             )
@@ -121,13 +143,19 @@ class MemoryStore:
             if entries:
                 self._write_entries(entries)
                 last_cursor = entries[-1]["cursor"]
-                self._cursor_file.write_text(str(last_cursor), encoding="utf-8")
+                write_confined_text(
+                    self._cursor_file, self.workspace, str(last_cursor), create_parents=True,
+                )
                 # Default to "already processed" so upgrades do not replay the
                 # user's entire historical archive into Dream on first start.
-                self._dream_cursor_file.write_text(str(last_cursor), encoding="utf-8")
+                write_confined_text(
+                    self._dream_cursor_file, self.workspace, str(last_cursor), create_parents=True,
+                )
 
-            backup_path = self._next_legacy_backup_path()
-            self.legacy_history_file.replace(backup_path)
+            backup_path = require_link_free_within(
+                self._next_legacy_backup_path(), self.workspace, allow_missing=True,
+            )
+            legacy_path.replace(backup_path)
             logger.info(
                 "Migrated legacy HISTORY.md to history.jsonl ({} entries)",
                 len(entries),
@@ -222,7 +250,7 @@ class MemoryStore:
         return self.read_file(self.memory_file)
 
     def write_memory(self, content: str) -> None:
-        self.memory_file.write_text(content, encoding="utf-8")
+        write_confined_text(self.memory_file, self.workspace, content, create_parents=True)
 
 
     def _normalize_history_entry(
@@ -278,13 +306,25 @@ class MemoryStore:
         # Cursor allocation and the append must be atomic: concurrent writers
         # could otherwise read the same current cursor and emit duplicates.
         with self._append_lock:
+            require_link_free_within(self.memory_dir, self.workspace, allow_missing=True)
+            require_link_free_within(self.history_file, self.workspace, allow_missing=True)
+            require_link_free_within(self._cursor_file, self.workspace, allow_missing=True)
             cursor = self._next_cursor()
             record = {"cursor": cursor, "timestamp": ts, "content": content}
             if session_key:
                 record["session_key"] = session_key
-            with open(self.history_file, "a", encoding="utf-8") as f:
-                f.write(json.dumps(record, ensure_ascii=False) + "\n")
-            self._cursor_file.write_text(str(cursor), encoding="utf-8")
+            append_confined_text(
+                self.history_file,
+                self.workspace,
+                json.dumps(record, ensure_ascii=False) + "\n",
+                create_parents=True,
+            )
+            write_confined_text(
+                self._cursor_file,
+                self.workspace,
+                str(cursor),
+                create_parents=True,
+            )
         return cursor
 
     @staticmethod
@@ -334,10 +374,8 @@ class MemoryStore:
         return session_key is None or isinstance(session_key, str)
 
     def _read_cursor_counter(self) -> int | None:
-        if not self._cursor_file.exists():
-            return None
         with suppress(ValueError, OSError):
-            cursor = int(self._cursor_file.read_text(encoding="utf-8").strip())
+            cursor = int(read_confined_text(self._cursor_file, self.workspace).strip())
             if cursor >= 0:
                 return cursor
         return None
@@ -367,6 +405,8 @@ class MemoryStore:
         """Drop oldest processed entries without discarding pending Dream input."""
         if self.max_history_entries <= 0:
             return
+        require_link_free_within(self.memory_dir, self.workspace, allow_missing=True)
+        require_link_free_within(self.history_file, self.workspace, allow_missing=True)
         entries = self._read_entries()
         if len(entries) <= self.max_history_entries:
             return
@@ -395,8 +435,8 @@ class MemoryStore:
 
 
     def _iter_entries(self) -> Iterator[tuple[range, dict[str, Any]]]:
-        with suppress(FileNotFoundError):
-            with open(self.history_file, "r", encoding="utf-8") as f:
+        with suppress(FileNotFoundError, WorkspaceBoundaryError):
+            with open_confined_file(self.history_file, self.workspace, "r", encoding="utf-8") as f:
                 line_number = 1
                 for line in f:
                     # Match read_file's splitlines, including Unicode separators
@@ -417,7 +457,7 @@ class MemoryStore:
 
     def _read_last_entry(self) -> dict[str, Any] | None:
         try:
-            with open(self.history_file, "rb") as f:
+            with open_confined_file(self.history_file, self.workspace, "rb") as f:
                 f.seek(0, 2)
                 size = f.tell()
                 if size == 0:
@@ -430,24 +470,26 @@ class MemoryStore:
                     return None
                 parsed: object = json.loads(lines[-1])
                 return cast(dict[str, Any], parsed) if isinstance(parsed, dict) else None
-        except (FileNotFoundError, json.JSONDecodeError, UnicodeDecodeError):
+        except (FileNotFoundError, WorkspaceBoundaryError, json.JSONDecodeError, UnicodeDecodeError):
             return None
 
     def _write_entries(self, entries: list[dict[str, Any]]) -> None:
+        require_link_free_within(self.memory_dir, self.workspace, allow_missing=True)
+        target = require_link_free_within(self.history_file, self.workspace, allow_missing=True)
+        target.parent.mkdir(parents=True, exist_ok=True)
         atomic_write_lines(
-            self.history_file,
+            target,
             (json.dumps(entry, ensure_ascii=False) for entry in entries),
         )
 
 
     def get_last_dream_cursor(self) -> int:
-        if self._dream_cursor_file.exists():
-            with suppress(ValueError, OSError):
-                return int(self._dream_cursor_file.read_text(encoding="utf-8").strip())
+        with suppress(ValueError, OSError):
+            return int(read_confined_text(self._dream_cursor_file, self.workspace).strip())
         return 0
 
     def set_last_dream_cursor(self, cursor: int) -> None:
-        self._dream_cursor_file.write_text(str(cursor), encoding="utf-8")
+        write_confined_text(self._dream_cursor_file, self.workspace, str(cursor), create_parents=True)
 
     def get_latest_cursor(self) -> int:
         return max(self._next_cursor() - 1, 0)
@@ -457,7 +499,7 @@ class MemoryStore:
         return workspace_prompt_file(self.workspace, "dream")
 
     def has_dream_prompt_override(self) -> bool:
-        return has_workspace_prompt_override(self.dream_prompt_file)
+        return has_workspace_prompt_override(self.dream_prompt_file, workspace=self.workspace)
 
     @staticmethod
     def default_dream_prompt() -> str:
@@ -470,7 +512,9 @@ class MemoryStore:
         )
 
     def _dream_template(self) -> str:
-        text, original_chars = load_workspace_prompt_override(self.dream_prompt_file)
+        text, original_chars = load_workspace_prompt_override(
+            self.dream_prompt_file, workspace=self.workspace,
+        )
         if text is not None:
             if (
                 original_chars > WORKSPACE_PROMPT_MAX_CHARS
@@ -534,7 +578,9 @@ class MemoryStore:
         file_states = FileStates()
         workspace = self.workspace
         skills_dir = workspace / "skills"
-        skills_dir.mkdir(parents=True, exist_ok=True)
+        with suppress(WorkspaceBoundaryError):
+            require_link_free_within(skills_dir, workspace, allow_missing=True)
+            skills_dir.mkdir(parents=True, exist_ok=True)
 
         extra_read = [BUILTIN_SKILLS_DIR] if BUILTIN_SKILLS_DIR.exists() else None
         editable_files = [self.memory_file, self.soul_file, self.user_file]

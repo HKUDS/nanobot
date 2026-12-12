@@ -16,15 +16,13 @@ from nanobot.agent.tools.schema import (
     tool_parameters_schema,
 )
 from nanobot.config.network import NetworkConfig
-from nanobot.config.paths import get_media_dir
+from nanobot.execution.files import NotRegularFileError, WorkspaceFiles
 from nanobot.providers.image_generation import (
     ImageGenerationError,
     ImageGenerationProvider,
     get_image_gen_provider,
     image_gen_provider_configs,
 )
-from nanobot.security.workspace_access import current_tool_workspace
-from nanobot.security.workspace_policy import WorkspaceBoundaryError, resolve_allowed_path
 from nanobot.utils.artifacts import (
     ArtifactError,
     generated_image_tool_result,
@@ -81,6 +79,7 @@ class ImageGenerationTool(Tool):
             config=ctx.config.image_generation,
             provider_configs=image_gen_provider_configs(ctx.providers_config),
             network=ctx.network,
+            sandbox_restricts_workspace=bool(ctx.config.exec.sandbox),
         )
 
     def __init__(
@@ -91,11 +90,18 @@ class ImageGenerationTool(Tool):
         provider_config: ProviderConfig | None = None,
         provider_configs: dict[str, ProviderConfig] | None = None,
         network: NetworkConfig | None = None,
+        sandbox_restricts_workspace: bool = False,
     ) -> None:
         self.workspace = Path(workspace).expanduser()
         self.config = config
         self.network = network or NetworkConfig()
         self.provider_configs = dict(provider_configs or {})
+        self._sandbox_restricts_workspace = sandbox_restricts_workspace
+        self._files = WorkspaceFiles(
+            workspace=self.workspace,
+            restrict_to_workspace=True,
+            sandbox_restricts_workspace=sandbox_restricts_workspace,
+        )
         if provider_config is not None and "openrouter" not in self.provider_configs:
             self.provider_configs["openrouter"] = provider_config
 
@@ -133,28 +139,23 @@ class ImageGenerationTool(Tool):
         return cls(**kwargs)
 
     def _resolve_reference_image(self, value: str) -> str:
-        access = current_tool_workspace(self.workspace, restrict_to_workspace=True)
-        workspace = access.project_path or self.workspace
         try:
-            resolved = resolve_allowed_path(
-                value,
-                workspace=workspace,
-                allowed_root=access.allowed_root,
-                extra_allowed_roots=[get_media_dir()] if access.allowed_root is not None else None,
-                strict=True,
-            )
-        except WorkspaceBoundaryError as exc:
+            readable = self._files.read_file(value)
+            with readable.open() as (stream, _):
+                raw = stream.read()
+        except FileNotFoundError as exc:
+            raise ImageGenerationError(f"reference image not found: {value}") from exc
+        except NotRegularFileError as exc:
+            raise ImageGenerationError(f"reference image is not a file: {value}") from exc
+        except PermissionError as exc:
             raise ImageGenerationError(
                 "reference_images must be inside the workspace or nanobot media directory"
             ) from exc
         except OSError as exc:
             raise ImageGenerationError(f"reference image not found: {value}") from exc
-        if not resolved.is_file():
-            raise ImageGenerationError(f"reference image is not a file: {value}")
-        raw = resolved.read_bytes()
         if detect_image_mime(raw) is None:
             raise ImageGenerationError(f"unsupported reference image: {value}")
-        return str(resolved)
+        return str(readable.path)
 
     def _resolve_reference_images(self, values: list[str] | None) -> list[str]:
         if not values:

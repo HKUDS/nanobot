@@ -277,10 +277,15 @@ def _workspace_prompt_reply(
     ctx: CommandContext, name: str, path: Path, default_prompt: Callable[[], str], has_override: Callable[[], bool],
 ) -> OutboundMessage:
     command = f"/{name}-prompt"
-    display_path = path.relative_to(ctx.loop.context.memory.workspace).as_posix()
+    workspace = ctx.loop.context.memory.workspace
+    display_path = path.relative_to(workspace).as_posix()
     args = ctx.args.strip().lower()
     if args == "init":
-        status = "created" if initialize_workspace_prompt(path, default_prompt()) else "exists"
+        status = (
+            "created"
+            if initialize_workspace_prompt(path, default_prompt(), workspace=workspace)
+            else "exists"
+        )
     elif args:
         return command_reply(ctx.msg, command, line("dream.prompt.usage", command=command))
     else:
