@@ -279,6 +279,7 @@ class ResponsesBackend:
         *,
         provider: str,
         extra_headers: dict[str, str] | None = None,
+        timeout_s: float | None = None,
         on_content_delta: Callable[[str], Awaitable[None]] | None = None,
         on_thinking_delta: Callable[[str], Awaitable[None]] | None = None,
         on_tool_call_delta: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
@@ -287,8 +288,10 @@ class ResponsesBackend:
         body = await prepare_inline_images(body)
         if extra_headers is not None:
             options["extra_headers"] = extra_headers
-        idle_timeout = resolve_stream_idle_timeout_s()
-        if body.get("stream"):
+        idle_timeout = resolve_stream_idle_timeout_s() if timeout_s is None else timeout_s
+        if timeout_s is not None:
+            options["timeout"] = httpx.Timeout(timeout_s, connect=min(timeout_s, 60.0))
+        elif body.get("stream"):
             options["timeout"] = idle_timeout
         # Older supported SDKs accept server compaction through extra_body.
         sdk_body = dict(body)

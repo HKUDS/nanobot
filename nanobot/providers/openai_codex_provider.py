@@ -282,7 +282,8 @@ class OpenAICodexProvider(LLMProvider):
             body.pop("service_tier", None)
         effective_cache_key = body.get("prompt_cache_key")
         request_model = _diagnostic_token(body.get("model"))
-        selected_effort = catalog.mapping(body.get("reasoning")).get("effort")
+        raw_effort = catalog.mapping(body.get("reasoning")).get("effort")
+        selected_effort = raw_effort.strip().lower() if isinstance(raw_effort, str) else None
         client_mode = selected_effort in ("ultra", "persistent")
         ultrafast = body.get("service_tier") == "ultrafast"
 
@@ -329,7 +330,18 @@ class OpenAICodexProvider(LLMProvider):
                         content=f"{wire_model} does not support Ultrafast. Select Fast or turn the speed boost off.",
                         finish_reason="error", error_should_retry=False,
                     )
-                if client_mode and metadata and selected_effort in metadata.reasoning_efforts:
+                if client_mode:
+                    assert selected_effort is not None
+                    if metadata is None and snapshot.source == "fallback":
+                        return LLMResponse(
+                            content=f"Could not load the Codex model catalog to resolve {selected_effort} reasoning for {wire_model}.",
+                            finish_reason="error", error_kind="unavailable", error_should_retry=False,
+                        )
+                    if metadata is None or selected_effort not in {effort.lower() for effort in metadata.reasoning_efforts}:
+                        return LLMResponse(
+                            content=f"{wire_model} does not support {selected_effort} reasoning. Select a supported reasoning effort.",
+                            finish_reason="error", error_should_retry=False,
+                        )
                     body["reasoning"] = {**body["reasoning"], "effort": _codex_wire_effort(selected_effort, metadata)}
             token = await asyncio.to_thread(get_codex_token, proxy=self.proxy)
             headers = _build_headers(
@@ -568,7 +580,7 @@ def _codex_wire_effort(mode: str, metadata: ProviderModelSpec) -> str:
     # Codex advertises client modes alongside its fixed wire effort levels.
     if mode == "persistent":
         return "disabled"
-    fixed = [effort for effort in metadata.reasoning_efforts if effort not in ("ultra", "persistent")]
+    fixed = [effort for effort in metadata.reasoning_efforts if effort.lower() not in ("ultra", "persistent")]
     preferred = metadata.multi_agent_reasoning_effort
     if preferred and preferred in fixed:
         return preferred
@@ -844,9 +856,14 @@ def _fetch_openai_codex_models(proxy: str | None) -> tuple[ProviderModelSpec, ..
 
 
 def _catalog_ultrafast(row: dict[str, Any], fallback: ProviderModelSpec | None) -> bool | None:
+    tiers: list[str] = []
+    seen = False
     for key in ("service_tiers", "additional_speed_tiers"):
         if isinstance(row.get(key), list):
-            return "ultrafast" in catalog.text_values(row[key], "id")
+            seen = True
+            tiers.extend(catalog.text_values(row[key], "id", "value", "tier"))
+    if seen:
+        return any(tier.lower() == "ultrafast" for tier in tiers)
     return fallback.supports_ultrafast if fallback else None
 
 

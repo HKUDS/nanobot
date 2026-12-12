@@ -66,6 +66,17 @@ it("loads Codex capabilities only when the controls open", async () => {
   expect(view.result.current.data?.capability.codex_fast_mode?.ultrafast_supported).toBe(true);
 });
 
+it("keeps reasoning efforts disabled when the preset explicitly forbids effort overrides", () => {
+  const initial = props();
+  initial.settings.model_presets[0].model_options = {
+    reasoning_effort: { default: null, values: [] },
+  };
+  const view = renderHook(useSessionModelOptions, { wrapper: wrapper(), initialProps: { ...initial, open: true } });
+  expect(api.fetchProviderModels).not.toHaveBeenCalled();
+  expect(view.result.current.data?.efforts).toEqual([]);
+  expect(view.result.current.data?.effortsPending).toBe(false);
+});
+
 it("coalesces browser writes, immediately transmits false/null, and flushes pagehide without gateway mutations", () => {
   const view = renderHook(useSessionModelOptions, { wrapper: wrapper(), initialProps: props() });
   const mutation = vi.spyOn(NanobotClient.prototype, "requestMutation");

@@ -953,6 +953,11 @@ async def test_astra_persistent_reasoning_wire_request(stream, opt_in):
             return httpx.Response(200, text=f"data: {json.dumps(event)}\n\n", headers={"content-type": "text/event-stream"})
         return httpx.Response(200, json=response)
 
+    async def async_handler(request):
+        if opt_in and stream:
+            await asyncio.sleep(0.05)
+        return handler(request)
+
     reasoning = {"experimental": {"persistent": {"deadline": "24h"}}}
     extra = {"reasoning": reasoning} if opt_in else {}
     if opt_in and stream:
@@ -966,16 +971,19 @@ async def test_astra_persistent_reasoning_wire_request(stream, opt_in):
     })
     provider = make_provider(config, preset=config.model_presets["astra"])
     assert isinstance(provider, OpenAICompatProvider)
-    async with AsyncOpenAI(api_key="fixture", base_url="https://api.openai.com/v1",
-                           http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler))) as client:
-        provider._client = client
-        invoke = provider.chat_stream if stream else provider.chat
-        result = await invoke([{"role": "user", "content": "test"}], tools=[
-            {"type": "function", "function": {"name": "local_check", "parameters": {"type": "object"}}},
-        ])
+    with patch.dict("os.environ", {"NANOBOT_STREAM_IDLE_TIMEOUT_S": "0.02"} if opt_in and stream else {}):
+        async with AsyncOpenAI(api_key="fixture", base_url="https://api.openai.com/v1",
+                               http_client=httpx.AsyncClient(transport=httpx.MockTransport(async_handler))) as client:
+            provider._client = client
+            invoke = provider.chat_stream if stream else provider.chat
+            result = await invoke([{"role": "user", "content": "test"}], tools=[
+                {"type": "function", "function": {"name": "local_check", "parameters": {"type": "object"}}},
+            ])
     assert result.finish_reason != "error", result.content
     request, = requests
     assert request.url.path == "/v1/responses"
+    if opt_in:
+        assert request.extensions["timeout"]["read"] == 24 * 60 * 60.0
     body = json.loads(request.content)
     assert body["model"] == "gpt-6.3-astra"
     assert body.get("reasoning") == (reasoning if opt_in else None)
@@ -1040,6 +1048,7 @@ async def test_persistent_reasoning_rejects_incompatible_request_before_sending(
         client.responses.create.assert_not_called()
         client.chat.completions.create.assert_not_called()
     assert result.finish_reason == "error" and error in result.content
+    assert result.error_should_retry is False
 
 
 @pytest.mark.asyncio
@@ -1065,11 +1074,14 @@ async def test_persistent_reasoning_does_not_fall_back_after_responses_rejection
     with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI") as factory:
         client = factory.return_value
         client.base_url = "https://api.openai.com/v1/"
+        client.responses.create = AsyncMock(side_effect=httpx.ReadTimeout("timed out"))
+        timeout_result = await provider.chat([{"role": "user", "content": "test"}])
+        assert timeout_result.finish_reason == "error" and timeout_result.error_should_retry is False
         client.responses.create = AsyncMock(side_effect=_FakeResponsesError(400, "Unsupported endpoint: responses"))
         result = await provider.chat([{"role": "user", "content": "test"}])
         client.responses.create.assert_awaited_once()
         client.chat.completions.create.assert_not_called()
-    assert result.finish_reason == "error"
+    assert result.finish_reason == "error" and result.error_should_retry is False
 
 
 def test_message_sanitization_preserves_reasoning_commentary_and_tool_call_ids() -> None:

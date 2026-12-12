@@ -1146,16 +1146,22 @@ class ModelOptionsCapabilities(TypedDict):
 def model_options_capabilities(
     config: Config, preset: ModelPresetConfig, provider_name: str, metadata: ProviderModelSpec | None,
 ) -> ModelOptionsCapabilities:
+    connection = apply_request_overrides(config.get_provider(preset.model, preset=preset), preset)
+    extra_body = (connection.extra_body or {}) if connection else {}
+    reasoning = extra_body.get("reasoning")
+    experimental = cast(dict[str, object], reasoning).get("experimental") if isinstance(reasoning, dict) else None
+    persistent = isinstance(experimental, dict) and "persistent" in experimental
     options: ModelOptionsCapabilities = {
         "reasoning_effort": {
             "default": preset.reasoning_effort,
-            "values": [value for value in reasoning_effort_values_for(provider_name, preset.model, metadata) if value],
+            "values": [] if persistent else [
+                value for value in reasoning_effort_values_for(provider_name, preset.model, metadata) if value
+            ],
         },
     }
     spec = find_by_name(provider_name)
     if spec is not None and spec.backend == "openai_codex":
-        connection = apply_request_overrides(config.get_provider(preset.model, preset=preset), preset)
-        tier = (connection.extra_body or {}).get("service_tier") if connection else None
+        tier = extra_body.get("service_tier")
         inherited = "ultrafast" if tier == "ultrafast" else tier == "priority"
         fast: FastModeOption = {
             "default": inherited if preset.codex_fast_mode is None else preset.codex_fast_mode,

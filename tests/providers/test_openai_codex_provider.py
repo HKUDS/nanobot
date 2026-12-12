@@ -962,11 +962,17 @@ async def test_codex_replay_streaming_tools_and_session_fast_mode(monkeypatch) -
             "slug": "test-future", "multi_agent_reasoning_effort": "high",
             "supported_reasoning_levels": ["high", "max", "ultra", "persistent"],
             "service_tiers": [{"id": "priority"}],
+        }, {
+            "slug": "test-legacy-speed",
+            "supported_reasoning_levels": ["high", "max"],
+            "service_tiers": [],
+            "additional_speed_tiers": ["fast", "ultrafast"],
         }, {"slug": "test-unlisted-tiers", "supported_reasoning_levels": ["high", "max", "ultra"]}]}), "remote", 0)
+        assert snapshot.find("test-legacy-speed").supports_ultrafast is True
         mp.setattr("nanobot.providers.openai_codex_provider.get_openai_codex_model_catalog", lambda _: snapshot)
         provider = OpenAICodexProvider(default_model="openai-codex/test-future")
         messages = [{"role": "system", "content": "Existing instructions"}, {"role": "user", "content": "hello"}]
-        for override in ("ultra", "persistent", None):
+        for override in ("Ultra", "persistent", None):
             result = await provider.chat(messages, reasoning_effort="max", provider_context=provider_base.ProviderCallContext(
                 model_options=ModelOptions(override, True),
             ))
@@ -978,10 +984,22 @@ async def test_codex_replay_streaming_tools_and_session_fast_mode(monkeypatch) -
         ))
         assert result.finish_reason == "error" and len(bodies) == 3
         result = await provider.chat(messages, model="test-unlisted-tiers", provider_context=provider_base.ProviderCallContext(
+            model_options=ModelOptions("persistent"),
+        ))
+        assert result.finish_reason == "error" and result.error_should_retry is False and len(bodies) == 3
+        result = await provider.chat(messages, model="test-unlisted-tiers", provider_context=provider_base.ProviderCallContext(
             model_options=ModelOptions("ultra", "ultrafast"),
         ))
         assert result.content == "ok" and bodies[-1]["service_tier"] == "ultrafast"
         assert bodies[-1]["reasoning"]["effort"] == "max"
+        mp.setattr(
+            "nanobot.providers.openai_codex_provider.get_openai_codex_model_catalog",
+            lambda _: OAuthModelCatalogSnapshot(find_by_name("openai_codex").builtin_models, "fallback", 0),
+        )
+        result = await provider.chat(messages, model="unlisted-on-fallback", provider_context=provider_base.ProviderCallContext(
+            model_options=ModelOptions("ultra"),
+        ))
+        assert result.finish_reason == "error" and result.error_should_retry is False and len(bodies) == 4
         await provider.aclose()
 
     # Session fast_mode overrides inherited body without mutating provider

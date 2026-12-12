@@ -76,18 +76,21 @@ export function useSessionModelOptions({ sessionKey, preset, settings, open, dis
   const providerName = configuration?.resolved_provider ?? configuration?.provider;
   const provider = settings?.providers.find((entry) => entry.name === providerName);
   const model = configuration?.model ?? "";
-  const canLoadCatalog = enabled && !!capability && !!model && !!provider?.configured && provider.model_catalog !== "unsupported";
+  const savedEfforts = capability?.reasoning_effort.values;
+  const speed = capability?.codex_fast_mode;
+  const allowsEffortOverride = savedEfforts === undefined || savedEfforts.length > 0;
+  const canLoadCatalog = enabled && !!capability && !!model && !!provider?.configured
+    && (allowsEffortOverride || Boolean(speed)) && provider.model_catalog !== "unsupported";
   const { payload, loading, failed } = useProviderModelCatalog({
     revision: provider ?? NO_PROVIDER, token, provider: provider?.name ?? "",
     enabled: canLoadCatalog && open,
   });
-  const speed = capability?.codex_fast_mode;
   const currentCapability = speed && payload?.provider === "openai_codex" ? {
     ...capability, codex_fast_mode: { ...speed, ultrafast_supported: codexUltrafastSupported(payload, model, speed.ultrafast_supported) },
   } : capability;
-  const efforts = reasoningEffortValues(payload, model, capability?.reasoning_effort.values);
+  const efforts = allowsEffortOverride ? reasoningEffortValues(payload, model, savedEfforts) : [];
   // The popover renders its contents before it starts the lazy catalog request.
-  const effortsPending = canLoadCatalog && (loading || (!payload && !failed));
+  const effortsPending = canLoadCatalog && allowsEffortOverride && (loading || (!payload && !failed));
   const select = useCallback((options: SessionModelOptions) => {
     if (enabled) remember(key, { preset, options });
   }, [enabled, key, preset, remember]);

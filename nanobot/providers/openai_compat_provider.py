@@ -113,6 +113,7 @@ _MIMO_THINKING_MODELS: frozenset[str] = frozenset({
     "mimo-v2-omni",
 })
 _OPENAI_COMPAT_REQUEST_TIMEOUT_S = 120.0
+_PERSISTENT_REASONING_TIMEOUT_S = 24 * 60 * 60.0
 
 
 class _ChatStreamCloseError(Exception):
@@ -1542,6 +1543,7 @@ class OpenAICompatProvider(LLMProvider):
                     result = await self._responses.sdk_request(
                         client, body, provider=self._responses_state_provider(),
                         extra_headers=affinity,
+                        timeout_s=_PERSISTENT_REASONING_TIMEOUT_S if self._persistent_requested else None,
                     )
                     self._record_responses_success(model, reasoning_effort)
                     return result
@@ -1564,7 +1566,10 @@ class OpenAICompatProvider(LLMProvider):
             )
             return self._parse(chat_raw)
         except Exception as e:
-            return self._handle_error(e, spec=self._spec, api_base=self.api_base)
+            response = self._handle_error(e, spec=self._spec, api_base=self.api_base)
+            if self._persistent_requested:
+                response.error_should_retry = False
+            return response
 
     async def chat_stream(
         self,
@@ -1594,7 +1599,9 @@ class OpenAICompatProvider(LLMProvider):
                     body["stream"] = True
                     result = await self._responses.sdk_request(
                         client, body, provider=self._responses_state_provider(),
-                        extra_headers=affinity, on_content_delta=on_content_delta,
+                        extra_headers=affinity,
+                        timeout_s=_PERSISTENT_REASONING_TIMEOUT_S if self._persistent_requested else None,
+                        on_content_delta=on_content_delta,
                         on_thinking_delta=on_thinking_delta, on_tool_call_delta=on_tool_call_delta,
                     )
                     self._record_responses_success(model, reasoning_effort)
@@ -1704,16 +1711,21 @@ class OpenAICompatProvider(LLMProvider):
                 error_should_retry=False,
             )
         except asyncio.TimeoutError:
+            stalled_s = _PERSISTENT_REASONING_TIMEOUT_S if self._persistent_requested else idle_timeout_s
             return LLMResponse(
                 content=(
                     f"Error calling LLM: stream stalled for more than "
-                    f"{idle_timeout_s:g} seconds"
+                    f"{stalled_s:g} seconds"
                 ),
                 finish_reason="error",
                 error_kind="timeout",
+                error_should_retry=False if self._persistent_requested else None,
             )
         except Exception as e:
-            return self._handle_error(e, spec=self._spec, api_base=self.api_base)
+            response = self._handle_error(e, spec=self._spec, api_base=self.api_base)
+            if self._persistent_requested:
+                response.error_should_retry = False
+            return response
 
     def get_default_model(self) -> str:
         return self.default_model
