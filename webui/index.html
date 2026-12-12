@@ -57,9 +57,13 @@
         color: #fafafa;
       }
 
-      /* The native window buttons occupy the physical left edge, including during startup. */
+      /* Physical window edges, including during startup. GTK measures both sides. */
       html.window-controls-left :is(.startup-topbar, [data-workspace-topbar]) {
         padding-left: 76px;
+      }
+      html.window-controls-overlay :is(.startup-topbar, [data-workspace-topbar]) {
+        padding-left: var(--window-controls-left, 16px);
+        padding-right: var(--window-controls-right, 16px);
       }
 
       /* Work around iOS standalone's scroll-edge blur with a fixed color surface.
@@ -86,8 +90,11 @@
     <!--startup-style-->
     <script>
       (function () {
-        if (navigator.userAgent.split(" ").includes("nanobot-window/overlay-left")) {
+        var tokens = navigator.userAgent.split(" ");
+        if (tokens.includes("nanobot-window/overlay-left")) {
           document.documentElement.classList.add("window-controls-left");
+        } else if (tokens.includes("nanobot-window/overlay")) {
+          document.documentElement.classList.add("window-controls-overlay");
         }
         try {
           var stored = null;

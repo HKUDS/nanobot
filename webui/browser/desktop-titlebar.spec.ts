@@ -1,15 +1,19 @@
 import { devices, expect, test } from "@playwright/test";
 
 // The same WebUI and gateway can open in either a decorated window or a full-size WebView.
-for (const overlay of [false, true]) {
-  test.describe(overlay ? "left window controls over the page" : "window controls outside the page", () => {
+for (const { layout, left, right } of [
+  { layout: "", left: 16, right: 16 },
+  { layout: "overlay-left", left: 76, right: 16 },
+  { layout: "overlay", left: 96, right: 82 },
+]) {
+  test.describe(layout || "window controls outside the page", () => {
     test.use({
       viewport: { width: 800, height: 600 },
-      userAgent: devices["Desktop Safari"].userAgent + (overlay ? " nanobot-window/overlay-left" : ""),
+      userAgent: devices["Desktop Safari"].userAgent + (layout ? ` nanobot-window/${layout}` : ""),
     });
 
     test("keeps toolbar actions clickable and reserves the native controls' space through resize", async ({ page }) => {
-      if (overlay) {
+      if (layout) {
         await page.addInitScript(() => {
           const postMessage = () => {
             const root = document.documentElement;
@@ -34,21 +38,30 @@ for (const overlay of [false, true]) {
         return route.fulfill({ status: 404, json: {} });
       });
 
-      const left = overlay ? 76 : 16;
       await page.goto("/#/new", { waitUntil: "domcontentloaded" });
       try {
-        await expect(page.locator(".startup-topbar")).toHaveCSS("padding-left", `${left}px`);
+        if (layout === "overlay") {
+          await page.addStyleTag({ content: `:root { --window-controls-left: ${left}px; --window-controls-right: ${right}px; }` });
+        }
+        const startup = page.locator(".startup-topbar");
+        await expect(startup).toHaveCSS("padding-left", `${left}px`);
+        await expect(startup).toHaveCSS("padding-right", `${right}px`);
       } finally {
         resume();
       }
       const leftCapsule = page.getByTestId("topbar-left-capsule");
+      const rightCapsule = page.getByTestId("topbar-right-capsule");
       const cat = page.getByTestId("topbar-overview-button");
       await expect(cat).toBeVisible();
       for (const width of [800, 1280, 800]) {
         await page.setViewportSize({ width, height: 600 });
         await expect.poll(async () => (await leftCapsule.boundingBox())?.x).toBe(left);
+        await expect.poll(async () => {
+          const box = await rightCapsule.boundingBox();
+          return box && Math.round(width - box.x - box.width);
+        }).toBe(right);
       }
-      if (overlay) {
+      if (layout) {
         const topbar = page.getByTestId("workspace-top-bar");
         await topbar.click({ position: { x: 400, y: 2 } });
         await expect(page.locator("html")).toHaveAttribute("data-drags", "1");
@@ -57,7 +70,7 @@ for (const overlay of [false, true]) {
       await expect(page.getByTestId("mission-control-view")).toBeVisible();
       await page.getByTestId("topbar-search-button").click();
       await expect(page.getByRole("dialog").getByRole("textbox")).toBeVisible();
-      if (overlay) await expect(page.locator("html")).toHaveAttribute("data-drags", "1");
+      if (layout) await expect(page.locator("html")).toHaveAttribute("data-drags", "1");
     });
   });
 }
