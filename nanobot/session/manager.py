@@ -243,7 +243,26 @@ class Session:
                     return history, RecoveredToolBatch(boundary, self.message_offset + index)
         return history, None
 
-    def commit_recovered_summary(self, checkpoint: SessionSummaryCheckpoint) -> None:
+    def commit_history_summary(
+        self, checkpoint: SessionSummaryCheckpoint, *, retained: int, input_persisted_early: bool,
+    ) -> None:
+        """Map a retained replay suffix back to stored rows, excluding commands and hidden markers."""
+        batch = checkpoint.recovered_batch
+        if batch is not None and batch.transcript_boundary == checkpoint.transcript_boundary:
+            self.commit_recovered_summary(checkpoint)
+            return
+        positions: list[int] = []
+        self._history(view="text", positions=positions)
+        count = retained + int(input_persisted_early)
+        if not 0 < count <= len(positions):
+            raise ValueError("summary boundary outside replayable history")
+        insert_at = positions[-count]
+        if batch is not None:
+            self.commit_recovered_summary(checkpoint, insert_at=insert_at)
+        else:
+            self.commit_summary_checkpoint(checkpoint.summary, insert_at=insert_at)
+
+    def commit_recovered_summary(self, checkpoint: SessionSummaryCheckpoint, *, insert_at: int | None = None) -> None:
         batch = checkpoint.recovered_batch
         assert batch is not None
         start = batch.session_boundary - self.message_offset
@@ -256,7 +275,9 @@ class Session:
             if checkpoint.replacements and (notice := checkpoint.replacements.get(row.get("tool_call_id", ""))):
                 self.messages[index] = {**row, "_replay_content": notice}
         self.messages[start] = {**self.messages[start], RECOVERED_TOOL_BATCH: False}
-        self.commit_summary_checkpoint(checkpoint.summary, insert_at=batch.session_boundary)
+        self.commit_summary_checkpoint(
+            checkpoint.summary, insert_at=batch.session_boundary if insert_at is None else insert_at,
+        )
 
     def get_text_history(
         self, *, max_tokens: int = 0, include_runtime_context: bool = True,
@@ -266,7 +287,7 @@ class Session:
 
     def _history(
         self, max_messages: int = 0, *, max_tokens: int = 0, extend_to_user: bool = False,
-        view: Literal["model", "text", "public"],
+        view: Literal["model", "text", "public"], positions: list[int] | None = None,
     ) -> list[dict[str, Any]]:
         include_runtime_context = view != "public"
         replayable = self.replay_messages()
@@ -296,7 +317,7 @@ class Session:
             sliced = sliced[start:]
 
         out: list[dict[str, Any]] = []
-        for message in sliced:
+        for position, message in enumerate(sliced, self.total_message_count - len(sliced)):
             if message.get("_command") or is_summary_checkpoint(message):
                 continue
             has_persisted_runtime_context = isinstance(
@@ -354,6 +375,8 @@ class Session:
                 if key in message:
                     entry[key] = message[key]
             out.append(entry)
+            if positions is not None:
+                positions.append(position)
 
         if max_tokens > 0 and out:
             kept: list[dict[str, Any]] = []

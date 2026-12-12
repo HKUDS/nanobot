@@ -1030,8 +1030,9 @@ class AgentLoop:
         preceding = Session(key=session.key, policy=session.policy)
 
         summary = payload.get("summary_checkpoint")
-        recovered_summary = summary if summary and summary.recovered_batch is not None else None
-        if recovered_summary is not None:
+        retained = initial_message_count - 1 - summary.transcript_boundary if summary else 0
+        history_summary = summary if summary and (retained > 0 or summary.recovered_batch is not None) else None
+        if history_summary is not None:
             # Its boundary is inside previously persisted rows, not this turn's delta.
             public_payload.pop("summary_checkpoint", None)
             summary = None
@@ -1054,10 +1055,13 @@ class AgentLoop:
                 PROVIDER_STATE_CHECKPOINT_VERSION
             )
         try:
-            if recovered_summary is not None:
+            if history_summary is not None:
                 # Publish the fitted historical rows, their summary and the new
                 # model-input checkpoint in one owner transaction before send.
-                session.commit_recovered_summary(recovered_summary)
+                await asyncio.to_thread(
+                    session.commit_history_summary, history_summary, retained=retained,
+                    input_persisted_early=input_persisted_early,
+                )
                 session.metadata[RUNTIME_CHECKPOINT_KEY] = public_payload
                 await self.sessions.state.prepare_input(session)
             else:
@@ -1241,7 +1245,7 @@ class AgentLoop:
                     ) if session is not None and retain_session_state else None
                 ),
                 consolidate_history=partial(
-                    self.consolidator.summarize_transcript,
+                    self.consolidator.summarize_history,
                     runtime=runtime,
                     session_key=consolidation_session_key,
                     tools=tool_definitions,
@@ -2258,10 +2262,13 @@ class AgentLoop:
             turn_continuation.record_iteration_limit(
                 session.metadata, ctx.stop_reason,
             )
+        summary = ctx.summary_checkpoint
+        if summary and summary.transcript_boundary < ctx.transcript_input.message_count - 1:
+            summary = None  # A boundary inside earlier history was committed before dispatch.
         await shield_and_drain(asyncio.to_thread(
             self._save_turn, session, ctx.all_messages, ctx.save_skip,
             turn_latency_ms=ctx.turn_latency_ms,
-            summary_checkpoint=None if ctx.ephemeral else ctx.summary_checkpoint,
+            summary_checkpoint=None if ctx.ephemeral else summary,
             input_persisted_early=ctx.input_persisted_early,
             store_images=ctx.commit_session,
         ))

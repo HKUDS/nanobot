@@ -886,7 +886,7 @@ class SubagentManager:
         try:
             tool_definitions = tools.get_definitions()
             consolidate_history = partial(
-                self.consolidator.summarize_transcript,
+                self.consolidator.summarize_history,
                 runtime=runtime,
                 session_key=record.session.key,
                 tools=tool_definitions,

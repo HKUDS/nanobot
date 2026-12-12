@@ -4,13 +4,17 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from agent.session_helpers import make_agent_loop, run_session
+from nanobot.agent.context_governance import ContextWindowExceededError
 from nanobot.agent.loop import AgentLoop
+from nanobot.agent.memory import ArchiveError
 from nanobot.agent.tools.filesystem import ListDirTool
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.queue import MessageBus
 from nanobot.providers.base import (
+    SYNTHETIC_USER_CONTENT,
     GenerationSettings,
     LLMResponse,
+    LLMUsage,
     ProviderConversationState,
     ToolCallRequest,
 )
@@ -93,6 +97,121 @@ async def test_runner_pressure_commits_summary_and_current_delta(tmp_path) -> No
         "continue the task",
         "done",
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outcome", ["success", "interrupted", "no_prefix", "no_room"])
+async def test_over_budget_archive_keeps_the_unsummarized_tool_round(tmp_path, outcome):
+    def open_loop():
+        loop = _make_loop(tmp_path, estimated_tokens=100, context_window_tokens=1_624, max_tokens=100)
+        loop.provider.can_resume_conversation_state.return_value = False
+        loop.provider.aclose = AsyncMock()
+        return loop
+
+    loop = open_loop()
+    key = "cli:prefix"
+    session = loop.sessions.get_or_create(key)
+    session.add_message("user", "already covered")
+    session.commit_summary_checkpoint("earlier checkpoint")
+    session.add_message("user", "older")
+    session.add_message("user", "/status", _command=True)
+    session.add_message("user", "details")
+    session.add_message("assistant", "noted")
+    calls = [ToolCallRequest(id=i, name="list_dir", arguments={}).to_openai_tool_call() for i in ("a", "b")]
+    session.add_message("assistant", "", tool_calls=calls)
+    for i in ("a", "b"):
+        session.add_message("tool", f"result {i}", tool_call_id=i, name="list_dir")
+    loop.sessions.save(session)
+
+    def estimate(messages, _tools, _model):
+        # Even a cut just before result b would fit, but would split the parallel calls.
+        if "SNIP" in messages[-1]["content"]:
+            return (1525 if outcome == "no_prefix" or messages[-2].get("tool_call_id") == "b" else 1524), "test"
+        return (600 if outcome == "no_room" or "checkpoint text" not in messages[0]["content"] else 100), "test"
+
+    loop.provider.estimate_prompt_tokens.side_effect = estimate
+    chat = loop.provider.chat_stream_with_retry
+    chat.side_effect = [
+        LLMResponse(content="checkpoint text"),
+        RuntimeError("interrupted") if outcome == "interrupted" else LLMResponse(content="done"),
+    ]
+    try:
+        request = loop.process_direct("what next?", session_key=key)
+        if outcome in ("no_prefix", "no_room"):
+            with pytest.raises(ArchiveError if outcome == "no_prefix" else ContextWindowExceededError):
+                await request
+            assert chat.await_count == int(outcome == "no_room")
+            saved = await loop.sessions.state.get(key)
+            assert saved.last_archived == 1 and saved.metadata["_last_summary"]["text"] == "earlier checkpoint"
+            assert loop.context.memory.read_unprocessed_history(0) == []
+            return
+        if outcome == "interrupted":
+            with pytest.raises(RuntimeError, match="interrupted"):
+                await request
+        else:
+            assert (await request).content == "done"
+        archive, answer = chat.await_args_list
+        assert [m["content"] for m in archive.kwargs["messages"][1:-1]] == ["older\n\ndetails", "noted"]
+        assert archive.kwargs["tools"] == answer.kwargs["tools"]
+        rebuilt = answer.kwargs["messages"]
+        assert "checkpoint text" in rebuilt[0]["content"]
+        assert rebuilt[1] == {"role": "user", "content": SYNTHETIC_USER_CONTENT}
+        assert rebuilt[2]["tool_calls"] == calls
+        assert [m["content"] for m in rebuilt[3:5]] == ["result a", "result b"]
+        assert rebuilt[5]["content"].startswith("what next?")
+    finally:
+        await loop.aclose()
+
+    loop = open_loop()
+    try:
+        await loop.process_direct("continue", session_key=key)
+        replay = loop.provider.chat_stream_with_retry.await_args.kwargs["messages"]
+        assert replay[1:5] == rebuilt[1:5]
+        assert "checkpoint text" in replay[0]["content"]
+        saved = await loop.sessions.state.get(key)
+        assert saved.last_archived == 6
+        assert all(m.get("content") != SYNTHETIC_USER_CONTENT for m in saved.messages)
+    finally:
+        await loop.aclose()
+
+
+@pytest.mark.asyncio
+async def test_reported_archive_overflow_reuses_the_original_request_prefix(tmp_path, monkeypatch):
+    loop = _make_loop(tmp_path, estimated_tokens=100, context_window_tokens=1_624, max_tokens=100)
+    loop.provider.can_resume_conversation_state.return_value = False
+    loop.provider.aclose = AsyncMock()
+    loop.tools.get_definitions.return_value = [{"type": "function", "function": {"name": "list_dir"}}]
+    execute = AsyncMock(return_value="directory listing")
+    monkeypatch.setattr(ListDirTool, "execute", execute)
+    session = loop.sessions.get_or_create("cli:measured")
+    session.add_message("user", "remember this")
+    session.add_message("assistant", "noted")
+    loop.sessions.save(session)
+    chat = loop.provider.chat_stream_with_retry
+    # Local chat estimate fits. The provider reports 1450, so the archive instruction
+    # alone (+100) crosses the 1524 budget. A shorter request needs a fresh count.
+    chat.side_effect = [
+        LLMResponse(content=None, usage=LLMUsage.reported(input_tokens=1450, output_tokens=10),
+                    tool_calls=[ToolCallRequest(id="ls", name="list_dir", arguments={"path": "."})]),
+        LLMResponse(content="new checkpoint"),
+        LLMResponse(content="answer"),
+    ]
+    try:
+        assert (await loop.process_direct("inspect", session_key=session.key)).content == "answer"
+        first, archive, answer = [c.kwargs for c in chat.await_args_list]
+        assert first["tools"] == archive["tools"] == answer["tools"]
+        assert first["tools"]
+        assert archive["messages"][:-1] == first["messages"][:-1]
+        assert "SNIP" in archive["messages"][-1]["content"]
+        assert "new checkpoint" in answer["messages"][0]["content"]
+        assert answer["messages"][1] == first["messages"][-1]
+        assert answer["messages"][-1]["content"] == "directory listing"
+        execute.assert_awaited_once()
+        saved = await loop.sessions.state.get(session.key)
+        assert saved.last_archived == 2
+        assert saved.get_history(include_runtime_context=False)[0]["content"] == "inspect"
+    finally:
+        await loop.aclose()
 
 
 @pytest.mark.asyncio

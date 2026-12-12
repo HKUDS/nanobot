@@ -21,11 +21,13 @@ from uuid import uuid4
 from loguru import logger
 
 from nanobot.agent.context import TranscriptInput, message_content_blocks
+from nanobot.agent.memory import ArchiveError, PartialSummary
 from nanobot.agent.tools.tool_search import is_discovery_search
 from nanobot.context_sources import drain_system_sources
 from nanobot.events import NO_EVENTS, ContextCompactionEvent, EventSink
 from nanobot.providers.base import (
     CONTEXT_SAFETY_BUFFER,
+    SYNTHETIC_USER_CONTENT,
     LLMResponse,
     LLMUsage,
     ProviderCallContext,
@@ -76,7 +78,7 @@ class MeasuredArchivePrefix:
 
 HistoryConsolidator = Callable[
     [list[dict[str, Any]], MeasuredArchivePrefix | None],
-    Awaitable[str | None],
+    Awaitable[str | PartialSummary | None],
 ]
 ProviderCompactionConsolidator = Callable[
     [ProviderConversationState, list[dict[str, Any]]],
@@ -207,9 +209,12 @@ class ContextCompactionState:
                 )
             )
 
+        accepted = deepcopy(messages[:accepted_history_boundary])
+        if transcript_input.session_summary and len(accepted) > 1 and accepted[1].get("role") == "assistant":
+            accepted.insert(1, {"role": "user", "content": SYNTHETIC_USER_CONTENT})
         return messages, cls(
             raw_messages=messages,
-            accepted_messages=deepcopy(messages[:accepted_history_boundary]),
+            accepted_messages=accepted,
             raw_accepted_boundary=accepted_history_boundary,
             recovered_batch=recovered,
             recovered_prefix_summary=(
@@ -299,12 +304,13 @@ class ModelRequestState:
 
     async def commit_summary(self, text: str, boundary: int, replacements: dict[str, str] | None = None) -> None:
         recovered = self.compaction.recovered_batch
-        if recovered is not None and recovered.transcript_boundary != boundary:
+        if recovered is not None and recovered.transcript_boundary < boundary:
             recovered = None
         summary = SessionSummaryCheckpoint(text, boundary, recovered, replacements if recovered else None)
         if self.checkpoint_summary is not None:
             await shield_and_drain(self.checkpoint_summary(summary))
         self.compaction.summary_checkpoint = summary
+        self.compaction.recovered_batch = None
 
 
 class ContextGovernor:
@@ -615,6 +621,23 @@ class ContextGovernor:
             return
         await state.commit_summary(summary, transcript_boundary)
 
+    def _raw_suffix_start(
+        self, state: ModelRequestState, retained: list[dict[str, Any]],
+    ) -> int:
+        # Normalization can merge adjacent inputs, omit placeholders or insert
+        # tool results. Recover the source row only on the partial-archive path.
+        compaction = state.compaction
+        start = compaction.summary_checkpoint.transcript_boundary if compaction.summary_checkpoint else 0
+        raw = compaction.raw_messages[start:compaction.raw_accepted_boundary]
+        projected = self.prepare_messages_for_model(
+            state.config, [{**m, "_source_index": i} for i, m in enumerate(raw, start)],
+        )
+        tail = projected[-len(retained):]
+        indices = [m.pop("_source_index", None) for m in tail]
+        if tail != retained or not isinstance(indices[0], int) or indices[0] <= start:
+            raise ArchiveError("Cannot map retained history to a transcript boundary")
+        return indices[0]
+
     async def _compact_request_history(
         self,
         state: ModelRequestState,
@@ -649,12 +672,12 @@ class ContextGovernor:
                 )
             # A previous checkpoint may already cover everything before the
             # recovered batch. Its system prefix alone needs no archive call.
-            summary = (compaction.recovered_prefix_summary if compaction.raw_accepted_boundary == 1 else None)
-            summary = summary or await compaction.consolidate_history(
+            result = (compaction.recovered_prefix_summary if compaction.raw_accepted_boundary == 1 else None)
+            result = result or await compaction.consolidate_history(
                 await self.prepare_in_background(deepcopy, consolidation_prefix),
                 prefix,
             )
-            if not summary:
+            if not result:
                 raise ContextWindowExceededError(
                     session_key=state.config.session_key,
                     estimated_tokens=measured,
@@ -662,12 +685,20 @@ class ContextGovernor:
                     source=_source,
                 )
 
-            # The retry question comes *after* the recovered call/result pair.
-            needs_opener = compaction.recovered_batch is not None and delta_messages and delta_messages[0].get("tool_calls")
-            continuation = (
-                [{"role": "user", "content": SUMMARY_CONTINUATION_TEXT}]
-                if needs_opener or not any(m.get("role") == "user" for m in delta_messages) else []
-            )
+            boundary = compaction.raw_accepted_boundary
+            continuation: list[dict[str, Any]] = []
+            if isinstance(result, PartialSummary):
+                summary = result.text
+                continuation = consolidation_prefix[result.end:]
+                boundary = await self.prepare_in_background(self._raw_suffix_start, state, continuation)
+                if continuation[0]["role"] == "assistant":
+                    continuation.insert(0, {"role": "user", "content": SYNTHETIC_USER_CONTENT})
+            else:
+                summary = result
+                # The retry question comes *after* the recovered call/result pair.
+                needs_opener = compaction.recovered_batch is not None and delta_messages and delta_messages[0].get("tool_calls")
+                if needs_opener or not any(m.get("role") == "user" for m in delta_messages):
+                    continuation.append({"role": "user", "content": SUMMARY_CONTINUATION_TEXT})
             summary_transcript = await self.prepare_in_background(
                 self._summary_transcript, compaction, summary,
             )
@@ -696,7 +727,9 @@ class ContextGovernor:
             # establish a new provider-owned state at the rewritten boundary.
             state.conversation.replace_transcript(compaction.raw_messages)
             state.usage = None
-            await state.commit_summary(summary, compaction.raw_accepted_boundary, replacements)
+            await state.commit_summary(summary, boundary, replacements)
+            if isinstance(result, PartialSummary) and result.journal is not None:
+                await shield_and_drain(asyncio.to_thread(result.journal))
         except (Exception, asyncio.CancelledError) as exc:
             await state.events.emit(
                 ContextCompactionEvent(
