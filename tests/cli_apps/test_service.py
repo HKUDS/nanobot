@@ -7,7 +7,6 @@ import sys
 import threading
 import time
 from pathlib import Path
-from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -17,1019 +16,377 @@ from nanobot.agent.skills import SkillsLoader
 from nanobot.apps.cli import service as cli_service
 from nanobot.apps.cli.service import CliAppError, CliAppManager, CliAppsRuntimeConfig
 
+_HYPERFRAMES = {
+    "name": "hyperframes",
+    "display_name": "HyperFrames",
+    "version": "latest",
+    "description": "HTML-to-MP4 motion graphics CLI",
+    "category": "video",
+    "package_manager": "npm",
+    "npm_package": "hyperframes",
+    "install_cmd": "npm install -g hyperframes",
+    "entry_point": "hyperframes",
+    "logo_url": "https://raw.githubusercontent.com/heygen-com/hyperframes/main/assets/logo.png",
+    "brand_color": "#111827",
+    "skill_md": "skills/hyperframes/SKILL.md",
+}
+_REGISTRY = {"meta": {"updated": "2026-05-29"}, "clis": [_HYPERFRAMES]}
+# The pre-pause receipt did not include npm_package.
+_RECEIPT = {"entry_point": "hyperframes", "source": "extensions", "strategy": "npm"}
 
-@pytest.fixture(autouse=True)
-def _isolate_plugin_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+
+@pytest.fixture
+def manager(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> CliAppManager:
     monkeypatch.setattr(agent_plugins, "get_config_path", lambda: tmp_path / "config/config.json")
-
-
-def _case_dir(tmp_path: Path, name: str) -> Path:
-    path = tmp_path / name
-    path.mkdir(parents=True, exist_ok=True)
-    return path
-
-
-def _write_cache(path: Path, registry: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps({"_cached_at": time.time(), "data": registry}),
-        encoding="utf-8",
-    )
-
-
-def _manager(base_dir: Path) -> CliAppManager:
-    workspace = base_dir / "workspace"
+    monkeypatch.setattr(cli_service, "get_runtime_subdir", lambda _name: tmp_path / "data")
+    monkeypatch.setattr(httpx, "get", lambda *a, **kw: pytest.fail("unexpected HTTP request"))
+    workspace = tmp_path / "workspace"
     workspace.mkdir()
-    return CliAppManager(
-        workspace=workspace,
-        data_dir=base_dir / "data",
-        runtime=CliAppsRuntimeConfig(catalog_ttl_seconds=3600, install_timeout=5, run_timeout=5),
+    return CliAppManager(workspace=workspace, runtime=CliAppsRuntimeConfig(install_timeout=5, run_timeout=5))
+
+
+def _write_cache(manager: CliAppManager, registry: dict = _REGISTRY) -> None:
+    manager.data_dir.mkdir(parents=True, exist_ok=True)
+    manager._cache_path("extensions").write_text(
+        json.dumps({"_cached_at": time.time(), "data": registry}), encoding="utf-8",
     )
 
 
-def _seed_catalog(manager: CliAppManager) -> None:
-    extensions = {
-        "meta": {"updated": "2026-04-18"},
-        "clis": [
-            {
-                "name": "gimp",
-                "display_name": "GIMP",
-                "version": "1.0.0",
-                "description": "Image editing",
-                "category": "image",
-                "requires": "Python 3.10+",
-                "install_cmd": "pip install image-tools",
-                "entry_point": "gimp-cli",
-                "skill_md": "skills/gimp/SKILL.md",
-                "logo_url": "https://example.invalid/gimp.svg",
-                "brand_color": "#123456",
-            },
-            {
-                "name": "jimeng",
-                "display_name": "Jimeng",
-                "version": "latest",
-                "description": "Script install",
-                "category": "ai",
-                "install_strategy": "script",
-                "install_cmd": "curl -fsSL https://example.invalid/install.sh | bash",
-                "entry_point": "dreamina",
-            },
-            {
-                "name": "feishu",
-                "display_name": "Feishu/Lark CLI",
-                "version": "latest",
-                "description": "Official Lark CLI",
-                "category": "communication",
-                "package_manager": "npm",
-                "npm_package": "@larksuite/cli",
-                "install_cmd": "npm install -g @larksuite/cli",
-                "entry_point": "lark-cli",
-            },
-            {
-                "name": "shopify",
-                "display_name": "Shopify CLI",
-                "version": "latest",
-                "description": "Shopify",
-                "category": "web",
-                "package_manager": "npm",
-                "npm_package": "@shopify/cli",
-                "install_cmd": "npm install -g @shopify/cli",
-                "entry_point": "shopify",
-            },
-            {
-                "name": "clibrowser",
-                "display_name": "clibrowser",
-                "version": "latest",
-                "description": "Cargo install",
-                "category": "web",
-                "install_cmd": "cargo install --git https://example.invalid/clibrowser.git",
-                "entry_point": "clibrowser",
-            },
-            {
-                "name": "suno",
-                "display_name": "Suno CLI",
-                "version": "latest",
-                "description": "python3 pip install",
-                "category": "music",
-                "package_manager": "pip",
-                "install_strategy": "command",
-                "install_cmd": "python3 -m pip install git+https://example.invalid/suno-cli.git",
-                "uninstall_cmd": "python3 -m pip uninstall -y suno-cli",
-                "entry_point": "suno",
-            },
-        ],
-    }
-    _write_cache(manager._cache_path("extensions"), extensions)
-
-
-def test_payload_extension_catalog_manifest_and_enrichment(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # Extension manifest schema, catalog metadata, and unsupported installs.
-    manager = _manager(_case_dir(tmp_path, "catalog"))
-    _seed_catalog(manager)
+def test_payload_extension_catalog_manifest_and_enrichment(manager: CliAppManager, monkeypatch: pytest.MonkeyPatch) -> None:
+    _write_cache(manager)
+    monkeypatch.setattr(cli_service.shutil, "which", lambda command: None)
     payload = manager.payload()
-
-    assert payload["catalog_updated_at"] == "2026-04-18"
-    apps = {app["name"]: app for app in payload["apps"]}
-    assert set(apps) == {
-        "clibrowser",
-        "feishu",
-        "gimp",
-        "jimeng",
-        "shopify",
-        "suno",
+    assert payload["catalog_updated_at"] == "2026-05-29"
+    app, = payload["apps"]
+    assert app["name"] == "hyperframes" and app["source"] == "extensions"
+    assert app["install_supported"] and not app["installed"]
+    manifest = app["manifest"]
+    assert manifest["schema"] == "agent-app.v1" and manifest["id"] == app["name"]
+    assert manifest["source"] == manifest["trust"]["registry"] == "nanobot-extension"
+    assert manifest["trust"]["review_status"] == "catalog_entry"
+    assert manifest["capabilities"][0] == {
+        "type": "cli", "entry_point": "hyperframes", "package": {"manager": "npm", "name": "hyperframes"},
     }
-    assert apps["gimp"]["install_supported"] is True
-    assert apps["gimp"]["source"] == "extensions"
-    assert apps["gimp"]["description"] == "Image editing"
-    assert apps["feishu"]["description"] == "Lark CLI"
-    assert apps["feishu"]["manifest"]["description"] == "Lark CLI"
-    assert apps["clibrowser"]["install_supported"] is False
-    assert apps["jimeng"]["install_supported"] is False
-    assert apps["suno"]["install_supported"] is True
-    assert apps["gimp"]["logo_url"] == "https://example.invalid/gimp.svg"
-    gimp_manifest = apps["gimp"]["manifest"]
-    assert gimp_manifest["schema"] == "agent-app.v1"
-    assert gimp_manifest["id"] == "gimp"
-    assert gimp_manifest["source"] == "nanobot-extension"
-    assert gimp_manifest["capabilities"][0]["type"] == "cli"
-    assert gimp_manifest["capabilities"][0]["entry_point"] == "gimp-cli"
-    assert gimp_manifest["install"]["verification"] == ["entry_point_available"]
-    assert "entry_point_absent" in gimp_manifest["remove"]["verification"]
-    assert gimp_manifest["trust"]["review_status"] == "catalog_entry"
+    assert manifest["install"]["verification"] == ["entry_point_available"]
+    assert "entry_point_absent" in manifest["remove"]["verification"]
 
-    # Installed payload enriches apps from cached catalog.
-    with monkeypatch.context() as mp:
-        manager._save_installed({
-            "gimp": {
-                "entry_point": "gimp-cli",
-                "source": "extensions",
-                "strategy": "pip",
-            }
-        })
-        mp.setattr(
-            "nanobot.apps.cli.service.shutil.which",
-            lambda entry_point: "/bin/gimp-cli" if entry_point == "gimp-cli" else None,
-        )
-        installed_app = manager.installed_payload()["apps"][0]
-        assert installed_app["name"] == "gimp"
-        assert installed_app["entry_point"] == "gimp-cli"
-        assert installed_app["source"] == "extensions"
-        assert installed_app["status"] == "installed"
-        assert installed_app["display_name"] == "GIMP"
-        assert installed_app["category"] == "image"
-        assert installed_app["description"] == "Image editing"
-        assert installed_app["brand_color"] == "#123456"
-        assert installed_app["logo_url"] == "https://example.invalid/gimp.svg"
-
-    # Nanobot extension registry integration.
-    ext_mgr = _manager(_case_dir(tmp_path, "extensions"))
-    _write_cache(
-        ext_mgr._cache_path("extensions"),
-        {
-            "meta": {"updated": "2026-05-29"},
-            "clis": [
-                {
-                    "name": "hyperframes",
-                    "display_name": "HyperFrames",
-                    "version": "latest",
-                    "description": "HTML-to-MP4 motion graphics CLI",
-                    "category": "video",
-                    "package_manager": "npm",
-                    "npm_package": "hyperframes",
-                    "install_cmd": "npm install -g hyperframes",
-                    "entry_point": "hyperframes",
-                    "logo_url": "https://raw.githubusercontent.com/heygen-com/hyperframes/main/assets/logo.png",
-                    "brand_color": "#111827",
-                    "skill_md": "skills/hyperframes/SKILL.md",
-                }
-            ],
-        },
-    )
-    ext_payload = ext_mgr.payload()
-    assert ext_payload["catalog_updated_at"] == "2026-05-29"
-    ext_app = ext_payload["apps"][0]
-    assert ext_app["name"] == "hyperframes"
-    assert ext_app["source"] == "extensions"
-    assert ext_app["logo_url"] == "https://raw.githubusercontent.com/heygen-com/hyperframes/main/assets/logo.png"
-    assert ext_app["brand_color"] == "#111827"
-    assert ext_app["install_supported"] is True
-    assert ext_app["manifest"]["source"] == "nanobot-extension"
-    assert ext_app["manifest"]["trust"]["registry"] == "nanobot-extension"
-
-    # Extension registry failure without a cache does not break payload.
-    with monkeypatch.context() as mp:
-        offline_mgr = _manager(_case_dir(tmp_path, "offline"))
-        requested: list[str] = []
-
-        def fail_get(url: str, **kwargs):
-            requested.append(url)
-            raise httpx.ConnectError("network unavailable")
-
-        mp.setattr("nanobot.apps.cli.service.httpx.get", fail_get)
-        offline_payload = offline_mgr.payload()
-        assert requested == [cli_service.NANOBOT_EXTENSION_REGISTRY_URL]
-        assert offline_payload == {"apps": [], "installed_count": 0, "catalog_updated_at": None}
+    manager._save_installed({"hyperframes": _RECEIPT})
+    monkeypatch.setattr(cli_service.shutil, "which", lambda command: "/bin/hyperframes")
+    installed, = manager.installed_payload()["apps"]
+    assert installed["status"] == "installed" and not installed["local_only"]
+    for key in ("display_name", "category", "description", "brand_color", "logo_url", "entry_point"):
+        assert installed[key] == _HYPERFRAMES[key]
 
 
-def test_catalog_cache_modes_freshness_and_async_fetch(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+def test_catalog_cache_modes_and_freshness(manager: CliAppManager, monkeypatch: pytest.MonkeyPatch) -> None:
+    empty = {"apps": [], "installed_count": 0, "catalog_updated_at": None}
+    assert manager.payload(cache_only=True) == empty
+    assert not manager.catalog_cache_fresh()
+
+    def offline(url: str, **kwargs):
+        assert url == cli_service.NANOBOT_EXTENSION_REGISTRY_URL
+        raise httpx.ConnectError("network unavailable")
+
+    monkeypatch.setattr(httpx, "get", offline)
+    assert manager.payload() == empty
+    _write_cache(manager)
+    assert manager.payload(force_refresh=True) == manager.payload(cache_only=True)
+    _write_cache(manager, {"clis": []})
+    assert manager.catalog_cache_fresh()
+    monkeypatch.setattr(cli_service, "_now", lambda: time.time() + manager.runtime.catalog_ttl_seconds)
+    assert not manager.catalog_cache_fresh()
+
+
+@pytest.mark.asyncio
+async def test_async_refresh_offloads_cache_io_and_preserves_last_good_cache(
+    manager: CliAppManager, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def no_network(*args, **kwargs):
-        pytest.fail("network should not be used")
-
-    # Cache-only with warm cache does not fetch.
-    with monkeypatch.context() as mp:
-        warm_mgr = _manager(_case_dir(tmp_path, "warm"))
-        _seed_catalog(warm_mgr)
-        mp.setattr("nanobot.apps.cli.service.httpx.get", no_network)
-        payload = warm_mgr.payload(cache_only=True)
-        assert payload["catalog_updated_at"] == "2026-04-18"
-        assert {app["name"] for app in payload["apps"]} >= {"gimp", "feishu"}
-        assert warm_mgr.catalog_cache_fresh() is True
-
-    # Cache-only without cache returns empty.
-    with monkeypatch.context() as mp:
-        empty_mgr = _manager(_case_dir(tmp_path, "empty"))
-        mp.setattr("nanobot.apps.cli.service.httpx.get", no_network)
-        payload = empty_mgr.payload(cache_only=True)
-        assert payload == {"apps": [], "installed_count": 0, "catalog_updated_at": None}
-        assert empty_mgr.catalog_cache_fresh() is False
-
-    # Even an empty extensions cache is fresh until its TTL expires.
-    with monkeypatch.context() as mp:
-        fresh_mgr = _manager(_case_dir(tmp_path, "freshness"))
-        _write_cache(fresh_mgr._cache_path("extensions"), {"meta": {}, "clis": []})
-        assert fresh_mgr.catalog_cache_fresh() is True
-        mp.setattr(cli_service, "_now", lambda: time.time() + fresh_mgr.runtime.catalog_ttl_seconds)
-        assert fresh_mgr.catalog_cache_fresh() is False
-
-    # Async registry fetch offloads cache I/O and preserves fallback on offline error.
-    with monkeypatch.context() as mp:
-        async_mgr = _manager(_case_dir(tmp_path, "async_fetch"))
-        cache_path = async_mgr._cache_path("extensions")
-        _write_cache(cache_path, {"meta": {"updated": "old"}, "clis": []})
-        fetched = {"meta": {"updated": "2026-10-17"}, "clis": [{"name": "gimp"}]}
-        loop_thread = threading.get_ident()
-        io_threads: list[tuple[str, int]] = []
-        network_threads: list[int] = []
-        real_cached_registry = async_mgr._cached_registry
-        real_write = cli_service._write_json
-        real_client = httpx.AsyncClient
-
-        def read(path: Path):
-            io_threads.append(("read", threading.get_ident()))
-            return real_cached_registry(path)
-
-        def write(path: Path, data: dict) -> None:
-            io_threads.append(("write", threading.get_ident()))
-            real_write(path, data)
-
-        async def respond(request: httpx.Request) -> httpx.Response:
-            network_threads.append(threading.get_ident())
-            await asyncio.sleep(0)
-            if len(network_threads) == 1:
-                return httpx.Response(200, json=fetched)
-            raise httpx.ConnectError("offline registry", request=request)
-
-        def no_sync_network(*args, **kwargs):
-            pytest.fail("registry refresh must keep asynchronous HTTP")
-
-        mp.setattr(async_mgr, "_cached_registry", read)
-        mp.setattr(cli_service, "_write_json", write)
-        mp.setattr(cli_service.httpx, "get", no_sync_network)
-        mp.setattr(
-            cli_service.httpx, "AsyncClient",
-            lambda **kwargs: real_client(transport=httpx.MockTransport(respond), **kwargs),
-        )
-
-        async def check() -> None:
-            url = cli_service.NANOBOT_EXTENSION_REGISTRY_URL
-            assert await async_mgr._fetch_registry_async(url, cache_path, force_refresh=True) == fetched
-            writes_before_failure = [item for item in io_threads if item[0] == "write"]
-            assert writes_before_failure
-            assert await async_mgr._fetch_registry_async(url, cache_path, force_refresh=True) == fetched
-            assert [item for item in io_threads if item[0] == "write"] == writes_before_failure
-
-        asyncio.run(check())
-
-        assert json.loads(cache_path.read_text(encoding="utf-8"))["data"] == fetched
-        assert not list(cache_path.parent.glob(f".{cache_path.name}.*.tmp"))
-        assert network_threads == [loop_thread, loop_thread]
-        assert {operation for operation, _ in io_threads} == {"read", "write"}
-        assert all(thread != loop_thread for _, thread in io_threads), io_threads
-
-
-def test_run_argv_logging_env_and_utf8_decoding(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # Logs command, exit code, and output while sanitizing environment.
-    with monkeypatch.context() as mp:
-        manager = _manager(_case_dir(tmp_path, "logging"))
-        records: list[str] = []
-
-        class _Logger:
-            def info(self, message: str, *args: object) -> None:
-                records.append(message.format(*args))
-
-        def fake_run(
-            argv: list[str],
-            *,
-            capture_output: bool,
-            text: bool,
-            encoding: str,
-            errors: str,
-            timeout: int,
-            env: dict[str, str],
-        ) -> subprocess.CompletedProcess[str]:
-            assert capture_output is True
-            assert text is True
-            assert encoding == "utf-8"
-            assert errors == "replace"
-            assert timeout == 5
-            assert "OPENAI_API_KEY" not in env
-            assert env["PYTHONUNBUFFERED"] == "1"
-            return subprocess.CompletedProcess(argv, 0, stdout="installed ok", stderr="")
-
-        mp.setattr(cli_service, "logger", _Logger())
-        mp.setattr(cli_service.subprocess, "run", fake_run)
-
-        result = manager._run_argv(["python", "-m", "pip", "install", "sample"], timeout=5)
-        assert result.returncode == 0
-        assert any(record.startswith("CLI Apps: running ") for record in records)
-        assert any("command exited with code 0" in record for record in records)
-        assert any("installed ok" in record for record in records)
-
-    # Decodes UTF-8 output cleanly from real subprocess.
-    utf8_mgr = _manager(_case_dir(tmp_path, "utf8"))
-    result = utf8_mgr._run_argv(
-        [
-            sys.executable,
-            "-c",
-            "import sys; sys.stdout.buffer.write(chr(0x2713).encode('utf-8'))",
-        ],
-        timeout=5,
-    )
-    assert result.returncode == 0
-    assert result.stdout == "\u2713"
-
-
-def test_install_pip_preinstalled_metadata_and_atomic_state(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # Safe pip dispatch, plugin/skill generation, and legacy skill cleanup.
-    with monkeypatch.context() as mp:
-        case = _case_dir(tmp_path, "pip_install")
-        mp.setattr(agent_plugins, "get_config_path", lambda: case / "config/config.json")
-        manager = _manager(case)
-        _seed_catalog(manager)
-        calls: list[list[str]] = []
-
-        def fake_run(argv: list[str], *, timeout: int) -> subprocess.CompletedProcess[str]:
-            calls.append(argv)
-            return subprocess.CompletedProcess(argv, 0, stdout="ok", stderr="")
-
-        mp.setattr(manager, "_run_argv", fake_run)
-        mp.setattr(manager, "_pip_available", staticmethod(lambda: True))
-        mp.setattr(cli_service.shutil, "which", lambda _name: None)
-        mp.setattr(
-            manager,
-            "_fetch_skill_content",
-            lambda app: "---\nname: gimp-cli\ndescription: GIMP\n---\n# GIMP\n",
-        )
-        legacy = manager.workspace / "skills" / "cli-app-gimp" / "SKILL.md"
-        legacy.parent.mkdir(parents=True)
-        legacy.write_text("legacy", encoding="utf-8")
-
-        payload = manager.install("gimp")
-
-        assert calls == [[sys.executable, "-m", "pip", "install", "image-tools"]]
-        assert payload["last_action"]["ok"] is True
-        assert payload["last_action"]["installed"] is True
-        assert "state_recorded" in payload["last_action"]["verification"]
-        installed = json.loads(manager.installed_path.read_text(encoding="utf-8"))["apps"]
-        assert installed["gimp"]["entry_point"] == "gimp-cli"
-        assert installed["gimp"]["source"] == "extensions"
-        plugin = manager.workspace / "plugins" / "cli-app-gimp"
-        skill = plugin / "skills" / "cli-app-gimp" / "SKILL.md"
-        assert skill.is_file()
-        manifest = json.loads((plugin / "plugin.json").read_text(encoding="utf-8"))
-        assert (manifest["name"], manifest["version"]) == ("cli-app-gimp", "1.0.0")
-        assert "name: cli-app-gimp" in skill.read_text(encoding="utf-8")
-        assert 'run_cli_app` tool with `name="gimp"' in skill.read_text(encoding="utf-8")
-        assert SkillsLoader(manager.workspace).load_skill("cli-app-gimp") is not None
-        assert not legacy.exists()
-
-    # Pre-existing CLI on PATH is recorded without reinstalling.
-    with monkeypatch.context() as mp:
-        case = _case_dir(tmp_path, "preinstalled")
-        mp.setattr(agent_plugins, "get_config_path", lambda: case / "config/config.json")
-        manager = _manager(case)
-        _seed_catalog(manager)
-        resolved = case / "bin" / "lark-cli"
-        resolved.parent.mkdir()
-        resolved.write_text("#!/bin/sh\n", encoding="utf-8")
-
-        def fail_run(argv: list[str], *, timeout: int) -> subprocess.CompletedProcess[str]:
-            raise AssertionError(f"unexpected install command: {argv}")
-
-        mp.setattr(manager, "_run_argv", fail_run)
-        mp.setenv("PATH", str(case / "empty-bin"))
-        before = manager.payload(cache_only=True)
-        assert not next(app for app in before["apps"] if app["name"] == "feishu")["available"]
-        mp.setattr(
-            "nanobot.apps.cli.service.shutil.which",
-            lambda command: str(resolved) if command == "lark-cli" else None,
-        )
-
-        payload = manager.install("feishu")
-        assert next(app for app in payload["apps"] if app["name"] == "feishu")["status"] == "installed"
-
-        assert payload["last_action"]["ok"] is True
-        assert payload["last_action"]["installed"] is True
-        assert "entry_point_available" in payload["last_action"]["verification"]
-        installed = json.loads(manager.installed_path.read_text(encoding="utf-8"))["apps"]
-        assert installed["feishu"]["entry_point_path"] == str(resolved)
-        assert installed["feishu"]["source"] == "extensions"
-        skill = manager.workspace / "plugins/cli-app-feishu/skills/cli-app-feishu/SKILL.md"
-        assert skill.is_file()
-        assert 'run_cli_app` tool with `name="feishu"' in skill.read_text(encoding="utf-8")
-
-    # Records resolved entry_point_path, pip_distribution, and catalog metadata.
-    with monkeypatch.context() as mp:
-        case = _case_dir(tmp_path, "entry_point_dist")
-        mp.setattr(agent_plugins, "get_config_path", lambda: case / "config/config.json")
-        manager = _manager(case)
-        _seed_catalog(manager)
-        resolved = case / "bin" / "gimp-cli"
-        resolved.parent.mkdir()
-        resolved.write_text("#!/bin/sh\n", encoding="utf-8")
-
-        mp.setattr(
-            manager,
-            "_run_argv",
-            lambda argv, *, timeout: subprocess.CompletedProcess(argv, 0, stdout="ok", stderr=""),
-        )
-        mp.setattr(
-            manager,
-            "_fetch_skill_content",
-            lambda app: "---\nname: gimp-cli\ndescription: GIMP\n---\n# GIMP\n",
-        )
-        mp.setattr(
-            "nanobot.apps.cli.service.shutil.which",
-            lambda command: str(resolved) if command == "gimp-cli" else None,
-        )
-        mp.setattr(
-            "nanobot.apps.cli.service.importlib_metadata.distributions",
-            lambda: [
-                SimpleNamespace(
-                    entry_points=[
-                        SimpleNamespace(group="console_scripts", name="gimp-cli"),
-                    ],
-                    metadata={"Name": "image-tools"},
-                )
-            ],
-        )
-
-        manager.install("gimp")
-
-        installed = json.loads(manager.installed_path.read_text(encoding="utf-8"))["apps"]
-        assert installed["gimp"]["entry_point_path"] == str(resolved)
-        assert installed["gimp"]["pip_distribution"] == "image-tools"
-        assert installed["gimp"]["display_name"] == "GIMP"
-        assert installed["gimp"]["category"] == "image"
-        assert installed["gimp"]["description"] == "Image editing"
-
-    # Atomic installed state writes leave no temporary files.
-    atomic_mgr = _manager(_case_dir(tmp_path, "atomic"))
-    atomic_mgr._save_installed({"gimp": {"entry_point": "gimp-cli", "source": "extensions"}})
-    atomic_mgr._save_installed({"zoom": {"entry_point": "zoom-cli", "source": "extensions"}})
-    installed = json.loads(atomic_mgr.installed_path.read_text(encoding="utf-8"))["apps"]
-    assert set(installed) == {"zoom"}
-    assert not list(atomic_mgr.installed_path.parent.glob(".installed.json.*.tmp"))
-
-
-def test_install_npm_recovery_and_unsupported_rejections(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # Recovers from stale npm global directory ENOTEMPTY error.
-    with monkeypatch.context() as mp:
-        case = _case_dir(tmp_path, "npm_recovery")
-        manager = _manager(case)
-        _write_cache(
-            manager._cache_path("extensions"),
-            {
-                "meta": {"updated": "2026-05-29"},
-                "clis": [
-                    {
-                        "name": "hyperframes",
-                        "display_name": "HyperFrames",
-                        "package_manager": "npm",
-                        "npm_package": "hyperframes",
-                        "install_cmd": "npm install -g hyperframes",
-                        "entry_point": "hyperframes",
-                    }
-                ],
-            },
-        )
-        npm = str(case / "bin" / "npm")
-        global_root = case / "global"
-        stale_package = global_root / "hyperframes"
-        stale_temp = global_root / ".hyperframes-broken"
-        stale_package.mkdir(parents=True)
-        stale_temp.mkdir()
-        install_attempts = 0
-
-        def fake_run(argv: list[str], *, timeout: int) -> subprocess.CompletedProcess[str]:
-            nonlocal install_attempts
-            if argv == [npm, "root", "-g"]:
-                return subprocess.CompletedProcess(argv, 0, stdout=str(global_root), stderr="")
-            if argv == [npm, "install", "-g", "hyperframes"]:
-                install_attempts += 1
-                if install_attempts == 1:
-                    return subprocess.CompletedProcess(
-                        argv,
-                        1,
-                        stdout="",
-                        stderr="npm error ENOTEMPTY\nnpm error syscall rename",
-                    )
-                return subprocess.CompletedProcess(argv, 0, stdout="ok", stderr="")
-            raise AssertionError(f"unexpected command: {argv}")
-
-        mp.setattr(manager, "_run_argv", fake_run)
-        mp.setattr(
-            "nanobot.apps.cli.service.shutil.which",
-            lambda command: npm if command == "npm" else None,
-        )
-
-        payload = manager.install("hyperframes")
-
-        assert install_attempts == 2
-        assert not stale_package.exists()
-        assert not stale_temp.exists()
-        assert payload["last_action"]["ok"] is True
-        installed = json.loads(manager.installed_path.read_text(encoding="utf-8"))["apps"]
-        assert installed["hyperframes"]["strategy"] == "npm"
-
-    # Rejects unknown apps and unsupported script install strategies.
-    reject_mgr = _manager(_case_dir(tmp_path, "rejections"))
-    _seed_catalog(reject_mgr)
-    with pytest.raises(CliAppError, match="not found"):
-        reject_mgr.install("missing")
-    with pytest.raises(CliAppError, match="unsupported"):
-        reject_mgr.install("jimeng")
-
-
-def test_skill_fetch_security_mentions_and_legacy_migration(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # Rejects untrusted remote URLs and path traversal.
-    with monkeypatch.context() as mp:
-        manager = _manager(_case_dir(tmp_path, "untrusted"))
-
-        def fail_get(*args, **kwargs):
-            pytest.fail("untrusted skill URL should not be fetched")
-
-        mp.setattr("nanobot.apps.cli.service.httpx.get", fail_get)
-        assert manager._fetch_skill_content({
-            "name": "evil",
-            "skill_md": "https://example.com/SKILL.md",
-        }) is None
-        assert manager._fetch_skill_content({
-            "name": "evil",
-            "skill_md": "skills/../evil/SKILL.md",
-        }) is None
-        assert manager._fetch_skill_content({
-            "name": "gimp",
-            "skill_md": (
-                "https://raw.githubusercontent.com/HKUDS/CLI-Anything/main/"
-                "skills/cli-anything-gimp/SKILL.md"
-            ),
-        }) is None
-
-    # Relative skills resolve in the extension repository with or without an explicit base.
-    for case_name, app_entry, response_text, expected_url, expected_fragment in (
-        (
-            "default_raw_base",
-            {"name": "gimp", "skill_md": "skills/gimp/SKILL.md"},
-            "---\nname: cli-app-test\ndescription: Test\n---\n# Test\n",
-            f"{cli_service.NANOBOT_EXTENSION_RAW_BASE}/skills/gimp/SKILL.md",
-            "# Test",
-        ),
-        (
-            "extension_raw_base",
-            {
-                "name": "hyperframes",
-                "skill_md": "skills/hyperframes/SKILL.md",
-                "_raw_base": cli_service.NANOBOT_EXTENSION_RAW_BASE,
-            },
-            "---\nname: hyperframes\ndescription: HyperFrames\n---\n# HyperFrames\n",
-            f"{cli_service.NANOBOT_EXTENSION_RAW_BASE}/skills/hyperframes/SKILL.md",
-            "# HyperFrames",
-        ),
-    ):
-        with monkeypatch.context() as mp:
-            manager = _manager(_case_dir(tmp_path, case_name))
-            seen: list[str] = []
-
-            class _Response:
-                text = response_text
-
-                @staticmethod
-                def raise_for_status() -> None:
-                    return None
-
-            def fake_get(url: str, **kwargs):
-                seen.append(url)
-                return _Response()
-
-            mp.setattr("nanobot.apps.cli.service.httpx.get", fake_get)
-            content = manager._fetch_skill_content(app_entry)
-            assert content and expected_fragment in content, case_name
-            assert seen == [expected_url], case_name
-
-    # Mentions only return installed apps in order of appearance.
-    mentions_mgr = _manager(_case_dir(tmp_path, "mentions"))
-    mentions_mgr._save_installed(
-        {
-            "gimp": {"entry_point": "gimp-cli", "source": "extensions"},
-            "zoom": {"entry_point": "zoom-cli", "source": "extensions"},
-        }
-    )
-    mentions = mentions_mgr.mentioned_installed_apps("use @zoom and @krita, then @GIMP")
-    assert mentions == [
-        {
-            "name": "zoom",
-            "entry_point": "zoom-cli",
-            "source": "extensions",
-            "skill": "plugins/cli-app-zoom/skills/cli-app-zoom/SKILL.md",
-            "tool": "run_cli_app",
-        },
-        {
-            "name": "gimp",
-            "entry_point": "gimp-cli",
-            "source": "extensions",
-            "skill": "plugins/cli-app-gimp/skills/cli-app-gimp/SKILL.md",
-            "tool": "run_cli_app",
-        },
-    ]
-
-    # remove_skill cleans legacy underscored directory.
-    legacy_mgr = _manager(_case_dir(tmp_path, "legacy_remove"))
-    legacy = legacy_mgr.workspace / "skills" / "cli-app-unimol_tools" / "SKILL.md"
-    legacy.parent.mkdir(parents=True)
-    legacy.write_text("# Legacy Uni-Mol\n", encoding="utf-8")
-    legacy_mgr.remove_skill("unimol_tools")
-    assert not legacy.exists()
-
-    # Migrated CLI app skill retains legacy underscored identity alias.
-    with monkeypatch.context() as mp:
-        case = _case_dir(tmp_path, "legacy_alias")
-        data_dir = case / "data"
-        mp.setattr("nanobot.apps.cli.service.get_runtime_subdir", lambda _name: data_dir)
-        mp.setattr(agent_plugins, "get_config_path", lambda: case / "config/config.json")
-        workspace = case / "workspace"
-        workspace.mkdir()
-        manager = CliAppManager(workspace=workspace)
-        manager._save_installed({
-            "unimol_tools": {"entry_point": "unimol-tools", "source": "extensions"}
-        })
-        manager.install_skill({
-            "name": "unimol_tools",
-            "display_name": "Uni-Mol Tools",
-            "entry_point": "unimol-tools",
-        })
-        agent_plugins.set_agent_plugin_enabled(workspace, "cli-app-unimol-tools", True)
-
-        loader = SkillsLoader(workspace)
-        assert loader.get_explicitly_invoked_skills("Use $cli-app-unimol_tools") == [
-            "cli-app-unimol-tools"
-        ]
-        assert loader.load_skill("cli-app-unimol_tools") is not None
-
-        disabled = SkillsLoader(workspace, disabled_skills={"cli-app-unimol_tools"})
-        assert "cli-app-unimol-tools" not in {
-            skill["name"] for skill in disabled.list_skills(filter_unavailable=False)
-        }
-
-
-def test_uninstall_flows_and_post_removal_verification(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(cli_service.shutil, "which", lambda _name: None)
-
-    # Removes the catalog package, installed state, and generated skill plugin directory.
-    with monkeypatch.context() as mp:
-        manager = _manager(_case_dir(tmp_path, "remove_skill"))
-        _seed_catalog(manager)
-        manager._save_installed({"gimp": {"entry_point": "gimp-cli", "source": "extensions"}})
-        plugin_dir = manager.workspace / "plugins" / "cli-app-gimp"
-        skill_dir = plugin_dir / "skills" / "cli-app-gimp"
-        skill_dir.mkdir(parents=True)
-        (skill_dir / "SKILL.md").write_text("# GIMP\n", encoding="utf-8")
-        removal_calls: list[list[str]] = []
-
-        def uninstall_package(argv: list[str], *, timeout: int) -> subprocess.CompletedProcess[str]:
-            removal_calls.append(argv)
-            return subprocess.CompletedProcess(argv, 0, stdout="ok", stderr="")
-
-        mp.setattr(manager, "_pip_available", staticmethod(lambda: True))
-        mp.setattr(manager, "_run_argv", uninstall_package)
-        payload = manager.uninstall("gimp")
-        assert removal_calls == [[sys.executable, "-m", "pip", "uninstall", "-y", "image-tools"]]
-        assert payload["last_action"]["ok"] is True
-        assert "gimp" not in json.loads(manager.installed_path.read_text(encoding="utf-8"))["apps"]
-        assert not plugin_dir.exists()
-
-    # Uses safe python -m pip uninstall command for suno.
-    with monkeypatch.context() as mp:
-        manager = _manager(_case_dir(tmp_path, "pip_uninstall"))
-        _seed_catalog(manager)
-        manager._save_installed({"suno": {"entry_point": "suno", "source": "extensions"}})
-        calls: list[list[str]] = []
-
-        def fake_run(argv: list[str], *, timeout: int) -> subprocess.CompletedProcess[str]:
-            calls.append(argv)
-            return subprocess.CompletedProcess(argv, 0, stdout="ok", stderr="")
-
-        mp.setattr(manager, "_run_argv", fake_run)
-        mp.setattr(manager, "_pip_available", staticmethod(lambda: True))
-        payload = manager.uninstall("suno")
-        assert calls == [[sys.executable, "-m", "pip", "uninstall", "-y", "suno-cli"]]
-        assert payload["last_action"]["ok"] is True
-
-    # Uses recorded pip_distribution name when present.
-    with monkeypatch.context() as mp:
-        case = _case_dir(tmp_path, "recorded_dist")
-        manager = _manager(case)
-        _seed_catalog(manager)
-        manager._save_installed({
-            "gimp": {
-                "entry_point": "gimp-cli",
-                "source": "extensions",
-                "pip_distribution": "actual-dist-name",
-                "entry_point_path": str(case / "bin" / "gimp-cli"),
-            }
-        })
-        calls = []
-
-        def fake_run_dist(argv: list[str], *, timeout: int) -> subprocess.CompletedProcess[str]:
-            calls.append(argv)
-            return subprocess.CompletedProcess(argv, 0, stdout="ok", stderr="")
-
-        mp.setattr(manager, "_run_argv", fake_run_dist)
-        mp.setattr(manager, "_pip_available", staticmethod(lambda: True))
-        payload = manager.uninstall("gimp")
-        assert calls == [[sys.executable, "-m", "pip", "uninstall", "-y", "actual-dist-name"]]
-        assert payload["last_action"]["ok"] is True
-        assert payload["last_action"]["removed"] is True
-        assert "entry_point_absent" in payload["last_action"]["verification"]
-        assert "gimp" not in json.loads(manager.installed_path.read_text(encoding="utf-8"))["apps"]
-
-    # Keeps installed state when entry point is still available on PATH.
-    with monkeypatch.context() as mp:
-        manager = _manager(_case_dir(tmp_path, "still_on_path"))
-        _seed_catalog(manager)
-        manager._save_installed({"gimp": {"entry_point": "gimp-cli", "source": "extensions"}})
-        mp.setattr(
-            manager,
-            "_run_argv",
-            lambda argv, *, timeout: subprocess.CompletedProcess(argv, 0, stdout="ok", stderr=""),
-        )
-        mp.setattr(manager, "_pip_available", staticmethod(lambda: True))
-        mp.setattr(
-            "nanobot.apps.cli.service.shutil.which",
-            lambda command: "/usr/local/bin/gimp-cli" if command == "gimp-cli" else None,
-        )
-        payload = manager.uninstall("gimp")
-        assert payload["last_action"]["ok"] is False
-        assert payload["last_action"]["removed"] is False
-        assert payload["last_action"]["still_available"] is True
-        assert payload["last_action"]["verification_failed"] == ["entry_point_absent"]
-        assert "kept it installed" in payload["last_action"]["message"]
-        assert "gimp" in json.loads(manager.installed_path.read_text(encoding="utf-8"))["apps"]
-
-    # Keeps installed state when recorded entry_point_path file still exists.
-    with monkeypatch.context() as mp:
-        case = _case_dir(tmp_path, "still_on_disk")
-        manager = _manager(case)
-        _seed_catalog(manager)
-        resolved = case / "bin" / "gimp-cli"
-        resolved.parent.mkdir()
-        resolved.write_text("#!/bin/sh\n", encoding="utf-8")
-        manager._save_installed({
-            "gimp": {
-                "entry_point": "gimp-cli",
-                "source": "extensions",
-                "entry_point_path": str(resolved),
-            }
-        })
-        mp.setattr(manager, "_pip_available", staticmethod(lambda: True))
-        mp.setattr(
-            manager,
-            "_run_argv",
-            lambda argv, *, timeout: subprocess.CompletedProcess(argv, 0, stdout="ok", stderr=""),
-        )
-        payload = manager.uninstall("gimp")
-        assert payload["last_action"]["ok"] is False
-        assert str(resolved) in payload["last_action"]["message"]
-        assert "gimp" in json.loads(manager.installed_path.read_text(encoding="utf-8"))["apps"]
-
-
-def test_run_installed_cli_artifacts_and_workspace_guard(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # Runs installed CLI via argv without shell and forwards --json.
-    with monkeypatch.context() as mp:
-        case = _case_dir(tmp_path, "argv_run")
-        manager = _manager(case)
-        _seed_catalog(manager)
-        resolved = str(case / "bin" / "gimp-cli")
-        mp.setattr(
-            "nanobot.apps.cli.service.shutil.which",
-            lambda entry: resolved if entry == "gimp-cli" else None,
-        )
-
-        def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
-            assert argv[0] == resolved
-            assert "shell" not in kwargs or kwargs["shell"] is False
-            assert kwargs["text"] is True
-            assert kwargs["encoding"] == "utf-8"
-            assert kwargs["errors"] == "replace"
-            return subprocess.CompletedProcess(
-                argv,
-                0,
-                stdout="ARGS=" + repr(argv[1:]),
-                stderr="",
-            )
-
-        mp.setattr("nanobot.apps.cli.service.subprocess.run", fake_run)
-        manager._save_installed(
-            {
-                "gimp": {
-                    "version": "1.0.0",
-                    "entry_point": "gimp-cli",
-                    "source": "extensions",
-                    "strategy": "pip",
-                }
-            }
-        )
-        result = manager.run("gimp", ["project", "list"], json_output=True)
-        assert "CLI app 'gimp' exited 0" in result
-        assert "['--json', 'project', 'list']" in result
-
-    # Reports created/updated previewable image artifacts.
-    with monkeypatch.context() as mp:
-        case = _case_dir(tmp_path, "artifacts")
-        manager = _manager(case)
-        _seed_catalog(manager)
-        resolved = str(case / "bin" / "gimp-cli")
-        mp.setattr(
-            "nanobot.apps.cli.service.shutil.which",
-            lambda entry: resolved if entry == "gimp-cli" else None,
-        )
-
-        def fake_run_artifact(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
-            cwd = Path(str(kwargs["cwd"]))
-            (cwd / "diagram.png").write_bytes(b"\x89PNG\r\n\x1a\nimage")
-            return subprocess.CompletedProcess(argv, 0, stdout="done", stderr="")
-
-        mp.setattr("nanobot.apps.cli.service.subprocess.run", fake_run_artifact)
-        manager._save_installed({"gimp": {"entry_point": "gimp-cli", "source": "extensions"}})
-        result = manager.run("gimp", ["render"])
-        assert "Artifacts created or updated:" in result
-        assert "diagram.png (previewable image" in result
-        assert "![diagram](diagram.png)" in result
-
-    # Blocks working_dir outside workspace when restrict_to_workspace=True.
-    guard_mgr = _manager(_case_dir(tmp_path, "guard"))
-    _seed_catalog(guard_mgr)
-    guard_mgr._save_installed({"gimp": {"entry_point": "gimp-cli", "source": "extensions"}})
+    _write_cache(manager, {"clis": []})
+    loop_thread = threading.get_ident()
+    io_threads: list[tuple[str, int]] = []
+    network_threads: list[int] = []
+    real_cached_registry = manager._cached_registry
+    real_write = cli_service._write_json
+    real_client = httpx.AsyncClient
+
+    def read(path: Path):
+        io_threads.append(("read", threading.get_ident()))
+        return real_cached_registry(path)
+
+    def write(path: Path, data: dict) -> None:
+        io_threads.append(("write", threading.get_ident()))
+        real_write(path, data)
+
+    async def respond(request: httpx.Request) -> httpx.Response:
+        assert str(request.url) == cli_service.NANOBOT_EXTENSION_REGISTRY_URL
+        network_threads.append(threading.get_ident())
+        await asyncio.sleep(0)
+        if len(network_threads) == 1:
+            return httpx.Response(200, json=_REGISTRY)
+        raise httpx.ConnectError("offline registry", request=request)
+
+    monkeypatch.setattr(manager, "_cached_registry", read)
+    monkeypatch.setattr(cli_service, "_write_json", write)
     monkeypatch.setattr(
-        cli_service.shutil,
-        "which",
-        lambda entry: str(tmp_path / "gimp-cli") if entry == "gimp-cli" else None,
+        httpx, "AsyncClient", lambda **kwargs: real_client(transport=httpx.MockTransport(respond), **kwargs),
     )
-    with pytest.raises(CliAppError, match="outside the configured workspace"):
-        guard_mgr.run("gimp", working_dir=str(tmp_path), restrict_to_workspace=True)
+    await manager.refresh_catalog_cache(force_refresh=True)
+    await manager.refresh_catalog_cache(force_refresh=True)
+    cache = manager._cache_path("extensions")
+    assert json.loads(cache.read_text(encoding="utf-8"))["data"] == _REGISTRY
+    assert not list(cache.parent.glob(f".{cache.name}.*.tmp"))
+    assert network_threads == [loop_thread, loop_thread]
+    assert [operation for operation, _ in io_threads] == ["read", "write", "read"]
+    assert all(thread != loop_thread for _, thread in io_threads), io_threads
+
+
+@pytest.mark.parametrize("recipe", [
+    {"install_cmd": "pip install example"},
+    {"package_manager": "pip", "install_cmd": "python3 -m pip install example"},
+    {"package_manager": "uv", "install_cmd": "uv tool install example"},
+    {"package_manager": "brew", "install_cmd": "brew install example"},
+    {"package_manager": "bundled", "detect_cmd": "example"},
+    {"package_manager": "npm", "install_cmd": "npm install -g example"},
+    {"package_manager": "npm", "npm_package": "--help"},
+    {"package_manager": "npm", "npm_package": "../example"},
+    {"package_manager": "npm", "npm_package": "example", "install_cmd": "npm install -g example | sh"},
+])
+def test_catalog_rejects_unsupported_recipes(
+    manager: CliAppManager, monkeypatch: pytest.MonkeyPatch, recipe: dict,
+) -> None:
+    app = {"name": "example", "entry_point": "example", **recipe}
+    _write_cache(manager, {"clis": [app]})
+    monkeypatch.setattr(manager, "_run_argv", lambda *a, **kw: pytest.fail("unexpected package operation"))
+    row, = manager.payload()["apps"]
+    assert not row["install_supported"] and not row["manifest"]["install"]["supported"]
+    with pytest.raises(CliAppError, match="unsupported"):
+        manager.install("example")
+    assert not manager.installed_path.exists()
 
 
 def test_desktop_cli_apps_bundled_package_restrictions(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    manager: CliAppManager, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Cannot install, update, or uninstall bundled packages inside desktop app prefix.
-    for action in ("install", "update", "uninstall"):
-        with monkeypatch.context() as mp:
-            case = _case_dir(tmp_path, f"desktop_{action}")
-            manager = _manager(case)
-            _seed_catalog(manager)
-            app = manager.get_app("gimp")
-            mp.setattr(manager, "get_app", lambda *args, _app=app, **kwargs: _app)
-            mp.setattr(sys, "prefix", str(case))
-            (case / "nanobot-application").touch()
-            mp.setattr(cli_service.shutil, "which", lambda _name: None)
-            mp.setattr(manager, "_run_argv", lambda *args, **kwargs: pytest.fail("ran a package manager"))
-            installed = {} if action == "install" else {
-                "gimp": {"entry_point": app["entry_point"], "source": "extensions"}
-            }
-            manager._save_installed(installed)
-
-            with pytest.raises(CliAppError, match="desktop app") as exc:
-                getattr(manager, action)("gimp")
-            assert exc.value.status == 409, action
-            assert manager._load_installed() == installed, action
-
-    # Allows uv tool install but blocks uv pip install in desktop app prefix.
-    with monkeypatch.context() as mp:
-        case = _case_dir(tmp_path, "desktop_uv")
-        manager = _manager(case)
-        (case / "nanobot-application").touch()
-        mp.setattr(sys, "prefix", str(case))
-        app = {"name": "sample", "package_manager": "uv", "install_cmd": "uv tool install sample"}
-        assert manager._argv_for_action(app, "install") == ["uv", "tool", "install", "sample"]
-        app["install_cmd"] = "uv pip install sample"
-        with pytest.raises(CliAppError, match="desktop app"):
-            manager._argv_for_action(app, "install")
+    monkeypatch.setattr(sys, "prefix", str(tmp_path))
+    (tmp_path / "nanobot-application").touch()
+    monkeypatch.setattr(manager, "_run_argv", lambda *a, **kw: pytest.fail("ran a package manager"))
+    app = {"name": "sample", "entry_point": "sample", "package_manager": "uv", "install_cmd": "uv pip install sample"}
+    _write_cache(manager, {"clis": [app]})
+    with pytest.raises(CliAppError, match="unsupported"):
+        manager.install("sample")
+    manager._save_installed({"sample": {"entry_point": "sample", "source": "harness", "strategy": "pip"}})
+    with pytest.raises(CliAppError, match="managed locally"):
+        manager.update("sample")
+    assert manager.uninstall("sample")["last_action"]["verification"] == ["state_absent"]
 
 
-def test_uv_pip_fallback_for_install_update_and_uninstall(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.fixture
+def npm_calls(manager: CliAppManager, monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
+    _write_cache(manager)
+    calls: list[list[str]] = []
+
+    def run(argv: list[str], *, timeout: int) -> subprocess.CompletedProcess[str]:
+        assert timeout == 5
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0, stdout="ok", stderr="")
+
+    monkeypatch.setattr(manager, "_run_argv", run)
+    monkeypatch.setattr(cli_service.shutil, "which", lambda command: "/bin/npm" if command == "npm" else None)
+    return calls
+
+
+def test_npm_install_update_and_remove(
+    manager: CliAppManager, npm_calls: list[list[str]], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(CliAppManager, "_pip_available", staticmethod(lambda: False))
-    monkeypatch.setattr(
-        "nanobot.apps.cli.service.shutil.which",
-        lambda command: "/usr/bin/uv" if command == "uv" else None,
-    )
+    def fetch(url: str, **kwargs) -> httpx.Response:
+        request = httpx.Request("GET", url)
+        if url == cli_service.NANOBOT_EXTENSION_REGISTRY_URL:
+            return httpx.Response(200, request=request, json=_REGISTRY)
+        assert url == f"{cli_service.NANOBOT_EXTENSION_RAW_BASE}/skills/hyperframes/SKILL.md"
+        return httpx.Response(200, request=request, text="---\nname: hyperframes\ndescription: Video\n---\n# Video\n")
 
-    # Install uses uv pip install --python.
-    install_mgr = _manager(_case_dir(tmp_path, "uv_install"))
-    _seed_catalog(install_mgr)
-    install_calls: list[list[str]] = []
-    monkeypatch.setattr(
-        install_mgr,
-        "_run_argv",
-        lambda argv, *, timeout: (
-            install_calls.append(argv),
-            subprocess.CompletedProcess(argv, 0, stdout="ok", stderr=""),
-        )[1],
-    )
-    monkeypatch.setattr(install_mgr, "_fetch_skill_content", lambda app: None)
-    install_mgr.install("gimp")
-    assert install_calls[0][:6] == [
-        "uv",
-        "pip",
-        "install",
-        "--python",
-        sys.executable,
-        "image-tools",
+    monkeypatch.setattr(httpx, "get", fetch)
+    legacy = manager.workspace / "skills/cli-app-hyperframes/SKILL.md"
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text("legacy", encoding="utf-8")
+    with pytest.raises(CliAppError, match="not found"):
+        manager.install("missing")
+    action = manager.install("hyperframes")["last_action"]
+    assert action["ok"] and action["installed"] and "state_recorded" in action["verification"]
+    installed = json.loads(manager.installed_path.read_text(encoding="utf-8"))["apps"]["hyperframes"]
+    assert installed.items() >= _RECEIPT.items()
+    assert installed["npm_package"] == "hyperframes" and installed["display_name"] == "HyperFrames"
+    plugin = manager.workspace / "plugins/cli-app-hyperframes"
+    skill = plugin / "skills/cli-app-hyperframes/SKILL.md"
+    manifest = json.loads((plugin / "plugin.json").read_text(encoding="utf-8"))
+    assert (manifest["name"], manifest["version"]) == ("cli-app-hyperframes", "latest")
+    content = skill.read_text(encoding="utf-8")
+    assert "name: cli-app-hyperframes" in content and "# Video" in content
+    assert 'run_cli_app` tool with `name="hyperframes"' in content
+    assert SkillsLoader(manager.workspace).load_skill("cli-app-hyperframes") is not None
+    assert not legacy.exists()
+    assert manager.update("hyperframes")["last_action"]["ok"]
+    removed = manager.uninstall("hyperframes")["last_action"]
+    assert removed["ok"] and removed["removed"] and "entry_point_absent" in removed["verification"]
+    assert not plugin.exists() and not manager.installed_names()
+    assert not list(manager.data_dir.glob(".installed.json.*.tmp"))
+    assert npm_calls == [
+        ["/bin/npm", "install", "-g", "hyperframes"],
+        ["/bin/npm", "install", "-g", "hyperframes@latest"],
+        ["/bin/npm", "uninstall", "-g", "hyperframes"],
     ]
 
-    # Update uses uv pip install --upgrade --reinstall.
-    update_mgr = _manager(_case_dir(tmp_path, "uv_update"))
-    assert update_mgr._pip_install_argv(
-        {"name": "gimp", "install_cmd": "pip install image-tools"},
-        update=True,
-    ) == [
-        "uv",
-        "pip",
-        "install",
-        "--python",
-        sys.executable,
-        "--upgrade",
-        "--reinstall",
-        "image-tools",
-    ]
 
-    # Uninstall uses uv pip uninstall --python.
-    uninstall_mgr = _manager(_case_dir(tmp_path, "uv_uninstall"))
-    _seed_catalog(uninstall_mgr)
-    uninstall_mgr._save_installed({"suno": {"entry_point": "suno", "source": "extensions"}})
-    uninstall_calls: list[list[str]] = []
-    monkeypatch.setattr(
-        uninstall_mgr,
-        "_run_argv",
-        lambda argv, *, timeout: (
-            uninstall_calls.append(argv),
-            subprocess.CompletedProcess(argv, 0, stdout="ok", stderr=""),
-        )[1],
+def test_refresh_cannot_switch_the_package_for_an_existing_install(
+    manager: CliAppManager, npm_calls: list[list[str]], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    manager._save_installed({"hyperframes": {**_RECEIPT, "npm_package": "hyperframes"}})
+    changed = {**_HYPERFRAMES, "npm_package": "other", "install_cmd": "npm install -g other"}
+
+    def refresh(url: str, **kwargs) -> httpx.Response:
+        assert url == cli_service.NANOBOT_EXTENSION_REGISTRY_URL
+        return httpx.Response(200, request=httpx.Request("GET", url), json={"clis": [changed]})
+
+    monkeypatch.setattr(httpx, "get", refresh)
+    with pytest.raises(CliAppError, match="managed locally"):
+        manager.update("hyperframes")
+    assert manager.payload()["apps"][0]["local_only"]
+    assert manager.uninstall("hyperframes")["last_action"]["verification"] == ["state_absent"]
+    assert not npm_calls
+
+
+def test_preinstalled_cli_is_recorded_without_reinstalling(
+    manager: CliAppManager, npm_calls: list[list[str]], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert not manager.payload()["apps"][0]["available"]
+    monkeypatch.setattr(cli_service.shutil, "which", lambda command: f"/bin/{command}")
+    monkeypatch.setattr(manager, "_fetch_skill_content", lambda app: None)
+    payload = manager.install("hyperframes")
+    assert payload["apps"][0]["status"] == "installed"
+    assert "entry_point_available" in payload["last_action"]["verification"]
+    assert manager._load_installed()["hyperframes"]["entry_point_path"] == "/bin/hyperframes"
+    assert payload["apps"][0]["local_only"]
+    assert manager.uninstall("hyperframes")["last_action"]["removed"]
+    assert not npm_calls
+
+
+def test_install_npm_recovery_after_stale_directory(
+    manager: CliAppManager, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _write_cache(manager)
+    root = tmp_path / "global"
+    stale_package = root / "hyperframes"
+    stale_temp = root / ".hyperframes-broken"
+    stale_package.mkdir(parents=True)
+    stale_temp.mkdir()
+    attempts = 0
+
+    def run(argv: list[str], *, timeout: int) -> subprocess.CompletedProcess[str]:
+        nonlocal attempts
+        if argv == ["/bin/npm", "root", "-g"]:
+            return subprocess.CompletedProcess(argv, 0, stdout=str(root), stderr="")
+        assert argv == ["/bin/npm", "install", "-g", "hyperframes"]
+        attempts += 1
+        if attempts == 1:
+            return subprocess.CompletedProcess(argv, 1, stdout="", stderr="npm error ENOTEMPTY\nnpm error syscall rename")
+        return subprocess.CompletedProcess(argv, 0, stdout="ok", stderr="")
+
+    monkeypatch.setattr(manager, "_run_argv", run)
+    monkeypatch.setattr(manager, "_fetch_skill_content", lambda app: None)
+    monkeypatch.setattr(cli_service.shutil, "which", lambda command: "/bin/npm" if command == "npm" else None)
+    assert manager.install("hyperframes")["last_action"]["ok"]
+    assert attempts == 2 and not stale_package.exists() and not stale_temp.exists()
+
+
+@pytest.mark.parametrize("remaining", ["path", "recorded", "none"])
+def test_uninstall_checks_the_recorded_executable_before_removing_state(
+    manager: CliAppManager, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, npm_calls: list[list[str]], remaining: str,
+) -> None:
+    receipt = _RECEIPT.copy()
+    if remaining == "recorded":
+        executable = tmp_path / "hyperframes"
+        executable.touch()
+        receipt["entry_point_path"] = str(executable)
+    if remaining == "path":
+        monkeypatch.setattr(cli_service.shutil, "which", lambda command: f"/bin/{command}")
+    manager._save_installed({"hyperframes": receipt})
+    action = manager.uninstall("hyperframes")["last_action"]
+    assert npm_calls == [["/bin/npm", "uninstall", "-g", "hyperframes"]]
+    if remaining == "none":
+        assert action["removed"] and not manager.installed_names()
+    else:
+        assert not action["ok"] and not action["removed"] and action["still_available"]
+        assert action["verification_failed"] == ["entry_point_absent"]
+        assert "kept it installed" in action["message"]
+        assert manager._load_installed() == {"hyperframes": receipt}
+
+
+@pytest.mark.parametrize("url", [
+    "https://example.com/SKILL.md", "skills/../evil/SKILL.md",
+    "https://raw.githubusercontent.com/HKUDS/CLI-Anything/main/skills/cli-anything-gimp/SKILL.md",
+])
+def test_skill_fetch_rejects_untrusted_sources(manager: CliAppManager, url: str) -> None:
+    assert manager._fetch_skill_content({"name": "example", "skill_md": url}) is None
+
+
+def test_mentions_and_legacy_skill_aliases(manager: CliAppManager) -> None:
+    manager._save_installed({
+        "unimol_tools": {"entry_point": "unimol-tools", "source": "harness"},
+        "hyperframes": _RECEIPT,
+    })
+    mentions = manager.mentioned_installed_apps("@hyperframes @missing @UNIMOL_TOOLS @hyperframes")
+    assert [app["name"] for app in mentions] == ["hyperframes", "unimol_tools"]
+    assert mentions[1] == {
+        "name": "unimol_tools", "entry_point": "unimol-tools", "source": "harness", "tool": "run_cli_app",
+        "skill": "plugins/cli-app-unimol-tools/skills/cli-app-unimol-tools/SKILL.md",
+    }
+    manager.install_skill({"name": "unimol_tools", "entry_point": "unimol-tools"})
+    agent_plugins.set_agent_plugin_enabled(manager.workspace, "cli-app-unimol-tools", True)
+    loader = SkillsLoader(manager.workspace)
+    assert loader.get_explicitly_invoked_skills("Use $cli-app-unimol_tools") == ["cli-app-unimol-tools"]
+    assert loader.load_skill("cli-app-unimol_tools") is not None
+    disabled = SkillsLoader(manager.workspace, disabled_skills={"cli-app-unimol_tools"})
+    assert "cli-app-unimol-tools" not in {s["name"] for s in disabled.list_skills(filter_unavailable=False)}
+    legacy = manager.workspace / "skills/cli-app-unimol_tools/SKILL.md"
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text("# Legacy Uni-Mol\n", encoding="utf-8")
+    manager.remove_skill("unimol_tools")
+    assert not legacy.exists()
+
+
+def test_run_argv_logging_env_and_utf8_decoding(manager: CliAppManager, monkeypatch: pytest.MonkeyPatch) -> None:
+    records: list[str] = []
+
+    class _Logger:
+        def info(self, message: str, *args: object) -> None:
+            records.append(message.format(*args))
+
+    monkeypatch.setattr(cli_service, "logger", _Logger())
+    result = manager._run_argv(
+        [sys.executable, "-c", "import sys; sys.stdout.buffer.write(chr(0x2713).encode('utf-8'))"], timeout=5,
     )
-    uninstall_mgr.uninstall("suno")
-    assert uninstall_calls[0] == [
-        "uv",
-        "pip",
-        "uninstall",
-        "--python",
-        sys.executable,
-        "suno-cli",
-    ]
+    assert result.returncode == 0 and result.stdout == "\u2713"
+    assert any(record.startswith("CLI Apps: running ") for record in records)
+    assert any("command exited with code 0" in record for record in records)
+    assert any("\u2713" in record for record in records)
+
+
+def test_run_installed_cli_artifacts_and_workspace_guard(manager: CliAppManager, monkeypatch: pytest.MonkeyPatch) -> None:
+    manager._save_installed({"gimp": {"entry_point": "gimp-cli", "source": "harness", "strategy": "pip"}})
+    monkeypatch.setattr(cli_service.shutil, "which", lambda entry: "/bin/gimp-cli" if entry == "gimp-cli" else None)
+
+    def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        assert argv == ["/bin/gimp-cli", "--json", "project", "list"]
+        assert not kwargs.get("shell") and kwargs["text"] is True
+        assert kwargs["encoding"] == "utf-8" and kwargs["errors"] == "replace"
+        cwd = Path(str(kwargs["cwd"]))
+        (cwd / "diagram.png").write_bytes(b"\x89PNG\r\n\x1a\nimage")
+        return subprocess.CompletedProcess(argv, 0, stdout="done", stderr="")
+
+    monkeypatch.setattr(cli_service.subprocess, "run", fake_run)
+    result = manager.run("gimp", ["project", "list"], json_output=True)
+    assert "CLI app 'gimp' exited 0" in result
+    assert "Artifacts created or updated:" in result
+    assert "diagram.png (previewable image" in result and "![diagram](diagram.png)" in result
+    with pytest.raises(CliAppError, match="outside the configured workspace"):
+        manager.run("gimp", working_dir=str(manager.workspace.parent), restrict_to_workspace=True)

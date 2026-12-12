@@ -12,7 +12,6 @@ import tempfile
 import time
 from contextlib import suppress
 from dataclasses import dataclass
-from importlib import metadata as importlib_metadata
 from pathlib import Path
 from typing import Any, Literal, cast
 from urllib.parse import urlparse
@@ -24,7 +23,6 @@ from nanobot.agent.skill_metadata import parse_skill_metadata, valid_skill_metad
 from nanobot.apps.cli.discovery import catalog_command_available, invalidate_catalog_commands
 from nanobot.apps.protocol import app_manifest, compact_dict
 from nanobot.config.paths import get_runtime_subdir
-from nanobot.installation_receipt import application_package_blocked_reason
 from nanobot.security.workspace_policy import is_path_within
 
 AGENT_PLUGIN_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
@@ -35,9 +33,8 @@ _MAX_TOOL_OUTPUT_CHARS = 12_000
 _MAX_ARTIFACT_SCAN_PATHS = 4_000
 _MAX_ARTIFACT_REPORT = 12
 _SAFE_NAME_RE = re.compile(r"[^a-z0-9_-]+")
-_SAFE_NPM_DIR_RE = re.compile(r"^[a-z0-9._-]+$", re.IGNORECASE)
+_NPM_PACKAGE_RE = re.compile(r"(?:@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*")
 _MENTION_RE = re.compile(r"(^|[\s([{])@([a-z0-9_-]+)\b", re.IGNORECASE)
-_SHELL_META_CHARS = ("|", "&&", "||", ";", "$(", "`", ">", "<")
 _ENDORSEMENT_WORD_RE = re.compile(r"\bofficial\s+", re.IGNORECASE)
 _ARTIFACT_EXTENSIONS = frozenset({
     ".csv",
@@ -120,79 +117,18 @@ def cli_app_skill_relative_path(workspace: Path, name: str) -> str:
     return canonical
 
 
-def _has_shell_meta(command: str) -> bool:
-    return any(char in command for char in _SHELL_META_CHARS)
-
-
-def _command_exists(command: str) -> bool:
-    try:
-        parts = shlex.split(command)
-    except ValueError:
-        return False
-    if not parts:
-        return False
-    return shutil.which(parts[0]) is not None
-
-
-def _is_pip_install_command(command: str) -> bool:
-    try:
-        tokens = shlex.split(command)
-    except ValueError:
-        return False
-    return (
-        len(tokens) >= 3
-        and tokens[:2] == ["pip", "install"]
-    ) or (
-        len(tokens) >= 5
-        and tokens[1:4] == ["-m", "pip", "install"]
-        and tokens[0] in {"python", "python3", sys.executable}
-    )
-
-
-def _pip_uninstall_args_from_command(command: str) -> list[str] | None:
-    if not command or _has_shell_meta(command):
-        return None
-    try:
-        tokens = shlex.split(command)
-    except ValueError:
-        return None
-    if tokens[:2] == ["pip", "uninstall"]:
-        args = tokens[2:]
-    elif (
-        len(tokens) >= 5
-        and tokens[1:4] == ["-m", "pip", "uninstall"]
-        and tokens[0] in {"python", "python3", sys.executable}
+def _npm_package(app: dict[str, Any]) -> str | None:
+    # The extension feed declares package names. Never interpret a catalog command as argv.
+    package = app.get("npm_package")
+    command = app.get("entry_point")
+    if (
+        app.get("_source") == "extensions"
+        and app.get("package_manager") == "npm"
+        and isinstance(package, str) and _NPM_PACKAGE_RE.fullmatch(package)
+        and isinstance(command, str) and command.strip()
+        and app.get("install_cmd") in (None, "", f"npm install -g {package}")
     ):
-        args = tokens[4:]
-    else:
-        return None
-    packages = [arg for arg in args if arg not in {"-y", "--yes"}]
-    if not packages or any(arg.startswith("-") for arg in packages):
-        return None
-    return packages
-
-
-def _console_script_distribution(entry_point: str) -> str | None:
-    if not entry_point:
-        return None
-    try:
-        distributions = importlib_metadata.distributions()
-    except Exception:
-        return None
-    for distribution in distributions:
-        try:
-            entry_points = distribution.entry_points
-        except Exception:
-            continue
-        for item in entry_points:
-            if item.group != "console_scripts" or item.name != entry_point:
-                continue
-            try:
-                name: object = cast(Any, distribution.metadata).get("Name")
-            except Exception:
-                name = None
-            fallback_name = cast(object, getattr(distribution, "name", ""))
-            return str(name or fallback_name or "").strip() or None
+        return package
     return None
 
 
@@ -477,23 +413,6 @@ class CliAppManager:
             )
         return mentions
 
-    def _strategy(self, app: dict[str, Any]) -> str:
-        package_manager = str(app.get("package_manager") or "").lower()
-        install_strategy = str(app.get("install_strategy") or "").lower()
-        if package_manager == "bundled" or install_strategy == "bundled":
-            return "bundled"
-        if package_manager in {"npm", "brew", "uv", "pip"}:
-            return package_manager
-        if app.get("npm_package"):
-            return "npm"
-        install_cmd = str(app.get("install_cmd") or "")
-        if _is_pip_install_command(install_cmd):
-            return "pip"
-        return "unsupported"
-
-    def _install_supported(self, app: dict[str, Any], strategy: str) -> bool:
-        return strategy != "unsupported" and not _has_shell_meta(str(app.get("install_cmd") or ""))
-
     def _app_payload(
         self,
         app: dict[str, Any],
@@ -501,9 +420,8 @@ class CliAppManager:
     ) -> dict[str, Any]:
         name = str(app["name"])
         entry_point = str(app.get("entry_point") or "")
-        strategy = self._strategy(app)
-        local_only = app.get("_source") != "extensions"
-        install_supported = not local_only and self._install_supported(app, strategy)
+        package = _npm_package(app)
+        install_supported = package is not None
         is_installed = name in installed
         available = bool(entry_point and catalog_command_available(entry_point))
         if is_installed and available:
@@ -524,7 +442,7 @@ class CliAppManager:
             "description": _catalog_description(app),
             "requires": app.get("requires") or "",
             "source": app.get("_source") or "local",
-            "local_only": local_only,
+            "local_only": app.get("_source") != "extensions",
             "entry_point": entry_point,
             "install_supported": install_supported,
             "installed": is_installed,
@@ -534,32 +452,12 @@ class CliAppManager:
             "brand_color": brand_color,
             "skill_installed": (self.workspace / cli_app_skill_relative_path(self.workspace, name)).is_file(),
         }
-        row["manifest"] = self._manifest_payload(app, row, strategy)
+        row["manifest"] = self._manifest_payload(app, row, package)
         return row
 
-    def _package_ref(self, app: dict[str, Any], strategy: str) -> dict[str, Any] | None:
-        if strategy == "npm":
-            name = str(app.get("npm_package") or "").strip()
-        elif strategy in {"pip", "brew", "uv"}:
-            try:
-                if strategy == "pip":
-                    can_uninstall = self._pip_available() or catalog_command_available("uv")
-                    uninstall = self._pip_uninstall_packages(app) if can_uninstall else None
-                else:
-                    uninstall = self._argv_for_action(app, "uninstall")
-            except CliAppError:
-                uninstall = None
-            name = uninstall[-1] if uninstall else ""
-        else:
-            return None
-        return compact_dict({"manager": strategy, "name": name})
-
-    def _manifest_payload(
-        self,
-        app: dict[str, Any],
-        row: dict[str, Any],
-        strategy: str,
-    ) -> dict[str, Any]:
+    @staticmethod
+    def _manifest_payload(app: dict[str, Any], row: dict[str, Any], package: str | None) -> dict[str, Any]:
+        strategy = "npm" if package else "unsupported"
         name = row["name"]
         entry_point = row["entry_point"]
         source = "local" if row["local_only"] else "nanobot-extension"
@@ -569,7 +467,7 @@ class CliAppManager:
             compact_dict({
                 "type": "cli",
                 "entry_point": entry_point,
-                "package": self._package_ref(app, strategy),
+                "package": {"manager": "npm", "name": package} if package else None,
             }),
             {"type": "skill", "path": skill_path},
         ]
@@ -579,18 +477,14 @@ class CliAppManager:
             "managed_paths": [plugin_path],
             "verification": ["entry_point_available"] if entry_point else [],
         })
-        remove = compact_dict({
-            "supported": strategy != "unsupported",
-            "strategy": strategy,
-            "managed_paths": [plugin_path],
-            "verification": (
-                ["package_manager_ok", "entry_point_absent", "managed_paths_absent"]
-                if strategy not in {"bundled", "unsupported"}
-                else ["nanobot_state_absent", "managed_paths_absent"]
-            ),
-        })
+        remove: dict[str, Any] = {"supported": False, "strategy": "unsupported"}
         if row["local_only"]:
             remove = {"supported": True, "strategy": "detach", "verification": ["state_absent"]}
+        elif package:
+            remove = {
+                "supported": True, "strategy": "npm", "managed_paths": [plugin_path],
+                "verification": ["package_manager_ok", "entry_point_absent", "managed_paths_absent"],
+            }
         return app_manifest(
             app_id=name,
             display_name=str(row["display_name"]),
@@ -612,11 +506,14 @@ class CliAppManager:
 
     @staticmethod
     def _matches_extension(entry: dict[str, Any], app: dict[str, Any]) -> bool:
-        # A matching name alone cannot grant a new catalog control over an existing install.
+        # Earlier extension receipts saved the strategy but not the npm package name.
+        package = _npm_package(app)
         return (
-            entry.get("source") == "extensions"
-            and bool(entry.get("entry_point"))
-            and entry["entry_point"] == app.get("entry_point")
+            package is not None
+            and entry.get("source") == "extensions"
+            and entry.get("strategy") == "npm"
+            and entry.get("entry_point") == app["entry_point"]
+            and entry.get("npm_package", app["name"]) == package
         )
 
     def _installed_app(
@@ -630,7 +527,6 @@ class CliAppManager:
             "name": name,
             "_source": "local",
             "category": entry.get("category") or "installed",
-            "package_manager": "bundled",
         }
 
     def payload(
@@ -656,95 +552,19 @@ class CliAppManager:
     def installed_payload(self) -> dict[str, Any]:
         return self.payload(installed_only=True)
 
-    def _pip_package_from_install(self, app: dict[str, Any]) -> str | None:
-        install_cmd = str(app.get("install_cmd") or "")
-        try:
-            tokens = shlex.split(install_cmd)
-        except ValueError:
-            return None
-        if tokens[:2] == ["pip", "install"]:
-            args = tokens[2:]
-        elif len(tokens) >= 5 and tokens[1:4] == ["-m", "pip", "install"]:
-            args = tokens[4:]
-        else:
-            return None
-        args = [arg for arg in args if not arg.startswith("-")]
-        if len(args) != 1 or args[0].startswith("git+"):
-            return None
-        return args[0]
-
     @staticmethod
-    def _pip_available() -> bool:
-        """Return True if pip is importable for the current interpreter."""
-        from importlib.util import find_spec
-
-        return find_spec("pip") is not None
-
-    def _pip_install_argv(self, app: dict[str, Any], *, update: bool = False) -> list[str]:
-        install_cmd = str(app.get("install_cmd") or "")
-        if not _is_pip_install_command(install_cmd) or _has_shell_meta(install_cmd):
-            raise CliAppError("unsupported pip install command")
-        tokens = shlex.split(install_cmd)
-        args = tokens[2:] if tokens[:2] == ["pip", "install"] else tokens[4:]
-        pip_available = self._pip_available()
-        if pip_available:
-            prefix = [sys.executable, "-m", "pip", "install"]
-        elif shutil.which("uv"):
-            prefix = ["uv", "pip", "install", "--python", sys.executable]
-        else:
-            raise CliAppError("pip is not available and uv is not installed")
-        if update:
-            if pip_available:
-                prefix.extend(["--upgrade", "--force-reinstall"])
-            else:
-                prefix.extend(["--upgrade", "--reinstall"])
-        return prefix + args
-
-    def _pip_uninstall_argv(
-        self,
-        app: dict[str, Any],
-        installed_entry: dict[str, Any] | None = None,
-    ) -> list[str]:
-        if self._pip_available():
-            prefix = [sys.executable, "-m", "pip", "uninstall", "-y"]
-        elif shutil.which("uv"):
-            prefix = ["uv", "pip", "uninstall", "--python", sys.executable]
-        else:
-            raise CliAppError("pip is not available and uv is not installed")
-        return prefix + self._pip_uninstall_packages(app, installed_entry)
-
-    def _pip_uninstall_packages(
-        self, app: dict[str, Any], installed_entry: dict[str, Any] | None = None,
-    ) -> list[str]:
-        distribution = str((installed_entry or {}).get("pip_distribution") or "").strip()
-        if distribution:
-            return [distribution]
-        uninstall_cmd = str(app.get("uninstall_cmd") or "")
-        packages = _pip_uninstall_args_from_command(uninstall_cmd)
-        if packages:
-            return packages
-        package = str(app.get("pip_package") or "").strip() or self._pip_package_from_install(app)
-        if not package:
-            raise CliAppError("No pip package is recorded for this CLI app")
-        return [package]
-
-    def _npm_argv(self, app: dict[str, Any], action: str) -> list[str]:
+    def _npm_argv(package: str, action: Literal["install", "update", "uninstall"]) -> list[str]:
         npm = shutil.which("npm")
         if not npm:
             raise CliAppError("npm is not installed")
-        package = str(app.get("npm_package") or "")
-        if not package:
-            raise CliAppError("registry entry has no npm_package")
         if action == "install":
             return [npm, "install", "-g", package]
         if action == "update":
             return [npm, "install", "-g", package + "@latest"]
         return [npm, "uninstall", "-g", package]
 
-    def _cleanup_stale_npm_install(self, app: dict[str, Any]) -> bool:
-        npm = shutil.which("npm")
-        package = str(app.get("npm_package") or "").strip()
-        if not npm or not package or "/" in package or _SAFE_NPM_DIR_RE.match(package) is None:
+    def _cleanup_stale_npm_install(self, npm: str, package: str) -> bool:
+        if "/" in package or not _NPM_PACKAGE_RE.fullmatch(package):
             return False
         result = self._run_argv([npm, "root", "-g"], timeout=min(self.runtime.install_timeout, 30))
         if result.returncode != 0:
@@ -766,65 +586,6 @@ class CliAppManager:
             except OSError:
                 continue
         return removed
-
-    def _retry_stale_npm_install(
-        self,
-        app: dict[str, Any],
-        argv: list[str],
-        result: subprocess.CompletedProcess[str],
-    ) -> subprocess.CompletedProcess[str]:
-        output = f"{result.stderr}\n{result.stdout}"
-        if "ENOTEMPTY" not in output or "rename" not in output:
-            return result
-        if not self._cleanup_stale_npm_install(app):
-            return result
-        return self._run_argv(argv, timeout=self.runtime.install_timeout)
-
-    def _split_safe_command(self, app: dict[str, Any], key: str, expected: str) -> list[str]:
-        command = str(app.get(key) or "")
-        if not command:
-            raise CliAppError(f"no {key} is defined for {app['name']}")
-        if _has_shell_meta(command):
-            raise CliAppError("script-style install commands are disabled in this MVP")
-        try:
-            argv = shlex.split(command)
-        except ValueError as exc:
-            raise CliAppError(f"invalid command: {exc}") from exc
-        if not argv or argv[0] != expected:
-            raise CliAppError(f"unsupported {expected} command")
-        return argv
-
-    def _argv_for_action(
-        self,
-        app: dict[str, Any],
-        action: str,
-        installed_entry: dict[str, Any] | None = None,
-    ) -> list[str] | None:
-        strategy = self._strategy(app)
-        if strategy == "pip":
-            if reason := application_package_blocked_reason():
-                raise CliAppError(reason, status=409)
-            if action == "install":
-                return self._pip_install_argv(app)
-            if action == "update":
-                return self._pip_install_argv(app, update=True)
-            return self._pip_uninstall_argv(app, installed_entry=installed_entry)
-        if strategy == "npm":
-            return self._npm_argv(app, action)
-        if strategy == "brew":
-            key = {"install": "install_cmd", "update": "update_cmd", "uninstall": "uninstall_cmd"}[action]
-            return self._split_safe_command(app, key, "brew")
-        if strategy == "uv":
-            key = {"install": "install_cmd", "update": "update_cmd", "uninstall": "uninstall_cmd"}[action]
-            argv = self._split_safe_command(app, key, "uv")
-            # uv tool owns a separate environment. Other uv recipes can target this Python.
-            isolated_tool = argv[1:3] in (["tool", "install"], ["tool", "upgrade"], ["tool", "uninstall"])
-            if not isolated_tool and (reason := application_package_blocked_reason()):
-                raise CliAppError(reason, status=409)
-            return argv
-        if strategy == "bundled":
-            return None
-        raise CliAppError("this CLI app uses an unsupported install strategy")
 
     def _subprocess_env(self) -> dict[str, str]:
         """Minimal env for CLI app subprocesses — no API keys or secrets.
@@ -877,16 +638,17 @@ class CliAppManager:
             logger.info("CLI Apps command output:\n{}", _truncate(output, 4000))
         return result
 
-    def _installed_entry(self, app: dict[str, Any]) -> dict[str, Any]:
-        entry_point = str(app.get("entry_point") or "")
-        strategy = self._strategy(app)
+    def _installed_entry(self, app: dict[str, Any], *, managed: bool) -> dict[str, Any]:
+        entry_point = str(app["entry_point"])
         entry: dict[str, Any] = {
             "version": app.get("version") or "unknown",
             "entry_point": entry_point,
-            "source": app.get("_source") or "extensions",
-            "strategy": strategy,
+            "source": "extensions",
+            "strategy": "npm" if managed else "local",
             "installed_at": int(_now()),
         }
+        if managed:
+            entry["npm_package"] = app["npm_package"]
         for field in (
             "display_name",
             "category",
@@ -901,10 +663,6 @@ class CliAppManager:
         resolved = shutil.which(entry_point) if entry_point else None
         if resolved:
             entry["entry_point_path"] = resolved
-        if strategy == "pip":
-            distribution = _console_script_distribution(entry_point)
-            if distribution:
-                entry["pip_distribution"] = distribution
         return entry
 
     def _fetch_skill_content(self, app: dict[str, Any]) -> str | None:
@@ -1035,32 +793,42 @@ Use the `run_cli_app` tool with `name="{name}"` for command execution. Do not in
                     directory.rmdir()
 
     def _record_install_result(
-        self, app: dict[str, Any], message_template: str, verification: list[str],
+        self, app: dict[str, Any], message_template: str, verification: list[str], *, preinstalled: bool = False,
     ) -> dict[str, Any]:
         from nanobot.agent.plugins import set_agent_plugin_enabled
 
         installed = self._load_installed()
-        installed[str(app["name"])] = self._installed_entry(app)
+        name = str(app["name"])
+        # Finding a command on PATH does not give nanobot ownership of its package.
+        managed = not preinstalled or self._matches_extension(_as_object_dict(installed.get(name)) or {}, app)
+        installed[name] = self._installed_entry(app, managed=managed)
         self._save_installed(installed)
         self.install_skill(app)
-        set_agent_plugin_enabled(self.workspace, _skill_name(str(app["name"])), True)
+        set_agent_plugin_enabled(self.workspace, _skill_name(name), True)
         return self.payload() | {
             "last_action": {
                 "ok": True,
-                "message": message_template.format(display_name=app["display_name"]),
+                "message": message_template.format(display_name=app.get("display_name") or app["name"]),
                 "installed": True,
                 "verification": verification,
             }
         }
 
-    def _install_package(
-        self, app: dict[str, Any], strategy: str, action: Literal["install", "update"],
-    ) -> dict[str, Any]:
-        argv = self._argv_for_action(app, action)
-        assert argv is not None
+    def _install_npm(self, app: dict[str, Any], action: Literal["install", "update"]) -> dict[str, Any]:
+        package = _npm_package(app)
+        if not package:
+            raise CliAppError("this CLI app uses an unsupported install strategy")
+        if action == "install" and shutil.which(str(app["entry_point"])):
+            return self._record_install_result(
+                app, "CLI for {display_name} is already available.",
+                ["entry_point_available", "state_recorded", "managed_paths_present"], preinstalled=True,
+            )
+        argv = self._npm_argv(package, action)
         result = self._run_argv(argv, timeout=self.runtime.install_timeout)
-        if action == "install" and strategy == "npm" and result.returncode != 0:
-            result = self._retry_stale_npm_install(app, argv, result)
+        if action == "install" and result.returncode != 0:
+            output = f"{result.stderr}\n{result.stdout}"
+            if "ENOTEMPTY" in output and "rename" in output and self._cleanup_stale_npm_install(argv[0], package):
+                result = self._run_argv(argv, timeout=self.runtime.install_timeout)
         if result.returncode != 0:
             raise CliAppError(_truncate(result.stderr or result.stdout or f"{action} failed"), status=500)
         return self._record_install_result(
@@ -1070,35 +838,13 @@ Use the `run_cli_app` tool with `name="{name}"` for command execution. Do not in
         )
 
     def install(self, name: str) -> dict[str, Any]:
-        app = self.get_app(name)
-        strategy = self._strategy(app)
-        if not self._install_supported(app, strategy):
-            raise CliAppError("this CLI app uses an unsupported install strategy")
-        entry_point = str(app.get("entry_point") or "")
-        if entry_point and shutil.which(entry_point):
-            return self._record_install_result(
-                app, "CLI for {display_name} is already available.",
-                ["entry_point_available", "state_recorded", "managed_paths_present"],
-            )
-        if strategy == "bundled":
-            detect_cmd = str(app.get("detect_cmd") or app.get("entry_point") or "")
-            if detect_cmd and _command_exists(detect_cmd):
-                return self._record_install_result(
-                    app, "CLI for {display_name} is available.", ["entry_point_available", "state_recorded"],
-                )
-            note = app.get("install_notes") or f"{app['display_name']} is bundled with its parent app."
-            raise CliAppError(str(note))
-        return self._install_package(app, strategy, "install")
+        return self._install_npm(self.get_app(name), "install")
 
     def update(self, name: str) -> dict[str, Any]:
         name, entry = self._installed_record(self._load_installed(), name)
-        if entry.get("source") != "extensions":
+        if entry.get("source") != "extensions" or entry.get("strategy") != "npm":
             raise CliAppError(f"'{name}' is managed locally. Update it outside nanobot.", status=409)
-        app = self.get_app(name, force_refresh=True)
-        strategy = self._strategy(app)
-        if strategy == "bundled":
-            return self._record_install_result(app, "Checked {display_name}.", ["state_recorded"])
-        return self._install_package(app, strategy, "update")
+        return self._install_npm(self.get_app(name, force_refresh=True), "update")
 
     def uninstall(self, name: str, *, detach_only: bool = False) -> dict[str, Any]:
         installed = self._load_installed()
@@ -1106,7 +852,8 @@ Use the `run_cli_app` tool with `name="{name}"` for command execution. Do not in
         cached = {app["name"]: app for app in self.catalog(cache_only=True)[0]}
         app = self._installed_app(name, installed_entry, cached)
         # A refresh between rendering and clicking Remove must never turn it into a package uninstall.
-        if detach_only or app["_source"] == "local":
+        package = _npm_package(app)
+        if detach_only or not package:
             self._detach_local_skill(name)
             del installed[name]
             self._save_installed(installed)
@@ -1116,54 +863,37 @@ Use the `run_cli_app` tool with `name="{name}"` for command execution. Do not in
                     "message": f"Removed {name} from nanobot. No system packages were uninstalled.",
                 }
             }
-        strategy = self._strategy(app)
-        entry_point = str(app.get("entry_point") or "").strip()
+        entry_point = str(app["entry_point"])
+        display_name = app.get("display_name") or name
         managed_entry_path = str(installed_entry.get("entry_point_path") or "").strip()
-        if strategy != "bundled":
-            argv = self._argv_for_action(app, "uninstall", installed_entry=installed_entry)
-            assert argv is not None
-            result = self._run_argv(argv, timeout=self.runtime.install_timeout)
-            if result.returncode != 0:
-                raise CliAppError(_truncate(result.stderr or result.stdout or "uninstall failed"), status=500)
-            still_managed = bool(managed_entry_path and Path(managed_entry_path).exists())
-            still_available = bool(entry_point and shutil.which(entry_point))
-            if still_managed or (not managed_entry_path and still_available):
-                reason = (
-                    f"the recorded entry point at {managed_entry_path} still exists"
-                    if still_managed
-                    else f"{entry_point} is still available on PATH"
-                )
-                message = (
-                    f"Uninstall for {app['display_name']} completed, but {reason}, "
-                    "so nanobot kept it installed."
-                )
-                invalidate_catalog_commands()
-                return self.payload(cache_only=True) | {
-                    "last_action": {
-                        "ok": False,
-                        "message": message,
-                        "removed": False,
-                        "still_available": True,
-                        "verification_failed": ["entry_point_absent"],
-                    }
+        result = self._run_argv(self._npm_argv(package, "uninstall"), timeout=self.runtime.install_timeout)
+        if result.returncode != 0:
+            raise CliAppError(_truncate(result.stderr or result.stdout or "uninstall failed"), status=500)
+        still_managed = bool(managed_entry_path and Path(managed_entry_path).exists())
+        still_available = shutil.which(entry_point) is not None
+        if still_managed or (not managed_entry_path and still_available):
+            reason = (
+                f"the recorded entry point at {managed_entry_path} still exists"
+                if still_managed
+                else f"{entry_point} is still available on PATH"
+            )
+            invalidate_catalog_commands()
+            return self.payload(cache_only=True) | {
+                "last_action": {
+                    "ok": False,
+                    "message": f"Uninstall for {display_name} completed, but {reason}, so nanobot kept it installed.",
+                    "removed": False,
+                    "still_available": True,
+                    "verification_failed": ["entry_point_absent"],
                 }
-        else:
-            still_available = bool(entry_point and shutil.which(entry_point))
-        installed.pop(str(app["name"]), None)
+            }
+        del installed[name]
         self._save_installed(installed)
-        self.remove_skill(str(app["name"]))
-        if strategy == "bundled" and still_available:
-            message = (
-                f"Removed {app['display_name']} from nanobot. {entry_point} "
-                "is still available because it is managed outside nanobot."
-            )
-        elif still_available:
-            message = (
-                f"Uninstalled CLI for {app['display_name']}, but another {entry_point} "
-                "is still available on PATH."
-            )
+        self.remove_skill(name)
+        if still_available:
+            message = f"Uninstalled CLI for {display_name}, but another {entry_point} is still available on PATH."
         else:
-            message = f"Uninstalled CLI for {app['display_name']}."
+            message = f"Uninstalled CLI for {display_name}."
         return self.payload(cache_only=True) | {
             "last_action": {
                 "ok": True,

@@ -58,7 +58,6 @@ def test_installed_cli_survives_offline_without_a_catalog(manager: CliAppManager
     manager._save_installed({"sample": {"source": "harness", "entry_point": command, "strategy": "pip"}})
     manager.install_skill({"name": "sample", "entry_point": command})
     monkeypatch.setattr(httpx, "get", lambda *a, **kw: pytest.fail("local operations must not refresh any feed"))
-    monkeypatch.setattr(manager, "_argv_for_action", lambda *a, **kw: pytest.fail("not a managed package"))
     assert manager.mentioned_installed_apps("@sample")[0]["entry_point"] == command
     assert "exited 0" in manager.run("sample", ["--version"])
     assert manager.test("sample")["last_action"]["ok"]
@@ -72,18 +71,24 @@ def test_installed_cli_survives_offline_without_a_catalog(manager: CliAppManager
     assert not (manager.workspace / "plugins/cli-app-sample/skills/cli-app-sample/SKILL.md").exists()
 
 
-@pytest.mark.parametrize(("name", "command"), [("SAMPLE", "other"), ("sample", "saved-command")])
+@pytest.mark.parametrize(("name", "command", "receipt"), [
+    ("SAMPLE", "other", {"source": "public", "strategy": "npm"}),
+    ("sample", "saved-command", {"source": "public", "strategy": "npm"}),
+    ("sample", "saved-command", {"source": "extensions", "strategy": "pip"}),
+    ("sample", "saved-command", {"source": "extensions"}),
+])
 def test_extension_cannot_take_over_an_older_install(
-    manager: CliAppManager, monkeypatch: pytest.MonkeyPatch, name: str, command: str,
+    manager: CliAppManager, monkeypatch: pytest.MonkeyPatch, name: str, command: str, receipt: dict[str, str],
 ) -> None:
-    _cache(manager, "extensions", {"name": name, "entry_point": command, "package_manager": "npm"}, {"name": "hyperframes"})
-    manager._save_installed({"sample": {"source": "public", "entry_point": "saved-command"}})
+    app = {"name": name, "entry_point": command, "package_manager": "npm", "npm_package": "sample"}
+    _cache(manager, "extensions", app, {"name": "hyperframes"})
+    manager._save_installed({"sample": {**receipt, "entry_point": "saved-command"}})
     monkeypatch.setattr(httpx, "get", lambda *a, **kw: pytest.fail("unexpected refresh"))
     rows = {row["name"]: row for row in manager.payload(cache_only=True)["apps"]}
     assert set(rows) == {"sample", "hyperframes"}
     assert rows["sample"]["local_only"] and rows["sample"]["entry_point"] == "saved-command"
     assert manager.installed_payload()["apps"][0]["entry_point"] == "saved-command"
-    monkeypatch.setattr(manager, "_argv_for_action", lambda *a, **kw: pytest.fail("not a managed package"))
+    monkeypatch.setattr(manager, "_run_argv", lambda *a, **kw: pytest.fail("not a managed package"))
     for action in (manager.install, manager.update):
         with pytest.raises(CliAppError):
             action(name)
@@ -128,9 +133,11 @@ def test_detach_preserves_edits_to_generated_skill(manager: CliAppManager) -> No
 
 
 def test_detach_never_uninstalls_after_catalog_refresh(manager: CliAppManager, monkeypatch: pytest.MonkeyPatch) -> None:
-    manager._save_installed({"hyperframes": {"source": "extensions", "entry_point": "hyperframes"}})
+    manager._save_installed({"hyperframes": {"source": "extensions", "entry_point": "hyperframes", "strategy": "npm"}})
     assert manager.payload(cache_only=True)["apps"][0]["local_only"]
-    _cache(manager, "extensions", {"name": "hyperframes", "entry_point": "hyperframes", "npm_package": "hyperframes"})
+    _cache(manager, "extensions", {
+        "name": "hyperframes", "entry_point": "hyperframes", "package_manager": "npm", "npm_package": "hyperframes",
+    })
     assert not manager.payload(cache_only=True)["apps"][0]["local_only"]
     monkeypatch.setattr(cli_apps_api, "_manager", lambda: manager)
     monkeypatch.setattr(manager, "_run_argv", lambda *a, **kw: pytest.fail("must not run npm"))

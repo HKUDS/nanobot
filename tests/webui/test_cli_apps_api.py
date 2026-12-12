@@ -138,7 +138,7 @@ def _local_cli_apps(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     manager = cli_service.CliAppManager(workspace=workspace)
     for source in ("harness", "public", "extensions"):
         rows = [
-            {"name": "other", "entry_point": "fixture-other-cli", "package_manager": "bundled"},
+            {"name": "other", "entry_point": "fixture-other-cli", "package_manager": "npm", "npm_package": "other"},
         ] if source == "extensions" else [{"name": "stale", "entry_point": "fixture-old-cli"}]
         manager._cache_path(source).write_text(json.dumps({
             "_cached_at": 0 if source == "extensions" else time.time(),

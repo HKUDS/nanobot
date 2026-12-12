@@ -1,7 +1,5 @@
-import json
 import os
 import subprocess
-import time
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -498,27 +496,7 @@ async def test_cli_app_and_subagent_tools_propagate_workspace_scope(
     data_dir = cli_dir / "data"
     project.mkdir(parents=True)
     outside.mkdir()
-    registry = {
-        "meta": {},
-        "clis": [
-            {
-                "name": "demo",
-                "display_name": "Demo",
-                "version": "1.0",
-                "description": "demo",
-                "category": "test",
-                "install_cmd": "pip install demo",
-                "entry_point": "demo-cli",
-            }
-        ],
-    }
-    data_dir.mkdir()
-    cli_manager = CliAppManager(workspace=project, data_dir=data_dir)
-    cli_manager._cache_path("extensions").write_text(
-        json.dumps({"_cached_at": time.time(), "data": registry}),
-        encoding="utf-8",
-    )
-    cli_manager._save_installed({"demo": {"entry_point": "demo-cli", "source": "extensions"}})
+    CliAppManager(workspace=project, data_dir=data_dir)._save_installed({"demo": {"entry_point": "demo-cli"}})
 
     seen: dict[str, str] = {}
 

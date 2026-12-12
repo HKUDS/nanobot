@@ -216,7 +216,10 @@ def test_agent_plugin_catalog_runtime_icons_and_cli_ownership(
         _use_config(cli_case, mp)
         workspace = load_config().workspace_path
         manager = CliAppManager(workspace=workspace)
-        app = {"name": "example", "display_name": "Example", "package_manager": "bundled", "entry_point": sys.executable}
+        app = {
+            "name": "example", "display_name": "Example", "entry_point": sys.executable,
+            "_source": "extensions", "package_manager": "npm", "npm_package": "example",
+        }
         mp.setattr(CliAppManager, "get_app", lambda self, name, **kwargs: app)
         mp.setattr(CliAppManager, "payload", lambda self, **kwargs: {})
         mp.setattr(CliAppManager, "_fetch_skill_content", lambda self, app: None)
