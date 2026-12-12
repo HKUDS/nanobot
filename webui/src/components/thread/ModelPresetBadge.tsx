@@ -1,8 +1,11 @@
-import { ModelOptionsControl, type ModelOptionsControlProps } from "@/components/thread/ModelOptionsControl";
+import {
+  ModelSpeedControl, ThinkingPicker, ThinkingSummary, thinkingOptions, type ModelOptionsControlProps,
+} from "@/components/thread/ModelOptionsControl";
 import { formatModelContextWindow } from "@/lib/model-context-format";
 import { Check, ModelsIcon } from "@/icons";
 import {
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -15,7 +18,7 @@ import {
   floatingItemClassName,
   floatingItemFocusClassName,
 } from "@/components/ui/floating-surface";
-import { animate } from "motion/react";
+import { animate, LayoutGroup } from "motion/react";
 import { BLUR_MORPH_TRANSITION } from "@/components/ui/motion-presets";
 import { useMotionAllowed } from "@/components/ui/motion-primitives";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -26,7 +29,7 @@ import { inferProviderFromModelName, providerBrand } from "@/lib/provider-brand"
 import { cn } from "@/lib/utils";
 
 const pickerWidthClassName = "w-[min(18rem,calc(100vw-2rem))]";
-const speedPickerWidthClassName = "w-max max-w-[min(22rem,calc(100vw-1rem))]";
+const optionsWidthClassName = "w-[min(19.125rem,calc(100vw-1rem))]";
 const LONG_PRESS_MS = 400;
 const PRESS_SLOP_PX = 8;
 const PILL_GAP_PX = 4;
@@ -149,13 +152,18 @@ export function ModelPresetBadge({
     model: modelDetail ?? modelPresets[listedIndex]?.model,
     provider: provider || modelPresets[listedIndex]?.provider,
   };
+  const options = modelOptionsControl?.data ?? null;
+  const effort = thinkingOptions(options);
+  const [thinkingOpen, setThinkingOpen] = useState(false);
+  const thinkingId = useId();
+  const showThinking = thinkingOpen && effort?.editable;
   const tooltipParts = needsSetup ? [label] : [...new Set([
     label,
     modelDetail,
     providerLabel,
     [
       activePreset.contextWindowTokens ? formatModelContextWindow(activePreset.contextWindowTokens) : null,
-      activePreset.reasoningEffort,
+      effort?.selected ?? activePreset.reasoningEffort,
     ].filter(Boolean).join("  "),
   ].filter((part): part is string => Boolean(part)))];
   const presets = !activeName
@@ -166,7 +174,7 @@ export function ModelPresetBadge({
   const opensSetup = Boolean(onClick);
   const canSwitch = !opensSetup && Boolean(onPresetChange) && activeName !== "" && presets.length > 1;
   const canOpenPicker = !opensSetup && (canSwitch || Boolean(onManageModels) || Boolean(modelOptionsControl?.data));
-  const showsSpeedControl = Boolean(modelOptionsControl?.data?.capability.codex_fast_mode);
+  const showsSpeedControl = Boolean(options?.capability.codex_fast_mode);
   const pickerPresets = activeName && onPresetChange ? presets : [activePreset];
   const currentIndex = Math.max(0, presets.findIndex((preset) => preset.name === activeName));
   const pillHeight = compactMeta ? 28 : isHero ? 32 : 36;
@@ -330,7 +338,10 @@ export function ModelPresetBadge({
     </TooltipTrigger>
   ) : (
     <Popover open={open} onOpenChange={(next) => {
-      if (next) focusAfterClose.current = null;
+      if (next) {
+        focusAfterClose.current = null;
+        setThinkingOpen(false);
+      }
       setOpen(next);
     }}>
       <PopoverTrigger asChild>
@@ -425,10 +436,15 @@ export function ModelPresetBadge({
         align="end"
         side="top"
         sideOffset={10}
-        collisionPadding={showsSpeedControl ? 8 : 12}
+        collisionPadding={effort || showsSpeedControl ? 8 : 12}
         role="dialog"
         aria-label={switchModelLabel}
-        onEscapeKeyDown={escapeFocus.contentProps.onEscapeKeyDown}
+        onEscapeKeyDown={(event) => {
+          if (showThinking) {
+            event.preventDefault();
+            setThinkingOpen(false);
+          } else escapeFocus.contentProps.onEscapeKeyDown();
+        }}
         onCloseAutoFocus={(event) => {
           // The old focus scope can finish after a new picker has mounted.
           if (pickerRef.current) {
@@ -443,63 +459,57 @@ export function ModelPresetBadge({
           escapeFocus.contentProps.onCloseAutoFocus(event);
           focusAfterClose.current = null;
         }}
-        onOpenAutoFocus={(event) => {
-          event.preventDefault();
-          const content = event.currentTarget;
-          if (!(content instanceof HTMLElement)) return;
-          const selected = content.querySelector<HTMLElement>(
-            '[role="option"][aria-selected="true"]',
-          );
-          selected?.focus();
-        }}
+        onOpenAutoFocus={(event) => event.preventDefault()}
         className={cn(
-          showsSpeedControl ? speedPickerWidthClassName : pickerWidthClassName,
+          effort || showsSpeedControl ? optionsWidthClassName : pickerWidthClassName,
           "inset-scrollbar flex max-h-[var(--radix-popover-content-available-height)] flex-col overflow-y-auto",
         )}
       >
-        <div
-          role="listbox"
-          aria-label={switchModelLabel}
-          onKeyDown={(event) => {
-            const options = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="option"]'));
-            const index = options.indexOf(document.activeElement as HTMLButtonElement);
-            const targets: Record<string, number> = {
-              ArrowUp: index - 1, ArrowDown: index + 1, Home: 0, End: options.length - 1,
-            };
-            const target = targets[event.key];
-            if (target === undefined || options.length === 0) return;
-            event.preventDefault();
-            options[wrapIndex(target, options.length)].focus();
-          }}
-          className="inset-scrollbar min-h-11 max-h-64 overflow-y-auto py-1 [scrollbar-gutter:stable]"
-        >
-          {pickerPresets.map((preset) => (
-            <PresetOption
-              key={preset.name}
-              preset={preset}
-              label={preset.name || label}
-              selected={preset.name === activeName}
-              onSelect={selectPreset}
-            />
-          ))}
-        </div>
-        {modelOptionsControl ? <ModelOptionsControl {...modelOptionsControl} /> : null}
-        {onManageModels ? (
-          <div className="mt-1 shrink-0 border-t border-border/55 pt-1">
-            <button
-              type="button"
-              onClick={openModelSettings}
-              className={cn(
+        <LayoutGroup id={thinkingId}>
+          {showThinking && options && modelOptionsControl ? (
+            <ThinkingPicker options={effort} onBack={() => setThinkingOpen(false)}
+              onSelect={(reasoning_effort) => modelOptionsControl.onChange({ ...options.value, reasoning_effort })} />
+          ) : (
+            <div
+              role="listbox"
+              aria-label={switchModelLabel}
+              onKeyDown={(event) => {
+                const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="option"]'));
+                const index = items.indexOf(document.activeElement as HTMLButtonElement);
+                const targets: Record<string, number> = {
+                  ArrowUp: index - 1, ArrowDown: index + 1, Home: 0, End: items.length - 1,
+                };
+                const target = targets[event.key];
+                if (target === undefined || items.length === 0) return;
+                event.preventDefault();
+                items[wrapIndex(target, items.length)].focus();
+              }}
+              className="inset-scrollbar min-h-11 max-h-64 overflow-y-auto py-1 [scrollbar-gutter:stable]"
+            >
+              {pickerPresets.map((preset) => {
+                const selected = preset.name === activeName;
+                return <PresetOption key={preset.name} preset={preset} label={preset.name || label}
+                  selected={selected} effort={selected ? effort : null}
+                  onSelect={selected && effort?.editable ? () => setThinkingOpen(true) : selectPreset} />;
+              })}
+            </div>
+          )}
+        </LayoutGroup>
+        {!showThinking && (onManageModels || showsSpeedControl) && (
+          <div className="model-options-row mt-1 flex shrink-0 items-center border-t border-border/55 pt-1">
+            {onManageModels && (
+              <button type="button" onClick={openModelSettings} className={cn(
                 floatingItemClassName,
                 floatingItemFocusClassName,
                 "flex min-h-9 w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground max-sm:min-h-11",
-              )}
-            >
-              <ModelsIcon className="size-4 shrink-0" />
-              <span>{t("thread.composer.manageModels")}</span>
-            </button>
+              )}>
+                <ModelsIcon className="size-4 shrink-0" />
+                <span>{t("thread.composer.manageModels")}</span>
+              </button>
+            )}
+            {modelOptionsControl && <ModelSpeedControl {...modelOptionsControl} />}
           </div>
-        ) : null}
+        )}
       </PopoverContent>
     </Popover>
   );
@@ -520,20 +530,44 @@ function PresetOption({
   preset,
   label,
   selected,
+  effort,
   onSelect,
 }: {
   preset: ModelPresetOption;
+  effort: ReturnType<typeof thinkingOptions>;
   label: string;
   selected: boolean;
   onSelect: (name: string) => void;
 }) {
   const detail = compactModelName(preset.model);
+  const summaryId = useId();
+  const row = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const button = row.current;
+    if (!selected || !button) return;
+    button.focus();
+    // Positioning can shrink the list after autofocus on short screens.
+    const frame = requestAnimationFrame(() => {
+      if (document.activeElement === button) button.scrollIntoView?.({ block: "center" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [selected]);
   return (
     <button
+      ref={row}
       type="button"
       role="option"
       aria-label={label}
       aria-selected={selected}
+      aria-haspopup={effort?.editable ? "menu" : undefined}
+      aria-describedby={effort ? summaryId : undefined}
+      onKeyDown={(event) => {
+        if (!effort?.editable) return;
+        const rtl = getComputedStyle(event.currentTarget).direction === "rtl";
+        if (event.key !== (rtl ? "ArrowLeft" : "ArrowRight")) return;
+        event.preventDefault();
+        onSelect(preset.name);
+      }}
       onClick={() => onSelect(preset.name)}
       className={cn(
         floatingItemClassName,
@@ -554,7 +588,8 @@ function PresetOption({
           <span className="truncate text-[12px] text-muted-foreground">{detail}</span>
         ) : null}
       </span>
-      {selected ? <Check className="h-4 w-4 shrink-0 text-foreground/80" aria-hidden /> : null}
+      {effort ? <span id={summaryId} className="min-w-0"><ThinkingSummary options={effort} /></span>
+        : selected && <Check className="h-4 w-4 shrink-0 text-foreground/80" aria-hidden />}
     </button>
   );
 }

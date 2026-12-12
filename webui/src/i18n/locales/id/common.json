@@ -1962,6 +1962,40 @@
         "removeContext": "Hapus lampiran dan teks kutipan sebelum menjalankan perintah."
       },
       "modelOptions": {
+        "thinking": {
+          "title": "Mode berpikir",
+          "short": {
+            "none": "Mati",
+            "minimal": "Min",
+            "low": "Dasar",
+            "medium": "Biasa",
+            "high": "Dalam",
+            "xhigh": "Ekstra",
+            "max": "Maks"
+          },
+          "name": {
+            "none": "Mati",
+            "minimal": "Minimal",
+            "low": "Ringan",
+            "medium": "Seimbang",
+            "high": "Mendalam",
+            "xhigh": "Intensif",
+            "max": "Maksimal",
+            "ultra": "Ultra",
+            "persistent": "Kontinu",
+            "auto": "Otomatis"
+          },
+          "help": {
+            "none": "Langsung menjawab tanpa berpikir lagi",
+            "minimal": "Berpikir sejenak untuk instruksi sederhana",
+            "low": "Biasanya lebih cepat untuk soal mudah",
+            "medium": "Kecepatan dan kedalaman berpikir seimbang",
+            "high": "Analisis masalah rumit bisa lebih lama",
+            "xhigh": "Lebih banyak waktu untuk menalar bertahap",
+            "max": "Untuk soal sulit yang bisa memakan waktu",
+            "auto": "Model memutuskan kapan perlu berpikir lagi"
+          }
+        },
         "codexFast": "Fast",
         "ultrafast": "Ultracepat"
       },

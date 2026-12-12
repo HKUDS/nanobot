@@ -72,6 +72,7 @@ const groups = [
 const group = groups.find(({ id }) => id === params.get("group")) ?? groups[0]!;
 const base = loadCodexCatalog
   ? preset("Review", "openai_codex", "openai-codex/gpt-6.2-sol", "xhigh", ["low", "medium", "high"], { default: false, ultrafast_supported: true })
+  : params.has("long-mode") ? preset("Custom API", "custom", "team-assistant", "very-long-custom-provider-mode-v2")
   : group.id === "oauth" ? (params.has("ultrafast") ? ultrafastCodex : standardCodex) : group.presets[0]!;
 const extraPresets = params.has("many-presets")
   ? [preset("Multilingual document analysis with a large context window", "openai_codex", "gpt-6.2-sol"),
