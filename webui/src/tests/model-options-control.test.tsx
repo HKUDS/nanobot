@@ -33,12 +33,12 @@ it("shows preset values without writing them and saves a reselected value explic
   expect(screen.getByRole("option")).toHaveTextContent("Balanced");
   expect(screen.getByRole("button", { name: "Fast" })).toHaveAttribute("aria-pressed", "true");
   expect(onChange).not.toHaveBeenCalled();
-  select("Light");
+  select("Low (Light)");
   expect(screen.getByRole("option")).toHaveTextContent("Light");
   const fast = screen.getByRole("button", { name: "Fast" });
   fireEvent.click(fast);
   expect(fast).toHaveAttribute("aria-pressed", "false");
-  select("Balanced");
+  select("Med (Balanced)");
   expect(onChange).toHaveBeenLastCalledWith({ reasoning_effort: "medium", codex_fast_mode: false });
 });
 
@@ -48,7 +48,7 @@ it("lets the model choose the effort when no concrete preset value is known", ()
   fireEvent.click(screen.getByRole("button", { name: "Model" }));
   expect(screen.queryByRole("button", { name: "Fast" })).not.toBeInTheDocument();
   expect(screen.getByRole("option")).toHaveTextContent("Auto");
-  select("Deep");
+  select("High (Deep)");
   expect(screen.getByRole("option")).toHaveTextContent("Deep");
   select("Auto");
   expect(onChange).toHaveBeenLastCalledWith({ reasoning_effort: null, codex_fast_mode: null });
@@ -63,7 +63,7 @@ it("keeps provider modes and custom values alongside the scale, not on it", () =
   for (const name of ["extended", "Persistent", "Ultra"]) {
     expect(screen.getByRole("menuitemradio", { name })).not.toHaveClass("thinking-level");
   }
-  fireEvent.click(screen.getByRole("menuitemradio", { name: "Balanced" }));
+  fireEvent.click(screen.getByRole("menuitemradio", { name: "Med (Balanced)" }));
   expect(screen.getByRole("option")).toHaveTextContent("Balanced");
   select("extended");
   expect(onChange).toHaveBeenLastCalledWith({ reasoning_effort: "extended", codex_fast_mode: null });

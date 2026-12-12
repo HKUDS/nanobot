@@ -22,19 +22,20 @@ async function openPicker(page: Page, query = "") {
   const footer = dialog.locator(".model-options-row");
   const fast = footer.getByRole("button", { name: "Fast", exact: true });
   const menu = dialog.getByRole("menu", { name: "Thinking mode", exact: true });
-  const mode = (name: string) => menu.getByRole("menuitemradio", { name, exact: true });
+  const labels: Record<string, string> = { Light: "Low (Light)", Balanced: "Med (Balanced)", Deep: "High (Deep)" };
+  const mode = (name: string) => menu.getByRole("menuitemradio", { name: labels[name] ?? name, exact: true });
   const checked = menu.getByRole("menuitemradio", { checked: true });
   const title = dialog.locator(".thinking-title");
   await expect(selected).toHaveAttribute("aria-label", "default");
 
   async function expectCurrent(name: string) {
-    await expect(checked).toHaveAttribute("aria-label", name);
+    await expect(checked).toHaveAccessibleName(labels[name] ?? name);
     await expect(checked).toBeFocused();
   }
   async function expectPreview(name: string, current: string) {
     await expect(title).toHaveText(name);
     await expect(mode(name)).toHaveAttribute("aria-checked", "false");
-    await expect(checked).toHaveAttribute("aria-label", current);
+    await expect(checked).toHaveAccessibleName(labels[current] ?? current);
   }
   async function expectList(name: string) {
     await expect(menu).toBeHidden();
@@ -114,9 +115,20 @@ test("keyboard preview cancels back to the selected preset before Escape closes 
   await expect(picker.selected).toBeFocused();
   await page.keyboard.press("Enter");
   await picker.expectCurrent("Balanced");
+  await picker.mode("Extra deep").hover();
+  await picker.dialog.locator(".thinking-help").hover();
+  await expect(picker.title).toHaveText("Balanced");
   await page.keyboard.press("ArrowRight");
+  await page.mouse.move(0, 0);
   await expect(picker.mode("Deep")).toBeFocused();
   await picker.expectPreview("Deep", "Balanced");
+  await page.keyboard.press("Shift+Tab");
+  await expect(picker.dialog.getByRole("button", { name: "Back" })).toBeFocused();
+  await expect(picker.title).toHaveText("Balanced");
+  await page.keyboard.press("Tab");
+  await picker.expectCurrent("Balanced");
+  await page.keyboard.press("ArrowLeft");
+  await picker.expectPreview("Light", "Balanced");
   await page.keyboard.press("Escape");
   await picker.expectList("Balanced");
   await page.keyboard.press("Escape");
@@ -176,6 +188,12 @@ test("hover and drag preview before release; Fast and Ultrafast remain independe
   const start = await levelPoint(mode("Light"));
   const end = await levelPoint(mode("Deep"));
   await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(end.x, end.y + 65);
+  await page.mouse.up();
+  await picker.expectCurrent("Balanced");
+  await expect(picker.title).toHaveText("Balanced");
+  await page.mouse.move(start.x, start.y);
   await picker.expectPreview("Light", "Balanced");
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps: 5 });
@@ -228,6 +246,12 @@ test("touch cancel restores the current mode, while a drag or tap commits on rel
     await touch("touchMove", end);
     await picker.expectPreview("Deep", "Balanced");
   };
+  // A tiny drag out of the top edge can synthesize a click back on the starting level.
+  await touch("touchStart", { x: end.x, y: end.y - 14 });
+  await touch("touchMove", { x: end.x, y: end.y - 27 });
+  await touch("touchEnd");
+  await picker.expectCurrent("Balanced");
+  await expect(picker.title).toHaveText("Balanced");
   await drag();
   await touch("touchCancel");
   await expect(picker.title).toHaveText("Balanced");

@@ -73,8 +73,7 @@ export function ThinkingPicker({ options, onBack, onSelect }: {
   const name = useThinkingName();
   const animate = useMotionAllowed();
   const { scale, others, selected } = options;
-  const choices = [...scale, ...others];
-  const menu = useRef<HTMLDivElement>(null);
+  const checked = useRef<HTMLButtonElement>(null);
   const returning = useRef<number>();
   useEffect(() => () => window.clearTimeout(returning.current), []);
 
@@ -87,30 +86,43 @@ export function ThinkingPicker({ options, onBack, onSelect }: {
   }
 
   const [preview, setPreview] = useState<string | null | undefined>();
-  const current = preview === undefined || returning.current !== undefined ? selected : preview;
+  const current = preview === undefined ? selected : preview;
   const index = scale.indexOf(current ?? "");
   const help = current === null || levels.has(current) || current === "auto";
 
-  useLayoutEffect(() => {
-    menu.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
-  }, []);
+  function restoreChecked() {
+    if (returning.current === undefined) checked.current?.focus();
+  }
+  useLayoutEffect(restoreChecked, []);
 
   function hit(event: PointerEvent<HTMLDivElement>) {
     const rail = event.currentTarget;
     const rect = rail.getBoundingClientRect();
     const x = getComputedStyle(rail).direction === "rtl" ? rect.right - event.clientX : event.clientX - rect.left;
-    return scale[Math.max(0, Math.min(scale.length - 1, Math.floor(x * scale.length / rect.width)))];
+    const at = Math.max(0, Math.min(scale.length - 1, Math.floor(x * scale.length / rect.width)));
+    return rail.querySelectorAll("button")[at];
   }
 
-  function item(value: string | null) {
+  // Hover, dragging and keys share one focus target so Enter always confirms the preview.
+  function item(value: string | null, short?: string) {
+    const label = name(value);
     return {
+      ref: selected === value ? checked : undefined,
       role: "menuitemradio",
-      "aria-label": name(value),
+      "aria-label": short && !label.startsWith(short) ? `${short} (${label})` : label,
       "aria-checked": selected === value,
       "data-preview": current === value || undefined,
-      tabIndex: selected === value ? 0 : -1,
-      onClick: () => choose(value),
-      onPointerMove: (event: PointerEvent) => { if (event.pointerType === "mouse") setPreview(value); },
+      tabIndex: current === value ? 0 : -1,
+      onFocus: () => setPreview(value),
+      onBlur: () => setPreview(undefined),
+      onPointerMove: (event: PointerEvent<HTMLButtonElement>) => {
+        if (event.pointerType === "mouse" && !event.buttons && returning.current === undefined) {
+          event.currentTarget.focus({ preventScroll: true });
+        }
+      },
+      onPointerLeave: (event: PointerEvent<HTMLButtonElement>) => {
+        if (!event.buttons && event.currentTarget === document.activeElement) restoreChecked();
+      },
     };
   }
 
@@ -123,7 +135,7 @@ export function ThinkingPicker({ options, onBack, onSelect }: {
         {t(`${thinking}.title`)}
       </div>
       <div className="thinking-title"><BlurMorph contentKey={current ?? ""}>{name(current)}</BlurMorph></div>
-      <div role="menu" ref={menu} aria-label={t(`${thinking}.title`)} onPointerLeave={() => setPreview(undefined)}
+      <div role="menu" aria-label={t(`${thinking}.title`)}
         onKeyDown={(event) => {
           const buttons = Array.from(event.currentTarget.querySelectorAll("button"));
           const at = buttons.indexOf(event.target as HTMLButtonElement);
@@ -135,37 +147,41 @@ export function ThinkingPicker({ options, onBack, onSelect }: {
           const target = targets[event.key];
           if (target === undefined) return;
           event.preventDefault();
-          const next = (target + buttons.length) % buttons.length;
-          buttons[next].focus();
-          setPreview(choices[next]);
+          buttons[(target + buttons.length) % buttons.length].focus();
         }}>
         {scale.length > 0 && (
           <div className="thinking-rail" style={{ "--fill": `${100 * (index + 0.5) / scale.length}%` } as CSSProperties}
+            onMouseDown={(event) => event.preventDefault()}
             onPointerDown={(event) => {
               if (!event.isPrimary || event.button !== 0) return;
               event.currentTarget.setPointerCapture(event.pointerId);
-              setPreview(hit(event));
+              hit(event).focus({ preventScroll: true });
             }}
             onPointerMove={(event) => {
-              if (event.currentTarget.hasPointerCapture(event.pointerId)) setPreview(hit(event));
+              if (event.currentTarget.hasPointerCapture(event.pointerId)) hit(event).focus({ preventScroll: true });
             }}
             onPointerUp={(event) => {
               if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
               const rect = event.currentTarget.getBoundingClientRect();
               if (event.clientY >= rect.top && event.clientY <= rect.bottom && event.clientX >= rect.left && event.clientX <= rect.right) {
-                choose(hit(event), true);
+                choose(hit(event).value, true);
               }
             }}
-            onLostPointerCapture={() => setPreview(undefined)}>
+            onLostPointerCapture={restoreChecked}>
             <div className="thinking-track" data-empty={index < 0 || undefined} aria-hidden />
-            {scale.map((level, i) => (
-              <button key={level} type="button" className="thinking-level" {...item(level)}>
-                <span aria-hidden data-filled={i < index || undefined}>
-                  <motion.i layoutId={animate ? level : undefined} transition={MOTION_SPRINGS.smooth} />
-                </span>
-                {t(`${thinking}.short.${level}`)}
-              </button>
-            ))}
+            {scale.map((level, i) => {
+              const short = t(`${thinking}.short.${level}`);
+              return (
+                <button key={level} type="button" className="thinking-level" value={level} {...item(level, short)}
+                  // Pointerup owns the gesture, even if a canceled touch synthesizes a click.
+                  onClick={(event) => { if (event.detail === 0) choose(level); }}>
+                  <span aria-hidden data-filled={i < index || undefined}>
+                    <motion.i layoutId={animate ? level : undefined} transition={MOTION_SPRINGS.smooth} />
+                  </span>
+                  {short}
+                </button>
+              );
+            })}
           </div>
         )}
         {scale.length > 0 && <div className="thinking-help">
@@ -173,7 +189,7 @@ export function ThinkingPicker({ options, onBack, onSelect }: {
         </div>}
         {others.length > 0 && <div className="thinking-extras">
           {others.map((mode) => (
-            <button key={mode ?? ""} type="button" {...item(mode)}>
+            <button key={mode ?? ""} type="button" {...item(mode)} onClick={() => choose(mode)}>
               {selected === mode && <Check className="size-3.5 shrink-0" aria-hidden />}
               {name(mode)}
             </button>

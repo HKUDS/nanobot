@@ -139,7 +139,7 @@
 .thinking-level[aria-checked="true"] [data-filled] { color: hsl(var(--background)); }
 
 .thinking-help {
-  min-height: 47px;
+  min-height: 48px;
   padding-block: 6px;
   color: hsl(var(--muted-foreground));
   line-height: 18px;

@@ -477,7 +477,7 @@ describe("ThreadShell", () => {
   async function changeOptions() {
     fireEvent.click(await screen.findByRole("button", { name: "Default" }));
     fireEvent.click(screen.getByRole("option", { selected: true }));
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "Deep" }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "High (Deep)" }));
     fireEvent.click(screen.getByRole("button", { name: "Fast" }));
     fireEvent.keyDown(screen.getByRole("dialog", { name: "Switch model" }), { key: "Escape" });
   }
