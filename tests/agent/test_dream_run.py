@@ -113,17 +113,29 @@ async def test_one_dream_reads_full_pages_and_defers_new_history(tmp_path):
         assert "Read lines 27-27" in next_prompt
         assert next_cursor == 27
 
-        provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="", finish_reason="length"))
-        retry = await run_dream(loop, commit_prefix="dream: manual run")
-        assert retry.error == "stop_reason: empty_final_response"
-        assert store.get_last_dream_cursor() == 26
+        connection_error = LLMResponse(
+            content="provider detail", finish_reason="error", error_kind="connection",
+        )
+        for failure, expected in (
+            (LLMResponse(content="", finish_reason="length"), "empty_final_response_length"),
+            (connection_error, "connection"),
+            (LLMResponse(content="provider detail", finish_reason="error"), "stop_reason: error"),
+        ):
+            provider.chat_stream_with_retry = AsyncMock(return_value=failure)
+            retry = await run_dream(loop, commit_prefix="dream: manual run")
+            assert retry.error == expected
+            assert store.get_last_dream_cursor() == 26
     finally:
         await loop.sessions.state.aclose()
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("failure", ["length", "exception"])
-async def test_failed_task_keeps_entire_range_pending_after_restart(tmp_path, failure):
+@pytest.mark.parametrize(("failure", "expected"), [
+    ("length", "stop_reason: length"),
+    (RuntimeError("Provider unavailable"), "Provider unavailable"),
+    (TimeoutError(), "TimeoutError"),
+])
+async def test_failed_task_keeps_entire_range_pending_after_restart(tmp_path, failure, expected):
     store = MemoryStore(tmp_path, max_history_entries=5)
     store.git.init()
     for index in range(25):
@@ -132,12 +144,12 @@ async def test_failed_task_keeps_entire_range_pending_after_restart(tmp_path, fa
     async def process(prompt, **kwargs):
         assert "Read lines 1-25" in prompt
         store.write_memory("# Memory\nPartial update")
-        if failure == "exception":
-            raise RuntimeError("Provider unavailable")
+        if isinstance(failure, Exception):
+            raise failure
         return response(failure)
 
     result = await run_dream(loop_for(store, process), commit_prefix="dream: manual run")
-    assert result.error
+    assert result.error == expected
     assert store.get_last_dream_cursor() == 0
     assert len(store.read_unprocessed_history(0)) == 25
     assert result.commit_sha

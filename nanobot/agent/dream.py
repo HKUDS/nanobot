@@ -57,7 +57,7 @@ async def run_dream(loop: AgentLoop, *, commit_prefix: str) -> DreamResult:
                 else:
                     result.error = MemoryStore.dream_incompletion_reason(response)
         except Exception as exc:
-            result.error = str(exc)
+            result.error = str(exc) or type(exc).__name__
             logger.exception("Dream failed")
         finally:
             try:

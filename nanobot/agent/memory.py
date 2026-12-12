@@ -19,6 +19,7 @@ from uuid import uuid4
 
 from loguru import logger
 
+from nanobot.bus.outbound_events import TurnFailureNotice
 from nanobot.config.paths import DREAM_CURSOR_PATH, MEMORY_CURSOR_PATH, MEMORY_JOURNAL_PATH
 from nanobot.context_sources import PromptSourcesEvent, capture_sources
 from nanobot.events import NO_EVENTS, CompactionReason, ContextCompactionEvent, EventSink
@@ -576,6 +577,11 @@ class MemoryStore:
         resp: object | None,
     ) -> str:
         """Human-readable explanation of why a Dream run cannot advance."""
+        event = getattr(resp, "event", None)
+        if isinstance(event, TurnFailureNotice):
+            kind = event.failure_error_kind
+            if kind and kind != "unknown":
+                return kind
         metadata = getattr(resp, "metadata", None)
         if isinstance(metadata, dict):
             stop_reason = cast(dict[str, Any], metadata).get("_stop_reason", "unknown")
