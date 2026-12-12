@@ -1,5 +1,31 @@
 import type { ModelAPIConfig, SettingsPayload } from "@/lib/types";
 
+type ProviderRow = SettingsPayload["providers"][number];
+export type EndpointPresets = NonNullable<ProviderRow["endpoint_presets"]>;
+
+export function providerSetupChoices(providers: ProviderRow[]) {
+  const families = new Map<string, ProviderRow[]>();
+  for (const provider of providers) {
+    if (provider.configured || provider.name === "custom") continue;
+    const presets = provider.endpoint_presets;
+    const key = presets?.family ?? provider.name;
+    const variants = families.get(key) ?? [];
+    if (presets?.recommended) variants.unshift(provider);
+    else variants.push(provider);
+    families.set(key, variants);
+  }
+  return Array.from(families, ([family, variants]) => ({
+    ...variants[0],
+    label: variants.length > 1 ? family : variants[0].label,
+    variants,
+  }));
+}
+
+export function selectedEndpoint(presets: EndpointPresets, apiBase: string) {
+  const url = apiBase.trim().replace(/\/+$/, "");
+  return presets.choices.find((choice) => url === choice.api_base || choice.aliases.includes(url));
+}
+
 export type ProviderAdvancedField = NonNullable<
   SettingsPayload["providers"][number]["advanced_fields"]
 >[number];
@@ -41,7 +67,8 @@ export function providerFormFromRow(
   return {
     displayName: provider.is_custom ? provider.label : "",
     apiKey: "",
-    apiBase: provider.api_base ?? provider.default_api_base ?? "",
+    apiBase: provider.api_base ?? (provider.endpoint_presets?.require_selection && !provider.configured
+      ? "" : provider.default_api_base ?? ""),
     api: provider.api ?? null,
     useProxy: provider.use_proxy ?? false,
     extraHeaders: providerJsonValue(provider.extra_headers),

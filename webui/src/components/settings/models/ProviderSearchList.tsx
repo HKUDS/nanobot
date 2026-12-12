@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef } from "react";
+import { useEffect, useId, useMemo, useRef, type RefObject } from "react";
 import { motion } from "motion/react";
 import { PlusLargeIcon } from "@/icons";
 import { useTranslation } from "react-i18next";
@@ -11,9 +11,12 @@ import { ComboboxOption, useComboboxNavigation } from "@/components/ui/combobox"
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import type { SettingsPayload } from "@/lib/types";
 
+type ProviderChoice = SettingsPayload["providers"][number] & { variants?: SettingsPayload["providers"] };
+
 const PROVIDER_GROUPS = [
   { id: "oauth", labelKey: "settings.providers.providerGroupOAuth", label: "OAuth" },
-  { id: "api_key", labelKey: "settings.providers.providerGroupApiKey", label: "API Key" },
+  { id: "vendor", labelKey: "settings.providers.providerGroupVendor", label: "Model vendors (API key)" },
+  { id: "platform", labelKey: "settings.providers.providerGroupPlatform", label: "Inference platforms (API key)" },
   { id: "local", labelKey: "settings.providers.providerGroupLocal", label: "Local" },
 ] as const;
 
@@ -30,13 +33,14 @@ const PROVIDER_SEARCH_ALIASES: Record<string, string> = {
   anthropic: "claude 克劳德 克勞德",
   deepseek: "深度求索 深度探索",
   zhipu: "智谱 智譜 glm z.ai",
-  dashscope: "阿里 通义 通義 千问 千問 qwen",
+  dashscope: "阿里云 百炼 百煉 bailian 通义 通義 千问 千問 qwen",
   moonshot: "月之暗面 kimi",
-  kimi_coding: "月之暗面 kimi coding",
+  kimi_coding: "月之暗面 kimi code coding",
   volcengine: "火山引擎 豆包 doubao",
   volcengine_coding_plan: "火山引擎 豆包 doubao",
   minimax: "海螺 稀宇",
   minimax_anthropic: "海螺 稀宇",
+  ovms: "OpenVINO Model Server Intel",
   shengsuanyun: "胜算云 勝算雲",
   siliconflow: "硅基流动 矽基流動 硅基流動",
   stepfun: "阶跃星辰 階躍星辰",
@@ -46,14 +50,18 @@ const PROVIDER_SEARCH_ALIASES: Record<string, string> = {
   ant_ling: "蚂蚁 螞蟻 百灵 百靈",
 };
 
-export function ProviderSearchList({ providers, showBrandLogos, query, onQueryChange, onSelect, onCustom, onClose }: {
-  providers: SettingsPayload["providers"];
+export function ProviderSearchList({ providers, showBrandLogos, query, onQueryChange, onSelect, onCustom, onClose,
+  listRef, onScroll, selectedValue }: {
+  providers: ProviderChoice[];
   showBrandLogos: boolean;
   query: string;
   onQueryChange: (query: string) => void;
   onSelect: (name: string) => void;
   onCustom: () => void;
   onClose: () => void;
+  listRef?: RefObject<HTMLDivElement>;
+  onScroll?: (top: number) => void;
+  selectedValue?: string;
 }) {
   const { t } = useTranslation();
   const mobile = useMediaQuery("(max-width: 639px)");
@@ -65,11 +73,12 @@ export function ProviderSearchList({ providers, showBrandLogos, query, onQueryCh
   }, [mobile]);
   const search = useSettledSearch(query);
   const filtered = useMemo(() => {
-    const normalize = (value: string) => value.toLocaleLowerCase().replace(/[\s_.-]+/g, "");
+    const normalize = (value: string) => value.toLocaleLowerCase().replace(/[\s_.()-]+/g, "");
     const normalizedQuery = normalize(search.query);
-    return providers.filter((provider) => normalize(
-      `${provider.name} ${provider.label} ${PROVIDER_SEARCH_ALIASES[provider.name] ?? ""}`,
-    ).includes(normalizedQuery));
+    return providers.filter((choice) => (choice.variants ?? [choice]).some((provider) => normalize(
+      `${provider.name} ${provider.label} ${PROVIDER_SEARCH_ALIASES[provider.name] ?? ""}
+      ${provider.endpoint_presets?.choices.map((choice) => choice.plan).join(" ") ?? ""}`,
+    ).includes(normalizedQuery)));
   }, [providers, search.query]);
   const groups = useMemo(() => PROVIDER_GROUPS.map((group) => ({
     ...group,
@@ -82,7 +91,7 @@ export function ProviderSearchList({ providers, showBrandLogos, query, onQueryCh
     [groups],
   );
   const { inputProps, listProps, getOptionProps } = useComboboxNavigation({
-    open: true, values, onSelect, onClose,
+    open: true, values, selectedValue, onSelect, onClose,
   });
   const searchLabel = t("settings.providers.searchPlaceholder", { defaultValue: "Search providers" });
   return <>
@@ -93,7 +102,7 @@ export function ProviderSearchList({ providers, showBrandLogos, query, onQueryCh
         className="rounded-xl border-transparent bg-muted/60" />
     </div>
     <SearchSummary query={search.query} pending={search.pending} count={filtered.length} />
-    <div {...listProps} aria-label={searchLabel}
+    <div {...listProps} aria-label={searchLabel} ref={listRef} onScroll={(event) => onScroll?.(event.currentTarget.scrollTop)}
       className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-3 scrollbar-thin scrollbar-track-transparent">
       <div className="space-y-4">
         {groups.map((group) => (
@@ -137,7 +146,8 @@ export function ProviderSearchList({ providers, showBrandLogos, query, onQueryCh
 
 function providerGroup(provider: SettingsPayload["providers"][number]): typeof PROVIDER_GROUPS[number]["id"] {
   if (provider.auth_type === "oauth") return "oauth";
-  return provider.model_catalog === "local" ? "local" : "api_key";
+  if (provider.model_catalog === "local") return "local";
+  return provider.is_inference_platform ? "platform" : "vendor";
 }
 
 function sortProvidersForDisplay(

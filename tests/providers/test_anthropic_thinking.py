@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
+import pytest
+
 from nanobot.providers.anthropic_provider import AnthropicProvider
 
 
@@ -136,3 +138,15 @@ def test_replay_signed_thinking() -> None:
             assert content == [{"type": "text", "text": "answer"}]
             assert kw["extra_headers"] == {"Anthropic-Beta": "existing"}
             assert kw["thinking"] == {"type": "disabled"}
+
+
+@pytest.mark.parametrize("model", ["MiniMax-M4", "MiniMax-Internal-Model", "MiniMax-M3.1-Flash"])
+@pytest.mark.parametrize(("effort", "expected"), [("none", "low"), ("high", "high"), ("max", "max")])
+def test_minimax_fixed_thinking_uses_effort_without_changing_output_limit(model, effort, expected):
+    with patch("anthropic.AsyncAnthropic"):
+        provider = AnthropicProvider(api_key="test", default_model=model, provider_name="minimax_anthropic")
+    kwargs = _build(provider, effort, max_tokens=2048)
+    assert kwargs["output_config"] == {"effort": expected}
+    assert "thinking" not in kwargs
+    assert kwargs["max_tokens"] == 2048
+    assert "output_config" not in _build(provider, None)

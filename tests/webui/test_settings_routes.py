@@ -1254,3 +1254,23 @@ async def test_model_probe_route_enforces_ws_and_dispatches_probe(
     assert probe_res.status_code == 200
     assert probe_res.result == {"status": "ok", "message": "hello", "elapsed_seconds": 0.4}
 
+
+@pytest.mark.asyncio
+async def test_provider_connection_test_is_websocket_only_and_does_not_save(tmp_path, monkeypatch):
+    path = "/api/settings/provider/test"
+    config_path = tmp_path / "config.json"
+    config_path.write_text("{}")
+    refresh = MagicMock()
+    router = _router(config_path=config_path, refresh_runtime_config=refresh)
+    response = await router.dispatch(None, SimpleNamespace(path=path, headers=Headers()), path)
+    assert response.status_code == 405
+    get = MagicMock(return_value=SimpleNamespace(status_code=401))
+    monkeypatch.setattr("nanobot.webui.settings_api.httpx.get", get)
+    result = await _mutate(router, _mutation_request(path, {
+        "provider": "minimax", "apiBase": "https://api.minimax.cn/v1", "apiKey": "test-key",
+    }))
+    assert result.result is not None and result.result["status"] == "auth_error"
+    assert get.call_args.args == ("https://api.minimax.cn/v1/models",)
+    assert get.call_args.kwargs["headers"]["Authorization"] == "Bearer test-key"
+    assert config_path.read_text() == "{}"
+    refresh.assert_not_called()

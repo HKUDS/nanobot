@@ -18,8 +18,29 @@ const previewProviders: ProviderRow[] = [
   { name: "xai_grok", label: "xAI Grok", configured: true, auth_type: "oauth", api_key_required: false, oauth_login_supported: true, advanced_fields: ["use_proxy", "extra_body"] },
   { name: "deepseek", label: "DeepSeek", configured: true, auth_type: "api_key", api_key_hint: "••••••••", api_base: "https://api.deepseek.com" },
   { name: "zhipu", label: "Zhipu AI", configured: true, auth_type: "api_key", api_key_hint: "••••••••", api_base: "https://open.bigmodel.cn/api/paas/v4" },
-  { name: "minimax", label: "MiniMax", configured: true, auth_type: "api_key", api_key_hint: "••••••••", api_base: "https://api.minimax.io/v1" },
-  { name: "groq", label: "Groq", configured: true, auth_type: "api_key", api_key_hint: "••••••••", api_base: "https://api.groq.com/openai/v1" },
+  {
+    name: "minimax", label: "MiniMax (OpenAI)", configured: false, auth_type: "api_key",
+    endpoint_presets: {
+      family: "MiniMax", protocol: "OpenAI", recommended: false,
+      require_selection: true,
+      choices: [
+        { region: "global", plan: "", api_base: "https://api.minimax.io/v1", aliases: [] },
+        { region: "cn", plan: "", api_base: "https://api.minimax.cn/v1", aliases: ["https://api.minimaxi.com/v1"] },
+      ],
+    },
+  },
+  {
+    name: "minimax_anthropic", label: "MiniMax (Anthropic)", configured: false, auth_type: "api_key",
+    endpoint_presets: {
+      family: "MiniMax", protocol: "Anthropic", recommended: true,
+      require_selection: true,
+      choices: [
+        { region: "global", plan: "", api_base: "https://api.minimax.io/anthropic", aliases: [] },
+        { region: "cn", plan: "", api_base: "https://api.minimax.cn/anthropic", aliases: ["https://api.minimaxi.com/anthropic"] },
+      ],
+    },
+  },
+  { name: "groq", label: "Groq", configured: false, auth_type: "api_key", is_inference_platform: true, default_api_base: "https://api.groq.com/openai/v1" },
   { name: "openai", label: "OpenAI", configured: false, auth_type: "api_key", default_api_base: "https://api.openai.com/v1", request_apis: ["responses", "chat_completions"], provider_api_configurable: true, model_api_configurable: true },
   { name: "ollama", label: "Ollama", configured: false, auth_type: "api_key", api_key_required: false, default_api_base: "http://localhost:11434/v1", model_catalog: "local" },
 ];

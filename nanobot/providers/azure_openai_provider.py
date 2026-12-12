@@ -120,7 +120,7 @@ class AzureOpenAIProvider(LLMProvider):
             self._token_provider = _AzureTokenProvider()
             client_api_key = self._token_provider
 
-        base_url = f"{api_base.rstrip('/')}/openai/v1/"
+        base_url = api_base if api_base.endswith("/openai/v1/") else f"{api_base}openai/v1/"
         self._client = AsyncOpenAI(
             api_key=client_api_key,
             base_url=base_url,

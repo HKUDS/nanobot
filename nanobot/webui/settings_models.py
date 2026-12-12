@@ -29,6 +29,7 @@ from nanobot.config.schema import (
     ModelPresetConfig,
     ProviderConfig,
 )
+from nanobot.providers.endpoints import PROVIDER_ENDPOINTS, ProviderEndpoint
 from nanobot.providers.image_generation import get_image_gen_provider
 from nanobot.providers.model_options import (
     CODEX_ULTRAFAST_MODELS,
@@ -50,7 +51,7 @@ from nanobot.providers.registry import (
 from nanobot.providers.request_overrides import apply_request_overrides, isolate_request_overrides
 from nanobot.providers.routing import resolve_automatic_model_api, resolve_model_api
 from nanobot.runtime_admission import RuntimeAdmission
-from nanobot.webui import request_settings
+from nanobot.webui import provider_connection, request_settings
 from nanobot.webui.settings_contracts import (
     QueryParams,
     SettingsRequest,
@@ -282,6 +283,21 @@ def _provider_advanced_field_names(spec: ProviderSpec) -> list[str]:
     return fields
 
 
+# A shared picker entry can address several independently stored connections.
+_PLAN_FAMILIES = {
+    "opencode": ("OpenCode", "Zen"),
+    "opencode_go": ("OpenCode", "Go"),
+    "byteplus": ("BytePlus", ""),
+    "byteplus_coding_plan": ("BytePlus", ""),
+    "volcengine": ("VolcEngine", ""),
+    "volcengine_coding_plan": ("VolcEngine", ""),
+}
+
+
+def _requires_endpoint_selection(spec: ProviderSpec) -> bool:
+    return spec.name in PROVIDER_ENDPOINTS and spec.name not in {"mistral", "assemblyai"}
+
+
 def _provider_settings_row(
     name: str,
     spec: ProviderSpec,
@@ -303,7 +319,9 @@ def _provider_settings_row(
             else provider_configured_for_settings(spec, provider_config, oauth_status_reader)
         ),
         "auth_type": "oauth" if spec.is_oauth else "api_key",
+        "is_inference_platform": spec.is_inference_platform,
         "api_key_required": provider_requires_api_key(spec),
+        "connection_test_supported": provider_connection.supports_connection_test(spec),
         "api_key_hint": mask_secret_hint(provider_config.api_key),
         "api_base": provider_config.api_base,
         "default_api_base": spec.default_api_base or None,
@@ -324,6 +342,36 @@ def _provider_settings_row(
         "profile": getattr(provider_config, "profile", None),
         "use_proxy": provider_config.use_proxy,
     }
+    family = _PLAN_FAMILIES.get(spec.settings_alias_for or spec.name)
+    endpoints = PROVIDER_ENDPOINTS.get(spec.name)
+    if family and not endpoints:
+        endpoints = (ProviderEndpoint("", spec.default_api_base, family[1]),)
+    if endpoints:
+        choices: list[dict[str, Any]] = []
+        for endpoint in endpoints:
+            aliases = list(endpoint.aliases)
+            if spec.backend == "anthropic":
+                # The SDK strips /v1 before adding /v1/messages. Recognize both saved forms.
+                aliases.extend(f"{base}/v1" for base in (endpoint.api_base, *endpoint.aliases))
+            choices.append({
+                "region": endpoint.region,
+                "plan": endpoint.plan,
+                "api_base": endpoint.api_base,
+                "aliases": aliases,
+            })
+        presets: dict[str, Any] = {
+            "choices": choices,
+            "require_selection": _requires_endpoint_selection(spec),
+        }
+        if family:
+            presets["family"] = family[0]
+        elif spec.name in {"minimax", "minimax_anthropic"}:
+            presets.update(
+                family="MiniMax",
+                protocol="Anthropic" if spec.backend == "anthropic" else "OpenAI",
+                recommended=spec.backend == "anthropic",
+            )
+        row["endpoint_presets"] = presets
     if spec.backend == "openai_codex":
         row["codex_ultrafast_models"] = list(CODEX_ULTRAFAST_MODELS)
     if oauth_status is not None:
@@ -364,7 +412,9 @@ def _provider_settings_rows(
             continue
         spec = chosen.for_connection(provider_config)
         row = _provider_settings_row(chosen.name, spec, provider_config, oauth_status)
-        if not spec.is_named_custom:
+        if spec.name == "minimax":
+            row["label"] = "MiniMax (OpenAI)"
+        elif not spec.is_named_custom:
             row["label"] = canonical.label
         rows.append(row)
     return rows
@@ -376,7 +426,7 @@ def model_catalog_kind(spec: Any) -> str:
         return catalog
     if spec.is_transcription_only or spec.is_oauth:
         return "unsupported"
-    if spec.backend != "openai_compat" and spec.name != "minimax_anthropic":
+    if spec.backend != "openai_compat":
         return "unsupported"
     if spec.is_local:
         return "local"
@@ -588,12 +638,7 @@ def _extract_model_rows(
 
 
 def _resolved_provider_api_base(spec: ProviderSpec, raw_api_base: str | None) -> str:
-    api_base = _resolve_env_placeholders(raw_api_base) or spec.default_api_base
-    if not api_base and spec.name == "openai":
-        return "https://api.openai.com/v1"
-    if not api_base and spec.name == "anthropic":
-        return "https://api.anthropic.com"
-    return api_base
+    return provider_connection.catalog_base(spec, _resolve_env_placeholders(raw_api_base))
 
 
 def _probe_provider_models_http(
@@ -607,21 +652,7 @@ def _probe_provider_models_http(
     http_error_label: str,
     network_error_label: str,
 ) -> tuple[str, list[ProviderModelRowPayload], str | None]:
-    headers = {"Accept": "application/json"}
-    trimmed_base = api_base.rstrip("/")
-    if spec.backend == "anthropic":
-        headers["anthropic-version"] = "2023-06-01"
-        if api_key:
-            headers["X-Api-Key"] = api_key
-        models_url = (
-            f"{trimmed_base}/models"
-            if trimmed_base.endswith("/v1")
-            else f"{trimmed_base}/v1/models"
-        )
-    else:
-        if api_key:
-            headers["Authorization"] = f"Bearer {api_key}"
-        models_url = f"{trimmed_base}/models"
+    models_url, headers = provider_connection.models_request(spec, api_base, api_key)
 
     try:
         proxy = config.network.resolve_proxy(use_proxy)
@@ -791,68 +822,66 @@ def provider_connection_test_payload(
         "model_count": 0,
         "message": None,
     }
-    if spec.is_oauth or spec.is_transcription_only or spec.backend not in {"openai_compat", "anthropic"}:
-        return {
-            **base_payload,
-            "status": "unsupported",
-            "message": "Connection test is not available for this provider.",
-        }
+    if not provider_connection.supports_connection_test(spec):
+        return {**base_payload, "status": "unsupported", "message": "Connection test is not available for this provider."}
 
-    raw_api_base = (
-        (query_first_alias(query, "api_base", "apiBase") or "").strip()
-        if query_has_alias(query, "api_base", "apiBase")
-        else provider_config.api_base
-    )
-    api_base = _resolved_provider_api_base(spec, raw_api_base)
-    if not api_base:
-        return {
-            **base_payload,
-            "status": "missing_api_base",
-            "message": "Configure an API base URL to test connection.",
-        }
-    if not api_base.startswith(("http://", "https://")):
-        return {
-            **base_payload,
-            "status": "error",
-            "message": "API base URL must start with http:// or https://.",
-        }
+    saved = provider_config
+    try:
+        updates = _provider_config_updates(query)
+        if not updates.get("api_key"):
+            updates.pop("api_key", None)
+        if updates.keys() - {"api_key", "api_base", "api", "extra_headers", "extra_query", "use_proxy"}:
+            return {**base_payload, "status": "error", "verification": "invalid"}
+        if "••••" in (updates.get("api_key") or ""):
+            return {**base_payload, "status": "error", "verification": "invalid"}
+        if any(_ENV_REF_RE.search(str(value)) and value != getattr(saved, field) for field, value in updates.items()):
+            return {**base_payload, "status": "error", "verification": "invalid"}
+        submitted = updates.copy()
+        draft = request_settings.validate_request_config(saved, updates)
+        resolve_model_api(spec, draft, None)
+        proxy = config.network.resolve_proxy(draft.use_proxy)
+    except (WebUISettingsError, ValueError):
+        return {**base_payload, "status": "error", "verification": "invalid"}
 
-    submitted_api_key = (
-        (query_first_alias(query, "api_key", "apiKey") or "").strip()
-        if query_has_alias(query, "api_key", "apiKey")
-        else ""
-    )
-    api_key = _resolve_env_placeholders(submitted_api_key or provider_config.api_key)
-    if provider_requires_api_key(spec) and not api_key:
+    if not draft.api_base and not saved.api_key and _requires_endpoint_selection(spec):
+        return {**base_payload, "status": "error", "verification": "invalid"}
+    proposed = provider_connection.catalog_base(spec, draft.api_base)
+    if proposed != provider_connection.catalog_base(spec, saved.api_base):
+        # Do not forward an existing secret to a newly typed destination.
+        if any(
+            getattr(draft, field) != submitted.get(field) or _ENV_REF_RE.search(str(submitted.get(field)))
+            for field in ("api_key", "extra_headers", "extra_query")
+        ):
+            return {**base_payload, "status": "error", "verification": "reenter"}
+    explicit_base = bool(draft.api_base)
+    try:
+        draft = resolve_config_env_vars(draft)
+    except ValueError:
+        return {**base_payload, "status": "error", "verification": "invalid"}
+    if explicit_base and not draft.api_base:
+        return {**base_payload, "status": "error", "verification": "invalid"}
+    base = provider_connection.catalog_base(spec, draft.api_base)
+    if not base:
+        return {**base_payload, "status": "missing_api_base", "message": "Configure an API base URL."}
+    if provider_requires_api_key(spec) and not draft.api_key:
+        return {**base_payload, "status": "not_configured", "message": "Enter an API key."}
+    if spec.backend == "azure_openai" and not draft.api_key:
+        return {**base_payload, "status": "unsupported", "verification": "unsupported"}
+    check = provider_connection.check_connection(spec, base, draft, proxy=proxy, http_get=http_get)
+    if check.result in {"verified", "reachable"}:
         return {
             **base_payload,
-            "status": "not_configured",
-            "message": "Enter an API key to test connection.",
+            "status": "ok",
+            "ok": True,
+            "verification": check.result if draft.api_key else None,
+            "model_count": check.model_count,
+            "message": "Connected.",
         }
-
-    use_proxy = (
-        parse_bool(query_first_alias(query, "use_proxy", "useProxy") or "", "use_proxy")
-        if query_has_alias(query, "use_proxy", "useProxy")
-        else provider_config.use_proxy
-    )
-    probe_status, rows, message = _probe_provider_models_http(
-        config,
-        spec,
-        api_base=api_base,
-        api_key=api_key,
-        use_proxy=use_proxy,
-        http_get=http_get,
-        http_error_label="Connection test failed",
-        network_error_label="Could not reach provider",
-    )
-    if probe_status != "ok":
-        return {**base_payload, "status": probe_status, "message": message}
     return {
         **base_payload,
-        "status": "ok",
-        "ok": True,
-        "model_count": len(rows),
-        "message": f"Connected ({len(rows)} models available)." if rows else "Connected.",
+        "status": "auth_error" if check.result in {"unauthorized", "forbidden"} else "error",
+        "verification": check.result,
+        "message": f"Connection test failed with HTTP {check.http_status}." if check.http_status else "Connection test failed.",
     }
 
 

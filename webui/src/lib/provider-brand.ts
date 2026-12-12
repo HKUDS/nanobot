@@ -159,7 +159,7 @@ const PROVIDER_LABEL_ALIASES: Record<string, string> = {
 
 const PROVIDER_BRANDS: Record<string, ProviderBrand> = {
   aihubmix: { ...brand("aihubmix.com", "#111827", "AH"), logoLayout: "tile" },
-  aimlapi_gateway: brand("aimlapi.com", "#111827", "AM"),
+  aimlapi_gateway: { ...brand("aimlapi.com", "#111827", "AM"), logoLayout: "tile" },
   ant_ling: brand("ant-ling.com", "#7C3AED", "AL"),
   anthropic: brand("anthropic.com", "#D97757", "A", [anthropicLogo]),
   assemblyai: brand("assemblyai.com", "#111827", "AA"),
@@ -209,9 +209,12 @@ const PROVIDER_BRANDS: Record<string, ProviderBrand> = {
   nvidia: brand("nvidia.com", "#76B900", "NV"),
   ollama: brand("ollama.com", "#111827", "O"),
   openai: brand("openai.com", "#111827", "AI", [openaiLogo]),
-  opencode: brand("opencode.ai", "#111827", "OC", [
-    "https://opencode.ai/favicon-96x96-v3.png",
-  ]),
+  opencode: {
+    ...brand("opencode.ai", "#111827", "OC", [
+      "https://opencode.ai/favicon-96x96-v3.png",
+    ]),
+    logoLayout: "tile",
+  },
   openrouter: brand("openrouter.ai", "#111827", "OR", [
     "https://openrouter.ai/brand/logos/transparent/glyph/svg/glyph-grape.svg",
   ]),
@@ -245,7 +248,7 @@ const PROVIDER_BRANDS: Record<string, ProviderBrand> = {
     ]),
     logoLayout: "tile",
   },
-  xai: brand("x.ai", "#111827", "xAI"),
+  xai: { ...brand("x.ai", "#111827", "xAI"), logoLayout: "tile" },
   zhipu: {
     ...brand("z.ai", "#155EEF", "Z", [
       "https://mintcdn.com/zhipu-32152247/B_E8wI-eiNa1QlPV/logo/dark.svg",
