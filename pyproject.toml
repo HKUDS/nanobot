@@ -39,6 +39,7 @@ dependencies = [
     "loguru>=0.7.3,<1.0.0",
     "readability-lxml>=0.8.4,<1.0.0",
     "lxml-html-clean>=0.4.0,<1.0.0",
+    "lxml<6.2.1",
     "rich>=14.0.0,<15.0.0",
     "markdown-it-py>=3.0.0,<5.0.0",
     "qrcode[pil]>=8.0",
@@ -72,6 +73,7 @@ dependencies = [
     "python-docx>=1.1.0,<2.0.0",
     "openpyxl>=3.1.0,<4.0.0",
     "python-pptx>=1.0.0,<2.0.0",
+    "truststore>=0.10.0,<1.0.0",
 ]
 
 [project.optional-dependencies]

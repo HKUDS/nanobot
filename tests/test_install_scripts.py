@@ -26,6 +26,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
+import truststore
 from packaging.tags import sys_tags
 
 from nanobot import releases
@@ -320,7 +321,12 @@ def release_https(published_release, tmp_path):
                     "-keyout", str(key), "-out", str(cert), "-days", "1", "-subj", "/CN=github.com",
                     "-addext", "subjectAltName=DNS:github.com,DNS:raw.githubusercontent.com"], check=True,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    # importing nanobot injects truststore, whose SSLContext cannot act as a TLS server
+    truststore.extract_from_ssl()
+    try:
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    finally:
+        truststore.inject_into_ssl()
     context.load_cert_chain(cert, key)
     _, manifest, payloads, _, _ = published_release
     requests = []
