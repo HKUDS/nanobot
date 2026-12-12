@@ -18,9 +18,11 @@ export interface ImageRow {
 
 export const IMAGE_GAP = 8;
 
-// Extreme screenshots keep their full content inside a bounded portrait/landscape frame.
-export function imageFrameRatio(image: ImageDimensions | null): number {
-  return image ? Math.max(0.5, Math.min(3, image.width / image.height)) : 1.5;
+// Only multi-image galleries need bounded ratios to keep neighboring tiles readable.
+export function imageFrameRatio(image: ImageDimensions | null, gallerySize: number): number {
+  if (!image) return 1.5;
+  const ratio = image.width / image.height;
+  return gallerySize === 1 ? ratio : Math.max(0.5, Math.min(3, ratio));
 }
 
 /** Choose ordered, equal-height rows for the gallery's at most four previews. */
@@ -32,7 +34,7 @@ export function layoutImageRows(
 ): ImageRow[] {
   let best: ImageRow[] = [];
   let bestScore = Infinity;
-  const ratios = images.map(imageFrameRatio);
+  const ratios = images.map(image => imageFrameRatio(image, images.length));
 
   function visit(start: number, rows: ImageRow[], score: number) {
     if (start === images.length) {
