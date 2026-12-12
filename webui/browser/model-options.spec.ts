@@ -299,6 +299,19 @@ test("long provider modes leave room for the preset name on narrow screens", asy
   await expect(mode(custom)).toBeChecked();
 });
 
+test.describe("localized thinking summaries", () => {
+  test.use({ locale: "ru-RU", viewport: { width: 320, height: 568 } });
+
+  test("the ticks and arrow leave room for the full mode name", async ({ page }) => {
+    await page.goto("/browser/fixture.html?case=model-options&ultrafast");
+    await page.getByTestId("thread-welcome-layout").waitFor();
+    await page.locator(".thread-composer-model-badge").click();
+    const label = page.locator(".thinking-summary .truncate");
+    await expect(label).toHaveText("Умеренный");
+    expect(await label.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+  });
+});
+
 test("temporary chats and presets without reasoning keep plain model options", async ({ page }) => {
   const { dialog, selected, preset, badge, summary } = await openPicker(page, "&group=direct");
   await preset("Mistral").click();

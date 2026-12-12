@@ -60,7 +60,7 @@ export function ThinkingSummary({ options }: { options: ThinkingOptions }) {
             transition={MOTION_SPRINGS.smooth} data-current={level === selected || undefined} />)}
         </span>
       )}
-      <span className="truncate">{name(selected)}</span>
+      <span className="max-w-28 truncate">{name(selected)}</span>
       {editable && <ChevronRight className="size-3.5 shrink-0 rtl:rotate-180" aria-hidden />}
     </span>
   );
