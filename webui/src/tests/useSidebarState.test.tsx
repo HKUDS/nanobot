@@ -2,9 +2,11 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
+import * as workbenchModel from "@/components/workbench/workbench-model";
 import { useSidebarState } from "@/hooks/useSidebarState";
 import type { NanobotClient } from "@/lib/nanobot-client";
-import type { ConnectionStatus, SidebarStatePayload } from "@/lib/types";
+import type { ChatSummary, ConnectionStatus, SidebarStatePayload } from "@/lib/types";
+import * as workspaceLib from "@/lib/workspace";
 import { ClientProvider } from "@/providers/ClientProvider";
 
 type SidebarWrite = {
@@ -446,6 +448,236 @@ describe("useSidebarState", () => {
       await act(async () => { writes[1].resolve(); });
       expect(setSidebarState).toHaveBeenCalledTimes(2);
       unmount();
+    }
+  });
+
+  it("prunes missing sessions across catalog, remote, and concurrent-rename settles without re-pruning on local edits", async () => {
+    const makeSession = (id: string): ChatSummary => ({
+      key: `websocket:${id}`,
+      channel: "websocket",
+      chatId: id,
+      createdAt: "2026-12-01T00:00:00Z",
+      updatedAt: "2026-12-01T00:00:00Z",
+      preview: "",
+    });
+    const sessionA = makeSession("a");
+    const sessionB = makeSession("b");
+
+    // 1. Prunes missing sessions on catalog settle, session deletion, remote push, and concurrent rename deletion
+    {
+      const writes: SidebarWrite[] = [];
+      let onState: ((state: SidebarStatePayload) => void) | undefined;
+      const setSidebarState = vi.fn((state: SidebarStatePayload) => new Promise<SidebarStatePayload>(
+        (resolve, reject) => writes.push({ state, resolve: (saved = state) => resolve(saved), reject }),
+      ));
+      const client = {
+        status: "open",
+        onStatus: (handler: (status: ConnectionStatus) => void) => {
+          handler("open");
+          return () => {};
+        },
+        onSidebarStateUpdate: (handler: (state: SidebarStatePayload) => void) => {
+          onState = handler;
+          return () => { onState = undefined; };
+        },
+        setSidebarState,
+      } as unknown as NanobotClient;
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+        pinned_keys: ["websocket:a", "websocket:b", "websocket:deleted"],
+        session_order: ["websocket:deleted", "websocket:a", "websocket:b"],
+        title_overrides: {
+          "websocket:a": "Title A",
+          "websocket:b": "Title B",
+          "websocket:deleted": "Stale title",
+        },
+        tags_by_key: {
+          "websocket:a": ["keep"],
+          "websocket:deleted": ["stale"],
+        },
+      })));
+      const wrapper = ({ children }: { children: ReactNode }) => (
+        <ClientProvider client={client} token="token">{children}</ClientProvider>
+      );
+      const hook = renderHook(
+        ({ sessions, catalogLoaded }: { sessions: ChatSummary[]; catalogLoaded: boolean }) =>
+          useSidebarState(sessions, catalogLoaded),
+        { initialProps: { sessions: [sessionA], catalogLoaded: false }, wrapper },
+      );
+      await waitFor(() => expect(hook.result.current.loading).toBe(false));
+      expect(setSidebarState).not.toHaveBeenCalled();
+      expect(hook.result.current.state.pinned_keys).toEqual(["websocket:a", "websocket:b", "websocket:deleted"]);
+
+      // Catalog settles with A and B -> prunes "websocket:deleted"
+      hook.rerender({ sessions: [sessionA, sessionB], catalogLoaded: true });
+      await waitFor(() => expect(writes).toHaveLength(1));
+      expect(hook.result.current.state.pinned_keys).toEqual(["websocket:a", "websocket:b"]);
+      expect(hook.result.current.state.session_order).toEqual(["websocket:a", "websocket:b"]);
+      expect(hook.result.current.state.title_overrides).toEqual({
+        "websocket:a": "Title A",
+        "websocket:b": "Title B",
+      });
+      expect(hook.result.current.state.tags_by_key).toEqual({ "websocket:a": ["keep"] });
+      await act(async () => { writes[0].resolve(); });
+
+      // Remote server push introduces stale session while catalogLoaded && !loading -> prunes immediately
+      act(() => {
+        onState?.({
+          ...hook.result.current.state,
+          pinned_keys: ["websocket:a", "websocket:remote-stale"],
+          title_overrides: {
+            "websocket:a": "Title A",
+            "websocket:b": "Title B",
+            "websocket:remote-stale": "Ghost",
+          },
+        });
+      });
+      expect(hook.result.current.state.pinned_keys).toEqual(["websocket:a"]);
+      expect(hook.result.current.state.title_overrides).toEqual({
+        "websocket:a": "Title A",
+        "websocket:b": "Title B",
+      });
+      expect(writes).toHaveLength(2);
+      expect(writes[1].state.pinned_keys).toEqual(["websocket:a"]);
+      await act(async () => { writes[1].resolve(); });
+
+      // In-flight rename on session B while B is concurrently deleted from catalog -> prunes B after rename ack
+      let renameDone!: Promise<void>;
+      act(() => { renameDone = hook.result.current.rename("websocket:b", "Renamed B"); });
+      expect(writes).toHaveLength(3);
+      hook.rerender({ sessions: [sessionA], catalogLoaded: true });
+      await act(async () => {
+        writes[2].resolve();
+        await renameDone;
+      });
+      expect(writes).toHaveLength(4);
+      expect(writes[3].state.title_overrides).toEqual({ "websocket:a": "Title A" });
+      expect(hook.result.current.state.title_overrides).toEqual({ "websocket:a": "Title A" });
+      await act(async () => { writes[3].resolve(); });
+      expect(writes).toHaveLength(4);
+      hook.unmount();
+      cleanup();
+    }
+
+    // 2. Local edits (pins, workbench split ratios, confirmed saves, renames) do not re-trigger prune or JSON.stringify
+    {
+      const sessions = [sessionA, sessionB];
+      const writes: SidebarWrite[] = [];
+      const setSidebarState = vi.fn((state: SidebarStatePayload) => new Promise<SidebarStatePayload>(
+        (resolve, reject) => writes.push({ state, resolve: (saved = state) => resolve(saved), reject }),
+      ));
+      const client = {
+        status: "open",
+        onStatus: (handler: (status: ConnectionStatus) => void) => {
+          handler("open");
+          return () => {};
+        },
+        onSidebarStateUpdate: () => () => {},
+        setSidebarState,
+      } as unknown as NanobotClient;
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+        pinned_keys: ["websocket:a"],
+        session_order: ["websocket:a", "websocket:b"],
+        title_overrides: { "websocket:a": "Title A", "websocket:b": "Title B" },
+        project_name_overrides: { "/work/alpha": "Alpha" },
+        tags_by_key: { "websocket:a": ["focus"] },
+        workbench: {
+          version: 1,
+          tabs: {
+            "tab:split": {
+              explicit: true,
+              title: "Split",
+              paneKeys: ["websocket:a", "websocket:b"],
+              layoutPaneKeys: ["websocket:a", "websocket:b"],
+              layout: "columns",
+              splitRatios: [0.5],
+            },
+          },
+        },
+      })));
+      const wrapper = ({ children }: { children: ReactNode }) => (
+        <ClientProvider client={client} token="token">{children}</ClientProvider>
+      );
+      const hook = renderHook(() => useSidebarState(sessions, true), { wrapper });
+      await waitFor(() => expect(hook.result.current.loading).toBe(false));
+      await act(async () => {});
+
+      const initialTitlesRef = hook.result.current.state.title_overrides;
+      const initialProjectsRef = hook.result.current.state.project_name_overrides;
+      const initialTagsRef = hook.result.current.state.tags_by_key;
+
+      const pruneScanSpy = vi.spyOn(sessions, "map");
+      const stringifySpy = vi.spyOn(JSON, "stringify");
+      const workbenchNormSpy = vi.spyOn(workbenchModel, "normalizeWorkbenchState");
+      const workspaceNormSpy = vi.spyOn(workspaceLib, "normalizeWorkspacePath");
+      try {
+        // Workbench split-ratio update
+        act(() => {
+          hook.result.current.update((current) => ({
+            ...current,
+            workbench: {
+              ...current.workbench,
+              tabs: {
+                ...current.workbench.tabs,
+                "tab:split": {
+                  ...current.workbench.tabs["tab:split"],
+                  splitRatios: [0.35],
+                },
+              },
+            },
+          }));
+        });
+        await act(async () => { writes[0].resolve(); });
+        expect(hook.result.current.state.workbench.tabs["tab:split"].splitRatios).toEqual([0.35]);
+        expect(hook.result.current.state.title_overrides).toBe(initialTitlesRef);
+        expect(hook.result.current.state.project_name_overrides).toBe(initialProjectsRef);
+        expect(hook.result.current.state.tags_by_key).toBe(initialTagsRef);
+        expect(workbenchNormSpy).toHaveBeenCalledTimes(1);
+
+        // Pin update + confirmed group collapse update
+        act(() => {
+          hook.result.current.update((current) => ({
+            ...current,
+            pinned_keys: ["websocket:a", "websocket:b"],
+          }));
+        });
+        await act(async () => { writes[1].resolve(); });
+
+        let confirmed!: Promise<void>;
+        act(() => {
+          confirmed = hook.result.current.updateConfirmed((current) => ({
+            ...current,
+            collapsed_groups: { "/work/alpha": true },
+          }));
+        });
+        await act(async () => {
+          writes[2].resolve();
+          await confirmed;
+        });
+
+        // Workbench and workspace normalizers were not re-invoked for pin or collapsed_groups updates
+        expect(workbenchNormSpy).toHaveBeenCalledTimes(1);
+        expect(workspaceNormSpy).not.toHaveBeenCalled();
+
+        // Session rename
+        let renamed!: Promise<void>;
+        act(() => { renamed = hook.result.current.rename("websocket:b", "Updated B"); });
+        await act(async () => {
+          writes[3].resolve();
+          await renamed;
+        });
+        expect(hook.result.current.state.title_overrides["websocket:b"]).toBe("Updated B");
+
+        // Zero post-commit pruneMissingSessions scans and zero JSON.stringify calls across all local edits
+        expect(pruneScanSpy).not.toHaveBeenCalled();
+        expect(stringifySpy).not.toHaveBeenCalled();
+      } finally {
+        pruneScanSpy.mockRestore();
+        stringifySpy.mockRestore();
+        workbenchNormSpy.mockRestore();
+        workspaceNormSpy.mockRestore();
+      }
+      hook.unmount();
+      cleanup();
     }
   });
 });

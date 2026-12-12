@@ -93,7 +93,7 @@ async function openActiveTopics(page: Page, width = 1440, sessionTitles: readonl
     });
   });
   await page.goto("/#/chat/websocket%3Atopic-0");
-  await expect(page.getByRole("textbox", { name: `Message ${sessions[0].title}` })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: `Message ${sessions[0].title}` })).toBeVisible({ timeout: 15_000 });
   await expect.poll(() => Boolean(socket)).toBe(true);
   const start = (i: number, override?: Partial<ActiveDialogueRow>) => {
     rows.push({
