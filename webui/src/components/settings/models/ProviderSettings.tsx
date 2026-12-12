@@ -1155,12 +1155,10 @@ export function ProvidersSettings({
             setCustomProviderDraft((current) => ({ ...current, ...value }));
           }}
         >
-          {settings.provider_api_configuration_supported && (
-            <ProviderAPIControl
-              value={customProviderDraft.api}
-              onChange={(api) => { clearTestResult(); setCustomProviderDraft((current) => ({ ...current, api })); }}
-            />
-          )}
+          <ProviderAPIControl
+            value={customProviderDraft.api}
+            onChange={(api) => { clearTestResult(); setCustomProviderDraft((current) => ({ ...current, api })); }}
+          />
         </ProviderAdvancedOptions>
         {connectionNotice}
         <div className="flex flex-wrap items-center justify-end gap-2">

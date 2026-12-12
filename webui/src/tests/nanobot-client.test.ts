@@ -1694,7 +1694,7 @@ describe("NanobotClient", () => {
         "chat-guidance",
         requestGeneration,
         ["turn-active"],
-        { observedTurnIds: ["turn-active", "turn-guidance"], hasPendingToolCalls: false, activeTurnId: null, completionIdsProvided: true },
+        { observedTurnIds: ["turn-active", "turn-guidance"], hasPendingToolCalls: false, activeTurnId: null },
       )).toBe(true);
       client.close();
       resetScenario();
@@ -1732,39 +1732,27 @@ describe("NanobotClient", () => {
     }
   });
 
-  it("reconciles disconnect, ACK-lost, accepted-idle, stale-idle, and authority-required snapshots", () => {
-    // Unknown send absent from an idle canonical snapshot after disconnect.
+  it("reconciles supplement sends, stale-idle snapshots, and authority-required lifecycle turns", () => {
+    // Unknown or observed supplement sends settle and discard queued frames on an idle canonical snapshot.
     {
       const { client, socket } = openClient();
-      client.sendMessage("chat-never-arrived", "question", undefined, { turnId: "turn-never-arrived" });
+      client.sendMessage("chat-never-arrived", "guidance", undefined, { turnId: "turn-never-arrived", startsNewRun: false });
       const requestGeneration = client.getRunGeneration("chat-never-arrived");
       socket.close();
-      const snapshot = { observedTurnIds: [], hasPendingToolCalls: false, activeTurnId: null };
+      client.sendMessage("chat-never-arrived", "queued guidance", undefined, { turnId: "turn-queued-guidance", startsNewRun: false });
+      const snapshot = { observedTurnIds: ["turn-queued-guidance"], hasPendingToolCalls: false, activeTurnId: null };
       expect(client.canReconcileCanonicalCompletion("chat-never-arrived", requestGeneration, [], snapshot)).toBe(true);
       expect(client.reconcileCanonicalCompletion("chat-never-arrived", requestGeneration, [], snapshot)).toBe(true);
       expect(client.hasUnsettledRun("chat-never-arrived")).toBe(false);
+      vi.advanceTimersByTime(10_000);
+      const reconnected = lastSocket();
+      reconnected.fakeOpen();
+      expect(reconnected.sent.some((raw) => raw.includes("turn-queued-guidance"))).toBe(false);
       client.close();
       resetScenario();
     }
 
-    // ACK-lost observed turn stays active while pending, then settles on idle snapshot.
-    {
-      const { client, socket } = openClient();
-      client.sendMessage("chat-ack-lost", "question", undefined, { turnId: "turn-ack-lost" });
-      const requestGeneration = client.getRunGeneration("chat-ack-lost");
-      socket.close();
-      expect(client.canReconcileCanonicalCompletion("chat-ack-lost", requestGeneration, [], {
-        observedTurnIds: ["turn-ack-lost"], hasPendingToolCalls: true, activeTurnId: "turn-ack-lost",
-      })).toBe(false);
-      expect(client.reconcileCanonicalCompletion("chat-ack-lost", requestGeneration, [], {
-        observedTurnIds: ["turn-ack-lost"], hasPendingToolCalls: false, activeTurnId: null,
-      })).toBe(true);
-      expect(client.hasUnsettledRun("chat-ack-lost")).toBe(false);
-      client.close();
-      resetScenario();
-    }
-
-    // Requires a supplied completion identity before closing an observed lifecycle turn.
+    // Requires a supplied completion identity before closing an observed or unacknowledged lifecycle turn.
     {
       const client = createClient();
       const received = vi.fn();
@@ -1778,7 +1766,7 @@ describe("NanobotClient", () => {
         event: "goal_status", chat_id: "chat-authority", turn_id: "turn-authority", status: "running", started_at: 123,
       });
       const snapshot = {
-        observedTurnIds: ["turn-authority"], hasPendingToolCalls: false, activeTurnId: null, completionIdsProvided: true,
+        observedTurnIds: ["turn-authority"], hasPendingToolCalls: false, activeTurnId: null,
       };
       expect(client.canReconcileCanonicalCompletion("chat-authority", requestGeneration, [], snapshot)).toBe(false);
       expect(client.reconcileCanonicalCompletion("chat-authority", requestGeneration, [], snapshot)).toBe(false);
@@ -1793,17 +1781,9 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Settles accepted turn that never reached running from canonical idle; rejects pre-send idle for newly accepted turn.
+    // Rejects pre-send idle snapshot for a newly accepted turn.
     {
       const { client, socket } = openClient();
-      client.sendMessage("chat-accepted-idle", "question", undefined, { turnId: "turn-accepted-idle" });
-      const acceptedGen = client.getRunGeneration("chat-accepted-idle");
-      socket.fakeMessage({ event: "message_accepted", chat_id: "chat-accepted-idle", turn_id: "turn-accepted-idle" });
-      expect(client.reconcileCanonicalCompletion("chat-accepted-idle", acceptedGen, [], {
-        observedTurnIds: ["turn-accepted-idle"], hasPendingToolCalls: false, activeTurnId: null,
-      })).toBe(true);
-      expect(client.hasUnsettledRun("chat-accepted-idle")).toBe(false);
-
       const staleGen = client.getRunGeneration("chat-stale-idle");
       client.sendMessage("chat-stale-idle", "question", undefined, { turnId: "turn-after-request" });
       socket.fakeMessage({ event: "message_accepted", chat_id: "chat-stale-idle", turn_id: "turn-after-request" });
@@ -1828,7 +1808,7 @@ describe("NanobotClient", () => {
 
       if (source === "canonical") {
         expect(client.reconcileCanonicalCompletion("chat-race", generation, ["old"], {
-          observedTurnIds: ["old"], hasPendingToolCalls: false, activeTurnId: null, completionIdsProvided: true,
+          observedTurnIds: ["old"], hasPendingToolCalls: false, activeTurnId: null,
         }), source).toBe(false);
       } else {
         client.fenceCanonicalCompletedTurns("chat-race", ["old"]);
@@ -1988,100 +1968,25 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Emits workspace scope rejection errors from server frames.
+    // Emits chat-level workspace scope rejection errors without disturbing unsettled turns.
     {
       const client = createClient();
-      const errors: Array<{ kind: string; reason?: string; chatId?: string }> = [];
+      const errors: Array<{ kind: string; reason?: string; chatId?: string; turnId?: string }> = [];
       client.onError((e) => errors.push(e));
       client.connect();
       const socket = lastSocket();
       socket.fakeOpen();
-      socket.fakeMessage({
-        event: "error", chat_id: "chat-a", detail: "workspace_scope_rejected", reason: "chat_running",
-      });
-      expect(errors).toEqual([{ kind: "workspace_scope_rejected", reason: "chat_running", chatId: "chat-a" }]);
-      client.close();
-    }
-  });
-
-  it("correlates legacy rejections and idle frames only when unambiguous", () => {
-    // Correlates legacy rejection to a single currently sent turn.
-    {
-      const client = createClient();
-      const errors: Array<{ kind: string; chatId?: string; turnId?: string }> = [];
-      client.onError((error) => errors.push(error));
-      client.connect();
-      const socket = lastSocket();
-      socket.fakeOpen();
-      client.sendMessage("chat-legacy-reject", "question", undefined, { turnId: "turn-legacy-reject" });
-      socket.fakeMessage({
-        event: "error", chat_id: "chat-legacy-reject", detail: "message_rejected", reason: "text_too_large",
-      });
-      expect(client.hasUnsettledRun("chat-legacy-reject")).toBe(false);
-      expect(errors).toEqual([expect.objectContaining({
-        kind: "turn_rejected", chatId: "chat-legacy-reject", turnId: "turn-legacy-reject",
-      })]);
-      client.close();
-      resetScenario();
-    }
-
-    // Correlates legacy idle when exactly one turn is unsettled; ignores when multiple turns are unsettled.
-    {
-      const client = createClient();
-      const singleHandler = vi.fn();
-      const multiHandler = vi.fn();
-      client.onChat("chat-legacy-idle", singleHandler);
-      client.onChat("chat-legacy-ambiguous", multiHandler);
-      client.connect();
-      const socket = lastSocket();
-      socket.fakeOpen();
-
-      client.sendMessage("chat-legacy-idle", "question", undefined, { turnId: "turn-legacy-idle" });
-      socket.fakeMessage({ event: "goal_status", chat_id: "chat-legacy-idle", status: "running", started_at: 4321 });
-      socket.fakeMessage({ event: "goal_status", chat_id: "chat-legacy-idle", status: "idle" });
-      expect(client.hasUnsettledRun("chat-legacy-idle")).toBe(false);
-      expect(client.getRunState("chat-legacy-idle").startedAt).toBeNull();
-      expect(singleHandler).toHaveBeenLastCalledWith(expect.objectContaining({
-        event: "goal_status", status: "idle", turn_id: "turn-legacy-idle",
-      }));
-
-      client.sendMessage("chat-legacy-ambiguous", "first", undefined, { turnId: "turn-legacy-first" });
-      client.sendMessage("chat-legacy-ambiguous", "second", undefined, { turnId: "turn-legacy-second" });
-      multiHandler.mockClear();
-      socket.fakeMessage({ event: "goal_status", chat_id: "chat-legacy-ambiguous", status: "idle" });
-      expect(client.hasUnsettledRun("chat-legacy-ambiguous")).toBe(true);
-      expect(multiHandler).not.toHaveBeenCalled();
-      client.close();
-      resetScenario();
-    }
-
-    // Does not correlate legacy scope errors to an already accepted turn or a message preceding setWorkspaceScope.
-    {
-      const client = createClient();
-      const errors: Array<{ kind: string; reason?: string; chatId?: string; turnId?: string }> = [];
-      client.onError((error) => errors.push(error));
-      client.connect();
-      const socket = lastSocket();
-      socket.fakeOpen();
-
-      client.sendMessage("chat-legacy-scope", "question", undefined, { turnId: "turn-already-accepted" });
-      socket.fakeMessage({ event: "message_accepted", chat_id: "chat-legacy-scope", turn_id: "turn-already-accepted" });
-      socket.fakeMessage({
-        event: "error", chat_id: "chat-legacy-scope", detail: "workspace_scope_rejected", reason: "chat_running",
-      });
-      expect(client.hasUnsettledRun("chat-legacy-scope")).toBe(true);
-      expect(errors).toEqual([{
-        kind: "workspace_scope_rejected", reason: "chat_running", chatId: "chat-legacy-scope", turnId: undefined,
-      }]);
-
-      client.sendMessage("chat-scope-control", "question", undefined, { turnId: "turn-before-scope-control" });
-      client.setWorkspaceScope("chat-scope-control", {
+      client.sendMessage("chat-a", "question", undefined, { turnId: "turn-active" });
+      client.setWorkspaceScope("chat-a", {
         project_path: "/tmp/project", project_name: "project", access_mode: "restricted",
       });
       socket.fakeMessage({
-        event: "error", chat_id: "chat-scope-control", detail: "workspace_scope_rejected", reason: "chat_running",
+        event: "error", chat_id: "chat-a", detail: "workspace_scope_rejected", reason: "chat_running",
       });
-      expect(client.hasUnsettledRun("chat-scope-control")).toBe(true);
+      expect(client.hasUnsettledRun("chat-a")).toBe(true);
+      expect(errors).toEqual([{
+        kind: "workspace_scope_rejected", reason: "chat_running", chatId: "chat-a", turnId: undefined,
+      }]);
       client.close();
     }
   });

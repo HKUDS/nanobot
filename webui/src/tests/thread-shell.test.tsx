@@ -2860,7 +2860,7 @@ describe("ThreadShell", () => {
       expect(screen.queryByText("row from the expired latest window")).not.toBeInTheDocument();
       expect(client.reconcileCanonicalCompletion).toHaveBeenCalledWith(
         "window-reset-chat", expect.any(Number), expect.arrayContaining([canonicalTurnId]),
-        { observedTurnIds: [canonicalTurnId], hasPendingToolCalls: false, activeTurnId: null, completionIdsProvided: false },
+        { observedTurnIds: [canonicalTurnId], hasPendingToolCalls: false, activeTurnId: null },
       );
       await resetThreadSubtest();
     }
@@ -2950,7 +2950,7 @@ describe("ThreadShell", () => {
         if (String(input).includes("websocket%3Aempty-reset-chat/webui-thread")) {
           historyCalls += 1;
           if (historyCalls > 1) return httpJson({
-            schemaVersion: 3, projection: "events", events: [], has_pending_tool_calls: false,
+            schemaVersion: 3, projection: "events", events: [], completed_turn_ids: [], has_pending_tool_calls: false,
           });
         }
         return { ok: false, status: 404, json: async () => ({}) };
@@ -2977,7 +2977,7 @@ describe("ThreadShell", () => {
       await waitFor(() => expect(screen.queryByText("rejected local turn")).not.toBeInTheDocument());
       expect(client.reconcileCanonicalCompletion).toHaveBeenCalledWith(
         "empty-reset-chat", expect.any(Number), [],
-        { observedTurnIds: [], hasPendingToolCalls: false, activeTurnId: null, completionIdsProvided: false },
+        { observedTurnIds: [], hasPendingToolCalls: false, activeTurnId: null },
       );
       await resetThreadSubtest();
     }

@@ -289,7 +289,6 @@ export function ModelsSettings({
     model: form.model,
     reasoningEffort: form.reasoningEffort,
     providers: settings.providers,
-    supported: settings.model_api_resolution_supported === true,
     editorOpen: editorOpen && advancedOpen,
   });
   const editorTriggerRef = useRef<HTMLElement | null>(null);
@@ -710,22 +709,20 @@ export function ModelsSettings({
                 setForm((prev) => ({ ...prev, ...value }));
               }}
             />
-            {settings.model_request_overrides_supported && (
-              <div className="settings-list-inset space-y-3 py-3">
-                <p className="text-[13px] text-muted-foreground">{t("settings.models.requestOverridesHint")}</p>
-                <ProviderParameterFields
-                  inherit
-                  draft={creating}
-                  disabled={saving || (!creating && dirty)}
-                  onSave={creating ? undefined : onSaveRequestSettings}
-                  fields={(selectedProvider ?? settings.providers.find(
-                    (provider) => provider.name === (resolvedAutomaticAPI?.provider ?? selectedPreset?.resolved_provider),
-                  ))?.advanced_fields ?? []}
-                  form={form}
-                  onChange={(value) => setForm((prev) => ({ ...prev, ...value }))}
-                />
-              </div>
-            )}
+            <div className="settings-list-inset space-y-3 py-3">
+              <p className="text-[13px] text-muted-foreground">{t("settings.models.requestOverridesHint")}</p>
+              <ProviderParameterFields
+                inherit
+                draft={creating}
+                disabled={saving || (!creating && dirty)}
+                onSave={creating ? undefined : onSaveRequestSettings}
+                fields={(selectedProvider ?? settings.providers.find(
+                  (provider) => provider.name === (resolvedAutomaticAPI?.provider ?? selectedPreset?.resolved_provider),
+                ))?.advanced_fields ?? []}
+                form={form}
+                onChange={(value) => setForm((prev) => ({ ...prev, ...value }))}
+              />
+            </div>
           </div>
           <AnimatedPresencePanel open={Boolean(error)}>
             <p role="alert" className="settings-list-inset pb-4 text-[13px] text-destructive">{error}</p>

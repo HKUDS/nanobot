@@ -149,8 +149,18 @@ export function canonicalThreadPayload(
   const forkBoundaryEventIndex = typeof boundary === "number"
     ? messages.slice(0, boundary).flatMap(messageEvents).length
     : undefined;
+  const completedTurnIds = rest.completed_turn_ids ?? (
+    rest.has_pending_tool_calls === true
+      ? []
+      : Array.from(new Set(messages.flatMap((message) => (
+          message.role === "assistant" && message.turnId && message.turnId !== rest.active_turn_id
+            ? [message.turnId]
+            : []
+        ))))
+  );
   return {
     ...rest,
+    completed_turn_ids: completedTurnIds,
     projection: "events",
     events,
     ...(forkBoundaryEventIndex !== undefined
