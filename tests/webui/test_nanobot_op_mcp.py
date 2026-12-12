@@ -50,7 +50,9 @@ async def test_mcp_discovery_and_concurrent_dispatch_use_each_originating_chat(g
         view = tool_view(registry)
         with request_context(ctx):
             assert mcp_server_directory(view) == (
-                MCPServerInfo("nanobot_op", description="Operations on the current saved WebUI chat."),
+                MCPServerInfo("nanobot_op", description=(
+                    "Start independent saved WebUI chats, rename the current chat, or archive a named idle chat in its project."
+                )),
             )
             hint, = await resolve_runtime_context(view.get_runtime_context_providers(), ctx)
             assert _RENAME in hint.content
@@ -70,14 +72,16 @@ async def test_registered_schema_matches_mcp_server_definition(gateway):
     from mcp.shared.memory import create_connected_server_and_client_session
 
     registry, sessions = gateway
-    registered = registry.get(_RENAME)
-    assert registered is not None
     server = create_nanobot_op_server(sessions, MessageBus())
     async with create_connected_server_and_client_session(server) as client:
-        tool, = (await client.list_tools()).tools
-    assert f"mcp_{server.name}_{tool.name}" == registered.name
-    assert tool.description == registered.description
-    assert tool.inputSchema == registered.parameters
+        tools = (await client.list_tools()).tools
+    assert {tool.name for tool in tools} == {"rename_session", "start_session", "archive_session"}
+    assert set(next(t for t in tools if t.name == "start_session").inputSchema["properties"]) == {"title", "task"}
+    for tool in tools:
+        registered = registry.get(f"mcp_{server.name}_{tool.name}")
+        assert registered is not None
+        assert tool.description == registered.description
+        assert tool.inputSchema == registered.parameters
 
 
 async def test_sidebar_override_and_disabled_discovery_suppress_title_hint(gateway):
@@ -113,3 +117,21 @@ async def test_ineligible_context_cannot_discover_or_invoke_a_previously_found_o
             assert not view.has("call_tool")
             assert is_tool_error_result(await registry.execute(_RENAME, {"title": "Wrong chat"}))
     assert "title" not in (await sessions.state.read_header(ctx.session_key)).metadata
+
+
+async def test_workbench_tools_only_accept_requests_from_the_saved_origin(gateway):
+    registry, sessions = gateway
+    parent = await saved_chat(sessions, "origin")
+    start = "mcp_nanobot_op_start_session"
+    archive = "mcp_nanobot_op_archive_session"
+    view = tool_view(registry)
+    with request_context(parent):
+        await view.execute("tool_search", {"query": start})
+        await view.execute("tool_search", {"query": archive})
+        for tool, args in [(start, {"title": "parallel", "task": "describe this project"}),
+                           (archive, {"handle": "@abcd"})]:
+            assert is_tool_error_result(await view.execute("call_tool", {
+                "name": tool, "arguments": {**args, "session_key": "websocket:other"},
+            }))
+            with request_context(replace(parent, persist_session=False)):
+                assert is_tool_error_result(await registry.execute(tool, args))

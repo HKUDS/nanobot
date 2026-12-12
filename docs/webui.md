@@ -88,6 +88,8 @@ Open a topic's menu and choose **Open in split** (or select multiple topics in *
 
 Selecting a pane targets the composer at that topic. Grouping only arranges panes—it does not merge topic histories. To pull context from another topic, mention it with `@`.
 
+You can ask any saved chat to start another chat in the same project, including one started this way. Each chat keeps its own replies. To share a result, ask the chat to send it to the other chat’s `@handle`. To archive an idle conversation in the same project and access scope, refer to it by its `@handle`. Archiving keeps its history.
+
 <a id="active-conversations"></a>
 <a id="chats"></a>
 

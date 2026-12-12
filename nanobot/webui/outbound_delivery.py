@@ -26,6 +26,7 @@ from nanobot.bus.outbound_events import (
     RetryStatusEvent,
     RetryWaitEvent,
     RuntimeModelUpdatedEvent,
+    SavedChatCatalogChanged,
     SessionUpdatedEvent,
     SideChannelReplyEvent,
     StreamDeltaEvent,
@@ -402,6 +403,12 @@ class WebUIOutboundDelivery:
                 msg.chat_id, event.sources, msg.metadata, system_sources=event.system_sources,
                 persistent=self._persists_transcript(msg.chat_id),
             )
+            return
+        if isinstance(event, SavedChatCatalogChanged):
+            await self._fanout(self._transport.webui_recipients("authenticated_webui"),
+                               {"event": "sessions_changed"}, label=" sessions_changed ")
+            if self._dialogues is not None:
+                await self._dialogues.changed([event.session_key], confirmed_removal=event.archived)
             return
         if isinstance(event, PairingChanged):
             await self._fanout(

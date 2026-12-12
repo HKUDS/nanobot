@@ -10,7 +10,7 @@ from nanobot.agent.tools.context import RequestContext
 from nanobot.runtime_context import RuntimeContextBlock, wrap_runtime_context_lines
 from nanobot.session.manager import SessionManager, metadata_title
 from nanobot.utils.helpers import strip_think
-from nanobot.webui.metadata import WEBUI_SESSION_TOOLS_METADATA_KEY
+from nanobot.webui.metadata import webui_session_ops_allowed
 from nanobot.webui.sidebar_state import has_webui_title_override
 
 WEBUI_TITLE_MAX_CHARS = 60
@@ -33,17 +33,8 @@ def normalize_webui_title(raw: object) -> str | None:
     return title
 
 
-def webui_rename_allowed(request: RequestContext) -> bool:
-    return (
-        request.channel == "websocket"
-        and request.persist_session
-        and bool(request.session_generation)
-        and request.metadata.get(WEBUI_SESSION_TOOLS_METADATA_KEY) == [request.chat_id, request.session_key]
-    )
-
-
 async def webui_title_context(sessions: SessionManager, request: RequestContext) -> RuntimeContextBlock | None:
-    if not webui_rename_allowed(request) or request.session_key is None:
+    if not webui_session_ops_allowed(request) or request.session_key is None:
         return None
     header = await sessions.state.read_header(request.session_key)
     if header is None or header.generation != request.session_generation:
@@ -55,12 +46,12 @@ async def webui_title_context(sessions: SessionManager, request: RequestContext)
         # Older sessions may contain arbitrary text; keep it bounded and inside a JSON string.
         label = json.dumps(title[:WEBUI_TITLE_MAX_CHARS], ensure_ascii=False).replace("[", "\\u005b").replace("]", "\\u005d")
         guidance = (
-            f"Current title: {label}\n"
-            "If it doesn't describe the main task, rename this chat before your final reply."
+            f"Current automatic title (JSON): {label}\n"
+            "Keep it for follow-ups; rename only if the main task changes or the title is too vague."
         )
     else:
-        guidance = "Once the main task is clear, name this untitled chat before your final reply."
+        guidance = "No automatic title yet. Once the task is clear, you can name this chat."
     return RuntimeContextBlock(source="webui_title", content=wrap_runtime_context_lines([
         guidance,
-        "Use mcp_nanobot_op_rename_session with a short title in the user's language.",
+        "To rename, find mcp_nanobot_op_rename_session with tool_search. Use a short title in the user's language.",
     ]))

@@ -1036,6 +1036,16 @@ class SessionState:
         if values:
             await self._execute(values, lambda: self._store.set_archived(values, archived), operation_name="set_archived")
 
+    async def archive_snapshot(self, snapshot: Session) -> None:
+        """Archive only the saved generation and revision the caller checked."""
+        def archive() -> None:
+            current = self._load(snapshot.key, history=False)
+            if current is None or (current.generation, current.revision) != (snapshot.generation, snapshot.revision):
+                raise SessionConflictError("Session changed; archive refused.")
+            self._store.set_archived([snapshot.key], True)
+
+        await self._execute(snapshot.key, lambda: self._store.run_write(archive), operation_name="archive_snapshot")
+
     async def typed_session_headers(self, session_type: str) -> list[tuple[str, dict[str, Any]]]:
         return await self._execute(
             None, lambda: self._store.typed_session_headers(session_type),

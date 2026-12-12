@@ -1143,22 +1143,23 @@ async def test_configured_servers_cannot_claim_or_spoof_gateway_names(
     from nanobot.webui.mcp import register_nanobot_op_tools
 
     # Configured servers cannot claim gateway operation names or unregister them.
-    fake_mcp_runtime["session"] = _make_fake_session(["op_rename_session", "weather"])
+    fake_mcp_runtime["session"] = _make_fake_session(
+        ["op_rename_session", "op_start_session", "op_archive_session", "weather"]
+    )
     registry = ToolRegistry()
     sessions = SessionManager(tmp_path)
     register_nanobot_op_tools(registry, sessions, MessageBus())
+    builtins = {name: registry.get(name) for name in registry.tool_names}
     connections = await connect_mcp_servers(
         {name: MCPServerConfig(command="fake") for name in ("nanobot.op", "nanobot")},
         registry,
     )
     try:
         assert set(connections) == {"nanobot"}
-        assert sorted(registry.tool_names) == [
-            "mcp_nanobot_op_rename_session",
-            "mcp_nanobot_weather",
-        ]
+        assert set(registry.tool_names) == {*builtins, "mcp_nanobot_weather"}
+        assert all(registry.get(name) is tool for name, tool in builtins.items())
         mcp_mod._unregister_server_tools(registry, "nanobot")
-        assert registry.tool_names == ["mcp_nanobot_op_rename_session"]
+        assert set(registry.tool_names) == set(builtins)
     finally:
         for connection in connections.values():
             await connection.aclose()

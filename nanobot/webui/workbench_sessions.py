@@ -1,0 +1,145 @@
+"""Create and archive independent saved WebUI chats."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+from uuid import uuid4
+
+from nanobot.agent.tools.context import RequestContext
+from nanobot.bus.events import InboundMessage
+from nanobot.bus.outbound_events import SavedChatCatalogChanged
+from nanobot.bus.queue import MessageBus
+from nanobot.security.workspace_access import WORKSPACE_SCOPE_METADATA_KEY
+from nanobot.session.display_history import HISTORY_GENERATION_METADATA_KEY
+from nanobot.session.manager import Session, SessionManager, SessionPolicy
+from nanobot.session.recovery import (
+    PENDING_FOLLOWUPS_KEY,
+    PENDING_USER_TURN_KEY,
+    RECOVERY_METADATA_KEY,
+    RUNTIME_CHECKPOINT_KEY,
+    recovery_state_from_metadata,
+)
+from nanobot.session.session_handles import SESSION_HANDLE_METADATA_KEY, SessionHandleResolver
+from nanobot.session.sqlite_store import SessionConflictError
+from nanobot.session.webui_turns import (
+    clear_websocket_turn_if_current,
+    latest_live_websocket_turn,
+    register_queued_websocket_turn_if_idle,
+)
+from nanobot.webui.metadata import (
+    WEBSOCKET_TURN_OWNER_METADATA_KEY,
+    WEBUI_SESSION_TOOLS_METADATA_KEY,
+    WEBUI_TURN_METADATA_KEY,
+    webui_session_ops_allowed,
+)
+from nanobot.webui.session_identity import webui_chat_id, webui_session_key
+from nanobot.webui.sidebar_state import ensure_webui_archives_imported
+from nanobot.webui.title_context import normalize_webui_title
+from nanobot.webui.transcript import WebUITranscriptRecorder
+
+_MAX_TASK_CHARS = 16_000
+
+
+async def _parent(sessions: SessionManager, request: RequestContext) -> Session:
+    if not webui_session_ops_allowed(request) or not request.session_key:
+        raise ValueError("Operation requires the originating saved WebUI chat.")
+    parent = await sessions.state.read_header(request.session_key)
+    if (parent is None or parent.generation != request.session_generation or not parent.policy.persist
+            or parent.metadata.get("webui") is not True):
+        raise ValueError("The originating chat is no longer available.")
+    return parent
+
+
+def _reject_existing(_: Mapping[str, Any]) -> None:
+    raise SessionConflictError("Work session identity already exists.")
+
+
+async def start_workbench_session(
+    sessions: SessionManager, bus: MessageBus, request: RequestContext, title: str, task: object,
+) -> tuple[str, str]:
+    """Return (private session key, public @handle) once ordinary dispatch is queued."""
+    label = normalize_webui_title(title)
+    if label is None:
+        raise ValueError("Use a non-empty, single-line title.")
+    if not isinstance(task, str) or not task.strip() or len(task) > _MAX_TASK_CHARS:
+        raise ValueError(f"Pass a non-empty task of at most {_MAX_TASK_CHARS} characters.")
+    if task.lstrip().startswith("/"):
+        raise ValueError("Slash commands cannot be launched as workbench tasks.")
+    if request.workspace_scope is None or not request.can_receive_background_results:
+        raise ValueError("Launching requires a scoped, running WebUI gateway.")
+    parent = await _parent(sessions, request)
+    scope = request.workspace_scope.metadata()
+    chat_id = uuid4().hex
+    key = webui_session_key(chat_id)
+    turn_id = f"workbench-launch:{uuid4().hex}"
+    with bus.admission.activity():
+        owner = register_queued_websocket_turn_if_idle(chat_id, turn_id)
+        if owner is None:
+            raise ValueError("Work session identity already in use.")
+        generation = None
+        try:
+            generation, _ = await sessions.state.open_with_metadata(
+                key, {"webui": True, "title": label, WORKSPACE_SCOPE_METADATA_KEY: scope, "_created_by_session": parent.key},
+                validate_existing=_reject_existing,
+            )
+            if parent.policy != SessionPolicy():
+                await sessions.state.set_policy(key, parent.policy)
+            handle = await SessionHandleResolver(sessions).ahandle_for_session(key)
+            if handle is None:
+                raise ValueError("Work session handle unavailable.")
+            metadata: dict[str, Any] = {
+                "webui": True, "_wants_stream": True, WORKSPACE_SCOPE_METADATA_KEY: scope,
+                WEBUI_TURN_METADATA_KEY: turn_id, HISTORY_GENERATION_METADATA_KEY: generation,
+                WEBSOCKET_TURN_OWNER_METADATA_KEY: owner,
+            }
+            if not await WebUITranscriptRecorder(sessions).append_user_message(chat_id, task, metadata=metadata):
+                raise ValueError("Could not save the work session's task.")
+            # Bind session operations to the new chat, never to the caller's identity.
+            metadata[WEBUI_SESSION_TOOLS_METADATA_KEY] = [chat_id, key]
+            await _parent(sessions, request)
+            await bus.publish_inbound(InboundMessage(
+                channel="websocket", chat_id=chat_id, sender_id="workbench", content=task,
+                metadata=metadata, session_generation=generation, require_existing_session=True,
+            ))
+        except BaseException:
+            clear_websocket_turn_if_current(chat_id, owner)
+            if generation is not None:
+                try:
+                    await sessions.state.delete(key, expected_generation=generation)
+                except SessionConflictError:
+                    pass  # A concurrent delete or reset already retired our draft.
+            raise
+    await bus.publish_event(SavedChatCatalogChanged(key), channel="websocket", chat_id="*")
+    return key, f"@{handle.name}"
+
+
+async def archive_saved_session(
+    sessions: SessionManager, bus: MessageBus, request: RequestContext, handle: object,
+) -> None:
+    """Archive a specifically addressed idle chat, without stopping work or modifying layout."""
+    origin = await _parent(sessions, request)
+    if request.workspace_scope is None:
+        raise ValueError("Cannot verify the current project and access scope.")
+    target = await SessionHandleResolver(sessions).aresolve(handle) if isinstance(handle, str) and handle.startswith("@") else None
+    if not target or handle != f"@{target.name}" or target.session_key == origin.key:
+        raise ValueError("Use the exact @handle of another saved chat.")
+    chat_id = webui_chat_id(target.session_key)
+    if chat_id is None:
+        raise ValueError("Only saved WebUI chats can be archived.")
+    scope = request.workspace_scope.metadata()
+    snapshot = await sessions.state.read_header(target.session_key)
+    if (not snapshot or not snapshot.policy.persist or snapshot.metadata.get("webui") is not True
+            or snapshot.metadata.get(SESSION_HANDLE_METADATA_KEY) != target.name
+            or snapshot.metadata.get(WORKSPACE_SCOPE_METADATA_KEY) != scope):
+        raise ValueError("No saved chat with that handle in the current project and access scope.")
+
+    await ensure_webui_archives_imported(sessions.state)
+    await _parent(sessions, request)
+    recovery = recovery_state_from_metadata(snapshot.metadata)
+    if (latest_live_websocket_turn(chat_id) or snapshot.metadata.keys() & {
+            PENDING_FOLLOWUPS_KEY, PENDING_USER_TURN_KEY, RUNTIME_CHECKPOINT_KEY,
+    } or (RECOVERY_METADATA_KEY in snapshot.metadata and (not recovery or recovery['status'] != 'recovered'))):
+        raise ValueError("This chat has pending or interrupted work; archive refused.")
+    await sessions.state.archive_snapshot(snapshot)
+    await bus.publish_event(SavedChatCatalogChanged(target.session_key, archived=True), channel="websocket", chat_id="*")
