@@ -245,6 +245,13 @@ class TestReadFileTool:
         assert img_result[0]["_meta"]["path"] == str(img)
         assert img_result[1] == {"type": "text", "text": f"(Image file: {img})"}
 
+        svg = tmp_path / "logo.svg"
+        svg.write_text('<svg xmlns="http://www.w3.org/2000/svg">\n<title>Logo</title>\n</svg>\n', encoding="utf-8")
+        source = await tool.execute(path=str(svg), offset=2, limit=1)
+        assert isinstance(source, str)
+        assert source.startswith("2| <title>Logo</title>\n")
+        assert "Use offset=3 to continue" in source
+
         # Oversized file is rejected before reading bytes
         huge = tmp_path / "huge.txt"
         with huge.open("wb") as stream:
