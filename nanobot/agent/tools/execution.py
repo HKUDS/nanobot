@@ -196,7 +196,7 @@ async def _execute_tool_call_inner(
             return handled
         return payload, event
 
-    # Capture the discovered wrapper; direct calls keep their normal prepare/execute contract.
+    # Capture the MCP wrapper; direct calls keep their normal prepare/execute contract.
     binding = tools.get(tool_call.name) if tools is not run_tools else None
     await hook.before_execute_tool(context, tool_call, tool, params)
     try:

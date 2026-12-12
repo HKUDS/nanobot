@@ -140,12 +140,11 @@ async def test_webui_session_routing_mcp_rename_and_model_command_visibility(
             assert session.metadata["webui"] is True
         assert runtime.provider.calls == 2
 
-    # Agent can name its chat via builtin MCP op tools
+    # The title hint names the operation, so the agent can call it without a search.
     async with _open_runtime(tmp_path / "mcp-rename") as runtime:
         register_nanobot_op_tools(runtime.loop.tools, runtime.sessions, runtime.bus)
         tool = "mcp_nanobot_op_rename_session"
         rename_calls = [
-            ToolCallRequest(id="discover", name="tool_search", arguments={"query": tool}),
             ToolCallRequest(id="rename", name="call_tool", arguments={"name": tool, "arguments": {"title": "Book exchange"}}),
         ]
 

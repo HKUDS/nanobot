@@ -131,7 +131,7 @@ async def test_native_tools_and_discovery_lifecycle(tmp_path, monkeypatch):
         for path in ("write.txt", "edit.txt", "patch.txt"):
             assert (native_dir / path).read_text(encoding="utf-8") == "new\n"
 
-    # 2) Discovery returns original functions without mutating wire schemas, and does not carry across turns.
+    # 2) Search returns original functions without changing wire schemas or gating calls.
     discovery_dir = tmp_path / "discovery"
     discovery_dir.mkdir()
     pressure = _dispatch(_BAROMETER, station="north")
@@ -146,14 +146,14 @@ async def test_native_tools_and_discovery_lifecycle(tmp_path, monkeypatch):
         _step(("pressure", "call_tool", pressure), ("humidity", _Hygrometer.name, {"station": "south"}),
               ("direct", _BAROMETER, {"station": "north"}),
               ("indirect", "call_tool", _dispatch(_Hygrometer.name, station="south"))),
-        LLMResponse(content="done"), _step(("stale", "call_tool", pressure)), LLMResponse(content="done"),
+        LLMResponse(content="done"), _step(("again", "call_tool", pressure)), LLMResponse(content="done"),
     ) as (loop, provider, client):
         await loop.process_direct(
             "Read station pressure and humidity.", session_key="cli:weather", on_progress=discovery_progress,
         )
-        initial, after_guess, discovered, final = provider.requests
+        initial, before_search, discovered, final = provider.requests
         assert set(initial.by_name()) == (set(loop.tools.tool_names) - {_BAROMETER}) | _GATEWAYS
-        assert "not available" in after_guess.tool_reply("before")
+        assert before_search.tool_reply("before") == "1013 hPa"
         reply = json.loads(discovered.tool_reply("find"))
         assert reply == {
             "tools": [loop.tools.get(_BAROMETER).to_schema()["function"]],
@@ -163,19 +163,24 @@ async def test_native_tools_and_discovery_lifecycle(tmp_path, monkeypatch):
         assert "not available" in final.tool_reply("indirect")
         assert final.tool_reply("pressure") == "1013 hPa"
         assert final.tool_reply("humidity") == "south: 52%"
-        for call_id, name, station in (("pressure", _BAROMETER, "north"), ("humidity", _Hygrometer.name, "south")):
+        for call_id, name, station in (
+            ("before", _BAROMETER, "north"),
+            ("pressure", _BAROMETER, "north"),
+            ("humidity", _Hygrometer.name, "south"),
+        ):
             # Progress hooks observe the real operation; the provider sees the gateway it called.
             activity = [(e["phase"], e["name"], e["arguments"]) for e in events if e["call_id"] == call_id]
             assert activity == [(phase, name, {"station": station}) for phase in ("start", "end")]
             message = next(m for m in final.messages if m.get("tool_call_id") == call_id)
             assert message["name"] == ("call_tool" if name == _BAROMETER else _Hygrometer.name)
 
-        # The conversation retains the search reply, not permission to use it on a later turn.
-        await loop.process_direct("A separate request.", session_key="cli:weather")
-        assert "not available" in provider.requests[-1].tool_reply("stale")
+        # A later turn can reuse the known name without repeating the search.
+        await loop.process_direct("Check again.", session_key="cli:weather")
+        assert provider.requests[-1].tool_reply("again") == "1013 hPa"
         for request in provider.requests[1:]:
             assert _serialized(request.schemas) == _serialized(initial.schemas)
-        client.call_tool.assert_awaited_once_with("barometer", arguments={"station": "north"})
+        assert client.call_tool.await_count == 3
+        client.call_tool.assert_awaited_with("barometer", arguments={"station": "north"})
 
     # 3) Native repeated lookup guard still applies when MCP tools are present.
     guard_dir = tmp_path / "repeat_guard"
@@ -315,12 +320,11 @@ async def test_policy_and_gateway_exposure_boundaries(tmp_path):
 
 
 async def test_search_validation_suggestions_and_pagination(tmp_path):
-    # 1) call_tool validates both the envelope and the discovered tool's arguments.
+    # 1) call_tool validates both the envelope and the tool's arguments without a search.
     val_dir = tmp_path / "validation"
     val_dir.mkdir()
     async with _catalog_run(val_dir) as (loop, _, client):
         view = tool_view(loop.tools)
-        await view.execute("tool_search", {"query": "barometer"})
         for bad_args in ({}, {"station": 17}):
             native = await loop.tools.execute(_BAROMETER, bad_args)
             forwarded = await view.execute("call_tool", _dispatch(_BAROMETER, **bad_args))
@@ -336,7 +340,7 @@ async def test_search_validation_suggestions_and_pagination(tmp_path):
         assert not (val_dir / "blocked.txt").exists()
         client.call_tool.assert_not_awaited()
 
-    # 2) Search miss suggests a permitted name and source without authorizing dispatch.
+    # 2) Search can suggest a name, but dispatch still requires an exact match.
     miss_client = AsyncMock(spec=ClientSession)
     miss_source = ToolRegistry()
     miss_source.register(_sensor(miss_client, "barometer", server_info=MCPServerInfo("Weather Station")))
@@ -346,7 +350,7 @@ async def test_search_validation_suggestions_and_pagination(tmp_path):
     assert miss["tools"] == []
     assert miss["suggestion"] == {"name": _BAROMETER, "source": "Weather Station"}
     assert miss["hint"]
-    assert (await miss_view.execute("call_tool", _dispatch(_BAROMETER, station="north"))).is_error
+    assert (await miss_view.execute("call_tool", _dispatch("mcp_lab_baromter", station="north"))).is_error
     miss_client.call_tool.assert_not_awaited()
 
     # 3) Overflow matches in other_matches can be selected by exact name without changing definitions.
@@ -368,8 +372,8 @@ async def test_search_validation_suggestions_and_pagination(tmp_path):
         assert "server_instructions" not in reply
         assert set(reply["other_matches"]) <= set(source.tool_names) - set(first)
         params = _dispatch(target, station="north")
-        assert (await view.execute("call_tool", params)).is_error
-        client.call_tool.assert_not_awaited()
+        assert await view.execute("call_tool", params) == "1013 hPa"
+        client.call_tool.assert_awaited_once_with("pressure_06", arguments={"station": "north"})
         exact = json.loads(await view.execute("tool_search", {"query": target}))
         assert exact["tools"][0] == source.get(target).to_schema()["function"]
         assert exact["server_instructions"] == [{"server": "lab", "tools": [target], "instructions": "Calibrate first."}]
@@ -425,7 +429,7 @@ async def test_search_validation_suggestions_and_pagination(tmp_path):
 
 
 async def test_wrapper_retirement_and_reconnect_invalidation(tmp_path):
-    # 1) Unregistering or replacing a wrapper revokes prior discovery authorization.
+    # 1) A new call uses the current wrapper even if the model searched before reconnecting.
     for reconnect, label in ((False, "retired"), (True, "replaced-under-same-name")):
         case_dir = tmp_path / label
         case_dir.mkdir()
@@ -441,26 +445,20 @@ async def test_wrapper_retirement_and_reconnect_invalidation(tmp_path):
                 replacement = AsyncMock(spec=ClientSession)
                 replacement.call_tool.return_value = client.call_tool.return_value
                 source.register(_sensor(replacement, "barometer"))
-
-            denied = await view.execute("call_tool", params)
-            assert denied.is_error, label
-            client.call_tool.assert_not_awaited()
-            if reconnect:
-                found = json.loads(await view.execute("tool_search", {"query": "barometer"}))
-                replacement.call_tool.assert_not_awaited()
-                assert found["tools"] == [source.get(_BAROMETER).to_schema()["function"]], label
                 assert await view.execute("call_tool", params) == "1013 hPa", label
                 replacement.call_tool.assert_awaited_once_with("barometer", arguments={"station": "north"})
-                client.call_tool.assert_not_awaited()
+                found = json.loads(await view.execute("tool_search", {"query": "barometer"}))
+                assert found["tools"] == [source.get(_BAROMETER).to_schema()["function"]], label
             else:
+                assert (await view.execute("call_tool", params)).is_error, label
                 assert not view.has("tool_search") and mcp_server_directory(view) == (), label
+            client.call_tool.assert_not_awaited()
 
     # 2) Reconnect occurring inside before_execute_tool invalidates the pending dispatch.
     hook_dir = tmp_path / "reconnect_hook"
     hook_dir.mkdir()
     async with _catalog_run(
-        hook_dir, _step(("find", "tool_search", {"query": _BAROMETER})),
-        _step(("read", "call_tool", _dispatch(_BAROMETER, station="north"))), LLMResponse(content="done"),
+        hook_dir, _step(("read", "call_tool", _dispatch(_BAROMETER, station="north"))), LLMResponse(content="done"),
     ) as (loop, provider, old):
         replacement = AsyncMock(spec=ClientSession)
 
@@ -475,21 +473,21 @@ async def test_wrapper_retirement_and_reconnect_invalidation(tmp_path):
         replacement.call_tool.assert_not_awaited()
 
 
-async def test_parallel_runs_do_not_share_discovery(tmp_path):
-    both_searched = asyncio.Barrier(2)
+async def test_parallel_runs_enforce_their_own_tool_policies_without_search(tmp_path):
+    both_ready = asyncio.Barrier(2)
 
     async def read_both():
-        # Both runs have received their own search result before either tries the other's tool.
-        await asyncio.wait_for(both_searched.wait(), timeout=10)
+        await asyncio.wait_for(both_ready.wait(), timeout=10)
         return _step(("pressure", "call_tool", _dispatch(_BAROMETER, station="north")),
                      ("humidity", "call_tool", _dispatch("mcp_lab_humidity", station="south")))
 
-    def script(query):
-        return [_step(("find", "tool_search", {"query": query})), read_both, LLMResponse(content="done")]
-
-    async with _catalog_run(tmp_path, *script("barometer")) as (loop, pressure, client):
+    responses = [read_both, LLMResponse(content="done")]
+    async with _catalog_run(tmp_path, *responses) as (loop, pressure, client):
         loop.tools.register(_sensor(client, "humidity"))
-        humidity = _ScriptedProvider(script("humidity"))
+        for key, denied in (("cli:pressure", "mcp_lab_humidity"), ("cli:humidity", _BAROMETER)):
+            await loop.sessions.state.get(key)
+            await loop.sessions.state.set_policy(key, SessionPolicy(disabled_tools=frozenset({denied})))
+        humidity = _ScriptedProvider(responses)
         await asyncio.gather(
             loop.process_direct("Find pressure.", session_key="cli:pressure"),
             loop.process_direct("Find humidity.", session_key="cli:humidity",
