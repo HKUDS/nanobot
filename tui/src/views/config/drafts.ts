@@ -410,6 +410,6 @@ export function formatApiLabel(api: string | null): string {
   if (!api) return "Auto"
   if (api === "responses") return "Responses"
   if (api === "chat_completions") return "Chat Completions"
-  if (api === "messages") return "Messages"
+  if (api === "anthropic_messages") return "Messages"
   return api
 }

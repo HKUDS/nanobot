@@ -891,6 +891,10 @@ function buildOAuthConnectRows(
 export function buildCustomProviderRows(ctx: ConfigPageController): ConfigRow[] {
   const draft = ctx.providerDraft
   if (!draft) return []
+  const cycleApi = () => {
+    draft.api = cycleModelApi(ctx.findProvider("custom")?.adapterRequestApis ?? [], draft.api)
+    ctx.rebuildAndRender()
+  }
   const rows: ConfigRow[] = [
     {
       kind: "action",
@@ -948,8 +952,8 @@ export function buildCustomProviderRows(ctx: ConfigPageController): ConfigRow[] 
       label: "API protocol",
       value: formatApiLabel(draft.api?.preferred_api ?? null),
       description: "Choose default protocol (Auto, Chat Completions, Responses, or Messages).",
-      run: () => { draft.api = cycleModelApi(["chat_completions", "responses", "messages"], draft.api); ctx.rebuildAndRender() },
-      onLeftRight: () => { draft.api = cycleModelApi(["chat_completions", "responses", "messages"], draft.api); ctx.rebuildAndRender() },
+      run: cycleApi,
+      onLeftRight: cycleApi,
     },
     {
       kind: "action",
