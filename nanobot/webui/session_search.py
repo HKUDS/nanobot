@@ -10,6 +10,7 @@ from collections import OrderedDict
 from collections.abc import Iterator
 from dataclasses import dataclass
 from functools import partial
+from time import monotonic
 from typing import TYPE_CHECKING, NamedTuple, cast
 
 from aiohttp import web
@@ -17,10 +18,15 @@ from aiohttp import web
 from nanobot.session.display_history import HistoryFact, HistoryKind, HistoryReader
 from nanobot.session.state import SessionOperationQueueFullError
 from nanobot.utils.subagent_channel_display import scrub_subagent_announce_body
-from nanobot.webui.channel_history import channel_message_record, external_session_title
+from nanobot.webui.channel_history import (
+    channel_message_record,
+    channel_replay_identity,
+    external_session_title,
+)
 from nanobot.webui.http_utils import bearer_token, read_bounded_json_body, trusted_proxy_peer
 from nanobot.webui.metadata import WEBUI_SYSTEM_COMMAND_TURN_PREFIX
 from nanobot.webui.session_identity import (
+    WEBUI_SESSION_STORAGE_PREFIX,
     channel_session_chat_id,
     channel_session_key,
     is_channel_chat_reference,
@@ -48,6 +54,7 @@ _MAX_CHATS = 4096
 _MAX_MATCHES = 100
 _MAX_QUERY = 256
 _SEARCH_SECONDS = 10
+_CHANNEL_SLICE_SECONDS = 0.25
 _PAGE_ROWS = 64
 _PAGE_BYTES = 256 * 1024
 _CACHE_BYTES = 32 * 1024 * 1024
@@ -60,11 +67,11 @@ class _Body(NamedTuple):
     text: str
     folded: str
     position: _Position
-    message_id: str
-    check_recovery: bool = False
+    is_input: bool
+    input_id: str | None
 
 
-def _visible_body(chat_id: str, fact: HistoryFact, position: _Position) -> _Body | None:
+def _visible_body(fact: HistoryFact, position: _Position) -> _Body | None:
     text = fact.content.get('text')
     if not isinstance(text, str) or not text or (fact.turn_id or '').startswith(WEBUI_SYSTEM_COMMAND_TURN_PREFIX):
         return None
@@ -72,30 +79,24 @@ def _visible_body(chat_id: str, fact: HistoryFact, position: _Position) -> _Body
     if (not is_input and '[Subagent' in text
             and fact.content.get('render_as') != 'text' and fact.content.get('side_channel') is not True):
         text = scrub_subagent_announce_body(text)
-    turn, pos = position
-    message_id = projection_event_id({WEBUI_REPLAY_IDENTITY_KEY: f'turn:{turn}:record:{pos}',
-                                      'chat_id': chat_id, 'event': 'user' if is_input else 'message',
-                                      'input_id': fact.content.get('input_id')})
-    return _Body(text, text.lower(), position, message_id, check_recovery=not is_input)
+    input_id = fact.content.get('input_id') if is_input else None
+    return _Body(text, text.lower(), position, is_input, input_id if isinstance(input_id, str) else None)
 
 
-def _body_rows(history: HistoryReader, chat_id: str, generation: str,
-               before: _Position) -> Iterator[tuple[_Position, _Body | None]]:
-    if not is_channel_chat_reference(chat_id):
-        for turn, pos, fact in history.message_bodies(before, _PAGE_ROWS):
-            yield (turn, pos), _visible_body(chat_id, fact, (turn, pos))
-        return
-
+def _channel_bodies(history: HistoryReader, chat_id: str, generation: str,
+                    before: _Position) -> Iterator[tuple[int, int, _Body | None]]:
     for index, position, message in history.canonical_messages(before=None if before == _NEWEST else before,
                                                                limit=_PAGE_ROWS):
         row = channel_message_record(history.key, chat_id, generation, index, message)
         body = None
         if row and (text := row['text']) and not (row.get('turn_id') or '').startswith(WEBUI_SYSTEM_COMMAND_TURN_PREFIX):
-            if row['event'] == 'message' and '[Subagent' in text:
-                text = scrub_subagent_announce_body(text)
-            text = markdown_image_labels(text)
-            body = _Body(text, text.lower(), (index, 0), projection_event_id(row))
-        yield (index, position), body
+            is_input = row['event'] == 'user'
+            if not is_input:
+                if '[Subagent' in text:
+                    text = scrub_subagent_announce_body(text)
+                text = markdown_image_labels(text)
+            body = _Body(text, text.lower(), (index, 0), is_input, row.get('input_id'))
+        yield index, position, body
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,19 +109,23 @@ class _Page:
 def _read_page(history: HistoryReader, chat_id: str, generation: str, before: _Position, stopped: threading.Event) -> _Page:
     bodies: list[_Body] = []
     weight = 512
-    for count, (before, body) in enumerate(_body_rows(history, chat_id, generation, before), 1):
+    rows = (_channel_bodies(history, chat_id, generation, before) if is_channel_chat_reference(chat_id)
+            else history.message_bodies(before, _PAGE_ROWS))
+    for count, (turn, pos, record) in enumerate(rows, 1):
         if stopped.is_set():
             raise TimeoutError
+        before = turn, pos
+        body = _visible_body(record, before) if isinstance(record, HistoryFact) else record
         if body is not None:
             bodies.append(body)
             # Conservative accounting: two Python Unicode strings (up to 4 bytes per codepoint).
-            weight += 384 + 4 * (len(body.text) + len(body.folded) + len(body.message_id))
+            weight += 384 + 4 * (len(body.text) + len(body.folded) + len(body.input_id or ''))
         if weight >= _PAGE_BYTES or count == _PAGE_ROWS:
             return _Page(bodies, before, weight)
     return _Page(bodies, None, weight)
 
 
-def _match(chat_id: str, body: _Body, offset: int, query_length: int) -> dict[str, str]:
+def _match(chat_id: str, body: _Body, offset: int, query_length: int, identity: str) -> dict[str, str]:
     text = body.text
     if len(text) != len(body.folded):
         # Lowercasing may expand codepoints before a match (e.g. dotted capital I).
@@ -133,7 +138,11 @@ def _match(chat_id: str, body: _Body, offset: int, query_length: int) -> dict[st
     start = max(0, offset - 48)
     end = min(len(text), max(start + 160, offset + query_length))
     preview = ('…' if start else '') + ' '.join(text[start:end].split()) + ('…' if end < len(text) else '')
-    return {'chatId': chat_id, 'preview': preview, 'messageId': body.message_id, 'cursor': encode_page_cursor(*body.position)}
+    turn, pos = body.position
+    message_id = projection_event_id({WEBUI_REPLAY_IDENTITY_KEY: identity,
+                                      'chat_id': chat_id, 'event': 'user' if body.is_input else 'message',
+                                      'input_id': body.input_id})
+    return {'chatId': chat_id, 'preview': preview, 'messageId': message_id, 'cursor': encode_page_cursor(turn, pos)}
 
 
 # Under LRU pressure a repeated full miss would otherwise evict the next chat's pages
@@ -196,13 +205,20 @@ class MessageBodyIndex:
                         self.weight -= self.pages.popitem(last=False)[1].weight
         return page
 
-    def find(self, query: str, stopped: threading.Event, histories: Iterator[HistoryReader]) -> list[dict[str, str]]:
+    def find(self, query: str, stopped: threading.Event, histories: Iterator[HistoryReader]) -> dict[str, object]:
         matches: list[dict[str, str]] = []
+        slice_end: float | None = None
         bits = {hash(query[i:i + 3]) % (8 * _FILTER_BYTES) for i in range(len(query) - 2)}
         for history in histories:
             chat_id = webui_chat_id(history.key)
-            if chat_id is None:
+            channel = chat_id is None
+            if channel:
                 chat_id = channel_session_chat_id(history.key)
+                if chat_id is not None:
+                    if slice_end is None:
+                        slice_end = monotonic() + _CHANNEL_SLICE_SECONDS
+                    elif monotonic() >= slice_end:
+                        return {'matches': matches, 'nextChannel': chat_id}
                 revision = history.session_version
             else:
                 revision = history.revision
@@ -234,11 +250,13 @@ class MessageBodyIndex:
                             first_raw_match = before  # Recovery eligibility can change without a body edit.
                         # Replay can replace all answers of an incomplete turn from canonical
                         # history. Don't search model transcripts to guess which ones survive.
-                        turn = body.position[0]
-                        if body.check_recovery and (turn == skipped_turn or history.answers_may_be_recovered(turn)):
+                        turn, pos = body.position
+                        if not channel and not body.is_input and (turn == skipped_turn or history.answers_may_be_recovered(turn)):
                             skipped_turn = turn
                             continue
-                        matches.append({**_match(chat_id, body, offset, len(query)), 'generation': revision[0]})
+                        identity = (channel_replay_identity(history.key, revision[0], turn) if channel
+                                    else f'turn:{turn}:record:{pos}')
+                        matches.append({**_match(chat_id, body, offset, len(query), identity), 'generation': revision[0]})
                         break
                 else:
                     if builder is not None and not builder.add(page):
@@ -260,7 +278,7 @@ class MessageBodyIndex:
                     self.starts.popitem(last=False)
             if len(matches) == _MAX_MATCHES:
                 break
-        return matches
+        return {'matches': matches}
 
 
 class SessionSearchHTTP:
@@ -291,18 +309,19 @@ class SessionSearchHTTP:
                 if (not isinstance(query, str) or not 0 < len(query.strip()) <= _MAX_QUERY
                         or not isinstance(ids, list) or len(cast(list[object], ids)) > _MAX_CHATS):
                     raise web.HTTPBadRequest()
-                keys: list[str] = []
+                native_keys: list[str] = []
+                channel_keys: list[str] = []
                 for value in cast(list[object], ids):
                     if is_valid_webui_chat_id(value):
-                        keys.append(webui_session_key(value))
+                        native_keys.append(webui_session_key(value))
                     elif (key := channel_session_key(value)) is not None and external_session_title(key) is not None:
-                        keys.append(key)
+                        channel_keys.append(key)
                     else:
                         raise web.HTTPBadRequest()
                 stopped = threading.Event()
                 task = asyncio.create_task(self.sessions.state.project_webui_histories(
-                    list(dict.fromkeys(keys)), partial(self.index.find, query.strip().lower(), stopped),
-                    key_patterns=session_catalog_key_patterns(),
+                    list(dict.fromkeys(native_keys or channel_keys)), partial(self.index.find, query.strip().lower(), stopped),
+                    key_patterns=(WEBUI_SESSION_STORAGE_PREFIX + '*',) if native_keys else session_catalog_key_patterns(),
                     listed=partial(is_listed_webui_session, self.sessions), cancelled=stopped))
                 try:
                     async with asyncio.timeout(_SEARCH_SECONDS):
@@ -310,7 +329,11 @@ class SessionSearchHTTP:
                             if request.transport is None or request.transport.is_closing():
                                 raise TimeoutError
                             await asyncio.wait((task,), timeout=.05)
-                        response = web.json_response({'matches': task.result()})
+                        result = task.result()
+                        if native_keys and channel_keys:
+                            # Release native results before starting any canonical channel scan.
+                            result['nextChannel'] = channel_session_chat_id(channel_keys[0])
+                        response = web.json_response(result)
                 finally:
                     # Cancelling an asyncio waiter cannot stop a database worker. Signal both
                     # the row loop and SQLite progress handler, then drain before releasing admission.

@@ -244,6 +244,10 @@ def _channel_text_record(key: str, role: str, message: dict[str, Any]) -> dict[s
     return _session_user_event(key, fields)
 
 
+def channel_replay_identity(key: str, generation: str, index: int) -> str:
+    return f"canonical:{key}:{generation}:{index}"
+
+
 def channel_message_record(
     key: str, chat_id: str, generation: str, index: int, message: dict[str, Any],
     *, finished_tools: Collection[str] = (),
@@ -263,7 +267,7 @@ def channel_message_record(
         if role == "assistant":
             _annotate_assistant(row, message)
         row["chat_id"] = chat_id
-        row[WEBUI_REPLAY_IDENTITY_KEY] = f"canonical:{key}:{generation}:{index}"
+        row[WEBUI_REPLAY_IDENTITY_KEY] = channel_replay_identity(key, generation, index)
     return row
 
 

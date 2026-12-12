@@ -120,6 +120,36 @@ describe("webui API helpers", () => {
     expect(matches.map(m => m.chatId)).toEqual([...ids.slice(0, 60), ...ids.slice(4096, 4136)]);
   });
 
+  it("follows ranked channel suffixes until no unscanned chat can displace a top-100 hit", async () => {
+    const native = Array.from({ length: 100 }, (_, i) => `chat-${i}`);
+    const [first, second, last] = ["channel.z", "channel.a", "channel.m"];
+    const ids = [first, native[0], second, ...native.slice(1, 98), last, ...native.slice(98)];
+    const fetch = vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(Response.json({ matches: native.map(chatId => ({ chatId })), nextChannel: first }))
+      .mockResolvedValueOnce(Response.json({ matches: [{ chatId: first }], nextChannel: second }))
+      .mockResolvedValueOnce(Response.json({ matches: [{ chatId: second }], nextChannel: last }));
+    vi.stubGlobal("fetch", fetch);
+    const { matches } = await searchSessionHistory("token", "body", ids, new AbortController().signal);
+    expect(fetch.mock.calls.map(([, req]) => JSON.parse(String(req?.body)).chatIds)).toEqual([
+      ids, [first, second, last], [second, last],
+    ]);
+    expect(matches.map(m => m.chatId)).toEqual(ids.slice(0, 100));
+  });
+
+  it.each([
+    [["chat", "channel.a", "channel.b"], "channel.b"], // Mixed reads must start with the first alias.
+    [["channel.a", "channel.b"], "channel.a"], // Channel-only reads must advance.
+    [["channel.a"], "channel.other"],
+    [["channel.a", "chat"], "chat"],
+    [["channel.a"], ""],
+    [["channel.a"], null],
+  ] as const)("rejects a malformed channel cursor for %j: %j", async (ids, nextChannel) => {
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ matches: [], nextChannel }));
+    vi.stubGlobal("fetch", fetch);
+    await expect(searchSessionHistory("token", "body", [...ids], new AbortController().signal)).rejects.toThrow(/cursor/i);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
   it("splits longer channel aliases by request size without dropping or reordering them", async () => {
     const ids = Array.from({ length: 350 }, (_, i) => `channel.${"x".repeat(1800)}${i}`);
     const batches: string[][] = [];

@@ -18,6 +18,7 @@ from nanobot.webui.metadata import WEBUI_PRESET_DRAFT_KEY
 from nanobot.webui.session_identity import channel_session_chat_id
 from nanobot.webui.session_search import MessageBodyIndex
 from nanobot.webui.transcript import build_webui_thread_response
+from nanobot.webui.transcript_replay import projection_event_id
 
 
 @pytest.fixture
@@ -60,7 +61,10 @@ async def test_cold_visible_body_and_fragment_locator(search_api, monkeypatch):
         {'event': 'message', 'text': '[Subagent X]\nTask: private assignment\nResult:\nPublic output\nSummarize this naturally'},
     ]
     manager.append_history(key, [fact_from_record(row) for row in rows])
+    identify = Mock(wraps=projection_event_id)
+    monkeypatch.setattr('nanobot.webui.session_search.projection_event_id', identify)
     assert (await post('private', ['cold'])) == (200, {'matches': []})
+    identify.assert_not_called()
     monkeypatch.setattr('nanobot.webui.transcript._MAX_TRANSCRIPT_PAGE_RECORDS', 3)
     for query, excerpt in [('匹配', 'Multilingual old 匹配 body.'), ('PUBLIC', '[Subagent X] Public output'),
                            ('starting', 'Starting prompt')]:
@@ -90,12 +94,14 @@ async def test_cold_channel_body_search_returns_only_visible_text_and_replay_loc
     session.add_message('user', 'private injection', injected_event='subagent_result')
     session.add_message('assistant', '[Subagent X]\nTask: private task\nResult:\nPublished result\nSummarize this naturally')
     session.add_message('assistant', '![Map](/private/map.png)')
+    session.add_message('user', 'Please fix ![logo](diagram-v2.svg)')
     session.add_message('user', 'Latest unrelated prompt')
     manager.save(session)
     manager.append_history(key, [fact_from_record({'event': 'message', 'text': 'private channel display fact'})])
     monkeypatch.setattr('nanobot.webui.session_search._PAGE_ROWS', 2)
     assert await post('private', [alias]) == (200, {'matches': []})
     for query, preview in [('蓝鲸灯塔', '地点代号是 蓝鲸灯塔。'), ('Opening', 'Opening prompt'),
+                           ('diagram-v2.svg', 'Please fix ![logo](diagram-v2.svg)'),
                            ('Published', '[Subagent X] Published result')]:
         status, data = await post(query, [alias])
         assert status == 200
@@ -145,6 +151,28 @@ async def test_channel_scope_and_page_reads_are_bounded_before_and_after_caching
     await manager.state.update_metadata(key, {WEBUI_PRESET_DRAFT_KEY: True})
     assert (await post('needle', scope))[1]['matches'] == []
     assert reads == [49, 48]
+
+
+async def test_mixed_search_delivers_native_hits_before_reading_channel_history(search_api, monkeypatch):
+    manager, post = search_api
+    aliases = []
+    for n in range(3):
+        key = f'telegram:room-{n}'
+        session = manager.get_or_create(key)
+        session.add_message('user', f'channel target {n}')
+        manager.save(session)
+        aliases.append(channel_session_chat_id(key))
+    manager.append_history('websocket:native', [fact_from_record({'event': 'user', 'text': 'native target'})])
+    with monkeypatch.context() as mp:
+        mp.setattr(HistoryReader, 'canonical_messages', lambda *a, **kw: pytest.fail('blocked on channel history'))
+        status, data = await post('target', [aliases[0], 'native', *aliases[1:]])
+    assert status == 200 and [m['chatId'] for m in data['matches']] == ['native']
+    assert data['nextChannel'] == aliases[0]
+    monkeypatch.setattr('nanobot.webui.session_search._CHANNEL_SLICE_SECONDS', 0)
+    for i, alias in enumerate(aliases):
+        status, data = await post('target', aliases[i:])
+        assert status == 200 and [m['chatId'] for m in data['matches']] == [alias]
+        assert data.get('nextChannel') == (aliases[i + 1] if i + 1 < len(aliases) else None)
 
 
 async def test_channel_body_cache_tracks_canonical_edits_and_session_lifetime(search_api):
