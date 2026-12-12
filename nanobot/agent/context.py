@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence, cast
 
 from nanobot.agent.memory import MemoryStore
-from nanobot.agent.model_messages import message_content_blocks
 from nanobot.agent.skills import SkillsLoader
 from nanobot.agent.tools import mcp as mcp_tools
 from nanobot.agent.tools import sessions as session_tools
@@ -22,6 +21,7 @@ from nanobot.runtime_context import (
 )
 from nanobot.security.workspace_access import WorkspaceScopeResolver
 from nanobot.session.manager import Session
+from nanobot.session.model_messages import message_content_blocks
 from nanobot.session.summary import RecoveredToolBatch, SessionSummary, is_empty_summary
 from nanobot.utils.helpers import detect_image_mime, load_bundled_template
 from nanobot.utils.prompt_templates import render_template

@@ -22,7 +22,6 @@ from uuid import uuid4
 
 from loguru import logger
 
-from nanobot.agent.model_messages import merge_adjacent_users
 from nanobot.config.paths import DREAM_CURSOR_PATH, MEMORY_CURSOR_PATH, MEMORY_JOURNAL_PATH
 from nanobot.context_sources import PromptSourcesEvent, capture_sources
 from nanobot.events import NO_EVENTS, CompactionReason, ContextCompactionEvent, EventSink
@@ -36,6 +35,7 @@ from nanobot.providers.base import (
 )
 from nanobot.providers.conversation_state import ProviderConversationStateController
 from nanobot.session.manager import Session, SessionManager
+from nanobot.session.model_messages import merge_adjacent_users
 from nanobot.session.summary import (
     SUMMARY_CONTINUATION_TEXT,
     is_empty_summary,

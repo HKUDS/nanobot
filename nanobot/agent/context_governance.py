@@ -23,7 +23,6 @@ from loguru import logger
 
 from nanobot.agent.context import TranscriptInput
 from nanobot.agent.memory import ArchiveError, PendingSummary, with_replay_opener
-from nanobot.agent.model_messages import merge_adjacent_users
 from nanobot.agent.tools.tool_search import is_discovery_search
 from nanobot.context_sources import drain_system_sources
 from nanobot.events import NO_EVENTS, ContextCompactionEvent, EventSink
@@ -36,6 +35,7 @@ from nanobot.providers.base import (
     ProviderConversationState,
 )
 from nanobot.providers.conversation_state import ProviderConversationStateController
+from nanobot.session.model_messages import merge_adjacent_users
 from nanobot.session.summary import (
     SUMMARY_CONTINUATION_TEXT,
     RecoveredToolBatch,
