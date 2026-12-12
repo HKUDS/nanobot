@@ -92,7 +92,14 @@ def convert_user_message(content: Any) -> dict[str, Any]:
                 image = _as_json_object(item.get("image_url")) or {}
                 url = image.get("url")
                 if url:
-                    converted.append({"type": "input_image", "image_url": url, "detail": "auto"})
+                    detail = image.get("detail")
+                    if detail not in ("low", "high", "original"):
+                        detail = "auto"
+                    converted.append({"type": "input_image", "image_url": url, "detail": detail})
+            elif item.get("type") == "input_audio":
+                audio_url = item.get("audio_url")
+                if isinstance(audio_url, str) and audio_url.startswith("data:audio/"):
+                    converted.append({"type": "input_audio", "audio_url": audio_url})
         if converted:
             return {"role": "user", "content": converted}
     return {"role": "user", "content": [{"type": "input_text", "text": ""}]}

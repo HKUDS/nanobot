@@ -44,6 +44,9 @@ class ProviderModelSpec:
     input_modalities: tuple[str, ...] = ()
     output_modalities: tuple[str, ...] = ()
     default_reasoning_effort: str | None = None
+    multi_agent_reasoning_effort: str | None = None
+    supports_ultrafast: bool | None = None
+    supports_persistent_reasoning: bool = False
 
 
 @dataclass(frozen=True)
@@ -180,7 +183,10 @@ class ProviderSpec:
 
     def model_metadata(self, model: str) -> ProviderModelSpec | None:
         """Look up curated metadata without rewriting configured or wire model IDs."""
-        model_id = model.rsplit("/", 1)[-1].lower()
+        return self.wire_model_metadata(model.rsplit("/", 1)[-1].lower())
+
+    def wire_model_metadata(self, model_id: str) -> ProviderModelSpec | None:
+        """Match the exact outgoing ID, without stripping an unowned prefix."""
         return next((
             entry for entry in self.builtin_models
             if model_id == entry.id or model_id in entry.aliases
@@ -487,6 +493,13 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         env_key="OPENAI_API_KEY",
         request_apis=("chat_completions", "responses"),
         display_name="OpenAI",
+        builtin_models=(ProviderModelSpec(
+            id="gpt-6.3-astra", label="GPT-6.3 Astra",
+            context_window=1_050_000, max_output_tokens=128_000,
+            input_modalities=("text", "image", "audio"), output_modalities=("text",),
+            reasoning_efforts=("low", "medium", "high", "xhigh", "max"),
+            supports_persistent_reasoning=True,
+        ),),
         backend="openai_compat",
         supports_max_completion_tokens=True,
         responses=ResponsesCapabilities(
@@ -511,6 +524,13 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
                 description="Latest frontier agentic coding model.",
                 context_window=272_000,
                 reasoning_efforts=("low", "medium", "high", "xhigh", "max", "ultra"),
+            ),
+            ProviderModelSpec(
+                id="openai-codex/gpt-6.3-astra", label="GPT-6.3 Astra",
+                aliases=("gpt-6.3-astra",), context_window=272_000,
+                multi_agent_reasoning_effort="xhigh", supports_ultrafast=False,
+                reasoning_efforts=("low", "medium", "high", "xhigh", "max", "ultra", "persistent"),
+                default_reasoning_effort="medium",
             ),
             ProviderModelSpec(
                 id="openai-codex/gpt-5.6-terra",

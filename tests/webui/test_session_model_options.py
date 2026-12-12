@@ -217,7 +217,12 @@ async def test_admission_validation_draft_persistence_and_settings_projection(ga
         "providers": {"openai_codex": {"extra_body": {"service_tier": "priority"}}},
         "model_presets": {
             "standard": {"model": "gpt-5.6-sol", "provider": "openai_codex", "extra_body": {"service_tier": "auto"}},
-            "other": {"model": "gpt-5.6", "provider": "openai"},
+            "other": {"model": "gpt-6.3-astra", "provider": "openai"},
+            "persistent": {
+                "model": "gpt-6.3-astra", "provider": "openai",
+                "extra_body": {"reasoning": {"experimental": {"persistent": {"deadline": "24h"}}}},
+            },
+            "astra": {"model": "openai-codex/gpt-6.3-astra", "provider": "openai_codex"},
         },
     })
     payload = model_settings_payload(settings_config, oauth_status=lambda _: {
@@ -226,6 +231,11 @@ async def test_admission_validation_draft_persistence_and_settings_projection(ga
     presets = {row["name"]: row["model_options"] for row in payload["model_presets"]}
     assert presets["default"]["codex_fast_mode"] == {"default": True}
     assert presets["standard"]["codex_fast_mode"] == {"default": False}
+    fixed = ["low", "medium", "high", "xhigh", "max"]
+    assert presets["other"]["reasoning_effort"]["values"] == fixed
+    assert presets["persistent"]["reasoning_effort"]["values"] == []
+    assert presets["astra"]["reasoning_effort"]["values"] == [*fixed, "ultra", "persistent"]
+    assert presets["astra"]["codex_fast_mode"] == {"default": True}
     assert "codex_fast_mode" not in presets["other"]
     assert presets["default"]["reasoning_effort"]["values"]
 

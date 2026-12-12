@@ -372,13 +372,32 @@ def _provider_settings_row(
                 recommended=spec.backend == "anthropic",
             )
         row["endpoint_presets"] = presets
-    if spec.backend == "openai_codex":
-        row["codex_ultrafast_models"] = list(CODEX_ULTRAFAST_MODELS)
     if oauth_status is not None:
         row["oauth_account"] = oauth_status["account"]
         row["oauth_expires_at"] = oauth_status["expires_at"]
         row["oauth_login_supported"] = oauth_status["login_supported"]
     return row
+
+
+def _codex_model_key(model: str) -> str:
+    return model.strip().lower().removeprefix("openai-codex/").removeprefix("openai_codex/")
+
+
+def _cached_codex_models(config: Config, configured: bool) -> dict[str, ProviderModelSpec]:
+    from nanobot.providers.oauth_catalog_parsing import fallback_by_wire_id
+
+    models = fallback_by_wire_id("openai_codex")
+    if configured:
+        from nanobot.providers.openai_codex_provider import peek_openai_codex_model_catalog
+
+        try:
+            proxy = config.network.resolve_proxy(config.providers.openai_codex.use_proxy)
+            snapshot = peek_openai_codex_model_catalog(proxy)
+        except (OSError, ValueError):
+            # Settings must remain editable if the proxy or credential store is unreadable.
+            return models
+        models.update((_codex_model_key(m.id), m) for m in snapshot.models)
+    return models
 
 
 def _provider_settings_rows(
@@ -741,6 +760,8 @@ def provider_models_payload(
                 "context_window": model.context_window,
                 "reasoning_efforts": list(model.reasoning_efforts),
                 "supports_backend_search": model.supports_backend_search,
+                **({"supports_ultrafast": codex_supports_ultrafast(model.id, model)}
+                   if spec.backend == "openai_codex" else {}),
                 **({
                     "api": {
                         "supported_apis": list(model.api.supported_apis),
@@ -1129,8 +1150,12 @@ def _validate_configured_provider(
 _DEFAULT_REASONING_EFFORT_VALUES: tuple[str, ...] = ("", "low", "medium", "high")
 
 
-def reasoning_effort_values_for(provider_name: str, model: str) -> list[str]:
+def reasoning_effort_values_for(
+    provider_name: str, model: str, metadata: ProviderModelSpec | None = None,
+) -> list[str]:
     """Return user-facing reasoning_effort options for this provider+model."""
+    if metadata and metadata.reasoning_efforts:
+        return ["", *metadata.reasoning_efforts]
     spec = find_by_name(provider_name) if provider_name else None
     if spec is None:
         return list(_DEFAULT_REASONING_EFFORT_VALUES)
@@ -1173,23 +1198,30 @@ class ModelOptionsCapabilities(TypedDict):
     codex_fast_mode: NotRequired[FastModeOption]
 
 
-def model_options_capabilities(config: Config, preset: ModelPresetConfig) -> ModelOptionsCapabilities:
-    provider_name = config.get_provider_name(preset.model, preset=preset) or preset.provider
+def model_options_capabilities(
+    config: Config, preset: ModelPresetConfig, provider_name: str, metadata: ProviderModelSpec | None,
+) -> ModelOptionsCapabilities:
+    connection = apply_request_overrides(config.get_provider(preset.model, preset=preset), preset)
+    extra_body = (connection.extra_body or {}) if connection else {}
+    reasoning = extra_body.get("reasoning")
+    experimental = cast(dict[str, object], reasoning).get("experimental") if isinstance(reasoning, dict) else None
+    persistent = isinstance(experimental, dict) and "persistent" in experimental
     options: ModelOptionsCapabilities = {
         "reasoning_effort": {
             "default": preset.reasoning_effort,
-            "values": [value for value in reasoning_effort_values_for(provider_name, preset.model) if value],
+            "values": [] if persistent else [
+                value for value in reasoning_effort_values_for(provider_name, preset.model, metadata) if value
+            ],
         },
     }
     spec = find_by_name(provider_name)
     if spec is not None and spec.backend == "openai_codex":
-        connection = apply_request_overrides(config.get_provider(preset.model, preset=preset), preset)
-        tier = (connection.extra_body or {}).get("service_tier") if connection else None
+        tier = extra_body.get("service_tier")
         inherited = "ultrafast" if tier == "ultrafast" else tier == "priority"
         fast: FastModeOption = {
             "default": inherited if preset.codex_fast_mode is None else preset.codex_fast_mode,
         }
-        if codex_supports_ultrafast(preset.model):
+        if codex_supports_ultrafast(preset.model, metadata):
             fast["ultrafast_supported"] = True
         options["codex_fast_mode"] = fast
     return options
@@ -1227,10 +1259,13 @@ def _generation_fields(preset: ModelPresetConfig) -> dict[str, Any]:
 
 
 def _preset_settings_row(
-    config: Config, preset: ModelPresetConfig, active: str, *, name: str | None = None,
+    config: Config, preset: ModelPresetConfig, active: str, codex_models: dict[str, ProviderModelSpec],
+    *, name: str | None = None,
 ) -> dict[str, Any]:
     resolved = config.get_provider_name(preset.model, preset=preset)
     provider = resolved or preset.provider
+    metadata = codex_models.get(_codex_model_key(preset.model)) if provider == "openai_codex" else None
+    options = model_options_capabilities(config, preset, provider, metadata)
     key = "default" if name is None else name
     row = {
         **_generation_fields(preset),
@@ -1240,8 +1275,8 @@ def _preset_settings_row(
         "is_default": name is None,
         "provider": preset.provider,
         "resolved_provider": resolved if name is None else provider,
-        "model_options": model_options_capabilities(config, preset),
-        "reasoning_effort_values": reasoning_effort_values_for(provider, preset.model),
+        "model_options": options,
+        "reasoning_effort_values": ["", *options["reasoning_effort"]["values"]],
     }
     if name is not None:
         row["codex_fast_mode"] = preset.codex_fast_mode
@@ -1271,6 +1306,12 @@ def model_settings_payload(
         selected_provider = spec.name if spec else provider_name
 
     providers = _provider_settings_rows(config, selected_provider, oauth_status)
+    codex = next(row for row in providers if row["name"] == "openai_codex")
+    codex_models = _cached_codex_models(config, codex["configured"])
+    codex["codex_ultrafast_models"] = [
+        key for key in dict.fromkeys((*CODEX_ULTRAFAST_MODELS, *codex_models))
+        if codex_supports_ultrafast(key, codex_models.get(key))
+    ]
     for provider_key, provider_config in _dynamic_provider_items(config):
         providers.append(
             _provider_settings_row(
@@ -1285,9 +1326,9 @@ def model_settings_payload(
             )
         )
 
-    model_presets = [_preset_settings_row(config, config.resolve_default_preset(), active_preset_name)]
+    model_presets = [_preset_settings_row(config, config.resolve_default_preset(), active_preset_name, codex_models)]
     model_presets.extend(
-        _preset_settings_row(config, preset, active_preset_name, name=name)
+        _preset_settings_row(config, preset, active_preset_name, codex_models, name=name)
         for name, preset in config.model_presets.items()
     )
 

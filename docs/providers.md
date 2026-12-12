@@ -375,6 +375,8 @@ For a named custom provider serving Anthropic Messages, set `providers.<name>.ap
 
 Replace the model with a model ID available to your account. Leave API selection on Auto unless you need to choose Chat Completions or Responses in the preset's **Advanced options**. See [preset API settings](./configuration.md#preset-request-api) for WebUI and JSON configuration. `providers.openai.api` sets the connection default; explicit presets override it.
 
+To enable [persistent reasoning](https://developers.openai.com/api/docs/guides/persistent-reasoning) on a supported OpenAI model, leave **Reasoning effort** unset and add `{"reasoning":{"experimental":{"persistent":{"deadline":"24h"}}}}` to the preset’s **Extra Body**. Keep nanobot running while it works.
+
 ### DeepSeek
 
 Select **DeepSeek** in **Settings → Models**. Use `deepseek-flash` for text and image input, or `deepseek-v4-pro` for text-only input. The official service also accepts `deepseek-v4-flash` and `deepseek-v4-flash-vision-exp` as Flash aliases; see [current model details](https://api-docs.deepseek.com/quick_start/pricing) for availability.

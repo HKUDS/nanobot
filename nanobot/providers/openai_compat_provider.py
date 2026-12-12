@@ -115,6 +115,7 @@ _MIMO_THINKING_MODELS: frozenset[str] = frozenset({
     "mimo-v2-omni",
 })
 _OPENAI_COMPAT_REQUEST_TIMEOUT_S = 120.0
+_PERSISTENT_REASONING_TIMEOUT_S = 24 * 60 * 60.0
 
 
 class _ChatStreamCloseError(Exception):
@@ -446,6 +447,8 @@ class OpenAICompatProvider(LLMProvider):
             spec.responses.request_extra_body(extra_body)
             if spec and spec.responses is not None else dict(extra_body or {})
         )
+        experimental = _get(self._extra_body.get("reasoning"), "experimental")
+        self._persistent_requested = isinstance(experimental, dict) and "persistent" in experimental
         self._extra_query = extra_query or {}
         self._proxy = proxy or None
         self._responses = ResponsesBackend()
@@ -1019,6 +1022,9 @@ class OpenAICompatProvider(LLMProvider):
         reasoning_effort: str | None,
     ) -> bool:
         api = self._model_api_capabilities(model, reasoning_effort)
+        if self._persistent_requested:
+            self._validate_persistent_request(model, reasoning_effort, api)
+            return True
         if self._hosted_web_search_enabled() and "responses" in api.supported_apis:
             return True
         if api.preferred_api != "responses":
@@ -1026,6 +1032,33 @@ class OpenAICompatProvider(LLMProvider):
         if self._responses_is_required(model, reasoning_effort):
             return True
         return self._responses_circuit_allows_probe(model, reasoning_effort)
+
+    def _validate_persistent_request(
+        self, model: str | None, reasoning_effort: str | None, api: ModelAPICapabilities,
+    ) -> None:
+        # Check the actual SDK destination: OPENAI_BASE_URL can override its default.
+        base = str(self._client.base_url) if self._client else self._effective_base
+        if (
+            not self._spec or self._spec.name != "openai"
+            or (base or "https://api.openai.com/v1").rstrip("/") != "https://api.openai.com/v1"
+            or api.preferred_api != "responses"
+        ):
+            raise ValueError("Persistent reasoning requires direct OpenAI Responses.")
+        name = self._request_model_name(model or self.default_model)
+        metadata = self._spec.wire_model_metadata(name)
+        if not metadata or not metadata.supports_persistent_reasoning:
+            raise ValueError(f"Model {name!r} does not support persistent reasoning.")
+        if self._extra_body.get("model", name) != name:
+            raise ValueError("Persistent reasoning does not allow a model override in extraBody.")
+        reasoning = self._extra_body["reasoning"]
+        if _get(reasoning["experimental"]["persistent"], "deadline") != "24h":
+            raise ValueError('Persistent reasoning requires deadline "24h".')
+        if reasoning_effort is not None or "effort" in reasoning or "reasoning_effort" in self._extra_body:
+            raise ValueError("Leave reasoning effort unset when using persistent reasoning.")
+        if "extra_body" in self._extra_body:
+            raise ValueError("Put persistent request fields directly in extraBody, not in a nested extra_body.")
+        if self._extra_body.get("background", False) is not False:
+            raise ValueError("Persistent reasoning runs in the foreground; omit background or set it to false.")
 
     def _model_api_capabilities(
         self, model: str | None = None, reasoning_effort: str | None = None,
@@ -1043,7 +1076,9 @@ class OpenAICompatProvider(LLMProvider):
         self, model: str | None = None, reasoning_effort: str | None = None,
     ) -> bool:
         api = self._model_api_capabilities(model, reasoning_effort)
-        return "chat_completions" not in api.supported_apis or self._hosted_web_search_enabled()
+        return (
+            self._persistent_requested or "chat_completions" not in api.supported_apis or self._hosted_web_search_enabled()
+        )
 
     def _hosted_web_search_enabled(self) -> bool:
         return hosted_web_search_enabled(self._extra_body)
@@ -1207,6 +1242,13 @@ class OpenAICompatProvider(LLMProvider):
         extra_body = getattr(self, "_extra_body", {})
         if extra_body:
             body = _merge_responses_extra_body(body, extra_body)
+
+        if self._persistent_requested:
+            configured = body.get("tools", [])
+            if not isinstance(configured, list):
+                raise ValueError("Persistent reasoning requires tools to be a list.")
+            body["tools"] = [tool for tool in cast(list[object], configured) if _get(tool, "type") != "clock"]
+            body["tools"].append({"type": "clock"})
 
         if self._hosted_web_search_enabled():
             configured_tools = body.get("tools")
@@ -1517,6 +1559,7 @@ class OpenAICompatProvider(LLMProvider):
                     result = await self._responses.sdk_request(
                         client, body, provider=self._responses_state_provider(),
                         extra_headers=affinity,
+                        timeout_s=_PERSISTENT_REASONING_TIMEOUT_S if self._persistent_requested else None,
                     )
                     self._record_responses_success(model, reasoning_effort)
                     return result
@@ -1539,7 +1582,10 @@ class OpenAICompatProvider(LLMProvider):
             )
             return self._parse(chat_raw)
         except Exception as e:
-            return self._handle_error(e, spec=self._spec, api_base=self.api_base)
+            response = self._handle_error(e, spec=self._spec, api_base=self.api_base)
+            if self._persistent_requested:
+                response.error_should_retry = False
+            return response
 
     async def chat_stream(
         self,
@@ -1569,7 +1615,9 @@ class OpenAICompatProvider(LLMProvider):
                     body["stream"] = True
                     result = await self._responses.sdk_request(
                         client, body, provider=self._responses_state_provider(),
-                        extra_headers=affinity, on_content_delta=on_content_delta,
+                        extra_headers=affinity,
+                        timeout_s=_PERSISTENT_REASONING_TIMEOUT_S if self._persistent_requested else None,
+                        on_content_delta=on_content_delta,
                         on_thinking_delta=on_thinking_delta, on_tool_call_delta=on_tool_call_delta,
                     )
                     self._record_responses_success(model, reasoning_effort)
@@ -1679,16 +1727,21 @@ class OpenAICompatProvider(LLMProvider):
                 error_should_retry=False,
             )
         except asyncio.TimeoutError:
+            stalled_s = _PERSISTENT_REASONING_TIMEOUT_S if self._persistent_requested else idle_timeout_s
             return LLMResponse(
                 content=(
                     f"Error calling LLM: stream stalled for more than "
-                    f"{idle_timeout_s:g} seconds"
+                    f"{stalled_s:g} seconds"
                 ),
                 finish_reason="error",
                 error_kind="timeout",
+                error_should_retry=False if self._persistent_requested else None,
             )
         except Exception as e:
-            return self._handle_error(e, spec=self._spec, api_base=self.api_base)
+            response = self._handle_error(e, spec=self._spec, api_base=self.api_base)
+            if self._persistent_requested:
+                response.error_should_retry = False
+            return response
 
     def get_default_model(self) -> str:
         return self.default_model

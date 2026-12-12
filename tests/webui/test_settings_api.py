@@ -2370,6 +2370,52 @@ def test_provider_models_payload_http_endpoints_and_filtering(
             assert [m["id"] for m in payload["models"]] == models
 
 
+def test_codex_draft_and_preset_capabilities_share_cache_only_catalog(monkeypatch):
+    from nanobot.webui.settings_models import model_settings_payload
+
+    model = "catalog-only-model"
+    snapshot = OAuthModelCatalogSnapshot(models=(
+        ProviderModelSpec(id=f"openai-codex/{model}", supports_ultrafast=True, reasoning_efforts=("deep",)),
+        ProviderModelSpec(id="openai-codex/gpt-6.2-sol", supports_ultrafast=False),
+    ), source="cache", fetched_at=123)
+    peek = Mock(return_value=snapshot)
+    monkeypatch.setattr("nanobot.providers.openai_codex_provider.peek_openai_codex_model_catalog", peek)
+    monkeypatch.setattr("nanobot.webui.settings_models.get_oauth_model_catalog", lambda *a, **kw: pytest.fail("discovery"))
+    config = Config.model_validate({
+        "network": {"proxy": "http://proxy.test"}, "providers": {"openai_codex": {"use_proxy": True}},
+        "model_presets": {
+            "novel": {"provider": "openai_codex", "model": model},
+            "denied": {"provider": "openai_codex", "model": "openai_codex/gpt-6.2-sol"},
+            "other": {"provider": "openai", "model": model},
+        },
+    })
+    payload = model_settings_payload(config, oauth_status=lambda _: {
+        "configured": True, "account": None, "expires_at": None, "login_supported": True,
+    })
+    peek.assert_called_once_with("http://proxy.test")
+    provider = next(row for row in payload["providers"] if row["name"] == "openai_codex")
+    assert model in provider["codex_ultrafast_models"]
+    assert "gpt-6.2-sol" not in provider["codex_ultrafast_models"]
+    assert "gpt-6.2-astra" in provider["codex_ultrafast_models"]
+    options = {row["name"]: row["model_options"] for row in payload["model_presets"]}
+    assert options["novel"]["codex_fast_mode"]["ultrafast_supported"]
+    assert options["novel"]["reasoning_effort"]["values"] == ["deep"]
+    assert not options["denied"]["codex_fast_mode"].get("ultrafast_supported")
+    assert "codex_fast_mode" not in options["other"]
+    assert "deep" not in options["other"]["reasoning_effort"]["values"]
+
+    peek.reset_mock()
+    peek.side_effect = PermissionError("unreadable credentials")
+    for configured in (False, True):
+        fallback = model_settings_payload(config, oauth_status=lambda _: {
+            "configured": configured, "account": None, "expires_at": None, "login_supported": True,
+        })
+        assert peek.call_count == int(configured)
+        row = next(row for row in fallback["providers"] if row["name"] == "openai_codex")
+        assert model not in row["codex_ultrafast_models"]
+        assert "gpt-6.2-sol" in row["codex_ultrafast_models"]
+
+
 def test_provider_models_payload_oauth_hybrid_catalogs_and_fallbacks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2380,8 +2426,9 @@ def test_provider_models_payload_oauth_hybrid_catalogs_and_fallbacks(
             lambda *_args, **_kwargs: OAuthModelCatalogSnapshot(
                 models=(
                     ProviderModelSpec(
-                        id="openai-codex/gpt-5.6-sol",
-                        label="GPT-5.6-Sol",
+                        id="openai-codex/catalog-only-model",
+                        supports_ultrafast=True,
+                        label="Catalog only",
                         description="Latest frontier agentic coding model.",
                         owned_by="OpenAI Codex",
                         context_window=272_000,
@@ -2398,8 +2445,9 @@ def test_provider_models_payload_oauth_hybrid_catalogs_and_fallbacks(
         assert payload["source"] == "remote"
         assert payload["model_count"] == 1
         assert payload["models"][0] == {
-            "id": "openai-codex/gpt-5.6-sol",
-            "label": "GPT-5.6-Sol",
+            "id": "openai-codex/catalog-only-model",
+            "supports_ultrafast": True,
+            "label": "Catalog only",
             "description": "Latest frontier agentic coding model.",
             "owned_by": "OpenAI Codex",
             "context_window": 272000,

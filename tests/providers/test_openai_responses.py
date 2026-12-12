@@ -64,11 +64,14 @@ class TestConvertUserMessage:
         ]
         mixed = convert_user_message([
             {"type": "text", "text": "what's this?"},
-            {"type": "image_url", "image_url": {"url": "https://img.example/b.png"}},
+            {"type": "image_url", "image_url": {"url": "https://img.example/b.png", "detail": "original"}},
+            {"type": "input_audio", "audio_url": "data:audio/wav;base64,AAAA", "_meta": {"path": "local.wav"}},
         ])
-        assert len(mixed["content"]) == 2
-        assert mixed["content"][0]["type"] == "input_text"
-        assert mixed["content"][1]["type"] == "input_image"
+        assert mixed["content"] == [
+            {"type": "input_text", "text": "what's this?"},
+            {"type": "input_image", "image_url": "https://img.example/b.png", "detail": "original"},
+            {"type": "input_audio", "audio_url": "data:audio/wav;base64,AAAA"},
+        ]
 
         with_meta = convert_user_message([
             {"type": "text", "text": "hi", "_meta": {"path": "/tmp/x"}},

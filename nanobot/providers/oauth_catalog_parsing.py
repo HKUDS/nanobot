@@ -43,12 +43,12 @@ def positive_int(row: dict[str, Any], *keys: str) -> int | None:
     return None
 
 
-def reasoning_efforts(value: object, *object_keys: str) -> tuple[str, ...]:
+def text_values(value: object, *object_keys: str) -> tuple[str, ...]:
     if not isinstance(value, list):
         return ()
-    efforts: list[str] = []
+    values: list[str] = []
     for item in cast(list[object], value):
-        effort = item.strip() if isinstance(item, str) else first_text(mapping(item), *object_keys)
-        if effort and effort not in efforts:
-            efforts.append(effort)
-    return tuple(efforts)
+        text = item.strip() if isinstance(item, str) else first_text(mapping(item), *object_keys)
+        if text and text not in values:
+            values.append(text)
+    return tuple(values)
