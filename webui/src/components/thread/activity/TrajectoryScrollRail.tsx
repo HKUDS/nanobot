@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { branchCssColor, type BranchColorToken } from "./tool-event-utils";
 
@@ -28,7 +28,7 @@ function markerColor(tone: TrajectoryMinimapMarker["tone"]): string {
  * - Plots subtle proportional commit pips (branch colors, edits, errors) across the full trajectory
  * - Shows a sleek draggable viewport capsule indicating the currently visible commit window
  */
-export function TrajectoryScrollRail({
+export const TrajectoryScrollRail = memo(function TrajectoryScrollRail({
   scrollNode,
   scrollTop,
   scrollHeight,
@@ -176,4 +176,4 @@ export function TrajectoryScrollRail({
       />
     </div>
   );
-}
+});

@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { memo, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AgentActivityCluster } from "@/components/thread/AgentActivityCluster";
@@ -30,10 +31,107 @@ function resetSubScenario() {
   localStorage.removeItem(LOCAL_PREFS_STORAGE_KEY);
 }
 
+const renderCounts = vi.hoisted(() => ({
+  shell: 0,
+  timeline: 0,
+  pinnedRail: 0,
+  miniGraph: 0,
+  scrollRail: 0,
+  wheel: 0,
+}));
+
+function resetRenderCounts() {
+  renderCounts.shell = 0;
+  renderCounts.timeline = 0;
+  renderCounts.pinnedRail = 0;
+  renderCounts.miniGraph = 0;
+  renderCounts.scrollRail = 0;
+  renderCounts.wheel = 0;
+}
+
+function instrumentComponent<P extends object>(
+  component: unknown,
+  onRender: () => void,
+) {
+  const maybeMemo = component as {
+    type?: (props: P) => ReactNode;
+    compare?: ((prevProps: Readonly<P>, nextProps: Readonly<P>) => boolean) | null;
+  };
+  if (maybeMemo && typeof maybeMemo === "object" && typeof maybeMemo.type === "function") {
+    const Inner = maybeMemo.type;
+    const Wrapped = (props: P) => {
+      onRender();
+      return Inner(props);
+    };
+    Wrapped.displayName = Inner.name || "InstrumentedMemo";
+    return memo(Wrapped, maybeMemo.compare ?? undefined);
+  }
+  const Fn = component as (props: P) => ReactNode;
+  const Wrapped = (props: P) => {
+    onRender();
+    return Fn(props);
+  };
+  Wrapped.displayName = Fn.name || "InstrumentedComponent";
+  return Wrapped;
+}
+
 // These DOM tests exercise disclosure/source contracts; the real shadow renderer runs in browser tests.
 vi.mock("@/components/thread/activity/DiffSyntaxHighlight", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/components/thread/activity/DiffSyntaxHighlight")>();
   return { ...actual, DiffSyntaxHighlight: actual.PlainDiffLines };
+});
+
+vi.mock("@/components/thread/activity/ThinkingReasoningShell", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/components/thread/activity/ThinkingReasoningShell")>();
+  return {
+    ...actual,
+    ThinkingReasoningShell: instrumentComponent(actual.ThinkingReasoningShell, () => {
+      renderCounts.shell += 1;
+    }),
+  };
+});
+
+vi.mock("@/components/thread/activity/TrajectoryTimeline", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/components/thread/activity/TrajectoryTimeline")>();
+  return {
+    ...actual,
+    TrajectoryTimeline: instrumentComponent(actual.TrajectoryTimeline, () => {
+      renderCounts.timeline += 1;
+    }),
+    PinnedFileCommitsRail: instrumentComponent(actual.PinnedFileCommitsRail, () => {
+      renderCounts.pinnedRail += 1;
+    }),
+  };
+});
+
+vi.mock("@/components/thread/activity/TrajectoryMiniGraph", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/components/thread/activity/TrajectoryMiniGraph")>();
+  return {
+    ...actual,
+    TrajectoryMiniGraph: instrumentComponent(actual.TrajectoryMiniGraph, () => {
+      renderCounts.miniGraph += 1;
+    }),
+  };
+});
+
+vi.mock("@/components/thread/activity/TrajectoryScrollRail", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/components/thread/activity/TrajectoryScrollRail")>();
+  return {
+    ...actual,
+    TrajectoryScrollRail: instrumentComponent(actual.TrajectoryScrollRail, () => {
+      renderCounts.scrollRail += 1;
+    }),
+  };
+});
+
+vi.mock("@/components/thread/activity/LatestActivityWheel", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/components/thread/activity/LatestActivityWheel")>();
+  return {
+    ...actual,
+    LatestActivityWheel: instrumentComponent(actual.LatestActivityWheel, () => {
+      renderCounts.wheel += 1;
+    }),
+  };
 });
 
 const BLENDER_CLI_APP: CliAppInfo = {
@@ -2751,6 +2849,195 @@ describe("AgentActivityCluster", () => {
       expect(rows).toHaveLength(1);
       expect(rows[0]).toHaveTextContent("Captured screen");
       expect(screen.queryByText("missing.png")).not.toBeInTheDocument();
+    }
+  });
+
+  it("ticks the live elapsed header second-by-second without re-rendering the trajectory tree and freezes on completion", () => {
+    vi.useFakeTimers();
+    try {
+      const startMs = new Date("2026-01-01T00:00:00Z").getTime();
+      vi.setSystemTime(startMs);
+      localStorage.setItem(
+        LOCAL_PREFS_STORAGE_KEY,
+        JSON.stringify({ fileEditDisplayMode: "diff" }),
+      );
+
+      let timestampReads = 0;
+      const trackCreatedAt = (message: UIMessage, createdAt: number): UIMessage => {
+        Object.defineProperty(message, "createdAt", {
+          configurable: true,
+          enumerable: true,
+          get() {
+            timestampReads += 1;
+            return createdAt;
+          },
+        });
+        return message;
+      };
+
+      const messages: UIMessage[] = [
+        trackCreatedAt({
+          id: "r-elapsed",
+          role: "assistant",
+          content: "",
+          reasoning: "planning the trajectory optimization",
+          reasoningStreaming: false,
+          createdAt: startMs,
+        }, startMs),
+        trackCreatedAt({
+          id: "t-elapsed-search",
+          role: "tool",
+          kind: "trace",
+          content: 'grep({"pattern":"setInterval"})',
+          traces: ['grep({"pattern":"setInterval"})'],
+          toolEvents: [{
+            phase: "end",
+            call_id: "call-elapsed-grep",
+            name: "grep",
+            arguments: { pattern: "setInterval" },
+          }],
+          createdAt: startMs + 100,
+        }, startMs + 100),
+        trackCreatedAt({
+          id: "t-elapsed-edit",
+          role: "tool",
+          kind: "trace",
+          content: "edit_file()",
+          traces: ["edit_file()"],
+          fileEdits: [{
+            call_id: "call-elapsed-edit",
+            tool: "edit_file",
+            path: "src/app.tsx",
+            phase: "start",
+            added: 2,
+            deleted: 1,
+            approximate: true,
+            status: "editing",
+            diff: unifiedFileDiff([
+              "--- a/src/app.tsx",
+              "+++ b/src/app.tsx",
+              "@@ -1 +1,2 @@",
+              "-const oldVal = 1;",
+              "+const newVal = 2;",
+              "+export { newVal };",
+            ]),
+          }],
+          createdAt: startMs + 200,
+        }, startMs + 200),
+      ];
+
+      resetRenderCounts();
+      const { rerender } = render(
+        <AgentActivityCluster
+          messages={messages}
+          isTurnStreaming
+          hasBodyBelow={false}
+          startedAtMs={startMs}
+        />,
+      );
+
+      const disclosure = getActivityDisclosure();
+      const headerLabel = within(disclosure).getByText("Editing");
+      expect(disclosure).toHaveAttribute("aria-label", "Editing");
+      expect(headerLabel).toHaveAttribute("data-sheen-text", "Editing");
+      expect(renderCounts.pinnedRail).toBeGreaterThan(0);
+
+      // Collapsed 5-second window (5 ticks): PinnedFileCommitsRail & LatestActivityWheel stay untouched
+      resetRenderCounts();
+      timestampReads = 0;
+
+      for (let second = 1; second <= 5; second += 1) {
+        act(() => { vi.advanceTimersByTime(1_000); });
+        expect(disclosure).toHaveAttribute("aria-label", `Editing ${second}s`);
+        expect(headerLabel).toHaveTextContent(`Editing ${second}s`);
+        expect(headerLabel).toHaveAttribute("data-sheen-text", `Editing ${second}s`);
+      }
+
+      expect(renderCounts).toEqual({
+        shell: 0,
+        timeline: 0,
+        pinnedRail: 0,
+        miniGraph: 0,
+        scrollRail: 0,
+        wheel: 0,
+      });
+      expect(timestampReads).toBe(0);
+
+      // Expand trajectory (with scroll overflow rail mounted) and advance 10 seconds + minute rollover
+      fireEvent.click(disclosure);
+      expect(screen.getByTestId("agent-activity-content")).toBeVisible();
+      expect(renderCounts.timeline).toBeGreaterThan(0);
+
+      const scrollport = document.querySelector<HTMLDivElement>(".trajectory-shell-scrollport")!;
+      Object.defineProperty(scrollport, "clientHeight", { configurable: true, get: () => 160 });
+      Object.defineProperty(scrollport, "scrollHeight", { configurable: true, get: () => 480 });
+      fireEvent.scroll(scrollport);
+      expect(screen.getByTestId("trajectory-scroll-rail")).toBeInTheDocument();
+
+      resetRenderCounts();
+      timestampReads = 0;
+
+      for (let second = 6; second <= 15; second += 1) {
+        act(() => { vi.advanceTimersByTime(1_000); });
+        expect(disclosure).toHaveAttribute(
+          "aria-label",
+          `Editing ${second}s, Collapse activity`,
+        );
+        expect(headerLabel).toHaveTextContent(`Editing ${second}s`);
+        expect(headerLabel).toHaveAttribute("data-sheen-text", `Editing ${second}s`);
+      }
+
+      act(() => { vi.advanceTimersByTime(44_000); });
+      expect(headerLabel).toHaveTextContent("Editing 59s");
+      act(() => { vi.advanceTimersByTime(1_000); });
+      expect(headerLabel).toHaveTextContent("Editing 1m");
+      act(() => { vi.advanceTimersByTime(1_000); });
+      expect(headerLabel).toHaveTextContent("Editing 1m 1s");
+
+      expect(renderCounts).toEqual({
+        shell: 0,
+        timeline: 0,
+        pinnedRail: 0,
+        miniGraph: 0,
+        scrollRail: 0,
+        wheel: 0,
+      });
+      expect(timestampReads).toBe(0);
+
+      // Toggling collapse/expand does not re-render TrajectoryTimeline
+      fireEvent.click(disclosure);
+      fireEvent.click(disclosure);
+      expect(renderCounts.timeline).toBe(0);
+
+      // Complete turn: freezes cleanly, preserves header label DOM node, and stops interval ticks
+      rerender(
+        <AgentActivityCluster
+          messages={messages}
+          isTurnStreaming={false}
+          hasBodyBelow
+          startedAtMs={startMs}
+          turnLatencyMs={61_000}
+        />,
+      );
+
+      expect(within(getActivityDisclosure()).getByText("Worked 1m 1s")).toBe(headerLabel);
+      expect(headerLabel).not.toHaveAttribute("data-sheen-text");
+
+      resetRenderCounts();
+      timestampReads = 0;
+      act(() => { vi.advanceTimersByTime(10_000); });
+      expect(headerLabel).toHaveTextContent("Worked 1m 1s");
+      expect(renderCounts).toEqual({
+        shell: 0,
+        timeline: 0,
+        pinnedRail: 0,
+        miniGraph: 0,
+        scrollRail: 0,
+        wheel: 0,
+      });
+      expect(timestampReads).toBe(0);
+    } finally {
+      vi.useRealTimers();
     }
   });
 });
