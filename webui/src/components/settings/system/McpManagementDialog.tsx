@@ -208,9 +208,8 @@ export function McpManagementDialog({
             onChange={onTabChange}
             mode="tabs"
             ariaLabel={tx("settings.mcp.manageTabs", "MCP management sections")}
-            className="w-full bg-foreground/[0.055] p-1 dark:bg-white/[0.06]"
+            className="w-full"
             itemClassName="flex-1 py-1.5 text-[13px] font-medium"
-            indicatorClassName="dark:bg-white/[0.14] dark:ring-white/[0.1] dark:shadow-[0_1px_2px_rgb(0_0_0/0.25)]"
           />
         </AppsDialogHeader>
 
@@ -529,7 +528,7 @@ function ToolsPanel({
           onClear={() => { onQueryChange(""); input.current?.focus(); }}
           aria-label={tx("settings.mcp.searchTools", "Search tools")}
           placeholder={tx("settings.mcp.searchToolsPlaceholder", "Search tools")}
-          className="h-9 rounded-control border-foreground/[0.09] bg-background/85 text-[13px] shadow-[0_1px_2px_hsl(var(--foreground)/0.03)] transition-colors hover:border-foreground/15 focus-visible:border-foreground/25 dark:border-white/[0.1] dark:bg-background/45 dark:hover:border-white/[0.18]"
+          className="h-9 rounded-control border-foreground/[0.09] bg-background/85 text-[13px] transition-colors hover:border-foreground/15 focus-visible:border-foreground/25 dark:border-white/[0.1] dark:bg-background/45 dark:hover:border-white/[0.18]"
         />
         {configuredInstalled ? (
           <HoverHint content={tx("settings.mcp.reloadTools", "Refresh tools")}>
@@ -540,7 +539,7 @@ function ToolsPanel({
               disabled={toolsBusy || testBusy}
               aria-label={tx("settings.mcp.reloadTools", "Refresh tools")}
               onClick={onTest}
-              className="h-9 w-9 shrink-0 rounded-control border-foreground/[0.09] bg-background/85 text-muted-foreground shadow-[0_1px_2px_hsl(var(--foreground)/0.03)] hover:bg-background hover:text-foreground dark:border-white/[0.1] dark:bg-background/45 dark:hover:bg-background/70"
+              className="h-9 w-9 shrink-0 rounded-control border-foreground/[0.09] bg-background/85 text-muted-foreground hover:bg-background hover:text-foreground dark:border-white/[0.1] dark:bg-background/45 dark:hover:bg-background/70"
             >
               {testBusy ? (
                 <LoadingRing className="h-3.5 w-3.5" />

@@ -1,8 +1,14 @@
 import { expect, test } from "@playwright/test";
 
-test("dragging across the usage chart does not select dashboard text", async ({ page }) => {
+test("usage tabs keep a flat selection and dragging across the chart does not select text", async ({ page }) => {
   await page.goto("/gallery.html#component=webui%2Fsrc%2Fcomponents%2Fsettings%2FTokenUsageCard.tsx");
   const preview = page.getByRole("region", { name: "Component preview" });
+  const tabs = preview.getByRole("tablist", { name: "Token activity view" });
+  await expect(tabs).toHaveCSS("backdrop-filter", "none");
+  await expect(tabs).toHaveCSS("box-shadow", "none");
+  const selection = tabs.locator("[data-segmented-control-indicator]");
+  await expect(selection).toHaveCSS("box-shadow", "none");
+  await expect(selection).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   const heading = preview.getByRole("heading", { name: /Token usage/i });
   const share = preview.getByLabel("Usage by source").locator("dd").first();
   await heading.dragTo(share, { sourcePosition: { x: 3, y: 8 } });
