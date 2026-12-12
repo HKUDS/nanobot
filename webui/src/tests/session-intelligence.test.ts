@@ -1,8 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
+  buildSessionCatalogIndex,
   buildSessionIntelligence,
   classifyCleanupReason,
+  deriveSessionIntelligence,
   formatCompactRelativeTime,
   formatElapsedDuration,
 } from "@/lib/session-intelligence";
@@ -175,5 +177,88 @@ describe("session-intelligence", () => {
     expect(formatCompactRelativeTime(NOW - 30_000, "en", NOW)).toBe("now");
     expect(formatCompactRelativeTime(NOW - 364 * 86_400_000, "en", NOW)).toBe("12mo ago");
     expect(formatCompactRelativeTime(NOW - 3 * 86_400_000, "zh-CN", NOW)).toBe("3天前");
+  });
+
+  it("reuses static catalog index across activeKey and live attention switches without Date.parse or localeCompare", () => {
+    const sessions: ChatSummary[] = [
+      makeSession({
+        key: "websocket:general-1",
+        title: "General topic",
+        createdAt: minsAgo(2_000),
+        updatedAt: minsAgo(1_998),
+      }),
+      makeSession({
+        key: "websocket:p2",
+        title: "Project 2 topic",
+        updatedAt: minsAgo(120),
+        workspaceScope: { project_path: "/code/project-2", project_name: "project-2", access_mode: "restricted" },
+      }),
+      makeSession({
+        key: "websocket:p10",
+        title: "Project 10 topic",
+        updatedAt: minsAgo(120),
+        workspaceScope: { project_path: "/code/project-10", project_name: "project-10", access_mode: "restricted" },
+      }),
+    ];
+    const staticOpts = {
+      pinnedKeys: [],
+      archivedKeys: [],
+      titleOverrides: {},
+      projectNameOverrides: {},
+      automationCountsByKey: new Map<string, number>(),
+      paneGroups: {},
+      defaultWorkspacePath: "/workspace",
+      generalLabel: "Topics",
+      channelLabel: (platform: string) => platform,
+      fallbackTitle: "New chat",
+    };
+
+    const index = buildSessionCatalogIndex(sessions, staticOpts);
+    const catalogMapRef = index.byKey;
+    const dateParseSpy = vi.spyOn(Date, "parse");
+    const localeCompareSpy = vi.spyOn(String.prototype, "localeCompare");
+
+    try {
+      for (const activeKey of [null, "websocket:general-1", "websocket:p2"]) {
+        const derived = deriveSessionIntelligence(index, {
+          runningChatIds: [],
+          updatedChatIds: ["general-1"],
+          recoveryChatIds: [],
+          activeKey,
+          nowMs: NOW,
+        });
+        expect(index.byKey).toBe(catalogMapRef);
+        expect(derived.projects.map((g) => g.project.name)).toEqual(
+          activeKey === "websocket:general-1"
+            ? ["project-2", "project-10", "Topics"]
+            : ["Topics", "project-2", "project-10"],
+        );
+        expect(derived.cleanupCandidates.map((s) => s.session.key)).toEqual(
+          activeKey === "websocket:general-1" ? ["websocket:general-1"] : [],
+        );
+      }
+      expect(dateParseSpy).not.toHaveBeenCalled();
+      expect(localeCompareSpy).not.toHaveBeenCalled();
+    } finally {
+      dateParseSpy.mockRestore();
+      localeCompareSpy.mockRestore();
+    }
+
+    // Full buildSessionIntelligence produces identical snapshots for any dynamic combination
+    const full = buildSessionIntelligence(sessions, {
+      ...staticOpts,
+      runningChatIds: [],
+      updatedChatIds: ["general-1"],
+      recoveryChatIds: ["p10"],
+      activeKey: null,
+      nowMs: NOW,
+    });
+    expect(deriveSessionIntelligence(index, {
+      runningChatIds: [],
+      updatedChatIds: ["general-1"],
+      recoveryChatIds: ["p10"],
+      activeKey: null,
+      nowMs: NOW,
+    })).toEqual(full);
   });
 });

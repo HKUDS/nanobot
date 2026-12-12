@@ -78,7 +78,11 @@ import { useReadingTypography } from "@/hooks/useReadingTypography";
 import { cn } from "@/lib/utils";
 import { hasAnyOverlayMounted } from "@/lib/dom-overlays";
 import { channelPlatformLabel } from "@/channel-plugins/registry";
-import { buildSessionIntelligence, type OverviewScope } from "@/lib/session-intelligence";
+import {
+  buildSessionCatalogIndex,
+  deriveSessionIntelligence,
+  type OverviewScope,
+} from "@/lib/session-intelligence";
 import { deriveTitle, displayTitle } from "@/lib/format";
 import { BrowserNotifications, useBrowserNotificationLifecycle } from "@/components/BrowserNotifications";
 import { switchModelPreset } from "@/lib/switch-model-preset";
@@ -2066,40 +2070,42 @@ function Shell({
   const visiblePins = useMemo(() => archivePins.filter((key) => !archivedPaneKeys.has(key)),
     [archivedPaneKeys, archivePins]);
 
-  const sessionIntelligence = useMemo(
-    () => buildSessionIntelligence(sidebarStateLoading ? [] : topicSessions, {
+  const sessionCatalogIndex = useMemo(
+    () => buildSessionCatalogIndex(sidebarStateLoading ? [] : topicSessions, {
       pinnedKeys: visiblePins,
       archivedKeys,
-      runningChatIds: runningChatIdList,
-      updatedChatIds: updatedChatIdList,
-      recoveryChatIds: recoveryChatIdList,
       titleOverrides: sidebarState.title_overrides,
       projectNameOverrides: sidebarState.project_name_overrides,
       automationCountsByKey,
       paneGroups,
-      activeKey: chatVisible ? activeKey : null,
       defaultWorkspacePath: workspaces?.default_scope.project_path ?? null,
       generalLabel: t("chat.groups.all", { defaultValue: "Topics" }),
-      channelLabel: platform => channelPlatformLabel(t, platform),
+      channelLabel: (platform) => channelPlatformLabel(t, platform),
       fallbackTitle: t("chat.newChat"),
     }),
     [
-      activeKey,
       archivedKeys,
       automationCountsByKey,
-      recoveryChatIdList,
-      runningChatIdList,
       paneGroups,
       sidebarState.project_name_overrides,
       sidebarState.title_overrides,
       sidebarStateLoading,
       t,
       topicSessions,
-      updatedChatIdList,
-      chatVisible,
       visiblePins,
       workspaces?.default_scope.project_path,
     ],
+  );
+
+  const effectiveActiveKey = chatVisible ? activeKey : null;
+  const sessionIntelligence = useMemo(
+    () => deriveSessionIntelligence(sessionCatalogIndex, {
+      runningChatIds: runningChatIdList,
+      updatedChatIds: updatedChatIdList,
+      recoveryChatIds: recoveryChatIdList,
+      activeKey: effectiveActiveKey,
+    }),
+    [effectiveActiveKey, recoveryChatIdList, runningChatIdList, sessionCatalogIndex, updatedChatIdList],
   );
 
   const temporaryDialogues = useMemo(() => temporarySessionList.map((session): TemporaryDialogue => ({
@@ -2107,7 +2113,7 @@ function Shell({
     attention: runningChatIds.has(session.chatId) ? "running" : "idle",
   })), [temporarySessionList, t, runningChatIds]);
   const activeDialogues = useActiveDialogues(client, {
-    catalog: sessionIntelligence.byKey, temporary: temporaryDialogues, feed: dialogueFeed,
+    catalog: sessionCatalogIndex.byKey, temporary: temporaryDialogues, feed: dialogueFeed,
     deleting: deletingKeys, archived: archivedPaneKeys, updatedChatIds, visible: visibleSessionKeys,
   });
 

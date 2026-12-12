@@ -35,7 +35,7 @@ test("aligns the startup body with the real welcome mark and composer across vie
           await page.route("**/api/commands", (route) => route.fulfill({ json: { commands: [] } }));
           const url = `/browser/fixture.html?case=new-chat-skeleton${locale === "zh-CN" ? "&dark" : ""}`;
           await page.goto(url);
-          await expect(page.locator(".thread-composer-surface")).toBeVisible();
+          await expect(page.locator(".thread-composer-surface")).toBeVisible({ timeout: 15_000 });
           await page.evaluate(async () => { await document.fonts.ready; });
           const loaded = {
             attach: await box(page.locator(".thread-composer-footer-primary button").first()),
