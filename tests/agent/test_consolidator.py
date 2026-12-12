@@ -529,9 +529,10 @@ class TestConsolidatorArchiveErrorHandling:
             "- [ephemeral] Next action: decode chunk"
         )
         first_call, second_call = mock_provider.chat_stream_with_retry.await_args_list
-        assert first_call.kwargs["reasoning_effort"] == "max"
-        assert second_call.kwargs["reasoning_effort"] == "max"
-        assert first_call.kwargs["tools"] == second_call.kwargs["tools"] == tools
+        for call in (first_call, second_call):
+            assert call.kwargs["provider_context"].session_id == "test:length-continue"
+            assert call.kwargs["reasoning_effort"] == "max"
+            assert call.kwargs["tools"] == tools
         assert second_call.kwargs["messages"][:len(first_call.kwargs["messages"])] == first_call.kwargs["messages"]
         assert second_call.kwargs["messages"][-2]["role"] == "assistant"
         assert second_call.kwargs["messages"][-1]["role"] == "user"
@@ -1405,11 +1406,12 @@ class TestCompactIdleSession:
         assert recovered == "Recovered archive summary."
         assert mock_provider.chat_stream_with_retry.await_count == 2
         first_call, recovery_call = mock_provider.chat_stream_with_retry.await_args_list
-        assert first_call.kwargs["tools"] == recovery_call.kwargs["tools"] == two_tools
-        assert first_call.kwargs["provider_context"] is None
-        assert recovery_call.kwargs["provider_context"] is None
-        assert "tool_choice" not in first_call.kwargs
-        assert "tool_choice" not in recovery_call.kwargs
+        for call in (first_call, recovery_call):
+            context = call.kwargs["provider_context"]
+            assert context.session_id == session.key
+            assert context.conversation_state is None
+            assert call.kwargs["tools"] == two_tools
+            assert "tool_choice" not in call.kwargs
         recovery_messages = recovery_call.kwargs["messages"]
         assert [m["role"] for m in recovery_messages[-3:]] == ["assistant", "tool", "tool"]
         assert [m["tool_call_id"] for m in recovery_messages[-2:]] == ["call-1", "call-2"]

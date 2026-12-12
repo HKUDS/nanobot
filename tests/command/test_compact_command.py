@@ -280,6 +280,7 @@ async def test_same_archive_cut_and_replay_after_restart(tmp_path, trigger, adja
             await loop.process_direct("/compact" if trigger == "manual" else "continue", session_key=key)
         requests = loop.provider.chat_stream_with_retry.await_args_list
         assert len(requests) == (2 if trigger == "pressure" else 1)
+        assert requests[0].kwargs["provider_context"].session_id == key
         archive = requests[0].kwargs["messages"]
         assert "first checkpoint" in archive[0]["content"]
         assert [m["content"] for m in archive[1:-1]] == ["inspect"]

@@ -793,7 +793,6 @@ class MemoryArchiver:
 
         prompt_message = _archive_instruction(len(source_messages))
         prompt = prompt_message["content"]
-        provider_context = None
         state_controller: ProviderConversationStateController | None = None
         state_messages: list[dict[str, Any]] = []
         call_tools = request_tools
@@ -825,6 +824,9 @@ class MemoryArchiver:
             )
             if current_session is None and (provider_context is None or provider_context.conversation_state is None):
                 raise ArchiveError("Cannot resume provider state for the archive request")
+        else:
+            # Replaying the transcript still needs the original chat's cache routing key.
+            provider_context = ProviderCallContext(session_id=session_key)
         # A continuation appends to the previous archive input, not the original chat.
         previous: list[dict[str, Any]] = []
         reported = 0
