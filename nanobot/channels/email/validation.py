@@ -1,5 +1,6 @@
 import imaplib
 import smtplib
+import socket
 import ssl
 from contextlib import suppress
 from typing import Any
@@ -22,15 +23,145 @@ class _MailboxSelectionError(Exception):
     pass
 
 
-def _resolved_string(values: dict[str, Any], field: str) -> str:
+class _PinnedIMAP4(imaplib.IMAP4):
+    def __init__(self, host: str, port: int, *, connect_host: str, timeout: float) -> None:
+        self._connect_host = connect_host
+        super().__init__(host, port, timeout=timeout)
+
+    def _create_socket(self, timeout: float | None) -> socket.socket:
+        if timeout is not None and not timeout:
+            raise ValueError("Non-blocking socket (timeout=0) is not supported")
+        return socket.create_connection((self._connect_host, self.port), timeout)
+
+
+class _PinnedIMAP4SSL(imaplib.IMAP4_SSL):
+    def __init__(
+        self,
+        host: str,
+        port: int,
+        *,
+        connect_host: str,
+        ssl_context: ssl.SSLContext,
+        timeout: float,
+    ) -> None:
+        self._connect_host = connect_host
+        super().__init__(host, port, ssl_context=ssl_context, timeout=timeout)
+
+    def _create_socket(self, timeout: float | None) -> ssl.SSLSocket:
+        if timeout is not None and not timeout:
+            raise ValueError("Non-blocking socket (timeout=0) is not supported")
+        sock = socket.create_connection((self._connect_host, self.port), timeout)
+        try:
+            return self.ssl_context.wrap_socket(sock, server_hostname=self.host.strip("[]"))
+        except BaseException:
+            sock.close()
+            raise
+
+
+class _PinnedSMTP(smtplib.SMTP):
+    def __init__(self, host: str, port: int, *, connect_host: str, timeout: float) -> None:
+        self._connect_host = connect_host
+        super().__init__(host.strip("[]"), port, timeout=timeout)
+
+    def _get_socket(self, host: str, port: int, timeout: float | None) -> socket.socket:
+        if timeout is not None and not timeout:
+            raise ValueError("Non-blocking socket (timeout=0) is not supported")
+        return socket.create_connection((self._connect_host, port), timeout, self.source_address)
+
+
+class _PinnedSMTPSSL(smtplib.SMTP_SSL):
+    def __init__(
+        self,
+        host: str,
+        port: int,
+        *,
+        connect_host: str,
+        context: ssl.SSLContext,
+        timeout: float,
+    ) -> None:
+        self._connect_host = connect_host
+        self._tls_hostname = host.strip("[]")
+        super().__init__(self._tls_hostname, port, timeout=timeout, context=context)
+
+    def _get_socket(self, host: str, port: int, timeout: float | None) -> ssl.SSLSocket:
+        if timeout is not None and not timeout:
+            raise ValueError("Non-blocking socket (timeout=0) is not supported")
+        sock = socket.create_connection((self._connect_host, port), timeout, self.source_address)
+        try:
+            return self.context.wrap_socket(sock, server_hostname=self._tls_hostname)
+        except BaseException:
+            sock.close()
+            raise
+
+
+_SECRET_FIELDS = frozenset({"imapPassword", "smtpPassword"})
+
+
+def _resolve_field(
+    values: dict[str, Any],
+    context: ChannelValidationContext,
+    field: str,
+) -> tuple[str, bool]:
+    """Return ``(effective_value, is_unresolved_env)``.
+
+    Secret fields never expand ``${VAR}`` when submitted in a draft payload.
+    Non-secret fields only expand ``${VAR}`` when unchanged from persisted config.
+    """
+    raw = string_value(values.get(field))
+    if not raw:
+        return "", False
+    if field in context.submitted_fields:
+        if field in _SECRET_FIELDS or raw != string_value(context.saved_values.get(field)):
+            return raw, False
     from nanobot.config.loader import resolve_env_refs
 
-    return string_value(resolve_env_refs(string_value(values.get(field))))
+    resolved = string_value(resolve_env_refs(raw))
+    return resolved, not resolved
 
 
 def _bool_value(values: dict[str, Any], field: str, *, default: bool) -> bool:
     value = values.get(field)
     return default if value in (None, "") else truthy(value)
+
+
+def _port_value(values: dict[str, Any], field: str, default: int) -> int | None:
+    raw = values.get(field)
+    return default if raw in (None, "") else int_value(raw)
+
+
+def _without_retargeted_saved_passwords(
+    values: dict[str, Any],
+    context: ChannelValidationContext,
+) -> dict[str, Any]:
+    saved = context.saved_values
+    if not saved:
+        return values
+    effective = dict(values)
+
+    if (
+        "imapPassword" not in context.submitted_fields
+        and string_value(saved.get("imapPassword"))
+        and (
+            string_value(effective.get("imapHost")).lower() != string_value(saved.get("imapHost")).lower()
+            or _port_value(effective, "imapPort", 993) != _port_value(saved, "imapPort", 993)
+            or _bool_value(effective, "imapUseSsl", default=True) != _bool_value(saved, "imapUseSsl", default=True)
+        )
+    ):
+        effective["imapPassword"] = ""
+
+    if (
+        "smtpPassword" not in context.submitted_fields
+        and string_value(saved.get("smtpPassword"))
+        and (
+            string_value(effective.get("smtpHost")).lower() != string_value(saved.get("smtpHost")).lower()
+            or _port_value(effective, "smtpPort", 587) != _port_value(saved, "smtpPort", 587)
+            or _bool_value(effective, "smtpUseSsl", default=False) != _bool_value(saved, "smtpUseSsl", default=False)
+            or _bool_value(effective, "smtpUseTls", default=True) != _bool_value(saved, "smtpUseTls", default=True)
+        )
+    ):
+        effective["smtpPassword"] = ""
+
+    return effective
 
 
 def _imap_login(
@@ -41,11 +172,19 @@ def _imap_login(
     *,
     mailbox: str,
     use_ssl: bool,
+    connect_host: str | None = None,
 ) -> None:
+    target = connect_host or host
     client: Any = (
-        imaplib.IMAP4_SSL(host, port, timeout=_TIMEOUT_SECONDS)
+        _PinnedIMAP4SSL(
+            host,
+            port,
+            connect_host=target,
+            ssl_context=ssl.create_default_context(),
+            timeout=_TIMEOUT_SECONDS,
+        )
         if use_ssl
-        else imaplib.IMAP4(host, port, timeout=_TIMEOUT_SECONDS)
+        else _PinnedIMAP4(host, port, connect_host=target, timeout=_TIMEOUT_SECONDS)
     )
     try:
         client.login(username, password)
@@ -68,11 +207,19 @@ def _smtp_login(
     *,
     use_ssl: bool,
     use_tls: bool,
+    connect_host: str | None = None,
 ) -> None:
+    target = connect_host or host
     client = (
-        smtplib.SMTP_SSL(host, port, timeout=_TIMEOUT_SECONDS)
+        _PinnedSMTPSSL(
+            host,
+            port,
+            connect_host=target,
+            context=ssl.create_default_context(),
+            timeout=_TIMEOUT_SECONDS,
+        )
         if use_ssl
-        else smtplib.SMTP(host, port, timeout=_TIMEOUT_SECONDS)
+        else _PinnedSMTP(host, port, connect_host=target, timeout=_TIMEOUT_SECONDS)
     )
     with client:
         if use_tls and not use_ssl:
@@ -100,6 +247,7 @@ def validate(
 ) -> dict[str, Any]:
     from nanobot.channels.email.runtime import EmailConfig
 
+    values = _without_retargeted_saved_passwords(values, context)
     checks, missing = required_checks("email", values)
     if truthy(values.get("consentGranted")):
         checks.append(check("consent", "Mailbox consent", "pass", "Consent is enabled for this mailbox."))
@@ -151,14 +299,11 @@ def validate(
 
     for prefix, default_port in (("imap", 993), ("smtp", 587)):
         label = prefix.upper()
-        host = _resolved_string(values, f"{prefix}Host")
-        username = _resolved_string(values, f"{prefix}Username")
-        password = _resolved_string(values, f"{prefix}Password")
-        unresolved = any(
-            string_value(values.get(field)) and not _resolved_string(values, field)
-            for field in (f"{prefix}Host", f"{prefix}Username", f"{prefix}Password")
-        )
-        if unresolved:
+        raw_host = string_value(values.get(f"{prefix}Host"))
+        host, host_unresolved = _resolve_field(values, context, f"{prefix}Host")
+        username, username_unresolved = _resolve_field(values, context, f"{prefix}Username")
+        password, password_unresolved = _resolve_field(values, context, f"{prefix}Password")
+        if host_unresolved or username_unresolved or password_unresolved:
             checks.append(
                 check(
                     f"{prefix}_environment",
@@ -168,8 +313,7 @@ def validate(
                 )
             )
             continue
-        raw_port = values.get(f"{prefix}Port")
-        port = default_port if raw_port in (None, "") else int_value(raw_port)
+        port = _port_value(values, f"{prefix}Port", default_port)
         if not host:
             continue
         if port is None or port <= 0 or port > 65535:
@@ -187,11 +331,11 @@ def validate(
                 f"{prefix}_settings",
                 f"{label} settings",
                 "pass",
-                f"{host}:{port} is set.",
+                f"{raw_host}:{port} is set.",
             )
         )
         try:
-            probe_tcp(
+            pinned_ip = probe_tcp(
                 host,
                 port,
                 allow_loopback=context.allow_local_service_access,
@@ -205,12 +349,15 @@ def validate(
                 )
             )
         except Exception as exc:
+            detail = str(exc)
+            if raw_host != host and host:
+                detail = detail.replace(host, raw_host)
             checks.append(
                 check(
                     f"{prefix}_reachability",
                     f"{label} reachability",
                     "warn",
-                    f"Could not verify network reachability now: {exc}",
+                    f"Could not verify network reachability now: {detail}",
                 )
             )
             continue
@@ -218,14 +365,17 @@ def validate(
         if not username or not password:
             continue
         try:
+            connect_kwargs = {"connect_host": pinned_ip} if pinned_ip else {}
             if prefix == "imap":
+                mailbox, _ = _resolve_field(values, context, "imapMailbox")
                 _imap_login(
                     host,
                     port,
                     username,
                     password,
-                    mailbox=_resolved_string(values, "imapMailbox") or "INBOX",
+                    mailbox=mailbox or "INBOX",
                     use_ssl=_bool_value(values, "imapUseSsl", default=True),
+                    **connect_kwargs,
                 )
             else:
                 _smtp_login(
@@ -235,6 +385,7 @@ def validate(
                     password,
                     use_ssl=_bool_value(values, "smtpUseSsl", default=False),
                     use_tls=_bool_value(values, "smtpUseTls", default=True),
+                    **connect_kwargs,
                 )
             checks.append(
                 check(
@@ -250,9 +401,9 @@ def validate(
 
     identity = {
         "account": (
-            _resolved_string(values, "fromAddress")
-            or _resolved_string(values, "imapUsername")
-            or _resolved_string(values, "smtpUsername")
+            string_value(values.get("fromAddress"))
+            or string_value(values.get("imapUsername"))
+            or string_value(values.get("smtpUsername"))
         )
     }
     return status_from_checks("email", checks, missing, identity=identity)

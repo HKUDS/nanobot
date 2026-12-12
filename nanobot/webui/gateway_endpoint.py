@@ -4,6 +4,7 @@ import hmac
 from collections.abc import Callable
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 from websockets.asyncio.server import ServerConnection
 from websockets.http11 import Request as WsRequest
@@ -11,15 +12,61 @@ from websockets.http11 import Request as WsRequest
 from nanobot.runtime_admission import RuntimeMaintenanceError
 from nanobot.webui.gateway_tokens import GatewayTokenStore
 from nanobot.webui.http_utils import (
+    all_forwarded_values_are_loopback,
+    header_values,
+    is_localhost,
+    is_loopback_host,
     is_trusted_proxy_authenticated_request,
     normalize_config_path,
     parse_request_path,
     query_first,
+    safe_host_header,
 )
 from nanobot.webui.ws_http import GatewayHTTPHandler
 
 if TYPE_CHECKING:
     from nanobot.channels.websocket.runtime import WebSocketConfig
+
+_ParsedOrigin = tuple[str, str, int]
+
+
+def _parse_origin_value(raw: str) -> _ParsedOrigin | None:
+    """Parse one HTTP Origin value into (scheme, host, port) or None if invalid."""
+    value = raw.strip()
+    if not value or value.lower() == "null" or any(ch.isspace() for ch in value):
+        return None
+    try:
+        parsed = urlsplit(value)
+        port = parsed.port
+    except ValueError:
+        return None
+    scheme = parsed.scheme.lower()
+    if scheme not in {"http", "https"} or not parsed.hostname:
+        return None
+    if parsed.username is not None or parsed.password is not None:
+        return None
+    if parsed.path or parsed.query or parsed.fragment:
+        return None
+    effective_port = port if port is not None else (443 if scheme == "https" else 80)
+    if effective_port <= 0:
+        return None
+    return (scheme, parsed.hostname.lower(), effective_port)
+
+
+def _extract_origin(headers: Any) -> tuple[bool, _ParsedOrigin | None]:
+    """Return (origin_header_present, parsed_origin).
+
+    Duplicate, empty, ``null``, or malformed Origin values return ``(True, None)``.
+    """
+    try:
+        values = header_values(headers, "Origin")
+    except Exception:
+        return (True, None)
+    if not values:
+        return (False, None)
+    if len(values) != 1:
+        return (True, None)
+    return (True, _parse_origin_value(values[0]))
 
 
 def is_websocket_upgrade(request: WsRequest) -> bool:
@@ -78,6 +125,62 @@ class WebUIGatewayEndpoint:
             return self.authorize_websocket_handshake(connection, query, request.headers)
         return await self._http.dispatch(connection, request)
 
+    def _expected_gateway_origin(self, headers: Any) -> _ParsedOrigin | None:
+        if self._config.public_ws_url:
+            try:
+                parsed = urlsplit(self._config.public_ws_url)
+                port = parsed.port
+            except ValueError:
+                return None
+            scheme = {"wss": "https", "ws": "http", "https": "https", "http": "http"}.get(
+                parsed.scheme.lower(),
+            )
+            if not scheme or not parsed.hostname:
+                return None
+            effective_port = port if port is not None else (443 if scheme == "https" else 80)
+            if effective_port <= 0:
+                return None
+            return (scheme, parsed.hostname.lower(), effective_port)
+
+        try:
+            hosts = header_values(headers, "Host")
+            proto_values = header_values(headers, "X-Forwarded-Proto")
+        except Exception:
+            return None
+        if len(hosts) != 1:
+            return None
+        host = safe_host_header(hosts[0])
+        if not host:
+            return None
+        proto_tokens = [
+            token.strip().lower()
+            for raw in proto_values
+            for token in raw.split(",")
+            if token.strip()
+        ]
+        if any(token not in {"http", "https", "ws", "wss"} for token in proto_tokens):
+            return None
+        proto = proto_tokens[0] if proto_tokens else ""
+        secure = proto in {"https", "wss"} or bool(self._config.ssl_certfile.strip())
+        scheme = "https" if secure else "http"
+        return _parse_origin_value(f"{scheme}://{host}")
+
+    def _is_loopback_origin_allowed(
+        self,
+        connection: ServerConnection,
+        headers: Any,
+        origin_host: str,
+    ) -> bool:
+        if not is_loopback_host(origin_host) or not is_localhost(connection):
+            return False
+        try:
+            hosts = header_values(headers, "Host")
+        except Exception:
+            return False
+        if len(hosts) > 1 or (len(hosts) == 1 and not is_loopback_host(hosts[0])):
+            return False
+        return all_forwarded_values_are_loopback(headers)
+
     def authorize_websocket_handshake(
         self,
         connection: ServerConnection,
@@ -85,7 +188,16 @@ class WebUIGatewayEndpoint:
         headers: Any = None,
     ) -> Any:
         """Authorize a WebSocket upgrade and remember trusted WebUI connections."""
-        if is_trusted_proxy_authenticated_request(connection, headers or {}, self._config):
+        hdrs: Any = headers if headers is not None else {}
+        origin_present, origin = _extract_origin(hdrs)
+        if origin_present and origin is None:
+            return connection.respond(403, "Forbidden")
+
+        if is_trusted_proxy_authenticated_request(connection, hdrs, self._config):
+            if origin is not None:
+                expected = self._expected_gateway_origin(hdrs)
+                if expected is None or origin != expected:
+                    return connection.respond(403, "Forbidden")
             self.webui_connections.add(connection)
             return None
 
@@ -103,8 +215,11 @@ class WebUIGatewayEndpoint:
                 return None
             return connection.respond(401, "Unauthorized")
 
-        if supplied:
-            self.consume_issued_token(connection, supplied)
+        if supplied and self.consume_issued_token(connection, supplied):
+            return None
+
+        if origin is not None and not self._is_loopback_origin_allowed(connection, hdrs, origin[1]):
+            return connection.respond(403, "Forbidden")
         return None
 
     def consume_issued_token(self, connection: ServerConnection, token: str) -> bool:

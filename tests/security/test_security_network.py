@@ -250,6 +250,73 @@ def test_pin_resolved_url_dns_prevents_rebind_and_preserves_other_hosts() -> Non
         assert infos == expected, host
 
 
+def test_pin_resolved_url_dns_overlapping_out_of_order_preserves_pins_and_restores() -> None:
+    import threading
+
+    def fallback_resolver(hostname, port, family=0, type_=0, proto=0, flags=0):
+        return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("198.51.100.99", port or 0))]
+
+    with patch("nanobot.security.network.socket.getaddrinfo", side_effect=fallback_resolver) as original:
+        # 1. Out-of-order overlapping contexts for distinct hosts: A enters, B enters, A exits, B exits
+        ctx_a = pin_resolved_url_dns("https://alpha.example/v1", ("93.184.216.10",))
+        ctx_b = pin_resolved_url_dns("https://beta.example/v1", ("93.184.216.20",))
+        ctx_a.__enter__()
+        ctx_b.__enter__()
+        assert socket.getaddrinfo("alpha.example", 443)[0][4][0] == "93.184.216.10"
+        assert socket.getaddrinfo("beta.example", 443)[0][4][0] == "93.184.216.20"
+
+        ctx_a.__exit__(None, None, None)
+        # B must remain pinned after A exits out of LIFO order; A now delegates to original
+        assert socket.getaddrinfo("beta.example", 443)[0][4][0] == "93.184.216.20"
+        assert socket.getaddrinfo("alpha.example", 443)[0][4][0] == "198.51.100.99"
+
+        ctx_b.__exit__(None, None, None)
+        assert socket.getaddrinfo is original
+
+        # 2. Out-of-order overlapping contexts for the SAME host across concurrent threads
+        a_entered = threading.Event()
+        b_entered = threading.Event()
+        a_exited = threading.Event()
+        b_observed_after_a_exit: list[str] = []
+        errors: list[BaseException] = []
+
+        def worker_a() -> None:
+            try:
+                with pin_resolved_url_dns("https://shared.example/a", ("93.184.216.31",)):
+                    a_entered.set()
+                    assert b_entered.wait(timeout=5.0)
+                a_exited.set()
+            except BaseException as exc:  # pragma: no cover
+                errors.append(exc)
+
+        def worker_b() -> None:
+            try:
+                assert a_entered.wait(timeout=5.0)
+                with pin_resolved_url_dns("https://shared.example/b", ("93.184.216.32",)):
+                    b_entered.set()
+                    assert a_exited.wait(timeout=5.0)
+                    infos = socket.getaddrinfo("shared.example", 443, socket.AF_INET, socket.SOCK_STREAM)
+                    b_observed_after_a_exit.append(infos[0][4][0])
+            except BaseException as exc:  # pragma: no cover
+                errors.append(exc)
+
+        ta = threading.Thread(target=worker_a)
+        tb = threading.Thread(target=worker_b)
+        ta.start()
+        tb.start()
+        ta.join(timeout=5.0)
+        tb.join(timeout=5.0)
+        assert not errors
+        assert b_observed_after_a_exit == ["93.184.216.32"]
+        assert socket.getaddrinfo is original
+
+        # 3. Captured getaddrinfo reference (e.g. submitted to asyncio executor) still delegates after exit
+        with pin_resolved_url_dns("https://captured.example/v1", ("93.184.216.40",)):
+            captured = socket.getaddrinfo
+        assert socket.getaddrinfo is original
+        assert captured("other.example", 443)[0][4][0] == "198.51.100.99"
+
+
 @pytest.mark.asyncio
 async def test_pinned_dns_httpx_does_not_connect_to_rebound_loopback(monkeypatch):
     public_ip = "93.184.216.34"

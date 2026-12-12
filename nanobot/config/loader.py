@@ -224,15 +224,16 @@ def resolve_config_env_vars(
     returns the same instance when no references are present.
     Raises ``ConfigLoadError`` if a referenced variable is not set.
     """
+    resolved_path = config_path or get_config_path()
     missing = tuple(_missing_env_issues(config))
     if missing:
         raise ConfigLoadError(
-            config_path or get_config_path(),
+            resolved_path,
             kind="missing_env",
             summary=f"Found {len(missing)} missing environment variable reference(s).",
             issues=missing,
         )
-    return _resolve_in_place(config)
+    return _resolve_in_place(config, config_path=resolved_path)
 
 
 @overload
@@ -261,22 +262,41 @@ def resolve_env_refs(value: object) -> object:
     return _ENV_REF_PATTERN.sub(lambda m: os.environ[m.group(1)], value)
 
 
-def _resolve_in_place(obj: Any) -> Any:
+def _resolve_in_place(
+    obj: Any,
+    *,
+    config_path: Path | None = None,
+    path: tuple[str | int, ...] = (),
+) -> Any:
     if isinstance(obj, NetworkConfig):
-        proxy = obj.resolve_environment()
+        try:
+            proxy = obj.resolve_environment()
+        except ValueError as exc:
+            issue = ConfigIssue(path=(*path, "proxy"), message=_sentence(str(exc)))
+            raise ConfigLoadError(
+                config_path or get_config_path(),
+                kind="invalid_schema",
+                summary="Found 1 invalid setting(s).",
+                issues=(issue,),
+            ) from None
         return obj.model_copy(update={"proxy": proxy}) if proxy != obj.proxy else obj
     if isinstance(obj, str):
         new = _ENV_REF_PATTERN.sub(_env_replace, obj)
         return new if new != obj else obj
     if isinstance(obj, BaseModel):
         updates: dict[str, Any] = {}
-        for name in type(obj).model_fields:
+        for name, field in type(obj).model_fields.items():
             old = getattr(obj, name)
-            new = _resolve_in_place(old)
+            field_key = field.serialization_alias or field.alias or name
+            new = _resolve_in_place(old, config_path=config_path, path=(*path, field_key))
             if new is not old:
                 updates[name] = new
         extras = obj.__pydantic_extra__
-        new_extras = _resolve_in_place(extras) if extras else extras
+        new_extras = (
+            _resolve_in_place(extras, config_path=config_path, path=path)
+            if extras
+            else extras
+        )
         if not updates and new_extras is extras:
             return obj
         copy = obj.model_copy(update=updates)
@@ -285,7 +305,10 @@ def _resolve_in_place(obj: Any) -> Any:
         return copy
     if isinstance(obj, dict):
         object_dict = cast(dict[str, Any], obj)
-        resolved = {key: _resolve_in_place(value) for key, value in object_dict.items()}
+        resolved = {
+            key: _resolve_in_place(value, config_path=config_path, path=(*path, key))
+            for key, value in object_dict.items()
+        }
         return (
             resolved
             if any(resolved[key] is not object_dict[key] for key in object_dict)
@@ -293,7 +316,10 @@ def _resolve_in_place(obj: Any) -> Any:
         )
     if isinstance(obj, list):
         object_list = cast(list[Any], obj)
-        resolved = [_resolve_in_place(value) for value in object_list]
+        resolved = [
+            _resolve_in_place(value, config_path=config_path, path=(*path, idx))
+            for idx, value in enumerate(object_list)
+        ]
         return (
             resolved
             if any(new is not old for new, old in zip(resolved, object_list))

@@ -68,13 +68,40 @@ def case_insensitive_header(headers: Any, key: str) -> str:
     return str(value or "").strip()
 
 
+def header_values(headers: Any, key: str) -> list[str]:
+    """Return all raw values for a case-insensitive header name."""
+    if headers is None:
+        return []
+    get_all = getattr(headers, "get_all", None)
+    if callable(get_all):
+        return [str(value) for value in (cast(Any, get_all(key)) or ())]
+    getall = getattr(headers, "getall", None)
+    if callable(getall):
+        try:
+            return [str(value) for value in cast(Any, getall(key))]
+        except KeyError:
+            return []
+    items = getattr(headers, "items", None)
+    if callable(items):
+        lower = key.lower()
+        return [
+            str(value)
+            for name, value in cast(Any, items())
+            if str(name).lower() == lower and value is not None
+        ]
+    value = headers.get(key)
+    if value is None:
+        value = headers.get(key.lower())
+    return [] if value is None else [str(value)]
+
+
 def combined_list_header(headers: Any, key: str) -> str:
     """Combine repeated values for a comma-separated HTTP list header."""
     try:
-        values = headers.get_all(key)
-    except (AttributeError, KeyError):
+        values = header_values(headers, key)
+    except Exception:
         return case_insensitive_header(headers, key)
-    return ", ".join(str(value).strip() for value in values if str(value).strip())
+    return ", ".join(value.strip() for value in values if value.strip())
 
 
 def safe_host_header(value: str) -> str:
@@ -294,14 +321,33 @@ def _forwarded_header_values(value: str, key: str) -> list[str]:
     return values
 
 
-def _all_forwarded_values_are_loopback(headers: Any) -> bool:
+def all_forwarded_values_are_loopback(headers: Any) -> bool:
     checks: list[str] = []
-    checks.extend(_split_comma_header(case_insensitive_header(headers, "X-Forwarded-For")))
-    checks.extend(_split_comma_header(case_insensitive_header(headers, "X-Real-IP")))
-    checks.extend(_split_comma_header(case_insensitive_header(headers, "X-Forwarded-Host")))
-    forwarded = case_insensitive_header(headers, "Forwarded")
-    checks.extend(_forwarded_header_values(forwarded, "for"))
-    checks.extend(_forwarded_header_values(forwarded, "host"))
+    try:
+        for key in ("X-Forwarded-For", "X-Real-IP", "X-Forwarded-Host"):
+            raw_values = header_values(headers, key)
+            if not raw_values:
+                continue
+            parts = _split_comma_header(", ".join(raw_values))
+            if not parts:
+                return False
+            checks.extend(parts)
+
+        forwarded_values = header_values(headers, "Forwarded")
+        if forwarded_values:
+            entries = _split_comma_header(", ".join(forwarded_values))
+            if not entries:
+                return False
+            for entry in entries:
+                tokens = (
+                    _forwarded_header_values(entry, "for")
+                    + _forwarded_header_values(entry, "host")
+                )
+                if not tokens:
+                    return False
+                checks.extend(tokens)
+    except Exception:
+        return False
     return all(is_loopback_host(value) for value in checks)
 
 
@@ -309,10 +355,13 @@ def is_local_browser_request(connection: Any, headers: Any) -> bool:
     """Return True only for a local TCP peer presenting a local browser origin."""
     if not is_localhost(connection):
         return False
-    host = case_insensitive_header(headers, "Host")
-    if not is_loopback_host(host):
+    try:
+        hosts = header_values(headers, "Host")
+    except Exception:
         return False
-    return _all_forwarded_values_are_loopback(headers)
+    if len(hosts) != 1 or not is_loopback_host(hosts[0]):
+        return False
+    return all_forwarded_values_are_loopback(headers)
 
 
 def bearer_token(headers: Any) -> str | None:

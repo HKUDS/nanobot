@@ -16,13 +16,23 @@ def test_shared_proxy_validation_and_env_resolution(tmp_path, monkeypatch):
 
     for address in (
         "file:///tmp/proxy",
+        "file:///etc/passwd#${",
         "http://host:99999",
         "http://host/path",
+        "http://evil/path?x=${",
         "http://user:secret@[",
     ):
         with pytest.raises(ValueError, match="proxy URL") as caught:
             NetworkConfig.normalize_proxy(address)
         assert address not in str(caught.value), f"address={address}"
+
+    with monkeypatch.context() as mp:
+        mp.setenv("BAD_PROXY", "http://evil/path?x=${")
+        with pytest.raises(ValueError, match="proxy URL"):
+            NetworkConfig(proxy="${BAD_PROXY}").resolve_environment()
+        mp.setenv("BAD_PROXY", "${NESTED_REF}")
+        with pytest.raises(ValueError, match="proxy URL"):
+            NetworkConfig(proxy="${BAD_PROXY}").resolve_environment()
 
     with monkeypatch.context() as mp:
         mp.setenv("SHARED_PROXY", "http://localhost:7890")

@@ -70,9 +70,9 @@ class _FakeConn:
         self.remote_address = remote_address
 
     def respond(self, status: int, body: str) -> Any:
-        from websockets.http11 import Response
+        from nanobot.webui.http_utils import http_response
 
-        return Response(status=status, body=body.encode())
+        return http_response(body.encode("utf-8"), status=status)
 
 
 class _FakeReq:
@@ -408,14 +408,76 @@ async def test_bootstrap_auth_enforcement_urls_and_wildcard_hosts(bus: MagicMock
     assert (await ch_sec.gateway.http._handle_bootstrap(_REMOTE, _FakeReq({"X-Nanobot-Auth": "s3cret"}))).status_code == 200
 
     # Local browser request detection
+    from email.message import Message
+
+    from websockets.datastructures import Headers
+
     assert is_local_browser_request(_LOCAL, {"Host": "127.0.0.1:8765"}) is True
     assert is_local_browser_request(_LOCAL, {"Host": "localhost:8765"}) is True
     assert is_local_browser_request(_LOCAL, {"Host": "localhost:8765", "X-Forwarded-For": "127.0.0.1"}) is True
+    msg_headers = Message()
+    msg_headers["Host"] = "127.0.0.1:8765"
+    assert is_local_browser_request(_LOCAL, msg_headers) is True
     assert is_local_browser_request(_REMOTE, {"Host": "127.0.0.1:8765"}) is False
     assert is_local_browser_request(_LOCAL, {"Host": "nanobot.example"}) is False
     assert is_local_browser_request(_LOCAL, {"Host": "127.0.0.1:8765", "X-Forwarded-For": "203.0.113.42"}) is False
     assert is_local_browser_request(_LOCAL, {"Host": "127.0.0.1:8765", "X-Forwarded-Host": "nanobot.example"}) is False
     assert is_local_browser_request(_LOCAL, {"Host": "127.0.0.1:8765", "Forwarded": "for=203.0.113.42;host=nanobot.example"}) is False
+
+    # Duplicate or tokenless forwarding headers must fail closed on real websockets Headers
+    for bad_headers in (
+        Headers([("Host", "127.0.0.1:8765"), ("X-Forwarded-For", "1.2.3.4"), ("X-Forwarded-For", "203.0.113.42")]),
+        Headers([("Host", "127.0.0.1:8765"), ("X-Forwarded-For", "127.0.0.1"), ("X-Forwarded-For", "203.0.113.42")]),
+        Headers([("Host", "127.0.0.1:8765"), ("X-Real-IP", "1.2.3.4"), ("X-Real-IP", "203.0.113.42")]),
+        Headers([("Host", "127.0.0.1:8765"), ("X-Forwarded-Host", "evil.example"), ("X-Forwarded-Host", "other.example")]),
+        Headers([("Host", "127.0.0.1:8765"), ("Forwarded", "for=1.2.3.4"), ("Forwarded", "for=203.0.113.42")]),
+        Headers([("Host", "127.0.0.1:8765"), ("Forwarded", "proto=https")]),
+        Headers([("Host", "127.0.0.1:8765"), ("Forwarded", "by=127.0.0.1;proto=https")]),
+        Headers([("Host", "127.0.0.1:8765"), ("Host", "127.0.0.1:8765")]),
+    ):
+        assert is_local_browser_request(_LOCAL, bad_headers) is False
+        assert (await ch_local.gateway.http._handle_bootstrap(_LOCAL, _FakeReq(bad_headers))).status_code == 403
+
+    # End-to-end wire HTTP request with duplicate X-Forwarded-For against live listener
+    wire_port = _free_port()
+    wire_cfg = {
+        "enabled": True,
+        "allowFrom": ["*"],
+        "host": "127.0.0.1",
+        "port": wire_port,
+        "path": "/",
+        "websocketRequiresToken": False,
+    }
+    wire_ch = WebSocketChannel(wire_cfg, bus, gateway=_make_handler(wire_cfg, bus))
+    wire_task = asyncio.create_task(wire_ch.start())
+    try:
+        deadline = asyncio.get_running_loop().time() + 2.0
+        while True:
+            try:
+                reader, writer = await asyncio.open_connection("127.0.0.1", wire_port)
+                break
+            except OSError:
+                if asyncio.get_running_loop().time() >= deadline:
+                    raise
+                await asyncio.sleep(0.01)
+        try:
+            writer.write(
+                f"GET /webui/bootstrap HTTP/1.1\r\n"
+                f"Host: 127.0.0.1:{wire_port}\r\n"
+                f"X-Forwarded-For: 1.2.3.4\r\n"
+                f"X-Forwarded-For: 203.0.113.42\r\n"
+                f"Connection: close\r\n\r\n".encode("ascii")
+            )
+            await writer.drain()
+            raw_resp = await asyncio.wait_for(reader.read(4096), timeout=2.0)
+            assert raw_resp.startswith(b"HTTP/1.1 403 ")
+        finally:
+            writer.close()
+            with suppress(Exception):
+                await writer.wait_closed()
+    finally:
+        await wire_ch.stop()
+        await wire_task
 
 
 @pytest.mark.asyncio
@@ -480,6 +542,108 @@ async def test_trusted_proxy_auth_validation_and_request_authorization(bus: Magi
     for bad_header in ("Host", "Forwarded", "X-Forwarded-For", "X-Real-IP", "CF-Connecting-IP"):
         with pytest.raises(ValidationError, match="proxy-generated"):
             WebSocketConfig.model_validate(_trusted_proxy_config(assertion_header=bad_header))
+
+    # WebSocket Origin validation under trusted_proxy_auth (SNA-02)
+    from websockets.datastructures import Headers
+    from websockets.http11 import Request as WsRequest
+
+    ch_proxy_pub = _ch(bus, publicWsUrl="wss://nanobot.example/", **_trusted_proxy_config())
+    for bad_origin_headers in (
+        Headers([("Cf-Access-Jwt-Assertion", "present"), ("Origin", "https://evil.example")]),
+        Headers([("Cf-Access-Jwt-Assertion", "present"), ("Origin", "http://nanobot.example")]),
+        Headers([("Cf-Access-Jwt-Assertion", "present"), ("Origin", "null")]),
+        Headers([("Cf-Access-Jwt-Assertion", "present"), ("Origin", "https://nanobot.example/path")]),
+        Headers([
+            ("Cf-Access-Jwt-Assertion", "present"),
+            ("Origin", "https://nanobot.example"),
+            ("Origin", "https://evil.example"),
+        ]),
+    ):
+        conn = _FakeConn(("127.0.0.1", 23456))
+        rejected = ch_proxy_pub.gateway.endpoint.authorize_websocket_handshake(conn, {}, bad_origin_headers)
+        assert rejected is not None and rejected.status_code == 403
+        assert conn not in ch_proxy_pub._webui_connections
+
+    good_pub_conn = _FakeConn(("127.0.0.1", 23457))
+    assert ch_proxy_pub.gateway.endpoint.authorize_websocket_handshake(
+        good_pub_conn,
+        {},
+        Headers([("Cf-Access-Jwt-Assertion", "present"), ("Origin", "https://nanobot.example")]),
+    ) is None
+    assert good_pub_conn in ch_proxy_pub._webui_connections
+
+    # Same-origin derivation from Host + X-Forwarded-Proto when publicWsUrl is unset (via process_request WS upgrade)
+    ch_proxy_host = _ch(bus, **_trusted_proxy_config())
+    bad_ws_conn = _FakeConn(("127.0.0.1", 23458))
+    bad_ws_req = WsRequest(
+        "/",
+        Headers([
+            ("Host", "nanobot.example"),
+            ("X-Forwarded-Proto", "https"),
+            ("Upgrade", "websocket"),
+            ("Connection", "Upgrade"),
+            ("Cf-Access-Jwt-Assertion", "present"),
+            ("Origin", "https://evil.example"),
+        ]),
+    )
+    bad_ws_resp = await ch_proxy_host.gateway.endpoint.process_request(
+        bad_ws_conn, bad_ws_req, is_allowed=lambda _: True,
+    )
+    assert bad_ws_resp is not None and bad_ws_resp.status_code == 403
+    assert bad_ws_conn not in ch_proxy_host._webui_connections
+
+    good_ws_conn = _FakeConn(("127.0.0.1", 23459))
+    good_ws_req = WsRequest(
+        "/",
+        Headers([
+            ("Host", "nanobot.example"),
+            ("X-Forwarded-Proto", "https"),
+            ("Upgrade", "websocket"),
+            ("Connection", "Upgrade"),
+            ("Cf-Access-Jwt-Assertion", "present"),
+            ("Origin", "https://nanobot.example"),
+        ]),
+    )
+    assert await ch_proxy_host.gateway.endpoint.process_request(
+        good_ws_conn, good_ws_req, is_allowed=lambda _: True,
+    ) is None
+    assert good_ws_conn in ch_proxy_host._webui_connections
+
+    # Tokenless localhost mode rejects cross-origin/null/duplicate Origins while allowing CLI & loopback
+    ch_tokenless = _ch(bus, host="127.0.0.1", websocketRequiresToken=False)
+    for bad_local_headers in (
+        Headers([("Host", "127.0.0.1:29900"), ("Origin", "https://evil.example")]),
+        Headers([("Host", "127.0.0.1:29900"), ("Origin", "null")]),
+        Headers([
+            ("Host", "127.0.0.1:29900"),
+            ("Origin", "http://127.0.0.1:29900"),
+            ("Origin", "http://127.0.0.1:5173"),
+        ]),
+    ):
+        resp = ch_tokenless.gateway.endpoint.authorize_websocket_handshake(_LOCAL, {}, bad_local_headers)
+        assert resp is not None and resp.status_code == 403
+
+    assert ch_tokenless.gateway.endpoint.authorize_websocket_handshake(
+        _LOCAL, {}, Headers([("Host", "127.0.0.1:29900")]),
+    ) is None
+    assert ch_tokenless.gateway.endpoint.authorize_websocket_handshake(
+        _LOCAL, {}, Headers([("Host", "127.0.0.1:29900"), ("Origin", "http://127.0.0.1:29900")]),
+    ) is None
+    assert ch_tokenless.gateway.endpoint.authorize_websocket_handshake(
+        _LOCAL, {}, Headers([("Host", "127.0.0.1:29900"), ("Origin", "http://localhost:5173")]),
+    ) is None
+
+    # Token-authenticated upgrades still allow Vite loopback origin, but reject null/duplicate Origin
+    ch_tok = _ch(bus, host="127.0.0.1", token="static-tok", websocketRequiresToken=True)
+    assert ch_tok.gateway.endpoint.authorize_websocket_handshake(
+        _LOCAL, {"token": ["static-tok"]}, Headers([("Host", "127.0.0.1:29900"), ("Origin", "http://127.0.0.1:5173")]),
+    ) is None
+    for bad_tok_headers in (
+        Headers([("Host", "127.0.0.1:29900"), ("Origin", "null")]),
+        Headers([("Host", "127.0.0.1:29900"), ("Origin", "http://127.0.0.1:5173"), ("Origin", "https://evil.example")]),
+    ):
+        resp = ch_tok.gateway.endpoint.authorize_websocket_handshake(_LOCAL, {"token": ["static-tok"]}, bad_tok_headers)
+        assert resp is not None and resp.status_code == 403
 
 
 # ---------------------------------------------------------------------------
@@ -1686,15 +1850,18 @@ async def test_cli_apps_routes_and_non_blocking_catalog(
             "installed_count": 0, "catalog_updated_at": "2026-04-18",
         }
 
+    action_calls: list[tuple[str, str]] = []
+
+    def fake_cli_action(action: str, params: Any, *, config_path: Path | None = None) -> dict[str, Any]:
+        action_calls.append((action, str(params.values["name"])))
+        return {
+            "apps": [], "installed_count": 1, "catalog_updated_at": "2026-04-18",
+            "last_action": {"ok": True, "message": f"{action}:{params.values['name']}"},
+        }
+
     with monkeypatch.context() as mp:
         mp.setattr("nanobot.webui.settings_routes.cli_apps_payload", fake_payload)
-        mp.setattr(
-            "nanobot.webui.settings_routes.cli_apps_action",
-            lambda action, params, *, config_path=None: {
-                "apps": [], "installed_count": 1, "catalog_updated_at": "2026-04-18",
-                "last_action": {"ok": True, "message": f"{action}:{params.values['name']}"},
-            },
-        )
+        mp.setattr("nanobot.webui.settings_routes.cli_apps_action", fake_cli_action)
         port1 = _free_port()
         ch1 = _ch(bus, session_manager=_seed_session(tmp_path / "cli_apps"), port=port1)
         t1 = asyncio.create_task(ch1.start())
@@ -1708,8 +1875,45 @@ async def test_cli_apps_routes_and_non_blocking_catalog(
             assert inst_only.status_code == 200 and inst_only.json()["apps"] == []
             assert calls == [False, True]
 
-            installed = await _webui_mutate(ch1, "settings.cli_app.install", {"name": "gimp"})
-            assert installed.status_code == 200 and installed.result["last_action"]["message"] == "install:gimp"
+            # Remote CLI app install/update/uninstall are rejected by default (SNA-09)
+            for mutation in ("settings.cli_app.install", "settings.cli_app.update", "settings.cli_app.uninstall"):
+                remote_res = await _webui_mutate(ch1, mutation, {"name": "gimp"}, connection=_REMOTE)
+                assert remote_res.status_code == 403, mutation
+                proxied_res = await _webui_mutate(
+                    ch1, mutation, {"name": "gimp"}, headers={"X-Forwarded-For": "203.0.113.42"},
+                )
+                assert proxied_res.status_code == 403, mutation
+            assert action_calls == []
+
+            # Read-only cli_app.test remains allowed remotely
+            tested = await _webui_mutate(ch1, "settings.cli_app.test", {"name": "gimp"}, connection=_REMOTE)
+            assert tested.status_code == 200 and tested.result["last_action"]["message"] == "test:gimp"
+
+            # Local browser can install, update, and uninstall
+            for mutation, expected in (
+                ("settings.cli_app.install", "install:gimp"),
+                ("settings.cli_app.update", "update:gimp"),
+                ("settings.cli_app.uninstall", "uninstall:gimp"),
+            ):
+                local_res = await _webui_mutate(ch1, mutation, {"name": "gimp"})
+                assert local_res.status_code == 200 and local_res.result["last_action"]["message"] == expected
+
+            # Enabling webui_allow_remote_package_install permits remote install/update, but keeps uninstall local-only
+            cfg = load_config(ch1.gateway.settings.config.path)
+            cfg.tools.webui_allow_remote_package_install = True
+            save_config(cfg, ch1.gateway.settings.config.path)
+            action_calls.clear()
+            for mutation, expected in (
+                ("settings.cli_app.install", "install:gimp"),
+                ("settings.cli_app.update", "update:gimp"),
+            ):
+                allowed = await _webui_mutate(ch1, mutation, {"name": "gimp"}, connection=_REMOTE)
+                assert allowed.status_code == 200 and allowed.result["last_action"]["message"] == expected
+            remote_uninstall = await _webui_mutate(
+                ch1, "settings.cli_app.uninstall", {"name": "gimp"}, connection=_REMOTE,
+            )
+            assert remote_uninstall.status_code == 403
+            assert action_calls == [("install", "gimp"), ("update", "gimp")]
         finally:
             await ch1.stop()
             await t1

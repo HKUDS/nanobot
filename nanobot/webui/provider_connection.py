@@ -10,6 +10,7 @@ import httpx
 
 from nanobot.config.schema import ProviderConfig
 from nanobot.providers.registry import ProviderSpec
+from nanobot.security.network import pin_resolved_url_dns, resolve_url_target
 
 
 def supports_connection_test(spec: ProviderSpec) -> bool:
@@ -90,6 +91,7 @@ def check_connection(
     draft: ProviderConfig,
     *,
     proxy: str | None,
+    allow_loopback: bool,
     http_get: Callable[..., httpx.Response],
 ) -> ConnectionCheck:
     """Never follow redirects, try other regions, or send a completion."""
@@ -111,11 +113,15 @@ def check_connection(
             request_headers.update(draft.extra_headers or {})
             if "host" in request_headers or (metadata and request_headers.get("Authorization") != f"Bearer {key}"):
                 return ConnectionCheck("invalid")
-            response = http_get(
-                target, headers=request_headers if draft.extra_headers else headers,
-                params=draft.extra_query, proxy=proxy,
-                trust_env=False, timeout=6.0, follow_redirects=False,
-            )
+            ok, _, ips = resolve_url_target(target, allow_loopback=allow_loopback, trust_remote_dns=bool(proxy))
+            if not ok:
+                return ConnectionCheck("invalid")
+            with pin_resolved_url_dns(target, () if proxy else ips):
+                response = http_get(
+                    target, headers=request_headers if draft.extra_headers else headers,
+                    params=draft.extra_query, proxy=proxy,
+                    trust_env=False, timeout=6.0, follow_redirects=False,
+                )
             return _response_status(response, metadata=metadata)
 
         status = fetch(draft.api_key)

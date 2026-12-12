@@ -51,6 +51,7 @@ from nanobot.providers.registry import (
 from nanobot.providers.request_overrides import apply_request_overrides, isolate_request_overrides
 from nanobot.providers.routing import resolve_automatic_model_api, resolve_model_api
 from nanobot.runtime_admission import RuntimeAdmission
+from nanobot.security.network import pin_resolved_url_dns, resolve_url_target
 from nanobot.webui import provider_connection, request_settings
 from nanobot.webui.settings_contracts import (
     QueryParams,
@@ -184,14 +185,24 @@ def mask_secret_hint(secret: str | None) -> str | None:
     return f"{secret[:4]}••••{secret[-4:]}"
 
 
+class _UnresolvedEnvError(ValueError):
+    """Raised when a persisted setting contains an unset or empty ${VAR} reference."""
+
+
 def _resolve_env_placeholders(value: str | None) -> str | None:
     if not value:
         return None
-
-    def replace(match: re.Match[str]) -> str:
-        return os.environ.get(match.group(1), "")
-
-    resolved = _ENV_REF_RE.sub(replace, value).strip()
+    missing = tuple(
+        dict.fromkeys(
+            name for name in _ENV_REF_RE.findall(value) if name not in os.environ
+        )
+    )
+    if missing:
+        joined = ", ".join(missing)
+        label = "Environment variable" if len(missing) == 1 else "Environment variables"
+        verb = "is" if len(missing) == 1 else "are"
+        raise _UnresolvedEnvError(f"{label} {joined} {verb} not set.")
+    resolved = _ENV_REF_RE.sub(lambda match: os.environ[match.group(1)], value).strip()
     return resolved or None
 
 
@@ -638,7 +649,10 @@ def _extract_model_rows(
 
 
 def _resolved_provider_api_base(spec: ProviderSpec, raw_api_base: str | None) -> str:
-    return provider_connection.catalog_base(spec, _resolve_env_placeholders(raw_api_base))
+    resolved = _resolve_env_placeholders(raw_api_base)
+    if raw_api_base and not resolved:
+        raise _UnresolvedEnvError("Configured API base URL resolved to an empty value.")
+    return provider_connection.catalog_base(spec, resolved)
 
 
 def _probe_provider_models_http(
@@ -656,13 +670,31 @@ def _probe_provider_models_http(
 
     try:
         proxy = config.network.resolve_proxy(use_proxy)
-        response = http_get(
-            models_url,
-            headers=headers,
-            timeout=10.0,
-            follow_redirects=False,
-            **({"proxy": proxy, "trust_env": False} if proxy else {}),
-        )
+    except ValueError as exc:
+        return "error", [], f"{network_error_label}: {exc}"
+
+    ok, error, resolved_ips = resolve_url_target(
+        models_url,
+        allow_loopback=config.tools.webui_allow_local_service_access,
+        trust_remote_dns=bool(proxy),
+    )
+    if not ok:
+        return "error", [], f"{network_error_label}: {error}"
+
+    try:
+        request_kwargs: dict[str, Any] = {
+            "headers": headers,
+            "timeout": 10.0,
+            "follow_redirects": False,
+        }
+        if proxy:
+            request_kwargs.update(proxy=proxy, trust_env=False)
+            response = http_get(models_url, **request_kwargs)
+        elif resolved_ips:
+            with pin_resolved_url_dns(models_url, resolved_ips):
+                response = http_get(models_url, **request_kwargs)
+        else:
+            response = http_get(models_url, **request_kwargs)
         response.raise_for_status()
         return "ok", _extract_model_rows(response.json(), spec=spec), None
     except httpx.HTTPStatusError as exc:
@@ -674,8 +706,14 @@ def _probe_provider_models_http(
                 f"The provider rejected the configured credential (HTTP {status}).",
             )
         return "error", [], f"{http_error_label} with HTTP {status}."
-    except (httpx.HTTPError, ValueError) as exc:
-        return "error", [], f"{network_error_label}: {exc}"
+    except httpx.TimeoutException:
+        return "error", [], f"{network_error_label}: request timed out."
+    except httpx.ProxyError:
+        return "error", [], f"{network_error_label}: proxy connection failed."
+    except httpx.HTTPError:
+        return "error", [], f"{network_error_label}: network request failed."
+    except ValueError:
+        return "error", [], f"{network_error_label}: invalid response from provider."
 
 
 def provider_models_payload(
@@ -761,7 +799,10 @@ def provider_models_payload(
             "fetched_at": catalog.fetched_at,
         }
 
-    api_base = _resolved_provider_api_base(spec, provider_config.api_base)
+    try:
+        api_base = _resolved_provider_api_base(spec, provider_config.api_base)
+    except _UnresolvedEnvError as exc:
+        return {**base_payload, "status": "error", "message": str(exc)}
     if not api_base:
         return {
             **base_payload,
@@ -769,7 +810,10 @@ def provider_models_payload(
             "message": "Configure an API base URL to load models.",
         }
 
-    api_key = _resolve_env_placeholders(provider_config.api_key)
+    try:
+        api_key = _resolve_env_placeholders(provider_config.api_key)
+    except _UnresolvedEnvError as exc:
+        return {**base_payload, "status": "error", "message": str(exc)}
     if provider_requires_api_key(spec) and not api_key:
         return {
             **base_payload,
@@ -879,21 +923,25 @@ def provider_connection_test_payload(
         return {**base_payload, "status": "error", "verification": "invalid"}
     if _reuses_endpoint_credentials(spec, saved, draft, updates, testing=True):
         return {**base_payload, "status": "error", "verification": "reenter"}
-    explicit_base = bool(draft.api_base)
     try:
-        draft = resolve_config_env_vars(draft)
+        base = _resolved_provider_api_base(spec, draft.api_base)
+        # Resolve saved credentials only; a key supplied by the client is literal.
+        api_key = updates.get("api_key") or _resolve_env_placeholders(draft.api_key)
+        draft = resolve_config_env_vars(draft.model_copy(update={"api_key": None, "api_base": None}))
+        draft.api_key = api_key
+    except _UnresolvedEnvError as exc:
+        return {**base_payload, "status": "error", "verification": "invalid", "message": str(exc)}
     except ValueError:
         return {**base_payload, "status": "error", "verification": "invalid"}
-    if explicit_base and not draft.api_base:
-        return {**base_payload, "status": "error", "verification": "invalid"}
-    base = provider_connection.catalog_base(spec, draft.api_base)
     if not base:
         return {**base_payload, "status": "missing_api_base", "message": "Configure an API base URL."}
     if provider_requires_api_key(spec) and not draft.api_key:
         return {**base_payload, "status": "not_configured", "message": "Enter an API key."}
     if spec.backend == "azure_openai" and not draft.api_key:
         return {**base_payload, "status": "unsupported", "verification": "unsupported"}
-    check = provider_connection.check_connection(spec, base, draft, proxy=proxy, http_get=http_get)
+    check = provider_connection.check_connection(
+        spec, base, draft, proxy=proxy, allow_loopback=config.tools.webui_allow_local_service_access, http_get=http_get,
+    )
     if check.result in {"verified", "reachable"}:
         return {
             **base_payload,

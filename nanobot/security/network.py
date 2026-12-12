@@ -4,6 +4,7 @@ import asyncio
 import ipaddress
 import re
 import socket
+import threading
 from contextlib import contextmanager, suppress
 from typing import Any, cast
 from urllib.parse import urlparse
@@ -246,14 +247,45 @@ def _no_proxy_mount_pattern(hostname: str) -> str | None:
     return f"all://*{hostname}"
 
 
+_DNS_PIN_LOCK = threading.Lock()
+_ACTIVE_DNS_PINS: dict[str, list[tuple[int, tuple[str, ...]]]] = {}
+_dns_pin_seq = 0
+_original_getaddrinfo: Any = None
+
+
+def _pinned_getaddrinfo(
+    host: Any,
+    port: Any,
+    family: int = 0,
+    type: int = 0,
+    proto: int = 0,
+    flags: int = 0,
+) -> list[Any]:
+    normalized_host = host.decode("ascii") if isinstance(host, bytes) else str(host)
+    key = normalized_host.rstrip(".").lower()
+    with _DNS_PIN_LOCK:
+        entries = _ACTIVE_DNS_PINS.get(key)
+        resolved_ips = entries[-1][1] if entries else None
+        original = _original_getaddrinfo if _original_getaddrinfo is not None else socket.getaddrinfo
+    if resolved_ips is None:
+        if original is None or original is _pinned_getaddrinfo:
+            raise RuntimeError("Original socket.getaddrinfo is unavailable")
+        return cast(list[Any], original(host, port, family, type, proto, flags))
+    infos: list[Any] = []
+    for ip in resolved_ips:
+        addr = ipaddress.ip_address(ip)
+        addr_family = socket.AF_INET6 if addr.version == 6 else socket.AF_INET
+        if family not in (0, socket.AF_UNSPEC, addr_family):
+            continue
+        sockaddr = (ip, port or 0, 0, 0) if addr_family == socket.AF_INET6 else (ip, port or 0)
+        infos.append((addr_family, type or socket.SOCK_STREAM, proto, "", sockaddr))
+    return infos
+
+
 @contextmanager
 def pin_resolved_url_dns(url: str, resolved_ips: tuple[str, ...]):
-    """Pin DNS lookups for the URL hostname to previously validated IPs.
-
-    This temporarily overrides process-global resolver state. Do not use it
-    directly across awaits unless the caller serializes access; prefer
-    PinnedDNSAsyncTransport for HTTP requests.
-    """
+    """Pin DNS lookups for the URL hostname to previously validated IPs."""
+    global _dns_pin_seq, _original_getaddrinfo
     try:
         hostname = urlparse(url).hostname
     except Exception:
@@ -263,34 +295,28 @@ def pin_resolved_url_dns(url: str, resolved_ips: tuple[str, ...]):
         return
 
     pinned_host = hostname.rstrip(".").lower()
-    original_getaddrinfo = socket.getaddrinfo
-
-    def _getaddrinfo(
-        host: Any,
-        port: Any,
-        family: int = 0,
-        type: int = 0,
-        proto: int = 0,
-        flags: int = 0,
-    ) -> list[Any]:
-        normalized_host = host.decode("ascii") if isinstance(host, bytes) else str(host)
-        if normalized_host.rstrip(".").lower() != pinned_host:
-            return original_getaddrinfo(host, port, family, type, proto, flags)
-        infos: list[Any] = []
-        for ip in resolved_ips:
-            addr = ipaddress.ip_address(ip)
-            addr_family = socket.AF_INET6 if addr.version == 6 else socket.AF_INET
-            if family not in (0, socket.AF_UNSPEC, addr_family):
-                continue
-            sockaddr = (ip, port or 0, 0, 0) if addr_family == socket.AF_INET6 else (ip, port or 0)
-            infos.append((addr_family, type or socket.SOCK_STREAM, proto, "", sockaddr))
-        return infos
-
-    socket.getaddrinfo = cast(Any, _getaddrinfo)
+    with _DNS_PIN_LOCK:
+        was_empty = not _ACTIVE_DNS_PINS
+        _dns_pin_seq += 1
+        token = _dns_pin_seq
+        _ACTIVE_DNS_PINS.setdefault(pinned_host, []).append((token, resolved_ips))
+        if was_empty:
+            _original_getaddrinfo = socket.getaddrinfo
+            socket.getaddrinfo = cast(Any, _pinned_getaddrinfo)
     try:
         yield
     finally:
-        socket.getaddrinfo = original_getaddrinfo
+        with _DNS_PIN_LOCK:
+            entries = _ACTIVE_DNS_PINS.get(pinned_host)
+            if entries is not None:
+                remaining = [entry for entry in entries if entry[0] != token]
+                if remaining:
+                    _ACTIVE_DNS_PINS[pinned_host] = remaining
+                else:
+                    _ACTIVE_DNS_PINS.pop(pinned_host, None)
+            if not _ACTIVE_DNS_PINS and _original_getaddrinfo is not None:
+                socket.getaddrinfo = _original_getaddrinfo
+                _original_getaddrinfo = None
 
 
 class UnsafeURLRequestError(httpx.RequestError):

@@ -63,6 +63,17 @@ class TestResolveConfig:
             assert "providers.openrouter.apiKey" in str(error)
             assert name in str(error)
 
+        # Invalid resolved shared proxy raises structured ConfigLoadError (not raw ValueError).
+        from nanobot.config.network import NetworkConfig
+
+        with monkeypatch.context() as mp:
+            mp.setenv("BAD_PROXY", "file:///bad")
+            config = Config(network=NetworkConfig(proxy="${BAD_PROXY}"))
+            with pytest.raises(ConfigLoadError) as exc_info:
+                resolve_config_env_vars(config, config_path=tmp_path / "bad_proxy.json")
+            assert exc_info.value.kind == "invalid_schema"
+            assert "network.proxy" in str(exc_info.value)
+
     def test_save_config_preserves_templates_and_legacy_cron(self, tmp_path, monkeypatch):
         with monkeypatch.context() as mp:
             mp.setenv("MY_TOKEN", "real-token")
