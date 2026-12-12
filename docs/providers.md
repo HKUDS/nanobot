@@ -365,6 +365,33 @@ For a named custom provider serving Anthropic Messages, set `providers.<name>.ap
 
 Replace the model with a model ID available to your account. Leave API selection on Auto unless you need to choose Chat Completions or Responses in the preset's **Advanced options**. See [preset API settings](./configuration.md#preset-request-api) for WebUI and JSON configuration. `providers.openai.api` sets the connection default; explicit presets override it.
 
+#### GPT-6.3 Astra
+
+In **Settings → Models**, add `gpt-6.3-astra` with **OpenAI** (API key), or select **GPT-6.3 Astra** from your **OpenAI Codex** account. Leave the API on Auto. Existing presets and defaults do not change.
+
+| | OpenAI API key | Codex sign-in |
+|---|---|---|
+| Fixed reasoning effort | Low, Medium, High, Xhigh, Max | Same five levels |
+| Other modes | Persistent reasoning through Responses (below) | Ultra uses Astra's delegation effort with the available nanobot tools. Persistent uses Codex's persistent request setting within the current nanobot turn. |
+| Speed | Fast via `extraBody.service_tier: "fast"` | Use the Fast button. Turn off any inherited Ultrafast setting. |
+| Context | Up to 1,050,000 tokens including up to 128,000 output tokens; long inputs cost more | Use the account catalog's context size; don't copy the public API limit. |
+
+For [persistent reasoning](https://developers.openai.com/api/docs/guides/persistent-reasoning), use a **separate OpenAI preset**. Leave its reasoning effort unset and add the following to its **Extra Body**. This lets Astra spend longer on a task and can substantially increase usage. The 24 hours are an upper bound, not a promise that a disconnected nanobot session will resume.
+
+```json
+{"reasoning": {"experimental": {"persistent": {"deadline": "24h"}}}}
+```
+
+For long waits, add `"background": true` and `"store": true` to the same Extra Body **only if you want OpenAI to store the response**. Keep nanobot running: it waits for the result and requests cancellation if the turn is cancelled. It does not recover a remote job after a process restart.
+
+**Analyze a recording.** To ask about sounds rather than a transcript, or about a moment in a video, enable `tools.analyzeMedia` in your config and restart the gateway:
+
+```json
+{"tools": {"analyzeMedia": {"enabled": true, "provider": "openai"}}}
+```
+
+Ask nanobot to analyze a specific file, for example: “In `demo.mp4`, when does the menu first appear?” The tool sends that recording and your question to the selected OpenAI service, even if the conversation uses a different model. The API key route accepts WAV, MP3 and MP4; it uploads video temporarily for OpenAI's video reader and requests deletion afterwards. Choose `"provider": "openai_codex"` to use your Codex login for WAV or visual MP4 analysis. For MP4, set `NANOBOT_FFMPEG` to the absolute path of a trusted local FFmpeg binary with `fd:` input support before starting nanobot. Only timestamped stills from a 12-second window are sent; the reply identifies the sampled interval. Ask about a later segment to move that window (`start_seconds`). Events between frames and the soundtrack are not covered. There is no automatic fallback to the other account. The tool is off by default. See [OpenAI's model card](https://developers.openai.com/api/docs/models/gpt-6.3-astra) for pricing and service availability.
+
 ### DeepSeek
 
 Select **DeepSeek** in **Settings → Models**. Use `deepseek-flash` for text and image input, or `deepseek-v4-pro` for text-only input. The official service also accepts `deepseek-v4-flash` and `deepseek-v4-flash-vision-exp` as Flash aliases; see [current model details](https://api-docs.deepseek.com/quick_start/pricing) for availability.

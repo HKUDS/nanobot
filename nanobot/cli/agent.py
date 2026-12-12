@@ -210,6 +210,7 @@ def agent(
 def _run_classic(runtime_config: Config, *, message: str | None, session_id: str | None,
                  markdown: bool, logs: bool) -> None:
     from nanobot.agent.hooks import create_file_edit_activity_hook
+    from nanobot.agent.tools.analyze_media import register_analyze_media
     from nanobot.agent.tools.image_generation import register_image_generation_tool
     from nanobot.agent.tools.mcp import MCPProvider
     from nanobot.agent.tools.registry import ToolRegistry
@@ -261,6 +262,7 @@ def _run_classic(runtime_config: Config, *, message: str | None, session_id: str
     cron_store_path = runtime_config.workspace_path / "cron" / "jobs.json"
     cron = CronService(cron_store_path)
     tools = ToolRegistry()
+    register_analyze_media(runtime_config, tools, workspace=runtime_config.workspace_path)
     register_image_generation_tool(runtime_config, tools, workspace=runtime_config.workspace_path)
     mcp_provider = MCPProvider.from_config(runtime_config, tools)
 

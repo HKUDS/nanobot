@@ -40,6 +40,7 @@ This page is the complete configuration reference. For task-oriented setup, use 
 | Name and switch model choices | [Model Presets](#model-presets) |
 | Add fallback chains | [Model Fallbacks](#model-fallbacks) |
 | Configure voice transcription | [Transcription Settings](#transcription-settings) |
+| Understand sounds or video with Astra | [GPT-6.3 Astra](./providers.md#gpt-63-astra) (`tools.analyzeMedia`) |
 | Tune channel defaults | [Channel Settings](#channel-settings) |
 | Configure local file search | [File Search](#file-search) |
 | Configure web search and fetch | [Web Tools](#web-tools) |
