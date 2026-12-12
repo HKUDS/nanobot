@@ -307,15 +307,6 @@
     "cancelled": "已取消示例切换。",
     "selected": "预览中的主机：{{name}}"
   },
-  "sidebarResize": {
-    "title": "SidebarResizeHandle · 侧栏尺寸",
-    "description": "用鼠标或键盘调整、收起和展开侧栏。",
-    "options": "width 与 open 为受控状态；onResize 更新尺寸与展开状态；onDraggingChange 通知拖动状态。",
-    "content": "侧栏内容",
-    "hint": "拖动分隔条，或聚焦后使用方向键、Home、End 和 Enter。",
-    "collapsed": "已收起",
-    "dragging": "正在拖动"
-  },
   "language": {
     "title": "LanguageSwitcher · 界面语言",
     "description": "切换画廊与生产组件的界面语言。",

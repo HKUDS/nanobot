@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 
 import { ConnectionBadge } from "@/components/ConnectionBadge";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
-import { SidebarResizeHandle } from "@/components/SidebarResizeHandle";
 import { HostSwitcherView } from "@/components/remote/HostSwitcherView";
 import type { HostPicker } from "@/components/remote/host-navigation";
 import { Button } from "@/components/ui/button";
@@ -46,19 +45,6 @@ function HostPickerPreview() {
     <p role="status" className="mt-4 text-sm text-muted-foreground">{action ? g(action) : g("previews.hostPicker.selected", { name: picker.name })}</p></>;
 }
 
-function SidebarResizePreview() {
-  const { t } = useGalleryTranslation();
-  const [width, setWidth] = useState(260);
-  const [open, setOpen] = useState(true);
-  const [dragging, setDragging] = useState(false);
-  return <div className="space-y-4"><div className="relative flex h-72 overflow-hidden rounded-panel border">
-    <aside id="main-sidebar" className="relative shrink-0 bg-sidebar p-4" style={{ width: open ? width : 56 }}>
-      {open ? <p className="text-sm text-muted-foreground">{t("previews.sidebarResize.content")}</p> : null}
-      <SidebarResizeHandle width={width} open={open} onResize={(next, expanded) => { setWidth(next); setOpen(expanded); }} onDraggingChange={setDragging} />
-    </aside><div className="min-w-0 flex-1 p-4 text-sm text-muted-foreground">{t("previews.sidebarResize.hint")}</div>
-  </div><p role="status" className="text-sm text-muted-foreground">{open ? `${width}px` : t("previews.sidebarResize.collapsed")}{dragging ? ` · ${t("previews.sidebarResize.dragging")}` : ""}</p></div>;
-}
-
 function ChannelMarksPreview() {
   const { t } = useGalleryTranslation();
   const [name, setName] = useState<"Nanobot" | "研发">("Nanobot");
@@ -94,9 +80,6 @@ export const standaloneExamples: ComponentExample[] = [
   { title: "previews.hostPicker.title", files: [`${components}remote/HostSwitcherView.tsx`], Preview: HostPickerPreview,
     description: "previews.hostPicker.description", options: "previews.hostPicker.options",
     code: '<HostSwitcherView picker={picker} status="open" collapsed={false} />' },
-  { title: "previews.sidebarResize.title", files: [`${components}SidebarResizeHandle.tsx`], Preview: SidebarResizePreview,
-    description: "previews.sidebarResize.description", options: "previews.sidebarResize.options",
-    code: '<SidebarResizeHandle width={width} open={open} onResize={resize} onDraggingChange={setDragging} />' },
   { title: "previews.language.title", files: [`${components}LanguageSwitcher.tsx`], Preview: LanguageSwitcher,
     description: "previews.language.description", options: "previews.language.options",
     code: '<LanguageSwitcher />' },

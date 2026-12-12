@@ -307,15 +307,6 @@
     "cancelled": "Changement d’hôte d’exemple annulé.",
     "selected": "Hôte de l’aperçu : {{name}}"
   },
-  "sidebarResize": {
-    "title": "SidebarResizeHandle · Taille de la barre latérale",
-    "description": "Redimensionnez, repliez et dépliez la barre latérale à la souris ou au clavier.",
-    "options": "width et open sont contrôlés. onResize actualise taille et ouverture ; onDraggingChange signale le glissement.",
-    "content": "Contenu de la barre latérale",
-    "hint": "Faites glisser la séparation, ou placez-y le focus puis utilisez les flèches, Début, Fin et Entrée.",
-    "collapsed": "Repliée",
-    "dragging": "Glissement en cours"
-  },
   "language": {
     "title": "LanguageSwitcher · Langue de l’interface",
     "description": "Changez la langue de la galerie et des composants de production.",

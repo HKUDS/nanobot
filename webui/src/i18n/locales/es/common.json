@@ -413,7 +413,6 @@
     "disconnectedPlaceholder": "Conexión interrumpida. Copia el contenido que necesites o cierra este chat temporal."
   },
   "sidebar": {
-    "resize": "Cambiar el ancho de la barra lateral",
     "newChat": "Nuevo tema",
     "searchAria": "Buscar",
     "searchPlaceholder": "Buscar en el contenido cargado",

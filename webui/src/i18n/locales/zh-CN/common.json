@@ -413,7 +413,6 @@
     "disconnectedPlaceholder": "连接已中断，可复制所需内容，或关闭此临时聊天。"
   },
   "sidebar": {
-    "resize": "调整侧栏宽度",
     "newChat": "新建话题",
     "searchAria": "搜索",
     "searchPlaceholder": "搜索已加载内容",

@@ -413,7 +413,6 @@
     "disconnectedPlaceholder": "接続が中断されました。必要な内容をコピーするか、この一時チャットを閉じてください。"
   },
   "sidebar": {
-    "resize": "サイドバーの幅を変更",
     "newChat": "新しいトピック",
     "searchAria": "検索",
     "searchPlaceholder": "読み込み済みの内容を検索",

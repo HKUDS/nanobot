@@ -307,15 +307,6 @@
     "cancelled": "Example host switch cancelled.",
     "selected": "Preview host: {{name}}"
   },
-  "sidebarResize": {
-    "title": "SidebarResizeHandle · Sidebar size",
-    "description": "Resize, collapse and expand the sidebar with the mouse or keyboard.",
-    "options": "width and open are controlled. onResize updates size and expansion; onDraggingChange reports dragging.",
-    "content": "Sidebar content",
-    "hint": "Drag the divider, or focus it and use arrow keys, Home, End and Enter.",
-    "collapsed": "Collapsed",
-    "dragging": "Dragging"
-  },
   "language": {
     "title": "LanguageSwitcher · Interface language",
     "description": "Switch the language of the Gallery and production components.",

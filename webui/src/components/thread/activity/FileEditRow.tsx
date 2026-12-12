@@ -41,7 +41,7 @@ export function isCancelledNoNetEdit(edit: FileEditSummary): boolean {
   return successful && !hasStats && !edit.binary && !edit.netUnavailable && !edit.diff && history.length > 1;
 }
 
-export function fileEditAction(edit: Pick<UIFileEdit, "operation" | "status">, t: ReturnType<typeof useTranslation>["t"]) {
+function fileEditAction(edit: Pick<UIFileEdit, "operation" | "status">, t: ReturnType<typeof useTranslation>["t"]) {
   const deleting = edit.operation === "delete";
   if (edit.status === "error") return t(`message.agentActivity.${deleting ? "deleteFileFailed" : "editFileFailedShort"}`);
   if (edit.status === "editing") return t(`message.agentActivity.${deleting ? "deletingFile" : "editingFileShort"}`);

@@ -413,7 +413,6 @@
     "disconnectedPlaceholder": "Connection interrupted. Copy any content you need or close this temporary chat."
   },
   "sidebar": {
-    "resize": "Resize sidebar",
     "newChat": "New topic",
     "searchAria": "Search",
     "searchPlaceholder": "Search loaded content",

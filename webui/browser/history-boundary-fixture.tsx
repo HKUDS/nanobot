@@ -2,7 +2,7 @@ import { Profiler, useCallback, useState } from "react";
 import { ThreadViewport } from "@/components/thread/ThreadViewport";
 import { SubagentTasksProvider } from "@/components/thread/SubagentTasks";
 import { useClient } from "@/providers/ClientProvider";
-import { useSessionHistory } from "@/hooks/useSessionHistory";
+import { useNanobotStream } from "@/hooks/useNanobotStream";
 import { usePromptHistory } from "@/hooks/usePromptHistory";
 import type { UIMessage } from "@/lib/types";
 
@@ -15,8 +15,10 @@ export function HistoryBoundaryFixture({ local = false, navigate = false, tasks 
   const { client, token } = useClient();
   const preview = new URLSearchParams(location.search).get("preview");
   const [key, setKey] = useState("websocket:boundary-a");
-  const history = useSessionHistory(local ? null : key);
-  const messages = local ? localMessages : history.messages;
+  const { messages: loadedMessages, messagesKey, messagesReady, history, refreshHistory, loadOlder } = useNanobotStream(
+    null, undefined, false, undefined, undefined, undefined, { key: local ? null : key },
+  );
+  const messages = local ? localMessages : loadedMessages;
   const navigation = usePromptHistory(local ? null : key, history.version, messages);
   const [taskWindow, setTaskWindow] = useState<{ key: string; turnIds: string[] } | null>(null);
   const reportVisibleMessages = useCallback((visible: UIMessage[]) => {
@@ -40,11 +42,11 @@ export function HistoryBoundaryFixture({ local = false, navigate = false, tasks 
       turnIds={taskWindow?.key === key ? taskWindow.turnIds : []}
       windowReady={taskWindow?.key === key && (!history.loading || messages.length > 0)}>
     <ThreadViewport messages={messages} isStreaming={false} conversationKey={key}
-      messagesKey={local ? key : history.messagesKey}
-      conversationReady={local || history.messagesReady} hasMoreBefore={history.hasMoreBefore}
+      messagesKey={local ? key : messagesKey}
+      conversationReady={local || messagesReady} hasMoreBefore={history.hasMoreBefore}
       onVisibleMessagesChange={tasks ? reportVisibleMessages : undefined}
-      initialLoading={history.loading} initialError={history.error} onRetryInitial={history.refresh}
-      loadingOlder={history.loadingOlder} olderError={history.olderError} onLoadOlder={history.loadOlder}
+      initialLoading={history.loading} initialError={history.error} onRetryInitial={refreshHistory}
+      loadingOlder={history.loadingOlder} olderError={history.olderError} onLoadOlder={loadOlder}
       navigation={navigate ? navigation : undefined} userMessageOffset={history.userMessageOffset}
       composer={<div className="border-t px-4 py-6 text-sm text-muted-foreground" style={{ height: 96 }}>
         {preview ? "滚到顶部后继续向上滚；触屏在顶部向下拉。仅使用示例消息，不连接真实会话。" : "History boundary fixture"}

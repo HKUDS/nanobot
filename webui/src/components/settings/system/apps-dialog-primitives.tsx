@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 export const APPS_DIALOG_CARD_CLASS =
   "rounded-floating border border-foreground/[0.08] bg-background/85 shadow-[0_1px_3px_hsl(var(--foreground)/0.04)] dark:border-white/[0.09] dark:bg-card/55";
 
-export type AppsDialogStatusTone = "success" | "warning" | "neutral";
+type AppsDialogStatusTone = "success" | "warning" | "neutral";
 
 export function AppsDialogHeader({
   icon,
@@ -61,7 +61,7 @@ export function AppsDialogHeader({
   );
 }
 
-export function AppsDialogStatusPill({
+function AppsDialogStatusPill({
   children,
   tone,
 }: {

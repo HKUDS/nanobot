@@ -1,30 +1,10 @@
 import { useTranslation } from "react-i18next";
 
 import { ActivityStep } from "@/components/thread/activity/ActivityStep";
-import { WebActivityRow } from "@/components/thread/activity/WebActivityRow";
 import {
   presentWebSearchAction,
   type WebSearchRunModel,
 } from "@/components/thread/activity/web-search-model";
-
-export function WebSearchRun({ run, turnActive }: { run: WebSearchRunModel; turnActive: boolean }) {
-  return (
-    <>
-      <WebSearchActionRow run={run} turnActive={turnActive} />
-      {run.sources.map((source, index) => (
-        <WebActivityRow
-          key={source.href}
-          title={source.title}
-          href={source.href}
-          host={source.host}
-          displayUrl={source.displayUrl}
-          animateEnter={turnActive}
-          enterDelay={Math.min(index, 6) * 0.035}
-        />
-      ))}
-    </>
-  );
-}
 
 export function WebSearchActionRow({ run, turnActive }: { run: WebSearchRunModel; turnActive: boolean }) {
   const { t } = useTranslation();

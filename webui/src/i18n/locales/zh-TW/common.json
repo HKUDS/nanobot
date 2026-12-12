@@ -413,7 +413,6 @@
     "disconnectedPlaceholder": "連線已中斷，可複製所需內容，或關閉此臨時對話。"
   },
   "sidebar": {
-    "resize": "調整側欄寬度",
     "newChat": "新增話題",
     "searchAria": "搜尋",
     "searchPlaceholder": "搜尋已載入內容",
