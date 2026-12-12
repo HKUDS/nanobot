@@ -1962,6 +1962,40 @@
         "removeContext": "Remova os anexos e o texto citado antes de executar um comando."
       },
       "modelOptions": {
+        "thinking": {
+          "title": "Modo de raciocínio",
+          "short": {
+            "none": "Não",
+            "minimal": "Mín",
+            "low": "Baixo",
+            "medium": "Médio",
+            "high": "Alto",
+            "xhigh": "Extra",
+            "max": "Máx"
+          },
+          "name": {
+            "none": "Desligado",
+            "minimal": "Mínimo",
+            "low": "Leve",
+            "medium": "Equilibrado",
+            "high": "Profundo",
+            "xhigh": "Intensivo",
+            "max": "Máximo",
+            "ultra": "Ultra",
+            "persistent": "Contínuo",
+            "auto": "Automático"
+          },
+          "help": {
+            "none": "Responde sem raciocínio adicional",
+            "minimal": "Raciocínio breve para instruções simples",
+            "low": "Geralmente mais rápido em perguntas simples",
+            "medium": "Equilibra rapidez e profundidade no dia a dia",
+            "high": "Análises complexas podem levar mais tempo",
+            "xhigh": "Mais tempo para raciocinar passo a passo",
+            "max": "Para desafios que podem exigir mais tempo",
+            "auto": "O modelo decide quando pensar mais"
+          }
+        },
         "codexFast": "Fast",
         "ultrafast": "Ultrarrápido"
       },

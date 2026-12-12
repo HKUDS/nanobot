@@ -1962,6 +1962,40 @@
         "removeContext": "Xóa tệp đính kèm và văn bản trích dẫn trước khi chạy lệnh."
       },
       "modelOptions": {
+        "thinking": {
+          "title": "Chế độ suy luận",
+          "short": {
+            "none": "Tắt",
+            "minimal": "Ít",
+            "low": "Nhẹ",
+            "medium": "Vừa",
+            "high": "Sâu",
+            "xhigh": "Rất kỹ",
+            "max": "Tối đa"
+          },
+          "name": {
+            "none": "Tắt",
+            "minimal": "Tối thiểu",
+            "low": "Nhẹ",
+            "medium": "Cân bằng",
+            "high": "Sâu",
+            "xhigh": "Rất sâu",
+            "max": "Tối đa",
+            "ultra": "Ultra",
+            "persistent": "Liên tục",
+            "auto": "Tự động"
+          },
+          "help": {
+            "none": "Trả lời ngay mà không suy luận thêm",
+            "minimal": "Suy luận ngắn cho yêu cầu đơn giản",
+            "low": "Thường trả lời nhanh hơn với câu hỏi dễ",
+            "medium": "Cân bằng tốc độ và độ sâu khi suy luận",
+            "high": "Phân tích vấn đề phức tạp có thể lâu hơn",
+            "xhigh": "Suy xét kỹ hơn khi suy luận nhiều bước",
+            "max": "Cho bài toán khó, có thể mất thêm thời gian",
+            "auto": "Mô hình tự chọn khi nào cần suy luận thêm"
+          }
+        },
         "codexFast": "Fast",
         "ultrafast": "Siêu nhanh"
       },

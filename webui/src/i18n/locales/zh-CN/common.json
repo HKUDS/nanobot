@@ -1962,6 +1962,40 @@
         "removeContext": "执行命令前，请移除附件和引用文本。"
       },
       "modelOptions": {
+        "thinking": {
+          "title": "思考模式",
+          "short": {
+            "none": "关闭",
+            "minimal": "极简",
+            "low": "轻量",
+            "medium": "均衡",
+            "high": "深入",
+            "xhigh": "加强",
+            "max": "全力"
+          },
+          "name": {
+            "none": "关闭思考",
+            "minimal": "极简思考",
+            "low": "轻量思考",
+            "medium": "均衡思考",
+            "high": "深度思考",
+            "xhigh": "加强思考",
+            "max": "全力思考",
+            "ultra": "Ultra 模式",
+            "persistent": "持续思考",
+            "auto": "自动选择"
+          },
+          "help": {
+            "none": "直接回答，不额外思考",
+            "minimal": "只做少量思考，适合简单指令",
+            "low": "适合简单问答，通常回复更快",
+            "medium": "适合日常任务，兼顾速度和深度",
+            "high": "适合分析复杂问题，回复可能稍慢",
+            "xhigh": "多花些时间推敲，适合多步推理",
+            "max": "适合疑难问题，可能耗时更久",
+            "auto": "由模型决定是否需要额外思考"
+          }
+        },
         "codexFast": "Fast",
         "ultrafast": "极速"
       },

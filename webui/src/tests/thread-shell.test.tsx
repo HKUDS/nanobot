@@ -476,7 +476,8 @@ describe("ThreadShell", () => {
 
   async function changeOptions() {
     fireEvent.click(await screen.findByRole("button", { name: "Default" }));
-    fireEvent.change(screen.getByRole("slider", { name: "Reasoning effort" }), { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("option", { selected: true }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Deep" }));
     fireEvent.click(screen.getByRole("button", { name: "Fast" }));
     fireEvent.keyDown(screen.getByRole("dialog", { name: "Switch model" }), { key: "Escape" });
   }
@@ -527,7 +528,7 @@ describe("ThreadShell", () => {
       fireEvent.click(screen.getByRole("button", { name: "Default" }));
       fireEvent.click(await screen.findByRole("option", { name: "fast" }));
       fireEvent.click(await screen.findByRole("button", { name: "fast" }));
-      expect(screen.getByRole("slider", { name: "Reasoning effort" })).toHaveAttribute("aria-valuetext", "low");
+      expect(screen.getByRole("option", { selected: true })).toHaveTextContent("Light");
       expect(screen.getByRole("button", { name: "Fast" })).toHaveAttribute("aria-pressed", "true");
       expect(client.sendSystemCommand).toHaveBeenCalledWith("model-options", "/model fast");
       expect(client.sendMessage).toHaveBeenCalledTimes(1);
@@ -550,7 +551,7 @@ describe("ThreadShell", () => {
       await waitFor(() => expect(client.sendMessage).toHaveBeenCalledWith("options-created", "first selection", undefined,
         expect.objectContaining({ modelOptions: { reasoning_effort: "high", codex_fast_mode: false } })));
       fireEvent.click(await screen.findByRole("button", { name: "Default" }));
-      expect(screen.getByRole("slider", { name: "Reasoning effort" })).toHaveAttribute("aria-valuetext", "high");
+      expect(screen.getByRole("option", { selected: true })).toHaveTextContent("Deep");
       expect(screen.getByRole("button", { name: "Fast" })).toHaveAttribute("aria-pressed", "false");
       await resetThreadSubtest();
     }
