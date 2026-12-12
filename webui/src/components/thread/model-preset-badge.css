@@ -70,16 +70,15 @@
   30%, 60% { border-color: hsl(var(--foreground) / 0.6); }
 }
 
-.thread-composer-model-badge:hover > .composer-model-pill-setup {
-  background-color: hsl(var(--foreground) / 0.045);
+@media (hover: hover) {
+  :where(button:enabled:not([data-setup-feedback])).thread-composer-model-badge:hover > .glass-control {
+    background-color: var(--control-hover-fill);
+  }
 }
 
-.dark .thread-composer-model-badge:hover > .composer-model-pill-setup {
-  background-color: rgb(255 255 255 / 0.065);
-}
-
+.thread-composer-model-badge[aria-expanded="true"] > .composer-model-pill,
 .thread-composer-model-badge:not([data-switching="true"]):active > .composer-model-pill {
-  background-color: hsl(var(--foreground) / 0.085);
+  background-color: var(--control-active-fill);
 }
 
 @keyframes composer-model-pill-viewport-enter {

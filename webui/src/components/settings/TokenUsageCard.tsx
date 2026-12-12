@@ -12,7 +12,7 @@ import { usageFormats } from "@/lib/usage-number";
 import { cn } from "@/lib/utils";
 import { TokenUsageDetails } from "@/components/settings/TokenUsageDetails";
 import { TokenUsageCardSkeleton } from "@/components/settings/TokenUsageSkeleton";
-import { UsageGlassTabs, UsageSourceLabel } from "@/components/settings/usage-chart";
+import { UsageSourceLabel, UsageTabs } from "@/components/settings/usage-chart";
 import {
   USAGE_SOURCE_COLORS,
   buildDailyWindow,
@@ -455,7 +455,7 @@ export function TokenUsageCard({
 
           <div className="flex flex-wrap items-center gap-2">
             {usage && hasAnyActivity && (
-              <UsageGlassTabs
+              <UsageTabs
                 value={mode}
                 ariaLabel={t("settings.usage.modeSwitcher", { defaultValue: "Token activity view" })}
                 options={[

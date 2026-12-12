@@ -18,7 +18,16 @@ test("current-chat model options preserve the compact preset menu across widths 
     try {
       const page = await context.newPage();
       await page.goto("/browser/fixture.html?case=model-options");
-      await page.getByRole("button", { name: "Default", exact: true }).click();
+      const trigger = page.getByRole("button", { name: "Default", exact: true });
+      const pill = trigger.locator(".composer-model-pill");
+      await expect(pill).toHaveCSS("background-image", "none");
+      await expect(pill).toHaveCSS("box-shadow", "none");
+      const restingFill = await pill.evaluate(el => getComputedStyle(el).backgroundColor);
+      await trigger.click();
+      if (width === 1280) {
+        await page.mouse.move(0, 0);
+        await expect(pill).not.toHaveCSS("background-color", restingFill);
+      }
       const dialog = page.getByRole("dialog", { name: "Switch model", exact: true });
       const selected = dialog.getByRole("option", { name: "default", exact: true });
       await expect(selected).toHaveAttribute("aria-selected", "true");

@@ -1,34 +1,26 @@
 @layer components {
-  /* Small controls share the glass finish without a canvas or observer per item.
-     Quiet actions only catch the light while interacting with their parent surface. */
-  .glass-control {
-    background-color: var(--liquid-glass-control-bg);
-    border-color: transparent;
-    -webkit-backdrop-filter: blur(8px) saturate(var(--liquid-glass-saturate));
-    backdrop-filter: blur(8px) saturate(var(--liquid-glass-saturate));
+  /* Depth belongs to the enclosing surface. Controls use progressively stronger fills. */
+  :root {
+    --control-fill: hsl(var(--foreground) / 0.038);
+    --control-hover-fill: hsl(var(--foreground) / 0.065);
+    --control-active-fill: hsl(var(--foreground) / 0.085);
   }
 
-  .glass-control,
-  .glass-tint,
-  :is(.quiet-control, .icon-action, .glass-item, .settings-hover):not(
-    :disabled, [aria-disabled="true"], [data-disabled], .liquid-glass-capsule
-  ):is(:active, [data-highlighted], [data-state="open"], [data-state="checked"], [aria-pressed="true"], [aria-current="page"]) {
-    background-image: linear-gradient(155deg, var(--liquid-glass-control-glint), transparent 55%);
-    --tw-shadow: inset 0 1px 0 var(--liquid-glass-control-glint), var(--liquid-glass-control-shadow);
-    box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+  .dark {
+    --control-fill: hsl(var(--foreground) / 0.055);
+    --control-hover-fill: hsl(var(--foreground) / 0.085);
+    --control-active-fill: hsl(var(--foreground) / 0.105);
+  }
+
+  .glass-control {
+    background-color: var(--control-fill);
+    border-color: transparent;
   }
 
   .glass-field:focus-visible {
     outline: none;
-    --liquid-glass-control-bg: rgb(255 255 255 / 0.98);
-    --liquid-glass-control-shadow: 0 4px 14px -4px rgb(15 23 42 / 0.21), 0 1px 4px rgb(15 23 42 / 0.09);
-    --tw-ring-color: hsl(var(--ring) / 0.58);
-  }
-
-  :where(.dark) .glass-field:focus-visible {
-    --liquid-glass-control-bg: rgb(90 90 90 / 0.86);
-    --liquid-glass-control-shadow: 0 4px 14px -4px rgb(0 0 0 / 0.48), 0 1px 4px rgb(0 0 0 / 0.24);
-    --tw-ring-color: hsl(var(--ring) / 0.7);
+    background-color: var(--control-active-fill);
+    --tw-ring-color: hsl(var(--ring) / 0.65);
   }
 
   :where(:root:not([data-focus-modality="pointer"])) .glass-field:focus-visible {
@@ -40,27 +32,31 @@
   }
 
   @media (hover: hover) {
-    :is(.quiet-control, .icon-action, .glass-item, .settings-hover):hover:not(
-      :disabled, [aria-disabled="true"], [data-disabled], .liquid-glass-capsule
+    :where(.quiet-control, .icon-action, .glass-item, .settings-hover):hover:not(
+      :where(:disabled, [aria-disabled="true"], [data-disabled], .liquid-glass-capsule)
     ) {
-      background-image: linear-gradient(155deg, var(--liquid-glass-control-glint), transparent 55%);
-      --tw-shadow: 0 1px 4px rgb(0 0 0 / 0.08);
-      box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+      background-color: var(--control-fill);
+    }
+
+    .glass-control:where(button:enabled):hover {
+      background-color: var(--control-hover-fill);
     }
   }
 
-  :is(.glass-control, .glass-tint, .quiet-control, .icon-action, .glass-item, .settings-hover):active:not(
-    :disabled, [aria-disabled="true"], [data-disabled]
-  ) {
-    --tw-shadow: inset 0 2px 5px rgb(0 0 0 / 0.14);
+  :where(.quiet-control, .icon-action, .glass-item, .settings-hover):not(
+    :where(:disabled, [aria-disabled="true"], [data-disabled], .liquid-glass-capsule)
+  ):is(:active, [data-highlighted], [data-state="open"], [data-state="checked"],
+    [aria-expanded="true"], [aria-pressed="true"], [aria-current="page"]),
+  .glass-control:where(button:enabled):is(:active, [aria-expanded="true"]) {
+    background-color: var(--control-active-fill);
   }
 
   @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
     .glass-control {
-      background-color: hsl(var(--background));
+      --control-fill: hsl(var(--background));
+      --control-hover-fill: hsl(var(--accent));
+      --control-active-fill: hsl(var(--accent));
       border-color: hsl(var(--muted-foreground));
-      -webkit-backdrop-filter: none;
-      backdrop-filter: none;
     }
   }
 
@@ -314,23 +310,5 @@
     .icon-action:not(:disabled):hover [data-icon="prompt-navigation"] {
       transform: scale(1.07);
     }
-  }
-
-  .quiet-control, .settings-hover {
-    --control-hover-fill: hsl(var(--foreground) / 0.045);
-    --control-active-fill: hsl(var(--foreground) / 0.085);
-  }
-  .dark .quiet-control, .dark .settings-hover {
-    --control-hover-fill: rgb(255 255 255 / 0.065);
-    --control-active-fill: rgb(255 255 255 / 0.105);
-  }
-  @media (hover: hover) {
-    .quiet-control:hover, .settings-hover:hover {
-      background-color: var(--control-hover-fill);
-    }
-  }
-  .quiet-control:active, .settings-hover:active,
-  .quiet-control[data-state="open"], .quiet-control[aria-pressed="true"] {
-    background-color: var(--control-active-fill);
   }
 }

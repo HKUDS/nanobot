@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { TokenUsageDailyComposition } from "@/components/settings/TokenUsageDailyComposition";
 import { TokenUsageModelTrend } from "@/components/settings/TokenUsageModelTrend";
 import { TokenUsageModelsBodySkeleton, TokenUsageStudioSkeleton } from "@/components/settings/TokenUsageSkeleton";
-import { UsageGlassTabs, UsageSourceLabel } from "@/components/settings/usage-chart";
+import { UsageSourceLabel, UsageTabs } from "@/components/settings/usage-chart";
 import {
   USAGE_MODEL_COLORS,
   USAGE_SOURCE_COLORS,
@@ -122,7 +122,7 @@ function ModelLeaderboardSection({
           )}
         </div>
         {canSwitch && (
-          <UsageGlassTabs
+          <UsageTabs
             value={breakdownMode}
             ariaLabel={t("settings.usage.breakdownSwitcher", { defaultValue: "30-day breakdown view" })}
             options={[

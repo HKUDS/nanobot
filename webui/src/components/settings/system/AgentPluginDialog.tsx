@@ -125,9 +125,8 @@ export function AgentPluginDialog({
               onChange={setTab}
               mode="tabs"
               ariaLabel={tx("settings.apps.pluginTabs", "Agent Plugin sections")}
-              className="w-full bg-foreground/[0.055] p-1 dark:bg-white/[0.06]"
+              className="w-full"
               itemClassName="flex-1 py-1.5 text-[13px] font-medium"
-              indicatorClassName="dark:bg-white/[0.14] dark:ring-white/[0.1] dark:shadow-[0_1px_2px_rgb(0_0_0/0.25)]"
             />
           ) : null}
         </AppsDialogHeader>
@@ -407,7 +406,7 @@ function PluginSkillsPanel({
           }}
           aria-label={tx("settings.apps.searchPluginSkills", "Search skills")}
           placeholder={tx("settings.apps.searchPluginSkills", "Search skills")}
-          className="h-9 rounded-control border-foreground/[0.09] bg-background/85 text-[13px] shadow-[0_1px_2px_hsl(var(--foreground)/0.03)] transition-colors hover:border-foreground/15 focus-visible:border-foreground/25 dark:border-white/[0.1] dark:bg-background/45 dark:hover:border-white/[0.18]"
+          className="h-9 rounded-control border-foreground/[0.09] bg-background/85 text-[13px] transition-colors hover:border-foreground/15 focus-visible:border-foreground/25 dark:border-white/[0.1] dark:bg-background/45 dark:hover:border-white/[0.18]"
         />
       </div>
 

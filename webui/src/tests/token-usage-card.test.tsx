@@ -82,7 +82,6 @@ describe("Token usage card", () => {
     expect(screen.getAllByText("50%")).toHaveLength(2);
     expect(screen.getByText("Unclassified")).toBeInTheDocument();
 
-    // Switch between Daily and Weekly via the Liquid Glass mode capsule.
     const tabs = screen.getByRole("tablist", { name: "Token activity view" });
     expect(within(tabs).getAllByRole("tab")).toHaveLength(2);
     const weeklyTab = within(tabs).getByRole("tab", { name: "Weekly" });

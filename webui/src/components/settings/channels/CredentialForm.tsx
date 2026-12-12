@@ -196,7 +196,7 @@ export function CredentialForm({
                       {active ? (
                         <SegmentedHighlight
                           layoutId={`cred-radio-${field.key}`}
-                          className="pointer-events-none absolute inset-0 rounded-compact bg-background ring-1 ring-inset ring-border/45 shadow-[0_1px_2px_rgba(15,23,42,0.06)]"
+                          className="pointer-events-none absolute inset-0 rounded-compact bg-background ring-1 ring-inset ring-border/45"
                           transition={MOTION_SPRINGS.smooth}
                         />
                       ) : null}
