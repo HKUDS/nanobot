@@ -21,6 +21,7 @@ import {
 
 import {
   NanobotClient,
+  applySidebarState,
   connectionEndpoint,
   fetchAvailableSkills,
   fetchChannelFeatures,
@@ -29,9 +30,9 @@ import {
   fetchGatewayConnection,
   fetchMentionCandidates,
   fetchProviderModels,
+  fetchSessionCatalog,
   fetchSessionContext,
   fetchSessionUsage,
-  fetchSessions,
   fetchSettingsSnapshot,
   fetchSlashCommands,
   type ApiReauthenticator,
@@ -45,7 +46,9 @@ import {
   type MentionCandidate,
   type MessageOptions,
   type RecoveryState,
+  type SessionCatalog,
   type SettingsPayloadSnapshot,
+  type SidebarStatePayload,
   type SkillCandidate,
   type SlashCommand,
   type SessionSummary,
@@ -137,7 +140,6 @@ import {
 } from "./theme"
 import type { AppOptions, ChatClient } from "./types"
 
-const SESSION_REFRESH_INTERVAL_MS = 1_000
 export class NanobotTui {
   private readonly renderer: CliRenderer
   private readonly transcript: Transcript
@@ -219,12 +221,19 @@ export class NanobotTui {
     unseenOutput: false,
   }
   private quitting = false
+  private connectedOnce = false
   private rendererStarted = false
   private initialViewOpened = false
   private sessionLoadId = 0
   private sessionLoading = false
-  private sessionRefreshPending = false
-  private sessionRefreshTimer: ReturnType<typeof setInterval> | null = null
+  private sessionRefreshScheduled = false
+  private sessionRefreshInFlight = false
+  private sessionRefreshQueued = false
+  private activeSessionMetadataPending = false
+  private loadedSessions: SessionSummary[] = []
+  private sessionBaseTitles: ReadonlyMap<string, string> = new Map()
+  private sidebarState: SidebarStatePayload | null = null
+  private sidebarStateVersion = 0
   private readonly commandTurns = new Map<string, ResolvedSlashCommandLifecycle>()
   private readonly modelCommandTurns = new Set<string>()
   private readonly silentCommandTurns = new Set<string>()
@@ -811,12 +820,25 @@ export class NanobotTui {
       })
       return
     }
+    if (event.event === "sessions_changed") {
+      this.scheduleSessionMenuRefresh()
+      return
+    }
+    if (event.event === "sidebar_state_updated") {
+      this.handleSidebarStateUpdated(event.state)
+      return
+    }
     if (
       "chat_id" in event
       && event.chat_id
       && this.client.activeChatId
       && event.chat_id !== this.client.activeChatId
-    ) return
+    ) {
+      if (event.event === "session_updated") {
+        this.scheduleSessionMenuRefresh()
+      }
+      return
+    }
     if (this.pendingEvents) {
       this.pendingEvents.push(event)
       return
@@ -1014,17 +1036,20 @@ export class NanobotTui {
       case "runtime_model_updated":
         this.setDefaultModel(event.model_name, event.model_preset)
         return
-      case "session_updated":
+      case "session_updated": {
         if (event.workspace_scope) this.applyWorkspaceScope(event.workspace_scope)
-        if (
-          !this.sessionTitle
+        const needsActiveMetadata = !this.sessionTitle
           || this.sessionTitle === "New chat"
           || this.sessionTitle === "Untitled chat"
           || event.scope === "metadata"
-        ) {
+        if (this.sessionMenu.visible || this.sessionLoading) {
+          if (needsActiveMetadata) this.activeSessionMetadataPending = true
+          this.scheduleSessionMenuRefresh()
+        } else if (needsActiveMetadata) {
           void this.refreshSessionMetadata(event.chat_id)
         }
         return
+      }
       case "error":
         const commandLifecycle = event.turn_id ? this.commandTurns.get(event.turn_id) : undefined
         if (event.turn_id) {
@@ -1114,7 +1139,7 @@ export class NanobotTui {
     } finally {
       if (hydrationId !== this.hydrationId) return
       this.ready = true
-      if (!this.activeTurn) {
+      if (!this.activeTurn && !this.sessionLoading && !this.sessionMenu.visible) {
         this.status.content = this.readyStatus()
       }
     }
@@ -1310,23 +1335,34 @@ export class NanobotTui {
     }
     if (status === "connected") {
       this.ready = false
+      const reconnected = this.connectedOnce
+      this.connectedOnce = true
+      if (reconnected) this.invalidateSidebarState()
       this.renderConnectionMessage()
+      this.scheduleSessionMenuRefresh()
       return
     }
     if (["starting", "connecting", "reconnecting", "unavailable"].includes(status)) {
       this.ready = false
-      if (status === "reconnecting" || status === "unavailable") this.setTurnStatus("idle")
+      if (status === "reconnecting" || status === "unavailable") {
+        this.invalidateSidebarState()
+        this.setTurnStatus("idle")
+      }
       this.renderConnectionMessage()
       return
     }
     if (status === "error") {
-      if (info) this.ready = false
+      if (info) {
+        this.ready = false
+        this.invalidateSidebarState()
+      }
       this.setTurnStatus("error")
       this.renderConnectionMessage()
       return
     }
     if (!this.quitting) {
       this.ready = false
+      this.invalidateSidebarState()
       this.setTurnStatus("idle")
       this.renderConnectionMessage()
     }
@@ -2418,18 +2454,23 @@ export class NanobotTui {
     this.contextPanel.hide()
     this.clearComposer()
     this.sessionLoading = true
+    this.sessionRefreshQueued = false
     const loadId = ++this.sessionLoadId
+    const sidebarVersion = this.sidebarStateVersion
     this.status.content = "Loading sessions…"
     try {
-      const sessions = await fetchSessions(
+      const catalog = await fetchSessionCatalog(
         this.options.apiUrl,
         this.options.apiToken,
         this.apiReauthenticator,
+        this.sidebarState ?? undefined,
       )
       if (this.quitting || loadId !== this.sessionLoadId) return
       this.sessionLoading = false
+      const sessions = this.adoptSessionCatalog(catalog, sidebarVersion)
       const current = sessions.find((session) => session.chatId === this.client.activeChatId)
       if (current) {
+        this.activeSessionMetadataPending = false
         this.sessionTitle = sessionLabel(current)
         this.applySessionModel(current)
         this.applySessionScope(current)
@@ -2443,14 +2484,18 @@ export class NanobotTui {
         limit,
         this.defaultModelPreset,
       )
-      this.startSessionRefresh()
       this.sessionMenu.update(this.composer.plainText, limit)
       this.syncComposerPlaceholder()
       this.updateMeta()
       this.status.content = sessions.length ? `${sessions.length} sessions` : "No saved sessions"
+      if (this.sessionRefreshQueued) {
+        this.sessionRefreshQueued = false
+        this.scheduleSessionMenuRefresh()
+      }
     } catch (error) {
       if (loadId !== this.sessionLoadId) return
       this.sessionLoading = false
+      this.sessionRefreshQueued = false
       this.status.content = error instanceof Error ? error.message : String(error)
     }
   }
@@ -2610,41 +2655,111 @@ export class NanobotTui {
     if (this.activeTurn) this.renderActiveStatus()
     else if (this.ready) this.status.content = this.readyStatus()
     this.updateMeta()
+    if (this.activeSessionMetadataPending && this.client.activeChatId) {
+      this.activeSessionMetadataPending = false
+      void this.refreshSessionMetadata(this.client.activeChatId)
+    }
   }
 
   private hideSessionMenu(): void {
-    this.stopSessionRefresh()
+    this.sessionRefreshScheduled = false
+    this.sessionRefreshQueued = false
     this.sessionMenu.hide()
   }
 
-  private startSessionRefresh(): void {
-    if (this.sessionRefreshTimer) return
-    this.sessionRefreshTimer = setInterval(() => {
-      if (!this.sessionMenu.visible) {
-        this.stopSessionRefresh()
-        return
-      }
-      void this.refreshSessionMenu()
-    }, SESSION_REFRESH_INTERVAL_MS)
-    ;(this.sessionRefreshTimer as unknown as { unref?: () => void }).unref?.()
+  private invalidateSidebarState(): void {
+    this.sidebarStateVersion += 1
+    this.sidebarState = null
   }
 
-  private stopSessionRefresh(): void {
-    if (this.sessionRefreshTimer) clearInterval(this.sessionRefreshTimer)
-    this.sessionRefreshTimer = null
+  private adoptSessionCatalog(
+    catalog: SessionCatalog,
+    sidebarVersion: number,
+  ): SessionSummary[] {
+    this.sessionBaseTitles = catalog.baseTitles
+    if (this.sidebarStateVersion === sidebarVersion) {
+      this.sidebarState = catalog.sidebarState
+      this.loadedSessions = catalog.sessions
+    } else if (this.sidebarState) {
+      this.loadedSessions = applySidebarState(
+        catalog.sessions,
+        catalog.baseTitles,
+        this.sidebarState,
+      )
+    } else {
+      this.loadedSessions = catalog.sessions
+    }
+    return this.loadedSessions
+  }
+
+  private handleSidebarStateUpdated(state: SidebarStatePayload): void {
+    this.sidebarStateVersion += 1
+    this.sidebarState = state
+    if (!this.loadedSessions.length) {
+      const activeKey = this.client.activeChatId ? `websocket:${this.client.activeChatId}` : ""
+      const override = activeKey ? state.title_overrides?.[activeKey]?.trim() : undefined
+      if (override) this.sessionTitle = override
+      return
+    }
+    this.loadedSessions = applySidebarState(
+      this.loadedSessions,
+      this.sessionBaseTitles,
+      state,
+    )
+    const current = this.loadedSessions.find((session) => session.chatId === this.client.activeChatId)
+    if (current) this.sessionTitle = sessionLabel(current)
+    if (this.sessionMenu.visible) {
+      this.sessionMenu.replace(
+        this.loadedSessions,
+        this.client.activeChatId,
+        this.defaultModelPreset,
+      )
+    }
+  }
+
+  private scheduleSessionMenuRefresh(): void {
+    if (this.quitting) return
+    if (this.sessionLoading) {
+      this.sessionRefreshQueued = true
+      return
+    }
+    if (!this.sessionMenu.visible) return
+    if (this.sessionRefreshInFlight) {
+      this.sessionRefreshQueued = true
+      return
+    }
+    if (this.sessionRefreshScheduled) return
+    this.sessionRefreshScheduled = true
+    queueMicrotask(() => {
+      if (!this.sessionRefreshScheduled) return
+      this.sessionRefreshScheduled = false
+      void this.refreshSessionMenu()
+    })
   }
 
   private async refreshSessionMenu(): Promise<void> {
-    if (this.sessionRefreshPending || !this.sessionMenu.visible || this.quitting) return
-    this.sessionRefreshPending = true
+    if (this.sessionRefreshInFlight || !this.sessionMenu.visible || this.quitting) return
+    this.sessionRefreshInFlight = true
     const loadId = this.sessionLoadId
+    const sidebarVersion = this.sidebarStateVersion
     try {
-      const sessions = await fetchSessions(
+      const catalog = await fetchSessionCatalog(
         this.options.apiUrl,
         this.options.apiToken,
         this.apiReauthenticator,
+        this.sidebarState ?? undefined,
       )
-      if (this.quitting || loadId !== this.sessionLoadId || !this.sessionMenu.visible) return
+      if (this.quitting) return
+      const sessions = this.adoptSessionCatalog(catalog, sidebarVersion)
+      const current = sessions.find((session) => session.chatId === this.client.activeChatId)
+      if (current) {
+        this.activeSessionMetadataPending = false
+        this.sessionTitle = sessionLabel(current)
+        this.applySessionModel(current)
+        this.applySessionScope(current)
+        this.updateTitle()
+      }
+      if (loadId !== this.sessionLoadId || !this.sessionMenu.visible) return
       this.sessionMenu.replace(
         sessions,
         this.client.activeChatId,
@@ -2653,7 +2768,13 @@ export class NanobotTui {
       this.status.content = sessions.length ? `${sessions.length} sessions` : "No saved sessions"
     } catch {
     } finally {
-      this.sessionRefreshPending = false
+      this.sessionRefreshInFlight = false
+      if (this.sessionRefreshQueued && this.sessionMenu.visible && !this.quitting) {
+        this.sessionRefreshQueued = false
+        this.scheduleSessionMenuRefresh()
+      } else {
+        this.sessionRefreshQueued = false
+      }
     }
   }
 
@@ -2743,18 +2864,22 @@ export class NanobotTui {
   private async refreshSessionMetadata(chatId: string): Promise<void> {
     if (!this.options.apiUrl || !this.options.apiToken) return
     const requestId = ++this.sessionMetadataId
+    const sidebarVersion = this.sidebarStateVersion
     try {
-      const sessions = await fetchSessions(
+      const catalog = await fetchSessionCatalog(
         this.options.apiUrl,
         this.options.apiToken,
         this.apiReauthenticator,
+        this.sidebarState ?? undefined,
       )
       if (
         requestId !== this.sessionMetadataId
         || chatId !== this.client.activeChatId
       ) return
+      const sessions = this.adoptSessionCatalog(catalog, sidebarVersion)
       const session = sessions.find((candidate) => candidate.chatId === chatId)
       if (!session) return
+      this.activeSessionMetadataPending = false
       this.sessionTitle = sessionLabel(session)
       this.applySessionModel(session)
       this.applySessionScope(session)
@@ -2856,7 +2981,8 @@ export class NanobotTui {
     this.submitGeneration += 1
     this.submitPending = false
     this.configEditor.destroy()
-    this.stopSessionRefresh()
+    this.sessionRefreshScheduled = false
+    this.sessionRefreshQueued = false
     if (reason !== "shutdown") this.host.reportSession(null)
     this.host.release()
     this.client.close()
@@ -2873,7 +2999,8 @@ export class NanobotTui {
     this.usageRequest?.abort()
     this.clipboardPasteGeneration += 1
     if (this.shimmerTimer) clearInterval(this.shimmerTimer)
-    this.stopSessionRefresh()
+    this.sessionRefreshScheduled = false
+    this.sessionRefreshQueued = false
     this.composerSyntax.destroy()
     this.transcript.destroy()
     this.diffViewer.destroy()

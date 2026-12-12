@@ -97,6 +97,13 @@ export type UserEditInput = {
   source?: unknown
 }
 
+export interface SidebarStatePayload {
+  schema_version?: number
+  pinned_keys?: string[]
+  title_overrides?: Record<string, string>
+  updated_at?: string | null
+}
+
 export type InboundEvent =
   | { event: "ready"; chat_id: string; client_id: string }
   | {
@@ -177,6 +184,8 @@ export type InboundEvent =
       scope?: string
       workspace_scope?: WorkspaceScopePayload
     }
+  | { event: "sessions_changed" }
+  | { event: "sidebar_state_updated"; state: SidebarStatePayload }
   | { event: "runtime_model_updated"; model_name: string; model_preset?: string | null }
   | {
       event: "turn_model_updated"
@@ -349,6 +358,12 @@ export interface SessionSummary {
   workspaceScope?: WorkspaceScopePayload | null
   pinned: boolean
   archived: boolean
+}
+
+export interface SessionCatalog {
+  sessions: SessionSummary[]
+  baseTitles: ReadonlyMap<string, string>
+  sidebarState: SidebarStatePayload | null
 }
 
 export interface ModelAPIConfig {
