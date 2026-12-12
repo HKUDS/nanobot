@@ -89,7 +89,7 @@ describe("merged waiting messages", () => {
       expect.objectContaining({ media: { data_url: DOCUMENT.dataUrl, name: DOCUMENT.name }, preview: expect.objectContaining({ kind: "file" }) }),
     ], {
       continueActiveTurn: true,
-      quotedContext: "first quote\n\nsecond quote",
+      quotedContext: "[1] first quote\n\n[2] second quote",
       sessionMentions: [alpha, beta],
     });
 
@@ -214,12 +214,14 @@ describe("merged waiting messages", () => {
 
     const onQuotedContextChange = vi.fn();
     const quoteProps = { onSend: vi.fn(), isStreaming: true, onQuotedContextChange };
-    const quoteView = render(<ThreadComposer {...quoteProps} />);
+    const firstQuote = { text: "first", source: { unit: "a", start: 0, end: 5 } };
+    const nextQuote = { text: "second", source: { unit: "b", start: 0, end: 6 } };
+    const quoteView = render(<ThreadComposer {...quoteProps} quotedContext={[firstQuote]} />);
     enter("1");
-    quoteView.rerender(<ThreadComposer {...quoteProps} quotedContext="new selection" />);
+    quoteView.rerender(<ThreadComposer {...quoteProps} quotedContext={[nextQuote]} />);
     fireEvent.click(screen.getByRole("button", { name: "Edit message" }));
     expect(screen.getByLabelText("Message input")).toHaveValue("1");
-    expect(onQuotedContextChange).toHaveBeenLastCalledWith("new selection");
+    expect(onQuotedContextChange).toHaveBeenLastCalledWith([firstQuote, nextQuote]);
   });
 
   it("sends all nine session targets when appending or editing a persisted draft", () => {

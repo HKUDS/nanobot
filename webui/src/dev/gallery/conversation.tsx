@@ -13,6 +13,7 @@ import { ModelPresetBadge, type ModelPresetOption } from "@/components/thread/Mo
 import { PromptNavigator } from "@/components/thread/PromptNavigator";
 import { RecoveryNotice } from "@/components/thread/RecoveryNotice";
 import { StreamErrorNotice } from "@/components/thread/StreamErrorNotice";
+import type { DraftQuotes } from "@/lib/composer-draft";
 import { ThreadComposer } from "@/components/thread/ThreadComposer";
 import { ThreadHeader } from "@/components/thread/ThreadHeader";
 import { ThreadHistoryStatus } from "@/components/thread/ThreadHistoryStatus";
@@ -75,7 +76,7 @@ function ComposerPreview() {
   const [mode, setMode] = useState<"thread" | "hero" | "streaming" | "disabled">("thread");
   const [preset, setPreset] = useState(presets[0].name);
   const [sent, setSent] = useState<{ kind: "sent"; content: string; attachments: number } | { kind: "stopped" } | null>(null);
-  const [quoted, setQuoted] = useState<string | null>(null);
+  const [quoted, setQuoted] = useState<DraftQuotes>(null);
   const selected = presets.find((option) => option.name === preset) ?? presets[0];
   return <div className="space-y-4">
     <StatePicker label={t("previews.composer.state")} value={mode} options={["thread", "hero", "streaming", "disabled"]} onChange={setMode} />

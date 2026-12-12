@@ -17,6 +17,7 @@ import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useMessageEditing } from "@/components/thread/MessageEditing";
 import { PromptRail } from "@/components/thread/PromptRail";
 import { matchHistoryRow, type HistoryRowIdentity } from "@/components/thread/history-row-identity";
+import type { QuoteSelection } from "./AssistantSelectionAction";
 import { SubagentThreadMessages } from "@/components/thread/SubagentTaskResults";
 import { DiagramScope } from "@/components/markdown-diagrams/context";
 import { DiffViewportContext } from "./activity/DiffViewportContext";
@@ -82,7 +83,8 @@ interface ThreadViewportProps {
   onLoadTraceDetails?: (refs: string[]) => void | Promise<void>;
   onOpenFilePreview?: (path: string) => void;
   onForkFromMessage?: (beforeUserIndex: number) => void;
-  onQuoteSelection?: (text: string) => void;
+  quotedUnits?: ReadonlySet<string>;
+  onQuoteSelection?: QuoteSelection;
 }
 
 const NEAR_BOTTOM_PX = 48;
@@ -330,6 +332,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
   onLoadTraceDetails,
   onOpenFilePreview,
   onForkFromMessage,
+  quotedUnits,
   onQuoteSelection,
 }, ref) {
   const { t } = useTranslation();
@@ -1426,6 +1429,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
                   onLoadTraceDetails={onLoadTraceDetails}
                   onOpenFilePreview={onOpenFilePreview}
                   onForkFromMessage={onForkFromMessage}
+                  quotedUnits={quotedUnits}
                   onQuoteSelection={onQuoteSelection}
                   onActivityToggle={yieldCameraToUser}
                 />
