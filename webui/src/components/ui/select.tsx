@@ -16,7 +16,7 @@ export const SelectTrigger = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof SelectPrimitive.Trigger>
 >(({ className, children, ...props }, ref) => (
   <SelectPrimitive.Trigger ref={ref} {...props}
-    className={cn("group control-layout justify-between rounded-control border-input bg-background text-[13px] outline-none transition-[border-color,background-color,box-shadow,color] duration-150 motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 [&>span:first-child]:truncate", className)}>
+    className={cn("group glass-control control-layout justify-between rounded-control enabled:hover:bg-accent/80 text-[13px] outline-none transition-[border-color,background-color,box-shadow,color] duration-150 motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 [&>span:first-child]:truncate", className)}>
     {children}
     <SelectPrimitive.Icon><ControlChevron className="group-data-[state=open]:rotate-180" /></SelectPrimitive.Icon>
   </SelectPrimitive.Trigger>

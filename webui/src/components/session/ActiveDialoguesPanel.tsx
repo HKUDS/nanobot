@@ -190,12 +190,12 @@ function FilterSection({ title, options }: {
       {options.map((opt) => (
         <button key={opt.id} type="button" role="checkbox" aria-checked={opt.checked} onClick={opt.onToggle}
           className={cn(
-            "host-no-drag flex min-h-7 [@media(pointer:coarse)]:min-h-10 w-full items-center gap-2 rounded-control px-2 py-1 text-start text-[12.5px] transition-colors hover:bg-foreground/[0.055] focus-visible:bg-foreground/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            "glass-item host-no-drag flex min-h-7 [@media(pointer:coarse)]:min-h-10 w-full items-center gap-2 rounded-control px-2 py-1 text-start text-[12.5px] transition-colors hover:bg-foreground/[0.055] focus-visible:bg-foreground/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
             opt.checked ? "bg-foreground/[0.05] font-medium text-foreground" : "text-foreground/80 hover:text-foreground",
           )}>
           <span aria-hidden className={cn(
             "inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[4px] border transition-[background-color,border-color,color,transform] duration-150 motion-reduce:transition-none",
-            opt.checked ? "border-foreground/70 bg-foreground text-background" : "border-foreground/25 bg-transparent",
+            opt.checked ? "glass-tint border-transparent bg-foreground text-background" : "glass-control",
           )}>
             {opt.checked && <Check className="h-2.5 w-2.5 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-50 motion-safe:duration-150" aria-hidden />}
           </span>

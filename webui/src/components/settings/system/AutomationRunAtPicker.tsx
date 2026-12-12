@@ -207,7 +207,7 @@ export function AutomationRunAtPicker({ value, onChange, disabled = false, error
         </div>
         <div className="relative">
           <label htmlFor={`${id}-time`} className="sr-only">{t("settings.automations.fields.runTime")}</label>
-          <Clock3 className="pointer-events-none absolute start-3 top-3 h-4 w-4 text-muted-foreground" aria-hidden />
+          <Clock3 className="pointer-events-none absolute start-3 top-3 z-10 h-4 w-4 text-muted-foreground" aria-hidden />
           <Input id={`${id}-time`} type="text" value={timeValue} placeholder="HH:mm"
             aria-describedby={errorId}
             aria-invalid={timeValue !== "" && !/^([01]\d|2[0-3]):[0-5]\d$/.test(timeValue) || undefined}

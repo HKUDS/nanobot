@@ -22,7 +22,7 @@ export function ApiKeyField({ value, hint, visible, onChange, onToggle, onEdit, 
   const motionAllowed = useMotionAllowed();
   const Icon = onEdit ? Pencil : visible ? EyeOff : Eye;
   const iconKey = onEdit ? "edit" : visible ? "visible" : "hidden";
-  const maskedClass = "flex h-9 items-center rounded-full border border-input bg-background ps-4 pe-11 text-[13px] text-muted-foreground";
+  const maskedClass = "flex h-9 items-center rounded-full glass-control border ps-4 pe-11 text-[13px] text-muted-foreground";
   const maskedText = hint ?? t("settings.byok.configuredKeyHint");
   const inputField = (
     <Input type={visible ? "text" : "password"} value={value}

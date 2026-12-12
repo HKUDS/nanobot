@@ -50,7 +50,6 @@
 }
 
 .composer-model-pill-setup {
-  border-color: hsl(var(--border) / 0.72);
   transition: color 150ms ease-out, background-color 150ms ease-out, border-color 150ms ease-out;
 }
 
@@ -72,7 +71,6 @@
 }
 
 .thread-composer-model-badge:hover > .composer-model-pill-setup {
-  border-color: hsl(var(--border));
   background-color: hsl(var(--foreground) / 0.045);
 }
 

@@ -628,7 +628,7 @@ function PresetPill({
               iconOnly && !needsSetup ? "justify-center px-1.5" : needsSetup ? "px-2.5" : "gap-1.5 ps-2 pe-2.5",
             )
           : cn(
-              "border border-border/55 bg-card",
+              "glass-control border",
               isHero
                 ? cn("gap-1.5 text-[12px]", needsSetup ? "px-3.5" : "ps-2.5 pe-3.5")
                 : cn("gap-2 text-[12.5px]", needsSetup ? "px-4" : "ps-3 pe-4"),

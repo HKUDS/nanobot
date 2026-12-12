@@ -9,14 +9,14 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground hover:bg-primary/90 disabled:hover:bg-primary",
-        accent: "bg-blue-600 text-white hover:bg-blue-700 disabled:hover:bg-blue-600 dark:bg-blue-400 dark:text-slate-950 dark:hover:bg-blue-300 dark:disabled:hover:bg-blue-400",
+        default: "glass-tint bg-primary text-primary-foreground hover:bg-primary/90 disabled:hover:bg-primary",
+        accent: "glass-tint bg-blue-600 text-white hover:bg-blue-700 disabled:hover:bg-blue-600 dark:bg-blue-400 dark:text-slate-950 dark:hover:bg-blue-300 dark:disabled:hover:bg-blue-400",
         destructive:
-          "bg-destructive text-destructive-foreground hover:bg-destructive/90 disabled:hover:bg-destructive",
+          "glass-tint bg-destructive text-destructive-foreground hover:bg-destructive/90 disabled:hover:bg-destructive",
         outline:
-          "border border-input bg-background hover:bg-accent hover:text-accent-foreground disabled:hover:bg-background disabled:hover:text-current",
+          "glass-control border enabled:hover:bg-accent/80 enabled:hover:text-accent-foreground",
         secondary:
-          "bg-secondary text-secondary-foreground hover:bg-secondary/80 disabled:hover:bg-secondary",
+          "glass-control bg-secondary/80 text-secondary-foreground enabled:hover:bg-secondary",
         ghost: "quiet-control hover:text-accent-foreground disabled:hover:bg-transparent disabled:hover:text-current",
         icon: "icon-action relative hover:text-foreground active:text-foreground disabled:hover:text-current",
         link: "text-primary underline-offset-4 hover:underline disabled:hover:no-underline",
@@ -53,7 +53,6 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         className={cn(
           buttonVariants({ variant: resolvedVariant, size }),
           isPill && size === "sm" && "px-4",
-          iconOnly && variant === "outline" && "hover:bg-background",
           className,
         )}
         ref={ref}

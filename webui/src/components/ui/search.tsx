@@ -19,7 +19,7 @@ export function IconSearchField({ inputRef, containerClassName, className, place
   const showClear = Boolean(onClear && props.value);
   const clearButtonClass = "icon-action pointer-events-auto relative inline-flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-muted/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:left-1/2 [@media(pointer:coarse)]:after:top-1/2 [@media(pointer:coarse)]:after:size-12 [@media(pointer:coarse)]:after:-translate-x-1/2 [@media(pointer:coarse)]:after:-translate-y-1/2 [@media(pointer:coarse)]:after:content-['']";
   return <div className={cn("relative min-w-0 flex-1", containerClassName)}>
-    <Search aria-hidden className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+    <Search aria-hidden className="pointer-events-none absolute start-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
     <SearchInput ref={inputRef} aria-label={placeholder} placeholder={placeholder} {...props} className={cn("ps-9", onClear && "pe-9", className)} />
     <div className="pointer-events-none absolute end-0.5 top-1/2 flex -translate-y-1/2 items-center">
       {motionAllowed ? (

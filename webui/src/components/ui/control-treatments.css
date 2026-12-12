@@ -1,4 +1,53 @@
 @layer components {
+  /* Small controls share the glass finish without a canvas or observer per item.
+     Quiet actions only catch the light while interacting with their parent surface. */
+  .glass-control {
+    background-color: var(--liquid-glass-control-bg);
+    border-color: transparent;
+    -webkit-backdrop-filter: blur(8px) saturate(var(--liquid-glass-saturate));
+    backdrop-filter: blur(8px) saturate(var(--liquid-glass-saturate));
+  }
+
+  .glass-control,
+  .glass-tint,
+  :is(.quiet-control, .icon-action, .glass-item, .settings-hover):not(
+    :disabled, [aria-disabled="true"], [data-disabled], .liquid-glass-capsule
+  ):is(:active, [data-highlighted], [data-state="open"], [data-state="checked"], [aria-pressed="true"], [aria-current="page"]) {
+    background-image: linear-gradient(155deg, var(--liquid-glass-control-glint), transparent 55%);
+    --tw-shadow: inset 0 1px 0 var(--liquid-glass-control-glint), var(--liquid-glass-control-shadow);
+    box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+  }
+
+  @media (hover: hover) {
+    :is(.quiet-control, .icon-action, .glass-item, .settings-hover):hover:not(
+      :disabled, [aria-disabled="true"], [data-disabled], .liquid-glass-capsule
+    ) {
+      background-image: linear-gradient(155deg, var(--liquid-glass-control-glint), transparent 55%);
+      --tw-shadow: 0 1px 4px rgb(0 0 0 / 0.08);
+      box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+    }
+  }
+
+  :is(.glass-control, .glass-tint, .quiet-control, .icon-action, .glass-item, .settings-hover):active:not(
+    :disabled, [aria-disabled="true"], [data-disabled]
+  ) {
+    --tw-shadow: inset 0 2px 5px rgb(0 0 0 / 0.14);
+  }
+
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+    .glass-control {
+      background-color: hsl(var(--background));
+      border-color: hsl(var(--muted-foreground));
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+
+  @media (forced-colors: active) {
+    :is(.glass-control, .glass-tint) { outline: 1px solid ButtonText; }
+    :is(.glass-control, .glass-tint, .glass-item):focus-visible { outline: 2px solid Highlight; }
+  }
+
   .control-layout {
     display: flex;
     height: 2.25rem;

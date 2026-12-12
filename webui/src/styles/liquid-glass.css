@@ -26,9 +26,9 @@
   --liquid-glass-rim-shine: 0.48;
   --liquid-glass-capsule-shine: 0.62;
 
-  --liquid-glass-capsule-outline: rgb(15 23 42 / 0.09);
-  --liquid-glass-capsule-shade: rgb(15 23 42 / 0.07);
-  --liquid-glass-capsule-inner: rgb(15 23 42 / 0.02);
+  --liquid-glass-control-bg: rgb(255 255 255 / 0.72);
+  --liquid-glass-control-glint: rgb(255 255 255 / 0.22);
+  --liquid-glass-control-shadow: 0 3px 10px -3px rgb(15 23 42 / 0.14), 0 1px 3px rgb(15 23 42 / 0.08);
   --liquid-glass-capsule-drop: 0 6px 20px -6px rgb(15 23 42 / 0.16), 0 1px 3px rgb(15 23 42 / 0.08);
   --liquid-glass-panel-shadow: 0 14px 36px -8px rgb(15 23 42 / 0.18), 0 2px 8px -1px rgb(15 23 42 / 0.08);
   --liquid-glass-surface-shadow: 0 10px 30px -8px rgb(15 23 42 / 0.16), 0 2px 6px -1px rgb(15 23 42 / 0.07);
@@ -60,9 +60,9 @@
   --liquid-glass-rim-shine: 0.12;
   --liquid-glass-capsule-shine: 0.22;
 
-  --liquid-glass-capsule-outline: rgb(255 255 255 / 0.07);
-  --liquid-glass-capsule-shade: rgb(0 0 0 / 0.16);
-  --liquid-glass-capsule-inner: transparent;
+  --liquid-glass-control-bg: rgb(86 86 86 / 0.58);
+  --liquid-glass-control-glint: rgb(255 255 255 / 0.11);
+  --liquid-glass-control-shadow: 0 3px 10px -3px rgb(0 0 0 / 0.32), 0 1px 3px rgb(0 0 0 / 0.2);
   --liquid-glass-capsule-drop: 0 6px 20px -6px rgb(0 0 0 / 0.32), 0 1px 3px rgb(0 0 0 / 0.18);
   --liquid-glass-panel-shadow: 0 12px 30px -8px rgb(0 0 0 / 0.38), 0 2px 6px -1px rgb(0 0 0 / 0.2);
   --liquid-glass-surface-shadow: 0 8px 24px -8px rgb(0 0 0 / 0.34), 0 1px 3px rgb(0 0 0 / 0.18);
@@ -100,23 +100,11 @@ html[data-custom-background].dark {
     background-size: 100% 100%;
     -webkit-backdrop-filter: blur(var(--lg-blur)) var(--lg-filter, var(--lg-finish));
     backdrop-filter: blur(var(--lg-blur)) var(--lg-filter, var(--lg-finish));
-    box-shadow:
-      inset 0 1px 0 var(--liquid-glass-specular-top),
-      inset 0 0 0 0.5px var(--liquid-glass-edge),
-      var(--liquid-glass-capsule-drop);
+    box-shadow: var(--liquid-glass-capsule-drop);
   }
 
   .liquid-glass-capsule[data-lg-refract] {
     --lg-blur: var(--liquid-glass-refract-blur);
-  }
-
-  .liquid-glass-capsule[data-lg-rim] {
-    box-shadow:
-      inset 0 4px 10px var(--liquid-glass-capsule-inner),
-      0 0 0 0.5px var(--liquid-glass-capsule-outline),
-      1.5px 0 0 -0.5px var(--liquid-glass-capsule-shade),
-      -1.5px 0 0 -0.5px var(--liquid-glass-capsule-shade),
-      var(--liquid-glass-capsule-drop);
   }
 
   /* Draggable floating panels and popovers (diagonal key+fill rim + Chromium bezel refraction). */
@@ -133,18 +121,11 @@ html[data-custom-background].dark {
     -webkit-backdrop-filter: blur(var(--lg-blur)) var(--lg-filter, var(--lg-finish));
     backdrop-filter: blur(var(--lg-blur)) var(--lg-filter, var(--lg-finish));
     --tw-ring-shadow: 0 0 #0000;
-    box-shadow:
-      inset 0 1px 0 var(--liquid-glass-specular-top),
-      inset 0 0 0 0.5px var(--liquid-glass-edge),
-      var(--liquid-glass-panel-shadow);
+    box-shadow: var(--liquid-glass-panel-shadow);
   }
 
   .liquid-glass-panel[data-lg-refract] {
     --lg-blur: var(--liquid-glass-panel-refract-blur);
-  }
-
-  .liquid-glass-panel[data-lg-rim] {
-    box-shadow: var(--liquid-glass-panel-shadow);
   }
 
   /* Composer surface: floating frosted glass letting underlying thread gently glide through. */
@@ -160,14 +141,6 @@ html[data-custom-background].dark {
     background-size: 100% 100%;
     -webkit-backdrop-filter: blur(var(--lg-blur)) var(--lg-finish);
     backdrop-filter: blur(var(--lg-blur)) var(--lg-finish);
-    --tw-shadow:
-      inset 0 1px 0 var(--liquid-glass-specular-top),
-      inset 0 0 0 0.5px var(--liquid-glass-edge),
-      var(--liquid-glass-surface-shadow);
-    box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
-  }
-
-  .thread-composer-surface.liquid-glass-surface[data-lg-rim] {
     --tw-shadow: var(--liquid-glass-surface-shadow);
     box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
   }
@@ -214,10 +187,7 @@ html[data-custom-background].dark {
     background-color: var(--liquid-glass-modal-bg);
     -webkit-backdrop-filter: blur(var(--liquid-glass-modal-blur)) brightness(var(--liquid-glass-gain)) saturate(var(--liquid-glass-saturate));
     backdrop-filter: blur(var(--liquid-glass-modal-blur)) brightness(var(--liquid-glass-gain)) saturate(var(--liquid-glass-saturate));
-    box-shadow:
-      inset 0 1px 0 var(--liquid-glass-specular-top),
-      inset 0 0 0 0.5px var(--liquid-glass-edge),
-      var(--liquid-glass-panel-shadow);
+    box-shadow: inset 0 1px 0 var(--liquid-glass-specular-top), var(--liquid-glass-panel-shadow);
   }
 
   /* Transparent wrappers (e.g. GoalIsland morphing panel, expanded ContextGraph) must not gain glass paint.

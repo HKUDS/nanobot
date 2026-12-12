@@ -77,11 +77,11 @@ export function AppearanceSettingsView({ themePreference, onChangeTheme, localPr
               return <label key={value} className="group appearance-theme-option">
                 <input className="appearance-theme-input" type="radio" name={themeId} value={value}
                   checked={active} onChange={() => onChangeTheme(value)} />
-                <span className="appearance-theme-card relative">
+                <span className="appearance-theme-card glass-control relative">
                   {active ? (
                     <SegmentedHighlight
-                      layoutId={`appearance-theme-ring-${themeId}`}
-                      className="pointer-events-none absolute -inset-px rounded-[var(--radius-panel)] ring-1 ring-inset ring-foreground/50"
+                      layoutId={`appearance-theme-highlight-${themeId}`}
+                      className="pointer-events-none absolute -inset-px rounded-[var(--radius-panel)] bg-foreground/[0.055] dark:bg-white/[0.1]"
                     />
                   ) : null}
                   <span className="appearance-theme-miniature transition-transform duration-200 ease-out motion-safe:group-hover:-translate-y-0.5" data-mode={value} aria-hidden>
