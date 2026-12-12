@@ -420,6 +420,15 @@ def recent_message_start_index(
     return recovered_user
 
 
+def message_content_blocks(value: Any) -> list[dict[str, Any]]:
+    if not isinstance(value, list):
+        return [] if value is None else [{"type": "text", "text": str(value)}]
+    return [
+        cast(dict[str, Any], item) if isinstance(item, dict) else {"type": "text", "text": str(item)}
+        for item in cast(list[Any], value)
+    ]
+
+
 def find_legal_message_start(messages: list[dict[str, Any]]) -> int:
     """Find the first index whose tool results have matching assistant calls."""
     declared: set[str] = set()

@@ -22,7 +22,11 @@ from nanobot.agent import model_presets as preset_helpers
 from nanobot.agent.autocompact import AutoCompact
 from nanobot.agent.automation_turns import AutomationTurnCoordinator, AutomationTurnError
 from nanobot.agent.context import ContextBuilder, PersistedPromptContextResolver, TranscriptInput
-from nanobot.agent.context_governance import ContextWindowExceededError
+from nanobot.agent.context_governance import (
+    ContextGovernanceConfig,
+    ContextWindowExceededError,
+    with_replay_opener,
+)
 from nanobot.agent.execution_policy import ExecutionControlError, ExecutionPolicy, ExecutionScope
 from nanobot.agent.hook import AgentHook, AgentTurnHookFactory
 from nanobot.agent.memory import ArchiveError, Consolidator
@@ -166,6 +170,7 @@ class TurnContext:
     original_user_text: str | None = None
 
     history: list[dict[str, Any]] = field(default_factory=list)
+    history_positions: tuple[int, ...] = ()
     recovered_batch: RecoveredToolBatch | None = None
     transcript_input: TranscriptInput | None = None
     provider_state: ProviderConversationState | None = field(default=None, repr=False)
@@ -591,14 +596,22 @@ class AgentLoop:
         channel: str | None = None,
         session_summary: SessionSummary | None = None,
         workspace: Path | None = None,
+        session_key: str | None = None,
     ) -> list[dict[str, Any]]:
-        return self.context.build_transcript(
+        if session_summary:
+            history = with_replay_opener(history)
+        messages = self.context.build_transcript(
             TranscriptInput(history=history, current_message=current_message, session_summary=session_summary),
             channel=channel,
             workspace=workspace,
             has_cron=self.tools.has("cron"),
             mcp_servers=mcp_server_directory(tool_view(self.tools)),
         )
+        config = ContextGovernanceConfig(
+            self.provider, self.model, self.tools, workspace or self.workspace, session_key,
+            self.settings_store.current.max_tool_result_chars,
+        )
+        return self.runner.context_governor.prepare_for_model(config, messages)
 
     def register_runtime_context_provider(
         self,
@@ -680,6 +693,7 @@ class AgentLoop:
         is_internal_continuation = turn_continuation.internal_continuation_inbound(ctx.msg.metadata)
         return TranscriptInput(
             history=ctx.history,
+            history_positions=ctx.history_positions,
             recovered_batch=ctx.recovered_batch,
             current_message=ctx.msg.content,
             media=ctx.msg.media if ctx.kind is TurnKind.USER else None,
@@ -2103,9 +2117,11 @@ class AgentLoop:
             await ctx.on_runtime_admitted(runtime)
         is_subagent = ctx.kind is TurnKind.SYSTEM and ctx.msg.sender_id == "subagent"
 
+        positions: list[int] = []
         ctx.history, ctx.recovered_batch = await self.runner.prepare_prompt(
-            session.get_turn_history, extend_to_user=is_subagent,
+            session.get_turn_history, extend_to_user=is_subagent, positions=positions,
         )
+        ctx.history_positions = tuple(positions)
         stored_state = session.provider_state
         subagent_followup_persisted = False
         if is_subagent:
@@ -2224,6 +2240,8 @@ class AgentLoop:
         ctx.all_messages = result.messages
         ctx.summary_checkpoint = result.summary_checkpoint
         ctx.provider_compaction_applied = result.provider_compaction_applied
+        if not ctx.ephemeral and result.usage is not None:
+            ctx.session.metadata["_archive_input_digest"] = result.archive_input_digest
         ctx.stop_reason = result.stop_reason
         ctx.failure_error_kind = result.failure_error_kind
         ctx.failure_message = result.error
