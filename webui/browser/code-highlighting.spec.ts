@@ -2,6 +2,27 @@ import { expect, test } from "@playwright/test";
 
 const sourceText = (section: import("@playwright/test").Locator) => section.locator("[data-code-text], [data-highlighted]").allTextContents().then(lines => lines.join(""));
 
+test("Markdown fences keep their source but wait for the scrollport before highlighting", async ({ page }) => {
+  await page.goto("/browser/fixture.html?case=code-highlighting");
+  const near = page.getByRole("region", { name: "Markdown" });
+  const far = page.getByRole("region", { name: "Distant code" });
+  await expect(near.getByTestId("highlighted-code")).toBeVisible();
+  await expect(far.getByTestId("plain-code-fallback")).toContainText("中文 😀");
+  const selected = await far.locator("code").evaluate(node => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    window.getSelection()!.addRange(range);
+    return range.toString();
+  });
+  await far.scrollIntoViewIfNeeded();
+  await expect(far).toBeInViewport();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  expect(await page.evaluate(() => window.getSelection()?.toString())).toBe(selected);
+  await page.evaluate(() => window.getSelection()?.removeAllRanges());
+  await expect(far.getByTestId("highlighted-code")).toBeVisible();
+  expect(await sourceText(far)).toBe(await sourceText(near));
+});
+
 for (const dark of [false, true]) {
   for (const narrow of [false, true]) {
     test(`shared highlighting retains code and preview behavior: ${dark ? "dark" : "light"}, ${narrow ? "narrow" : "desktop"}`, async ({ page }) => {

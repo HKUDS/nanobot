@@ -8,6 +8,7 @@ import { MorphCopyIcon } from "@/components/ui/motion-primitives";
 import { useThemeValue } from "@/hooks/useTheme";
 import { hasAnsi, parseAnsiSegments, stripAnsi } from "@/lib/ansi";
 import { useCopyFeedback } from "@/hooks/useCopyFeedback";
+import { useNearViewport } from "@/hooks/useNearViewport";
 import { normalizeCodeLanguage } from "@/lib/code-language";
 import { discardCodeHighlight } from "@/lib/code-highlight-cache";
 import { cn } from "@/lib/utils";
@@ -19,6 +20,7 @@ interface CodeBlockProps {
   chrome?: "default" | "none";
   copyAdjacentAction?: ReactNode;
   highlight?: boolean;
+  deferUntilVisible?: boolean;
   ansi?: boolean;
   showLineNumbers?: boolean;
   wrapLongLines?: boolean;
@@ -138,6 +140,7 @@ export const CodeBlock = memo(function CodeBlock({
   chrome = "default",
   copyAdjacentAction,
   highlight = true,
+  deferUntilVisible = false,
   ansi = true,
   showLineNumbers = false,
   wrapLongLines = true,
@@ -160,35 +163,31 @@ export const CodeBlock = memo(function CodeBlock({
     const lines = code.split("\n");
     return lines.length <= 2_000 && !lines.some(line => line.length > 2_000);
   }, [code, useViewportHighlight]);
-  const deferHighlight = highlight && !renderAnsi && useViewportHighlight
-    && withinHighlightBudget && code.length > 8_000;
+  const deferHighlight = highlight && !renderAnsi && withinHighlightBudget
+    && (deferUntilVisible || (useViewportHighlight && code.length > 8_000));
+  const near = useNearViewport(rootRef, deferUntilVisible && !renderAnsi);
   useEffect(() => {
-    if (!deferHighlight) return;
-    // Paint the tab and full plain source first. Color is a progressive enhancement,
-    // not a reason to hold up switching tabs (including an already cached file).
-    let readyToEnhance = false;
-    let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => {
-        readyToEnhance = true;
-        enhance();
-      });
-    });
+    if (!deferHighlight || !near) return;
     function enhance() {
-      // A tab click may clear a selection before the first frame. Only resume
-      // selection-blocked work here after the initial paint opportunity.
-      if (!readyToEnhance) return;
       const selection = document.getSelection();
       if (rootRef.current && selection && !selection.isCollapsed && selection.rangeCount
-        && selection.getRangeAt(0).intersectsNode(rootRef.current)) return;
+        && selection.getRangeAt(0).intersectsNode(rootRef.current)) {
+        document.addEventListener("selectionchange", enhance);
+        return;
+      }
       document.removeEventListener("selectionchange", enhance);
       startTransition(() => setHighlightedSource(code));
     }
-    document.addEventListener("selectionchange", enhance);
+    // File tabs need a paint before enhancement. Markdown has already waited for visibility.
+    let frame: number | undefined;
+    if (useViewportHighlight) {
+      frame = requestAnimationFrame(() => { frame = requestAnimationFrame(enhance); });
+    } else enhance();
     return () => {
-      cancelAnimationFrame(frame);
+      if (frame !== undefined) cancelAnimationFrame(frame);
       document.removeEventListener("selectionchange", enhance);
     };
-  }, [code, deferHighlight]);
+  }, [code, deferHighlight, near, useViewportHighlight]);
   const { copied, copy: onCopy } = useCopyFeedback(plainCode);
   const copyLabel = copied ? t("code.copied") : t("code.copyAria");
   const plainBlock = <CodeTextBlock code={code} chrome={chrome} showLineNumbers={showLineNumbers}
