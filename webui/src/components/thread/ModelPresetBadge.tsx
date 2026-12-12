@@ -459,15 +459,7 @@ export function ModelPresetBadge({
           escapeFocus.contentProps.onCloseAutoFocus(event);
           focusAfterClose.current = null;
         }}
-        onOpenAutoFocus={(event) => {
-          event.preventDefault();
-          const content = event.currentTarget;
-          if (!(content instanceof HTMLElement)) return;
-          const selected = content.querySelector<HTMLElement>(
-            '[role="option"][aria-selected="true"]',
-          );
-          selected?.focus();
-        }}
+        onOpenAutoFocus={(event) => event.preventDefault()}
         className={cn(
           effort || showsSpeedControl ? optionsWidthClassName : pickerWidthClassName,
           "inset-scrollbar flex max-h-[var(--radix-popover-content-available-height)] flex-col overflow-y-auto",
@@ -549,15 +541,33 @@ function PresetOption({
 }) {
   const detail = compactModelName(preset.model);
   const summaryId = useId();
+  const row = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const button = row.current;
+    if (!selected || !button) return;
+    button.focus();
+    // Positioning can shrink the list after autofocus on short screens.
+    const frame = requestAnimationFrame(() => {
+      if (document.activeElement === button) button.scrollIntoView?.({ block: "center" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [selected]);
   return (
     <button
+      ref={row}
       type="button"
       role="option"
       aria-label={label}
       aria-selected={selected}
       aria-haspopup={effort?.editable ? "menu" : undefined}
       aria-describedby={effort ? summaryId : undefined}
-      autoFocus={selected}
+      onKeyDown={(event) => {
+        if (!effort?.editable) return;
+        const rtl = getComputedStyle(event.currentTarget).direction === "rtl";
+        if (event.key !== (rtl ? "ArrowLeft" : "ArrowRight")) return;
+        event.preventDefault();
+        onSelect(preset.name);
+      }}
       onClick={() => onSelect(preset.name)}
       className={cn(
         floatingItemClassName,

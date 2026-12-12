@@ -113,7 +113,7 @@ for (const width of [390, 1280]) {
 test("keyboard preview cancels back to the selected preset before Escape closes the dialog", async ({ page }) => {
   const picker = await openPicker(page);
   await expect(picker.selected).toBeFocused();
-  await page.keyboard.press("Enter");
+  await page.keyboard.press("ArrowRight");
   await picker.expectCurrent("Balanced");
   await picker.mode("Extra deep").hover();
   await picker.dialog.locator(".thinking-help").hover();
@@ -135,9 +135,9 @@ test("keyboard preview cancels back to the selected preset before Escape closes 
   await expect(picker.dialog).toBeHidden();
 });
 
-test("only clipped preset labels fade", async ({ page }) => {
+test("long presets fade on the badge and open with the mode in view on short screens", async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 720 });
-  const { badge, preset } = await openPicker(page, "&many-presets");
+  const { badge, preset, summary, dialog } = await openPicker(page, "&many-presets&ultrafast");
   const long = "Multilingual document analysis with a large context window";
   const expectLabel = async (name: string, clipped: boolean) => {
     const label = badge(name).locator(".thread-composer-model-label");
@@ -150,7 +150,10 @@ test("only clipped preset labels fade", async ({ page }) => {
   await expectLabel("Default", false);
   await preset(long).click();
   await expectLabel(long, true);
+  await page.setViewportSize({ width: 320, height: 350 });
   await badge(long).click();
+  await settle(dialog);
+  await expect(summary).toBeInViewport({ ratio: 1 });
   await preset("Codex").click();
   await expectLabel("Codex", false);
 });
