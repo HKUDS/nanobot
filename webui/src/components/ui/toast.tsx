@@ -198,7 +198,6 @@ function ToastCard({ notice, step, paused, unavailable, onAction, onSecondaryAct
           onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) onFocusChange?.(false); }}
           data-toast-tone={tone}
           data-toast-timed={persistent ? "false" : "true"}
-          data-toast-has-action={action ? "true" : undefined}
         >
           <BlurMorph contentKey={`${tone}-${step}`} variant="icon" className="shrink-0">
             {customIcon ?? <Icon aria-hidden="true" size={15} className={`shrink-0${iconClassName ? ` ${iconClassName}` : ""}`} />}

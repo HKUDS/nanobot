@@ -66,6 +66,7 @@ test("a pending delete waits while hovered and commits after leaving the card", 
   const card = page.locator('[data-toast-tone="pending"]');
   await undo.hover();
   await expect.poll(() => shadowStyle(card, "animation-play-state")).toBe("paused");
+  expect(await card.evaluate(el => el.scrollHeight - el.clientHeight)).toBe(0);
   await page.clock.runFor(8_001);
   await expect(undo).toBeVisible();
   await expect(committed).toHaveCount(0);

@@ -69,21 +69,6 @@
   animation-direction: reverse;
 }
 
-.toast-card[data-toast-tone="pending"][data-toast-has-action="true"]::after {
-  content: "";
-  position: absolute;
-  z-index: -2;
-  inset-inline: 1rem;
-  top: calc(100% - 1px);
-  height: 4px;
-  border-radius: 0 0 var(--radius-pill) var(--radius-pill);
-  border: 1px solid var(--liquid-glass-edge);
-  border-top: 0;
-  background: var(--liquid-glass-panel-bg);
-  opacity: 0.6;
-  pointer-events: none;
-}
-
 @keyframes toast-shadow-sweep {
   from { background-position: calc(0% - var(--toast-sweep-width)) 0; }
   to { background-position: calc(100% + var(--toast-sweep-width)) 0; }
