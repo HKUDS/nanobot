@@ -78,11 +78,7 @@ class _CallTool(Tool):
 
     @property
     def description(self) -> str:
-        return (
-            "Execute an MCP tool by exact name with an arguments object matching its schema. "
-            "Use tool_search if you need the name, schema, or server instructions. "
-            "Do not wrap tools already listed as functions."
-        )
+        return "Call an MCP tool by name with the given arguments."
 
     def __init__(self, catalog: _RunTools) -> None:
         self._catalog = catalog
