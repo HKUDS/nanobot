@@ -133,6 +133,7 @@ _SETTINGS_ROUTES = {
     "/api/settings/cli-apps/install": _SettingsRoute("system", "cli-install", "settings.cli_app.install"),
     "/api/settings/cli-apps/update": _SettingsRoute("system", "cli-update", "settings.cli_app.update"),
     "/api/settings/cli-apps/uninstall": _SettingsRoute("system", "cli-uninstall", "settings.cli_app.uninstall"),
+    "/api/settings/cli-apps/detach": _SettingsRoute("system", "cli-detach", "settings.cli_app.detach"),
     "/api/settings/cli-apps/test": _SettingsRoute("system", "cli-test", "settings.cli_app.test"),
     "/api/settings/nanobot-features": _SettingsRoute("system", "features-list"),
     "/api/settings/nanobot-features/enable": _SettingsRoute("system", "features-enable", "settings.feature.enable"),

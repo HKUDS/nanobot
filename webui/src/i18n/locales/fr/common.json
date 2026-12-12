@@ -1228,6 +1228,9 @@
       "test": "Tester l’outil CLI",
       "update": "Mettre à jour l’outil CLI",
       "uninstall": "Désinstaller l’outil CLI",
+      "removeFromNanobot": "Retirer de nanobot",
+      "addToPath": "Ajoutez {{command}} au PATH de nanobot.",
+      "checkInstallation": "Vérifiez l’installation de l’outil CLI sur l’hôte de nanobot.",
       "install": "Installer l’outil CLI",
       "unavailable": "Indisponible"
     },

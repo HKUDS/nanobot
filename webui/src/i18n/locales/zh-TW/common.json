@@ -1228,6 +1228,9 @@
       "test": "測試 CLI",
       "update": "更新 CLI",
       "uninstall": "解除安裝 CLI",
+      "removeFromNanobot": "從 nanobot 移除",
+      "addToPath": "將 {{command}} 加入 nanobot 的 PATH。",
+      "checkInstallation": "檢查 nanobot 主機上的 CLI 安裝狀態。",
       "install": "安裝 CLI",
       "unavailable": "不可用"
     },

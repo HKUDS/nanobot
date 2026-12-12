@@ -1228,6 +1228,9 @@
       "test": "Uji CLI",
       "update": "Perbarui CLI",
       "uninstall": "Copot CLI",
+      "removeFromNanobot": "Hapus dari nanobot",
+      "addToPath": "Tambahkan {{command}} ke PATH nanobot.",
+      "checkInstallation": "Periksa instalasi CLI di komputer yang menjalankan nanobot.",
       "install": "Pasang CLI",
       "unavailable": "Tidak tersedia"
     },

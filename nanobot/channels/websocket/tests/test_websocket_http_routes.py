@@ -1710,6 +1710,8 @@ async def test_cli_apps_routes_and_non_blocking_catalog(
 
             installed = await _webui_mutate(ch1, "settings.cli_app.install", {"name": "gimp"})
             assert installed.status_code == 200 and installed.result["last_action"]["message"] == "install:gimp"
+            detached = await _webui_mutate(ch1, "settings.cli_app.detach", {"name": "gimp"})
+            assert detached.status_code == 200 and detached.result["last_action"]["message"] == "detach:gimp"
         finally:
             await ch1.stop()
             await t1
@@ -1728,10 +1730,9 @@ async def test_cli_apps_routes_and_non_blocking_catalog(
             mp.setenv("PATH", str(cdir / "empty-bin"))
             manager = cli_service.CliAppManager(workspace=workspace)
             app = {"name": "blocked", "entry_point": "nanobot-blocked-cli", "package_manager": "bundled"}
-            for source, *_ in cli_service._CATALOG_SOURCES:
-                manager._cache_path(source).write_text(
-                    json.dumps({"_cached_at": time.time(), "data": {"clis": [app]}}), encoding="utf-8",
-                )
+            manager._cache_path("extensions").write_text(
+                json.dumps({"_cached_at": time.time(), "data": {"clis": [app]}}), encoding="utf-8",
+            )
             manager._save_installed({"blocked": {"entry_point": app["entry_point"], "strategy": "bundled"}})
 
             loop = asyncio.get_running_loop()

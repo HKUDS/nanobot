@@ -44,7 +44,7 @@ from nanobot.security.workspace_access import current_tool_workspace
     )
 )
 class CliAppsTool(Tool):
-    """Run an installed CLI-Anything or public CLI app through a controlled argv subprocess."""
+    """Run an installed CLI app through a controlled argv subprocess."""
 
     config_key = "cli_apps"
     _scopes = {"core", "subagent"}

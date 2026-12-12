@@ -22,10 +22,8 @@ class _FakeManager:
         *,
         fresh: bool,
         apps: list[dict[str, Any]] | None = None,
-        all_sources_fresh: bool | None = None,
     ) -> None:
         self.fresh = fresh
-        self.all_sources_fresh = fresh if all_sources_fresh is None else all_sources_fresh
         self.apps = apps or []
         self.payload_calls: list[bool] = []
         self.fresh_checks: list[bool] = []
@@ -38,33 +36,9 @@ class _FakeManager:
             "catalog_updated_at": "2026-04-18" if self.apps else None,
         }
 
-    def catalog_cache_fresh(self, *, include_optional: bool = False) -> bool:
-        self.fresh_checks.append(include_optional)
-        return self.all_sources_fresh if include_optional else self.fresh
-
-    def installed_payload(self) -> dict[str, Any]:
-        return {
-            "apps": [
-                {
-                    "name": "gimp",
-                    "display_name": "GIMP",
-                    "category": "image",
-                    "description": "Image editing",
-                    "requires": "Python",
-                    "source": "local",
-                    "entry_point": "cli-anything-gimp",
-                    "install_supported": True,
-                    "installed": True,
-                    "available": True,
-                    "status": "installed",
-                    "logo_url": None,
-                    "brand_color": None,
-                    "skill_installed": True,
-                }
-            ],
-            "installed_count": 1,
-            "catalog_updated_at": None,
-        }
+    def catalog_cache_fresh(self) -> bool:
+        self.fresh_checks.append(True)
+        return self.fresh
 
 
 def test_cli_apps_payload_uses_cache_and_marks_refresh_pending(monkeypatch) -> None:
@@ -83,30 +57,13 @@ def test_cli_apps_payload_uses_cache_and_marks_refresh_pending(monkeypatch) -> N
     assert manager.fresh_checks == [True]
     assert refreshes == [True]
     assert payload["catalog_refresh_pending"] is True
-    assert payload["apps"][0]["name"] == "gimp"
+    assert payload["apps"] == []
 
 
 def test_cli_apps_payload_skips_refresh_when_cache_is_fresh(monkeypatch) -> None:
     manager = _FakeManager(
         fresh=True,
-        apps=[
-            {
-                "name": "gimp",
-                "display_name": "GIMP",
-                "category": "image",
-                "description": "Image editing",
-                "requires": "Python",
-                "source": "harness",
-                "entry_point": "cli-anything-gimp",
-                "install_supported": True,
-                "installed": False,
-                "available": False,
-                "status": "not_installed",
-                "logo_url": None,
-                "brand_color": None,
-                "skill_installed": False,
-            }
-        ],
+        apps=[{"name": "hyperframes", "source": "extensions"}],
     )
     refreshes = []
     monkeypatch.setattr(cli_apps_api, "_manager", lambda: manager)
@@ -122,32 +79,11 @@ def test_cli_apps_payload_skips_refresh_when_cache_is_fresh(monkeypatch) -> None
     assert manager.fresh_checks == [True]
     assert refreshes == []
     assert payload["catalog_refresh_pending"] is False
-    assert payload["apps"][0]["source"] == "harness"
+    assert payload["apps"][0]["source"] == "extensions"
 
 
-def test_cli_apps_payload_refreshes_when_optional_cache_is_stale(monkeypatch) -> None:
-    manager = _FakeManager(
-        fresh=True,
-        all_sources_fresh=False,
-        apps=[
-            {
-                "name": "gimp",
-                "display_name": "GIMP",
-                "category": "image",
-                "description": "Image editing",
-                "requires": "Python",
-                "source": "harness",
-                "entry_point": "cli-anything-gimp",
-                "install_supported": True,
-                "installed": False,
-                "available": False,
-                "status": "not_installed",
-                "logo_url": None,
-                "brand_color": None,
-                "skill_installed": False,
-            }
-        ],
-    )
+def test_cli_apps_payload_keeps_local_installs_during_refresh(monkeypatch) -> None:
+    manager = _FakeManager(fresh=False, apps=[{"name": "gimp", "source": "local", "installed": True}])
     refreshes = []
     monkeypatch.setattr(cli_apps_api, "_manager", lambda: manager)
     monkeypatch.setattr(
@@ -162,7 +98,7 @@ def test_cli_apps_payload_refreshes_when_optional_cache_is_stale(monkeypatch) ->
     assert manager.fresh_checks == [True]
     assert refreshes == [True]
     assert payload["catalog_refresh_pending"] is True
-    assert payload["apps"][0]["source"] == "harness"
+    assert payload["apps"][0]["source"] == "local"
 
 
 def test_cli_apps_payload_reports_not_pending_when_refresh_is_throttled(monkeypatch) -> None:
@@ -175,7 +111,7 @@ def test_cli_apps_payload_reports_not_pending_when_refresh_is_throttled(monkeypa
     assert manager.payload_calls == [True]
     assert manager.fresh_checks == [True]
     assert payload["catalog_refresh_pending"] is False
-    assert payload["apps"][0]["name"] == "gimp"
+    assert payload["apps"] == []
 
 
 @pytest.fixture
@@ -202,16 +138,14 @@ def _local_cli_apps(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     manager = cli_service.CliAppManager(workspace=workspace)
     for source in ("harness", "public", "extensions"):
         rows = [
-            {"name": "gimp", "display_name": "GIMP", "entry_point": "fixture-slow-cli",
-             "package_manager": "bundled", "category": "image"},
             {"name": "other", "entry_point": "fixture-other-cli", "package_manager": "bundled"},
-        ] if source == "harness" else []
+        ] if source == "extensions" else [{"name": "stale", "entry_point": "fixture-old-cli"}]
         manager._cache_path(source).write_text(json.dumps({
             "_cached_at": 0 if source == "extensions" else time.time(),
             "data": {"meta": {"updated": "2026-10-17"}, "clis": rows},
         }), encoding="utf-8")
     manager._save_installed({
-        "gimp": {"entry_point": "fixture-slow-cli", "source": "harness", "strategy": "bundled"},
+        "gimp": {"entry_point": "fixture-slow-cli", "source": "harness", "display_name": "GIMP"},
     })
     skill = workspace / "skills" / "cli-app-gimp" / "SKILL.md"
     skill.parent.mkdir(parents=True)
@@ -317,9 +251,9 @@ def test_cli_apps_payload_keeps_loop_responsive(
         observed["cache"].append(threading.get_ident())
         return real_read(path)
 
-    def freshness(manager: cli_service.CliAppManager, *, include_optional: bool = False) -> bool:
+    def freshness(manager: cli_service.CliAppManager) -> bool:
         observed["freshness"].append(threading.get_ident())
-        return real_freshness(manager, include_optional=include_optional)
+        return real_freshness(manager)
 
     refresh_threads: list[int] = []
     monkeypatch.setattr(cli_apps_api, "load_config", load)
@@ -354,6 +288,7 @@ def test_cli_apps_payload_keeps_loop_responsive(
             assert set(apps) == ({"gimp"} if installed_only else {"gimp", "other"})
             assert payload["installed_count"] == 1
             assert apps["gimp"]["display_name"] == "GIMP"
+            assert apps["gimp"]["local_only"] and not apps["gimp"]["install_supported"]
             assert apps["gimp"]["status"] == "installed"
             assert apps["gimp"]["available"] is True
             assert apps["gimp"]["skill_installed"] is True

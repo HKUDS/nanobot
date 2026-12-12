@@ -74,11 +74,7 @@ def _read_local(*, installed_only: bool, config_path: Path | None) -> _LocalRead
     if installed_only:
         return _LocalRead(manager.installed_payload())
     payload = manager.payload(cache_only=True)
-    refresh_manager = None if manager.catalog_cache_fresh(include_optional=True) else manager
-    if not payload["apps"]:
-        installed = manager.installed_payload()
-        if installed["apps"]:
-            payload = installed
+    refresh_manager = None if manager.catalog_cache_fresh() else manager
     return _LocalRead(payload, refresh_manager)
 
 
@@ -111,6 +107,8 @@ def cli_apps_action(
         return manager.install(name)
     if action == "update":
         return manager.update(name)
+    if action == "detach":
+        return manager.uninstall(name, detach_only=True)
     if action == "uninstall":
         return manager.uninstall(name)
     if action == "test":

@@ -1228,6 +1228,9 @@
       "test": "CLI 테스트",
       "update": "CLI 업데이트",
       "uninstall": "CLI 제거",
+      "removeFromNanobot": "nanobot에서 제거",
+      "addToPath": "nanobot의 PATH에 {{command}} 명령을 추가하세요.",
+      "checkInstallation": "nanobot 호스트에서 CLI 설치 상태를 확인하세요.",
       "install": "CLI 설치",
       "unavailable": "사용 불가"
     },

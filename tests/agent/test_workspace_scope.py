@@ -513,21 +513,12 @@ async def test_cli_app_and_subagent_tools_propagate_workspace_scope(
         ],
     }
     data_dir.mkdir()
-    (data_dir / "harness_registry_cache.json").write_text(
+    cli_manager = CliAppManager(workspace=project, data_dir=data_dir)
+    cli_manager._cache_path("extensions").write_text(
         json.dumps({"_cached_at": time.time(), "data": registry}),
         encoding="utf-8",
     )
-    (data_dir / "public_registry_cache.json").write_text(
-        json.dumps({"_cached_at": time.time(), "data": {"meta": {}, "clis": []}}),
-        encoding="utf-8",
-    )
-    (data_dir / "extensions_registry_cache.json").write_text(
-        json.dumps({"_cached_at": time.time(), "data": {"meta": {}, "clis": []}}),
-        encoding="utf-8",
-    )
-    CliAppManager(workspace=project, data_dir=data_dir)._save_installed(
-        {"demo": {"entry_point": "demo-cli"}}
-    )
+    cli_manager._save_installed({"demo": {"entry_point": "demo-cli", "source": "extensions"}})
 
     seen: dict[str, str] = {}
 

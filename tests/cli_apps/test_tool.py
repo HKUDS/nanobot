@@ -11,7 +11,22 @@ from nanobot.agent.tools.context import RequestContext
 from nanobot.apps.cli.service import CliAppManager, CliAppsRuntimeConfig
 
 
-def _write_cache(path: Path, registry: dict) -> None:
+def _seed_catalog(manager: CliAppManager) -> None:
+    registry = {
+        "meta": {"updated": "2026-04-16"},
+        "clis": [
+            {
+                "name": "gimp",
+                "display_name": "GIMP",
+                "version": "1.0.0",
+                "description": "Image editing",
+                "category": "image",
+                "install_cmd": "pip install image-tools",
+                "entry_point": "gimp-cli",
+            }
+        ],
+    }
+    path = manager._cache_path("extensions")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
         json.dumps({"_cached_at": time.time(), "data": registry}),
@@ -26,30 +41,13 @@ def test_run_cli_app_uses_installed_registry_app(
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     data_dir = tmp_path / "data"
-    registry = {
-        "meta": {"updated": "2026-04-16"},
-        "clis": [
-            {
-                "name": "gimp",
-                "display_name": "GIMP",
-                "version": "1.0.0",
-                "description": "Image editing",
-                "category": "image",
-                "install_cmd": "pip install cli-anything-gimp",
-                "entry_point": "cli-anything-gimp",
-            }
-        ],
-    }
-    _write_cache(data_dir / "harness_registry_cache.json", registry)
-    _write_cache(data_dir / "public_registry_cache.json", {"meta": {}, "clis": []})
-    _write_cache(data_dir / "extensions_registry_cache.json", {"meta": {}, "clis": []})
-    CliAppManager(workspace=workspace, data_dir=data_dir)._save_installed(
-        {"gimp": {"entry_point": "cli-anything-gimp"}}
-    )
-    resolved = str(tmp_path / "bin" / "cli-anything-gimp")
+    manager = CliAppManager(workspace=workspace, data_dir=data_dir)
+    _seed_catalog(manager)
+    manager._save_installed({"gimp": {"entry_point": "gimp-cli", "source": "extensions"}})
+    resolved = str(tmp_path / "bin" / "gimp-cli")
     monkeypatch.setattr(
         "nanobot.apps.cli.service.shutil.which",
-        lambda entry: resolved if entry == "cli-anything-gimp" else None,
+        lambda entry: resolved if entry == "gimp-cli" else None,
     )
 
     def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
@@ -88,23 +86,7 @@ def test_run_cli_app_rejects_uninstalled_app(tmp_path: Path, monkeypatch) -> Non
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     data_dir = tmp_path / "data"
-    registry = {
-        "meta": {"updated": "2026-04-16"},
-        "clis": [
-            {
-                "name": "gimp",
-                "display_name": "GIMP",
-                "version": "1.0.0",
-                "description": "Image editing",
-                "category": "image",
-                "install_cmd": "pip install cli-anything-gimp",
-                "entry_point": "cli-anything-gimp",
-            }
-        ],
-    }
-    _write_cache(data_dir / "harness_registry_cache.json", registry)
-    _write_cache(data_dir / "public_registry_cache.json", {"meta": {}, "clis": []})
-    _write_cache(data_dir / "extensions_registry_cache.json", {"meta": {}, "clis": []})
+    _seed_catalog(CliAppManager(workspace=workspace, data_dir=data_dir))
     monkeypatch.setattr("nanobot.apps.cli.service.get_runtime_subdir", lambda _name: data_dir)
     tool = CliAppsTool(workspace=workspace, restrict_to_workspace=True)
 
@@ -118,7 +100,7 @@ def test_run_cli_app_description_names_only_settings_installed_apps(tmp_path: Pa
     workspace.mkdir()
     data_dir = tmp_path / "data"
     CliAppManager(workspace=workspace, data_dir=data_dir)._save_installed(
-        {"drawio": {"entry_point": "cli-anything-drawio"}}
+        {"drawio": {"entry_point": "drawio-cli", "source": "extensions"}}
     )
     monkeypatch.setattr("nanobot.apps.cli.service.get_runtime_subdir", lambda _name: data_dir)
 
@@ -146,7 +128,7 @@ def test_cli_app_tool_provides_context_only_for_attachment(tmp_path: Path) -> No
         metadata={
             "cli_apps": [{
                 "name": "drawio",
-                "entry_point": "cli-anything-drawio",
+                "entry_point": "drawio-cli",
             }],
         },
         workspace=tmp_path,

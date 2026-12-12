@@ -12,6 +12,7 @@ import type {
   ChatSummary,
   SessionModelOptions,
   ContextGraph,
+  CliAppAction,
   CliAppsPayload,
   FilePreviewPayload,
   FileReferenceMetadata,
@@ -1180,7 +1181,7 @@ export async function validateChannel(
 
 export async function runCliAppAction(
   transport: WebUIMutationTransport,
-  action: "install" | "update" | "uninstall" | "test",
+  action: CliAppAction,
   name: string,
 ): Promise<CliAppsPayload> {
   return mutation<CliAppsPayload>(

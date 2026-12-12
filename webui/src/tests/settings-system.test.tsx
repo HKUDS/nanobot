@@ -24,6 +24,8 @@ const installedAnyGen = {
   skill_installed: true,
 };
 
+const localAnyGen = { ...installedAnyGen, local_only: true, install_supported: false };
+
 const agentPlugin = {
   name: "plugin-computer-use",
   display_name: "Computer Use",
@@ -198,6 +200,61 @@ describe("Settings system domains", () => {
       "settings.mcp.disable", { name: "plugin-computer-use" }, 20_000,
     ));
     expect(await screen.findByRole("button", { name: "Enable" })).toBeInTheDocument();
+  });
+
+  it("keeps test and plugin actions for local-only CLIs while only active apps offer updates", async () => {
+    const hyperframes = { ...installedAnyGen, name: "hyperframes", display_name: "HyperFrames", source: "extensions", entry_point: "hyperframes" };
+    const catalog = { apps: [localAnyGen, hyperframes], installed_count: 2 };
+    const managed = { ...agentPlugin, managed_by_cli: localAnyGen.name };
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === "/api/settings/cli-apps") return jsonResponse(catalog);
+      if (String(input) === "/api/settings/mcp-presets") return jsonResponse({ presets: [managed], installed_count: 1 });
+      return jsonResponse(settingsPayload());
+    }));
+    requestMutationMock.mockResolvedValueOnce(catalog).mockResolvedValueOnce({ apps: [hyperframes], installed_count: 1 });
+    renderSettingsView({ initialSettings: settingsPayload() });
+
+    const local = within((await screen.findByRole("heading", { name: "AnyGen" })).closest("article")!);
+    fireEvent.pointerDown(local.getByRole("button", { name: "App ready" }), { button: 0, ctrlKey: false });
+    expect(await screen.findByRole("menuitem", { name: "Agent Plugin" })).toBeVisible();
+    expect(screen.queryByRole("menuitem", { name: "Update app" })).not.toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Remove from nanobot" })).toBeVisible();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Test app" }));
+    expect(await screen.findByRole("button", { name: "Try @anygen" })).toBeVisible();
+    expect(requestMutationMock).toHaveBeenCalledWith("settings.cli_app.test", { name: "anygen" }, 20_000);
+
+    fireEvent.click(local.getByRole("button", { name: "Remove from nanobot" }));
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "AnyGen" })).not.toBeInTheDocument());
+    expect(requestMutationMock).toHaveBeenCalledWith("settings.cli_app.detach", { name: "anygen" }, 20_000);
+    expect(screen.getByRole("heading", { name: "HyperFrames" })).toBeVisible();
+    fireEvent.pointerDown(screen.getByRole("button", { name: "App ready" }), { button: 0, ctrlKey: false });
+    expect(await screen.findByRole("menuitem", { name: "Update app" })).toBeVisible();
+    expect(screen.getByRole("menuitem", { name: "Uninstall app" })).toBeVisible();
+  });
+
+  it.each([
+    ["cli-anything-anygen", "Add cli-anything-anygen to nanobot’s PATH."],
+    ["", "Check the CLI installation on the nanobot host."],
+  ])("offers removal and guidance for a missing local-only CLI (entry point: '%s')", async (entry_point, hint) => {
+    const missing = { ...localAnyGen, entry_point, available: false, status: "missing" };
+    const managed = { ...agentPlugin, managed_by_cli: missing.name, enabled: true, available: true, status: "enabled" };
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === "/api/settings/cli-apps") return jsonResponse({ apps: [missing], installed_count: 1 });
+      if (String(input) === "/api/settings/mcp-presets") return jsonResponse({ presets: [managed], installed_count: 1 });
+      return jsonResponse(settingsPayload());
+    }));
+    renderSettingsView({ initialSettings: settingsPayload() });
+
+    expect(await screen.findByText(hint)).toBeVisible();
+    expect(screen.getByRole("switch", { name: "Ready only" })).not.toBeChecked();
+    expect(screen.queryByRole("button", { name: "App ready" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove from nanobot" })).toBeEnabled();
+    fireEvent.pointerDown(screen.getByRole("button", { name: "More actions" }), { button: 0, ctrlKey: false });
+    expect(screen.getByRole("menuitem", { name: "Remove from nanobot" })).toBeVisible();
+    expect(screen.queryByRole("menuitem", { name: "Test app" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Update app" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Agent Plugin" }));
+    expect(screen.getByRole("dialog", { name: managed.display_name })).toBeVisible();
   });
 
   it("groups CLI-managed plugins under their app and keeps orphaned managed plugins accessible", async () => {

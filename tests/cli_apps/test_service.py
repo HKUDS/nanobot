@@ -48,8 +48,8 @@ def _manager(base_dir: Path) -> CliAppManager:
 
 
 def _seed_catalog(manager: CliAppManager) -> None:
-    harness = {
-        "meta": {"updated": "2026-04-16"},
+    extensions = {
+        "meta": {"updated": "2026-04-18"},
         "clis": [
             {
                 "name": "gimp",
@@ -58,19 +58,11 @@ def _seed_catalog(manager: CliAppManager) -> None:
                 "description": "Image editing",
                 "category": "image",
                 "requires": "Python 3.10+",
-                "install_cmd": "pip install cli-anything-gimp",
-                "entry_point": "cli-anything-gimp",
-                "skill_md": "skills/cli-anything-gimp/SKILL.md",
-            }
-        ],
-    }
-    public = {
-        "meta": {"updated": "2026-04-18"},
-        "clis": [
-            {
-                "name": "gimp",
-                "display_name": "GIMP",
-                "description": "Public duplicate entry",
+                "install_cmd": "pip install image-tools",
+                "entry_point": "gimp-cli",
+                "skill_md": "skills/gimp/SKILL.md",
+                "logo_url": "https://example.invalid/gimp.svg",
+                "brand_color": "#123456",
             },
             {
                 "name": "jimeng",
@@ -92,15 +84,6 @@ def _seed_catalog(manager: CliAppManager) -> None:
                 "npm_package": "@larksuite/cli",
                 "install_cmd": "npm install -g @larksuite/cli",
                 "entry_point": "lark-cli",
-            },
-            {
-                "name": "dify-workflow",
-                "display_name": "Dify Workflow",
-                "version": "latest",
-                "description": "Run Dify workflows",
-                "category": "ai",
-                "install_cmd": "pip install cli-anything-dify-workflow",
-                "entry_point": "cli-anything-dify-workflow",
             },
             {
                 "name": "shopify",
@@ -136,17 +119,15 @@ def _seed_catalog(manager: CliAppManager) -> None:
             },
         ],
     }
-    _write_cache(manager._cache_path("harness"), harness)
-    _write_cache(manager._cache_path("public"), public)
-    _write_cache(manager._cache_path("extensions"), {"meta": {}, "clis": []})
+    _write_cache(manager._cache_path("extensions"), extensions)
 
 
-def test_payload_catalog_merge_branding_extensions_and_enrichment(
+def test_payload_extension_catalog_manifest_and_enrichment(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Merge harness+public catalog, manifest schema, logos, and unsupported installs.
-    manager = _manager(_case_dir(tmp_path, "merge"))
+    # Extension manifest schema, catalog metadata, and unsupported installs.
+    manager = _manager(_case_dir(tmp_path, "catalog"))
     _seed_catalog(manager)
     payload = manager.payload()
 
@@ -154,7 +135,6 @@ def test_payload_catalog_merge_branding_extensions_and_enrichment(
     apps = {app["name"]: app for app in payload["apps"]}
     assert set(apps) == {
         "clibrowser",
-        "dify-workflow",
         "feishu",
         "gimp",
         "jimeng",
@@ -162,107 +142,50 @@ def test_payload_catalog_merge_branding_extensions_and_enrichment(
         "suno",
     }
     assert apps["gimp"]["install_supported"] is True
-    assert apps["gimp"]["source"] == "harness+public"
-    assert apps["gimp"]["description"] == "Public duplicate entry"
+    assert apps["gimp"]["source"] == "extensions"
+    assert apps["gimp"]["description"] == "Image editing"
     assert apps["feishu"]["description"] == "Lark CLI"
     assert apps["feishu"]["manifest"]["description"] == "Lark CLI"
     assert apps["clibrowser"]["install_supported"] is False
     assert apps["jimeng"]["install_supported"] is False
     assert apps["suno"]["install_supported"] is True
-    assert apps["gimp"]["logo_url"]
+    assert apps["gimp"]["logo_url"] == "https://example.invalid/gimp.svg"
     gimp_manifest = apps["gimp"]["manifest"]
     assert gimp_manifest["schema"] == "agent-app.v1"
     assert gimp_manifest["id"] == "gimp"
-    assert gimp_manifest["source"] == "cli-anything:harness+public"
+    assert gimp_manifest["source"] == "nanobot-extension"
     assert gimp_manifest["capabilities"][0]["type"] == "cli"
-    assert gimp_manifest["capabilities"][0]["entry_point"] == "cli-anything-gimp"
+    assert gimp_manifest["capabilities"][0]["entry_point"] == "gimp-cli"
     assert gimp_manifest["install"]["verification"] == ["entry_point_available"]
     assert "entry_point_absent" in gimp_manifest["remove"]["verification"]
     assert gimp_manifest["trust"]["review_status"] == "catalog_entry"
-    assert apps["dify-workflow"]["logo_url"] == "https://cdn.simpleicons.org/dify/155EEF"
-    assert apps["feishu"]["logo_url"] == (
-        "https://www.google.com/s2/favicons?domain=larksuite.com&sz=64"
-    )
-    assert apps["jimeng"]["logo_url"] == "https://cdn.simpleicons.org/bytedance/3C8CFF"
-    assert apps["clibrowser"]["logo_url"] == (
-        "https://www.google.com/s2/favicons?domain=github.com/allthingssecurity/clibrowser&sz=64"
-    )
 
     # Installed payload enriches apps from cached catalog.
     with monkeypatch.context() as mp:
         manager._save_installed({
             "gimp": {
-                "entry_point": "installed-gimp",
-                "source": "harness",
+                "entry_point": "gimp-cli",
+                "source": "extensions",
                 "strategy": "pip",
             }
         })
         mp.setattr(
             "nanobot.apps.cli.service.shutil.which",
-            lambda entry_point: "/bin/installed-gimp" if entry_point == "installed-gimp" else None,
+            lambda entry_point: "/bin/gimp-cli" if entry_point == "gimp-cli" else None,
         )
         installed_app = manager.installed_payload()["apps"][0]
         assert installed_app["name"] == "gimp"
-        assert installed_app["entry_point"] == "installed-gimp"
-        assert installed_app["source"] == "harness"
+        assert installed_app["entry_point"] == "gimp-cli"
+        assert installed_app["source"] == "extensions"
         assert installed_app["status"] == "installed"
         assert installed_app["display_name"] == "GIMP"
         assert installed_app["category"] == "image"
-        assert installed_app["description"] == "Public duplicate entry"
-        assert installed_app["brand_color"] == "#5C5543"
-        assert installed_app["logo_url"] == "https://cdn.simpleicons.org/gimp/5C5543"
-
-    # Official domain favicon for AnyGen.
-    anygen_mgr = _manager(_case_dir(tmp_path, "anygen"))
-    _write_cache(anygen_mgr._cache_path("harness"), {"meta": {"updated": "2026-04-16"}, "clis": []})
-    _write_cache(
-        anygen_mgr._cache_path("public"),
-        {
-            "meta": {"updated": "2026-04-18"},
-            "clis": [
-                {
-                    "name": "anygen",
-                    "display_name": "AnyGen",
-                    "description": "Generate docs, slides, websites and more via AnyGen cloud API",
-                    "category": "generation",
-                    "install_cmd": "pip install cli-anything-anygen",
-                    "entry_point": "cli-anything-anygen",
-                }
-            ],
-        },
-    )
-    _write_cache(anygen_mgr._cache_path("extensions"), {"meta": {}, "clis": []})
-    anygen_app = anygen_mgr.payload()["apps"][0]
-    assert anygen_app["name"] == "anygen"
-    assert anygen_app["logo_url"] == "https://www.google.com/s2/favicons?domain=anygen.io&sz=64"
-
-    # Brand color and logo resolution for obsidian-agent-cli.
-    obsidian_mgr = _manager(_case_dir(tmp_path, "obsidian"))
-    _write_cache(
-        obsidian_mgr._cache_path("harness"),
-        {
-            "meta": {"updated": "2026-07-14"},
-            "clis": [
-                {
-                    "name": "obsidian-agent-cli",
-                    "display_name": "Obsidian CLI",
-                    "description": "Obsidian automation",
-                    "category": "productivity",
-                    "entry_point": "obsidian-agent",
-                }
-            ],
-        },
-    )
-    _write_cache(obsidian_mgr._cache_path("public"), {"meta": {}, "clis": []})
-    _write_cache(obsidian_mgr._cache_path("extensions"), {"meta": {}, "clis": []})
-    obsidian_app = obsidian_mgr.payload()["apps"][0]
-    assert obsidian_app["brand_color"] == "#7C3AED"
-    assert obsidian_app["logo_url"] == "https://cdn.simpleicons.org/obsidian/7C3AED"
+        assert installed_app["description"] == "Image editing"
+        assert installed_app["brand_color"] == "#123456"
+        assert installed_app["logo_url"] == "https://example.invalid/gimp.svg"
 
     # Nanobot extension registry integration.
     ext_mgr = _manager(_case_dir(tmp_path, "extensions"))
-    _write_cache(ext_mgr._cache_path("harness"), {"meta": {"updated": "2026-04-16"}, "clis": []})
-    _write_cache(ext_mgr._cache_path("public"), {"meta": {"updated": "2026-04-18"}, "clis": []})
     _write_cache(
         ext_mgr._cache_path("extensions"),
         {
@@ -296,33 +219,19 @@ def test_payload_catalog_merge_branding_extensions_and_enrichment(
     assert ext_app["manifest"]["source"] == "nanobot-extension"
     assert ext_app["manifest"]["trust"]["registry"] == "nanobot-extension"
 
-    # Optional extension registry failure does not break payload.
+    # Extension registry failure without a cache does not break payload.
     with monkeypatch.context() as mp:
-        opt_mgr = _manager(_case_dir(tmp_path, "optional_fail"))
-        _write_cache(
-            opt_mgr._cache_path("harness"),
-            {
-                "meta": {"updated": "2026-04-16"},
-                "clis": [
-                    {
-                        "name": "gimp",
-                        "display_name": "GIMP",
-                        "description": "Image editing",
-                        "install_cmd": "pip install cli-anything-gimp",
-                        "entry_point": "cli-anything-gimp",
-                    }
-                ],
-            },
-        )
-        _write_cache(opt_mgr._cache_path("public"), {"meta": {"updated": "2026-04-18"}, "clis": []})
+        offline_mgr = _manager(_case_dir(tmp_path, "offline"))
+        requested: list[str] = []
 
-        def fail_get(*args, **kwargs):
-            raise RuntimeError("network unavailable")
+        def fail_get(url: str, **kwargs):
+            requested.append(url)
+            raise httpx.ConnectError("network unavailable")
 
         mp.setattr("nanobot.apps.cli.service.httpx.get", fail_get)
-        opt_payload = opt_mgr.payload()
-        assert opt_payload["catalog_updated_at"] == "2026-04-18"
-        assert [app["name"] for app in opt_payload["apps"]] == ["gimp"]
+        offline_payload = offline_mgr.payload()
+        assert requested == [cli_service.NANOBOT_EXTENSION_REGISTRY_URL]
+        assert offline_payload == {"apps": [], "installed_count": 0, "catalog_updated_at": None}
 
 
 def test_catalog_cache_modes_freshness_and_async_fetch(
@@ -330,7 +239,7 @@ def test_catalog_cache_modes_freshness_and_async_fetch(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def no_network(*args, **kwargs):
-        raise AssertionError("network should not be used")
+        pytest.fail("network should not be used")
 
     # Cache-only with warm cache does not fetch.
     with monkeypatch.context() as mp:
@@ -350,17 +259,18 @@ def test_catalog_cache_modes_freshness_and_async_fetch(
         assert payload == {"apps": [], "installed_count": 0, "catalog_updated_at": None}
         assert empty_mgr.catalog_cache_fresh() is False
 
-    # catalog_cache_fresh can include optional sources.
-    opt_mgr = _manager(_case_dir(tmp_path, "freshness"))
-    _write_cache(opt_mgr._cache_path("harness"), {"meta": {"updated": "2026-04-16"}, "clis": []})
-    _write_cache(opt_mgr._cache_path("public"), {"meta": {"updated": "2026-04-18"}, "clis": []})
-    assert opt_mgr.catalog_cache_fresh() is True
-    assert opt_mgr.catalog_cache_fresh(include_optional=True) is False
+    # Even an empty extensions cache is fresh until its TTL expires.
+    with monkeypatch.context() as mp:
+        fresh_mgr = _manager(_case_dir(tmp_path, "freshness"))
+        _write_cache(fresh_mgr._cache_path("extensions"), {"meta": {}, "clis": []})
+        assert fresh_mgr.catalog_cache_fresh() is True
+        mp.setattr(cli_service, "_now", lambda: time.time() + fresh_mgr.runtime.catalog_ttl_seconds)
+        assert fresh_mgr.catalog_cache_fresh() is False
 
     # Async registry fetch offloads cache I/O and preserves fallback on offline error.
     with monkeypatch.context() as mp:
         async_mgr = _manager(_case_dir(tmp_path, "async_fetch"))
-        cache_path = async_mgr._cache_path("harness")
+        cache_path = async_mgr._cache_path("extensions")
         _write_cache(cache_path, {"meta": {"updated": "old"}, "clis": []})
         fetched = {"meta": {"updated": "2026-10-17"}, "clis": [{"name": "gimp"}]}
         loop_thread = threading.get_ident()
@@ -386,7 +296,7 @@ def test_catalog_cache_modes_freshness_and_async_fetch(
             raise httpx.ConnectError("offline registry", request=request)
 
         def no_sync_network(*args, **kwargs):
-            raise AssertionError("registry refresh must keep asynchronous HTTP")
+            pytest.fail("registry refresh must keep asynchronous HTTP")
 
         mp.setattr(async_mgr, "_cached_registry", read)
         mp.setattr(cli_service, "_write_json", write)
@@ -397,7 +307,7 @@ def test_catalog_cache_modes_freshness_and_async_fetch(
         )
 
         async def check() -> None:
-            url = "https://registry.invalid/catalog.json"
+            url = cli_service.NANOBOT_EXTENSION_REGISTRY_URL
             assert await async_mgr._fetch_registry_async(url, cache_path, force_refresh=True) == fetched
             writes_before_failure = [item for item in io_threads if item[0] == "write"]
             assert writes_before_failure
@@ -486,10 +396,11 @@ def test_install_pip_preinstalled_metadata_and_atomic_state(
 
         mp.setattr(manager, "_run_argv", fake_run)
         mp.setattr(manager, "_pip_available", staticmethod(lambda: True))
+        mp.setattr(cli_service.shutil, "which", lambda _name: None)
         mp.setattr(
             manager,
             "_fetch_skill_content",
-            lambda app: "---\nname: cli-anything-gimp\ndescription: GIMP\n---\n# GIMP\n",
+            lambda app: "---\nname: gimp-cli\ndescription: GIMP\n---\n# GIMP\n",
         )
         legacy = manager.workspace / "skills" / "cli-app-gimp" / "SKILL.md"
         legacy.parent.mkdir(parents=True)
@@ -497,12 +408,13 @@ def test_install_pip_preinstalled_metadata_and_atomic_state(
 
         payload = manager.install("gimp")
 
-        assert calls == [[sys.executable, "-m", "pip", "install", "cli-anything-gimp"]]
+        assert calls == [[sys.executable, "-m", "pip", "install", "image-tools"]]
         assert payload["last_action"]["ok"] is True
         assert payload["last_action"]["installed"] is True
         assert "state_recorded" in payload["last_action"]["verification"]
         installed = json.loads(manager.installed_path.read_text(encoding="utf-8"))["apps"]
-        assert installed["gimp"]["entry_point"] == "cli-anything-gimp"
+        assert installed["gimp"]["entry_point"] == "gimp-cli"
+        assert installed["gimp"]["source"] == "extensions"
         plugin = manager.workspace / "plugins" / "cli-app-gimp"
         skill = plugin / "skills" / "cli-app-gimp" / "SKILL.md"
         assert skill.is_file()
@@ -543,6 +455,7 @@ def test_install_pip_preinstalled_metadata_and_atomic_state(
         assert "entry_point_available" in payload["last_action"]["verification"]
         installed = json.loads(manager.installed_path.read_text(encoding="utf-8"))["apps"]
         assert installed["feishu"]["entry_point_path"] == str(resolved)
+        assert installed["feishu"]["source"] == "extensions"
         skill = manager.workspace / "plugins/cli-app-feishu/skills/cli-app-feishu/SKILL.md"
         assert skill.is_file()
         assert 'run_cli_app` tool with `name="feishu"' in skill.read_text(encoding="utf-8")
@@ -553,7 +466,7 @@ def test_install_pip_preinstalled_metadata_and_atomic_state(
         mp.setattr(agent_plugins, "get_config_path", lambda: case / "config/config.json")
         manager = _manager(case)
         _seed_catalog(manager)
-        resolved = case / "bin" / "cli-anything-gimp"
+        resolved = case / "bin" / "gimp-cli"
         resolved.parent.mkdir()
         resolved.write_text("#!/bin/sh\n", encoding="utf-8")
 
@@ -565,20 +478,20 @@ def test_install_pip_preinstalled_metadata_and_atomic_state(
         mp.setattr(
             manager,
             "_fetch_skill_content",
-            lambda app: "---\nname: cli-anything-gimp\ndescription: GIMP\n---\n# GIMP\n",
+            lambda app: "---\nname: gimp-cli\ndescription: GIMP\n---\n# GIMP\n",
         )
         mp.setattr(
             "nanobot.apps.cli.service.shutil.which",
-            lambda command: str(resolved) if command == "cli-anything-gimp" else None,
+            lambda command: str(resolved) if command == "gimp-cli" else None,
         )
         mp.setattr(
             "nanobot.apps.cli.service.importlib_metadata.distributions",
             lambda: [
                 SimpleNamespace(
                     entry_points=[
-                        SimpleNamespace(group="console_scripts", name="cli-anything-gimp"),
+                        SimpleNamespace(group="console_scripts", name="gimp-cli"),
                     ],
-                    metadata={"Name": "cli-anything-gimp"},
+                    metadata={"Name": "image-tools"},
                 )
             ],
         )
@@ -587,15 +500,15 @@ def test_install_pip_preinstalled_metadata_and_atomic_state(
 
         installed = json.loads(manager.installed_path.read_text(encoding="utf-8"))["apps"]
         assert installed["gimp"]["entry_point_path"] == str(resolved)
-        assert installed["gimp"]["pip_distribution"] == "cli-anything-gimp"
+        assert installed["gimp"]["pip_distribution"] == "image-tools"
         assert installed["gimp"]["display_name"] == "GIMP"
         assert installed["gimp"]["category"] == "image"
-        assert installed["gimp"]["description"] == "Public duplicate entry"
+        assert installed["gimp"]["description"] == "Image editing"
 
     # Atomic installed state writes leave no temporary files.
     atomic_mgr = _manager(_case_dir(tmp_path, "atomic"))
-    atomic_mgr._save_installed({"gimp": {"entry_point": "cli-anything-gimp"}})
-    atomic_mgr._save_installed({"zoom": {"entry_point": "cli-anything-zoom"}})
+    atomic_mgr._save_installed({"gimp": {"entry_point": "gimp-cli", "source": "extensions"}})
+    atomic_mgr._save_installed({"zoom": {"entry_point": "zoom-cli", "source": "extensions"}})
     installed = json.loads(atomic_mgr.installed_path.read_text(encoding="utf-8"))["apps"]
     assert set(installed) == {"zoom"}
     assert not list(atomic_mgr.installed_path.parent.glob(".installed.json.*.tmp"))
@@ -609,8 +522,6 @@ def test_install_npm_recovery_and_unsupported_rejections(
     with monkeypatch.context() as mp:
         case = _case_dir(tmp_path, "npm_recovery")
         manager = _manager(case)
-        _write_cache(manager._cache_path("harness"), {"meta": {"updated": "2026-04-16"}, "clis": []})
-        _write_cache(manager._cache_path("public"), {"meta": {"updated": "2026-04-18"}, "clis": []})
         _write_cache(
             manager._cache_path("extensions"),
             {
@@ -623,7 +534,6 @@ def test_install_npm_recovery_and_unsupported_rejections(
                         "npm_package": "hyperframes",
                         "install_cmd": "npm install -g hyperframes",
                         "entry_point": "hyperframes",
-                        "skill_md": "skills/hyperframes/SKILL.md",
                     }
                 ],
             },
@@ -685,7 +595,7 @@ def test_skill_fetch_security_mentions_and_legacy_migration(
         manager = _manager(_case_dir(tmp_path, "untrusted"))
 
         def fail_get(*args, **kwargs):
-            raise AssertionError("untrusted skill URL should not be fetched")
+            pytest.fail("untrusted skill URL should not be fetched")
 
         mp.setattr("nanobot.apps.cli.service.httpx.get", fail_get)
         assert manager._fetch_skill_content({
@@ -696,17 +606,21 @@ def test_skill_fetch_security_mentions_and_legacy_migration(
             "name": "evil",
             "skill_md": "skills/../evil/SKILL.md",
         }) is None
+        assert manager._fetch_skill_content({
+            "name": "gimp",
+            "skill_md": (
+                "https://raw.githubusercontent.com/HKUDS/CLI-Anything/main/"
+                "skills/cli-anything-gimp/SKILL.md"
+            ),
+        }) is None
 
-    # Allows trusted CLI-Anything raw URL and extension relative _raw_base URL.
+    # Relative skills resolve in the extension repository with or without an explicit base.
     for case_name, app_entry, response_text, expected_url, expected_fragment in (
         (
-            "cli_anything_raw",
-            {
-                "name": "gimp",
-                "skill_md": "https://raw.githubusercontent.com/HKUDS/CLI-Anything/main/skills/cli-anything-gimp/SKILL.md",
-            },
+            "default_raw_base",
+            {"name": "gimp", "skill_md": "skills/gimp/SKILL.md"},
             "---\nname: cli-app-test\ndescription: Test\n---\n# Test\n",
-            "https://raw.githubusercontent.com/HKUDS/CLI-Anything/main/skills/cli-anything-gimp/SKILL.md",
+            f"{cli_service.NANOBOT_EXTENSION_RAW_BASE}/skills/gimp/SKILL.md",
             "# Test",
         ),
         (
@@ -714,10 +628,10 @@ def test_skill_fetch_security_mentions_and_legacy_migration(
             {
                 "name": "hyperframes",
                 "skill_md": "skills/hyperframes/SKILL.md",
-                "_raw_base": "https://raw.githubusercontent.com/Re-bin/nanobot-extension/main",
+                "_raw_base": cli_service.NANOBOT_EXTENSION_RAW_BASE,
             },
             "---\nname: hyperframes\ndescription: HyperFrames\n---\n# HyperFrames\n",
-            "https://raw.githubusercontent.com/Re-bin/nanobot-extension/main/skills/hyperframes/SKILL.md",
+            f"{cli_service.NANOBOT_EXTENSION_RAW_BASE}/skills/hyperframes/SKILL.md",
             "# HyperFrames",
         ),
     ):
@@ -745,23 +659,23 @@ def test_skill_fetch_security_mentions_and_legacy_migration(
     mentions_mgr = _manager(_case_dir(tmp_path, "mentions"))
     mentions_mgr._save_installed(
         {
-            "gimp": {"entry_point": "cli-anything-gimp", "source": "harness"},
-            "zoom": {"entry_point": "cli-anything-zoom", "source": "public"},
+            "gimp": {"entry_point": "gimp-cli", "source": "extensions"},
+            "zoom": {"entry_point": "zoom-cli", "source": "extensions"},
         }
     )
     mentions = mentions_mgr.mentioned_installed_apps("use @zoom and @krita, then @GIMP")
     assert mentions == [
         {
             "name": "zoom",
-            "entry_point": "cli-anything-zoom",
-            "source": "public",
+            "entry_point": "zoom-cli",
+            "source": "extensions",
             "skill": "plugins/cli-app-zoom/skills/cli-app-zoom/SKILL.md",
             "tool": "run_cli_app",
         },
         {
             "name": "gimp",
-            "entry_point": "cli-anything-gimp",
-            "source": "harness",
+            "entry_point": "gimp-cli",
+            "source": "extensions",
             "skill": "plugins/cli-app-gimp/skills/cli-app-gimp/SKILL.md",
             "tool": "run_cli_app",
         },
@@ -784,7 +698,9 @@ def test_skill_fetch_security_mentions_and_legacy_migration(
         workspace = case / "workspace"
         workspace.mkdir()
         manager = CliAppManager(workspace=workspace)
-        manager._save_installed({"unimol_tools": {"entry_point": "unimol-tools"}})
+        manager._save_installed({
+            "unimol_tools": {"entry_point": "unimol-tools", "source": "extensions"}
+        })
         manager.install_skill({
             "name": "unimol_tools",
             "display_name": "Uni-Mol Tools",
@@ -808,21 +724,27 @@ def test_uninstall_flows_and_post_removal_verification(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Removes installed state and generated skill plugin directory.
+    monkeypatch.setattr(cli_service.shutil, "which", lambda _name: None)
+
+    # Removes the catalog package, installed state, and generated skill plugin directory.
     with monkeypatch.context() as mp:
         manager = _manager(_case_dir(tmp_path, "remove_skill"))
         _seed_catalog(manager)
-        manager._save_installed({"gimp": {"entry_point": "cli-anything-gimp"}})
+        manager._save_installed({"gimp": {"entry_point": "gimp-cli", "source": "extensions"}})
         plugin_dir = manager.workspace / "plugins" / "cli-app-gimp"
         skill_dir = plugin_dir / "skills" / "cli-app-gimp"
         skill_dir.mkdir(parents=True)
         (skill_dir / "SKILL.md").write_text("# GIMP\n", encoding="utf-8")
-        mp.setattr(
-            manager,
-            "_run_argv",
-            lambda argv, *, timeout: subprocess.CompletedProcess(argv, 0, stdout="ok", stderr=""),
-        )
+        removal_calls: list[list[str]] = []
+
+        def uninstall_package(argv: list[str], *, timeout: int) -> subprocess.CompletedProcess[str]:
+            removal_calls.append(argv)
+            return subprocess.CompletedProcess(argv, 0, stdout="ok", stderr="")
+
+        mp.setattr(manager, "_pip_available", staticmethod(lambda: True))
+        mp.setattr(manager, "_run_argv", uninstall_package)
         payload = manager.uninstall("gimp")
+        assert removal_calls == [[sys.executable, "-m", "pip", "uninstall", "-y", "image-tools"]]
         assert payload["last_action"]["ok"] is True
         assert "gimp" not in json.loads(manager.installed_path.read_text(encoding="utf-8"))["apps"]
         assert not plugin_dir.exists()
@@ -831,7 +753,7 @@ def test_uninstall_flows_and_post_removal_verification(
     with monkeypatch.context() as mp:
         manager = _manager(_case_dir(tmp_path, "pip_uninstall"))
         _seed_catalog(manager)
-        manager._save_installed({"suno": {"entry_point": "suno"}})
+        manager._save_installed({"suno": {"entry_point": "suno", "source": "extensions"}})
         calls: list[list[str]] = []
 
         def fake_run(argv: list[str], *, timeout: int) -> subprocess.CompletedProcess[str]:
@@ -851,9 +773,10 @@ def test_uninstall_flows_and_post_removal_verification(
         _seed_catalog(manager)
         manager._save_installed({
             "gimp": {
-                "entry_point": "cli-anything-gimp",
+                "entry_point": "gimp-cli",
+                "source": "extensions",
                 "pip_distribution": "actual-dist-name",
-                "entry_point_path": str(case / "bin" / "cli-anything-gimp"),
+                "entry_point_path": str(case / "bin" / "gimp-cli"),
             }
         })
         calls = []
@@ -875,7 +798,7 @@ def test_uninstall_flows_and_post_removal_verification(
     with monkeypatch.context() as mp:
         manager = _manager(_case_dir(tmp_path, "still_on_path"))
         _seed_catalog(manager)
-        manager._save_installed({"gimp": {"entry_point": "cli-anything-gimp"}})
+        manager._save_installed({"gimp": {"entry_point": "gimp-cli", "source": "extensions"}})
         mp.setattr(
             manager,
             "_run_argv",
@@ -884,7 +807,7 @@ def test_uninstall_flows_and_post_removal_verification(
         mp.setattr(manager, "_pip_available", staticmethod(lambda: True))
         mp.setattr(
             "nanobot.apps.cli.service.shutil.which",
-            lambda command: "/usr/local/bin/cli-anything-gimp" if command == "cli-anything-gimp" else None,
+            lambda command: "/usr/local/bin/gimp-cli" if command == "gimp-cli" else None,
         )
         payload = manager.uninstall("gimp")
         assert payload["last_action"]["ok"] is False
@@ -899,15 +822,17 @@ def test_uninstall_flows_and_post_removal_verification(
         case = _case_dir(tmp_path, "still_on_disk")
         manager = _manager(case)
         _seed_catalog(manager)
-        resolved = case / "bin" / "cli-anything-gimp"
+        resolved = case / "bin" / "gimp-cli"
         resolved.parent.mkdir()
         resolved.write_text("#!/bin/sh\n", encoding="utf-8")
         manager._save_installed({
             "gimp": {
-                "entry_point": "cli-anything-gimp",
+                "entry_point": "gimp-cli",
+                "source": "extensions",
                 "entry_point_path": str(resolved),
             }
         })
+        mp.setattr(manager, "_pip_available", staticmethod(lambda: True))
         mp.setattr(
             manager,
             "_run_argv",
@@ -928,13 +853,14 @@ def test_run_installed_cli_artifacts_and_workspace_guard(
         case = _case_dir(tmp_path, "argv_run")
         manager = _manager(case)
         _seed_catalog(manager)
-        resolved = str(case / "bin" / "cli-anything-gimp")
+        resolved = str(case / "bin" / "gimp-cli")
         mp.setattr(
             "nanobot.apps.cli.service.shutil.which",
-            lambda entry: resolved if entry == "cli-anything-gimp" else None,
+            lambda entry: resolved if entry == "gimp-cli" else None,
         )
 
         def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+            assert argv[0] == resolved
             assert "shell" not in kwargs or kwargs["shell"] is False
             assert kwargs["text"] is True
             assert kwargs["encoding"] == "utf-8"
@@ -951,8 +877,8 @@ def test_run_installed_cli_artifacts_and_workspace_guard(
             {
                 "gimp": {
                     "version": "1.0.0",
-                    "entry_point": "cli-anything-gimp",
-                    "source": "harness",
+                    "entry_point": "gimp-cli",
+                    "source": "extensions",
                     "strategy": "pip",
                 }
             }
@@ -966,10 +892,10 @@ def test_run_installed_cli_artifacts_and_workspace_guard(
         case = _case_dir(tmp_path, "artifacts")
         manager = _manager(case)
         _seed_catalog(manager)
-        resolved = str(case / "bin" / "cli-anything-gimp")
+        resolved = str(case / "bin" / "gimp-cli")
         mp.setattr(
             "nanobot.apps.cli.service.shutil.which",
-            lambda entry: resolved if entry == "cli-anything-gimp" else None,
+            lambda entry: resolved if entry == "gimp-cli" else None,
         )
 
         def fake_run_artifact(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
@@ -978,7 +904,7 @@ def test_run_installed_cli_artifacts_and_workspace_guard(
             return subprocess.CompletedProcess(argv, 0, stdout="done", stderr="")
 
         mp.setattr("nanobot.apps.cli.service.subprocess.run", fake_run_artifact)
-        manager._save_installed({"gimp": {"entry_point": "cli-anything-gimp"}})
+        manager._save_installed({"gimp": {"entry_point": "gimp-cli", "source": "extensions"}})
         result = manager.run("gimp", ["render"])
         assert "Artifacts created or updated:" in result
         assert "diagram.png (previewable image" in result
@@ -987,9 +913,14 @@ def test_run_installed_cli_artifacts_and_workspace_guard(
     # Blocks working_dir outside workspace when restrict_to_workspace=True.
     guard_mgr = _manager(_case_dir(tmp_path, "guard"))
     _seed_catalog(guard_mgr)
-    guard_mgr._save_installed({"gimp": {"entry_point": "cli-anything-gimp"}})
+    guard_mgr._save_installed({"gimp": {"entry_point": "gimp-cli", "source": "extensions"}})
+    monkeypatch.setattr(
+        cli_service.shutil,
+        "which",
+        lambda entry: str(tmp_path / "gimp-cli") if entry == "gimp-cli" else None,
+    )
     with pytest.raises(CliAppError, match="outside the configured workspace"):
-        guard_mgr.run("gimp", working_dir="/etc", restrict_to_workspace=True)
+        guard_mgr.run("gimp", working_dir=str(tmp_path), restrict_to_workspace=True)
 
 
 def test_desktop_cli_apps_bundled_package_restrictions(
@@ -1008,7 +939,9 @@ def test_desktop_cli_apps_bundled_package_restrictions(
             (case / "nanobot-application").touch()
             mp.setattr(cli_service.shutil, "which", lambda _name: None)
             mp.setattr(manager, "_run_argv", lambda *args, **kwargs: pytest.fail("ran a package manager"))
-            installed = {} if action == "install" else {"gimp": {"entry_point": app["entry_point"]}}
+            installed = {} if action == "install" else {
+                "gimp": {"entry_point": app["entry_point"], "source": "extensions"}
+            }
             manager._save_installed(installed)
 
             with pytest.raises(CliAppError, match="desktop app") as exc:
@@ -1059,13 +992,13 @@ def test_uv_pip_fallback_for_install_update_and_uninstall(
         "install",
         "--python",
         sys.executable,
-        "cli-anything-gimp",
+        "image-tools",
     ]
 
     # Update uses uv pip install --upgrade --reinstall.
     update_mgr = _manager(_case_dir(tmp_path, "uv_update"))
     assert update_mgr._pip_install_argv(
-        {"name": "gimp", "install_cmd": "pip install cli-anything-gimp"},
+        {"name": "gimp", "install_cmd": "pip install image-tools"},
         update=True,
     ) == [
         "uv",
@@ -1075,13 +1008,13 @@ def test_uv_pip_fallback_for_install_update_and_uninstall(
         sys.executable,
         "--upgrade",
         "--reinstall",
-        "cli-anything-gimp",
+        "image-tools",
     ]
 
     # Uninstall uses uv pip uninstall --python.
     uninstall_mgr = _manager(_case_dir(tmp_path, "uv_uninstall"))
     _seed_catalog(uninstall_mgr)
-    uninstall_mgr._save_installed({"suno": {"entry_point": "suno"}})
+    uninstall_mgr._save_installed({"suno": {"entry_point": "suno", "source": "extensions"}})
     uninstall_calls: list[list[str]] = []
     monkeypatch.setattr(
         uninstall_mgr,

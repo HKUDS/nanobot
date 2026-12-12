@@ -1228,6 +1228,9 @@
       "test": "Kiểm tra CLI",
       "update": "Cập nhật CLI",
       "uninstall": "Gỡ CLI",
+      "removeFromNanobot": "Xóa khỏi nanobot",
+      "addToPath": "Thêm {{command}} vào PATH của nanobot.",
+      "checkInstallation": "Kiểm tra cài đặt CLI trên máy chạy nanobot.",
       "install": "Cài CLI",
       "unavailable": "Không khả dụng"
     },

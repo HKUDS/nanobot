@@ -1179,6 +1179,8 @@ interface AppManifest {
   trust: AppTrust;
 }
 
+export type CliAppAction = "install" | "update" | "uninstall" | "detach" | "test";
+
 export interface CliAppInfo {
   name: string;
   display_name: string;
@@ -1188,6 +1190,7 @@ export interface CliAppInfo {
   source: string;
   entry_point: string;
   install_supported: boolean;
+  local_only?: boolean;
   installed: boolean;
   available: boolean;
   status: "installed" | "missing" | "available" | "unsupported" | "not_installed" | string;
