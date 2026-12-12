@@ -118,7 +118,7 @@ const STATIC_SETTING_ENTRIES: readonly StaticSettingEntry[] = [
     id: "notifications:reply-preview",
     section: "notifications",
     labelKey: "settings.rows.notificationReplyPreview",
-    helpKeys: ["settings.help.notificationReplyPreview"],
+    get helpKeys() { return [isManagedDesktopWindow() ? "settings.help.systemReplyPreview" : "settings.help.notificationReplyPreview"]; },
     fallbackTargetId: "notifications:delivery",
   },
   {

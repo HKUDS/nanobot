@@ -174,7 +174,8 @@ export function TaskNotificationSettings({ localPrefs, onChangeLocalPrefs }: {
       <div className="settings-list-inset" aria-hidden="true">
         <div className="border-t border-border/40" />
       </div>
-      <SettingsRow targetId="notifications:reply-preview" title={t("settings.rows.notificationReplyPreview")} description={t("settings.help.notificationReplyPreview")}>
+      <SettingsRow targetId="notifications:reply-preview" title={t("settings.rows.notificationReplyPreview")}
+        description={t(desktop ? "settings.help.systemReplyPreview" : "settings.help.notificationReplyPreview")}>
         <ToggleButton checked={preview} disabled={busy}
           onChange={(value) => void change(value, true)}
           ariaLabel={t("settings.rows.notificationReplyPreview")}

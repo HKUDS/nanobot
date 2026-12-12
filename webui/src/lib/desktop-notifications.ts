@@ -65,6 +65,17 @@ export async function desktopPreferences(command: PreferenceAction = { action: "
 // when the client goes away, including during an outstanding permission check.
 const targets = new Map<string, () => void>();
 const seen = new Set<string>();
+const threads = new Map<string, string>();
+
+// An in-memory grouping hint, independent of the display title and one-shot click ID.
+function threadFor(url: string) {
+  const thread = threads.get(url) ?? crypto.randomUUID();
+  threads.delete(url);
+  threads.set(url, thread);
+  if (threads.size > 128) threads.delete(threads.keys().next().value!);
+  return thread;
+}
+
 export function watchDesktopNotifications() {
   const open = (id: unknown) => {
     if (typeof id !== "string") return;
@@ -86,6 +97,7 @@ export function watchDesktopNotifications() {
     source.removeEventListener(name, activate);
     targets.clear();
     seen.clear();
+    threads.clear();
   };
 }
 
@@ -105,9 +117,10 @@ export async function showDesktopNotification(body: string, options: ShowNotific
     const state = await desktopPreferences();
     if (!targets.has(id) || !valid()) return "skipped";
     if (!state.enabled) return test ? "systemFailed" : "skipped";
-    const preview = state.preview ? options.readPreview?.() : undefined;
+    const preview = !test && state.preview ? options.readPreview?.() : undefined;
     const response = await request({
       action: "show", id, test, preview: !!preview,
+      ...(preview ? { threadId: threadFor(url) } : {}),
       title: preview?.title ?? "nanobot", body: preview?.body ?? body,
     }) as { result?: unknown } | null;
     submitted = response?.result === "submitted";

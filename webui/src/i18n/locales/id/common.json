@@ -817,6 +817,11 @@
       "systemUnavailable": "Notifikasi sistem tidak tersedia. Pastikan aplikasi desktop sudah versi terbaru dan notifikasi tersedia di perangkat ini.",
       "systemUnknown": "Sistem ini tidak melaporkan status izin notifikasi. Kirim notifikasi uji untuk memastikan notifikasi diterima.",
       "systemFailed": "Permintaan tidak dapat diselesaikan. Periksa pengaturan notifikasi sistem, lalu coba lagi.",
+      "systemTask": {
+        "completed": "Tugas selesai.",
+        "failed": "Tugas gagal.",
+        "interrupted": "Tugas perlu ditinjau."
+      },
       "systemSubmitted": "Dikirim ke sistem. Jika notifikasi tidak muncul, periksa mode Jangan Ganggu.",
       "completed": "Tugas selesai. Klik untuk melihat hasilnya.",
       "failed": "Tugas gagal. Klik untuk melihat detailnya.",
@@ -907,6 +912,7 @@
       "webuiDefaultAccess": "Digunakan jika proyek tidak memiliki izin khusus.\n\nDigunakan oleh chat web tanpa izin khusus proyek.",
       "browserNotifications": "Terima notifikasi status tugas saat halaman ini di latar belakang.",
       "systemNotifications": "Terima pembaruan tugas saat nanobot berjalan di latar belakang.",
+      "systemReplyPreview": "Judul topik dan balasan dapat muncul di layar kunci.",
       "notificationReplyPreview": "Pertanyaan dan balasan dapat muncul di layar kunci.",
       "notificationSound": "Putar nada saat balasan selesai, termasuk di latar belakang.",
       "localServiceAccessNative": "Perintah Shell dengan akses penuh dapat menjangkau layanan di Mac ini.\n\nIzinkan perintah shell dengan akses penuh mengakses layanan di Mac ini.",

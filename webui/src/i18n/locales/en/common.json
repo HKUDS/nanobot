@@ -877,6 +877,11 @@
       "systemUnavailable": "System notifications are unavailable. Check that your desktop app is up to date and that notifications are available on this device.",
       "systemUnknown": "This system does not report notification permissions. Send a test to check delivery.",
       "systemFailed": "Could not complete the request. Check your system notification settings and try again.",
+      "systemTask": {
+        "completed": "Task completed.",
+        "failed": "Task failed.",
+        "interrupted": "Task needs attention."
+      },
       "systemSubmitted": "Sent to the system. If no notification appears, check Do Not Disturb.",
       "completed": "Task completed. Click to view the result.",
       "failed": "Task failed. Click for details.",
@@ -963,6 +968,7 @@
       "codeWrap": "Wrap long code lines for easier reading.",
       "browserNotifications": "Get task status notifications while this page is in the background.",
       "systemNotifications": "Get task updates while nanobot is in the background.",
+      "systemReplyPreview": "The topic title and reply may appear on your lock screen.",
       "notificationReplyPreview": "Your prompt and the reply may appear on your lock screen.",
       "notificationSound": "Play a chime when a reply ends, even in the background.",
       "jinaReader": "Prefer Jina Reader for reading pages.\n\nUse Jina Reader to read web pages when available.",

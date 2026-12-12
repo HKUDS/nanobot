@@ -419,7 +419,6 @@ export default function App() {
       webuiCapabilities={state.webuiCapabilities}
       allowUpdateFlow={state.runtimeSurface !== "native"}
     >
-      <TaskNotifications client={state.client} />
       <BackgroundProvider><RemoteInstances><ToastProvider><AutomationDeletionProvider><Shell
         runtimeSurface={state.runtimeSurface}
         onModelNameChange={changeModelName}
@@ -2156,6 +2155,7 @@ function Shell({
   return (
     <ThemeProvider theme={theme}>
       <ChannelPairingProvider>
+      <TaskNotifications client={client} catalog={sessionIntelligence.byKey} />
       <StarPrompt ready={localActive && !managingConnections && !loading && !sidebarStateLoading} />
       <div
         className={cn(

@@ -877,6 +877,11 @@
       "systemUnavailable": "As notificações do sistema estão indisponíveis. Verifique se o aplicativo para desktop está atualizado e se as notificações estão disponíveis neste dispositivo.",
       "systemUnknown": "Este sistema não informa as permissões de notificação. Envie uma notificação de teste para verificar se você a recebe.",
       "systemFailed": "Não foi possível concluir a solicitação. Verifique as configurações de notificações do sistema e tente novamente.",
+      "systemTask": {
+        "completed": "Tarefa concluída.",
+        "failed": "Falha na tarefa.",
+        "interrupted": "A tarefa precisa da sua atenção."
+      },
       "systemSubmitted": "Enviada ao sistema. Se a notificação não aparecer, verifique o modo Não Perturbe.",
       "completed": "Tarefa concluída. Clique para ver o resultado.",
       "failed": "A tarefa falhou. Clique para ver os detalhes.",
@@ -963,6 +968,7 @@
       "codeWrap": "Quebre linhas longas de código para facilitar a leitura.",
       "browserNotifications": "Receba avisos sobre o estado das tarefas com esta página em segundo plano.",
       "systemNotifications": "Receba atualizações sobre as tarefas enquanto o nanobot estiver em segundo plano.",
+      "systemReplyPreview": "O título do tópico e a resposta podem aparecer na tela de bloqueio.",
       "notificationReplyPreview": "Sua pergunta e a resposta podem aparecer na tela de bloqueio.",
       "notificationSound": "Toca um som ao terminar uma resposta, mesmo em segundo plano.",
       "jinaReader": "Prefira Jina Reader para ler páginas.\n\nUsa o Jina Reader para ler páginas web quando disponível.",

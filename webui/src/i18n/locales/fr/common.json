@@ -817,6 +817,11 @@
       "systemUnavailable": "Les notifications système sont indisponibles. Vérifiez que l’application de bureau est à jour et que les notifications sont disponibles sur cet appareil.",
       "systemUnknown": "Ce système n’indique pas les autorisations de notification. Envoyez une notification de test pour vérifier sa réception.",
       "systemFailed": "Impossible de traiter la demande. Vérifiez les paramètres de notification du système, puis réessayez.",
+      "systemTask": {
+        "completed": "Tâche terminée.",
+        "failed": "Échec de la tâche.",
+        "interrupted": "La tâche requiert votre attention."
+      },
       "systemSubmitted": "Transmise au système. Si la notification n’apparaît pas, vérifiez le mode Ne pas déranger.",
       "completed": "Tâche terminée. Cliquez pour voir le résultat.",
       "failed": "La tâche a échoué. Cliquez pour les détails.",
@@ -907,6 +912,7 @@
       "webuiDefaultAccess": "Utilisé si le projet n’a pas de permission spécifique.\n\nUtilisé par les chats web sans permission propre au projet.",
       "browserNotifications": "Recevez les notifications des tâches lorsque cette page est en arrière-plan.",
       "systemNotifications": "Recevez des notifications sur vos tâches quand nanobot est en arrière-plan.",
+      "systemReplyPreview": "Le titre du sujet et la réponse peuvent apparaître sur l’écran verrouillé.",
       "notificationReplyPreview": "Votre question et la réponse peuvent apparaître sur l’écran verrouillé.",
       "notificationSound": "Joue un son à la fin d’une réponse, même en arrière-plan.",
       "localServiceAccessNative": "Les commandes Shell avec accès complet peuvent joindre les services de ce Mac.\n\nAutorise les commandes shell avec accès complet à atteindre les services sur ce Mac.",
