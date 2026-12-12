@@ -239,12 +239,14 @@ describe("SessionSearchDialog", () => {
     vi.stubGlobal("fetch", api);
     let finish!: (value: Response) => void;
     api.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const channel = { ...session(5), key: "telegram:123", kind: "channel" as const, channel: "telegram", chatId: "channel.dGVsZWdyYW06MTIz" };
     const hit = { chatId: "chat-2", preview: "早期审批记录", messageId: "old-answer", cursor: "older-window" };
-    api.mockResolvedValueOnce(Response.json({ matches: [hit] }));
+    api.mockResolvedValueOnce(Response.json({ matches: [hit] }))
+      .mockResolvedValueOnce(Response.json({ matches: [] }));
     const select = vi.fn();
     render(<SessionSearchDialog open getToken={() => "test"} activeKey={null} loading={false}
       archivedKeys={[session(3).key]} onSelect={select} onOpenChange={() => {}}
-      sessions={[session(2), session(3), { ...session(4), title: "权限设置" }, { ...session(1), title: "权限" }]} />);
+      sessions={[session(2), session(3), { ...session(4), title: "权限设置" }, { ...session(1), title: "权限" }, channel]} />);
     const input = screen.getByRole("textbox");
     fireEvent.change(input, { target: { value: "权限" } });
     await waitFor(() => expect(api).toHaveBeenCalledTimes(1));
@@ -258,9 +260,45 @@ describe("SessionSearchDialog", () => {
     fireEvent.change(input, { target: { value: "审批" } });
     await waitFor(() => expect(rows.getByText("审批")).toBeVisible());
     expect(req?.signal?.aborted).toBe(true);
-    await act(async () => finish(Response.json({ matches: [] })));
+    // The superseded transport completes despite abort: don't publish it or follow its cursor.
+    await act(async () => finish(Response.json({ matches: [{ ...hit, preview: "stale" }], nextChannel: channel.chatId })));
+    expect(api).toHaveBeenCalledTimes(3);
+    expect(rows.queryByText("stale")).not.toBeInTheDocument();
     fireEvent.keyDown(input, { key: "Enter" });
     expect(select).toHaveBeenCalledWith(session(2).key, { messageId: hit.messageId, cursor: hit.cursor });
+  });
+
+  it("shows native hits during a slow channel scan, keeps them on failure, and opens a channel hit after retry", async () => {
+    const channel = { ...session(1), key: "telegram:123", kind: "channel" as const, channel: "telegram", chatId: "channel.dGVsZWdyYW06MTIz" };
+    const hit = { chatId: channel.chatId, preview: "地点代号是 蓝鲸灯塔。", messageId: "middle", cursor: "at-middle", generation: "g" };
+    const nativePage = { matches: [{ ...hit, chatId: "chat-2" }] };
+    let finish!: (value: Response) => void;
+    const fetch = vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(Response.json(nativePage))
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValueOnce(Response.json(nativePage))
+      .mockResolvedValueOnce(Response.json({ matches: [hit] }));
+    vi.stubGlobal("fetch", fetch);
+    const select = vi.fn();
+    const stale = { ...channel, key: "telegram:124", chatId: "channel.dGVsZWdyYW06MTI0", title: "Superseded content" };
+    const cache = new ThreadMessageCache(() => false);
+    cache.setLoadedMessages(stale.key, [[{ id: "stale", role: "assistant", content: hit.preview, createdAt: 1 }]]);
+    render(<SessionSearchDialog open getToken={() => "test"} sessions={[channel, stale, session(2)]} messageCache={cache} activeKey={null}
+      loading={false} onSelect={select} onOpenChange={() => {}} />);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "蓝鲸灯塔" } });
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    expect(JSON.parse(String(fetch.mock.calls[1][1]?.body)).chatIds).toEqual([channel.chatId, stale.chatId]);
+    expect(screen.getByTestId("session-search-scroll")).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("button", { name: /Chat 2/ })).toBeEnabled();
+    await act(async () => finish(Response.json({ error: "Channel read failed" }, { status: 503 })));
+    await waitForSearch();
+    expect(screen.getByText("Channel read failed")).toBeVisible();
+    expect(screen.getByRole("button", { name: /Chat 2/ })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    const row = await screen.findByRole("button", { name: /Chat 1/ });
+    expect(screen.queryByText(stale.title)).not.toBeInTheDocument();
+    fireEvent.click(row);
+    expect(select).toHaveBeenCalledWith(channel.key, { messageId: "middle", cursor: "at-middle", generation: "g" });
   });
 
   it("keeps a slow history scan when catalog recency reorders the same conversations", async () => {

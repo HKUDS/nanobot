@@ -61,6 +61,7 @@ import type {
 } from "./types";
 import { fetchWithTimeout, RequestTimeoutError } from "./http";
 import { normalizeSessionHandle } from "./session-handle";
+import { collectHistoryMatches, type HistorySearchHit, type HistorySearchPage } from "./history-search";
 import { isChannelChatAlias, isSessionKey } from "./session-identity";
 import { isSubagentTask } from "./subagent-tasks";
 
@@ -188,23 +189,16 @@ function compactMcpValues(values: Record<string, unknown>): Record<string, unkno
   return payload;
 }
 
-export interface SearchMessageTarget { messageId: string; cursor?: string; generation?: string }
-export interface HistorySearchHit extends SearchMessageTarget { chatId: string; preview: string; cursor: string }
-export const HISTORY_SEARCH_LIMIT = 100;
+export { HISTORY_SEARCH_LIMIT, type HistorySearchHit, type SearchMessageTarget } from "./history-search";
 
-export async function searchSessionHistory(token: string, query: string, chatIds: string[], signal: AbortSignal) {
-  const matches: HistorySearchHit[] = [];
-  // WebUI IDs are at most 64 unescaped ASCII bytes. A full 4096-ID batch
-  // and a 256-character query fit within the gateway's 320 KiB body limit.
-  const batchSize = 4096;
-  for (let start = 0; start < chatIds.length && matches.length < HISTORY_SEARCH_LIMIT; start += batchSize) {
-    const page = await request<{ matches: HistorySearchHit[] }>("/api/session-search", token, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ query, chatIds: chatIds.slice(start, start + batchSize) }), signal,
-    });
-    matches.push(...page.matches.slice(0, HISTORY_SEARCH_LIMIT - matches.length));
-  }
-  return { matches };
+export function searchSessionHistory(
+  token: string, query: string, chatIds: string[], signal: AbortSignal,
+  onProgress?: (matches: readonly HistorySearchHit[]) => void,
+) {
+  return collectHistoryMatches(chatIds, signal, batch => request<HistorySearchPage>("/api/session-search", token, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ query, ...batch }), signal,
+  }), onProgress);
 }
 
 export async function fetchWorkbenchKeys(token: string): Promise<string[]> {

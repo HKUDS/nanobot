@@ -28,6 +28,7 @@ from nanobot.session.manager import (
     metadata_title,
 )
 from nanobot.session.model_selection import SESSION_MODEL_KEYS, SessionModelPreset
+from nanobot.session.sqlite_archive import decode_object as _object
 from nanobot.session.summary import is_summary_checkpoint
 from nanobot.session.types import PARENT_SESSION_KEY, SESSION_TYPE_KEY
 
@@ -54,13 +55,6 @@ _SUBAGENT_METADATA_QUERY = f"""{_METADATA_SELECT} WHERE {_SUBAGENT_ORIGIN_FILTER
 
 def _encode(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
-
-
-def _object(value: str | bytes) -> dict[str, Any]:
-    parsed: object = json.loads(sqlite_archive.inflate(value) if isinstance(value, bytes) else value)
-    if not isinstance(parsed, dict):
-        raise ValueError("stored session record must be an object")
-    return cast(dict[str, Any], parsed)
 
 
 def _create_schema_v1(db: sqlite3.Connection) -> None:
@@ -651,17 +645,10 @@ class SqliteSessionStore:
             header = self.read_history_header(key)
             if header is None:
                 return None
-            # Indices refer to the ordered message list, not SQLite positions.
-            # Count first so sparse positions retain the same observable indices.
-            count = db.execute(
-                "SELECT COUNT(*) FROM messages WHERE session_key=?", (key,),
-            ).fetchone()[0]
-            rows = db.execute(
-                "SELECT record FROM messages WHERE session_key=? ORDER BY position DESC", (key,),
-            )
-            messages = ((count - 1 - index, _object(row[0])) for index, row in enumerate(rows))
+            reader = HistoryReader(db, key, self.path)
+            rows = reader.canonical_messages()
             try:
-                return project(header, messages)
+                return project(header, ((index, message) for index, _, message in rows))
             finally:
                 rows.close()
 

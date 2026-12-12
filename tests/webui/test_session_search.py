@@ -8,13 +8,17 @@ from aiohttp.test_utils import make_mocked_request
 
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.websocket.runtime import WebSocketConfig
+from nanobot.runtime_context import RUNTIME_CONTEXT_HISTORY_META
 from nanobot.session.display_history import HistoryReader
 from nanobot.session.manager import SessionManager
+from nanobot.webui.channel_history import ChannelHistoryPage, build_channel_thread
 from nanobot.webui.gateway_services import build_gateway_services
 from nanobot.webui.history import fact_from_record
 from nanobot.webui.metadata import WEBUI_PRESET_DRAFT_KEY
+from nanobot.webui.session_identity import channel_session_chat_id
 from nanobot.webui.session_search import MessageBodyIndex
 from nanobot.webui.transcript import build_webui_thread_response
+from nanobot.webui.transcript_replay import projection_event_id
 
 
 @pytest.fixture
@@ -27,8 +31,8 @@ async def search_api(tmp_path, monkeypatch):
                                      runtime_model_name=None, runtime_surface='gateway', runtime_capabilities_overrides=None)
     token = gateway.tokens.issue_api_token(120)
 
-    async def post(query, ids, *, auth=True, transport=None):
-        body = json.dumps({'query': query, 'chatIds': ids}).encode()
+    async def post(query, ids, *, auth=True, transport=None, **params):
+        body = json.dumps({'query': query, 'chatIds': ids, **params}).encode()
         headers = {'Content-Type': 'application/json', 'Content-Length': str(len(body))}
         if auth:
             headers['Authorization'] = f'Bearer {token}'
@@ -57,7 +61,10 @@ async def test_cold_visible_body_and_fragment_locator(search_api, monkeypatch):
         {'event': 'message', 'text': '[Subagent X]\nTask: private assignment\nResult:\nPublic output\nSummarize this naturally'},
     ]
     manager.append_history(key, [fact_from_record(row) for row in rows])
+    identify = Mock(wraps=projection_event_id)
+    monkeypatch.setattr('nanobot.webui.session_search.projection_event_id', identify)
     assert (await post('private', ['cold'])) == (200, {'matches': []})
+    identify.assert_not_called()
     monkeypatch.setattr('nanobot.webui.transcript._MAX_TRANSCRIPT_PAGE_RECORDS', 3)
     for query, excerpt in [('匹配', 'Multilingual old 匹配 body.'), ('PUBLIC', '[Subagent X] Public output'),
                            ('starting', 'Starting prompt')]:
@@ -69,6 +76,200 @@ async def test_cold_visible_body_and_fragment_locator(search_api, monkeypatch):
             key, history=history, after=match['cursor'], limit=24))
         assert any(row['projection_id'] == match['messageId'] for row in page['events'])
         assert page['page']['history_generation'] == match['generation']
+
+
+async def test_cold_channel_body_search_returns_only_visible_text_and_replay_locator(search_api, monkeypatch):
+    manager, post = search_api
+    key = 'telegram:-100123:topic:19'
+    alias = channel_session_chat_id(key)
+    session = manager.get_or_create(key)
+    context = {'type': 'text', 'text': 'private runtime context'}
+    session.add_message('user', [{'type': 'text', 'text': 'Opening prompt'}, context], input_id='user:open',
+                        **{RUNTIME_CONTEXT_HISTORY_META: {'version': 1, 'blocks': [context]}})
+    session.add_message('assistant', '<think>private reasoning</think>地点代号是 蓝鲸灯塔。\n[image: /private/image.png]')
+    session.add_message('assistant', 'private tool call', tool_calls=[{'id': 'call-1'}])
+    session.add_message('tool', 'private tool result', tool_call_id='call-1')
+    session.add_message('user', 'private command', _command=True)
+    session.add_message('assistant', 'private hidden', _hidden_history=True)
+    session.add_message('user', 'private injection', injected_event='subagent_result')
+    session.add_message('assistant', '[Subagent X]\nTask: private task\nResult:\nPublished result\nSummarize this naturally')
+    session.add_message('assistant', '![Map](/private/map.png)')
+    session.add_message('assistant', '![Chart](https://example.org/fig(1)/chart.png?key=private)')
+    session.add_message('assistant', 'Example:\n```markdown\n![logo](docs-example.svg)\n```')
+    session.add_message('user', 'Please fix ![logo](diagram-v2.svg)')
+    session.add_message('user', 'Latest unrelated prompt')
+    manager.save(session)
+    manager.append_history(key, [fact_from_record({'event': 'message', 'text': 'private channel display fact'})])
+    monkeypatch.setattr('nanobot.webui.session_search._PAGE_ROWS', 2)
+    assert await post('private', [alias]) == (200, {'matches': []})
+    for query, preview in [('蓝鲸灯塔', '地点代号是 蓝鲸灯塔。'), ('Opening', 'Opening prompt'),
+                           ('diagram-v2.svg', 'Please fix ![logo](diagram-v2.svg)'),
+                           ('docs-example.svg', 'Example: ```markdown ![logo](docs-example.svg) ```'),
+                           ('Published', '[Subagent X] Published result')]:
+        status, data = await post(query, [alias])
+        assert status == 200
+        match, = data['matches']
+        assert (match['chatId'], match['preview']) == (alias, preview)
+        page = manager.project_session_messages(key, lambda header, messages: build_channel_thread(
+            key, alias, header['generation'], messages,
+            page=ChannelHistoryPage.from_query('1', None, match['cursor'], None), active_turn_id=None,
+            running=False, media=Mock(assistant_text=lambda text: text),
+        ))
+        assert page['page']['history_generation'] == match['generation']
+        event, = page['events']
+        assert event['projection_id'] == match['messageId'] and query in event['text']
+
+
+async def test_channel_scope_and_page_reads_are_bounded_before_and_after_caching(search_api, monkeypatch):
+    manager, post = search_api
+    key = 'feishu.work:group/topic:1'
+    alias = channel_session_chat_id(key)
+    for session_key, metadata in [(key, {}), ('telegram:other', {}), ('telegram:private', {'session_type': 'unknown'}),
+                                  ('telegram:draft', {WEBUI_PRESET_DRAFT_KEY: True})]:
+        session = manager.get_or_create(session_key)
+        session.metadata.update(metadata)
+        for i in range(50):
+            session.add_message('assistant', f'needle {i}')
+        manager.save(session)
+    reads = []
+    original = HistoryReader.canonical_messages
+
+    def bounded(self, *, before, limit):
+        assert self.key == key and before is None and limit == 2
+        for row in original(self, before=before, limit=limit):
+            reads.append(row[0])
+            yield row
+
+    monkeypatch.setattr('nanobot.webui.session_search._PAGE_ROWS', 2)
+    monkeypatch.setattr(HistoryReader, 'canonical_messages', bounded)
+    scope = [channel_session_chat_id('telegram:private'), alias, alias, channel_session_chat_id('telegram:draft')]
+    assert (await post('needle', scope, auth=False))[0] == 401
+    for invalid in ['channel.@@', alias + '=', 'channel.ZHJlYW06c2VjcmV0']:
+        assert (await post('needle', [invalid]))[0] == 400
+    assert not reads
+    await manager.state.set_archived([key], True)
+    first, = (await post('needle', scope))[1]['matches']
+    assert first['chatId'] == alias and first['preview'] == 'needle 49'
+    assert (await post('needle', scope))[1]['matches'] == [first]
+    await manager.state.update_metadata(key, {WEBUI_PRESET_DRAFT_KEY: True})
+    assert (await post('needle', scope))[1]['matches'] == []
+    assert reads == [49, 48]
+
+
+async def test_mixed_search_delivers_native_hits_before_reading_channel_history(search_api, monkeypatch):
+    manager, post = search_api
+    aliases = []
+    for n in range(3):
+        key = f'telegram:room-{n}'
+        session = manager.get_or_create(key)
+        session.add_message('user', f'channel target {n}')
+        manager.save(session)
+        aliases.append(channel_session_chat_id(key))
+    manager.append_history('websocket:native', [fact_from_record({'event': 'user', 'text': 'native target'})])
+    with monkeypatch.context() as mp:
+        mp.setattr(HistoryReader, 'canonical_messages', lambda *a, **kw: pytest.fail('blocked on channel history'))
+        status, data = await post('target', [aliases[0], 'native', *aliases[1:]])
+    assert status == 200 and [m['chatId'] for m in data['matches']] == ['native']
+    assert data['nextChannel'] == aliases[0]
+    monkeypatch.setattr('nanobot.webui.session_search._CHANNEL_SLICE_SECONDS', 0)
+    for i, alias in enumerate(aliases):
+        status, data = await post('target', aliases[i:])
+        assert status == 200 and [m['chatId'] for m in data['matches']] == [alias]
+        assert data.get('nextChannel') == (aliases[i + 1] if i + 1 < len(aliases) else None)
+
+
+async def test_channel_search_resumes_inside_a_chat_without_rereading_or_caching_partial_misses(search_api, monkeypatch):
+    manager, post = search_api
+    small, large = 'telegram:short', 'telegram:long'
+    first, second = map(channel_session_chat_id, (small, large))
+    for key in (small, large):
+        session = manager.get_or_create(key)
+        session.add_message('assistant', 'earliest needle')
+        if key == large:
+            for i in range(6):
+                session.add_message('user', f'other {i}')
+        manager.save(session)
+    original = HistoryReader.canonical_messages
+    reads = []
+
+    def record(self, **kwargs):
+        for row in original(self, **kwargs):
+            if self.key == large:
+                reads.append(row[0])
+            yield row
+
+    monkeypatch.setattr(HistoryReader, 'canonical_messages', record)
+    monkeypatch.setattr('nanobot.webui.session_search._PAGE_ROWS', 2)
+    monkeypatch.setattr('nanobot.webui.session_search._CACHE_BYTES', 1024)
+    monkeypatch.setattr('nanobot.webui.session_search._CHANNEL_SLICE_SECONDS', 0)
+    status, data = await post('needle', [second, first])
+    assert status == 200 and data['matches'] == [] and data['nextChannel'] == second
+    assert reads == [6, 5]
+    cursor = data['channelCursor']
+    assert (await post('needle', [first]))[1]['matches'][0]['chatId'] == first
+    for _ in range(3):
+        status, data = await post('needle', [second], channelCursor=cursor)
+        assert status == 200
+        if data['matches']:
+            break
+        assert data['channelCursor'] != cursor
+        cursor = data['channelCursor']
+    assert reads == list(range(6, -1, -1))
+    hit, = data['matches']
+    assert hit['preview'] == 'earliest needle' and hit['chatId'] == second
+    assert 'nextChannel' not in data
+    assert (await post('other 5', [second]))[1]['matches'][0]['preview'] == 'other 5'
+
+
+async def test_channel_search_resume_rechecks_scope_and_snapshot(search_api, monkeypatch):
+    manager, post = search_api
+    key = 'telegram:resume'
+    alias = channel_session_chat_id(key)
+    writer = SessionManager(manager.workspace)
+    session = writer.get_or_create(key)
+    session.add_message('user', 'target')
+    session.add_message('assistant', 'newer')
+    writer.save(session)
+    monkeypatch.setattr('nanobot.webui.session_search._PAGE_ROWS', 1)
+    monkeypatch.setattr('nanobot.webui.session_search._CHANNEL_SLICE_SECONDS', 0)
+    cursor = (await post('target', [alias]))[1]['channelCursor']
+    for query, ids, value in [('target', [alias], 'invalid'), ('newer', [alias], cursor),
+                              ('target', ['native'], cursor), ('target', [alias, 'native'], cursor)]:
+        assert (await post(query, ids, channelCursor=value))[0] == 400
+    session.add_message('assistant', 'new target')
+    writer.save(session)
+    assert (await post('target', [alias], channelCursor=cursor))[1]['matches'][0]['preview'] == 'new target'
+    await manager.state.update_metadata(key, {WEBUI_PRESET_DRAFT_KEY: True})
+    assert await post('target', [alias], channelCursor=cursor) == (200, {'matches': []})
+
+
+async def test_channel_body_cache_tracks_canonical_edits_and_session_lifetime(search_api):
+    manager, post = search_api
+    key = 'telegram:mutable'
+    alias = channel_session_chat_id(key)
+    writer = SessionManager(manager.workspace)
+    session = writer.get_or_create(key)
+    session.add_message('assistant', 'original needle')
+    writer.save(session)
+    first, = (await post('needle', [alias]))[1]['matches']
+    assert not (await post('second', [alias]))[1]['matches']
+    session.add_message('assistant', 'second needle')
+    writer.save(session)
+    second, = (await post('second', [alias]))[1]['matches']
+    assert second['preview'] == 'second needle' and second['generation'] == first['generation']
+    session.messages[-1]['content'] = 'edited answer'
+    writer.save(session)
+    assert not (await post('second', [alias]))[1]['matches']
+    assert (await post('needle', [alias]))[1]['matches'] == [first]
+    await manager.state.reset(key)
+    assert not (await post('needle', [alias]))[1]['matches']
+    await manager.state.delete(key)
+    session = writer.get_or_create(key)
+    session.add_message('assistant', 'replacement needle')
+    writer.save(session)
+    replaced, = (await post('needle', [alias]))[1]['matches']
+    assert replaced['generation'] != first['generation'] and replaced['messageId'] != first['messageId']
+    assert replaced['preview'] == 'replacement needle'
 
 
 async def test_recovered_turn_does_not_return_a_withdrawn_answer(search_api, monkeypatch):
@@ -181,7 +382,7 @@ async def test_stop_worker_before_releasing_admission(search_api, monkeypatch, s
     transport = Mock()
     transport.is_closing.return_value = False
 
-    def find(self, query, stopped, histories):
+    def find(self, query, stopped, histories, *, resume):
         started.set()
         assert stopped.wait(3), 'orphaned search worker'
         drained.set()

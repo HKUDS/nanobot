@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Iterator, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from functools import cached_property
@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from nanobot.session.history_graph import encode_graph_fields, graph_size_adjustment
+from nanobot.session.sqlite_archive import decode_object
 
 MAX_HISTORY_FACT_BYTES = 8 * 1024 * 1024
 HISTORY_GENERATION_METADATA_KEY = "_history_generation"
@@ -328,6 +329,29 @@ class HistoryReader:
                AND json_type(e.record, '$.content.transcript_incomplete')='true'
                AND EXISTS (SELECT 1 FROM messages WHERE session_key=t.session_key)""", (self.key, ordinal),
         ).fetchone() is not None
+
+    def canonical_messages(
+        self, *, before: tuple[int, int] | None = None, limit: int = -1,
+    ) -> Generator[tuple[int, int, dict[str, Any]]]:
+        """Seek by storage position, but expose replay indices even when positions are sparse."""
+        if before is None:
+            index = self._db.execute("SELECT count(*) FROM messages WHERE session_key=?", (self.key,)).fetchone()[0]
+            rows = self._db.execute(
+                "SELECT position, record FROM messages WHERE session_key=? ORDER BY position DESC LIMIT ?",
+                (self.key, limit),
+            )
+        else:
+            index, position = before
+            rows = self._db.execute(
+                "SELECT position, record FROM messages WHERE session_key=? AND position<? ORDER BY position DESC LIMIT ?",
+                (self.key, position, limit),
+            )
+        try:
+            for position, record in rows:
+                index -= 1
+                yield index, position, decode_object(record)
+        finally:
+            rows.close()
 
     def message_bodies(self, before: tuple[int, int], limit: int) -> Iterator[tuple[int, int, HistoryFact]]:
         """Seek past trace records without decoding them (including compressed archives)."""

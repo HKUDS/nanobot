@@ -27,6 +27,13 @@ def inflate(record: bytes) -> str:
     return raw.decode("utf-8")
 
 
+def decode_object(value: str | bytes) -> dict[str, Any]:
+    parsed: object = json.loads(inflate(value) if isinstance(value, bytes) else value)
+    if not isinstance(parsed, dict):
+        raise ValueError("stored session record must be an object")
+    return cast(dict[str, Any], parsed)
+
+
 # Stable v7 expression index. Start discovery at the (usually much smaller)
 # archive list; do not visit unrelated conversations or their recovery tails.
 _OWNER = """CAST(CASE WHEN json_type({s}metadata,'$.parent_session_key') IS NULL
