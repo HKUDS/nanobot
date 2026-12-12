@@ -29,7 +29,7 @@ export function ImageGallery({ images, align = "left", size = "large", edgeState
   const maxWidth = size === "large" ? 448 : 360;
   const maxHeight = visible.length === 1 ? (size === "large" ? 352 : 320) : (size === "large" ? 256 : 224);
   const single = visible.length === 1 ? measured[0] : null;
-  const preferredWidth = single ? Math.min(maxWidth, single.width, maxHeight * imageFrameRatio(single)) : maxWidth;
+  const preferredWidth = single ? Math.min(maxWidth, single.width, maxHeight * imageFrameRatio(single, visible.length)) : maxWidth;
 
   useLayoutEffect(() => {
     const element = container.current;
