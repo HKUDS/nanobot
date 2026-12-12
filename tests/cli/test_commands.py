@@ -1329,6 +1329,9 @@ def test_make_provider_custom_and_dynamic_providers() -> None:
 def test_agent_cli_options_config_and_workspace_resolution(tmp_path: Path, monkeypatch) -> None:
     from nanobot.config import loader
 
+    repo_root = Path(__file__).resolve().parents[2]
+    monkeypatch.chdir(tmp_path)
+
     # --help exposes workspace, config, and theme options.
     help_result = runner.invoke(app, ["agent", "--help"])
     assert help_result.exit_code == 0
@@ -1364,20 +1367,25 @@ def test_agent_cli_options_config_and_workspace_resolution(tmp_path: Path, monke
         assert rt["load_config"].call_args.args == (config_path.resolve(),)
 
     # -w overrides workspace for both absolute and relative paths.
-    for i, workspace_path in enumerate((Path("/tmp/agent-workspace"), Path("relative-agent-workspace"))):
+    abs_workspace = tmp_path / "abs-agent-workspace"
+    rel_workspace = Path("relative-agent-workspace")
+    for i, workspace_path in enumerate((abs_workspace, rel_workspace)):
         with _mock_agent_runtime(tmp_path / f"ws_override_{i}") as rt:
             result = runner.invoke(app, ["agent", "-m", "hello", "-w", str(workspace_path)])
             assert result.exit_code == 0, workspace_path
             assert rt["config"].agents.defaults.workspace == str(workspace_path)
             assert rt["sync_templates"].call_args.args == (workspace_path,)
             assert rt["from_config"].call_args.args[0].workspace_path == workspace_path
+    assert abs_workspace.is_dir()
+    assert (tmp_path / rel_workspace).is_dir()
+    assert not (repo_root / rel_workspace).exists()
 
     # -w wins over config workspace when combined with -c.
     with monkeypatch.context() as mp, _mock_agent_runtime(tmp_path / "ws_wins") as rt:
         config_path = tmp_path / "ws_wins" / "agent-config.json"
         config_path.write_text("{}", encoding="utf-8")
         mp.setattr(loader, "_current_config_path", None)
-        workspace_path = Path("/tmp/agent-workspace")
+        workspace_path = tmp_path / "ws_wins_workspace"
         result = runner.invoke(app, ["agent", "-m", "hello", "-c", str(config_path), "-w", str(workspace_path)])
         assert result.exit_code == 0
         assert rt["load_config"].call_args.args == (config_path.resolve(),)
