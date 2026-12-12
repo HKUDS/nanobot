@@ -1515,6 +1515,18 @@ async def test_webui_sidebar_state_and_archive_broadcasts(
                 assert not result["ok"] and result["error"]["status"] == 400
             peer.send.assert_not_awaited()
             assert await sessions.state.archived_keys() == ["websocket:b"]
+
+            # A second delete of the same session must not trigger another list refresh.
+            for request_id, deleted in (("delete-a", True), ("delete-again", False)):
+                await channel._dispatch_envelope(source, "webui-client", {
+                    "type": "webui_request", "action": "session.delete", "request_id": request_id,
+                    "payload": {"key": "websocket:a"},
+                })
+                await asyncio.gather(*tuple(channel._commands.request_tasks.values()))
+                response = json.loads(source.send.await_args.args[0])
+                assert response["ok"] and response["result"]["deleted"] is deleted
+                peer.send.assert_awaited_once()
+                assert json.loads(peer.send.await_args.args[0]) == {"event": "sessions_changed"}
         finally:
             await channel.stop()
             await sessions.state.aclose()
