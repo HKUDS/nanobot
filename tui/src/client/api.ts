@@ -14,12 +14,14 @@ import type {
   ProviderModelItem,
   ProviderModelsResult,
   RuntimeControls,
+  SessionCatalog,
   SessionContextSnapshot,
   SessionSummary,
   SessionUsageSnapshot,
   SettingsModelPreset,
   SettingsPayloadSnapshot,
   SettingsProvider,
+  SidebarStatePayload,
   SkillCandidate,
   SlashCommand,
   SlashCommandLifecycle,
@@ -394,36 +396,85 @@ export async function fetchRuntimeControls(
   }
 }
 
-export async function fetchSessions(
+function parseSidebarState(value: unknown): SidebarStatePayload | null {
+  if (!isRecord(value)) return null
+  const pinnedKeys = Array.isArray(value.pinned_keys)
+    ? value.pinned_keys.filter((item): item is string => typeof item === "string")
+    : []
+  const titleOverrides: Record<string, string> = {}
+  if (isRecord(value.title_overrides)) {
+    for (const [key, title] of Object.entries(value.title_overrides)) {
+      if (typeof title === "string") titleOverrides[key] = title
+    }
+  }
+  return {
+    pinned_keys: pinnedKeys,
+    title_overrides: titleOverrides,
+    ...(typeof value.updated_at === "string" || value.updated_at === null
+      ? { updated_at: value.updated_at }
+      : {}),
+  }
+}
+
+export function applySidebarState(
+  sessions: readonly SessionSummary[],
+  baseTitles: ReadonlyMap<string, string>,
+  sidebar: SidebarStatePayload,
+): SessionSummary[] {
+  const pinned = new Set(sidebar.pinned_keys ?? [])
+  const titles = sidebar.title_overrides ?? {}
+  return sessions.map((session) => {
+    const override = titles[session.key]
+    const baseTitle = baseTitles.get(session.key) ?? session.title
+    const nextTitle = typeof override === "string" && override.trim() ? override : baseTitle
+    const nextPinned = pinned.has(session.key)
+    if (session.title === nextTitle && session.pinned === nextPinned) return session
+    return {
+      ...session,
+      title: nextTitle,
+      pinned: nextPinned,
+    }
+  })
+}
+
+export async function fetchSessionCatalog(
   apiUrl: string,
   apiToken: string,
   reauthenticate?: ApiReauthenticator,
-): Promise<SessionSummary[]> {
-  if (!apiUrl || !apiToken) return []
+  knownSidebarState?: SidebarStatePayload,
+): Promise<SessionCatalog> {
+  if (!apiUrl || !apiToken) {
+    return {
+      sessions: [],
+      baseTitles: new Map(),
+      sidebarState: knownSidebarState ?? null,
+    }
+  }
   const [response, sidebarResponse] = await Promise.all([
     fetchApi(apiUrl, apiToken, "/api/sessions", reauthenticate),
-    fetchApi(apiUrl, apiToken, "/api/webui/sidebar-state", reauthenticate).catch(() => null),
+    knownSidebarState
+      ? Promise.resolve(null)
+      : fetchApi(apiUrl, apiToken, "/api/webui/sidebar-state", reauthenticate).catch(() => null),
   ])
   if (!response.ok) throw new Error(`session request failed: HTTP ${response.status}`)
   const payload = await response.json() as { sessions?: unknown[] }
-  let sidebar: Record<string, unknown> = {}
-  if (sidebarResponse?.ok) {
+  let sidebarState: SidebarStatePayload | null = knownSidebarState ?? null
+  if (!knownSidebarState && sidebarResponse?.ok) {
     try {
-      const value: unknown = await sidebarResponse.json()
-      if (isRecord(value)) sidebar = value
+      sidebarState = parseSidebarState(await sidebarResponse.json())
     } catch {
       // Session navigation remains available against older or damaged sidebar state.
     }
   }
-  const pinned = new Set(Array.isArray(sidebar.pinned_keys) ? sidebar.pinned_keys : [])
-  const titles = isRecord(sidebar.title_overrides) ? sidebar.title_overrides : {}
-  return (payload.sessions || []).flatMap((value) => {
+  const baseTitles = new Map<string, string>()
+  const baseSessions: SessionSummary[] = (payload.sessions || []).flatMap((value) => {
     if (!isRecord(value) || typeof value.key !== "string" || !value.key.startsWith("websocket:")) {
       return []
     }
     const chatId = value.key.slice("websocket:".length)
     if (!chatId) return []
-    const titleOverride = titles[value.key]
+    const baseTitle = typeof value.title === "string" ? value.title : ""
+    baseTitles.set(value.key, baseTitle)
     const handle = value.handle
     return [{
       key: value.key,
@@ -431,9 +482,7 @@ export async function fetchSessions(
       ...(isRecord(handle) && typeof handle.id === "string" && handle.id
         && typeof handle.name === "string" && SESSION_HANDLE_NAME.test(handle.name)
         ? { handle: { id: handle.id, name: handle.name } } : {}),
-      title: typeof titleOverride === "string"
-        ? titleOverride
-        : typeof value.title === "string" ? value.title : "",
+      title: baseTitle,
       preview: typeof value.preview === "string" ? value.preview : "",
       updatedAt: typeof value.updated_at === "string" ? value.updated_at : null,
       runStartedAt: typeof value.run_started_at === "number" ? value.run_started_at : null,
@@ -444,10 +493,24 @@ export async function fetchSessions(
         ? { recoveryState: value.recovery_state }
         : {}),
       ...(isWorkspaceScope(value.workspace_scope) ? { workspaceScope: value.workspace_scope } : {}),
-      pinned: pinned.has(value.key),
+      pinned: false,
       archived: value.archived === true,
     }]
   })
+  return {
+    sessions: applySidebarState(baseSessions, baseTitles, sidebarState ?? {}),
+    baseTitles,
+    sidebarState,
+  }
+}
+
+export async function fetchSessions(
+  apiUrl: string,
+  apiToken: string,
+  reauthenticate?: ApiReauthenticator,
+): Promise<SessionSummary[]> {
+  const catalog = await fetchSessionCatalog(apiUrl, apiToken, reauthenticate)
+  return catalog.sessions
 }
 
 /** Installed capabilities and saved chats share one mention namespace. */

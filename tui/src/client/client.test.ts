@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test"
 import {
   NanobotClient,
   GatewayConnectionError,
+  applySidebarState,
   connectionEndpoint,
   fetchAvailableSkills,
   fetchGatewayConnection,
@@ -10,6 +11,7 @@ import {
   fetchHistory,
   fetchMentionCandidates,
   fetchRuntimeControls,
+  fetchSessionCatalog,
   fetchSessionContext,
   fetchSessions,
   fetchSlashCommands,
@@ -939,6 +941,53 @@ describe("gateway protocol", () => {
       })
     })
 
+    // Global session catalog and sidebar state push events
+    withSocket((socket, events, statuses) => {
+      socket.emit("message", { data: JSON.stringify({ event: "sessions_changed" }) })
+      socket.emit("message", {
+        data: JSON.stringify({
+          event: "sidebar_state_updated",
+          state: {
+            schema_version: 1,
+            pinned_keys: ["websocket:one"],
+            title_overrides: { "websocket:one": "Pinned chat" },
+            updated_at: "2026-08-13T10:00:00Z",
+          },
+        }),
+      })
+      for (const invalidState of [
+        undefined,
+        null,
+        "bad",
+        [],
+        { pinned_keys: "not-an-array" },
+        { pinned_keys: [42] },
+        { title_overrides: [] },
+        { title_overrides: { "websocket:one": 42 } },
+        { updated_at: 42 },
+      ]) {
+        socket.emit("message", {
+          data: JSON.stringify({
+            event: "sidebar_state_updated",
+            ...(invalidState === undefined ? {} : { state: invalidState }),
+          }),
+        })
+      }
+      expect(events).toEqual([
+        { event: "sessions_changed" },
+        {
+          event: "sidebar_state_updated",
+          state: {
+            schema_version: 1,
+            pinned_keys: ["websocket:one"],
+            title_overrides: { "websocket:one": "Pinned chat" },
+            updated_at: "2026-08-13T10:00:00Z",
+          },
+        },
+      ])
+      expect(statuses.filter((status) => status.includes("invalid event"))).toHaveLength(9)
+    })
+
     // Compaction phases and malformed compaction frames
     withSocket((socket, events, statuses) => {
       const base = { event: "context_compaction", chat_id: "chat", compaction_id: "compact-1" }
@@ -1425,6 +1474,59 @@ describe("gateway protocol", () => {
       ])
       expect(await fetchMentionCandidates("http://nanobot.test", "secret")).toEqual([])
     })
+
+    // Reuses live sidebar state in fetchSessionCatalog and restores base titles via applySidebarState
+    {
+      const calls: string[] = []
+      await withFetch(((input: string | URL | Request) => {
+        const url = String(input)
+        calls.push(url)
+        if (url.endsWith("/api/webui/sidebar-state")) {
+          return Promise.resolve(Response.json({
+            pinned_keys: ["websocket:one"],
+            title_overrides: { "websocket:one": "Overridden title" },
+          }))
+        }
+        return Promise.resolve(Response.json({
+          sessions: [
+            { key: "websocket:one", title: "Original title", preview: "First" },
+            { key: "websocket:two", title: "Second title", preview: "Second" },
+          ],
+        }))
+      }) as typeof fetch, async () => {
+        const initial = await fetchSessionCatalog("http://nanobot.test", "secret")
+        expect(calls).toEqual([
+          "http://nanobot.test/api/sessions",
+          "http://nanobot.test/api/webui/sidebar-state",
+        ])
+        expect(initial.sessions.map((s) => [s.key, s.title, s.pinned])).toEqual([
+          ["websocket:one", "Overridden title", true],
+          ["websocket:two", "Second title", false],
+        ])
+
+        calls.length = 0
+        const refreshed = await fetchSessionCatalog(
+          "http://nanobot.test",
+          "secret",
+          undefined,
+          initial.sidebarState ?? undefined,
+        )
+        expect(calls).toEqual(["http://nanobot.test/api/sessions"])
+        expect(refreshed.sessions.map((s) => [s.key, s.title, s.pinned])).toEqual([
+          ["websocket:one", "Overridden title", true],
+          ["websocket:two", "Second title", false],
+        ])
+
+        const cleared = applySidebarState(refreshed.sessions, refreshed.baseTitles, {
+          pinned_keys: ["websocket:two"],
+          title_overrides: {},
+        })
+        expect(cleared.map((s) => [s.key, s.title, s.pinned])).toEqual([
+          ["websocket:one", "Original title", false],
+          ["websocket:two", "Second title", true],
+        ])
+      })
+    }
   })
 })
 
