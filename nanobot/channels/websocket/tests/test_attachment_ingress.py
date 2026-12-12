@@ -312,8 +312,8 @@ async def test_stalled_upload_timeout_and_listener_shutdown_cleanup(gateway):
 
     async def stalled():
         yield b"x"
-        await asyncio.sleep(.15)
-        yield b"y"
+        # Keep the body incomplete even if the server starts reading late.
+        await asyncio.Event().wait()
 
     async with connect(ws_url) as ws, aiohttp.ClientSession() as http:
         capability = (await event(ws, "ready"))["upload"]
@@ -321,7 +321,10 @@ async def test_stalled_upload_timeout_and_listener_shutdown_cleanup(gateway):
             "Authorization": f"Bearer {capability['token']}",
             "Content-Type": "image/png", "Content-Length": "2",
         }
-        async with http.post(http_url + capability["path"], data=stalled(), headers=headers) as response:
+        async with (
+            asyncio.timeout(3),
+            http.post(http_url + capability["path"], data=stalled(), headers=headers) as response,
+        ):
             assert response.status == 400
             assert (await response.json())["error"] == "Attachment upload timed out"
         assert not [p for p in channel.gateway.uploads.store.media_dir.rglob("*") if p.is_file()]
