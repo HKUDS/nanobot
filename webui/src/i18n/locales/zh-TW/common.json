@@ -2366,6 +2366,9 @@
     "retryExhausted": "本輪已中止",
     "automationSourceFallback": "自動化",
     "automationTriggered": "已自動觸發",
+    "addQuote": "加入引用，繼續閱讀",
+    "quoteCount": "已引用 {{count}} 處",
+    "quoteUnavailable": "暫時找不到原文",
     "askAboutSelection": "詢問選文",
     "activityLive": {
       "thinking": "思考中",

@@ -6,7 +6,7 @@ import { FallbackResponseSources } from "@/components/ResponseSourceBadge";
 import { AgentActivityCluster } from "@/components/thread/AgentActivityCluster";
 import { sameHistoryRowIdentity, type HistoryRowIdentity, type HistoryRowSource } from "@/components/thread/history-row-identity";
 import { ThreadDivider } from "@/components/thread/ThreadDivider";
-import { AssistantSelectionAction } from "@/components/thread/AssistantSelectionAction";
+import { AssistantSelectionAction, type QuoteSelection } from "@/components/thread/AssistantSelectionAction";
 import { editSourceId, messageEditorSlots, useMessageEditing } from "@/components/thread/MessageEditing";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useFloatingPortal } from "@/components/ui/floating-portal";
@@ -40,7 +40,8 @@ interface ThreadMessagesProps {
   onLoadTraceDetails?: (refs: string[]) => void | Promise<void>;
   onOpenFilePreview?: (path: string) => void;
   onForkFromMessage?: (beforeUserIndex: number) => void;
-  onQuoteSelection?: (text: string) => void;
+  quotedUnits?: ReadonlySet<string>;
+  onQuoteSelection?: QuoteSelection;
 }
 
 export type DisplayUnit = TurnUnit;
@@ -138,6 +139,7 @@ export function ThreadMessages({
   onLoadTraceDetails,
   onOpenFilePreview,
   onForkFromMessage,
+  quotedUnits,
   onQuoteSelection,
 }: ThreadMessagesProps) {
   const { t } = useTranslation();
@@ -320,7 +322,7 @@ export function ThreadMessages({
           ? ""
           : marginAfterPrevUnit(units[previousVisibleIndex], unit);
         const deferOffscreenRender =
-          index < units.length - 1
+          index < units.length - 1 && !quotedUnits?.has(unitKeys[index])
           && (
             unit.type === "activity"
               ? !liveActivityClusterIndices.has(index)

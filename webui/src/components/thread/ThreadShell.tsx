@@ -24,7 +24,9 @@ import { SubagentTasksProvider } from "@/components/thread/SubagentTasks";
 import { SubagentTaskDock } from "@/components/thread/SubagentTaskDock";
 import { latestSubagentInputKey } from "@/lib/subagent-tasks";
 import { SessionInfoPopover } from "@/components/thread/SessionInfoPopover";
-import { ComposerDraftStore, type ComposerDraft } from "@/lib/composer-draft";
+import { ComposerDraftStore, mergeDraftQuotes, type ComposerDraft, type DraftQuotes } from "@/lib/composer-draft";
+import type { QuoteSelection } from "./AssistantSelectionAction";
+import { revealQuote, useQuoteHighlights } from "./quote-ranges";
 import { ThreadComposer } from "@/components/thread/ThreadComposer";
 import { Button } from "@/components/ui/button";
 import { LoadingRing } from "@/components/ui/loading-ring";
@@ -544,12 +546,12 @@ function ThreadShellContent({
   const activeDraftStore = draftStore ?? localDraftStore;
   const draftKey = session?.key ?? (temporaryChatEnabled ? "new:temporary" : "new:chat");
   const persistDraft = Boolean(draftStore) && (session ? !temporary : !temporaryChatEnabled);
-  const [quote, setQuote] = useState<{ key: string; text: string | null } | null>(null);
+  const [quote, setQuote] = useState<{ key: string; value: DraftQuotes } | null>(null);
   const quotedContext = quote?.key === draftKey
-    ? quote.text
+    ? quote.value
     : activeDraftStore.get(draftKey, persistDraft)?.quotedContext ?? null;
-  const setQuotedContext = useCallback((text: string | null) => {
-    setQuote({ key: draftKey, text });
+  const setQuotedContext = useCallback((value: DraftQuotes) => {
+    setQuote({ key: draftKey, value });
   }, [draftKey]);
   const [composerFocusSignal, setComposerFocusSignal] = useState(0);
   const shellRef = useRef<HTMLElement | null>(null);
@@ -706,10 +708,14 @@ function ThreadShellContent({
     }
   }, [messageCache, temporaryChatIds]);
 
-  const handleQuoteSelection = useCallback((text: string) => {
-    setQuotedContext(text);
-    setComposerFocusSignal((value) => value + 1);
-  }, [setQuotedContext]);
+  useQuoteHighlights(shellRef, quotedContext);
+  const quotedUnits = useMemo(() => Array.isArray(quotedContext)
+    ? new Set(quotedContext.map(item => item.source?.unit).filter((unit): unit is string => !!unit))
+    : undefined, [quotedContext]);
+  const handleQuoteSelection = useCallback<QuoteSelection>((text, source, focus) => {
+    setQuotedContext(mergeDraftQuotes(quotedContext, [{ text, source }]));
+    if (focus) setComposerFocusSignal((value) => value + 1);
+  }, [quotedContext, setQuotedContext]);
 
   useEffect(() => {
     return () => {
@@ -1106,7 +1112,7 @@ function ThreadShellContent({
         else messageCacheRef.current.delete(targetKey);
         activeDraftStore.set(targetKey, payload.outgoingDraft, persistTarget);
         if (chatIdRef.current === targetChatId) {
-          setQuote({ key: targetKey, text: payload.outgoingDraft.quotedContext });
+          setQuote({ key: targetKey, value: payload.outgoingDraft.quotedContext });
           setRestoredDraft((previous) => ({
             chatId: targetChatId,
             revision: (previous?.chatId === targetChatId ? previous.revision : 0) + 1,
@@ -1467,6 +1473,12 @@ function ThreadShellContent({
         ingressLimits={ingressLimits}
         quotedContext={quotedContext}
         onQuotedContextChange={setQuotedContext}
+        onRevealQuote={item => {
+          viewportRef.current?.cancelAutoScroll();
+          if (!shellRef.current || !revealQuote(shellRef.current, item)) {
+            showThreadToast?.({ tone: "info", message: t("message.quoteUnavailable") });
+          }
+        }}
         {...session && {
           activeTurnId: turnActive && chatId ? client.getRunTurnId(chatId) ?? historyActiveTurnId : null,
           completedTurnIds: messagesReady && !recoveryNeedsDecision
@@ -1710,6 +1722,7 @@ function ThreadShellContent({
             onLoadTraceDetails={messagesReady ? loadTraceDetails : undefined}
             onOpenFilePreview={previewSessionKey ? openFilePreview : undefined}
             onForkFromMessage={session && onForkChat && !channelSession ? handleForkFromMessage : undefined}
+            quotedUnits={quotedUnits}
             onQuoteSelection={session ? handleQuoteSelection : undefined}
           />
           </LinkPreviewProvider>

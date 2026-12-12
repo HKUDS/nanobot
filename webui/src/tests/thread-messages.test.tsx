@@ -120,7 +120,7 @@ describe("ThreadMessages", () => {
     const action = await screen.findByRole("button", { name: "Ask about selection" });
     fireEvent.click(action);
 
-    await waitFor(() => expect(onQuoteSelection).toHaveBeenCalledWith("selected answer"));
+    expect(onQuoteSelection).toHaveBeenCalledWith("selected answer", { unit: "a1", start: 4, end: 19 }, true);
     expect(removeAllRanges).toHaveBeenCalled();
   });
 

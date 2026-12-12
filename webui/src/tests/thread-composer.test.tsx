@@ -468,6 +468,19 @@ describe("ThreadComposer", () => {
     expect(onQuotedContextChange).toHaveBeenCalledWith(null);
 
     resetComposerTest();
+    const passages = ["First\n\nparagraph", "Second", "Third", "Fourth"].map(text => ({ text }));
+    render(<ThreadComposer quotedContext={passages} onSend={onSend} />);
+    const toggle = screen.getByRole("button", { name: "Quotes (4)" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+    expect(screen.getByLabelText("Quoted context")).toHaveTextContent("[4]Fourth");
+    fireEvent.change(screen.getByLabelText("Message input"), { target: { value: "Compare [1] and [4]" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onSend).toHaveBeenLastCalledWith("Compare [1] and [4]", undefined, {
+      quotedContext: "[1] First\n\nparagraph\n\n[2] Second\n\n[3] Third\n\n[4] Fourth",
+    });
+
+    resetComposerTest();
     const onRemoveQuote = vi.fn();
     render(
       <ThreadComposer

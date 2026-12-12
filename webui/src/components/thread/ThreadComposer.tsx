@@ -9,7 +9,6 @@ import {
   EditIcon,
   Maximize2,
   Minimize2,
-  Quote,
   ToolRunIcon,
   Trash2,
   X,
@@ -129,7 +128,8 @@ import {
 } from "@/lib/session-drag";
 import { formatQuotedUserMessage } from "@/lib/user-message-quote";
 import { cn } from "@/lib/utils";
-import type { ComposerDraft, ComposerDraftStore } from "@/lib/composer-draft";
+import { quoteText, type ComposerDraft, type ComposerDraftStore, type DraftQuote, type DraftQuotes } from "@/lib/composer-draft";
+import { ComposerQuotes } from "./ComposerQuotes";
 import { attachmentCaption, boundAnchors, replaceRange, splitRanges, type AnchoredDraft } from "@/lib/inline-attachments";
 import { useLocalPreferences } from "@/hooks/useLocalPreferences";
 import {
@@ -222,9 +222,10 @@ interface ThreadComposerProps {
   persistDraft?: boolean;
   transcriptionProvider?: string | null;
   ingressLimits?: WebUIIngressLimits | null;
-  quotedContext?: string | null;
+  quotedContext?: DraftQuotes;
+  onRevealQuote?: (quote: DraftQuote) => void;
   focusRequest?: number;
-  onQuotedContextChange?: (text: string | null) => void;
+  onQuotedContextChange?: (value: DraftQuotes) => void;
 }
 
 const SLASH_PALETTE_GAP_PX = 8;
@@ -509,6 +510,7 @@ export function ThreadComposer({
   transcriptionProvider = null,
   ingressLimits = null,
   quotedContext = null,
+  onRevealQuote,
   focusRequest = 0,
   onQuotedContextChange,
 }: ThreadComposerProps) {
@@ -600,7 +602,8 @@ export function ThreadComposer({
   );
 
   const queuedPromptError = useCallback((prompt: QueuedPromptContent): string | null => {
-    if (utf8Bytes(formatQuotedUserMessage(attachmentCaption(prompt.text, prompt.anchors, prompt.images).trim(), prompt.quotedContext)) > maxTextBytes) {
+    const caption = attachmentCaption(prompt.text, prompt.anchors, prompt.images).trim();
+    if (utf8Bytes(formatQuotedUserMessage(caption, quoteText(prompt.quotedContext ?? null))) > maxTextBytes) {
       return textTooLargeMessage();
     }
     const attachments = prompt.images ?? [];
@@ -815,7 +818,7 @@ export function ThreadComposer({
     return () => cancelAnimationFrame(id);
   }, [focusRequest, interactionDisabled]);
 
-  const normalizedQuotedContext = quotedContext?.trim() || null;
+  const normalizedQuotedContext = useMemo(() => quoteText(quotedContext), [quotedContext]);
 
   const readyImages = useMemo(
     () => images.filter((img) =>
@@ -1524,9 +1527,9 @@ export function ThreadComposer({
     text: value,
     ...(anchors.length ? { anchors } : {}),
     images: readyImagesToQueuedImages(readyImages),
-    ...(normalizedQuotedContext ? { quotedContext: normalizedQuotedContext } : {}),
+    quotedContext,
     sessionMentions: activeSessionMentions,
-  }), [activeSessionMentions, anchors, collectQueuedPrompt, normalizedQuotedContext, readyImages, value]);
+  }), [activeSessionMentions, anchors, collectQueuedPrompt, quotedContext, readyImages, value]);
 
   const queueGuidancePrompt = useCallback(() => {
     if (!canQueueGuidance) return;
@@ -2108,26 +2111,10 @@ export function ThreadComposer({
         ) : null}
         <AnimatedPresencePanel open={Boolean(normalizedQuotedContext)}>
           {normalizedQuotedContext ? (
-            <div
-              className="mx-3 mt-3 flex min-w-0 items-start gap-2 border-l-2 border-muted-foreground/25 pl-3 pr-1 text-muted-foreground"
-              aria-label={t("thread.composer.quotedContext")}
-            >
-              <Quote className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-              <p className="line-clamp-2 min-w-0 flex-1 text-reading-small">
-                {normalizedQuotedContext}
-              </p>
-              <button
-                type="button"
-                className="touch-target -mr-1 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                aria-label={t("thread.composer.removeQuotedContext")}
-                onClick={() => {
-                  onQuotedContextChange?.(null);
-                  requestAnimationFrame(() => textareaRef.current?.focus());
-                }}
-              >
-                <X className="h-3.5 w-3.5" aria-hidden />
-              </button>
-            </div>
+            <ComposerQuotes value={quotedContext} onReveal={onRevealQuote} onChange={value => {
+              onQuotedContextChange?.(value);
+              if (!value) requestAnimationFrame(() => textareaRef.current?.focus());
+            }} />
           ) : null}
         </AnimatedPresencePanel>
         <div

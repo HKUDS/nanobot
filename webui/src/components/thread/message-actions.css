@@ -97,6 +97,7 @@
 
 /* The browser still owns the range, clipboard and selection handles. */
 @media (forced-colors: none) {
+  ::highlight(draft-quote) { background-color: rgb(255 136 32 / 24%); }
   [data-selection-ink-host] { position: relative; }
   [data-selection-ink-host]::selection,
   [data-selection-ink-host] *::selection { background-color: transparent; }
