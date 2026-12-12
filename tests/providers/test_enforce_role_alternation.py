@@ -49,22 +49,21 @@ class TestEnforceRoleAlternation:
 
     def test_merges_consecutive_user_and_assistant_without_merging_system_or_tool(self):
         user_result = LLMProvider._enforce_role_alternation([
-            {"role": "user", "content": "Hello"},
-            {"role": "user", "content": "How are you?"},
+            {"role": "user", "content": "    return x"},
+            {"role": "user", "content": "Summarize this.\n"},
         ])
-        assert len(user_result) == 1
-        assert "Hello" in user_result[0]["content"]
-        assert "How are you?" in user_result[0]["content"]
+        assert user_result == [{"role": "user", "content": "    return x\n\nSummarize this.\n"}]
 
         assistant_result = LLMProvider._enforce_role_alternation([
             {"role": "user", "content": "Hi"},
+            {"role": "assistant", "content": ""},
             {"role": "assistant", "content": "Hello!"},
             {"role": "assistant", "content": "How can I help?"},
+            {"role": "assistant", "content": ""},
             {"role": "user", "content": "Thanks"},
         ])
         assert len(assistant_result) == 3
-        assert "Hello!" in assistant_result[1]["content"]
-        assert "How can I help?" in assistant_result[1]["content"]
+        assert assistant_result[1]["content"] == "Hello!\n\nHow can I help?"
 
         system_result = LLMProvider._enforce_role_alternation([
             {"role": "system", "content": "System A"},

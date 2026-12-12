@@ -11,8 +11,9 @@ import re
 import threading
 import weakref
 from contextlib import nullcontext, suppress
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Iterator, cast
 from uuid import uuid4
@@ -24,10 +25,19 @@ from nanobot.config.paths import DREAM_CURSOR_PATH, MEMORY_CURSOR_PATH, MEMORY_J
 from nanobot.context_sources import PromptSourcesEvent, capture_sources
 from nanobot.events import NO_EVENTS, CompactionReason, ContextCompactionEvent, EventSink
 from nanobot.llm_usage.context import llm_usage_source
-from nanobot.providers.base import LLMUsage, ProviderConversationState, RetryBudget
+from nanobot.providers.base import (
+    SYNTHETIC_USER_CONTENT,
+    LLMUsage,
+    ProviderConversationState,
+    RetryBudget,
+)
 from nanobot.providers.conversation_state import ProviderConversationStateController
 from nanobot.session.manager import Session, SessionManager
-from nanobot.session.summary import is_summary_checkpoint, session_summary_from_metadata
+from nanobot.session.summary import (
+    SUMMARY_CONTINUATION_TEXT,
+    is_summary_checkpoint,
+    session_summary_from_metadata,
+)
 from nanobot.utils.cancellation import shield_and_drain
 from nanobot.utils.gitstore import MEMORY_CONTENT_PATHS, MEMORY_WIKI_PATH, GitStore
 from nanobot.utils.helpers import (
@@ -701,6 +711,63 @@ class ArchiveError(RuntimeError):
     """The captured transcript could not be replaced by a complete checkpoint."""
 
 
+class _ArchiveInputTooLargeError(ArchiveError):
+    """The local budget check rejected the request before dispatch."""
+
+
+@dataclass(frozen=True, slots=True)
+class PartialSummary:
+    text: str
+    end: int  # Exclusive boundary in the model-facing history, including instructions.
+    journal: Callable[[], int] | None
+
+
+def _archive_instruction(count: int) -> dict[str, str]:
+    prompt = render_template("agent/consolidator_archive.md", strip=True, archive_count=count)
+    return {"role": "user", "content": prompt}
+
+
+def _fitting_prefix(
+    history: list[dict[str, Any]], runtime: LLMRuntime, tools: list[dict[str, Any]], budget: int,
+) -> int:
+    """Find the longest shorter request without splitting a parallel tool round."""
+    ends: list[int] = []
+    pending: set[str] = set()
+    instructions = 0
+    for i, message in enumerate(history[:-1]):
+        role = message.get("role")
+        if role == "system":
+            instructions += 1
+            continue
+        if role == "developer" or (role == "user" and message.get("content") in (
+            SYNTHETIC_USER_CONTENT, SUMMARY_CONTINUATION_TEXT,
+        )):
+            continue
+        for call in message.get("tool_calls") or ():
+            if not call.get("id"):
+                return 0
+            pending.add(call["id"])
+        if role == "tool":
+            pending.discard(message.get("tool_call_id", ""))
+        if not pending and history[i + 1].get("role") in ("user", "assistant"):
+            ends.append(i + 1)
+
+    # A shorter prefix cannot reuse the reported count for the whole input.
+    # Probe the actual request shape, keeping the tools and system prompt intact.
+    low, high = 0, len(ends)
+    while low < high:
+        mid = (low + high) // 2
+        end = ends[mid]
+        tokens, _ = estimate_prompt_tokens_chain(
+            runtime.provider, runtime.model, [*history[:end], _archive_instruction(end - instructions)], tools,
+        )
+        if tokens <= budget:
+            low = mid + 1
+        else:
+            high = mid
+    return ends[low - 1] if low else 0
+
+
 class MemoryArchiver:
     """Generate transcript checkpoints and optionally journal the final summary.
 
@@ -740,12 +807,7 @@ class MemoryArchiver:
         if not source_messages:
             return None
 
-        prompt = render_template(
-            "agent/consolidator_archive.md",
-            strip=True,
-            archive_count=len(source_messages),
-        )
-        prompt_message = {"role": "user", "content": prompt}
+        prompt_message = _archive_instruction(len(source_messages))
         provider_context = None
         state_controller: ProviderConversationStateController | None = None
         state_messages: list[dict[str, Any]] = []
@@ -829,7 +891,7 @@ class MemoryArchiver:
                 ):
                     provider_context = replace(provider_context, compaction_input_budget=input_token_budget)
                 else:
-                    raise ArchiveError(
+                    raise _ArchiveInputTooLargeError(
                         f"Archive request exceeds the input budget: {estimated}/{input_token_budget} via {source}"
                     )
 
@@ -953,7 +1015,7 @@ class MemoryArchiver:
                     call_reasoning_effort = next_effort
                     concise_prompt = {
                         "role": "user",
-                        "content": f"{prompt}\n\n{_ARCHIVE_CONCISE_RETRY_NOTE}",
+                        "content": f"{prompt_message['content']}\n\n{_ARCHIVE_CONCISE_RETRY_NOTE}",
                     }
                     request_messages = [*request_messages[:-1], concise_prompt]
                     if state_controller is not None:
@@ -1127,6 +1189,32 @@ class Consolidator:
     def get_lock(self, session_key: str) -> asyncio.Lock:
         """Return the shared consolidation lock for one session."""
         return self._locks.setdefault(session_key, asyncio.Lock())
+
+    async def summarize_history(
+        self, accepted_messages: list[dict[str, Any]], measured_prefix: MeasuredArchivePrefix | None,
+        *, runtime: LLMRuntime, session_key: str, tools: list[dict[str, Any]], persist: bool,
+    ) -> str | PartialSummary | None:
+        """Only a foreground turn can replay the suffix of a shorter archive."""
+        try:
+            return await self.summarize_transcript(
+                accepted_messages, measured_prefix, runtime=runtime, session_key=session_key, tools=tools, persist=persist,
+            )
+        except _ArchiveInputTooLargeError:
+            end = await asyncio.to_thread(
+                _fitting_prefix, accepted_messages, runtime, tools, self._input_token_budget(runtime),
+            )
+            if not end:
+                raise
+        text = await self.summarize_transcript(
+            accepted_messages[:end], runtime=runtime, session_key=session_key, tools=tools, persist=False,
+        )
+        if not text:
+            return None
+        # Don't publish a partial checkpoint until its retained tail also fits.
+        journal = None
+        if persist and text != "(nothing)":
+            journal = partial(self.store.append_history, text, session_key=session_key)
+        return PartialSummary(text, end, journal)
 
     async def summarize_transcript(
         self,
