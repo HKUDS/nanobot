@@ -271,6 +271,8 @@ class OpenAICodexProvider(LLMProvider):
                 **(configured if isinstance(configured, dict) else {}),
                 "effort": "none" if effort.lower() == "none" else effort,
             }
+        if body.get("model") == "gpt-6.3-astra":
+            _apply_astra_codex_mode(body)
         fast_mode = options.codex_fast_mode if options is not None else None
         if fast_mode is None:
             fast_mode = self._fast_mode
@@ -280,6 +282,11 @@ class OpenAICodexProvider(LLMProvider):
             body["service_tier"] = "priority"
         elif fast_mode is False:
             body.pop("service_tier", None)
+        if body.get("model") == "gpt-6.3-astra" and body.get("service_tier") == "ultrafast":
+            return LLMResponse(
+                content="GPT-6.3 Astra does not support Ultrafast. Select Fast or turn the speed boost off.",
+                finish_reason="error", error_should_retry=False,
+            )
         effective_cache_key = body.get("prompt_cache_key")
         request_model = _diagnostic_token(body.get("model"))
         effective_reasoning = body.get("reasoning")
@@ -553,6 +560,25 @@ def _build_reasoning_options(reasoning_effort: str | None) -> dict[str, str] | N
     if reasoning_effort:
         options["effort"] = reasoning_effort
     return options
+
+
+def _apply_astra_codex_mode(body: dict[str, Any]) -> None:
+    # Ultra and Persistent are Codex client modes, not wire effort values.
+    reasoning = body.get("reasoning")
+    if not isinstance(reasoning, dict):
+        return
+    configured = cast(dict[str, Any], reasoning)
+    effort = configured.get("effort")
+    if effort == "ultra":
+        wire_effort = "xhigh"  # Astra's catalog multi_agent_reasoning_effort.
+        guidance = "Delegate independent parts of the task when useful and delegation tools are available."
+    elif effort == "persistent":
+        wire_effort = "disabled"
+        guidance = "Keep working on the requested task until verified, blocked, or cancelled. Respect the turn's limits."
+    else:
+        return
+    body["reasoning"] = {**configured, "effort": wire_effort}
+    body["instructions"] = f"{body.get('instructions') or ''}\n\n{guidance}".strip()
 
 
 def _build_headers(

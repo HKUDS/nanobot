@@ -41,6 +41,7 @@ from nanobot.providers.model_api import (
     is_direct_openai_base,
     is_hosted_web_search_tool,
 )
+from nanobot.providers.openai_persistent import run_background_response
 from nanobot.providers.openai_responses import ResponsesBackend, responses_state_matches
 from nanobot.providers.openai_responses.errors import (
     RESPONSES_FEATURES,
@@ -418,6 +419,11 @@ class OpenAICompatProvider(LLMProvider):
 
     Receives a resolved ``ProviderSpec`` from the caller — no internal
     registry lookups needed.
+
+    Direct OpenAI persistent reasoning defaults to foreground, store:false. To
+    poll during this turn, explicitly set both ``background: true`` and
+    ``store: true`` in the persistent preset's extraBody. This opts into
+    OpenAI-side response storage; there is no local resume after shutdown.
     """
 
     _chat_accepts_provider_context = True
@@ -444,6 +450,8 @@ class OpenAICompatProvider(LLMProvider):
             spec.responses.request_extra_body(extra_body)
             if spec and spec.responses is not None else dict(extra_body or {})
         )
+        experimental = _get(self._extra_body.get("reasoning"), "experimental")
+        self._persistent_requested = isinstance(experimental, dict) and "persistent" in experimental
         self._extra_query = extra_query or {}
         self._proxy = proxy or None
         self._responses = ResponsesBackend()
@@ -1011,6 +1019,9 @@ class OpenAICompatProvider(LLMProvider):
         reasoning_effort: str | None,
     ) -> bool:
         api = self._model_api_capabilities(model, reasoning_effort)
+        if self._persistent_requested:
+            self._validate_persistent_request(model, reasoning_effort, api)
+            return True
         if self._hosted_web_search_enabled() and "responses" in api.supported_apis:
             return True
         if api.preferred_api != "responses":
@@ -1018,6 +1029,35 @@ class OpenAICompatProvider(LLMProvider):
         if self._responses_is_required(model, reasoning_effort):
             return True
         return self._responses_circuit_allows_probe(model, reasoning_effort)
+
+    def _validate_persistent_request(
+        self, model: str | None, reasoning_effort: str | None, api: ModelAPICapabilities,
+    ) -> None:
+        # Check the actual SDK destination: OPENAI_BASE_URL can override its default.
+        base = str(self._client.base_url) if self._client else self._effective_base
+        if (
+            not self._spec or self._spec.name != "openai"
+            or (base or "https://api.openai.com/v1").rstrip("/") != "https://api.openai.com/v1"
+            or api.preferred_api != "responses"
+        ):
+            raise ValueError("Persistent reasoning requires direct OpenAI Responses.")
+        name = self._request_model_name(model or self.default_model)
+        if name != "gpt-6.3-astra" or self._extra_body.get("model", name) != name:
+            raise ValueError("Persistent reasoning requires model gpt-6.3-astra.")
+        reasoning = self._extra_body["reasoning"]
+        if _get(reasoning["experimental"]["persistent"], "deadline") != "24h":
+            raise ValueError('Persistent reasoning requires deadline "24h".')
+        if reasoning_effort is not None or "effort" in reasoning or "reasoning_effort" in self._extra_body:
+            raise ValueError("Leave reasoning effort unset when using persistent reasoning.")
+        if "extra_body" in self._extra_body:
+            raise ValueError("Put persistent request fields directly in extraBody, not in a nested extra_body.")
+        background = self._extra_body.get("background", False)
+        if not isinstance(background, bool):
+            raise ValueError("Persistent reasoning background must be a boolean.")
+        if not isinstance(self._extra_body.get("store", False), bool):
+            raise ValueError("Persistent reasoning store must be a boolean (OpenAI-side storage).")
+        if background and self._extra_body.get("store") is not True:
+            raise ValueError("Background persistent reasoning requires explicit store: true (OpenAI-side storage).")
 
     def _model_api_capabilities(
         self, model: str | None = None, reasoning_effort: str | None = None,
@@ -1035,7 +1075,9 @@ class OpenAICompatProvider(LLMProvider):
         self, model: str | None = None, reasoning_effort: str | None = None,
     ) -> bool:
         api = self._model_api_capabilities(model, reasoning_effort)
-        return "chat_completions" not in api.supported_apis or self._hosted_web_search_enabled()
+        return (
+            self._persistent_requested or "chat_completions" not in api.supported_apis or self._hosted_web_search_enabled()
+        )
 
     def _hosted_web_search_enabled(self) -> bool:
         return hosted_web_search_enabled(self._extra_body)
@@ -1191,6 +1233,13 @@ class OpenAICompatProvider(LLMProvider):
         extra_body = getattr(self, "_extra_body", {})
         if extra_body:
             body = _merge_responses_extra_body(body, extra_body)
+
+        if self._persistent_requested:
+            configured = body.get("tools", [])
+            if not isinstance(configured, list):
+                raise ValueError("Persistent reasoning requires tools to be a list.")
+            body["tools"] = [tool for tool in cast(list[object], configured) if _get(tool, "type") != "clock"]
+            body["tools"].append({"type": "clock"})
 
         if self._hosted_web_search_enabled():
             configured_tools = body.get("tools")
@@ -1498,6 +1547,8 @@ class OpenAICompatProvider(LLMProvider):
                         reasoning_effort, tool_choice,
                         provider_context,
                     )
+                    if self._persistent_requested and body.get("background") is True:
+                        return await run_background_response(client, body, provider=self._responses_state_provider())
                     result = await self._responses.sdk_request(
                         client, body, provider=self._responses_state_provider(),
                         extra_headers=affinity,
@@ -1550,6 +1601,10 @@ class OpenAICompatProvider(LLMProvider):
                         reasoning_effort, tool_choice,
                         provider_context,
                     )
+                    if self._persistent_requested and body.get("background") is True:
+                        return await run_background_response(
+                            client, body, provider=self._responses_state_provider(), on_content_delta=on_content_delta,
+                        )
                     body["stream"] = True
                     result = await self._responses.sdk_request(
                         client, body, provider=self._responses_state_provider(),

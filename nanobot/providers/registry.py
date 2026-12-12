@@ -464,6 +464,12 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         env_key="OPENAI_API_KEY",
         request_apis=("chat_completions", "responses"),
         display_name="OpenAI",
+        builtin_models=(ProviderModelSpec(
+            id="gpt-6.3-astra", label="GPT-6.3 Astra",
+            context_window=1_050_000, max_output_tokens=128_000,
+            input_modalities=("text", "image", "audio"), output_modalities=("text",),
+            reasoning_efforts=("low", "medium", "high", "xhigh", "max"),
+        ),),
         backend="openai_compat",
         supports_max_completion_tokens=True,
         responses=ResponsesCapabilities(
@@ -488,6 +494,12 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
                 description="Latest frontier agentic coding model.",
                 context_window=272_000,
                 reasoning_efforts=("low", "medium", "high", "xhigh", "max", "ultra"),
+            ),
+            ProviderModelSpec(
+                id="openai-codex/gpt-6.3-astra", label="GPT-6.3 Astra",
+                aliases=("gpt-6.3-astra",), context_window=272_000,
+                reasoning_efforts=("low", "medium", "high", "xhigh", "max", "ultra", "persistent"),
+                default_reasoning_effort="medium",
             ),
             ProviderModelSpec(
                 id="openai-codex/gpt-5.6-terra",

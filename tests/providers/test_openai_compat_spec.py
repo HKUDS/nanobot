@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 import pytest
+from openai import AsyncOpenAI
 from openai.types.chat import ChatCompletion, ChatCompletionChunk
 
 from nanobot.providers.base import ProviderCallContext
@@ -934,6 +936,140 @@ async def test_gpt6_temperature_requires_explicit_none_effort() -> None:
                 assert "temperature" not in request, ctx
                 if api_type == "responses":
                     assert request["include"] == ["reasoning.encrypted_content"], ctx
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("opt_in", [False, True])
+async def test_astra_persistent_reasoning_wire_request(stream, opt_in):
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        response = {"id": "resp_test", "status": "completed", "output": []}
+        if stream:
+            event = {"type": "response.completed", "response": response}
+            return httpx.Response(200, text=f"data: {json.dumps(event)}\n\n", headers={"content-type": "text/event-stream"})
+        return httpx.Response(200, json=response)
+
+    reasoning = {"experimental": {"persistent": {"deadline": "24h"}}}
+    extra = {"reasoning": reasoning} if opt_in else {}
+    if opt_in and stream:
+        extra["tools"] = [{"type": "clock"}]
+    from nanobot.config.schema import Config
+    from nanobot.providers.factory import make_provider
+
+    config = Config.model_validate({
+        "providers": {"openai": {"apiKey": "fixture"}},
+        "modelPresets": {"astra": {"provider": "openai", "model": "gpt-6.3-astra", "extraBody": extra}},
+    })
+    provider = make_provider(config, preset=config.model_presets["astra"])
+    assert isinstance(provider, OpenAICompatProvider)
+    async with AsyncOpenAI(api_key="fixture", base_url="https://api.openai.com/v1",
+                           http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler))) as client:
+        provider._client = client
+        invoke = provider.chat_stream if stream else provider.chat
+        result = await invoke([{"role": "user", "content": "test"}], tools=[
+            {"type": "function", "function": {"name": "local_check", "parameters": {"type": "object"}}},
+        ])
+    assert result.finish_reason != "error", result.content
+    request, = requests
+    assert request.url.path == "/v1/responses"
+    body = json.loads(request.content)
+    assert body["model"] == "gpt-6.3-astra"
+    assert body.get("reasoning") == (reasoning if opt_in else None)
+    assert not body.get("background")
+    assert body["store"] is False
+    assert [t["type"] for t in body["tools"]] == (["function", "clock"] if opt_in else ["function"])
+    assert body["tools"][0]["name"] == "local_check"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("overrides", "error"), [
+    ({"effort": "high"}, "effort"),
+    ({"effort": "none"}, "effort"),
+    ({"extra_effort": "low"}, "effort"),
+    ({"deadline": "1h"}, "24h"),
+    ({"background": True}, "store"),
+    ({"background": "true"}, "boolean"),
+    ({"model": "gpt-6.2-astra"}, "gpt-6.3-astra"),
+    ({"provider": "custom"}, "direct OpenAI"),
+    ({"base": "https://api.openai.com.example.test/v1"}, "direct OpenAI"),
+    ({"chat_only": True}, "Responses"),
+])
+async def test_persistent_reasoning_rejects_incompatible_request_before_sending(overrides, error):
+    reasoning = {"experimental": {"persistent": {"deadline": overrides.get("deadline", "24h")}}}
+    if "extra_effort" in overrides:
+        reasoning["effort"] = overrides["extra_effort"]
+    provider = OpenAICompatProvider(
+        spec=find_by_name(overrides.get("provider", "openai")), default_model="gpt-6.3-astra",
+        model_api=ModelAPICapabilities() if overrides.get("chat_only") else None,
+        extra_body={"reasoning": reasoning, "background": overrides.get("background", False)},
+    )
+    with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI") as factory:
+        client = factory.return_value
+        client.base_url = overrides.get("base", "https://api.openai.com/v1/")
+        result = await provider.chat([{"role": "user", "content": "test"}],
+                                     model=overrides.get("model"), reasoning_effort=overrides.get("effort"))
+        client.responses.create.assert_not_called()
+        client.chat.completions.create.assert_not_called()
+    assert result.finish_reason == "error" and error in result.content
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stream", [False, True])
+async def test_persistent_background_returns_polled_tools_through_normal_provider(stream, monkeypatch):
+    monkeypatch.setattr("nanobot.providers.openai_persistent._POLL_S", 0)
+    requests = []
+
+    def handler(request):
+        requests.append((request.method, request.url.path))
+        if request.method == "POST":
+            body = json.loads(request.content)
+            assert body["background"] is body["store"] is True
+            assert body["stream"] is False
+            assert [tool["type"] for tool in body["tools"]] == ["function", "clock"]
+            return httpx.Response(200, json={"id": "resp_test", "status": "queued"})
+        return httpx.Response(200, json={"id": "resp_test", "status": "completed", "output": [
+            {"type": "message", "content": [{"type": "output_text", "text": "Checking"}]},
+            {"type": "function_call", "id": "fc_1", "call_id": "call_1", "name": "check", "arguments": '{"n":2}'},
+        ]})
+
+    provider = OpenAICompatProvider(
+        spec=find_by_name("openai"), default_model="gpt-6.3-astra",
+        extra_body={"reasoning": {"experimental": {"persistent": {"deadline": "24h"}}},
+                    "background": True, "store": True},
+    )
+    content = AsyncMock()
+    async with AsyncOpenAI(api_key="fixture", base_url="https://api.openai.com/v1",
+                           http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler))) as client:
+        provider._client = client
+        invoke = provider.chat_stream_with_retry if stream else provider.chat_with_retry
+        result = await invoke([{"role": "user", "content": "test"}],
+                              tools=[{"type": "function", "function": {"name": "check"}}],
+                              **({"on_content_delta": content} if stream else {}))
+    assert requests == [("POST", "/v1/responses"), ("GET", "/v1/responses/resp_test")], result.content
+    assert result.content == "Checking" and result.provider_state is not None
+    tool, = result.tool_calls
+    assert (tool.id, tool.name, tool.arguments) == ("call_1|fc_1", "check", {"n": 2})
+    if stream:
+        content.assert_awaited_once_with("Checking")
+
+
+@pytest.mark.asyncio
+async def test_persistent_reasoning_does_not_fall_back_after_responses_rejection():
+    provider = OpenAICompatProvider(
+        spec=find_by_name("openai"), default_model="gpt-6.3-astra",
+        extra_body={"reasoning": {"experimental": {"persistent": {"deadline": "24h"}}}},
+    )
+    with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI") as factory:
+        client = factory.return_value
+        client.base_url = "https://api.openai.com/v1/"
+        client.responses.create = AsyncMock(side_effect=_FakeResponsesError(400, "Unsupported endpoint: responses"))
+        result = await provider.chat([{"role": "user", "content": "test"}])
+        client.responses.create.assert_awaited_once()
+        client.chat.completions.create.assert_not_called()
+    assert result.finish_reason == "error"
 
 
 def test_message_sanitization_preserves_reasoning_commentary_and_tool_call_ids() -> None:

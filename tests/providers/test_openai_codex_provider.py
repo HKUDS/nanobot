@@ -945,6 +945,31 @@ async def test_codex_replay_streaming_tools_and_session_fast_mode(monkeypatch) -
         assert captured["tools"][0]["strict"] is False
         assert captured["tools"][0]["parameters"] == parameters
 
+    with monkeypatch.context() as mp:
+        _mock_codex_token(mp)
+        bodies = []
+
+        async def capture_astra(_url, _headers, body, **_kwargs):
+            bodies.append(body)
+            return provider_base.LLMResponse(content="ok")
+
+        mp.setattr("nanobot.providers.openai_codex_provider._request_codex", capture_astra)
+        provider = OpenAICodexProvider(default_model="openai-codex/gpt-6.3-astra")
+        messages = [{"role": "system", "content": "Existing instructions"}, {"role": "user", "content": "hello"}]
+        for override in ("ultra", "persistent", None):
+            result = await provider.chat(messages, reasoning_effort="max", provider_context=provider_base.ProviderCallContext(
+                model_options=ModelOptions(override, True),
+            ))
+            assert result.content == "ok"
+        assert [body["reasoning"]["effort"] for body in bodies] == ["xhigh", "disabled", "max"]
+        assert all(body["instructions"].startswith("Existing instructions") for body in bodies)
+        assert bodies[-1]["instructions"] == "Existing instructions"
+        result = await provider.chat(messages, provider_context=provider_base.ProviderCallContext(
+            model_options=ModelOptions(codex_fast_mode="ultrafast"),
+        ))
+        assert result.finish_reason == "error" and len(bodies) == 3
+        await provider.aclose()
+
     # Session fast_mode overrides inherited body without mutating provider
     for configured in (None, "priority"):
         with monkeypatch.context() as mp:
