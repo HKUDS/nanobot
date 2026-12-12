@@ -11,6 +11,9 @@ import { DARK, configEditorTheme } from "../../app/theme"
 import { ConfigEditor } from "./config-editor"
 import type { ConfigEditorOptions } from "./types"
 
+// Deliberately vary the order to check that the picker follows the gateway.
+const customApis = ["responses", "anthropic_messages", "chat_completions"]
+
 function rawSettingsFixture(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     agent: {
@@ -211,6 +214,7 @@ function rawSettingsFixture(overrides: Record<string, unknown> = {}): Record<str
         profile: null,
         use_proxy: false,
       },
+      { name: "custom", adapter_request_apis: customApis },
     ],
     model_presets: [
       {
@@ -856,8 +860,15 @@ describe("ConfigEditor WebUI-parity flows", () => {
       setup.mockInput.pressEnter()
       await flush(setup)
 
-      // Test connection live before creating!
-      for (let i = 0; i < 4; i += 1) setup.mockInput.pressArrow("down") // Test connection
+      setup.mockInput.pressArrow("down")
+      setup.mockInput.pressArrow("down") // API protocol
+      setup.mockInput.pressArrow("right")
+      setup.mockInput.pressEnter()
+      await flush(setup)
+      expect(setup.captureCharFrame()).toMatch(/API protocol +Messages/)
+
+      setup.mockInput.pressArrow("down")
+      setup.mockInput.pressArrow("down") // Test connection
       setup.mockInput.pressEnter()
       await waitForFrame(setup, (frame) => frame.includes("Connected (12 models available)"))
       expect(mutations.some((m) =>
@@ -869,10 +880,9 @@ describe("ConfigEditor WebUI-parity flows", () => {
       // Create custom provider via Ctrl+S -> transitions into preset creation.
       setup.mockInput.pressKey("s", { ctrl: true })
       await waitForFrame(setup, (frame) => frame.includes("Configure preset"))
-      expect(mutations.some((m) =>
-        m.action === "settings.provider.create"
-        && m.payload.name === "My Gateway",
-      )).toBe(true)
+      const created = mutations.find((m) => m.action === "settings.provider.create")!.payload
+      expect(created.name).toBe("My Gateway")
+      expect(JSON.parse(String(created.api))).toEqual({ supported_apis: customApis, preferred_api: "anthropic_messages" })
 
       // Esc returns straight back to Home (does not jump to unvisited provider picker!).
       setup.mockInput.pressEscape()
