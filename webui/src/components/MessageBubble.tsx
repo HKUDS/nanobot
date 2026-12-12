@@ -158,7 +158,7 @@ export function MessageBlockMenuActions({
     <div className={sheet ? "flex w-full flex-col gap-1" : "flex min-w-0 flex-col items-start"}>
       <div className={sheet ? "flex flex-col items-stretch gap-1" : "flex max-w-full items-center"}>
         {!sheet && hasText ? <MessageCopyButton message={message} className="shrink-0" /> : null}
-        {!sheet && fallbackSources}
+        {!sheet && !isTurnStreaming && fallbackSources}
         {onEdit ? (
           <HoverHint enabled={!sheet} content={editDisabledReason || t("message.editMessage")}>
             <span
@@ -191,7 +191,7 @@ export function MessageBlockMenuActions({
         ) : null}
       </div>
       {sheet && fallbackSources}
-      {(time || automation) && (
+      {!isTurnStreaming && (time || automation) && (
         <div data-message-block-metadata className={cn("leading-4 text-muted-foreground", sheet
           ? "mt-0.5 w-full border-t border-border/45 px-2 pt-1 text-xs"
           : "flex max-w-full items-center gap-1 ps-[calc((var(--message-block-action-width)-0.875rem)/2)] text-ui-label")}>

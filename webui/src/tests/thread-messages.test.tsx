@@ -1490,7 +1490,7 @@ describe("ThreadMessages", () => {
     }
   });
 
-  it("hides assistant actions for active turns across streaming, guidance, automation, and untagged fallbacks", () => {
+  it("allows copying finished replies but waits for turn end to offer a fork", () => {
     {
       const activeTurnId = "turn-2";
       const messages: UIMessage[] = [
@@ -1502,17 +1502,20 @@ describe("ThreadMessages", () => {
         { id: "a3", role: "assistant", content: "second answer slice", turnId: activeTurnId, createdAt: 6 },
       ];
       const props = { messages, onForkFromMessage: vi.fn() };
+      const streaming = [...messages.slice(0, -1), { ...messages.at(-1)!, isStreaming: true }];
       const { container, rerender } = render(
-        <ThreadMessages {...props} isStreaming activeTurnId={activeTurnId} />,
+        <ThreadMessages {...props} messages={streaming} isStreaming activeTurnId={activeTurnId} />,
       );
       const firstAnswer = screen.getByText("first answer slice").closest<HTMLElement>("[data-thread-display-unit]")!;
       const finalAnswer = screen.getByText("second answer slice").closest<HTMLElement>("[data-thread-display-unit]")!;
-      expect(firstAnswer.querySelector("[data-message-side-actions]")).not.toBeInTheDocument();
+      expect(within(firstAnswer).getByRole("button", { name: "Copy" })).toBeInTheDocument();
       expect(finalAnswer.querySelector("[data-message-side-actions]")).not.toBeInTheDocument();
-      expect(assistantActionCounts(container)).toEqual({ copy: 1, fork: 1 });
+      expect(assistantActionCounts(container)).toEqual({ copy: 2, fork: 1 });
+
+      rerender(<ThreadMessages {...props} isStreaming activeTurnId={activeTurnId} />);
+      expect(assistantActionCounts(container)).toEqual({ copy: 3, fork: 1 });
 
       rerender(<ThreadMessages {...props} isStreaming={false} activeTurnId={null} />);
-      expect(firstAnswer.querySelector("[data-message-side-actions]")).toBeInTheDocument();
       expect(assistantActionCounts(container)).toEqual({ copy: 3, fork: 2 });
     }
 
@@ -1526,7 +1529,7 @@ describe("ThreadMessages", () => {
             { id: "old-user", role: "user", content: "old question", turnId: "turn-old", createdAt: 1 },
             { id: "old", role: "assistant", content: "old answer", turnId: "turn-old", createdAt: 2 },
             { id: "active-user", role: "user", content: "new question", turnId: activeTurnId, createdAt: 3 },
-            { id: "live", role: "assistant", content: "live slice", createdAt: 4 },
+            { id: "live", role: "assistant", content: "live slice", isStreaming: true, createdAt: 4 },
             { id: "guide", role: "user", content: "focus", turnId: "turn-guide", createdAt: 5 },
             { id: "failed", role: "user", content: "retry", turnId: "turn-failed", deliveryStatus: "failed", createdAt: 6 },
           ]}
@@ -1552,7 +1555,7 @@ describe("ThreadMessages", () => {
           onForkFromMessage={vi.fn()}
         />,
       );
-      expect(assistantActionCounts(container)).toEqual({ copy: 1, fork: 0 });
+      expect(assistantActionCounts(container)).toEqual({ copy: 2, fork: 0 });
     }
 
     resetScenario();
@@ -1562,7 +1565,7 @@ describe("ThreadMessages", () => {
         <ThreadMessages
           messages={[
             { id: "user", role: "user", content: "question", createdAt: 1 },
-            { id: "live", role: "assistant", content: "live slice", createdAt: 2 },
+            { id: "live", role: "assistant", content: "live slice", isStreaming: true, createdAt: 2 },
           ]}
           isStreaming
           activeTurnId="turn-active"
@@ -1581,7 +1584,7 @@ describe("ThreadMessages", () => {
             { id: "old-user", role: "user", content: "old question", turnId: "old", createdAt: 1 },
             { id: "old", role: "assistant", content: "old answer", turnId: "old", createdAt: 2 },
             { id: "new-user", role: "user", content: "new question", turnId: "new", createdAt: 3 },
-            { id: "live", role: "assistant", content: "live slice", turnId: "new", createdAt: 4 },
+            { id: "live", role: "assistant", content: "live slice", turnId: "new", isStreaming: true, createdAt: 4 },
           ]}
           isStreaming
           activeTurnId={null}

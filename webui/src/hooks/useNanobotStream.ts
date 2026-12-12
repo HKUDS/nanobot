@@ -207,6 +207,7 @@ export function useNanobotStream(
     historyRunGenerationRef.current = { chatId, generation: chatId ? client.getRunGeneration(chatId) : 0 };
   }
   const [messages, setRenderedMessages] = useState<UIMessage[]>(initialTranscript.messages);
+  const [closedAssistantIds, setClosedAssistantIds] = useState(initialTranscript.projection.closedAssistantIds);
   const [liveInputs, setLiveInputs] = useState<{
     chatId: string;
     client: typeof client;
@@ -235,6 +236,7 @@ export function useNanobotStream(
     if (next !== prev) {
       setRenderedMessages(next);
     }
+    setClosedAssistantIds(transcriptRef.current.projection.closedAssistantIds);
     setModelRequests(transcriptRef.current.modelRequests);
     setHistoryState(transcriptRef.current.paging);
   }, []);
@@ -1242,15 +1244,17 @@ export function useNanobotStream(
   );
 
   const visibleMessages = useMemo(() => {
-    if (!liveInputs || liveInputs.chatId !== messageScope.chatId || liveInputs.client !== messageScope.client
-      || (!liveInputs.waiting.size && !liveInputs.consumed.size)) return messages;
+    const inputs = liveInputs?.chatId === messageScope.chatId && liveInputs?.client === messageScope.client
+      ? liveInputs : null;
+    if (!closedAssistantIds.size && !inputs?.waiting.size && !inputs?.consumed.size) return messages;
     return messages.map((row): UIMessage => {
-      if (row.role !== "user" || !row.inputId) return row;
-      if (liveInputs.waiting.has(row.inputId)) return { ...row, processingStatus: "pending" };
-      if (liveInputs.consumed.has(row.inputId)) return { ...row, processingStatus: "consumed" };
+      if (row.isStreaming && closedAssistantIds.has(row.id)) return { ...row, answerClosed: true };
+      if (row.role !== "user" || !row.inputId || !inputs) return row;
+      if (inputs.waiting.has(row.inputId)) return { ...row, processingStatus: "pending" };
+      if (inputs.consumed.has(row.inputId)) return { ...row, processingStatus: "consumed" };
       return row;
     });
-  }, [liveInputs, messageScope, messages]);
+  }, [closedAssistantIds, liveInputs, messageScope, messages]);
 
   return {
     messages: visibleMessages,
