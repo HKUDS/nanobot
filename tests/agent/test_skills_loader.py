@@ -348,6 +348,52 @@ def test_explicit_skill_invocation_ordering_and_fast_path(
         assert loader_plain.build_explicit_skill_runtime_context("Explain this project") is None
 
 
+
+@pytest.mark.parametrize("project_scoped", [False, True])
+def test_manual_only_skill_is_hidden_from_model_but_explicitly_invocable(
+    tmp_path: Path, project_scoped: bool,
+) -> None:
+    workspace = tmp_path / "ws"
+    project = tmp_path / "project" if project_scoped else workspace
+    skills_root = project / ".agents" / "skills" if project_scoped else workspace / "skills"
+    manual = skills_root / "deploy"
+    manual.mkdir(parents=True)
+    (manual / "SKILL.md").write_text(
+        "---\n"
+        "name: deploy\n"
+        "description: Deploy the current project.\n"
+        "always: true\n"
+        "disable-model-invocation: true\n"
+        "---\n\n"
+        "# Deploy\n\nRun the deployment workflow.\n",
+        encoding="utf-8",
+    )
+    automatic = skills_root / "review"
+    automatic.mkdir()
+    (automatic / "SKILL.md").write_text(
+        "---\n"
+        "name: review\n"
+        "description: Review the current changes.\n"
+        "always: true\n"
+        "disable-model-invocation: false\n"
+        "---\n\n"
+        "# Review\n",
+        encoding="utf-8",
+    )
+    builtin = tmp_path / "builtin"
+    builtin.mkdir()
+    loader = SkillsLoader(workspace, builtin_skills_dir=builtin)
+
+    with loader.snapshot(project):
+        assert {entry["name"] for entry in loader.list_skills()} == {"deploy", "review"}
+        assert loader.is_model_invocable("deploy") is False
+        assert loader.is_model_invocable("review") is True
+        assert "deploy" not in loader.build_skills_summary()
+        assert "review" in loader.build_skills_summary()
+        assert loader.get_always_skills() == ["review"]
+        assert loader.get_explicitly_invoked_skills("Please $deploy now.") == ["deploy"]
+
+
 def test_prompt_and_context_skill_reads_cache_refresh_and_aliases(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:

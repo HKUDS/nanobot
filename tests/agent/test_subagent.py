@@ -119,6 +119,34 @@ async def test_subagent_tool_building_isolation_and_config_toggles(tmp_path, mon
             assert "run_cli_app" not in tool_names
 
 
+
+def test_subagent_prompt_omits_manual_only_skills(tmp_path: Path) -> None:
+    bus = MessageBus()
+    skill_dir = tmp_path / "skills" / "deploy"
+    skill_dir.mkdir(parents=True)
+    (skill_dir / "SKILL.md").write_text(
+        "---\n"
+        "name: deploy\n"
+        "description: Deploy the current project.\n"
+        "disable-model-invocation: true\n"
+        "---\n\n"
+        "# Deploy\n\nRun the private deployment workflow.\n",
+        encoding="utf-8",
+    )
+
+    mgr = SubagentManager(
+        consolidator=MagicMock(spec=Consolidator),
+        workspace=tmp_path,
+        bus=bus,
+        max_tool_result_chars=4096,
+    )
+
+    prompt = mgr._build_subagent_prompt()
+
+    assert "Deploy the current project." not in prompt
+    assert "private deployment workflow" not in prompt
+
+
 def test_subagent_prompt_paths_for_project_and_agent_workspace(tmp_path):
     # Selected project keeps agent paths alongside project skill root.
     agent_workspace = tmp_path / "project_case" / "agent"
