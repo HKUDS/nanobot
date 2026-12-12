@@ -1261,8 +1261,8 @@ describe("Settings providers", () => {
     fireEvent.change(screen.getByPlaceholderText("Enter API key"), { target: { value: "sk-company" } });
 
     fireEvent.click(screen.getByRole("button", { name: "Advanced options" }));
-    expect(screen.queryByRole("combobox", { name: "Default API" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("group", { name: "Supported APIs" })).not.toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Default API" })).toHaveTextContent("Chat Completions");
+    expect(screen.getByRole("group", { name: "Supported APIs" })).toBeInTheDocument();
 
     for (const [title, value] of [
       ["Headers", '{"X-Tenant":"engineering"}'],
@@ -1287,6 +1287,7 @@ describe("Settings providers", () => {
         name: "Company Gateway",
         apiKey: "sk-company",
         apiBase: "https://gateway.example/v1",
+        api: { supported_apis: ["chat_completions"], preferred_api: "chat_completions" },
         use_proxy: true,
         extraHeaders: '{"X-Tenant":"engineering"}',
         extraBody: '{"service_tier":"priority"}',
@@ -1299,7 +1300,6 @@ describe("Settings providers", () => {
 
     resetProvidersView();
     let apiPayload = settingsPayload();
-    apiPayload.provider_api_configuration_supported = true;
     const api = { supported_apis: ["anthropic_messages" as const], preferred_api: "anthropic_messages" as const };
     requestMutationMock.mockImplementation(async (action, args) => {
       if (action === "settings.provider.create") {

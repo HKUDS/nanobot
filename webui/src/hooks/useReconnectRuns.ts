@@ -32,7 +32,6 @@ export function useReconnectRuns(client: NanobotClient, getToken: () => string):
         const { completedTurnIds, snapshot } = persistedCanonicalRunState(body);
         const mounted = client.hasTranscript(chatId);
         if (body.page?.record_range) {
-          if (!Array.isArray(body.completed_turn_ids)) return;
           if (client.canReconcileCanonicalCompletion(chatId, generation, completedTurnIds, snapshot)) {
             webuiThreadCache.set(key, body);
           }

@@ -865,7 +865,6 @@ describe("useSessions", () => {
       const { result } = renderHook(() => useSessionHistory("websocket:incomplete"), { wrapper: wrap(fakeClient()) });
       await waitFor(() => expect(result.current.loading).toBe(false));
       expect(result.current.completedTurnIds).toEqual([]);
-      expect(result.current.completionIdsProvided).toBe(true);
       expect(result.current.hasPendingToolCalls).toBe(true);
       resetMocks();
     }

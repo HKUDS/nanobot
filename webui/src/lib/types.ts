@@ -319,7 +319,7 @@ export interface SessionAutomationJob {
       status: "ok" | "error" | "skipped" | string;
       duration_ms?: number;
       error?: string | null;
-      webui_session_key?: string | null; // null: external chat; absent: older host.
+      webui_session_key?: string | null; // null: external chat; absent: local_trigger or summary-only record.
     }>;
   };
   origin?: {
@@ -908,10 +908,6 @@ export interface SettingsPayload extends RestartState {
   image_fallback_configured?: boolean;
   /** Whether an actual legacy model configuration is available to convert. */
   model_configuration_migratable?: boolean;
-  /** Host can resolve the default request API for an unsaved model configuration. */
-  model_api_resolution_supported?: boolean;
-  provider_api_configuration_supported?: boolean;
-  model_request_overrides_supported?: boolean;
   created_model_preset?: string;
   created_provider?: string;
   providers: Array<{
@@ -940,7 +936,6 @@ export interface SettingsPayload extends RestartState {
     default_api_base?: string | null;
     model_selectable?: boolean;
     model_catalog?: ProviderModelsPayload["catalog_kind"];
-    model_api_configurable?: boolean;
     /** Request formats allowed by this connection, or adapter formats when undeclared. */
     request_apis?: ProviderRequestAPI[];
     adapter_request_apis?: ProviderRequestAPI[];

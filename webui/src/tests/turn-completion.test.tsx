@@ -151,7 +151,7 @@ describe("completed turn event ordering", () => {
   });
 
   it("keeps all terminal completion kinds durable despite late lifecycle and ownership frames", () => {
-    for (const terminal of ["turn_end", "idle", "stop", "snapshot", "idle snapshot"] as const) {
+    for (const terminal of ["turn_end", "idle", "stop", "snapshot"] as const) {
       const { socket, client, wrapper, running } = setup();
       const { result, unmount } = renderHook(
         () => useNanobotStream(CHAT_ID, EMPTY_MESSAGES), { wrapper },
@@ -168,10 +168,6 @@ describe("completed turn event ordering", () => {
           socket.receive({ event: "turn_end", chat_id: CHAT_ID, turn_id: TURN_ID, outcome: "cancelled" });
         } else if (terminal === "snapshot") {
           client.reconcileCanonicalCompletion(CHAT_ID, client.getRunGeneration(CHAT_ID), [TURN_ID]);
-        } else if (terminal === "idle snapshot") {
-          expect(client.reconcileCanonicalCompletion(CHAT_ID, client.getRunGeneration(CHAT_ID), [], {
-            observedTurnIds: [TURN_ID], hasPendingToolCalls: false, activeTurnId: null,
-          })).toBe(true);
         } else {
           socket.receive(terminal === "idle"
             ? { event: "goal_status", chat_id: CHAT_ID, turn_id: TURN_ID, status: "idle" }

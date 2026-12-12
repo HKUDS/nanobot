@@ -62,7 +62,6 @@ interface ModelSettingsActionsOptions {
   onModelNameChange: (modelName: string | null) => void;
   onBackToChat?: () => void;
   remoteBrowserAccess: boolean;
-  optimizedPresetSave: boolean;
   closeProviderOAuthFlow: (cancelPending?: boolean) => void;
   installCapabilities: (names: string[]) => Promise<boolean>;
   configuredModelProviderOptions: Array<{ name: string; label: string }>;
@@ -78,7 +77,6 @@ export function useModelSettingsActions({
   onModelNameChange,
   onBackToChat,
   remoteBrowserAccess,
-  optimizedPresetSave,
   closeProviderOAuthFlow,
   installCapabilities,
   configuredModelProviderOptions,
@@ -222,20 +220,12 @@ export function useModelSettingsActions({
           codexFastMode: form.codexFastMode ?? undefined,
           supportsImages: form.supportsImages,
           api: form.api ?? undefined,
-          ...(settings.model_request_overrides_supported ? {
-            extraHeaders: form.extraHeaders,
-            extraQuery: form.extraQuery,
-            extraBody: form.extraBody,
-          } : {}),
-        }, optimizedPresetSave);
-        let payload: SettingsPayload = { ...result, usage: result.usage ?? latestSettings.current?.usage ?? settings.usage };
+          extraHeaders: form.extraHeaders,
+          extraQuery: form.extraQuery,
+          extraBody: form.extraBody,
+        });
+        const payload: SettingsPayload = { ...result, usage: result.usage ?? latestSettings.current?.usage ?? settings.usage };
         const createdPreset = payload.created_model_preset;
-        if (!optimizedPresetSave && createdPreset) {
-          applyPayload(payload, { preserveCapabilityForms: true });
-          setForm(agentDraftFromPayload(payload, createdPreset));
-          setModelPresetEditingName(createdPreset);
-          payload = await updateModelCallOrder(client, [...modelCallOrder, createdPreset]);
-        }
         applyPayload(payload, { preserveCapabilityForms: true });
         if (createdPreset) {
           setForm(agentDraftFromPayload(payload, createdPreset));
@@ -307,12 +297,10 @@ export function useModelSettingsActions({
           ? form.supportsImages : undefined,
         api: modelAPISelection(form.api) !== modelAPISelection(selectedPreset.api)
           ? form.api : undefined,
-        ...(settings.model_request_overrides_supported ? {
-          extraHeaders: form.extraHeaders !== providerJsonValue(selectedPreset.extra_headers) ? form.extraHeaders : undefined,
-          extraQuery: form.extraQuery !== providerJsonValue(selectedPreset.extra_query) ? form.extraQuery : undefined,
-          extraBody: form.extraBody !== providerJsonValue(selectedPreset.extra_body) ? form.extraBody : undefined,
-        } : {}),
-      }, optimizedPresetSave);
+        extraHeaders: form.extraHeaders !== providerJsonValue(selectedPreset.extra_headers) ? form.extraHeaders : undefined,
+        extraQuery: form.extraQuery !== providerJsonValue(selectedPreset.extra_query) ? form.extraQuery : undefined,
+        extraBody: form.extraBody !== providerJsonValue(selectedPreset.extra_body) ? form.extraBody : undefined,
+      });
       const payload = { ...result, usage: result.usage ?? latestSettings.current?.usage ?? settings.usage };
       latestSettings.current = payload;
       editTarget.name = nextName;
@@ -341,7 +329,7 @@ export function useModelSettingsActions({
       const result = await updateModelConfiguration(client, {
         name: modelPresetEditingName,
         ...values,
-      }, optimizedPresetSave);
+      });
       const payload = { ...result, usage: result.usage ?? latestSettings.current?.usage ?? settings.usage };
       applyPayload(payload, { preserveAgentForm: true, preserveCapabilityForms: true });
       setForm((current) => current === form ? agentDraftFromPayload(payload, modelPresetEditingName) : current);
@@ -541,7 +529,7 @@ export function useModelSettingsActions({
         name: draft.name.trim(),
         apiKey: draft.apiKey.trim() || undefined,
         apiBase: draft.apiBase.trim(),
-        ...(settings?.provider_api_configuration_supported ? { api: draft.api } : {}),
+        api: draft.api,
         use_proxy: draft.useProxy,
         extraHeaders: draft.extraHeaders.trim(),
         extraBody: draft.extraBody.trim(),

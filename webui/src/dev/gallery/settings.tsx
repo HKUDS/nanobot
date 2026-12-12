@@ -38,7 +38,7 @@ import { Sample, StatePicker, type ComponentExample } from "./example";
 import { useGalleryTranslation } from "./i18n";
 
 const providers: SettingsPayload["providers"] = [
-  { name: "openai", label: "OpenAI", configured: true, auth_type: "api_key", model_catalog: "builtin", model_api_configurable: true,
+  { name: "openai", label: "OpenAI", configured: true, auth_type: "api_key", model_catalog: "builtin",
     request_apis: ["responses", "chat_completions"], provider_api_configurable: true },
   { name: "anthropic", label: "Anthropic", configured: true, auth_type: "api_key", model_catalog: "builtin", request_apis: ["anthropic_messages"] },
   { name: "openai_codex", label: "OpenAI Codex", configured: true, auth_type: "oauth", model_catalog: "builtin" },

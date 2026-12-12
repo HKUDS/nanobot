@@ -899,7 +899,7 @@ describe("webui API helpers", () => {
       contextWindowTokens: 128000,
       temperature: 0.4,
       reasoningEffort: "high",
-    }, true);
+    });
     expect(requestMutation).toHaveBeenCalledWith(
       "settings.model_configuration.create",
       {
@@ -926,7 +926,7 @@ describe("webui API helpers", () => {
       contextWindowTokens: 65536,
       temperature: 0,
       reasoningEffort: null,
-    }, true);
+    });
     expect(requestMutation).toHaveBeenCalledWith(
       "settings.model_configuration.update",
       {

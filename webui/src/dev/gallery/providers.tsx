@@ -41,7 +41,7 @@ const previewProviders: ProviderRow[] = [
     },
   },
   { name: "groq", label: "Groq", configured: false, auth_type: "api_key", is_inference_platform: true, default_api_base: "https://api.groq.com/openai/v1" },
-  { name: "openai", label: "OpenAI", configured: false, auth_type: "api_key", default_api_base: "https://api.openai.com/v1", request_apis: ["responses", "chat_completions"], provider_api_configurable: true, model_api_configurable: true },
+  { name: "openai", label: "OpenAI", configured: false, auth_type: "api_key", default_api_base: "https://api.openai.com/v1", request_apis: ["responses", "chat_completions"], provider_api_configurable: true },
   { name: "ollama", label: "Ollama", configured: false, auth_type: "api_key", api_key_required: false, default_api_base: "http://localhost:11434/v1", model_catalog: "local" },
 ];
 
@@ -79,7 +79,7 @@ function ProvidersPreview() {
   const { t } = useTranslation();
   const { t: g } = useGalleryTranslation();
   const [payload, setPayload] = useState<SettingsPayload>(() => ({
-    ...settings, providers: previewProviders, provider_api_configuration_supported: true,
+    ...settings, providers: previewProviders,
   }));
   const [drafts, setDrafts] = useState<Record<string, ProviderForm>>(() =>
     Object.fromEntries(previewProviders.map((provider) => [provider.name, providerFormFromRow(provider)])));

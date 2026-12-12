@@ -31,8 +31,6 @@ export interface CanonicalRunSnapshot {
   hasPendingToolCalls: boolean;
   /** Exact active turn when supplied by a current gateway. */
   activeTurnId?: string | null;
-  /** Supplied completion identities are authoritative for lifecycle turns. */
-  completionIdsProvided?: boolean;
 }
 
 interface CanonicalRequest {
@@ -117,11 +115,10 @@ export class ClientRunLedger {
     ));
   }
 
-  soleSentTurn(lastApplicationMessage: TurnRef | null, chatId?: string): TurnRef | null {
+  soleSentTurn(lastApplicationMessage: TurnRef | null): TurnRef | null {
     if (lastApplicationMessage === null) return null;
     let candidate: TurnRef | null = null;
     for (const [id, chat] of this.chats) {
-      if (chatId !== undefined && id !== chatId) continue;
       for (const [turnId, turn] of chat.turns) {
         if (turn.delivery?.phase !== "sent") continue;
         if (candidate !== null) return null;
@@ -130,18 +127,6 @@ export class ClientRunLedger {
     }
     return candidate?.chatId === lastApplicationMessage.chatId
       && candidate.turnId === lastApplicationMessage.turnId ? candidate : null;
-  }
-
-  soleUnsettledTurn(chatId: string): string | null {
-    const chat = this.chats.get(chatId);
-    if (!chat) return null;
-    let candidate: string | null = null;
-    for (const [turnId, turn] of chat.turns) {
-      if (turn.openOrder === null) continue;
-      if (candidate !== null) return null;
-      candidate = turnId;
-    }
-    return candidate;
   }
 
   transition(command: Command): readonly RunEffect[] {
@@ -341,9 +326,7 @@ export class ClientRunLedger {
     const observed = new Set(request.snapshot?.observedTurnIds.filter((turnId) => turnId.length > 0) ?? []);
     const willSettle = (turnId: string) => this.canonicalTurnWillSettle(chat, turnId, completed, observed, request.snapshot);
     const latestTurnId = chat?.latestTurnId ?? null;
-    const latestIsRepresented = latestTurnId !== null && (
-      completed.has(latestTurnId) || (observed.has(latestTurnId) && willSettle(latestTurnId))
-    );
+    const latestIsRepresented = latestTurnId !== null && completed.has(latestTurnId);
     if (chat) {
       for (const [turnId, turn] of chat.turns) {
         if (turn.openOrder !== null && !willSettle(turnId)) return false;
@@ -517,8 +500,8 @@ export class ClientRunLedger {
   ): boolean {
     if (completed.has(turnId)) return true;
     const delivery = chat?.turns.get(turnId)?.delivery;
-    if (snapshot?.completionIdsProvided && delivery?.role !== "supplement") return false;
+    if (delivery?.role !== "supplement") return false;
     if (!snapshot || snapshot.activeTurnId === turnId || snapshot.hasPendingToolCalls) return false;
-    return observed.has(turnId) || delivery?.phase === "unknown" || delivery?.phase === "accepted";
+    return observed.has(turnId) || delivery.phase === "unknown";
   }
 }

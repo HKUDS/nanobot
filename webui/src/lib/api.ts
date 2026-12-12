@@ -1364,7 +1364,6 @@ function modelGenerationSettingsPayload(configuration: ModelGenerationSettings):
 export async function createModelConfiguration(
   transport: WebUIMutationTransport,
   configuration: ModelConfigurationCreate,
-  optimized = false,
 ): Promise<Omit<SettingsPayload, "usage"> & Partial<Pick<SettingsPayload, "usage">>> {
   return mutation<Omit<SettingsPayload, "usage">>(
     transport,
@@ -1373,7 +1372,8 @@ export async function createModelConfiguration(
       name: configuration.name,
       provider: configuration.provider,
       model: configuration.model,
-      ...(optimized ? { append_to_order: true, include_usage: false } : {}),
+      append_to_order: true,
+      include_usage: false,
       ...modelGenerationSettingsPayload(configuration),
     },
   );
@@ -1382,14 +1382,13 @@ export async function createModelConfiguration(
 export async function updateModelConfiguration(
   transport: WebUIMutationTransport,
   configuration: ModelConfigurationUpdate,
-  optimized = false,
 ): Promise<Omit<SettingsPayload, "usage"> & Partial<Pick<SettingsPayload, "usage">>> {
   return mutation<Omit<SettingsPayload, "usage">>(
     transport,
     "settings.model_configuration.update",
     {
       name: configuration.name,
-      ...(optimized ? { include_usage: false } : {}),
+      include_usage: false,
       ...(configuration.newName !== undefined ? { new_name: configuration.newName } : {}),
       ...(configuration.provider !== undefined ? { provider: configuration.provider } : {}),
       ...(configuration.model !== undefined ? { model: configuration.model } : {}),

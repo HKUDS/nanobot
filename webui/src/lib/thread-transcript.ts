@@ -60,7 +60,6 @@ export interface ThreadPaging {
   lineage: number;
   hasPendingToolCalls: boolean;
   completedTurnIds: string[];
-  completionIdsProvided: boolean;
   activeTurnId: string | null;
   historyGeneration: string | null;
 }
@@ -142,7 +141,7 @@ function emptyPaging(): ThreadPaging {
   return { loading: false, loadingOlder: false, error: null, olderError: null,
     beforeCursor: null, hasMoreBefore: null, userMessageOffset: 0,
     forkBoundaryMessageCount: null, truncated: false, version: 0, lineage: 0,
-    hasPendingToolCalls: false, completedTurnIds: [], completionIdsProvided: false, activeTurnId: null, historyGeneration: null };
+    hasPendingToolCalls: false, completedTurnIds: [], activeTurnId: null, historyGeneration: null };
 }
 function textKey(text: TextSource): string {
   const afterKey = text.phase === "answer" && text.stream ? "w" : (text.after === null ? "n" : String(text.after));
@@ -1008,7 +1007,6 @@ export class ThreadTranscript {
       ...(read.kind === "older" ? {} : {
         hasPendingToolCalls: body?.has_pending_tool_calls ?? hasPendingAgentActivity(nextMessages),
         completedTurnIds: canonical?.completedTurnIds ?? [],
-        completionIdsProvided: Array.isArray(body?.completed_turn_ids),
         activeTurnId: body?.active_turn_id ?? null,
       }),
     };
