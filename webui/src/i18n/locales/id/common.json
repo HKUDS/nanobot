@@ -572,14 +572,6 @@
           "label": "Aplikasi CLI",
           "help": "Izinkan pemasangan, pengelolaan, dan menjalankan aplikasi CLI.\n\nMengizinkan agen mengelola dan menjalankan aplikasi baris perintah."
         },
-        "tools_my_enable": {
-          "label": "Lihat konfigurasi",
-          "help": "Izinkan agen melihat konfigurasinya.\n\nMengizinkan agen memeriksa konfigurasinya sendiri."
-        },
-        "tools_my_allow_set": {
-          "label": "Ubah konfigurasi",
-          "help": "Izinkan agen mengubah konfigurasinya.\n\nMengizinkan alat pengelolaan diri memperbarui konfigurasi."
-        },
         "tools_exec_timeout": {
           "label": "Durasi perintah",
           "help": "Batas durasi bawaan untuk perintah shell.\n\nKeluaran dan waktu tunggu tidak memperpanjang batas ini. Pilih Tanpa batas waktu untuk menghapus batas durasi."
@@ -2193,12 +2185,10 @@
       "sendingMessage": "Mengirim pesan",
       "sentMessage": "Pesan terkirim",
       "sendMessageFailed": "Gagal mengirim",
-      "updatingAgentSettings": "Memperbarui setelan",
-      "updatedAgentSettings": "Setelan diperbarui",
       "updateAgentSettingsFailed": "Gagal memperbarui setelan",
-      "checkingAgentSettings": "Memeriksa setelan",
-      "checkedAgentSettings": "Setelan diperiksa",
-      "checkAgentSettingsFailed": "Gagal memeriksa setelan",
+      "inspectingRuntime": "Memeriksa runtime",
+      "inspectedRuntime": "Runtime diperiksa",
+      "inspectRuntimeFailed": "Pemeriksaan runtime gagal",
       "schedulingAutomation": "Membuat jadwal",
       "scheduledAutomation": "Jadwal dibuat",
       "scheduleAutomationFailed": "Gagal membuat jadwal",

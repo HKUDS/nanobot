@@ -349,26 +349,6 @@ def _migrate_config(data: dict[str, Any]) -> dict[str, Any]:
     ):
         tools["restrictToWorkspace"] = exec_cfg.pop("restrictToWorkspace")
 
-    # Move tools.myEnabled / tools.mySet → tools.my.{enable, allowSet}.
-    # The old flat keys shipped in the initial MyTool landing; wrapping them in a
-    # sub-config keeps `web` / `exec` / `my` symmetric and gives room to grow.
-    if "myEnabled" in tools or "mySet" in tools:
-        my_cfg = tools.get("my")
-        if my_cfg is None:
-            my_cfg = {}
-            tools["my"] = my_cfg
-        if not isinstance(my_cfg, dict):
-            return data
-        my_cfg = cast(dict[str, Any], my_cfg)
-        if "myEnabled" in tools and "enable" not in my_cfg:
-            my_cfg["enable"] = tools.pop("myEnabled")
-        else:
-            tools.pop("myEnabled", None)
-        if "mySet" in tools and "allowSet" not in my_cfg:
-            my_cfg["allowSet"] = tools.pop("mySet")
-        else:
-            tools.pop("mySet", None)
-
     return data
 
 

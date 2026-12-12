@@ -100,40 +100,26 @@ def test_onboard_backfill_workspace_restriction_and_env_only_runtime(tmp_path, m
     assert not (env_dir / "config.json").exists()
 
 
-def test_legacy_my_tool_keys_migration_and_precedence(tmp_path) -> None:
-    # Legacy myEnabled/mySet keys migrate on load and are rewritten on save
-    legacy_path = tmp_path / "legacy_my.json"
-    legacy_path.write_text(
-        json.dumps({"tools": {"myEnabled": False, "mySet": True}}),
-        encoding="utf-8",
-    )
-    config = load_config(legacy_path)
-    assert config.tools.my.enable is False
-    assert config.tools.my.allow_set is True
-    save_config(config, legacy_path)
-    saved = json.loads(legacy_path.read_text(encoding="utf-8"))
-    tools = saved["tools"]
-    assert "myEnabled" not in tools
-    assert "mySet" not in tools
-    assert tools["my"] == {"enable": False, "allowSet": True}
+@pytest.mark.parametrize("settings", [
+    {"my": {"enable": False, "allowSet": True}},
+    {"myEnabled": False, "mySet": True},
+    {"learnAboutRuntime": {"enable": False}},
+    {"learn_about_runtime": {"enable": False}},
+    {"my": 1, "myEnabled": True, "learnAboutRuntime": []},
+])
+def test_retired_runtime_inspection_settings_are_ignored_on_load_and_dropped_on_save(tmp_path, settings) -> None:
+    path = tmp_path / "config.json"
+    original = json.dumps({"tools": {**settings, "maxSessionMessagesPerMinute": 37}})
+    path.write_text(original, encoding="utf-8")
 
-    # New tools.my keys take precedence over legacy keys when both are present
-    precedence_path = tmp_path / "precedence_my.json"
-    precedence_path.write_text(
-        json.dumps(
-            {
-                "tools": {
-                    "myEnabled": False,
-                    "mySet": False,
-                    "my": {"enable": True, "allowSet": True},
-                }
-            }
-        ),
-        encoding="utf-8",
-    )
-    precedence_config = load_config(precedence_path)
-    assert precedence_config.tools.my.enable is True
-    assert precedence_config.tools.my.allow_set is True
+    config = load_config(path)
+    assert config.tools.max_session_messages_per_minute == 37
+    assert path.read_text(encoding="utf-8") == original
+
+    save_config(config, path)
+    tools = json.loads(path.read_text(encoding="utf-8"))["tools"]
+    assert not {"my", "myEnabled", "mySet", "learnAboutRuntime", "learn_about_runtime"}.intersection(tools)
+    assert tools["maxSessionMessagesPerMinute"] == 37
 
 
 def test_security_and_webui_tool_config_defaults_aliases_and_ssrf_reset(tmp_path) -> None:

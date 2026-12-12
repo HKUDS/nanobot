@@ -572,14 +572,6 @@
           "label": "Apps CLI",
           "help": "Permite instalar, gestionar y ejecutar apps CLI.\n\nPermite al agente gestionar y ejecutar aplicaciones de línea de comandos."
         },
-        "tools_my_enable": {
-          "label": "Ver configuración",
-          "help": "Permite al agente consultar su configuración."
-        },
-        "tools_my_allow_set": {
-          "label": "Editar configuración",
-          "help": "Permite al agente cambiar su configuración.\n\nPermite que la herramienta de autogestión modifique la configuración."
-        },
         "tools_exec_timeout": {
           "label": "Duración de los comandos",
           "help": "Límite de duración predeterminado para los comandos de shell.\n\nLa salida y la espera no amplían este límite. Elige Sin límite de tiempo para eliminar el límite de duración."
@@ -2193,12 +2185,10 @@
       "sendingMessage": "Enviando mensaje",
       "sentMessage": "Mensaje enviado",
       "sendMessageFailed": "Error al enviar",
-      "updatingAgentSettings": "Actualizando ajustes",
-      "updatedAgentSettings": "Ajustes actualizados",
       "updateAgentSettingsFailed": "Error al actualizar ajustes",
-      "checkingAgentSettings": "Revisando ajustes",
-      "checkedAgentSettings": "Ajustes revisados",
-      "checkAgentSettingsFailed": "Error al revisar ajustes",
+      "inspectingRuntime": "Consultando el entorno",
+      "inspectedRuntime": "Entorno consultado",
+      "inspectRuntimeFailed": "Error al consultar el entorno",
       "schedulingAutomation": "Creando programación",
       "scheduledAutomation": "Programación creada",
       "scheduleAutomationFailed": "Error al crear programación",

@@ -572,14 +572,6 @@
           "label": "CLI アプリ",
           "help": "CLI アプリのインストール・管理・実行を許可します。\n\nエージェントによる CLI アプリの管理と実行を許可します。"
         },
-        "tools_my_enable": {
-          "label": "設定を確認",
-          "help": "エージェントによる自身の設定の確認を許可します。\n\nエージェントが自身の設定を確認できるようにします。"
-        },
-        "tools_my_allow_set": {
-          "label": "設定を変更",
-          "help": "エージェントによる自身の設定の変更を許可します。\n\n自己管理ツールによる設定の更新を許可します。"
-        },
         "tools_exec_timeout": {
           "label": "コマンドの実行時間",
           "help": "シェルコマンドの既定の実行時間上限です。\n\n出力や待機によって上限は延長されません。「時間制限なし」を選ぶと実行時間の上限がなくなります。"
@@ -2193,12 +2185,10 @@
       "sendingMessage": "送信中",
       "sentMessage": "送信済み",
       "sendMessageFailed": "送信失敗",
-      "updatingAgentSettings": "設定を更新中",
-      "updatedAgentSettings": "設定を更新済み",
       "updateAgentSettingsFailed": "設定の更新失敗",
-      "checkingAgentSettings": "設定を確認中",
-      "checkedAgentSettings": "設定を確認済み",
-      "checkAgentSettingsFailed": "設定の確認失敗",
+      "inspectingRuntime": "実行環境を確認中",
+      "inspectedRuntime": "実行環境を確認済み",
+      "inspectRuntimeFailed": "実行環境の確認に失敗",
       "schedulingAutomation": "スケジュール作成中",
       "scheduledAutomation": "スケジュール作成済み",
       "scheduleAutomationFailed": "スケジュール作成失敗",

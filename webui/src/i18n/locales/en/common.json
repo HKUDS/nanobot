@@ -572,14 +572,6 @@
           "label": "CLI apps",
           "help": "Allow installing, managing, and running CLI apps.\n\nAllow the agent to manage and run CLI apps."
         },
-        "tools_my_enable": {
-          "label": "Inspect config",
-          "help": "Allow the agent to inspect its configuration."
-        },
-        "tools_my_allow_set": {
-          "label": "Edit config",
-          "help": "Allow the agent to change its configuration.\n\nAllow the self-management tool to update configuration."
-        },
         "tools_exec_timeout": {
           "label": "Command runtime",
           "help": "Default hard runtime limit for shell commands.\n\nOutput and waiting do not extend it. Choose No time limit to remove this limit."
@@ -2165,12 +2157,10 @@
       "sendingMessage": "Sending message",
       "sentMessage": "Sent message",
       "sendMessageFailed": "Send failed",
-      "updatingAgentSettings": "Updating settings",
-      "updatedAgentSettings": "Updated settings",
       "updateAgentSettingsFailed": "Update settings failed",
-      "checkingAgentSettings": "Checking settings",
-      "checkedAgentSettings": "Checked settings",
-      "checkAgentSettingsFailed": "Check settings failed",
+      "inspectingRuntime": "Inspecting runtime",
+      "inspectedRuntime": "Inspected runtime",
+      "inspectRuntimeFailed": "Runtime inspection failed",
       "schedulingAutomation": "Creating schedule",
       "scheduledAutomation": "Created schedule",
       "scheduleAutomationFailed": "Create schedule failed",

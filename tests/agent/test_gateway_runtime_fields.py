@@ -8,7 +8,6 @@ import pytest
 
 from nanobot.agent.context import TranscriptInput
 from nanobot.agent.runner import AgentRunResult
-from nanobot.agent.tools.runtime_control import AgentRuntimeControl
 from nanobot.agent.tools.web import WebSearchTool
 from nanobot.agent.web_runtime import apply_web_fields
 from nanobot.config.schema import Config
@@ -36,7 +35,7 @@ async def test_gateway_settings_reach_main_and_child_runs_without_retroactive_li
     # Another gateway in this process must keep its own defaults.
     other = loop_factory()
     original_limit = other.settings_store.current.max_tool_iterations
-    AgentRuntimeControl(agent).set_max_iterations(17)
+    agent.settings_store.update(max_tool_iterations=17)
     saved.agents.defaults.tool_hint_max_length = 12
     await apply()
     agent.subagents.runner.run = AsyncMock(side_effect=child_run)

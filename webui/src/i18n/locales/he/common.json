@@ -572,14 +572,6 @@
           "label": "יישומי CLI",
           "help": "אפשר התקנה, ניהול והרצה של אפליקציות CLI.\n\nAאפשר לסוכן לנהל ולהפעיל אפליקציות CLI."
         },
-        "tools_my_enable": {
-          "label": "בדיקת ההגדרות",
-          "help": "מתן הרשאה לסוכן לעיין בהגדרות שלו."
-        },
-        "tools_my_allow_set": {
-          "label": "עריכת ההגדרות",
-          "help": "מתן הרשאה לסוכן לשנות את ההגדרות שלו.\n\nהכלי לניהול עצמי יוכל לעדכן את ההגדרות."
-        },
         "tools_exec_timeout": {
           "label": "זמן ריצה של הפקודה",
           "help": "מגבלת ברירת מחדל של זמן ריצה קשה עבור פקודות מעטפת.\n\nפלט והמתנה אינם מאריכים אותו. בחר ללא הגבלת זמן כדי להסיר מגבלה זו."
@@ -2151,12 +2143,10 @@
       "sendingMessage": "שולח הודעה",
       "sentMessage": "הודעה נשלחה",
       "sendMessageFailed": "השליחה נכשלה",
-      "updatingAgentSettings": "מעדכן הגדרות",
-      "updatedAgentSettings": "הגדרות עודכנו",
       "updateAgentSettingsFailed": "עדכון הגדרות נכשל",
-      "checkingAgentSettings": "בודק הגדרות",
-      "checkedAgentSettings": "הגדרות נבדקו",
-      "checkAgentSettingsFailed": "בדיקת הגדרות נכשלה",
+      "inspectingRuntime": "בודק את סביבת הריצה",
+      "inspectedRuntime": "סביבת הריצה נבדקה",
+      "inspectRuntimeFailed": "בדיקת סביבת הריצה נכשלה",
       "schedulingAutomation": "יוצר תזמון",
       "scheduledAutomation": "תזמון נוצר",
       "scheduleAutomationFailed": "יצירת תזמון נכשלה",

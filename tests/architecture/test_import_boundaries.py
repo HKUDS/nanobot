@@ -143,7 +143,6 @@ def test_allowed_runtime_and_configuration_dependencies() -> None:
         "from nanobot.agent.tools.cli_apps_config import CliAppsToolConfig\n"
         "from nanobot.agent.tools.filesystem_config import FileToolsConfig\n"
         "from nanobot.agent.tools.image_generation_config import ImageGenerationToolConfig\n"
-        "from nanobot.agent.tools.self_config import MyToolConfig\n"
         "from nanobot.agent.tools.shell_config import ExecToolConfig\n"
         "from nanobot.agent.tools.web_config import WebToolsConfig\n"
     )
