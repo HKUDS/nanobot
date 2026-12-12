@@ -89,9 +89,10 @@ describe("image presentation", () => {
     expect(within(screen.getByRole("dialog")).getByRole("img", { name: "portrait.png" })).toBeVisible();
     cleanup();
 
-    render(<ImageGallery size="compact" images={[{ url: "/api/media/local/wrappedPayload==#nb-size=600x900", name: "portrait.png" }]} />);
+    render(<ImageGallery size="compact" images={[{ url: "/api/media/local/wrappedPayload==#nb-size=600x4800", name: "portrait.png" }]} />);
     const hintedOpen = screen.getByRole("button", { name: "View image: portrait.png" });
-    expect(Number.parseFloat(hintedOpen.style.width)).toBeCloseTo(320 * 2 / 3);
+    expect(hintedOpen.closest("[data-image-gallery]")).toHaveStyle({ width: "40px" });
+    expect(hintedOpen.style.width).toBe("40px");
     expect(hintedOpen.style.height).toBe("320px");
     const hintedImage = screen.getByRole("img");
     Object.defineProperties(hintedImage, { naturalWidth: { value: 120 }, naturalHeight: { value: 90 } });
