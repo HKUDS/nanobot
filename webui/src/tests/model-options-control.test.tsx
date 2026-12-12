@@ -5,13 +5,13 @@ import { expect, it, vi } from "vitest";
 import { ModelPresetBadge } from "@/components/thread/ModelPresetBadge";
 import type { SessionModelOptions } from "@/lib/types";
 
-function Control({ fast = true, defaultEffort = "medium", onChange }: {
+function Control({ fast = true, defaultEffort = "medium", efforts = ["low", "medium", "high", "ultra", "persistent"], onChange }: {
   fast?: boolean;
+  efforts?: string[];
   defaultEffort?: string | null;
   onChange?: (value: SessionModelOptions) => void;
 }) {
   const [value, setValue] = useState<SessionModelOptions>({ reasoning_effort: null, codex_fast_mode: null });
-  const efforts = ["low", "medium", "high", "ultra", "persistent"];
   return <ModelPresetBadge label="Model" modelPreset="Model" isHero modelOptionsControl={{
     data: { value, efforts, effortsPending: false, capability: {
       reasoning_effort: { default: defaultEffort, values: efforts },
@@ -67,4 +67,31 @@ it("keeps provider modes and custom values alongside the scale, not on it", () =
   expect(screen.getByRole("option")).toHaveTextContent("Balanced");
   select("extended");
   expect(onChange).toHaveBeenLastCalledWith({ reasoning_effort: "extended", codex_fast_mode: null });
+});
+
+it("keeps a descending Grok catalog in increasing effort order without adding missing levels", () => {
+  render(<Control efforts={["xhigh", "high", "low"]} defaultEffort="high" />);
+  fireEvent.click(screen.getByRole("button", { name: "Model" }));
+  fireEvent.click(screen.getByRole("option"));
+  expect(screen.getAllByRole("menuitemradio").map((item) => item.textContent)).toEqual(["Low", "High", "Extra"]);
+});
+
+it("distinguishes a provider's explicit auto value from inheriting the preset", () => {
+  const onChange = vi.fn();
+  render(<Control efforts={["auto", "low"]} defaultEffort={null} onChange={onChange} />);
+  fireEvent.click(screen.getByRole("button", { name: "Model" }));
+  expect(screen.getByRole("option")).toHaveTextContent("Default");
+  select("Auto");
+  expect(onChange).toHaveBeenLastCalledWith({ reasoning_effort: "auto", codex_fast_mode: null });
+  select("Default");
+  expect(onChange).toHaveBeenLastCalledWith({ reasoning_effort: null, codex_fast_mode: null });
+});
+
+it("keeps an out-of-catalog preset selectable without claiming thinking is off", () => {
+  render(<Control defaultEffort="none" />);
+  fireEvent.click(screen.getByRole("button", { name: "Model" }));
+  expect(screen.getByRole("option")).toHaveTextContent("none");
+  fireEvent.click(screen.getByRole("option"));
+  expect(screen.getByRole("menuitemradio", { checked: true })).toHaveAccessibleName("none");
+  expect(screen.queryByText("Answers without extra thinking")).not.toBeInTheDocument();
 });

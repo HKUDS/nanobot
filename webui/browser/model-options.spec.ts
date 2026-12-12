@@ -288,6 +288,17 @@ test("provider capabilities determine thinking choices, including Maximum and Au
   await picker.expectCurrent("Auto");
 });
 
+test("long provider modes leave room for the preset name on narrow screens", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  const { selected, summary, mode } = await openPicker(page, "&group=local&long-mode");
+  const custom = "very-long-custom-provider-mode-v2";
+  await expect(summary).toHaveText(custom);
+  await expect(selected.getByText("default", { exact: true })).toBeVisible();
+  expect((await selected.boundingBox())!.height).toBeLessThan(80);
+  await selected.click();
+  await expect(mode(custom)).toBeChecked();
+});
+
 test("temporary chats and presets without reasoning keep plain model options", async ({ page }) => {
   const { dialog, selected, preset, badge, summary } = await openPicker(page, "&group=direct");
   await preset("Mistral").click();

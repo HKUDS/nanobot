@@ -588,7 +588,7 @@ function PresetOption({
           <span className="truncate text-[12px] text-muted-foreground">{detail}</span>
         ) : null}
       </span>
-      {effort ? <span id={summaryId} className="min-w-0"><ThinkingSummary options={effort} /></span>
+      {effort ? <span id={summaryId} className="min-w-0 max-w-[50%]"><ThinkingSummary options={effort} /></span>
         : selected && <Check className="h-4 w-4 shrink-0 text-foreground/80" aria-hidden />}
     </button>
   );

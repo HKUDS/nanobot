@@ -16,7 +16,7 @@ export interface ModelOptionsControlProps {
 }
 
 const thinking = "thread.composer.modelOptions.thinking";
-const levels = new Set(["none", "minimal", "low", "medium", "high", "xhigh", "max"]);
+const levels = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
 const modes = new Set(["auto", "ultra", "persistent"]);
 
 export function thinkingOptions(data: ModelOptionsControlProps["data"]) {
@@ -28,26 +28,28 @@ export function thinkingOptions(data: ModelOptionsControlProps["data"]) {
   if (selected) values.add(selected);
   if (!values.size) return null;
 
-  // Only put ordered catalog levels on the scale. Keep presets and provider modes selectable verbatim.
-  const scale = data.efforts.filter((value) => levels.has(value));
+  // Catalogs may list strongest first. Only rank levels the model actually offers.
+  const scale = levels.filter((level) => data.efforts.includes(level));
   const others: (string | null)[] = [...values].filter((value) => !scale.includes(value));
   if (preset === null) others.push(null);
   const pending = data.effortsPending && [...values].some((value) => !data.efforts.includes(value));
-  return { selected, scale, others, editable: !pending && scale.length + others.length > 1 };
+  return { selected, scale, others, pending, editable: !pending && scale.length + others.length > 1 };
 }
 
 type ThinkingOptions = NonNullable<ReturnType<typeof thinkingOptions>>;
 
-function useThinkingName() {
+function useThinkingName({ scale, others, pending }: ThinkingOptions) {
   const { t } = useTranslation();
+  const namedLevels = pending ? levels : scale;
   return (value: string | null) => {
-    const key = value ?? "auto";
-    return levels.has(key) || modes.has(key) ? t(`${thinking}.name.${key}`) : key;
+    if (value === null) return others.includes("auto") ? t("settings.values.default") : t(`${thinking}.name.auto`);
+    // Out-of-catalog presets can be remapped by the provider. Show the saved value verbatim.
+    return namedLevels.includes(value) || modes.has(value) ? t(`${thinking}.name.${value}`) : value;
   };
 }
 
 export function ThinkingSummary({ options }: { options: ThinkingOptions }) {
-  const name = useThinkingName();
+  const name = useThinkingName(options);
   const animate = useMotionAllowed();
   const { selected, scale, editable } = options;
   return (
@@ -70,7 +72,7 @@ export function ThinkingPicker({ options, onBack, onSelect }: {
   onSelect: (value: string | null) => void;
 }) {
   const { t } = useTranslation();
-  const name = useThinkingName();
+  const name = useThinkingName(options);
   const animate = useMotionAllowed();
   const { scale, others, selected } = options;
   const checked = useRef<HTMLButtonElement>(null);
@@ -88,7 +90,7 @@ export function ThinkingPicker({ options, onBack, onSelect }: {
   const [preview, setPreview] = useState<string | null | undefined>();
   const current = preview === undefined ? selected : preview;
   const index = scale.indexOf(current ?? "");
-  const help = current === null || levels.has(current) || current === "auto";
+  const help = current === null || index >= 0 || current === "auto";
 
   function restoreChecked() {
     if (returning.current === undefined) checked.current?.focus();
