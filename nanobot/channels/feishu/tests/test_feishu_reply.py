@@ -15,6 +15,7 @@ except ImportError:
 if not FEISHU_AVAILABLE:
     pytest.skip("Feishu dependencies not installed (lark-oapi)", allow_module_level=True)
 
+from nanobot.bus.delivery import DeliveryRejectedError
 from nanobot.bus.events import OutboundMessage
 from nanobot.bus.outbound_events import ProgressEvent
 from nanobot.bus.queue import MessageBus
@@ -265,6 +266,28 @@ async def test_send_uploaded_file_msg_types_and_delivery_error(tmp_path: Path) -
         assert receive_id == "oc_test"
         assert msg_type == expected_msg_type
         assert json.loads(content) == {"file_key": "file-key"}
+
+    report, chart = tmp_path / "report.csv", tmp_path / "chart.png"
+    report.write_bytes(b"demo")
+    chart.write_bytes(b"demo")
+    channel = _make_feishu_channel()
+    with (
+        patch.object(channel, "_upload_file_sync", return_value=None) as upload_file,
+        patch.object(channel, "_upload_image_sync", return_value=None) as upload_image,
+        patch.object(channel, "_send_message_sync", return_value="om_test") as send,
+    ):
+        for path in (report, chart):
+            with pytest.raises(DeliveryRejectedError, match="upload"):
+                await channel.send(OutboundMessage("feishu", "oc_test", "", media=[str(path)]))
+        upload_file.assert_called_once_with(str(report))
+        upload_image.assert_called_once_with(str(chart))
+        send.assert_not_called()
+
+        # Do not trigger a whole-message retry after delivering text or another attachment.
+        await channel.send(OutboundMessage("feishu", "oc_test", "caption", media=[str(report)]))
+        upload_image.return_value = "image-key"
+        await channel.send(OutboundMessage("feishu", "oc_test", "", media=[str(chart), str(report)]))
+        assert [call.args[2] for call in send.call_args_list] == ["text", "image"]
 
     # Raises when create API does not deliver
     undelivered = _make_feishu_channel()
