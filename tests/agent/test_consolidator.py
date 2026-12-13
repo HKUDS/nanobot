@@ -801,6 +801,28 @@ class TestCompactIdleSession:
             context_window_tokens=128_000,
         )
 
+    async def test_oversized_retries_leave_previous_checkpoint_intact(self, tmp_path, mock_provider, runtime):
+        rc, store = _make_real_consolidator(tmp_path)
+        session = rc.sessions.get_or_create("cli:oversized")
+        session.add_message("user", "old")
+        session.commit_summary_checkpoint("Previous checkpoint.")
+        for i in range(8):
+            session.add_message("user", f"question {i}")
+            session.add_message("assistant", f"answer {i}")
+        rc.sessions.save(session)
+        send = mock_provider.chat_stream_with_retry
+        send.return_value = LLMResponse(content="x" * (_HISTORY_ENTRY_HARD_CAP + 1))
+        try:
+            with pytest.raises(ArchiveError, match="character limit"):
+                await rc.compact_idle_session(session.key, runtime=runtime)
+            assert [len(c.kwargs["messages"]) - 2 for c in send.await_args_list] == [16, 8, 4]
+            reloaded = await rc.sessions.state.get(session.key)
+            assert reloaded.last_archived == session.last_archived
+            assert reloaded.messages == session.messages
+            assert store.read_unprocessed_history(0) == []
+        finally:
+            await rc.sessions.state.aclose()
+
     async def test_journal_write_failure_keeps_committed_summary(self, tmp_path, mock_provider, runtime):
         rc, store = _make_real_consolidator(tmp_path)
         session = rc.sessions.get_or_create("cli:journal")

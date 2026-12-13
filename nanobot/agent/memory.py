@@ -715,7 +715,11 @@ class ArchiveError(RuntimeError):
 
 
 class _ArchiveInputTooLargeError(ArchiveError):
-    """Only a local rejection before the first send permits a shorter prefix."""
+    """Local input budget rejection before the first send."""
+
+
+class _ArchiveOutputTooLargeError(ArchiveError):
+    """The generated checkpoint cannot be journaled without truncation."""
 
 
 def _archive_instruction(count: int) -> dict[str, str]:
@@ -725,13 +729,15 @@ def _archive_instruction(count: int) -> dict[str, str]:
 
 def _fitting_prefix(
     rows: list[dict[str, Any]], runtime: LLMRuntime, tools: list[dict[str, Any]], budget: int, scale: float = 1.0,
+    *, shrink_from: int | None = None,
 ) -> int | None:
     """Try complete source boundaries in reverse order. Counts need not be monotone."""
     if budget <= 0:
         return None
     ends: list[int] = []
     pending: set[str] = set()
-    for i, row in enumerate(rows[:-1]):
+    limit = shrink_from if shrink_from is not None else len(rows)
+    for i, row in enumerate(rows[:limit - 1]):
         role = row.get("role")
         if role in ("system", "developer") or (role == "user" and row.get("content") in (
             SYNTHETIC_USER_CONTENT, SUMMARY_CONTINUATION_TEXT,
@@ -746,6 +752,10 @@ def _fitting_prefix(
         if not pending and rows[i + 1].get("role") in ("user", "assistant"):
             ends.append(i + 1)
 
+    if shrink_from is not None:
+        # Input size cannot predict output size. Halve the remaining complete
+        # groups instead of spending a model call per candidate.
+        ends = ends[:(len(ends) + 1) // 2]
     for end in reversed(ends):
         prefix = ContextGovernor.merge_adjacent_users(rows[:end])
         instruction = _archive_instruction(sum(m["role"] != "system" for m in prefix))
@@ -1079,7 +1089,7 @@ class MemoryArchiver:
         # The generic journal clips oversized entries. A replacement checkpoint
         # must cover the whole archived prefix or leave that prefix intact.
         if len(summary) > _HISTORY_ENTRY_HARD_CAP:
-            raise ArchiveError("Checkpoint exceeds the journal character limit")
+            raise _ArchiveOutputTooLargeError("Checkpoint exceeds the journal character limit")
         if persist and not is_empty_summary(summary):
             self.store.append_history(summary, session_key=session_key)
         return summary
@@ -1193,19 +1203,34 @@ class Consolidator:
             )
             if local > 0:
                 scale = max(1.0, measured_prefix.input_tokens / local)
-        summarize = partial(
-            self.summarize_transcript, runtime=runtime, session_key=session_key, tools=tools, persist=False, token_scale=scale,
-        )
-        retained = 0
-        try:
-            text = await summarize(history, measured_prefix, current_session=current_session)
-        except _ArchiveInputTooLargeError:
-            end = await asyncio.to_thread(_fitting_prefix, rows, runtime, tools, self._input_token_budget(runtime), scale)
-            if end is None:
-                raise
-            retained = len(rows) - end
-            text = await summarize(await asyncio.to_thread(ContextGovernor.merge_adjacent_users, rows[:end]))
-        return HistorySummary(text, retained, scale) if text else None
+        retries = RetryBudget(remaining=2)
+        end = len(rows)
+        while True:
+            try:
+                text = await self.summarize_transcript(
+                    history, measured_prefix, runtime=runtime, session_key=session_key, tools=tools,
+                    persist=False, token_scale=scale, current_session=current_session, retry_budget=retries,
+                )
+                return HistorySummary(text, len(rows) - end, scale) if text else None
+            except (_ArchiveInputTooLargeError, _ArchiveOutputTooLargeError) as exc:
+                # A local rejection spent no request. Generated output shares
+                # the same retry budget as continuations and provider retries.
+                shrink_from = None
+                if isinstance(exc, _ArchiveOutputTooLargeError):
+                    if not retries.take():
+                        raise
+                    shrink_from = end
+                elif end < len(rows):
+                    raise
+                shorter = await asyncio.to_thread(
+                    _fitting_prefix, rows, runtime, tools, self._input_token_budget(runtime), scale, shrink_from=shrink_from,
+                )
+                if shorter is None:
+                    raise
+            end = shorter
+            history = await asyncio.to_thread(ContextGovernor.merge_adjacent_users, rows[:end])
+            measured_prefix = None
+            current_session = None
 
     async def summarize_transcript(
         self,
@@ -1219,6 +1244,7 @@ class Consolidator:
         current_session: Session | None = None,
         token_scale: float = 1.0,
         persist: bool = True,
+        retry_budget: RetryBudget | None = None,
     ) -> str | None:
         """Summarize the exact transcript prefix already accepted by the model."""
         source_messages = [
@@ -1236,7 +1262,7 @@ class Consolidator:
             session_key=session_key,
             history=accepted_messages,
             request_tools=tools,
-            retry_budget=RetryBudget(remaining=2),
+            retry_budget=retry_budget or RetryBudget(remaining=2),
             input_token_budget=input_token_budget,
             measured_prefix=measured_prefix,
             provider_state=provider_state,
