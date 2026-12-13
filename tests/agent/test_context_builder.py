@@ -216,10 +216,11 @@ class TestBuildUserContent:
         png.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 16)
         single = _builder(single_dir).build_user_content("hello", [str(png)])
         assert isinstance(single, list)
-        assert len(single) == 2
-        assert single[0]["type"] == "image_url"
-        assert single[0]["image_url"]["url"].startswith("data:image/png;base64,")
-        assert single[1] == {"type": "text", "text": "hello"}
+        source, image, caption = single
+        assert source["text"] == f"[image: {png}]"
+        assert image["type"] == "image_url"
+        assert image["image_url"]["url"].startswith("data:image/png;base64,")
+        assert caption == {"type": "text", "text": "hello"}
 
         # Multiple images convert to structured provider input_image blocks
         multi_dir = _subdir(tmp_path, "multi")
@@ -234,9 +235,10 @@ class TestBuildUserContent:
         image_indexes = [
             index for index, block in enumerate(converted) if block["type"] == "input_image"
         ]
-        assert len(image_indexes) == 2
-        assert image_indexes == [0, 1]
-        assert converted[2:] == [{"type": "input_text", "text": "compare these"}]
+        assert image_indexes == [1, 3]
+        for index, path in zip(image_indexes, paths, strict=True):
+            assert converted[index - 1] == {"type": "input_text", "text": f"[image: {path}]"}
+        assert converted[4:] == [{"type": "input_text", "text": "compare these"}]
 
         # Disappearing borrowed image does not renumber its namesake
         missing_dir = _subdir(tmp_path, "missing")
@@ -244,9 +246,10 @@ class TestBuildUserContent:
         present = missing_dir / "chart.png"
         present.write_bytes(b"\x89PNG\r\n\x1a\n" + bytes(16))
         caption = "Keep [Image #1: chart.png], edit [Image #2: chart.png]."
-        image, text = _builder(missing_dir).build_user_content(
+        source, image, text = _builder(missing_dir).build_user_content(
             caption, [str(missing), str(present)]
         )
+        assert source["text"] == f"[image: {present}]"
         assert image["type"] == "image_url"
         assert (
             text["text"]

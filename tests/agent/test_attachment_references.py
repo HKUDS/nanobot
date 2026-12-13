@@ -13,17 +13,24 @@ from nanobot.agent.context import TranscriptInput
 from nanobot.agent.loop import AgentLoop, TurnContext, TurnKind
 from nanobot.agent.tools.context import RequestContext
 from nanobot.agent.tools.filesystem import ReadFileTool
-from nanobot.bus.events import InboundMessage
+from nanobot.agent.tools.message import MessageTool
+from nanobot.bus.events import InboundMessage, OutboundMessage
 from nanobot.bus.queue import MessageBus
-from nanobot.providers.base import LLMResponse
+from nanobot.channels.websocket.attachment_store import AttachmentStore
+from nanobot.config.schema import ToolsConfig
+from nanobot.providers.base import LLMProvider, LLMResponse, ToolCallRequest
 from nanobot.providers.openai_compat_provider import OpenAICompatProvider
 from nanobot.providers.registry import ModelAPICapabilities
 from nanobot.runtime_context import public_history_message
 from nanobot.utils.document import reference_non_image_attachments
 
+_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+yF9kAAAAASUVORK5CYII="
+_GIF = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
 
-def _make_loop(workspace: Path) -> AgentLoop:
+
+def _make_loop(workspace: Path, *, restricted: bool = False) -> AgentLoop:
     provider = MagicMock()
+    provider.aclose = AsyncMock()
     provider.get_default_model.return_value = "test-model"
     provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="ok"))
     return make_agent_loop(
@@ -31,6 +38,7 @@ def _make_loop(workspace: Path) -> AgentLoop:
         provider=provider,
         workspace=workspace,
         model="test-model",
+        tools_config=ToolsConfig(restrict_to_workspace=restricted),
     )
 
 
@@ -270,16 +278,62 @@ async def test_borrowed_image_origin_survives_canonical_reload(tmp_path: Path) -
 
 
 @pytest.mark.asyncio
+async def test_forward_second_uploaded_image_by_model_reference(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("nanobot.config.loader._current_config_path", tmp_path / "config.json")
+    store = AttachmentStore(tmp_path / "media" / "websocket")
+    first, second = base64.b64decode(_PNG), base64.b64decode(_GIF)
+
+    async def chunks(raw: bytes):
+        yield raw
+
+    uploads = [
+        await store.upload(chunks(raw), owner="user", mime=mime, size=len(raw))
+        for raw, mime in [(first, "image/png"), (second, "image/gif")]
+    ]
+    delivered = []
+
+    async def send(message: OutboundMessage) -> None:
+        delivered.append((message.channel, message.chat_id, [Path(p).read_bytes() for p in message.media]))
+
+    async def respond(*, messages: list[dict], **kwargs: object) -> LLMResponse:
+        if messages[-1]["role"] == "tool":
+            return LLMResponse(content="done")
+        blocks = messages[-1]["content"]
+        refs = [
+            b["text"].removeprefix("[image: ").removesuffix("]")
+            for b in blocks if b.get("text", "").startswith("[image: ")
+        ]
+        assert len(refs) == 2
+        return LLMResponse(content=None, tool_calls=[ToolCallRequest("forward", "message", {
+            "channel": "test", "chat_id": "destination", "content": "original", "media": [refs[1]],
+        })])
+
+    loop = _make_loop(tmp_path / "workspace", restricted=True)
+    loop.tools.register(MessageTool(send_callback=send, workspace=loop.workspace, restrict_to_workspace=True))
+    loop.provider.chat_stream_with_retry = respond
+    try:
+        await loop.process_direct(
+            "Forward the second original to test:destination", session_key="websocket:forward",
+            channel="websocket", chat_id="forward", media=store.commit(uploads, owner="user"),
+        )
+        assert delivered == [("test", "destination", [second])]
+    finally:
+        await loop.aclose()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("prompt", ["Compare these images", "", "Keep [Image #2: second.gif]; edit [Image #1: first.png]."])
 async def test_user_images_replay_in_order_after_cold_reload(tmp_path: Path, prompt: str) -> None:
-    png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+yF9kAAAAASUVORK5CYII="
-    gif = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
     first, second = tmp_path / "first.png", tmp_path / "second.gif"
-    first.write_bytes(base64.b64decode(png))
-    second.write_bytes(base64.b64decode(gif))
+    first.write_bytes(base64.b64decode(_PNG))
+    second.write_bytes(base64.b64decode(_GIF))
     expected = [
-        {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{png}"}},
-        {"type": "image_url", "image_url": {"url": f"data:image/gif;base64,{gif}"}},
+        {"type": "text", "text": f"[image: {first}]"},
+        {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{_PNG}"}},
+        {"type": "text", "text": f"[image: {second}]"},
+        {"type": "image_url", "image_url": {"url": f"data:image/gif;base64,{_GIF}"}},
     ]
     if prompt:
         expected.append({"type": "text", "text": prompt})
@@ -322,9 +376,19 @@ async def test_user_images_replay_in_order_after_cold_reload(tmp_path: Path, pro
         first_request = initial[-1]["content"]
         assert first_request[:len(expected)] == expected
         previous = next(message for message in following if message["role"] == "user")
-        assert previous["content"] == first_request
+        # The snapshot outlives its source. Only the second file can still be forwarded.
+        assert previous["content"] == first_request[1:]
         stored = cold.sessions.get_or_create(key).messages[0]
         assert stored["media"] == [str(first), str(second)]
+        assert str(second) not in repr(stored["content"])
         assert "base64," not in repr(stored)
+        fork = await cold.sessions.state.fork(key, "websocket:fork", 1)
+        assert fork is not None
+        assert LLMProvider._sanitize_empty_content(fork.get_history())[0]["content"] == expected[1:]
+
+        # A different file at the same path must not be advertised as the original.
+        second.write_bytes(b"GIF89a" + bytes(second.stat().st_size - 6))
+        changed = LLMProvider._sanitize_empty_content(fork.get_history())[0]["content"]
+        assert changed == [expected[1], *expected[3:]]
     finally:
         await cold.aclose()
