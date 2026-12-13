@@ -636,7 +636,7 @@ class AgentRunner:
             )
             await hook.before_iteration(context)
             request_message_count = len(messages)
-            request_messages = request_state.compaction.request_messages(messages)
+            request_messages = compaction.request_messages(messages)
             request_state.recent_round_usages.append(None)
             iteration_effort_override = length_recovery.take_effort_override()
             response, raw_usage = await self._request_model(
@@ -651,9 +651,7 @@ class AgentRunner:
             assert request_state.messages is not None
             messages_for_model = request_state.messages
             conversation_state.observe_response(response, messages)
-            # The governor already isolated this snapshot from the provider and hooks.
-            request_state.compaction.accepted_messages = messages_for_model
-            request_state.compaction.raw_accepted_boundary = request_message_count
+            compaction.accept_request(messages_for_model, raw_boundary=request_message_count)
             context.response = response
             context.tool_calls = list(response.tool_calls)
 
