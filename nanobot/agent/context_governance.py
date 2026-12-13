@@ -304,6 +304,11 @@ class ContextCompactionState:
         # Preparation reads these rows and detaches the provider-facing copy.
         return self.accepted_messages + raw_messages[self.raw_accepted_boundary:]
 
+    def accept_request(self, snapshot: list[dict[str, Any]], *, raw_boundary: int) -> None:
+        """Keep the detached request snapshot and its position in the raw transcript."""
+        self.accepted_messages = snapshot
+        self.raw_accepted_boundary = raw_boundary
+
     def delta_after_accepted(
         self,
         request_messages: list[dict[str, Any]],
