@@ -1,6 +1,7 @@
 import * as React from "react";
 
 import { HoverHintProvider, Tooltip, TooltipContent, TooltipTrigger, useTooltipGroup } from "@/components/ui/tooltip-primitives";
+import { hasTouchFocusIntent } from "@/lib/focus-modality";
 import { cn } from "@/lib/utils";
 
 type Point = { x: number; y: number };
@@ -280,7 +281,7 @@ function HoverHintInner({ content, children, enabled = true, shouldOpen, side = 
         data-hover-hint-trigger={enabled && (!shouldOpen || visible) ? "" : undefined}
         {...stateOverride}
         onFocus={(event) => {
-          if (!checkCanOpen(true)) event.preventDefault();
+          if (hasTouchFocusIntent(event.currentTarget.ownerDocument) || !checkCanOpen(true)) event.preventDefault();
         }}
         onBlur={() => {
           eligibleRef.current = null;
