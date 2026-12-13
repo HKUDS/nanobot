@@ -29,6 +29,7 @@ import type {
   AutomationUpdatePayload,
   AutomationChatUpdate,
   McpOAuthFlowPayload,
+  McpPresetAction,
   McpPresetsPayload,
   NanobotFeatureInfo,
   NanobotFeaturesPayload,
@@ -553,7 +554,7 @@ export function createSystemSettingsActions({
   };
 
   const handleMcpPresetAction = async (
-    action: "enable" | "disable" | "remove" | "test" | "reconnect" | "proxy",
+    action: McpPresetAction,
     name: string,
     values: Record<string, string> = {},
   ) => {

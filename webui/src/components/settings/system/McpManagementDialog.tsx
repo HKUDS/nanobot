@@ -27,14 +27,12 @@ import { Input } from "@/components/ui/input";
 import { AnimatedPresencePanel, RollingNumber, SlideSwap } from "@/components/ui/motion-primitives";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { LocalToastViewport } from "@/components/ui/toast";
-import type { McpPresetInfo } from "@/lib/types";
+import type { McpPresetAction, McpPresetInfo } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export type McpManagementTab = "overview" | "tools" | "connection";
 
 const MCP_TAB_ORDER: McpManagementTab[] = ["overview", "tools", "connection"];
-
-type McpAction = "enable" | "disable" | "remove" | "test" | "reconnect" | "proxy";
 
 interface McpManagementDialogProps {
   preset: McpPresetInfo;
@@ -47,7 +45,7 @@ interface McpManagementDialogProps {
   onTabChange: (tab: McpManagementTab) => void;
   onOpenChange: (open: boolean) => void;
   onFieldChange: (presetName: string, fieldName: string, value: string) => void;
-  onAction: (action: McpAction, name: string, values?: Record<string, string>) => void;
+  onAction: (action: McpPresetAction, name: string, values?: Record<string, string>) => void;
   onOAuthConnect: (name: string, reset?: boolean, values?: Record<string, string>) => void;
   onToolsChange: (name: string, enabledTools: string[]) => void;
   onConfigureProxy?: () => void;
@@ -100,7 +98,8 @@ export function McpManagementDialog({
   const toolsBusy = actionKey === `tools:${preset.name}`;
   const oauthBusy = actionKey === `oauth:${preset.name}`;
   const proxyBusy = actionKey === `proxy:${preset.name}`;
-  const busy = testBusy || reconnectBusy || removeBusy || enableBusy || toolsBusy || oauthBusy || proxyBusy;
+  const busy = testBusy || reconnectBusy || removeBusy || enableBusy || toolsBusy || oauthBusy || proxyBusy
+    || actionKey === `sign_out:${preset.name}`;
   const configuredInstalled = preset.installed && preset.configured;
   const isOAuth = preset.auth === "oauth";
   const inspectionRequestedRef = useRef(false);
@@ -267,6 +266,7 @@ export function McpManagementDialog({
                 missingFields={missingFields.map(field => field.label)}
                 onFieldChange={onFieldChange}
                 onConnect={connect}
+                onSignOut={() => onAction("sign_out", preset.name)}
                 onRemove={() => {
                   onOpenChange(false);
                   onAction("remove", preset.name);
@@ -719,6 +719,7 @@ function ConnectionPanel({
   missingFields,
   onFieldChange,
   onConnect,
+  onSignOut,
   onRemove,
 }: {
   preset: McpPresetInfo;
@@ -732,6 +733,7 @@ function ConnectionPanel({
   onConfigureProxy?: () => void;
   onFieldChange: (presetName: string, fieldName: string, value: string) => void;
   onConnect: () => void;
+  onSignOut: () => void;
   onRemove: () => void;
 }) {
   const { t } = useTranslation();
@@ -777,7 +779,7 @@ function ConnectionPanel({
           )}>
             <span>{formatTransport(preset.transport)}</span>
             <span>{authentication}</span>
-            <div className="ml-auto flex items-center gap-1.5">
+            <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
               {preset.docs_url ? (
                 <a
                   href={preset.docs_url}
@@ -788,6 +790,18 @@ function ConnectionPanel({
                   {tx("settings.mcp.openDocs", "Open docs")}
                   <ExternalLink className="h-3 w-3" aria-hidden />
                 </a>
+              ) : null}
+              {configuredInstalled && preset.auth === "oauth" ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={onSignOut}
+                  className="h-8 rounded-full px-3 text-[12.5px] font-semibold"
+                >
+                  {tx("settings.oauth.signOut", "Sign out")}
+                </Button>
               ) : null}
               {configuredInstalled && preset.install_supported ? (
                 <Button

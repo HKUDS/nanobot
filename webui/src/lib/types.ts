@@ -1369,6 +1369,8 @@ export interface AgentPluginSkillInfo {
   description: string;
 }
 
+export type McpPresetAction = "enable" | "disable" | "remove" | "test" | "reconnect" | "sign_out" | "proxy";
+
 export interface McpPresetInfo {
   icons?: McpServerIcon[];
   name: string;

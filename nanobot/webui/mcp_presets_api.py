@@ -689,13 +689,14 @@ def _action_message(action: Literal["enable", "remove"], preset: McpPreset) -> d
 
 
 def _server_action_message(
-    action: Literal["custom", "tools", "remove", "reconnect"], name: str,
+    action: Literal["custom", "tools", "remove", "reconnect", "sign_out"], name: str,
 ) -> dict[str, Any]:
     verb = {
         "custom": "Saved",
         "tools": "Updated tools for",
         "remove": "Removed",
         "reconnect": "Retried connection for",
+        "sign_out": "Signed out of",
     }[action]
     payload: dict[str, Any] = {
         "ok": True,
@@ -1294,6 +1295,16 @@ def mcp_presets_action(
         config.tools.mcp_servers[preset.name] = cfg
         save_config(config, config_path)
         return _restart_required_payload(config_path, _action_message(action, preset))
+
+    if action == "sign_out":
+        if existing is None:
+            raise McpPresetError("unknown MCP server", status=404)
+        if existing.auth != "oauth":
+            raise McpPresetError("MCP server is not configured for OAuth", status=409)
+        from nanobot.agent.tools.mcp_oauth import delete_mcp_oauth_credentials
+
+        delete_mcp_oauth_credentials(name)
+        return _restart_required_payload(config_path, _server_action_message(action, name))
 
     if action == "remove":
         if preset is None and name not in config.tools.mcp_servers:

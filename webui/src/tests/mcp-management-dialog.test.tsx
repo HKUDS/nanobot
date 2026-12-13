@@ -91,8 +91,20 @@ describe("McpManagementDialog", () => {
     expect(within(secondDialog).getByRole("link", { name: "Open docs" })).toBeInTheDocument();
     expect(within(secondDialog).getByRole("button", { name: "Remove connection" })).toBeInTheDocument();
     fireEvent.click(within(secondDialog).getByRole("switch", { name: "Use proxy" }));
+    expect(within(secondDialog).queryByRole("button", { name: "Sign out" })).not.toBeInTheDocument();
     fireEvent.click(within(secondDialog).getByRole("button", { name: "Reconnect" }));
     expect(onAction).toHaveBeenCalledWith("reconnect", "docs", {});
+  });
+
+  it("signs out of OAuth without removing the server and offers Connect again", () => {
+    const onAction = vi.fn();
+    const preset = { ...connectedPreset, auth: "oauth" as const };
+    const { updateDialog } = renderDialog({ initialTab: "connection", onAction, preset });
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(onAction).toHaveBeenCalledWith("sign_out", "docs");
+    updateDialog({ ...preset, configured: false, status: "authorization_required" });
+    expect(screen.queryByRole("button", { name: "Sign out" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Connect" })).toBeEnabled();
   });
 
   it("disables redundant bulk toggles, resets dirty drafts, refreshes loaded tools, and recovers empty search", async () => {

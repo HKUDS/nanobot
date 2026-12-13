@@ -1634,6 +1634,7 @@ class MCPProvider:
                 for name in current_names & next_names
                 if _server_signature(current_servers[name])
                 != _server_signature(next_servers[name])
+                or (name in authorization_pending and name in self._connections)
                 or self._remote_connection_mismatch(name, next_servers[name], next_network)
             )
 
