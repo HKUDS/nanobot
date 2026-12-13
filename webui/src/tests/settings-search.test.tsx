@@ -106,6 +106,26 @@ describe("Settings sidebar search", () => {
     await waitFor(() => expect(jinaSwitch).toHaveFocus());
   });
 
+  it("prevents desktop popover mouseDown on listbox padding or scrollbar from blurring the input", async () => {
+    const user = userEvent.setup();
+    renderSettingsView({
+      initialSection: "overview",
+      showSidebar: true,
+      initialSettings: payloadWithRuntimeConfig(),
+    });
+
+    await user.click(screen.getByRole("button", { name: "Search settings" }));
+    const input = await screen.findByRole("textbox", { name: "Search settings" });
+    await user.type(input, "a");
+
+    const listbox = await screen.findByRole("listbox", { name: "Search settings" });
+    const downEvent = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    listbox.dispatchEvent(downEvent);
+    expect(downEvent.defaultPrevented).toBe(true);
+    expect(input).toHaveFocus();
+    expect(listbox).toBeVisible();
+  });
+
   it("supports Chinese aliases and English terms in zh-CN and works on mobile header", async () => {
     await loadAllLocaleResources();
     await setAppLanguage("zh-CN");
