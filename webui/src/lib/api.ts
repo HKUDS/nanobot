@@ -16,6 +16,7 @@ import type {
   FilePreviewPayload,
   FileReferenceMetadata,
   ImageGenerationSettingsUpdate,
+  McpPresetAction,
   McpPresetsPayload,
   McpOAuthFlowPayload,
   MarketplaceProvider,
@@ -1274,7 +1275,7 @@ export async function fetchProviderModels(
 
 export async function runMcpPresetAction(
   transport: WebUIMutationTransport,
-  action: "enable" | "disable" | "remove" | "test" | "reconnect" | "proxy",
+  action: McpPresetAction,
   name: string,
   values: Record<string, string> = {},
 ): Promise<McpPresetsPayload> {

@@ -241,6 +241,34 @@ def test_agent_plugin_catalog_runtime_icons_and_cli_ownership(
 
 
 @pytest.mark.asyncio
+async def test_sign_out_preserves_custom_and_preset_config(tmp_path, monkeypatch):
+    _use_config(tmp_path, monkeypatch)
+    custom_mcp_action("import", {"config": [json.dumps({
+        "docs": {"url": "https://docs.example/mcp", "auth": "oauth", "enabledTools": ["search"]},
+        "local": {"command": "example"},
+    })]})
+    _, cloudflare, _ = ensure_mcp_oauth_server({"name": ["cloudflare"]})
+    assert cloudflare.type == "streamableHttp"
+    assert cloudflare.url == "https://mcp.cloudflare.com/mcp"
+    servers = load_config().tools.mcp_servers
+    for name in ("docs", "cloudflare"):
+        await MCPOAuthStorage(name, servers[name].url).set_tokens(OAuthToken(access_token="test"))
+    saved = (tmp_path / "config.json").read_bytes()
+    for name in ("docs", "cloudflare"):
+        query = {"name": [name]}
+        await mcp_presets_settings_action("reconnect", query)
+        assert mcp_oauth_has_credentials(name, servers[name].url)
+        payload = await mcp_presets_settings_action("sign_out", query)
+        row = next(p for p in payload["presets"] if p["name"] == name)
+        assert row["installed"] and not row["configured"]
+        assert row["status"] == "authorization_required"
+        assert not mcp_oauth_has_credentials(name, servers[name].url)
+        assert (tmp_path / "config.json").read_bytes() == saved
+    with pytest.raises(McpPresetError, match="OAuth"):
+        mcp_presets_action("sign_out", {"name": ["local"]})
+
+
+@pytest.mark.asyncio
 async def test_oauth_presets_lifecycle_and_instance_endpoint_setup(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

@@ -729,6 +729,33 @@ async def test_shared_proxy_snapshot_survives_reconnect_and_reloads_only_opted_i
 
 
 @pytest.mark.asyncio
+async def test_reload_retires_tools_and_connection_after_oauth_sign_out(monkeypatch):
+    cfg = MCPServerConfig(type="streamableHttp", url="https://docs.example/mcp", auth="oauth")
+    registry = ToolRegistry()
+    provider = MCPProvider({}, registry, server_loader=lambda: ({"docs": cfg}, NetworkConfig()))
+    connection = SimpleNamespace(
+        active_target=mcp_runtime.mcp_connection_target(cfg, None), icons=[], aclose=AsyncMock(),
+    )
+
+    async def connect(servers, registry, *, network):
+        registry.register(_FakeMcpTool("mcp_docs_search"))
+        return {"docs": connection}
+
+    monkeypatch.setattr(mcp_runtime, "connect_mcp_servers", connect)
+    monkeypatch.setattr(mcp_runtime, "_authorization_pending", lambda *_: False)
+    try:
+        await provider.reload()
+        assert registry.has("mcp_docs_search")
+        monkeypatch.setattr(mcp_runtime, "_authorization_pending", lambda *_: True)
+        await provider.reload()
+        connection.aclose.assert_awaited_once()
+        assert not registry.has("mcp_docs_search")
+        assert not provider.connected_server_names
+    finally:
+        await provider.aclose()
+
+
+@pytest.mark.asyncio
 async def test_proxy_workers_are_scoped_superseded_and_drained(monkeypatch):
     network = NetworkConfig(proxy="http://proxy.example:8080")
     servers = {
