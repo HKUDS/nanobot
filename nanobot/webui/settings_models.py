@@ -890,8 +890,13 @@ def provider_connection_test_payload(
     saved = provider_config
     try:
         updates = _provider_config_updates(query)
-        if not updates.get("api_key"):
-            updates.pop("api_key", None)
+        if "api_key" in updates and not updates["api_key"]:
+            same_destination = "api_base" not in updates or (
+                provider_connection.catalog_base(spec, updates.get("api_base") or "")
+                == provider_connection.catalog_base(spec, saved.api_base)
+            )
+            if provider_requires_api_key(spec) or same_destination:
+                updates.pop("api_key", None)
         if updates.keys() - {"api_key", "api_base", "api", "extra_headers", "extra_query", "use_proxy"}:
             return {**base_payload, "status": "error", "verification": "invalid"}
         if "••••" in (updates.get("api_key") or ""):

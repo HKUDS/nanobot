@@ -2673,6 +2673,28 @@ def test_provider_save_does_not_move_saved_credentials_to_another_endpoint(tmp_p
     assert saved.api_base == "https://api.minimax.cn/v1"
 
 
+def test_optional_key_provider_can_test_and_save_keyless_endpoint_without_reusing_old_key(tmp_path, monkeypatch):
+    config = Config()
+    config.providers.ollama.api_key = "old-remote-key"
+    config.providers.ollama.api_base = "https://remote-ollama.example/v1"
+    path = tmp_path / "config.json"
+    save_config(config, path)
+
+    get = Mock(return_value=httpx.Response(200, json={"data": [{"id": "llama3"}]}))
+    monkeypatch.setattr("nanobot.webui.settings_api.httpx.get", get)
+
+    test_res = provider_connection_test_payload(
+        {"provider": ["ollama"], "apiBase": ["http://localhost:11434/v1"], "apiKey": [""]},
+    )
+    assert test_res["ok"] is True
+    assert "Authorization" not in (get.call_args.kwargs.get("headers") or {})
+
+    update_provider_settings({"provider": ["ollama"], "apiBase": ["http://localhost:11434/v1"], "apiKey": [""]})
+    saved = load_config(path).providers.ollama
+    assert saved.api_base == "http://localhost:11434/v1"
+    assert saved.api_key is None
+
+
 @pytest.mark.parametrize("field", ["extra_headers", "extra_query", "extra_body"])
 def test_provider_save_cannot_restore_masked_secrets_across_plans(tmp_path, field):
     path = tmp_path / "config.json"

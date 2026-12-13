@@ -314,6 +314,37 @@ describe("Settings providers", () => {
     }), 20_000));
   });
 
+  it("allows optional-key providers to switch to a keyless endpoint and clears the old key", async () => {
+    const payload = settingsPayload();
+    payload.providers = [{
+      ...miniMaxProviders[0],
+      name: "ollama",
+      label: "Ollama",
+      configured: true,
+      api_base: "https://remote-ollama.example/v1",
+      default_api_base: "http://localhost:11434/v1",
+      api_key_hint: "old-••••-key",
+      api_key_required: false,
+      endpoint_presets: undefined,
+      connection_test_supported: true,
+    }];
+    renderProviderManager({ initialSection: "models", initialSettings: payload });
+    fireEvent.click(screen.getByRole("button", { name: "Ollama" }));
+    fireEvent.change(screen.getByLabelText("API URL"), { target: { value: "http://localhost:11434/v1" } });
+    const test = screen.getByRole("button", { name: "Test connection" });
+    const save = screen.getByRole("button", { name: "Save provider" });
+    expect(test).toBeEnabled();
+    expect(save).toBeEnabled();
+    fireEvent.click(test);
+    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith("settings.provider.test", expect.objectContaining({
+      provider: "ollama", apiBase: "http://localhost:11434/v1", apiKey: "",
+    }), 20_000));
+    fireEvent.click(save);
+    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith("settings.provider.update", expect.objectContaining({
+      provider: "ollama", apiBase: "http://localhost:11434/v1", apiKey: "",
+    }), 20_000));
+  });
+
   it("keeps both saved MiniMax connections and preserves manual and old mainland URLs", async () => {
     const user = userEvent.setup();
     const payload = settingsPayload();
