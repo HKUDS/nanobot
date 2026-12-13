@@ -32,7 +32,9 @@ type Usage = NonNullable<SettingsPayload["usage"]>;
 export type UsageActivityMode = "daily" | "weekly";
 
 function showLatestWeek(viewport: HTMLDivElement | null) {
-  if (viewport) viewport.scrollLeft = viewport.scrollWidth;
+  if (!viewport) return;
+  const isRtl = getComputedStyle(viewport).direction === "rtl";
+  viewport.scrollLeft = isRtl ? -viewport.scrollWidth : viewport.scrollWidth;
 }
 
 function DailyHeatmapStage({
