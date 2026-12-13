@@ -1137,7 +1137,8 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
       setAtHistoryTop(el.scrollTop <= 1);
       if (el.scrollTop > 1) historySpringRef.current?.leaveBoundary();
       const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
-      const near = distance < NEAR_BOTTOM_PX;
+      const contentDistance = contentEndTop(el, bottomRef.current) - el.scrollTop;
+      const near = contentDistance < NEAR_BOTTOM_PX;
       // A detached history page's bottom is not the live tail.
       const owner = threadMotionRef.current?.observeScroll(near && !deps.historyWindow) ?? "automatic";
       if (threadMotionRef.current?.snapshot().mode !== "navigating-latest") setNavigatingToBottom(false);
