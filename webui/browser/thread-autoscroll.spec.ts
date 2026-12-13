@@ -41,5 +41,11 @@ test("lets native autoscroll leave the live tail and reverse after returning", a
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "Scroll to bottom" })).toBeVisible();
   await page.getByRole("button", { name: "Scroll to bottom" }).click();
-  await expect.poll(distanceFromBottom).toBeLessThan(1);
+  // The button aligns the end of the reply, not the blank space available to native scrolling.
+  await expect.poll(() => body.evaluate((node) => {
+    const end = node.querySelector(".thread-message-end-gap + *")!;
+    return Math.abs(end.getBoundingClientRect().bottom - node.getBoundingClientRect().bottom);
+  })).toBeLessThan(1);
+  await expect(tail).toBeInViewport();
+  expect(await distanceFromBottom()).toBeGreaterThan(100);
 });

@@ -658,12 +658,12 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     const marker = bottomRef.current;
     const behavior: ScrollBehavior = smooth ? "smooth" : "auto";
     if (el) {
-      const top = Math.max(0, el.scrollHeight - el.clientHeight);
+      const top = contentEndTop(el, marker);
       if (smooth) {
         const result = threadMotionRef.current?.navigateLatestTo(top);
         setNavigatingToBottom(result === "started" || result === "retargeted");
       } else {
-        threadMotionRef.current?.jumpTo(contentEndTop(el, marker));
+        threadMotionRef.current?.jumpTo(top);
       }
     } else if (marker) {
       marker.scrollIntoView({ block: "end", behavior });
