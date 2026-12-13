@@ -15,6 +15,7 @@ from collections import deque
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from ipaddress import ip_address
+from types import MethodType
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 from urllib.parse import urlparse
 
@@ -421,9 +422,11 @@ async def _chat_completion(client: AsyncOpenAIType, **body: Any) -> object:
     from openai import AsyncStream, RequestOptions
     from openai.types.chat import ChatCompletion
 
-    # Tracing integrations and custom clients own their high-level create hook.
-    if type(client) is not StandardClient or tracing.requested():
-        return cast(object, await client.chat.completions.create(**body))
+    # Langfuse can wrap create process-wide without changing the client class.
+    # A proxy can pass isinstance checks, so require an ordinary bound method.
+    create = client.chat.completions.create
+    if type(client) is not StandardClient or type(create) is not MethodType or tracing.requested():
+        return cast(object, await create(**body))
 
     # Messages and tools are already JSON. Keep the SDK's transport and SSE
     # decoder, without walking the entire history through its typed parameter schema.
