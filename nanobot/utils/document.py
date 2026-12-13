@@ -627,6 +627,7 @@ def _is_text_extension(ext: str) -> bool:
         ".csv",
         ".json",
         ".xml",
+        ".svg",
         ".html",
         ".htm",
         ".log",
