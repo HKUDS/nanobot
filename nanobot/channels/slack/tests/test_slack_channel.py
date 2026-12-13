@@ -371,17 +371,14 @@ async def test_send_target_resolution_reactions_and_cross_channel_behavior() -> 
     assert fake_web.chat_post_calls == [{"channel": "C999", "text": "hello", "thread_ts": None}]
     assert len(fake_web.conversations_list_calls) == 1
 
-    # Resolves @user handle to DM channel
+    # A username wins over another member's display name, including on cached sends.
     channel = SlackChannel(SlackConfig(enabled=True), MessageBus())
     fake_web = _FakeAsyncWebClient()
     fake_web._users_pages = [
         {
             "members": [
-                {
-                    "id": "U234",
-                    "name": "alice",
-                    "profile": {"display_name": "Alice"},
-                }
+                {"id": "U123", "name": "alice_team", "profile": {"display_name": "Alice"}},
+                {"id": "U234", "name": "alice", "profile": {"display_name": "Alice Smith"}},
             ],
             "response_metadata": {"next_cursor": ""},
         }
@@ -389,10 +386,12 @@ async def test_send_target_resolution_reactions_and_cross_channel_behavior() -> 
     fake_web._open_dm_response = {"channel": {"id": "D234"}}
     channel._web_client = fake_web
 
-    await channel.send(OutboundMessage(channel="slack", chat_id="@alice", content="hello"))
+    for target in ("@alice", "@Alice"):
+        await channel.send(OutboundMessage(channel="slack", chat_id=target, content="hello"))
 
     assert fake_web.conversations_open_calls == [{"users": "U234"}]
-    assert fake_web.chat_post_calls == [{"channel": "D234", "text": "hello", "thread_ts": None}]
+    assert len(fake_web.users_list_calls) == 1
+    assert fake_web.chat_post_calls == [{"channel": "D234", "text": "hello", "thread_ts": None}] * 2
 
     # Cross-channel send updates reaction on origin channel
     channel = SlackChannel(SlackConfig(enabled=True, react_emoji="eyes"), MessageBus())
@@ -463,6 +462,60 @@ async def test_send_target_resolution_reactions_and_cross_channel_behavior() -> 
         await channel.send(
             OutboundMessage(channel="slack", chat_id="#missing-channel", content="hello")
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("username_first", [False, True])
+async def test_send_target_resolution_prefers_username_across_pages(username_first: bool) -> None:
+    channel = SlackChannel(SlackConfig(enabled=True), MessageBus())
+    fake_web = _FakeAsyncWebClient()
+    channel._web_client = fake_web
+    username = [{"id": "U234", "name": "alice"}]
+    aliases = [
+        {"id": "U123", "profile": {"display_name": "Alice"}},
+        {"id": "U345", "profile": {"real_name": "Alice"}},
+    ]
+    first, second = (username, aliases) if username_first else (aliases, username)
+    fake_web._users_pages = [
+        {"members": first, "response_metadata": {"next_cursor": "next"}},
+        {"members": second},
+    ]
+
+    await channel.send(OutboundMessage(channel="slack", chat_id="@Alice", content="hello"))
+
+    assert [call["cursor"] for call in fake_web.users_list_calls] == [None, "next"]
+    assert fake_web.conversations_open_calls == [{"users": "U234"}]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "first, second",
+    [
+        ({"profile": {"display_name": "Alice"}}, {"profile": {"real_name_normalized": "alice"}}),
+        ({"name": "Alice"}, {"name": "alice"}),
+    ],
+)
+async def test_send_target_resolution_rejects_ambiguous_users(first: dict, second: dict) -> None:
+    channel = SlackChannel(SlackConfig(enabled=True), MessageBus())
+    fake_web = _FakeAsyncWebClient()
+    channel._web_client = fake_web
+    fake_web._users_pages = [
+        {"members": [{"id": "U123", **first}], "response_metadata": {"next_cursor": "next"}},
+        {"members": [{"id": "U234", **second}]},
+    ]
+    msg = OutboundMessage(channel="slack", chat_id="@alice", content="hello")
+
+    with pytest.raises(ValueError, match="ambiguous"):
+        await channel.send(msg)
+    assert fake_web.conversations_open_calls == []
+    assert fake_web.chat_post_calls == []
+
+    # Retry after the ambiguity clears. Repeated records for one user are not ambiguous.
+    member = {"id": "U345", "profile": {"display_name_normalized": "alice"}}
+    fake_web._users_pages = [{"members": [member, member]}]
+    await channel.send(msg)
+    assert fake_web.conversations_open_calls == [{"users": "U345"}]
+    assert len(fake_web.chat_post_calls) == 1
 
 
 @pytest.mark.asyncio
