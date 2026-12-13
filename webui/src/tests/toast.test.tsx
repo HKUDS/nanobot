@@ -90,7 +90,16 @@ it("portals toasts to document.body at z-[90], stays interactive over dialogs/me
   expect(screen.getByRole("dialog", { name: "Settings" })).toBeVisible();
 
   rerender(<Harness dialogOpen={false} />);
-  expect(screen.getByText("Pane notice").closest("body > [data-toast-viewport='thread']")).toBeVisible();
+  await act(async () => {});
+  const threadAnchor = document.querySelector("[data-toast-anchor='thread']") as HTMLElement;
+  const threadHost = threadAnchor.parentElement as HTMLElement;
+  threadHost.getBoundingClientRect = () => ({ left: 0, right: 400, top: 0, bottom: 800, width: 400, height: 800 } as DOMRect);
+  fireEvent(window, new Event("resize"));
+  const threadViewport = screen.getByText("Pane notice").closest("body > [data-toast-viewport='thread']") as HTMLElement;
+  expect(threadViewport).toBeVisible();
+  expect(threadViewport.style.left).toBe("12px");
+  expect(threadViewport.style.top).toBe("");
+  expect(threadViewport).toHaveClass("top-[calc(0.75rem+env(safe-area-inset-top))]");
   rerender(<Harness dialogOpen={false} inert />);
   await act(async () => {});
   expect((document.querySelector("[data-toast-viewport='thread']") as HTMLElement).style.visibility).toBe("hidden");
