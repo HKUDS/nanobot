@@ -946,6 +946,22 @@ describe("ThreadViewport", () => {
         expect(screen.queryByRole("button", { name: "Scroll to bottom" })).not.toBeInTheDocument();
         fireEvent.wheel(scroller, { deltaY: -20 });
         expect(screen.getByRole("button", { name: "Scroll to bottom" })).toBeInTheDocument();
+
+        // Scrolling back to contentEndTop resumes auto-follow even when promptSpace extends scrollHeight.
+        const observeScroll = vi.spyOn(ThreadMotionCoordinator.prototype, "observeScroll");
+        const bottomMarker = scroller.querySelector<HTMLElement>(".thread-message-end-gap")!.nextElementSibling as HTMLElement;
+        Object.defineProperties(scroller, {
+          scrollHeight: { configurable: true, value: 1600 },
+          clientHeight: { configurable: true, value: 600 },
+          scrollTop: { configurable: true, writable: true, value: 400 },
+        });
+        Object.defineProperties(bottomMarker, {
+          offsetParent: { configurable: true, value: scroller },
+          offsetTop: { configurable: true, value: 1000 },
+          offsetHeight: { configurable: true, value: 1 },
+        });
+        act(() => { scroller.dispatchEvent(new Event("scroll")); });
+        expect(observeScroll).toHaveBeenLastCalledWith(true);
       } finally {
         resizeObserver.restore();
       }
