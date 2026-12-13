@@ -19,6 +19,19 @@ def cold_tokenizer(monkeypatch, tmp_path, byte_encoding):
     monkeypatch.setattr(token_encoding, "_build_encoding", lambda: byte_encoding)
 
 
+def test_prompt_prefix_uses_the_current_transcript_after_edits():
+    # A tiny offline vocabulary where both appending a letter and inserting a
+    # blank line can merge tokens across the old boundary.
+    enc = tiktoken.Encoding(
+        name="test-prefix", pat_str=r"\n+|[^\n]+",
+        mergeable_ranks={**{bytes([i]): i for i in range(256)}, b"ab": 256, b"\n\n": 257},
+        special_tokens={},
+    )
+    counter = token_encoding.PromptPrefix()
+    for text in ("ab\na", "ab\nab", "ab\n\nab", "ac\n\nab", "字\nfirst\nnext", "字\nnew"):
+        assert counter.count(enc, text) == len(enc.encode_ordinary(text))
+
+
 def test_concurrent_consumers_wait_for_one_load(monkeypatch, byte_encoding):
     consumers = 8
     ready = Barrier(consumers)

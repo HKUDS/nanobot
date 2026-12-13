@@ -21,6 +21,8 @@ from nanobot.utils.token_encoding import get_token_encoding as _get_token_encodi
 if TYPE_CHECKING:
     from tiktoken import Encoding
 
+    from nanobot.utils.token_encoding import PromptPrefix
+
 
 _TOOLS_TOKEN_CACHE_MAX_ENTRIES = 64
 _TOOLS_TOKEN_CACHE: dict[int, tuple[tuple[int, ...], dict[bool, int]]] = {}
@@ -611,6 +613,8 @@ def build_assistant_message(
 def estimate_prompt_tokens(
     messages: list[dict[str, Any]],
     tools: list[dict[str, Any]] | None = None,
+    *,
+    prefix: PromptPrefix | None = None,
 ) -> int:
     parts: list[str] = []
     for msg in messages:
@@ -642,7 +646,9 @@ def estimate_prompt_tokens(
     per_message_overhead = len(messages) * 4
     enc = _get_token_encoding()
     tool_tokens = _estimate_tools_tokens(enc, tools, leading_separator=bool(parts)) if tools else 0
-    message_tokens = len(enc.encode_ordinary(message_payload)) if message_payload else 0
+    message_tokens = 0
+    if message_payload:
+        message_tokens = prefix.count(enc, message_payload) if prefix else len(enc.encode_ordinary(message_payload))
     return message_tokens + tool_tokens + per_message_overhead
 
 
@@ -686,6 +692,8 @@ def estimate_prompt_tokens_chain(
     model: str | None,
     messages: list[dict[str, Any]],
     tools: list[dict[str, Any]] | None = None,
+    *,
+    prefix: PromptPrefix | None = None,
 ) -> tuple[int, str]:
     """Prefer the provider's counter; otherwise count locally with tiktoken."""
     provider_counter = getattr(provider, "estimate_prompt_tokens", None)
@@ -694,7 +702,7 @@ def estimate_prompt_tokens_chain(
             tokens, source = cast(tuple[object, object], provider_counter(messages, tools, model))
             if isinstance(tokens, (int, float)) and tokens > 0:
                 return int(tokens), str(source or "provider_counter")
-    return estimate_prompt_tokens(messages, tools), "tiktoken"
+    return estimate_prompt_tokens(messages, tools, prefix=prefix), "tiktoken"
 
 
 def sync_workspace_templates(workspace: Path, silent: bool = False) -> list[str]:

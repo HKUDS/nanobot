@@ -164,7 +164,7 @@ async def test_runner_history_summarization_and_governance_boundaries(monkeypatc
         old_answer = "old answer " * 2_000
         mp.setattr(
             "nanobot.agent.context_governance.estimate_prompt_tokens_chain",
-            lambda _provider, _model, messages, _tools: (
+            lambda _provider, _model, messages, _tools, *, prefix=None: (
                 (600, "test-counter")
                 if any(message.get("content") == old_answer for message in messages)
                 else (100, "test-counter")
@@ -221,7 +221,7 @@ async def test_runner_history_summarization_and_governance_boundaries(monkeypatc
         provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="done"))
         mp.setattr(
             "nanobot.agent.context_governance.estimate_prompt_tokens_chain",
-            lambda _provider, _model, messages, _tools: (
+            lambda _provider, _model, messages, _tools, *, prefix=None: (
                 (100, "test-counter")
                 if messages[0].get("content") == "fresh checkpoint"
                 else (600, "test-counter")
@@ -286,7 +286,7 @@ async def test_runner_history_summarization_and_governance_boundaries(monkeypatc
         full_result = "tool-result:" + ("x" * 4_000)
         tools.execute = AsyncMock(return_value=full_result)
 
-        def estimate_tool(_provider, _model, messages, _tools):
+        def estimate_tool(_provider, _model, messages, _tools, *, prefix=None):
             has_tool_result = any(message.get("role") == "tool" for message in messages)
             has_old_system = any(
                 message.get("role") == "system" and message.get("content") == "system"
@@ -346,7 +346,7 @@ async def test_runner_history_summarization_and_governance_boundaries(monkeypatc
         tools = _empty_tools()
         tools.execute = AsyncMock(side_effect=["result-1", "result-2"])
 
-        def estimate_repeated(_provider, _model, messages, _tools):
+        def estimate_repeated(_provider, _model, messages, _tools, *, prefix=None):
             system = messages[0].get("content")
             contents = {message.get("content") for message in messages}
             if "result-2" in contents:
@@ -441,7 +441,7 @@ async def test_runner_rejects_unfit_context_windows_and_hook_mutations(monkeypat
         old_answer = "old answer"
         current_input = "current input must remain intact"
 
-        def estimate_unfit(_provider, _model, messages, _tools):
+        def estimate_unfit(_provider, _model, messages, _tools, *, prefix=None):
             contents = {message.get("content") for message in messages}
             if old_answer in contents or current_input in contents:
                 return 600, "test-counter"
@@ -482,7 +482,7 @@ async def test_runner_rejects_unfit_context_windows_and_hook_mutations(monkeypat
         oversized = "hook-added-oversized-message"
         mp.setattr(
             "nanobot.agent.context_governance.estimate_prompt_tokens_chain",
-            lambda _provider, _model, messages, _tools: (
+            lambda _provider, _model, messages, _tools, *, prefix=None: (
                 (2_000, "test-counter")
                 if any(oversized in str(message.get("content")) for message in messages)
                 else (100, "test-counter")
@@ -624,7 +624,7 @@ async def test_native_provider_compaction_boundaries_and_failure_semantics(monke
             tools.execute = AsyncMock(return_value="complete tool result")
             mp.setattr(
                 "nanobot.agent.context_governance.estimate_prompt_tokens_chain",
-                lambda *_args: (100, "test-counter"),
+                lambda *_args, prefix=None: (100, "test-counter"),
             )
             consolidate = AsyncMock(return_value="portable checkpoint")
             consolidate_native = AsyncMock(return_value="portable checkpoint")
@@ -694,7 +694,7 @@ async def test_native_provider_compaction_boundaries_and_failure_semantics(monke
             ))
             mp.setattr(
                 "nanobot.agent.context_governance.estimate_prompt_tokens_chain",
-                lambda *_args: (100, "test-counter"),
+                lambda *_args, prefix=None: (100, "test-counter"),
             )
             notices: list[ContextCompactionEvent] = []
 
@@ -902,7 +902,7 @@ async def test_portable_compaction_survives_restart(tmp_path, monkeypatch, stop)
         "portable summary", ArchiveError("archive unavailable") if stop == "archive_error" else "second summary",
     ])
 
-    def estimate(_provider, _model, messages, _tools):
+    def estimate(_provider, _model, messages, _tools, *, prefix=None):
         contents = [m.get("content") for m in messages]
         pressure = stop == "first_request" or "result B" in contents
         oversized = (pressure and "portable summary" not in contents[0]) or "result C" in contents
@@ -1259,6 +1259,19 @@ async def test_reported_usage_authority_floor_and_fallback_estimation(monkeypatc
             {"role": "user", "content": "previous request"},
             {"role": "assistant", "content": "appended response"},
         ]
+
+    # A lower count reported for the previous request cannot establish that the
+    # next request fits. The appended reply pushes the local count over budget.
+    initial = [{"role": "user", "content": "x" * 4_800}]
+    _, _, _, state = _make_state(
+        initial, usage=LLMUsage.reported(input_tokens=3_200, output_tokens=100),
+        measured_messages=initial,
+    )
+    state.config.context_window_tokens = 6_000
+    with pytest.raises(ContextWindowExceededError):
+        await ContextGovernor().prepare_request(
+            state, [*initial, {"role": "assistant", "content": "a" * 100}], tool_definitions=[],
+        )
 
     # 5. Estimated (non-reported) usage does not enforce a reported floor.
     with monkeypatch.context() as mp:

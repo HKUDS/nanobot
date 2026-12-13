@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import hashlib
 import os
 from concurrent.futures import Future
+from dataclasses import dataclass
 from threading import Lock, Thread
 from typing import TYPE_CHECKING
 
@@ -12,6 +14,34 @@ _encoding: tiktoken.Encoding | None = None
 _loading: Future[tiktoken.Encoding] | None = None
 _lock = Lock()
 _LOAD_TIMEOUT_SECONDS = 30
+
+
+@dataclass(slots=True)
+class PromptPrefix:
+    """Reuse the stable part of the previous cl100k count within one run."""
+
+    length: int = 0
+    digest: bytes = b""
+    tokens: int = 0
+
+    def count(self, enc: tiktoken.Encoding, text: str) -> int:
+        # cl100k splits after a newline followed by a non-space. Keep the
+        # last line open: appending text can change its final token.
+        start = self.length
+        if start and (start >= len(text) or text[start].isspace() or self._digest(text, start) != self.digest):
+            start = 0
+        count = self.tokens if start else 0
+        end = text.rfind("\n", start) + 1
+        if end > start and end < len(text) and not text[end].isspace():
+            count += len(enc.encode_ordinary(text[start:end]))
+            self.length, self.digest, self.tokens = end, self._digest(text, end), count
+            start = end
+        return count + len(enc.encode_ordinary(text[start:]))
+
+    @staticmethod
+    def _digest(text: str, end: int) -> bytes:
+        # Do not retain a second copy of a potentially large, private transcript.
+        return hashlib.sha256(text[:end].encode(errors="surrogatepass")).digest()
 
 
 def _build_encoding() -> tiktoken.Encoding:
