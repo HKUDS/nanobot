@@ -252,6 +252,14 @@ class TestReadFileTool:
         assert source.startswith("2| <title>Logo</title>\n")
         assert "Use offset=3 to continue" in source
 
+        latin1_svg = tmp_path / "latin1.svg"
+        latin1_svg.write_bytes(
+            '<?xml version="1.0" encoding="ISO-8859-1"?>\n<svg><title>Café</title></svg>\n'.encode("latin-1")
+        )
+        latin1_source = await tool.execute(path=str(latin1_svg))
+        assert isinstance(latin1_source, str)
+        assert "2| <svg><title>Café</title></svg>" in latin1_source
+
         # Oversized file is rejected before reading bytes
         huge = tmp_path / "huge.txt"
         with huge.open("wb") as stream:
