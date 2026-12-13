@@ -2695,8 +2695,8 @@ export class NanobotTui {
   private handleSidebarStateUpdated(state: SidebarStatePayload): void {
     this.sidebarStateVersion += 1
     this.sidebarState = state
+    const activeKey = this.client.activeChatId ? `websocket:${this.client.activeChatId}` : ""
     if (!this.loadedSessions.length) {
-      const activeKey = this.client.activeChatId ? `websocket:${this.client.activeChatId}` : ""
       const override = activeKey ? state.title_overrides?.[activeKey]?.trim() : undefined
       if (override) this.sessionTitle = override
       return
@@ -2707,7 +2707,12 @@ export class NanobotTui {
       state,
     )
     const current = this.loadedSessions.find((session) => session.chatId === this.client.activeChatId)
-    if (current) this.sessionTitle = sessionLabel(current)
+    if (current) {
+      this.sessionTitle = sessionLabel(current)
+    } else if (activeKey) {
+      const override = state.title_overrides?.[activeKey]?.trim()
+      if (override) this.sessionTitle = override
+    }
     if (this.sessionMenu.visible) {
       this.sessionMenu.replace(
         this.loadedSessions,
