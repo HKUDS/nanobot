@@ -279,7 +279,7 @@ it("subscribes to task notices with localized text, opt-in reply previews, and c
   await i18n.changeLanguage("zh-CN");
   let handler!: (notice: TaskNotice) => void;
   const unsubscribe = vi.fn();
-  const client = { readTurnReply: vi.fn(), readTurnPrompt: vi.fn(), onTaskNotice: (value: typeof handler) => { handler = value; return unsubscribe; } };
+  const client = { captureTurnReply: vi.fn(), readTurnPrompt: vi.fn(), onTaskNotice: (value: typeof handler) => { handler = value; return unsubscribe; } };
   const { unmount } = render(<TaskNotifications client={{ ...client, canOpenTaskNotification: vi.fn() }} />);
   writeLocalPreferences({ ...readLocalPreferences(), notificationReplyPreview: true });
   const failedEvent = { event: "turn_end", chat_id: "other", turn_id: "turn", outcome: "failed", failure_message: "PRIVATE TOKEN" } as const;
@@ -287,7 +287,7 @@ it("subscribes to task notices with localized text, opt-in reply previews, and c
   await waitFor(() => expect(postMessage).toHaveBeenCalled());
   expect(postMessage.mock.calls[0][0]).toMatchObject({ body: "任务失败，点击查看详情。", url: notificationChatUrl("other", false) });
   expect(JSON.stringify(postMessage.mock.calls[0][0])).not.toContain("PRIVATE TOKEN");
-  expect(client.readTurnReply).not.toHaveBeenCalled();
+  expect(client.captureTurnReply).not.toHaveBeenCalled();
   expect(client.readTurnPrompt).not.toHaveBeenCalled();
   expect(taskNotification({ event: failedEvent, temporary: false })?.key).toBe('["other","turn","end"]');
   unmount();
@@ -299,7 +299,7 @@ it("subscribes to task notices with localized text, opt-in reply previews, and c
   await i18n.changeLanguage("en");
   const readTurnReply = vi.fn((chat: string, turn: string) => chat === "one" && turn === "second" ? "Two tests passed." : undefined);
   const readTurnPrompt = vi.fn((chat: string, turn: string) => chat === "one" && turn === "second" ? "Run the suite" : undefined);
-  render(<TaskNotifications client={{ readTurnReply, readTurnPrompt, canOpenTaskNotification: vi.fn(), onTaskNotice: (value) => { handler = value; return () => {}; } }} />);
+  render(<TaskNotifications client={{ captureTurnReply: (chat, turn) => () => readTurnReply(chat, turn), readTurnPrompt, canOpenTaskNotification: vi.fn(), onTaskNotice: (value) => { handler = value; return () => {}; } }} />);
   const completeEvent = { event: "turn_end", chat_id: "one", turn_id: "first" } as const;
   handler({ event: completeEvent, temporary: false });
   await waitFor(() => expect(postMessage).toHaveBeenCalledTimes(1));
@@ -316,7 +316,7 @@ it("subscribes to task notices with localized text, opt-in reply previews, and c
 
   // Does not report cancellation or interruption as completion.
   vi.stubGlobal("Notification", { permission: "granted" });
-  const outcomeClient = { readTurnReply: vi.fn(), readTurnPrompt: vi.fn(), onTaskNotice: (value: typeof handler) => { handler = value; return () => {}; } };
+  const outcomeClient = { captureTurnReply: vi.fn(), readTurnPrompt: vi.fn(), onTaskNotice: (value: typeof handler) => { handler = value; return () => {}; } };
   render(<TaskNotifications client={{ ...outcomeClient, canOpenTaskNotification: vi.fn() }} />);
   const cancelledEvent = { event: "turn_end", chat_id: "one", turn_id: "turn", outcome: "cancelled" } as const;
   handler({ event: cancelledEvent, temporary: false });
@@ -333,7 +333,7 @@ it("subscribes to task notices with localized text, opt-in reply previews, and c
 });
 
 it("keeps validated notification navigation alive through sign-out and reveals the owning host", () => {
-  const client = { readTurnReply: vi.fn(), readTurnPrompt: vi.fn(), onTaskNotice: () => () => {} };
+  const client = { captureTurnReply: vi.fn(), readTurnPrompt: vi.fn(), onTaskNotice: () => () => {} };
   function AuthBoundary({ authenticated }: { authenticated: boolean }) {
     useBrowserNotificationLifecycle();
     return authenticated ? <TaskNotifications client={{ ...client, canOpenTaskNotification: vi.fn() }} /> : null;

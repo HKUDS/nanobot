@@ -42,14 +42,14 @@ async function request(command: { action: string } & Record<string, unknown>): P
   } finally { webview.removeEventListener("message", listener!); }
 }
 
-export interface DesktopPreferences {
-  permission: "default" | "denied" | "granted" | "unknown" | "unsupported" | "error";
+interface DesktopPreferences {
+  permission: "default" | "denied" | "granted" | "unknown" | "unsupported";
   enabled: boolean;
   preview: boolean;
 }
 
 type PreferenceAction = { action: "status" | "requestPermission" | "disable" } | { action: "preview"; preview: boolean };
-export async function desktopPreferences(command: PreferenceAction = { action: "status" }): Promise<DesktopPreferences> {
+async function readState(command: PreferenceAction): Promise<DesktopPreferences | null> {
   try {
     const reply = await request(command) as Partial<DesktopPreferences> | null;
     const permission = reply?.permission;
@@ -58,12 +58,47 @@ export async function desktopPreferences(command: PreferenceAction = { action: "
       return { permission, enabled: reply.enabled && (permission === "granted" || permission === "unknown"), preview: reply.preview };
     }
   } catch { /* Do not fall back to site notifications. */ }
-  return { permission: "error", enabled: false, preview: false };
+  return null;
+}
+
+export interface DesktopStatus {
+  state: DesktopPreferences | null;
+  failed: boolean;
+  paused: boolean;
+}
+
+// Share an in-flight check, not a cached grant. A user opt-out takes effect
+// here before the host write, even if the profile later proves unwritable.
+let pending: Promise<DesktopStatus> | undefined;
+let optOut: "disable" | "preview" | undefined;
+let revision = 0;
+
+export function desktopPreferences(command: PreferenceAction = { action: "status" }): Promise<DesktopStatus> {
+  const writing = command.action !== "status";
+  if (!writing && pending) return pending;
+  if (writing) revision++;
+  if (command.action === "disable") optOut = "disable";
+  if (command.action === "preview" && !command.preview) optOut ??= "preview";
+  const current = revision;
+  pending = (async () => {
+    const result = await readState(command);
+    const state = !result && writing ? await readState({ action: "status" }) : result;
+    if (current === revision) {
+      pending = undefined;
+      // An unavailable service may still have a saved opt-in. A status
+      // check that reports the old setting must not undo a failed opt-out.
+      if (state && !state.enabled && (state.permission !== "unsupported" || (result && command.action === "disable"))) optOut = undefined;
+      if (optOut === "preview" && state?.preview === false) optOut = undefined;
+      if (command.action === "requestPermission" && result?.enabled) optOut = undefined;
+    }
+    return { state, failed: !result, paused: !!optOut };
+  })();
+  return pending;
 }
 
 // Keep destinations in this document, never in system metadata. Forget them
 // when the client goes away, including during an outstanding permission check.
-const targets = new Map<string, () => void>();
+const targets = new Map<string, { url: string; valid: () => boolean }>();
 const seen = new Set<string>();
 const threads = new Map<string, string>();
 
@@ -76,12 +111,19 @@ function threadFor(url: string) {
   return thread;
 }
 
+export function forgetDesktopTopic(url: string) {
+  threads.delete(url);
+  for (const [id, target] of targets) {
+    if (target.url === url) targets.delete(id);
+  }
+}
+
 export function watchDesktopNotifications() {
   const open = (id: unknown) => {
     if (typeof id !== "string") return;
-    const navigate = targets.get(id);
+    const target = targets.get(id);
     targets.delete(id);
-    navigate?.();
+    if (target?.valid()) openNotification(target.url);
   };
   const webview = ports().chrome?.webview;
   const activate = (event: Event) => {
@@ -95,6 +137,8 @@ export function watchDesktopNotifications() {
   source.addEventListener(name, activate);
   return () => {
     source.removeEventListener(name, activate);
+    revision++;
+    pending = undefined;
     targets.clear();
     seen.clear();
     threads.clear();
@@ -109,27 +153,30 @@ export async function showDesktopNotification(body: string, options: ShowNotific
     if (seen.size > 128) seen.delete(seen.values().next().value!);
   }
   if (!globalThis.crypto?.randomUUID) return "systemFailed";
-  const id = crypto.randomUUID();
-  targets.set(id, () => { if (valid()) openNotification(url); });
-  if (targets.size > 128) targets.delete(targets.keys().next().value!);
-  let submitted = false;
+  if (optOut) return test ? "systemFailed" : "skipped";
+  const current = revision;
   try {
-    const state = await desktopPreferences();
-    if (!targets.has(id) || !valid()) return "skipped";
-    if (!state.enabled) return test ? "systemFailed" : "skipped";
-    const preview = !test && state.preview ? options.readPreview?.() : undefined;
+    // The settings test has no private fields. The host always checks access
+    // and focus at submission, including for tests and generic messages.
+    const status = test ? undefined : await desktopPreferences();
+    if (current !== revision || !valid()) return "skipped";
+    if (status && (!status.state?.enabled || status.paused || status.failed)) return "skipped";
+    const preview = status?.state?.preview ? options.readPreview?.() : undefined;
+    const id = crypto.randomUUID();
     const response = await request({
       action: "show", id, test, preview: !!preview,
       ...(preview ? { threadId: threadFor(url) } : {}),
       title: preview?.title ?? "nanobot", body: preview?.body ?? body,
     }) as { result?: unknown } | null;
-    submitted = response?.result === "submitted";
-    if (submitted) return "systemSubmitted";
+    if (current !== revision) return "skipped";
+    if (response?.result === "submitted") {
+      if (!valid()) return "skipped";
+      targets.set(id, { url, valid });
+      if (targets.size > 128) targets.delete(targets.keys().next().value!);
+      return "systemSubmitted";
+    }
     if (!test && response?.result === "skipped") return "skipped";
     if (!test) window.dispatchEvent(new Event(NOTIFICATION_STATUS_EVENT));
     return "systemFailed";
   } catch { return "systemFailed"; }
-  finally {
-    if (!submitted) targets.delete(id);
-  }
 }

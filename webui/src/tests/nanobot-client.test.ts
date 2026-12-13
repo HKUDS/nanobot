@@ -843,7 +843,7 @@ describe("NanobotClient", () => {
       expect(client.readTurnReply("away", "turn-2")).toBeUndefined();
       // Mounting the chat before turn_end still receives the disconnected-stream marker.
       const readMounted = vi.fn((_turnId: string, disconnected?: ReadonlySet<string>) =>
-        disconnected?.has("turn-2\0answer-2") ? undefined : "spliced");
+        disconnected?.has("turn-2\0answer-2") ? undefined : () => "spliced");
       const unsub = client.onTranscript("away", () => {}, readMounted);
       expect(client.readTurnReply("away", "turn-2")).toBeUndefined();
       expect(readMounted).toHaveBeenCalledOnce();

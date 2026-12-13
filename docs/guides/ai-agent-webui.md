@@ -36,8 +36,10 @@ When nanobot is in the background, notifications tell you when a task finishes, 
 1. Open **Settings → Notifications**.
 2. Turn on **System notifications** in a supported desktop window or **Browser notifications** in a browser. Allow notifications when prompted. The two settings are independent. A browser needs HTTPS or localhost. On iPhone or iPad, open the web app from the Home Screen.
 3. Select **Test notification**. If nothing appears, check system notification settings and Do Not Disturb. In a browser, also check site permissions. A test notification takes you back to Settings.
-4. **Show reply preview** is off by default. If you enable it, a successful reply can show the sidebar topic title and a short excerpt on your lock screen. In a browser, the title comes from your question instead. Temporary chats, failures and interruptions show only the task status. Select a notification to return to its conversation. Your system controls notification grouping and appearance.
+4. **Show reply preview** is off by default. If you enable it, your lock screen can show the topic title and a short excerpt from a completed reply. The desktop app uses your custom title or the saved topic title. If neither exists, it shows **nanobot**, not your first message. The browser uses your question instead. Temporary chats, failures, interruptions and incomplete desktop replies show only the task status. Your system controls grouping and appearance.
 5. Enable **Completion sound** separately if you want a chime.
+
+If the app cannot confirm that you turned off notifications or previews, it pauses notifications in that window. Select **Check again** and turn the switch off again if necessary. Confirm the change before you reload or quit.
 
 Keep the WebUI connected. Desktop notifications require a running app with a window that can still receive task updates. The gateway alone cannot send them. If the desktop app cannot send system notifications, it does not switch to browser notifications.
 

@@ -816,6 +816,7 @@
       "systemUnavailable": "Les notifications système sont indisponibles. Vérifiez que l’application de bureau est à jour et que les notifications sont disponibles sur cet appareil.",
       "systemUnknown": "Ce système n’indique pas les autorisations de notification. Envoyez une notification de test pour vérifier sa réception.",
       "systemFailed": "Impossible de traiter la demande. Vérifiez les paramètres de notification du système, puis réessayez.",
+      "systemPaused": "Impossible de confirmer la modification. Les notifications sont suspendues dans cette fenêtre. Vérifiez le réglage et réessayez de le désactiver.",
       "systemTask": {
         "completed": "Tâche terminée.",
         "failed": "Échec de la tâche.",

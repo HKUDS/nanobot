@@ -6,7 +6,7 @@ export interface ShowNotificationOptions {
   key: string;
   url: string;
   test?: boolean;
-  readPreview?: () => { title?: string; body?: string };
+  readPreview?: () => { title?: string; body?: string } | undefined;
 }
 
 export function bounded<T>(operation: Promise<T>, timeoutMs = 5_000): Promise<T> {
@@ -29,9 +29,13 @@ export function taskNotification({ event }: TaskNotice) {
   } as const;
 }
 
+// Never copy the page's query, fragment, userinfo, or any auth token.
+export function notificationTopicUrl(sessionKey: string): string {
+  return `${window.location.origin}/#/chat/${encodeURIComponent(sessionKey)}`;
+}
+
 export function notificationChatUrl(chatId: string, temporary: boolean, sessionKey = `websocket:${chatId}`): string {
-  // Never copy the page's query, fragment, userinfo, or any auth token.
-  return `${window.location.origin}/${temporary ? "#/temporary/" : "#/chat/"}${encodeURIComponent(temporary ? chatId : sessionKey)}`;
+  return temporary ? `${window.location.origin}/#/temporary/${encodeURIComponent(chatId)}` : notificationTopicUrl(sessionKey);
 }
 
 export function openNotification(target: string) {

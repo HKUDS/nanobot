@@ -1,17 +1,19 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { TaskNotifications, useBrowserNotificationLifecycle } from "@/components/TaskNotifications";
+import { forgetTaskNotifications, TaskNotifications, useBrowserNotificationLifecycle } from "@/components/TaskNotifications";
 import { ToastProvider } from "@/components/ui/toast";
 import { NotificationSettings } from "@/components/settings/notifications/NotificationSettings";
 import { buildSettingsSearchItems } from "@/components/settings/settings-search-index";
 import { DEFAULT_LOCAL_PREFS, readLocalPreferences, writeLocalPreferences } from "@/lib/local-preferences";
 import type { TaskNotice } from "@/lib/nanobot-client";
+import { createStreamClient } from "./stream-client";
 import i18n from "@/i18n";
 
 let notice: (task: TaskNotice) => void;
 const client = {
   onTaskNotice(handler: typeof notice) { notice = handler; return () => {}; },
   readTurnReply: vi.fn(() => "**Private reply**"),
+  captureTurnReply() { return this.readTurnReply; },
   readTurnPrompt: vi.fn(() => "Private question"),
   canOpenTaskNotification: vi.fn(() => true),
 };
@@ -19,8 +21,9 @@ const task: TaskNotice = { event: { event: "turn_end", chat_id: "chat/id", turn_
 const browserRequest = vi.fn();
 const save = vi.fn();
 let state = { permission: "default", enabled: false, preview: false };
+let deliveryResult = "submitted";
 const host = vi.fn(async (request: { action: string; preview?: boolean; id?: string; threadId?: string }) => {
-  if (request.action === "show") return { result: "submitted" };
+  if (request.action === "show") return { result: deliveryResult };
   if (request.action === "requestPermission") state = { ...state, permission: "granted", enabled: true };
   if (request.action === "preview") state.preview = request.preview === true;
   if (request.action === "disable") state.enabled = false;
@@ -46,6 +49,7 @@ beforeEach(async () => {
   vi.stubGlobal("webkit", { messageHandlers: { nanobotNotifications: { postMessage: host } } });
   writeLocalPreferences({ ...DEFAULT_LOCAL_PREFS, browserNotifications: true, notificationReplyPreview: true });
   state = { permission: "default", enabled: false, preview: false };
+  deliveryResult = "submitted";
 });
 afterEach(() => {
   cleanup();
@@ -99,7 +103,8 @@ it("never falls back to a worker or site prompt for a missing or malformed host"
   vi.stubGlobal("nanobotNotifications", { postMessage: async () => ({ permission: "granted", enabled: "yes", preview: true }) });
   fireEvent.focus(window);
   await act(async () => { notice(task); });
-  expect(toggle()).toHaveAttribute("aria-checked", "false");
+  expect(screen.queryByRole("switch", { name: "System notifications" })).toBeNull();
+  expect(screen.getByRole("status")).toHaveTextContent(/Could not complete/);
   expect(client.readTurnPrompt).not.toHaveBeenCalled();
   expect(browserRequest).not.toHaveBeenCalled();
   expect(readLocalPreferences().browserNotifications).toBe(true);
@@ -147,10 +152,11 @@ it("keeps topic groups private across renames, identical titles and channel alia
   state = { permission: "granted", enabled: true, preview: true };
   const view = render(<TaskNotifications client={client} catalog={catalog} />);
   await act(async () => { notice(task); });
-  const renamed = new Map([["websocket:chat/id", { title: "Friday notes" }], ["channel:private", { title: "Friday notes" }]]);
-  view.rerender(<TaskNotifications client={client} catalog={renamed} />);
+  const renamed = new Map([...catalog, ["channel:private", { title: "Friday notes" }] as const]);
+  // A rename can land while the bridge is checking permission for the next reply.
+  notice({ temporary: false, event: { event: "turn_end", chat_id: "chat/id", turn_id: "next" } });
+  view.rerender(<TaskNotifications client={client} catalog={renamed} titleOverrides={{ "websocket:chat/id": "Friday notes" }} />);
   await act(async () => {
-    notice({ temporary: false, event: { event: "turn_end", chat_id: "chat/id", turn_id: "next" } });
     notice({ temporary: false, sessionKey: "channel:private", event: { event: "turn_end", chat_id: "alias", turn_id: "other" } });
   });
   const [first, next, other] = deliveries();
@@ -192,6 +198,95 @@ it("never substitutes the question for a missing title or reads private text on 
   expect(client.readTurnReply).toHaveBeenCalledOnce();
 });
 
+it("does not mistake a disconnected stream for a complete reply after turn cleanup", async () => {
+  const stream = createStreamClient();
+  state = { permission: "granted", enabled: true, preview: true };
+  render(<TaskNotifications client={stream.client} catalog={catalog} />);
+  const turn = { chat_id: "two", turn_id: "split", stream_id: "answer" };
+  stream.client.attach(turn.chat_id);
+  await act(async () => {
+    stream.receive({ ...turn, event: "delta", turn_seq: 3, text: "Do " });
+    stream.socket.onclose?.();
+    stream.client.connect();
+    stream.socket.onopen?.();
+    stream.receive({ event: "attached", chat_id: turn.chat_id });
+    stream.receive({ ...turn, event: "delta", turn_seq: 5, text: "delete." });
+    stream.receive({ ...turn, event: "stream_end", text_from_seq: 3, turn_seq: 6 });
+    stream.receive({ ...turn, event: "turn_end", outcome: "completed" });
+  });
+  expect(deliveries()).toMatchObject([{ title: "nanobot", body: "Task completed.", preview: false }]);
+  expect(deliveries()[0]).not.toHaveProperty("threadId");
+  stream.client.close();
+});
+
+it("pauses delivery on failed opt-out, shows the confirmed state and lets the user retry", async () => {
+  state = { permission: "granted", enabled: true, preview: true };
+  render(<Harness />);
+  await screen.findByRole("switch", { name: "Show reply preview" });
+  host.mockResolvedValueOnce({ result: "failed" });
+  fireEvent.click(toggle());
+  await screen.findByText(/Notifications are paused/);
+  expect(toggle()).toHaveAttribute("aria-checked", "true");
+  await act(async () => { fireEvent.focus(window); notice(task); });
+  expect(deliveries()).toHaveLength(0);
+  expect(client.readTurnReply).not.toHaveBeenCalled();
+  fireEvent.click(toggle());
+  await waitFor(() => expect(toggle()).toHaveAttribute("aria-checked", "false"));
+  expect(state.enabled).toBe(false);
+});
+
+it("keeps previews paused if the write and the status read both fail", async () => {
+  state = { permission: "granted", enabled: true, preview: true };
+  render(<Harness />);
+  const preview = await screen.findByRole("switch", { name: "Show reply preview" });
+  host.mockResolvedValueOnce({ result: "failed" }).mockRejectedValueOnce(new Error("status unavailable"));
+  fireEvent.click(preview);
+  await screen.findByText(/Notifications are paused/);
+  expect(screen.queryByRole("switch", { name: "System notifications" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+  const retry = await screen.findByRole("switch", { name: "Show reply preview" });
+  expect(retry).toHaveAttribute("aria-checked", "true");
+  await act(async () => { notice(task); });
+  expect(deliveries()).toHaveLength(0);
+  fireEvent.click(retry);
+  await waitFor(() => expect(retry).toHaveAttribute("aria-checked", "false"));
+  await act(async () => { notice({ temporary: false, event: { event: "turn_end", chat_id: "two", turn_id: "next" } }); });
+  expect(deliveries()).toMatchObject([{ title: "nanobot", preview: false }]);
+  expect(client.readTurnReply).not.toHaveBeenCalled();
+});
+
+it("keeps all 128 submitted targets when the next task is suppressed", async () => {
+  state = { permission: "granted", enabled: true, preview: false };
+  render(<TaskNotifications client={client} catalog={catalog} />);
+  await act(async () => {
+    for (let i = 0; i < 128; i++) notice({ temporary: false, event: { event: "turn_end", chat_id: "two", turn_id: `${i}` } });
+  });
+  expect(deliveries()).toHaveLength(128);
+  expect(host.mock.calls.filter(([request]) => request.action === "status")).toHaveLength(1);
+  deliveryResult = "skipped";
+  await act(async () => { notice(task); });
+  activate(deliveries()[0].id);
+  expect(window.location.hash).toBe("#/chat/websocket%3Atwo");
+});
+
+it("does not navigate to a deleted chat even if the transport remembers its ID", async () => {
+  state = { permission: "granted", enabled: true, preview: false };
+  const stream = createStreamClient();
+  stream.client.attach("two");
+  const view = render(<TaskNotifications client={stream.client} catalog={catalog} />);
+  await act(async () => { stream.receive({ event: "turn_end", chat_id: "two", turn_id: "done" }); });
+  view.rerender(<TaskNotifications client={stream.client} catalog={new Map()} />);
+  activate(deliveries()[0].id);
+  expect(window.location.hash).toBe("");
+  // Explicit deletion also removes notifications sent before the catalog loaded.
+  await act(async () => { stream.receive({ event: "turn_end", chat_id: "two", turn_id: "later" }); });
+  forgetTaskNotifications("websocket:two");
+  view.rerender(<TaskNotifications client={stream.client} catalog={catalog} />);
+  activate(deliveries()[1].id);
+  expect(window.location.hash).toBe("");
+  stream.client.close();
+});
+
 it("checks WebView2 replies by request ID, allows unknown permissions and removes timed-out listeners", async () => {
   vi.stubGlobal("webkit", undefined);
   const webview = Object.assign(new EventTarget(), { postMessage: vi.fn() });
@@ -210,7 +305,7 @@ it("checks WebView2 replies by request ID, allows unknown permissions and remove
   const { requestId, type } = webview.postMessage.mock.calls[0][0];
   const status = { type, requestId, permission: "unknown", enabled: true, preview: false };
   await act(async () => { reply({ ...status, requestId: "wrong" }); });
-  expect(toggle()).toBeDisabled();
+  expect(screen.queryByRole("switch", { name: "System notifications" })).toBeNull();
   await act(async () => { reply(status); });
   expect(toggle()).toHaveAttribute("aria-checked", "true");
   expect(screen.getByRole("status")).toHaveTextContent(/does not report/);
@@ -224,7 +319,8 @@ it("checks WebView2 replies by request ID, allows unknown permissions and remove
   vi.useFakeTimers();
   fireEvent.focus(window);
   await act(() => vi.advanceTimersByTimeAsync(5_001));
-  expect(toggle()).toBeDisabled();
+  expect(screen.queryByRole("switch", { name: "System notifications" })).toBeNull();
+  expect(screen.getByRole("status")).toHaveTextContent(/Could not complete/);
   view.unmount();
   expect(listeners.size).toBe(0);
   expect(browserRequest).not.toHaveBeenCalled();

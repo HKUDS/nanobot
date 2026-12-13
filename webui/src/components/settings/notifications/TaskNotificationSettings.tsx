@@ -4,19 +4,19 @@ import { LoadingRing } from "@/components/ui/loading-ring";
 import { useTranslation } from "react-i18next";
 import { BellRing } from "@/icons";
 import { SettingsRow } from "@/components/settings/shared/SettingsControls";
-import { ToggleButton } from "@/components/ui/toggle-button";
+import { ToggleButton, ToggleButtonSkeleton } from "@/components/ui/toggle-button";
 import { Button } from "@/components/ui/button";
 import { AnimatedPresencePanel, BlurMorph, useMotionAllowed } from "@/components/ui/motion-primitives";
 import { HoverHint } from "@/components/ui/tooltip";
 import { useToast } from "@/components/ui/toast";
 import { browserPermissionGranted, enableBrowserNotifications, lastNotificationProblem, notificationProblem, notificationWorkerProblem, showBrowserNotification, type NotificationResult } from "@/lib/browser-notifications";
-import { desktopPreferences, showDesktopNotification, type DesktopPreferences } from "@/lib/desktop-notifications";
+import { desktopPreferences, showDesktopNotification, type DesktopStatus } from "@/lib/desktop-notifications";
 import type { LocalPreferences } from "@/lib/local-preferences";
 import { isManagedDesktopWindow } from "@/lib/runtime";
 import { NOTIFICATION_STATUS_EVENT } from "@/lib/task-notifications";
 
 const permissionHints = {
-  denied: "systemDenied", unsupported: "systemUnavailable", error: "systemFailed",
+  denied: "systemDenied", unsupported: "systemUnavailable",
   unknown: "systemUnknown", default: null, granted: null,
 } as const;
 
@@ -30,7 +30,7 @@ export function TaskNotificationSettings({ localPrefs, onChangeLocalPrefs }: {
   const bellControls = useAnimationControls();
   const hintId = useId();
   const desktop = isManagedDesktopWindow();
-  const [host, setHost] = useState<DesktopPreferences | null>(null);
+  const [host, setHost] = useState<DesktopStatus | null>(null);
   const [problem, setProblem] = useState(() => desktop ? null : notificationProblem());
   const [workerProblem, setWorkerProblem] = useState<"workerUnavailable" | null>(null);
   const [feedback, setFeedback] = useState<NotificationResult | null>(() => desktop ? null : lastNotificationProblem());
@@ -77,14 +77,15 @@ export function TaskNotificationSettings({ localPrefs, onChangeLocalPrefs }: {
   }, [desktop]);
 
   const granted = !desktop && browserPermissionGranted();
-  const enabled = desktop ? !!host?.enabled : localPrefs.browserNotifications && granted;
-  const preview = desktop ? !!host?.preview : localPrefs.notificationReplyPreview;
+  const enabled = desktop ? !!host?.state?.enabled : localPrefs.browserNotifications && granted;
+  const preview = desktop ? !!host?.state?.preview : localPrefs.notificationReplyPreview;
   const revoked = feedback === "revoked" && !granted;
-  const hint = host && permissionHints[host.permission];
+  const permissionHint = host?.state && permissionHints[host.state.permission];
+  const hint = host?.paused ? "systemPaused" : host?.failed ? "systemFailed" : permissionHint;
   const detail = desktop ? hint : revoked ? "revoked" : problem || (feedback === "revoked" ? null : feedback) || workerProblem;
   const message = !busy && !checking && detail && detail !== "skipped" ? t(`settings.notifications.${detail}`) : null;
   const canRetry = desktop ? !!hint : !!(problem || workerProblem || revoked || feedback === "workerUnavailable");
-  const unavailable = desktop ? !host || (!!hint && hint !== "systemUnknown") : !!problem && !localPrefs.browserNotifications;
+  const unavailable = desktop ? !host?.state || (!!permissionHint && permissionHint !== "systemUnknown") : !!problem && !localPrefs.browserNotifications;
   const title = t(desktop ? "settings.rows.systemNotifications" : "settings.rows.browserNotifications");
 
   async function change(value: boolean, isPreview = false) {
@@ -147,7 +148,7 @@ export function TaskNotificationSettings({ localPrefs, onChangeLocalPrefs }: {
           <HoverHint content={t("settings.notifications.test")}>
             <Button type="button" variant="ghost" size="icon" aria-label={t("settings.notifications.test")}
               className="-my-1 me-3 h-11 w-11 shrink-0 text-muted-foreground sm:my-0 sm:h-9 sm:w-9"
-              disabled={busy || checking || !!problem || !!workerProblem} onClick={() => void test()}>
+              disabled={busy || checking || host?.paused || !!problem || !!workerProblem} onClick={() => void test()}>
               <BlurMorph contentKey={busy ? "busy" : "idle"} variant="icon">
                 {busy ? <LoadingRing className="h-4 w-4" /> : (
                   <motion.span animate={bellControls} className="inline-flex origin-top">
@@ -158,10 +159,12 @@ export function TaskNotificationSettings({ localPrefs, onChangeLocalPrefs }: {
             </Button>
           </HoverHint>
         </AnimatedPresencePanel>
-        <ToggleButton checked={enabled} disabled={busy || unavailable}
-          onChange={(value) => void change(value)}
-          ariaLabel={title} aria-describedby={message ? hintId : undefined}
-          label={t(enabled ? "settings.values.on" : "settings.values.off")} />
+        {desktop && !host?.state ? <ToggleButtonSkeleton /> : (
+          <ToggleButton checked={enabled} disabled={busy || unavailable}
+            onChange={(value) => void change(value)}
+            ariaLabel={title} aria-describedby={message ? hintId : undefined}
+            label={t(enabled ? "settings.values.on" : "settings.values.off")} />
+        )}
       </>
     </SettingsRow>
     <div className={message || canRetry ? "settings-list-inset pb-3 text-[12px] leading-5 text-muted-foreground" : undefined}>

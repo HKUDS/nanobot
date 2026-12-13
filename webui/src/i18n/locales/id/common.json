@@ -816,6 +816,7 @@
       "systemUnavailable": "Notifikasi sistem tidak tersedia. Pastikan aplikasi desktop sudah versi terbaru dan notifikasi tersedia di perangkat ini.",
       "systemUnknown": "Sistem ini tidak melaporkan status izin notifikasi. Kirim notifikasi uji untuk memastikan notifikasi diterima.",
       "systemFailed": "Permintaan tidak dapat diselesaikan. Periksa pengaturan notifikasi sistem, lalu coba lagi.",
+      "systemPaused": "Perubahan tidak dapat dikonfirmasi. Notifikasi dijeda di jendela ini. Periksa pengaturan, lalu coba nonaktifkan lagi.",
       "systemTask": {
         "completed": "Tugas selesai.",
         "failed": "Tugas gagal.",

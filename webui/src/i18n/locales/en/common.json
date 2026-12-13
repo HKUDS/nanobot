@@ -876,6 +876,7 @@
       "systemUnavailable": "System notifications are unavailable. Check that your desktop app is up to date and that notifications are available on this device.",
       "systemUnknown": "This system does not report notification permissions. Send a test to check delivery.",
       "systemFailed": "Could not complete the request. Check your system notification settings and try again.",
+      "systemPaused": "Could not confirm the change. Notifications are paused in this window. Check the setting and try turning it off again.",
       "systemTask": {
         "completed": "Task completed.",
         "failed": "Task failed.",

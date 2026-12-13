@@ -80,7 +80,7 @@ import { hasAnyOverlayMounted } from "@/lib/dom-overlays";
 import { channelPlatformLabel } from "@/channel-plugins/registry";
 import { buildSessionIntelligence, type OverviewScope } from "@/lib/session-intelligence";
 import { deriveTitle, displayTitle } from "@/lib/format";
-import { TaskNotifications, useBrowserNotificationLifecycle } from "@/components/TaskNotifications";
+import { forgetTaskNotifications, TaskNotifications, useBrowserNotificationLifecycle } from "@/components/TaskNotifications";
 import { switchModelPreset } from "@/lib/switch-model-preset";
 import { ThreadMessageCache } from "@/lib/thread-message-cache";
 import { webuiThreadCache } from "@/lib/webui-thread-cache";
@@ -1865,6 +1865,7 @@ function Shell({
         const result = confirmedAutomationIds
           ? await deleteChat(item.key, { confirmedAutomationIds }) : await deleteChat(item.key);
         if (result.deleted) {
+          forgetTaskNotifications(item.key);
           filePreviewStore.delete(item.key);
           draftStore.delete(item.key);
         } else if (result.blocked_by_automations && result.automations?.length) {
@@ -2152,7 +2153,7 @@ function Shell({
   return (
     <ThemeProvider theme={theme}>
       <ChannelPairingProvider>
-      <TaskNotifications client={client} catalog={sessionIntelligence.byKey} />
+      <TaskNotifications client={client} catalog={sessionsByKey} titleOverrides={sidebarState.title_overrides} />
       <StarPrompt ready={localActive && !managingConnections && !loading && !sidebarStateLoading} />
       <div
         className={cn(

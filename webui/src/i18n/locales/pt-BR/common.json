@@ -876,6 +876,7 @@
       "systemUnavailable": "As notificações do sistema estão indisponíveis. Verifique se o aplicativo para desktop está atualizado e se as notificações estão disponíveis neste dispositivo.",
       "systemUnknown": "Este sistema não informa as permissões de notificação. Envie uma notificação de teste para verificar se você a recebe.",
       "systemFailed": "Não foi possível concluir a solicitação. Verifique as configurações de notificações do sistema e tente novamente.",
+      "systemPaused": "Não foi possível confirmar a alteração. As notificações estão pausadas nesta janela. Verifique a configuração e tente desativá-la novamente.",
       "systemTask": {
         "completed": "Tarefa concluída.",
         "failed": "Falha na tarefa.",
