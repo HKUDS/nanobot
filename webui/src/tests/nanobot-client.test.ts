@@ -369,8 +369,11 @@ describe("NanobotClient", () => {
       const seen: string[] = [];
       client.onStatus((s) => seen.push(s));
       client.onChat("chat-z", () => {});
+      client.onTranscript("mounted", () => {});
       client.connect();
       lastSocket().fakeOpen();
+      const resume = JSON.stringify({ type: "attach", chat_id: "mounted", include_streams: true });
+      expect(lastSocket().sent).toContain(resume);
       expect(lastSocket().sent).toContain(JSON.stringify({ type: "attach", chat_id: "chat-z" }));
       lastSocket().close();
       await vi.advanceTimersByTimeAsync(50);
@@ -379,6 +382,7 @@ describe("NanobotClient", () => {
       expect(reconnected).not.toBe(FakeSocket.instances[0]);
       reconnected.fakeOpen();
       expect(reconnected.sent).toContain(JSON.stringify({ type: "attach", chat_id: "chat-z" }));
+      expect(reconnected.sent).toContain(resume);
       client.close();
     }
   });
@@ -820,6 +824,7 @@ describe("NanobotClient", () => {
       const first = { chat_id: "away", turn_id: "turn-1", stream_id: "answer-1" };
       lastSocket().fakeMessage({ ...first, event: "delta", turn_seq: 3, text: "Do " });
       // A re-attach on a healthy socket does not break the stream.
+      lastSocket().fakeMessage({ ...first, event: "delta", turn_seq: 3, text_from_seq: 3, text: "Do " });
       lastSocket().fakeMessage({ event: "attached", chat_id: "away" });
       lastSocket().fakeMessage({ ...first, event: "delta", turn_seq: 4, text: "keep." });
       lastSocket().fakeMessage({ ...first, event: "stream_end", text_from_seq: 3, turn_seq: 5 });

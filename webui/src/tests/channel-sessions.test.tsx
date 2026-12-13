@@ -163,9 +163,9 @@ it("opens existing topics and DMs by their full keys from the platform filter, s
   expect(thread().queryByText("Telegram")).not.toBeInTheDocument();
   expect(window.location.hash).toBe(`#/chat/${encodeURIComponent(CATS.key)}`);
   expect(historyReads).toEqual(expect.arrayContaining([NATIVE_KEY, CATS.key, DOGS.key, DM.key]));
-  expect(TestSocket.current.sent).toEqual(expect.arrayContaining([
-    { type: "attach", chat_id: CATS.id }, { type: "attach", chat_id: DOGS.id }, { type: "attach", chat_id: DM.id },
-  ]));
+  for (const { id } of [CATS, DOGS, DM]) {
+    expect(TestSocket.current.sent).toContainEqual({ type: "attach", chat_id: id, include_streams: true });
+  }
 });
 
 it("streams WebUI sends by alias and reloads channel-origin turns under the canonical key", async () => {
@@ -398,7 +398,7 @@ it("avoids attaching sliced keys on channel deep links, accepts 6-char handles, 
   expect(TestSocket.current.sent.filter((frame) => frame.type === "attach")).toEqual([]);
   releaseSessions();
   await screen.findByText(/See/);
-  await waitFor(() => expect(TestSocket.current.sent).toContainEqual({ type: "attach", chat_id: CATS.id }));
+  await waitFor(() => expect(TestSocket.current.sent).toContainEqual({ type: "attach", chat_id: CATS.id, include_streams: true }));
   const attachedIds = new Set(TestSocket.current.sent.filter((frame) => frame.type === "attach").map((frame) => frame.chat_id));
   expect(attachedIds).toEqual(new Set([CATS.id]));
   expect(requestedUrls.some((url) => url.includes("/file-preview"))).toBe(false);

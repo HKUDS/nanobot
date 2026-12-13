@@ -394,6 +394,14 @@ export class ThreadTranscript {
       && !!event.turn_id && event.media_urls?.length
       && this.messages.some((message) => message.role === "user" && message.turnId === event.turn_id);
     if (!options.persisted && !updatesInput && this.represented(event)) return this.messages;
+    if ((event.event === "delta" || event.event === "reasoning_delta") && event.text_from_seq !== undefined) {
+      // Keep one live prefix for replay across history reads, not a copy per reattach.
+      const { event: kind, turn_id, stream_id, text_from_seq: start, turn_seq: through } = event;
+      options = { ...options, startSeq: start };
+      this.live = this.live.filter(({ event: prior }) => !(prior.event === kind && prior.turn_id === turn_id
+        && prior.stream_id === stream_id && prior.turn_seq !== undefined && through !== undefined
+        && prior.turn_seq >= start && prior.turn_seq <= through));
+    }
     if (!event.projection_id && (!event.turn_id || event.turn_seq === undefined)) {
       event = { ...event, projection_id: options.createId() };
     }

@@ -875,11 +875,16 @@ export class NanobotClient {
     }, timeoutMs, "forkChat");
   }
 
+  private attachFrame(chatId: string): Outbound {
+    const mounted = this.transcriptHandlers.has(chatId);
+    return { type: "attach", chat_id: chatId, ...(mounted ? { include_streams: true } : {}) };
+  }
+
   attach(chatId: string): void {
     if (this.temporaryChatIds.has(chatId)) return;
     this.knownChats.add(chatId);
     if (this.socket?.readyState === WS_OPEN) {
-      this.queueSend({ type: "attach", chat_id: chatId });
+      this.queueSend(this.attachFrame(chatId));
     }
   }
 
@@ -1061,7 +1066,7 @@ export class NanobotClient {
     this.setStatus("open");
     this.reconnectAttempts = 0;
     for (const chatId of this.knownChats) {
-      this.rawSend({ type: "attach", chat_id: chatId });
+      this.rawSend(this.attachFrame(chatId));
     }
     for (const pending of this.pendingWebUIRequests.values()) {
       if (pending.replayFrame) this.rawSendSerialized(pending.replayFrame);

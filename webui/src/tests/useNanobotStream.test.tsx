@@ -281,6 +281,32 @@ describe("useNanobotStream", () => {
       });
     }
 
+    // Attach catches up before the next chunk, including a reconnect with unpainted text.
+    runSyncScenario(() => {
+      const fake = fakeClient();
+      const { result } = renderHook(() => useNanobotStream("reload", EMPTY_MESSAGES), { wrapper: wrap(fake.client) });
+      const wire = { chat_id: "reload", turn_id: "turn", stream_id: "primary" };
+      const reasoning = { ...wire, event: "reasoning_delta" as const, turn_seq: 3, text_from_seq: 2, text: "thinking" };
+      const answer = { ...wire, event: "delta" as const, turn_seq: 6, text_from_seq: 5, text: "one one" };
+      act(() => {
+        fake.emit("reload", reasoning);
+        fake.emit("reload", reasoning);
+      });
+      expect(result.current.messages.at(-1)).toMatchObject({ reasoning: "thinking", reasoningStreaming: true });
+      act(() => {
+        fake.emit("reload", { ...wire, event: "reasoning_end", turn_seq: 4 });
+        fake.emit("reload", { ...wire, event: "delta", turn_seq: 5, text: "one" });
+        fake.emit("reload", answer);
+        fake.emit("reload", answer);
+      });
+      expect(result.current.messages.at(-1)).toMatchObject({ content: "one one", isStreaming: true });
+      act(() => {
+        fake.emit("reload", { ...wire, event: "delta", turn_seq: 7, text: " two" });
+        fake.emit("reload", { ...wire, event: "stream_end", turn_seq: 8, text_from_seq: 5 });
+      });
+      expect(result.current.messages.map((row) => row.content).join("")).toBe("one one two");
+    });
+
     // Resumes a merge_next cached snapshot including reasoning queued before detach.
     runSyncScenario(() => {
       const fake = fakeClient();

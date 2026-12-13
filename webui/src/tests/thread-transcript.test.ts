@@ -1117,6 +1117,25 @@ describe("ThreadTranscript admission", () => {
     {
       nextId = 0;
       const thread = new ThreadTranscript();
+      const question = input("attach", "Question");
+      const read = thread.begin("initial");
+      const snapshot = { ...at("attach", 4), event: "delta" as const, stream_id: "wire", text_from_seq: 2, text: "ABC" };
+      const tail = { ...at("attach", 5), event: "delta" as const, stream_id: "wire", text: "D" };
+      receive(thread, { ...snapshot, turn_seq: 3, text: "AB" }, snapshot, tail);
+      expect(thread.accept(history([question], { active_turn_id: "attach" }), read)).toBe(true);
+      expect(thread.messages.map((row) => row.content)).toEqual(["Question", "ABCD"]);
+      expect(thread.messages.at(-1)?.projectionStartSeq).toBe(2);
+      expect(thread.save().live.map(({ event }) => event.turn_seq)).toEqual([4, 5]);
+      const end = { ...at("attach", 6), event: "stream_end" as const, stream_id: "wire", text_from_seq: 2, text: "ABCD" };
+      expect(thread.accept(history([question, end]), thread.begin("latest"))).toBe(true);
+      receive(thread, snapshot);
+      expect(thread.messages.map((row) => row.content)).toEqual(["Question", "ABCD"]);
+      expect(thread.save().live).toHaveLength(0);
+    }
+
+    {
+      nextId = 0;
+      const thread = new ThreadTranscript();
       const question = input("ordinary-resume", "Question");
       const a: ThreadProjectionEvent = { ...at("ordinary-resume", 2), event: "delta", stream_id: "wire", text: "A" };
       const first: ThreadProjectionEvent = { ...at("ordinary-resume", 3), event: "stream_end", stream_id: "wire",
